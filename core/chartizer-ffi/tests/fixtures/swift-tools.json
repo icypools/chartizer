@@ -2615,6 +2615,10 @@
           "description" : "Flash watchlist\/top-bar prices green or red on each tick",
           "type" : "boolean"
         },
+        "legend_folded" : {
+          "description" : "Fold the chart legend's indicator rows to a count (Mac and iPhone; the other apps' legend is one line)",
+          "type" : "boolean"
+        },
         "show_futures_names" : {
           "description" : "Name line under futures symbols in the watchlist",
           "type" : "boolean"

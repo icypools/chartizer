@@ -420,6 +420,7 @@ The agent gets one tool for each feature:
   the Net Dollar Volume options (`mode`, `all_venues`, `perps`, `filter_outliers`, `exclude_venues`); `open_panel` with `portfolio`.
 - **Price axis:** `get_price_scale`, `set_price_scale` (auto-fit, or a stretch and shift of the fitted range; also per indicator pane).
 - **Timeframes:** `get_timeframes` (the picker's groups, the starred ones and the current one); `set_preferences` stars them.
+- **Legend:** `set_preferences` `legend_folded` folds the chart legend's indicator rows to a count (the chevron under them; Mac and iPhone).
 - **Zoom:** `get_zoom`, `set_zoom` (candle width in points per bar, saved per chart, the same on every timeframe).
 - **Scroll:** `pan_chart` (by a number of bars, past the first or last bar into empty space, or back to the latest).
 - **Extended-hours price line:** on daily and longer charts, when the quote's newest price is a pre-market,

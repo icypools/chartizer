@@ -82,6 +82,8 @@ enum Defaults {
     static let darkTheme = s("darkTheme")
     /// The drawing-tools strip shown in full (not folded to one button).
     static let toolRailCollapsed = b("toolRailCollapsed")
+    /// The chart legend's indicator rows shown (not folded to a count).
+    static let legendFolded = b("legendFolded")
     /// Pre/post-market and overnight shading: "" = the theme's warm gray, else a hex color; opacity in percent
     /// (overnight is a little stronger).
     static let extHoursColor = s("extHoursColor")

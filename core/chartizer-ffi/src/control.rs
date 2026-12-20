@@ -1281,6 +1281,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(v) = a.bool("drawing_tools_folded") {
                 ctx.changes.insert("toolRailCollapsed".into(), json!(v));
             }
+            // The legend's indicator rows are the Mac's and the iPhone's (the other shells' legend is one line).
+            if let Some(v) = a.bool("legend_folded") {
+                ctx.changes.insert("legendFolded".into(), json!(v));
+            }
             let s = ctx.s()?;
             if p.as_object().is_some_and(|o| !o.is_empty()) {
                 s.apply_prefs(&p);

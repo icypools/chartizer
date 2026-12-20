@@ -1199,7 +1199,11 @@ struct ChartView: View {
                 }
                 .allowsHitTesting(false)
                 }
-                if !averages.isEmpty {
+                // The indicator rows fold to a count (the chevron under them), as one setting for every chart.
+                let showsVolume = volume && bars.contains(where: { $0.volume > 0 })
+                let rowCount = (averages.isEmpty ? 0 : 1) + studies.filter(\.kind.overlay).count + (showsVolume ? 1 : 0)
+                let folded = store.legendFolded && rowCount > 0
+                if !averages.isEmpty, !folded {
                     legendRow("ma", hidden: hidden.contains("ma"), onGear: { showMASettings = true },
                               onRemove: paneEditable ? { removeSeries("ma") } : nil) {
                         Text(MovingAverage.title(averages, narrow: narrow)).foregroundStyle(.secondary)
@@ -1224,11 +1228,26 @@ struct ChartView: View {
                         #endif
                     }
                 }
-                ForEach(studies.filter(\.kind.overlay)) { st in studyLegendRow(st, index: i) }
-                if volume, bars.contains(where: { $0.volume > 0 }) {
+                if !folded { ForEach(studies.filter(\.kind.overlay)) { st in studyLegendRow(st, index: i) } }
+                if showsVolume, !folded {
                     legendRow("volume", hidden: hidden.contains("volume"), onRemove: paneEditable ? { removeSeries("volume") } : nil) {
                         Text(SymbolMap.yahoo(symbol).hasSuffix("=F") ? "Vol (front-month futures) " : "Vol ").foregroundStyle(.secondary) + Text(b.volume > 0 ? compact(b.volume) : "—").foregroundColor(vc)
                     }
+                }
+                if rowCount > 0 {
+                    Button { withAnimation(.snappy(duration: 0.15)) { store.legendFolded.toggle() } } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: folded ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
+                            if folded { Text(rowCount == 1 ? "1 indicator" : "\(rowCount) indicators").font(.system(size: 11)) }
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color(hex: T.hover).opacity(folded ? 1 : 0.6)))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .tip(folded ? "Show the indicator rows" : "Hide the indicator rows")
+                    .accessibilityLabel(folded ? "Show the indicator rows" : "Hide the indicator rows")
                 }
                 ForEach(Array(compares.enumerated()), id: \.element.symbol) { k, c in
                     let v = k < lg.compares.count ? lg.compares[k] : .nan

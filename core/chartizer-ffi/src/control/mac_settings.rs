@@ -78,7 +78,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(x) = a.f64("extended_hours_opacity") {
                 ch.insert("extended_hours_opacity".into(), json!(x.clamp(0.0, 40.0)));
             }
-            for k in ["show_futures_names", "drawing_tools_folded", "flash_ticks"] {
+            for k in ["show_futures_names", "drawing_tools_folded", "legend_folded", "flash_ticks"] {
                 // CommandArgs.bool: a boolean or a number.
                 if let Some(b) = a.0[k].as_bool().or_else(|| a.0[k].as_f64().map(|x| x != 0.0)) {
                     ch.insert(k.into(), json!(b));

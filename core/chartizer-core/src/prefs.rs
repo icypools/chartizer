@@ -48,6 +48,8 @@ pub mod defaults {
     pub const MAGNET_MODE: bool = false;
     pub const CHART_THEME: &str = "paper";
     pub const TOOL_RAIL_COLLAPSED: bool = false;
+    /// The chart legend's indicator rows shown (not folded to a count).
+    pub const LEGEND_FOLDED: bool = false;
     pub const WATCHLIST_FRACTION: f64 = 0.24;
     /// Symbol / Last / Chg% column widths of the watchlist.
     pub const COL_WIDTHS: [f64; 3] = [130.0, 84.0, 66.0];
@@ -96,6 +98,7 @@ pub fn shipped() -> Value {
         "lightTheme": LIGHT_THEME,
         "darkTheme": DARK_THEME,
         "toolRailCollapsed": TOOL_RAIL_COLLAPSED,
+        "legendFolded": LEGEND_FOLDED,
         "extHoursColor": EXT_HOURS_COLOR,
         "extHoursOpacity": EXT_HOURS_OPACITY,
         "extPriceLine": EXT_PRICE_LINE,

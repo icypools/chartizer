@@ -86,6 +86,10 @@ final class Store {
     var extPriceLine = LocalPrefs.shared.bool("chart.extPriceLine") {
         didSet { if oldValue != extPriceLine { LocalPrefs.shared.set(extPriceLine, forKey: "chart.extPriceLine") } }
     }
+    /// The chart legend's indicator rows folded to a count (the chevron under the legend's first line).
+    var legendFolded = LocalPrefs.shared.bool("chart.legendFolded") {
+        didSet { LocalPrefs.shared.set(legendFolded, forKey: "chart.legendFolded") }
+    }
     var toolRailCollapsed = LocalPrefs.shared.bool("draw.railCollapsed") {
         didSet { LocalPrefs.shared.set(toolRailCollapsed, forKey: "draw.railCollapsed") }
     }
@@ -965,6 +969,7 @@ final class Store {
 
     /// Everything back to the shipped defaults (Defaults.swift). Watchlists, drawings and layouts are kept.
     func resetToDefaults() {
+        legendFolded = Defaults.legendFolded
         // The chart's options, indicators, moving averages, timeframe and preferences: the core resets a session that
         // holds the Store's chart (control.rs reset_to_defaults), and what it changed comes back through `take`.
         let c = CoreChart(dark: false)

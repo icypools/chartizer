@@ -248,6 +248,7 @@ enum CoreControl {
         if let v = m["flash_ticks"] as? Bool { LocalPrefs.shared.set(v, forKey: "flashTicks") }
         if let v = m["show_futures_names"] as? Bool { s.showFuturesNames = v }
         if let v = m["drawing_tools_folded"] as? Bool { s.toolRailCollapsed = v }
+        if let v = m["legend_folded"] as? Bool { s.legendFolded = v }
         if let v = m["extended_hours_color"] as? String { s.extHoursColor = v }
         if let v = m["extended_hours_opacity"] as? Double { s.extHoursOpacity = v }
         if let v = m["favorite_timeframes"] as? [String] {
