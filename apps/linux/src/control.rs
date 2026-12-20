@@ -84,7 +84,6 @@ pub fn set_enabled(on: bool) {
 /// The settings group with the switch, for the Settings window.
 pub fn settings_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
-        .title("AI control")
         .description("Lets AI assistants on this computer use Chartizer through the chartizer-mcp bridge. Only this user account can connect; each change can be undone.")
         .build();
     let row = adw::SwitchRow::builder().use_markup(false).title("Allow AI control (MCP)").active(running()).build();
@@ -781,11 +780,10 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 d
             });
             let section = args["section"].as_str();
-            // The sections in this Settings window's pages: General, Appearance, Chart and AI control are on "Chart".
             if let Some(page) = section.map(|s| match s {
                 "data" => "data-sources",
-                "sync" => "sync",
-                _ => "chart",
+                "appearance" | "chart" | "sync" | "ai" => s,
+                _ => "general",
             }) {
                 d.set_visible_page_name(page);
             }

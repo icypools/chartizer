@@ -143,9 +143,12 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     };
     let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
 
-    // General: appearance and themes.
-    let general = adw::PreferencesPage::builder().title("Chart").name("chart").icon_name("x-office-presentation-symbolic").build();
-    let look = adw::PreferencesGroup::builder().title("Appearance").build();
+    // The Mac's sections, in its order: General, Appearance, Chart, Data sources, Sync, AI control.
+    let general = adw::PreferencesPage::builder().title("General").name("general").icon_name("emblem-system-symbolic").build();
+    let appearance = adw::PreferencesPage::builder().title("Appearance").name("appearance").icon_name("applications-graphics-symbolic").build();
+    let chart = adw::PreferencesPage::builder().title("Chart").name("chart").icon_name("x-office-presentation-symbolic").build();
+    let ai = adw::PreferencesPage::builder().title("AI control").name("ai").icon_name("system-run-symbolic").build();
+    let look = adw::PreferencesGroup::builder().description("Each light theme has a matching dark one. Match system follows the desktop's appearance.").build();
     let appearances: Vec<(String, String)> = choices["appearances"].as_array().into_iter().flatten().map(|a| (a[0].as_str().unwrap_or("").into(), a[1].as_str().unwrap_or("").into())).collect();
     let mode = combo("Appearance", &appearances, &s("appearance"));
     {
@@ -174,12 +177,12 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
         });
         look.add(&row);
     }
-    general.add(&look);
-    general.add(&crate::themes::group(dialog, state, ui));
+    appearance.add(&look);
+    appearance.add(&crate::themes::group(dialog, state, ui));
 
     // Time: the chart's zone (search all zones), this device's time under it, empty bars on the right, extended hours
     // (bars, and the price line on daily and longer charts).
-    let time = adw::PreferencesGroup::builder().title("Time").build();
+    let time = adw::PreferencesGroup::new();
     let zone = adw::ActionRow::builder().use_markup(false).title("Time zone").subtitle(p["timeZoneTitle"].as_str().unwrap_or("")).activatable(true).build();
     zone.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     {
@@ -231,10 +234,10 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
         margin.connect_value_notify(move |r| set(&state, &ui, json!({"chart.rightMargin": r.value()})));
     }
     time.add(&margin);
-    general.add(&time);
+    chart.add(&time);
 
     // Watchlist: futures as "Corn · Dec 2026" under the ticker, and the tick flash.
-    let wl = adw::PreferencesGroup::builder().title("Watchlist").build();
+    let wl = adw::PreferencesGroup::builder().description("Settings are saved on this computer, in the Chartizer folder of your configuration folder.").build();
     let futures = adw::SwitchRow::builder().use_markup(false)
         .title("Show futures names")
         .subtitle("The contract under the ticker, as “Corn · Dec 2026”")
@@ -256,8 +259,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     wl.add(&flash);
     general.add(&wl);
-
-    general.add(&crate::control::settings_group());
+    ai.add(&crate::control::settings_group());
     let reset = adw::PreferencesGroup::new();
     let btn = gtk::Button::builder().label("Reset to defaults").halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
     {
@@ -280,8 +282,11 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     reset.add(&btn);
     general.add(&reset);
     dialog.add(&general);
-    dialog.add(&crate::sync::page(dialog, state, ui));
+    dialog.add(&appearance);
+    dialog.add(&chart);
     dialog.add(&crate::sources::page(dialog, state, ui));
+    dialog.add(&crate::sync::page(dialog, state, ui));
+    dialog.add(&ai);
 }
 
 /// Exchange, UTC, Local, recent zones, and every zone with a search field.
