@@ -15,7 +15,6 @@ namespace Chartizer;
 /// the header hide, and the drop-down then shows the current timeframe. Debug hook: CHARTIZER_POPUP=timeframes.</summary>
 public sealed partial class MainWindow
 {
-    private bool intervalChipsFit = true;
 
     private void InitTimeframes()
     {
@@ -59,7 +58,7 @@ public sealed partial class MainWindow
     private void UpdateIntervalLabel()
     {
         var current = Native.Interval(chart);
-        var chip = intervalChipsFit && IntervalChips.Children.OfType<ToggleButton>().Any(b => b.Tag as string == current);
+        var chip = IntervalChips.Children.OfType<ToggleButton>().Any(b => b.Tag as string == current && b.Visibility == Visibility.Visible);
         IntervalMore.Content = chip ? null : current;
     }
 
@@ -76,7 +75,8 @@ public sealed partial class MainWindow
         (PrefsButton, "Settings", "\uE713", () => _ = OpenPrefs()),
     };
 
-    /// <summary>Fits the header's controls beside the caption buttons: the timeframe chips go first, then the panel
+    /// <summary>Fits the header's controls beside the quote and the caption buttons: timeframe chips go first, one by
+    /// one from the last, then the panel
     /// buttons move, from the last, into the "More" menu (at 1024 px the header ran under the caption buttons).</summary>
     private void FitHeader(double width)
     {
@@ -84,17 +84,24 @@ public sealed partial class MainWindow
         var items = OverflowItems();
         foreach (var it in items) it.Button.Visibility = Visibility.Visible;
         OverflowButton.Visibility = Visibility.Collapsed;
-        IntervalChips.Visibility = Visibility.Visible;
-        var room = width - SideColumn.Width.Value - TitleBar.Padding.Right - Controls.Margin.Left - 8;
+        var chips = IntervalChips.Children.OfType<ToggleButton>().ToList();
+        foreach (var c in chips) c.Visibility = Visibility.Visible;
+        HeaderEnd.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var room = width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
         double Needed()
         {
             Controls.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             return Controls.DesiredSize.Width;
         }
-        intervalChipsFit = Needed() <= room;
-        IntervalChips.Visibility = intervalChipsFit ? Visibility.Visible : Visibility.Collapsed;
+        // As many chips as fit, the last first; the chart's own timeframe goes last of all (the drop-down names it then).
+        var current = Native.Interval(chart);
+        foreach (var c in chips.AsEnumerable().Reverse().OrderBy(c => c.Tag as string == current ? 1 : 0))
+        {
+            if (Needed() <= room) break;
+            c.Visibility = Visibility.Collapsed;
+        }
         var moved = 0;
-        if (!intervalChipsFit && Needed() > room)
+        if (Needed() > room)
         {
             OverflowButton.Visibility = Visibility.Visible;
             for (var k = items.Length - 1; k >= 0 && Needed() > room; k--)

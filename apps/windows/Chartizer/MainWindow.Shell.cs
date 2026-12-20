@@ -109,10 +109,51 @@ public sealed partial class MainWindow
     private void SetWatchlistShown(bool shown)
     {
         watchlistShown = shown;
-        var w = new GridLength(!shown ? 0 : Root.ActualWidth < 1150 ? 230 : 280);
-        SideColumn.Width = TitleSideColumn.Width = w;
-        Watchlist.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        var w = new GridLength(!shown ? 0 : Root.ActualWidth < 1150 ? 250 : 300);
+        SideColumn.Width = w;
+        SidePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        WatchlistToggle.IsChecked = shown;
         FitHeader(Root.ActualWidth);
+    }
+
+    /// <summary>The chart's symbol highlighted in the watchlist (the Mac's selected row), when the list has it.</summary>
+    private void SelectChartRow()
+    {
+        var sym = Native.Symbol(chart);
+        var row = rows.FirstOrDefault(r => !r.IsSection && r.Symbol == sym);
+        if (!ReferenceEquals(Watchlist.SelectedItem, row)) Watchlist.SelectedItem = row;
+    }
+
+    private void WatchlistToggle_Click(object sender, RoutedEventArgs e) => SetWatchlistShown(WatchlistToggle.IsChecked == true);
+
+    /// <summary>The toolbar's reload (Ctrl+R): the chart's bars and what goes with them, fetched again.</summary>
+    private void Reload_Click(object sender, RoutedEventArgs e) => Load(null, null);
+
+    /// <summary>The active symbol's last price and its day's change at the toolbar's right (the Mac's TopQuote), from
+    /// the watchlist's quotes; hidden for a symbol they don't cover.</summary>
+    private void ShowTopQuote()
+    {
+        var sym = Native.Symbol(chart);
+        var shown = false;
+        if (lastQuotes != null)
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(lastQuotes);
+            if (doc.RootElement.TryGetProperty(sym, out var q) && q.GetArrayLength() > 1)
+            {
+                double price = q[0].GetDouble(), prev = q[1].GetDouble();
+                var pc = prev != 0 ? (price - prev) / prev * 100 : 0;
+                var (up, down) = ChangeBrushes(IsDark);
+                QuotePrice.Text = Native.FormatPrice(price);
+                var ch = price - prev;
+                QuoteChange.Text = Root.ActualWidth < 1300 ? $"{(pc >= 0 ? "+" : "")}{pc:0.00}%"
+                    : $"{(ch >= 0 ? "+" : "−")}{Native.FormatPrice(Math.Abs(ch))} ({(pc >= 0 ? "+" : "")}{pc:0.00}%)";
+                QuoteChange.Foreground = pc >= 0 ? up : down;
+                shown = true;
+            }
+        }
+        var was = QuotePanel.Visibility == Visibility.Visible;
+        QuotePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        if (was != shown) FitHeader(Root.ActualWidth);
     }
 
     /// <summary>The dialogs open over the window (settings, panels: ContentDialogs).</summary>

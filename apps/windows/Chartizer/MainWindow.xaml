@@ -14,47 +14,55 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
-            <ColumnDefinition x:Name="SideColumn" Width="280" />
             <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="SideColumn" Width="300" />
         </Grid.ColumnDefinitions>
 
-        <!-- Title bar: app name over the watchlist, the chart's controls over the chart. -->
+        <!-- Title bar, across the window in the Mac toolbar's order: symbol and compare, timeframes, the chart's tools,
+             the panels; the quote and reload at the right, before the caption buttons. -->
         <Grid x:Name="TitleBar" Grid.ColumnSpan="2" Background="Transparent">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="TitleSideColumn" Width="280" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,0,0,0" VerticalAlignment="Center">
-                <FontIcon Glyph="&#xE9D2;" FontSize="16" />
-                <TextBlock Text="Chartizer" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+            <StackPanel x:Name="HeaderEnd" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,8,0">
+                <StackPanel x:Name="QuotePanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
+                    <TextBlock x:Name="QuotePrice" FontWeight="SemiBold" />
+                    <TextBlock x:Name="QuoteChange" />
+                </StackPanel>
+                <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Reload (Ctrl+R)" AutomationProperties.Name="Reload">
+                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                </Button>
             </StackPanel>
-            <StackPanel x:Name="Controls" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0,0,0">
-                <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="Symbol" Width="150" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
+            <StackPanel x:Name="Controls" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="12,0,0,0">
+                <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="Symbol" Width="128" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
+                <Button x:Name="CompareButton" ToolTipService.ToolTip="Compare with other symbols or formulas (Ctrl+Shift+K)" AutomationProperties.Name="Compare">
+                    <FontIcon Glyph="&#xE710;" FontSize="14" />
+                </Button>
                 <!-- Starred timeframes as chips, then every timeframe in groups (stars there pick the chips). -->
                 <StackPanel x:Name="IntervalChips" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
                 <DropDownButton x:Name="IntervalMore" ToolTipService.ToolTip="All timeframes" MinWidth="0" Padding="8,4" />
-                <ComboBox x:Name="TypeBox" Width="140" SelectionChanged="TypeBox_SelectionChanged" ToolTipService.ToolTip="Chart type" />
+                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" ToolTipService.ToolTip="Chart type" />
                 <Button x:Name="StyleButton" Click="StyleButton_Click" ToolTipService.ToolTip="Chart style settings">
                     <FontIcon Glyph="&#xE790;" FontSize="14" />
                 </Button>
+                <Button x:Name="LayoutButton" Content="Layout" Click="LayoutButton_Click" ToolTipService.ToolTip="Saved layouts" />
+                <Button x:Name="GridButton" Click="GridButton_Click" ToolTipService.ToolTip="Charts in the window">
+                    <FontIcon Glyph="&#xF0E2;" FontSize="14" />
+                </Button>
+                <ToggleButton x:Name="WatchlistToggle" IsChecked="True" Click="WatchlistToggle_Click" ToolTipService.ToolTip="Show or hide the watchlist" AutomationProperties.Name="Watchlist panel">
+                    <FontIcon Glyph="&#xE90D;" FontSize="14" />
+                </ToggleButton>
                 <DropDownButton x:Name="StudiesButton" Content="Indicators" ToolTipService.ToolTip="Indicators (Ctrl+/)">
                     <DropDownButton.Flyout>
                         <MenuFlyout x:Name="StudiesMenu" Placement="Bottom" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <Button x:Name="GridButton" Click="GridButton_Click" ToolTipService.ToolTip="Charts in the window">
-                    <FontIcon Glyph="&#xF0E2;" FontSize="14" />
-                </Button>
-                <Button x:Name="LayoutButton" Content="Layout" Click="LayoutButton_Click" ToolTipService.ToolTip="Saved layouts" />
-                <Button x:Name="CompareButton" Content="Compare" ToolTipService.ToolTip="Compare with other symbols or formulas" />
                 <Button x:Name="ChartSettingsButton" Click="ChartSettings_Click" ToolTipService.ToolTip="Indicator and moving average settings">
                     <FontIcon Glyph="&#xE9E9;" FontSize="14" />
                 </Button>
                 <Button x:Name="FinancialsButton" Click="Financials_Click" ToolTipService.ToolTip="Financials (Ctrl+E)">
                     <FontIcon Glyph="&#xE9D2;" FontSize="14" />
-                </Button>
-                <Button x:Name="CurveButton" Click="Curve_Click" ToolTipService.ToolTip="Futures curve">
-                    <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                 </Button>
                 <Button x:Name="OptionsButton" Click="Options_Click" ToolTipService.ToolTip="Options (Ctrl+O)">
                     <FontIcon Glyph="&#xE8FD;" FontSize="14" />
@@ -64,6 +72,9 @@
                 </Button>
                 <Button x:Name="ScreenerButton" Click="Screener_Click" ToolTipService.ToolTip="Screener">
                     <FontIcon Glyph="&#xE71C;" FontSize="14" />
+                </Button>
+                <Button x:Name="CurveButton" Click="Curve_Click" ToolTipService.ToolTip="Futures curve">
+                    <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                 </Button>
                 <Button x:Name="PrefsButton" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
@@ -78,9 +89,10 @@
             </StackPanel>
         </Grid>
 
-        <!-- Watchlist on Mica: the list picker / menu and + above it. -->
-        <Grid Grid.Row="1">
+        <!-- Watchlist on Mica, right of the chart: the list picker / menu and + above it. -->
+        <Grid x:Name="SidePanel" Grid.Row="1" Grid.Column="1">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -111,14 +123,23 @@
                       VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" Margin="10,0,8,6">
             <StackPanel x:Name="ListStrip" Orientation="Horizontal" Spacing="6" />
         </ScrollViewer>
-        <ListView x:Name="Watchlist" Grid.Row="2" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Watchlist_ItemClick" Padding="4,0,4,8"
+        <!-- Column titles over the rows (the Mac's ColumnHeader). -->
+        <Grid Grid.Row="2" Margin="24,0,20,2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="58" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Symbol" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Grid.Column="1" Text="Last" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Grid.Column="2" Text="Chg%" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+        </Grid>
+        <ListView x:Name="Watchlist" Grid.Row="3" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Watchlist_ItemClick" Padding="4,0,4,8"
                   CanDragItems="True" CanReorderItems="True" AllowDrop="True"
                   DragItemsStarting="Watchlist_DragItemsStarting" DragItemsCompleted="Watchlist_DragItemsCompleted">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Row" xmlns:local="using:Chartizer">
                     <Grid Background="Transparent" RightTapped="Row_RightTapped" Holding="Row_Holding">
-                        <!-- The tick flash: the row tinted up / down for a moment (MainWindow.Watchlist.cs). -->
-                        <Border Background="{x:Bind FlashBrush, Mode=OneWay}" CornerRadius="4" />
                         <!-- The symbol's flag: a bar in its color at the row's left edge (MainWindow.Flags.cs). -->
                         <Border Background="{x:Bind FlagBrush, Mode=OneWay}" Visibility="{x:Bind FlagVisibility, Mode=OneWay}" Width="3" Height="16"
                                 CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-2,0,0,0"
@@ -127,9 +148,9 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <!-- Room for a whole ticker ("COINBASE" names aside): the price column gives way first. -->
-                                <ColumnDefinition Width="*" MinWidth="84" />
+                                <ColumnDefinition Width="*" MinWidth="64" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="62" />
+                                <ColumnDefinition Width="58" />
                             </Grid.ColumnDefinitions>
                             <!-- The ticker's logo (MainWindow.Logos.cs); a section header has the collapse chevron here. -->
                             <ContentPresenter Content="{x:Bind Logo, Mode=OneWay}" VerticalAlignment="Center" />
@@ -144,7 +165,11 @@
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind Price, Mode=OneWay}" HorizontalAlignment="Right" />
+                                <!-- The tick flash: a rounded patch behind the price, tinted up / down for a moment
+                                     (MainWindow.Watchlist.cs; the Mac's tickFlash). -->
+                                <Border Background="{x:Bind FlashBrush, Mode=OneWay}" CornerRadius="6" Padding="5,0" Margin="0,0,-5,0" HorizontalAlignment="Right">
+                                    <TextBlock Text="{x:Bind Price, Mode=OneWay}" />
+                                </Border>
                                 <!-- Pre- / post-market price under the last one. -->
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{x:Bind ExtVisibility, Mode=OneWay}">
                                     <TextBlock Text="{x:Bind Ext, Mode=OneWay}" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -161,7 +186,7 @@
         </Grid>
 
         <!-- The chart on a solid card. -->
-        <Border x:Name="ChartCard" Grid.Row="1" Grid.Column="1" Margin="0,0,8,8" CornerRadius="8" BorderThickness="1"
+        <Border x:Name="ChartCard" Grid.Row="1" Margin="8,0,0,8" CornerRadius="8" BorderThickness="1"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource LayerFillColorDefaultBrush}">
             <Grid x:Name="ChartGrid">
                 <win2d:CanvasControl x:Name="Canvas" Draw="Canvas_Draw"

@@ -434,7 +434,7 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The flash (Mac): the row tinted at strength × level, level 1 for a step, then half for a step, then
+    /// <summary>The flash (Mac): the patch behind the price tinted at strength × level, level 1 for a step, then half for a step, then
     /// fading out over a step.</summary>
     private void StepFlashes()
     {
@@ -471,7 +471,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The second line of each row: "Corn · Dec 2026" for futures (the legend label with "Show futures names"
-    /// off), the company or fund name once known.</summary>
+    /// off), a coin's or an index's name once known; none for a company or fund that has its own logo.</summary>
     private void RefreshNames()
     {
         var syms = rows.Where(r => !r.IsSection).Select(r => r.Symbol).Distinct().ToList();
@@ -488,7 +488,10 @@ public sealed partial class MainWindow
         foreach (var row in rows)
         {
             if (row.IsSection) continue;
-            row.Subtitle = (string?)names[row.Symbol]?["subtitle"] ?? "";
+            // A company or fund with its own logo shows no name (the Mac's WatchRow); coins, futures and the rest do.
+            var k = LogoKind(row.Symbol);
+            var company = (string?)k["kind"] == "remote" && !((string?)k["key"] ?? "").StartsWith("coin-");
+            row.Subtitle = company ? "" : (string?)names[row.Symbol]?["subtitle"] ?? "";
             var d = names[row.Symbol]?["delay"];
             row.Delay = (string?)d?["badge"] ?? "";
             row.DelayTip = (string?)d?["tooltip"] ?? "";

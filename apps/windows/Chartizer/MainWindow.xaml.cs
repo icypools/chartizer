@@ -157,12 +157,11 @@ public sealed partial class MainWindow : Window
         // A narrower watchlist in small windows, so the chart's controls fit beside the caption buttons.
         Root.SizeChanged += (_, e) =>
         {
-            var w = new GridLength(!watchlistShown ? 0 : e.NewSize.Width < 1150 ? 230 : 280);
-            SideColumn.Width = TitleSideColumn.Width = w;
+            var w = new GridLength(!watchlistShown ? 0 : e.NewSize.Width < 1150 ? 250 : 300);
+            SideColumn.Width = w;
             // Narrow windows: the text buttons become compact (their tooltips keep the names).
             var narrow = e.NewSize.Width < 1300;
             StudiesButton.Content = narrow ? "ƒx" : "Indicators";
-            CompareButton.Content = narrow ? "vs" : "Compare";
             LayoutButton.Content = narrow ? new FontIcon { Glyph = "\uE81E", FontSize = 14 } : "Layout";
             FitHeader(e.NewSize.Width);
         };
@@ -272,6 +271,7 @@ public sealed partial class MainWindow : Window
         FillQuotes(null);
         RefreshNames();
         ApplyFlags();
+        SelectChartRow();
     }
 
     private string? lastQuotes;
@@ -313,6 +313,7 @@ public sealed partial class MainWindow : Window
             r.ExtBrush = xc >= 0 ? up : down;
         }
         ShowMissing();
+        ShowTopQuote();
     }
 
     private void Watchlist_ItemClick(object sender, ItemClickEventArgs e)
@@ -346,6 +347,10 @@ public sealed partial class MainWindow : Window
         Legend.Text = Native.Legend(chart);
         // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
         AppWindow.Title = $"{Native.Display(Native.Symbol(chart))} · {Native.Interval(chart)}";
+        ShowTopQuote();
+        SelectChartRow();
+        // The search box names the chart's symbol while it is empty (the Mac's symbol button).
+        SymbolBox.PlaceholderText = Native.Display(Native.Symbol(chart));
         if (tabGroup != null) RefreshTabStrips();
         Canvas.Invalidate();
         // The chart's symbol is kept live whether or not the watchlist has it.
