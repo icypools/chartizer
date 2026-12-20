@@ -42,6 +42,12 @@ CHARTIZER_DIST=/tmp/out ./build.sh mac   # the same as the first, into /tmp/out/
 open dist/Chartizer.app
 ```
 
+A local build is signed ad hoc, so to the Keychain every build is a new app and macOS asks again before it hands over
+the saved broker keys. With a self-signed code-signing certificate named "Chartizer Local Signing" in your login
+keychain (Keychain Access → Certificate Assistant → Create a Certificate: Self-Signed Root, Code Signing; another
+name with `CHARTIZER_SIGN_IDENTITY`), `--install` signs the installed copy with it and one "Always Allow" lasts. The
+certificate and its key stay in the keychain, never in the repository.
+
 `swift build --package-path apps/apple` / `swift test --package-path apps/apple` need
 `apps/apple/build/rust/ChartizerFFI.xcframework` (made by `scripts/build-rust-core.sh macos` or `./build.sh mac`) and stop
 with a message saying so when it is missing. The Swift code is the shell (views, windows, menus, platform services)

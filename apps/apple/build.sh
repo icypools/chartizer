@@ -83,6 +83,22 @@ if [[ $INSTALL == 1 ]]; then
     echo "error: Chartizer was opened during the build: quit it, then run ./build.sh mac --install again." >&2
     exit 1
   fi
+  # The installed copy keeps one identity across builds when this Mac has a code-signing certificate of that name
+  # (CHARTIZER_SIGN_IDENTITY, default "Chartizer Local Signing"; docs/build.md): the Keychain then goes on trusting
+  # it with the saved broker keys. Without one, or while macOS still waits for the first "Always Allow" on the
+  # certificate's key (20 seconds), the app stays signed ad hoc.
+  ID="${CHARTIZER_SIGN_IDENTITY:-Chartizer Local Signing}"
+  if security find-identity -p codesigning 2>/dev/null | grep -qF "\"$ID\""; then
+    codesign --force -s "$ID" "$APP" 2>/dev/null & SIGN=$!
+    ( sleep 20; kill $SIGN 2>/dev/null ) & WATCH=$!
+    if wait $SIGN 2>/dev/null; then
+      echo "Signed as $ID"
+    else
+      codesign --force -s - "$APP"
+      echo "note: not signed as $ID (allow codesign to use its key in the macOS prompt, with Always Allow); signed ad hoc"
+    fi
+    kill $WATCH 2>/dev/null || true
+  fi
   rm -rf "$DEST"
   ditto "$APP" "$DEST"
   echo "Installed $DEST"
