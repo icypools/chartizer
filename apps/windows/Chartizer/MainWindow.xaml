@@ -27,7 +27,10 @@
             </Grid.ColumnDefinitions>
             <StackPanel x:Name="HeaderEnd" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,8,0">
                 <StackPanel x:Name="QuotePanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False">
-                    <TextBlock x:Name="QuotePrice" FontWeight="SemiBold" />
+                    <!-- The price flashes in a pill on a tick, as the watchlist's (the Mac's TopQuote, tickFlash pill). -->
+                    <Border x:Name="QuoteFlash" CornerRadius="6" Padding="5,0" Margin="-5,0,0,0">
+                        <TextBlock x:Name="QuotePrice" FontWeight="SemiBold" />
+                    </Border>
                     <TextBlock x:Name="QuoteChange" />
                 </StackPanel>
                 <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Reload (Ctrl+R)" AutomationProperties.Name="Reload">
@@ -35,7 +38,13 @@
                 </Button>
             </StackPanel>
             <StackPanel x:Name="Controls" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center" Margin="12,0,0,0">
-                <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="Symbol" Width="128" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
+                <!-- The chart's symbol with its logo (the Mac's symbol button); a click, Ctrl+K or typing turns it into the
+                     search box, which goes back to the symbol when it loses focus (MainWindow.Search.cs). -->
+                <Grid>
+                    <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="Symbol" Width="128" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
+                    <Button x:Name="SymbolChip" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,0"
+                            Click="SymbolChip_Click" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" AutomationProperties.Name="Symbol search" />
+                </Grid>
                 <Button x:Name="CompareButton" ToolTipService.ToolTip="Compare with other symbols or formulas (Ctrl+Shift+K)" AutomationProperties.Name="Compare">
                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                 </Button>

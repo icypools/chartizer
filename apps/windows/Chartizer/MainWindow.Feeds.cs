@@ -13,8 +13,14 @@ namespace Chartizer;
 /// perpetual shows its funding and open interest beside the button, refreshed every 30 s.</summary>
 public sealed partial class MainWindow
 {
-    private readonly Button feedButton = new() { Content = "Feed", Visibility = Visibility.Collapsed };
-    private readonly TextBlock perpText = new() { VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7, Visibility = Visibility.Collapsed };
+    /// <summary>A crypto symbol's or an index name's source label as a menu to pick the source, in the source pill
+    /// (the Mac's CryptoFeedLabel / IndexFeedLabel), in place of the plain text.</summary>
+    private readonly Button feedButton = new()
+    {
+        Visibility = Visibility.Collapsed, Padding = new Thickness(0), MinHeight = 0, FontSize = 12, BorderThickness = new Thickness(0),
+        Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
+    };
+    private readonly TextBlock perpText = new() { FontSize = 12, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
     /// <summary>The chart's source label, bottom left of the chart, always shown (the Mac's SourceLabel): one rule for
     /// every symbol, the core's source::label: "Yahoo · pre-market", "E*TRADE · after hours · Yahoo history" (the live
     /// quote's source, the freshest, and the session that source reports; the history's source when it differs), a
@@ -40,12 +46,6 @@ public sealed partial class MainWindow
         Call(new JsonObject { ["fn"] = "cryptoFeedsLoad", ["prefs"] = prefs, ["cacheDir"] = CryptoCacheDir });
         ToolTipService.SetToolTip(feedButton, "Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.");
         feedButton.Click += async (_, _) => await ShowFeedMenu();
-        // The header's StackPanel by name (an element's Parent isn't set yet while the window is being built).
-        var p = Controls;
-        {
-            p.Children.Insert(p.Children.IndexOf(CompareButton) + 1, feedButton);
-            p.Children.Insert(p.Children.IndexOf(feedButton) + 1, perpText);
-        }
         // Bottom left of the chart, above the time axis and right of the drawing strip (the scale capsule is bottom right).
         // The red mark once a broker's reconnect prompt was closed (InitDataSources' poll shows it): to Data sources.
         sourceWarning.Click += (_, _) => _ = OpenDataSources();
@@ -53,6 +53,8 @@ public sealed partial class MainWindow
         var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         sourceRow.Children.Add(sourceWarning);
         sourceRow.Children.Add(sourceText);
+        sourceRow.Children.Add(feedButton);
+        sourceRow.Children.Add(perpText);
         sourceBadge = new Border
         {
             Child = sourceRow, Padding = new Thickness(10, 2, 10, 3), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
@@ -70,7 +72,7 @@ public sealed partial class MainWindow
     /// <summary>The active chart's index sources (null: not an index name).</summary>
     private static JsonObject? IndexFeeds(string symbol) => Call(new { fn = "indexFeeds", symbol }) as JsonObject;
 
-    /// <summary>"funding 0.0013%/1h · OI $1.24B" beside the Feed button when the chart shows a perpetual (a crypto perp,
+    /// <summary>"funding 0.0013%/1h · OI $1.24B" beside the source in the pill when the chart shows a perpetual (a crypto perp,
     /// its picked perp feed, or an index name showing its Hyperliquid perp).</summary>
     private async Task RefreshPerpLine()
     {
@@ -90,13 +92,24 @@ public sealed partial class MainWindow
         perpText.Visibility = line is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>The source pill's menu label: the source's text and a chevron.</summary>
+    private string? feedText;
+
+    private void SetFeedText(string text)
+    {
+        if (text == feedText) return;
+        feedText = text;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        row.Children.Add(new TextBlock { Text = text, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 });
+        row.Children.Add(new FontIcon { Glyph = "\uE70D", FontSize = 9, Opacity = 0.75 });
+        feedButton.Content = row;
+    }
+
     private void SyncFeedButton()
     {
         var sym = Native.Symbol(chart);
         var index = IndexFeeds(sym);
         feedButton.Visibility = IsCrypto(sym) || index != null ? Visibility.Visible : Visibility.Collapsed;
-        // An index name: the source in use and its freshness, as the Mac's label.
-        feedButton.Content = index != null ? $"{(string?)index["in_use_source"]} · {(string?)index["in_use_freshness"]}" : "Feed";
         ToolTipService.SetToolTip(feedButton, index != null
             ? $"{(string?)index["index"]}: pick where the prices come from. The perpetual, the future and the cash index are different series (funding, basis), so the chart shows one at a time."
             : "Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.");
@@ -111,11 +124,15 @@ public sealed partial class MainWindow
     {
         sourceShownAt = Environment.TickCount64;
         var label = (string?)Call(new { fn = "sourceLabel", symbol = Native.Symbol(chart) })?["label"];
+        // A symbol with sources to pick (crypto, an index name): the label is the menu's button.
+        var menu = feedButton.Visibility == Visibility.Visible;
         sourceText.Text = label ?? "";
+        sourceText.Visibility = menu ? Visibility.Collapsed : Visibility.Visible;
+        if (menu) SetFeedText(label ?? "Feed");
         if (sourceBadge == null) return;
-        sourceBadge.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
-        // Clicks go through to the chart unless the warning is there to take one.
-        sourceBadge.IsHitTestVisible = sourceWarning.Visibility == Visibility.Visible;
+        sourceBadge.Visibility = string.IsNullOrEmpty(label) && !menu ? Visibility.Collapsed : Visibility.Visible;
+        // Clicks go through to the chart unless the warning or the menu is there to take one.
+        sourceBadge.IsHitTestVisible = menu || sourceWarning.Visibility == Visibility.Visible;
     }
 
     /// <summary>New quotes from the stream: the source label again (the quote's source and session), at most once a
@@ -153,7 +170,6 @@ public sealed partial class MainWindow
                 fly.Items.Add(item);
             }
         }
-        if ((string?)m["source"] is { } src) feedButton.Content = src;
         fly.ShowAt(feedButton);
     }
 

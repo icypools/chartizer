@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace Chartizer;
@@ -92,6 +93,24 @@ public sealed partial class MainWindow
                 if (c is Border { Child: FrameworkElement list }) list.MinWidth = 560;
             }
         };
+        // The box under the chip doesn't show through it.
+        SymbolChip.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => SymbolBox.Opacity = SymbolChip.Visibility == Visibility.Visible ? 0 : 1);
+        SymbolBox.Opacity = 0;
+        // The search box shows while it has focus; then the symbol chip again (Escape, a choice, a click elsewhere).
+        SymbolBox.GotFocus += (_, _) => SymbolChip.Visibility = Visibility.Collapsed;
+        SymbolBox.LostFocus += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (SymbolBox.IsSuggestionListOpen) return;
+            if (FocusManager.GetFocusedElement(Root.XamlRoot) is DependencyObject f && IsInside(f, SymbolBox)) return;
+            SymbolBox.Text = "";
+            SymbolChip.Visibility = Visibility.Visible;
+        });
+        SymbolBox.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Escape) return;
+            e.Handled = true;
+            LeaveSearch();
+        };
         SymbolBox.TextChanged += async (box, args) =>
         {
             if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
@@ -140,5 +159,50 @@ public sealed partial class MainWindow
             if (FindPopup(c) is { } found) return found;
         }
         return null;
+    }
+
+    /// <summary>The symbol chip: the chart's logo, its symbol and the delayed mark ("D", "EOD"), as the Mac's symbol
+    /// button; the search box under it takes over while it has focus.</summary>
+    private void ShowSymbolChip()
+    {
+        var sym = Native.Symbol(chart);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        row.Children.Add(Logo(sym, 16));
+        row.Children.Add(new TextBlock { Text = Native.Display(sym), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140, VerticalAlignment = VerticalAlignment.Center });
+        var d = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "symbolNames", ["symbols"] = new JsonArray(sym), ["futuresNames"] = futuresNamesPref }.ToJsonString()))?[sym]?["delay"];
+        if ((string?)d?["badge"] is { Length: > 0 } badge)
+        {
+            var mark = new TextBlock { Text = badge, FontSize = 8, FontWeight = Microsoft.UI.Text.FontWeights.Bold, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 2, 0, 0) };
+            mark.Foreground = (string?)d["kind"] == "delayed" ? new SolidColorBrush(ParseColor("#FF9800")) : Secondary;
+            row.Children.Add(mark);
+        }
+        SymbolChip.Content = row;
+        // As wide as the symbol needs (never narrower than the search box).
+        SymbolChip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        SymbolBox.Width = Math.Max(128, SymbolChip.DesiredSize.Width);
+        if (FocusManager.GetFocusedElement(Root.XamlRoot) is not DependencyObject f || !IsInside(f, SymbolBox))
+            SymbolChip.Visibility = Visibility.Visible;
+    }
+
+    private static bool IsInside(DependencyObject e, DependencyObject parent)
+    {
+        for (var x = e; x != null; x = VisualTreeHelper.GetParent(x)) if (x == parent) return true;
+        return false;
+    }
+
+    /// <summary>Back from the search box to the symbol chip (the chip takes the focus).</summary>
+    private void LeaveSearch()
+    {
+        searchToken++;
+        SymbolBox.Text = "";
+        SymbolBox.ItemsSource = null;
+        SymbolChip.Visibility = Visibility.Visible;
+        SymbolChip.Focus(FocusState.Programmatic);
+    }
+
+    private void SymbolChip_Click(object sender, RoutedEventArgs e)
+    {
+        SymbolBox.Text = "";
+        SymbolBox.Focus(FocusState.Programmatic);
     }
 }

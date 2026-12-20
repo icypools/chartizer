@@ -109,8 +109,7 @@ public sealed partial class MainWindow
     private void SetWatchlistShown(bool shown)
     {
         watchlistShown = shown;
-        var w = new GridLength(!shown ? 0 : Root.ActualWidth < 1150 ? 250 : 300);
-        SideColumn.Width = w;
+        SideColumn.Width = new GridLength(shown ? 300 : 0);
         SidePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         WatchlistToggle.IsChecked = shown;
         FitHeader(Root.ActualWidth);

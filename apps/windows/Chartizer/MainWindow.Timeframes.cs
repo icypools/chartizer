@@ -75,9 +75,20 @@ public sealed partial class MainWindow
         (PrefsButton, "Settings", "\uE713", () => _ = OpenPrefs()),
     };
 
-    /// <summary>Fits the header's controls beside the quote and the caption buttons: timeframe chips go first, one by
-    /// one from the last, then the panel
-    /// buttons move, from the last, into the "More" menu (at 1024 px the header ran under the caption buttons).</summary>
+    private bool fitQueued;
+
+    /// <summary>Fits the header again once the current change has laid out: after something in it changed width (the
+    /// feed button's source, the perpetual's line, the quote).</summary>
+    private void QueueFit()
+    {
+        if (fitQueued) return;
+        fitQueued = true;
+        DispatcherQueue.TryEnqueue(() => { fitQueued = false; FitHeader(Root.ActualWidth); });
+    }
+
+    /// <summary>Fits the header's controls beside the quote and the caption buttons (at 1024 px the header ran under
+    /// the caption buttons): Indicators and Layout go compact, then the panel buttons move, from the last, into the
+    /// "More" menu, then the timeframe chips go one by one from the last, then the chart type box.</summary>
     private void FitHeader(double width)
     {
         if (width <= 0) { UpdateIntervalLabel(); return; }
@@ -86,6 +97,7 @@ public sealed partial class MainWindow
         OverflowButton.Visibility = Visibility.Collapsed;
         var chips = IntervalChips.Children.OfType<ToggleButton>().ToList();
         foreach (var c in chips) c.Visibility = Visibility.Visible;
+        TypeBox.Visibility = Visibility.Visible;
         HeaderEnd.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var room = width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
         double Needed()
@@ -93,13 +105,15 @@ public sealed partial class MainWindow
             Controls.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             return Controls.DesiredSize.Width;
         }
-        // As many chips as fit, the last first; the chart's own timeframe goes last of all (the drop-down names it then).
-        var current = Native.Interval(chart);
-        foreach (var c in chips.AsEnumerable().Reverse().OrderBy(c => c.Tag as string == current ? 1 : 0))
+        // First the text buttons go compact (their tooltips keep the names).
+        StudiesButton.Content = "Indicators";
+        LayoutButton.Content = "Layout";
+        if (Needed() > room)
         {
-            if (Needed() <= room) break;
-            c.Visibility = Visibility.Collapsed;
+            StudiesButton.Content = "ƒx";
+            LayoutButton.Content = new FontIcon { Glyph = "\uE81E", FontSize = 14 };
         }
+        // Then the panel buttons move, from the last, into the More menu (the timeframes stay buttons, as on the Mac).
         var moved = 0;
         if (Needed() > room)
         {
@@ -111,6 +125,16 @@ public sealed partial class MainWindow
             }
         }
         if (moved == 0) OverflowButton.Visibility = Visibility.Collapsed;
+        // Then as many timeframe chips as fit, the last first; the chart's own timeframe goes last of all (the drop-down
+        // names it then).
+        var current = Native.Interval(chart);
+        foreach (var c in chips.AsEnumerable().Reverse().OrderBy(c => c.Tag as string == current ? 1 : 0))
+        {
+            if (Needed() <= room) break;
+            c.Visibility = Visibility.Collapsed;
+        }
+        // Still too wide (the narrowest windows): the chart type box goes (the chart style dialog has the same picker).
+        if (Needed() > room) TypeBox.Visibility = Visibility.Collapsed;
         OverflowMenu.Items.Clear();
         foreach (var it in items.Where(i => i.Button.Visibility == Visibility.Collapsed))
         {

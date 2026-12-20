@@ -457,6 +457,7 @@ public sealed partial class MainWindow
             }
             foreach (var row in rows)
                 if (!row.IsSection && row.Symbol == sym) row.FlashBrush = brush;
+            if (sym == Native.Symbol(chart)) QuoteFlash.Background = brush;
             if (level <= 0) flashes.Remove(sym);
         }
         if (flashes.Count == 0) flashTimer.Stop();
@@ -468,6 +469,7 @@ public sealed partial class MainWindow
         flashHold = null;
         flashTimer.Stop();
         foreach (var row in rows) if (row.FlashBrush != null) row.FlashBrush = null;
+        QuoteFlash.Background = null;
     }
 
     /// <summary>The second line of each row: "Corn · Dec 2026" for futures (the legend label with "Show futures names"

@@ -154,17 +154,11 @@ public sealed partial class MainWindow : Window
         TypeBox.SelectedIndex = Math.Max(0, TypeBox.Items.IndexOf((string?)Cmd(new { cmd = "chartStyle" })?["style"]?["type"]));
         syncingHeader = false;
 
-        // A narrower watchlist in small windows, so the chart's controls fit beside the caption buttons.
-        Root.SizeChanged += (_, e) =>
-        {
-            var w = new GridLength(!watchlistShown ? 0 : e.NewSize.Width < 1150 ? 250 : 300);
-            SideColumn.Width = w;
-            // Narrow windows: the text buttons become compact (their tooltips keep the names).
-            var narrow = e.NewSize.Width < 1300;
-            StudiesButton.Content = narrow ? "ƒx" : "Indicators";
-            LayoutButton.Content = narrow ? new FontIcon { Glyph = "\uE81E", FontSize = 14 } : "Layout";
-            FitHeader(e.NewSize.Width);
-        };
+        // The header's controls fit beside the caption buttons at every width (the watchlist stays 300 wide: narrower,
+        // a row with an after-hours line cut off its Chg%).
+        Root.SizeChanged += (_, e) => FitHeader(e.NewSize.Width);
+        // The quote's width changes with the price: the controls beside it fit again.
+        HeaderEnd.SizeChanged += (_, e) => { if (e.PreviousSize.Width != e.NewSize.Width) QueueFit(); };
         InitTimeframes();
         BuildDrawTools();
         BuildCompare();
@@ -349,8 +343,8 @@ public sealed partial class MainWindow : Window
         AppWindow.Title = $"{Native.Display(Native.Symbol(chart))} · {Native.Interval(chart)}";
         ShowTopQuote();
         SelectChartRow();
-        // The search box names the chart's symbol while it is empty (the Mac's symbol button).
-        SymbolBox.PlaceholderText = Native.Display(Native.Symbol(chart));
+        // The chart's symbol with its logo over the search box (the Mac's symbol button).
+        ShowSymbolChip();
         if (tabGroup != null) RefreshTabStrips();
         Canvas.Invalidate();
         // The chart's symbol is kept live whether or not the watchlist has it.
@@ -508,9 +502,7 @@ public sealed partial class MainWindow : Window
         var s = args.ChosenSuggestion is Grid { Tag: Hit h } ? h.Symbol
             : (sender.ItemsSource as List<Grid>)?.FirstOrDefault()?.Tag is Hit first ? first.Symbol : args.QueryText.Trim();
         if (s.Length == 0) return;
-        searchToken++;
-        sender.Text = "";
-        sender.ItemsSource = null;
+        LeaveSearch();
         Load(s, null);
     }
 
