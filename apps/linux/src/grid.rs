@@ -302,14 +302,9 @@ pub fn place_legend(st: &crate::State, legend_box: &gtk::Box) {
 
 /// Puts the legend and compare chips over the active chart, and the header controls in step with it.
 pub fn sync_ui(state: &Shared, ui: &Rc<Ui>) {
-    let (frame, legend, kind) = {
-        let st = state.borrow();
-        let f = st.grid.frames.get(st.grid.active).copied().filter(|_| st.grid.frames.len() > 1).unwrap_or((0.0, 0.0, 0.0, 0.0));
-        (f, st.s.legend(), st.s.chart.style.kind)
-    };
-    let _ = frame;
+    let kind = state.borrow().s.chart.style.kind;
     place_legend(&state.borrow(), &ui.legend_box);
-    ui.legend.set_text(&legend);
+    crate::legend::refresh(state, ui);
     crate::toolbar::refresh(state, ui);
     crate::timeframes::refresh(state, ui);
     crate::scale::refresh(state, ui);

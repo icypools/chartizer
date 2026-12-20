@@ -1229,6 +1229,8 @@ impl Session {
             }
             // Timeframes: picker groups, stars (prefs.json "tf.favorites": save prefs after a change).
             "timeframes" => self.timeframes_json(),
+            // The legend's indicator rows at the crosshair (legend_rows.rs).
+            "legendRows" => self.legend_rows(),
             "toggleFavorite" => {
                 let ok = self.prefs.toggle_favorite(v["interval"].as_str().unwrap_or(""));
                 let mut r = self.timeframes_json();

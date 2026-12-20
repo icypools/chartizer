@@ -507,6 +507,9 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     if let Some(on) = ch["toolRailCollapsed"].as_bool() {
         crate::draw_tools::set_folded(on);
     }
+    if let Some(on) = ch["legendFolded"].as_bool() {
+        crate::legend::set_folded(on);
+    }
     if ch["prefsFile"].is_string() {
         // update_indicator's save_as_default / reset write the saved indicator defaults there.
         crate::prefs::load_study_defaults(state);

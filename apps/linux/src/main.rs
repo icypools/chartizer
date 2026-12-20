@@ -19,6 +19,7 @@ mod options;
 mod portfolios;
 mod financials;
 mod grid;
+mod legend;
 mod search;
 mod dates;
 mod draw_tools;
@@ -157,6 +158,9 @@ pub(crate) struct Ui {
     /// The lists side by side (lists.rs `rebuild_tabs`).
     list_tabs: gtk::Box,
     legend_box: gtk::Box,
+    /// The legend's indicator rows and the button that folds them (legend.rs).
+    legend_rows: gtk::Box,
+    legend_fold: gtk::Button,
     /// The starred timeframes' chips and the full picker.
     tf: timeframes::Widgets,
     /// The scale toggles at the chart's bottom right.
@@ -280,7 +284,7 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
             }
             Err(_) => {}
         }
-        ui.legend.set_text(&st.s.legend());
+        legend::show(&ui, &st.s);
         drop(st);
         ui.area.queue_draw();
         if fetch_extras {
@@ -529,6 +533,9 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let compare_chips = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).margin_start(10).build();
     let legend_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Start).build();
     legend_box.append(&legend);
+    let (legend_rows, legend_fold) = legend::widgets();
+    legend_box.append(&legend_rows);
+    legend_box.append(&legend_fold);
     legend_box.append(&compare_chips);
     legend_box.append(&feeds::perp_label(&state));
     overlay.add_overlay(&legend_box);
@@ -645,7 +652,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     };
     page.set_title("Chartizer");
 
-    let ui = Rc::new(Ui { area: area.clone(), legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
+    let ui = Rc::new(Ui { area: area.clone(), legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), legend_rows, legend_fold, tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
     // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs; the core decides when and which).
     {
         let (state, weak) = (state.clone(), Rc::downgrade(&ui));
@@ -1029,7 +1036,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             let mut st = state.borrow_mut();
             grid::hover(&mut st, Some((x, y)));
             grid::set_cursor(&ui.area, &st, x, y);
-            ui.legend.set_text(&st.s.legend());
+            legend::show(&ui, &st.s);
             drop(st);
             ui.area.queue_draw();
         });
@@ -1039,7 +1046,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         motion.connect_leave(move |_| {
             let mut st = state.borrow_mut();
             grid::hover(&mut st, None);
-            ui.legend.set_text(&st.s.legend());
+            legend::show(&ui, &st.s);
             drop(st);
             ui.area.queue_draw();
         });
