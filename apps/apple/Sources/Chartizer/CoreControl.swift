@@ -29,6 +29,7 @@ enum CoreControl {
     static let runByCore: Set<String> = [
         "describe_symbol", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
         "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
+        "list_screen_fields", "list_screens", "run_screen",
         "get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile",
     ]
 
@@ -71,6 +72,7 @@ enum CoreControl {
         "get_settings", "set_preferences", "set_setting",
         "add_flag_color", "flag_symbol", "list_flags", "remove_flag_color", "unflag_all",
         "add_timeframe", "fold_timeframe_group", "get_timeframes", "remove_timeframe",
+        "delete_screen", "rename_screen", "save_screen",
     ]
 
     /// Runs one of `runOnChart` on the live chart's session, after it took the Store's settings; a change comes back
@@ -143,7 +145,7 @@ enum CoreControl {
             if l != s.portfolios { s.portfolios = l }
         }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
-        if let t = changes["prefsFile"] as? String { s.takeFlagPrefs(t); s.takeTimeframePrefs(t) }
+        if let t = changes["prefsFile"] as? String { s.takeFlagPrefs(t); s.takeTimeframePrefs(t); s.takeScreenPrefs(t) }
         if let m = changes["macSettings"] as? [String: Any] { takeSettings(m, into: s) }
         if let t = changes["macThemes"] as? [String: Any] {
             if let c = decode(t["custom"], as: [CustomTheme].self) {

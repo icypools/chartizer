@@ -94,6 +94,20 @@ Where each platform stands: [parity.md](parity.md).
   holding's P&L; Open Chart saves and charts. Each holding's currency comes from its quotes (pence and other minor
   units included), with a per-holding override. Saved portfolios also appear in an automatic, read-only
   **Portfolios** watchlist (right-click → Edit portfolio…)
+- Screener (the funnel button; in the chart menu on the phones): finds stocks by what you ask of them. A screen is a
+  universe (US stocks, US ETFs, or one of your watchlists), up to 20 filters and a sort. Filters, each a minimum, a
+  maximum or both (amounts as 1.5B, 500M, 20K): price, change, gap, volume, average and relative volume, dollar
+  volume, market cap, P/E, forward P/E, price to book, EPS, dividend yield, EPS and revenue growth, revenue, return on
+  equity, margins, debt to equity, short interest, beta, shares, analyst rating, days to earnings, distance from the
+  52-week high and low, performance over a week to a year, distance from the 10 / 21 EMA and the 20 / 50 / 200 SMA,
+  the 50 over the 200, RSI, ADR and ATR percent, plus sector and exchange. Ten screens are built in (top gainers and
+  losers, most active, unusual volume, gapping up, near 52-week highs, momentum leaders, fast growers, oversold large
+  caps, large-cap value with a dividend); yours are saved with the settings and sync with them. A match charts on a
+  click; the matches go to a watchlist of yours or a new one. The data is Yahoo's screener and quotes: a market screen
+  reads up to 2,000 candidates, and the filters that need price history (moving averages, RSI, ADR, performance
+  beyond the 52-week numbers) are checked on the first 300 of them, which the window says when it applies. Growth,
+  margins, return on equity, debt, sector and exchange filter US stocks and ETFs only and show no column.
+  "Reset to defaults" forgets your saved screens.
 - Net Dollar Volume indicator: volume × typical price, so assets add up; for a portfolio, long minus short (or gross,
   or one line per holding). Crypto can be summed across every venue Chartizer reads (Coinbase, Kraken, Binance, OKX,
   Hyperliquid; perpetuals optional), with a wash-trading filter that drops a venue's bar when its volume per unit of

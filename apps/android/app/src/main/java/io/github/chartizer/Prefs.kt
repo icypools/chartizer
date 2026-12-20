@@ -305,3 +305,14 @@ fun ChartModel.flagEdit(op: JSONObject): String? {
     loadFlags()
     return null
 }
+
+/** prefs.json as the screener reads it (Screener.kt): the saved screens are its "screener.screens". */
+fun ChartModel.screenPrefsText(): String = readUser(prefsFile) ?: "{}"
+
+/** One edit of the saved screens (screener.rs `edit`), saved. The core's message when it is refused. */
+fun ChartModel.screenEdit(op: JSONObject): String? {
+    val r = call(JSONObject().put("fn", "screenerEdit").put("prefs", screenPrefsText()).put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val text = r?.optString("prefs")?.takeIf { r.has("prefs") && it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Couldn't save the screen"
+    writeUser(prefsFile, text)
+    return null
+}

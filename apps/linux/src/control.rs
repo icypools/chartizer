@@ -763,6 +763,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                     let action = if panel == "portfolio" { "portfolios" } else { panel };
                     let _ = WidgetExt::activate_action(&ui.split, &format!("win.{action}"), None);
                 }
+                "screener" => crate::screener::open_on(state, ui, args["query"].as_str().map(String::from)),
                 "settings" => {
                     return shell(state, ui, "open_settings", &json!({}));
                 }

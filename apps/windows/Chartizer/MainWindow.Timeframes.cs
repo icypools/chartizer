@@ -72,6 +72,7 @@ public sealed partial class MainWindow
         (CurveButton, "Futures curve", "\uE9D9", () => _ = OpenCurve()),
         (OptionsButton, "Options", "\uE8FD", () => _ = OpenOptions()),
         (PortfoliosButton, "Portfolios", "\uE821", () => _ = OpenPortfolios()),
+        (ScreenerButton, "Screener", "\uE71C", () => _ = OpenScreener()),
         (PrefsButton, "Settings", "\uE713", () => _ = OpenPrefs()),
     };
 

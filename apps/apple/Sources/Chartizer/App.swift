@@ -882,6 +882,7 @@ struct DetailView: View {
     @StateVar private var showCurve = false
     @StateVar private var showOptions = false
     @StateVar private var showPortfolio = false
+    @StateVar private var showScreener = false
     @StateVar private var showTimeframes = false
     @StateVar private var barWidth: CGFloat = 1400
     @StateVar private var chartWidth: CGFloat = 1000
@@ -1002,6 +1003,7 @@ struct DetailView: View {
             if let s = store.selectedSymbol { FuturesCurveView(symbol: s).environment(store).dismissOnOutsideClick() }
         })
         .background(Color.clear.sheet(isPresented: $showPortfolio) { PortfolioView().environment(store) })
+        .background(Color.clear.sheet(isPresented: $showScreener) { ScreenerView().environment(store) })
         .onChange(of: store.panelRequest) { _, r in
             // Panels opened by an AI agent (open_panel).
             guard let r else { return }
@@ -1009,6 +1011,7 @@ struct DetailView: View {
             showCurve = r.name == "curve" && store.selectedSymbol.flatMap(CurveSpec.of) != nil
             showOptions = r.name == "options" && store.selectedSymbol != nil
             showPortfolio = r.name == "portfolio"
+            showScreener = r.name == "screener"
             if r.name == "none" { store.showSearch = false }
         }
         .onAppear {
@@ -1018,6 +1021,8 @@ struct DetailView: View {
                               ("CHARTIZER_CURVE", { showCurve = true }), ("CHARTIZER_PORTFOLIO", { showPortfolio = true })] as [(String, () -> Void)] {
                 if let s = env[k] { store.selectedSymbol = s; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { open() } }
             }
+            // CHARTIZER_SCREENER=<screen name>: the Screener open on that screen, run.
+            if let n = env["CHARTIZER_SCREENER"] { store.screenerRequest = n; DispatchQueue.main.asyncAfter(deadline: .now() + 1) { showScreener = true } }
         }
     }
 
@@ -1085,6 +1090,9 @@ struct DetailView: View {
                 Button { showPortfolio = true } label: { barLabel("Portfolio", "briefcase", level) }
                     .buttonStyle(.borderless).fixedSize()
                     .tip("Portfolios: chart a basket of holdings from a start date")
+                Button { showScreener = true } label: { barLabel("Screener", "line.3.horizontal.decrease.circle", level) }
+                    .buttonStyle(.borderless).fixedSize()
+                    .tip("Stock screener: filter US stocks, ETFs or a watchlist on price, volume, fundamentals and technicals")
                 if store.selectedSymbol.flatMap(CurveSpec.of) != nil {
                     Button { showCurve = true } label: { barLabel("Curve", "chart.line.uptrend.xyaxis", level) }
                         .buttonStyle(.borderless).fixedSize()

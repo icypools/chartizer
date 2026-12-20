@@ -51,6 +51,15 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   `OptionMath` (Black-Scholes-Merton, Black-76 for futures and Deribit, bisection IV solver), the strategy builder and
   the payoff analysis are thin wrappers over the core (options.rs, options_view.rs). Debug hook
   `CHARTIZER_OPTIONS=SYMBOL`.
+- Screener (core/chartizer-core/src/screener.rs: fields, filters, screens, the built-in ones, the saved ones in
+  prefs.json "screener.screens"; core/chartizer-data/src/screener.rs: the run). A market screen posts the filters
+  Yahoo's screener knows to it (250 rows a page, up to 2,000), then checks the rest on the quote rows and, for the
+  filters on price history, on a year of daily bars for the first 300 candidates (cached 10 minutes); a watchlist
+  screen quotes the list's symbols. The shells call `screener` (the catalog), `screenerEdit` and `screenerRun`.
+  Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with
+  `CHARTIZER_POPUP=screener`; iPhone `CHARTIZER_SHEET=screener`; Android extras `popup=screener`, `screener=<name>`);
+  with `CHARTIZER_DEMO` the run answers twelve made-up rows. The live check is
+  `cargo test -p chartizer-data --test screener_live -- --ignored --nocapture`.
 
 ## CI
 

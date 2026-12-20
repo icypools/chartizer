@@ -331,7 +331,7 @@ struct ChartTab: View {
     @StateVar private var drawing = ProcessInfo.processInfo.environment["CHARTIZER_DO"].map { $0.contains("tool:") || $0.contains("magnet") } ?? false
     @StateVar private var nameText = ""
 
-    enum MobileSheet: String, Identifiable { case financials, curve, options, indicators, style, portfolio, ma, study; var id: String { rawValue } }
+    enum MobileSheet: String, Identifiable { case financials, curve, options, indicators, style, portfolio, screener, ma, study; var id: String { rawValue } }
 
     var body: some View {
         @Bindable var store = store
@@ -404,6 +404,7 @@ struct ChartTab: View {
                                     // Debug: CHARTIZER_SCROLL=bottom shows the end of the sheet.
                                     .defaultScrollAnchor(ProcessInfo.processInfo.environment["CHARTIZER_SCROLL"] == "bottom" ? .bottom : .top)
                             case .portfolio: PortfolioView()
+                            case .screener: ScreenerView()
                             // Debug-only entries (CHARTIZER_SHEET=ma|study): the Indicators sheet's pages, opened directly.
                             case .ma:
                                 MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
@@ -491,6 +492,7 @@ struct ChartTab: View {
                 }
                 Button { store.searchForCompare = true; openSearch() } label: { Label("Compare with…", systemImage: "plus.forwardslash.minus") }
                 Button { sheet = .portfolio } label: { Label("Portfolios", systemImage: "briefcase") }
+                Button { sheet = .screener } label: { Label("Screener", systemImage: "line.3.horizontal.decrease.circle") }
                 Divider()
                 Toggle("Invert", isOn: Binding(get: { store.inverted }, set: { store.inverted = $0 }))
                 if !store.compareSymbols.isEmpty {

@@ -33,6 +33,21 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) {
     }
 }
 
+/// Several edits as one change (the screener's matches into a list): saved and redrawn once.
+pub fn edit_many(state: &Shared, ui: &Rc<Ui>, ops: &[Value]) {
+    let changed = {
+        let mut st = state.borrow_mut();
+        ops.iter().fold(false, |c, op| st.lists.apply(op) || c)
+    };
+    if changed {
+        save_lists(&state.borrow().lists);
+        crate::windows::lists_changed(state);
+        fill_list(state, ui);
+        rebuild_menu(state, ui);
+        refresh_quotes(state, ui);
+    }
+}
+
 /// The sidebar title: the current list's name, opening the list menu.
 pub fn rebuild_menu(state: &Shared, ui: &Rc<Ui>) {
     let st = state.borrow();

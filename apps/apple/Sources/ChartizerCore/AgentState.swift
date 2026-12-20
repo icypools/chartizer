@@ -52,6 +52,8 @@ struct ShellSnapshot: Codable {
     /// The timeframes the person added and the picker groups folded shut.
     var customIntervals: [String] = []
     var foldedTimeframeGroups: [String] = []
+    /// The screener's saved screens.
+    var screens: [String] = []
 }
 
 /// The core's edit history (core/chartizer-ffi/src/control/more.rs, `history`): it keeps the snapshots (the chart as
@@ -169,7 +171,8 @@ extension Store {
                                   layouts: layouts, currentLayout: currentLayoutID,
                                   flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled,
                                   flags: flags, flagColors: flagColors,
-                                  customIntervals: customIntervals.map(\.rawValue), foldedTimeframeGroups: Array(collapsedTimeframeGroups).sorted())
+                                  customIntervals: customIntervals.map(\.rawValue), foldedTimeframeGroups: Array(collapsedTimeframeGroups).sorted(),
+                                  screens: screens)
         let obj: Any = (try? JSONEncoder().encode(shell)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
         return ["chart": chartState(), "shell": obj]
     }
@@ -292,6 +295,7 @@ extension Store {
         if showFuturesNames != s.futuresNames { showFuturesNames = s.futuresNames }
         if flagColors != s.flagColors { flagColors = s.flagColors }
         if flags != s.flags { flags = s.flags }
+        if screens != s.screens { screens = s.screens }
         let own: [Interval] = Interval.ordered(s.customIntervals.compactMap(Interval.init(rawValue:)).filter(\.isCustom))
         if customIntervals != own {
             customIntervals = own

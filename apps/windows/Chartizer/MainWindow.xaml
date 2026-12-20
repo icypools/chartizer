@@ -62,6 +62,9 @@
                 <Button x:Name="PortfoliosButton" Click="Portfolios_Click" ToolTipService.ToolTip="Portfolios">
                     <FontIcon Glyph="&#xE821;" FontSize="14" />
                 </Button>
+                <Button x:Name="ScreenerButton" Click="Screener_Click" ToolTipService.ToolTip="Screener">
+                    <FontIcon Glyph="&#xE71C;" FontSize="14" />
+                </Button>
                 <Button x:Name="PrefsButton" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
                 </Button>

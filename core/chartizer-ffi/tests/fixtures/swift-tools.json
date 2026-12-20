@@ -620,6 +620,23 @@
     "name" : "delete_portfolio"
   },
   {
+    "description" : "Delete a saved screen.",
+    "inputSchema" : {
+      "properties" : {
+        "name" : {
+          "description" : "Screen name",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "name"
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "delete_screen"
+  },
+  {
     "description" : "Delete a saved strategy.",
     "inputSchema" : {
       "properties" : {
@@ -1516,6 +1533,34 @@
     "name" : "list_portfolios"
   },
   {
+    "description" : "The fields a screen can filter and sort on, by group (price & volume, fundamentals, technicals, descriptive), with each one's unit and choices.",
+    "inputSchema" : {
+      "properties" : {
+
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : false,
+    "name" : "list_screen_fields"
+  },
+  {
+    "description" : "The stock screener's screens: the saved ones and the built-in ones (top gainers, unusual volume, momentum leaders…), each with its universe, filters and sort, and the universes a screen can run on.",
+    "inputSchema" : {
+      "properties" : {
+
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : false,
+    "name" : "list_screens"
+  },
+  {
     "description" : "Saved strategies.",
     "inputSchema" : {
       "properties" : {
@@ -1753,7 +1798,7 @@
     "name" : "new_window"
   },
   {
-    "description" : "Open a panel for the chart's symbol: financials, curve (futures curve), search, settings; or 'none' to close.",
+    "description" : "Open a panel for the chart's symbol: financials, curve (futures curve), options, portfolio, screener (the stock screener; 'query' names a screen to run), search, settings; or 'none' to close.",
     "inputSchema" : {
       "properties" : {
         "panel" : {
@@ -1763,6 +1808,7 @@
             "curve",
             "options",
             "portfolio",
+            "screener",
             "search",
             "settings",
             "none"
@@ -1770,7 +1816,7 @@
           "type" : "string"
         },
         "query" : {
-          "description" : "Search: text to put in the search field",
+          "description" : "Search: text to put in the search field. Screener: a screen's name to run",
           "type" : "string"
         },
         "symbol" : {
@@ -2027,6 +2073,28 @@
     "name" : "rename_layout"
   },
   {
+    "description" : "Rename a saved screen.",
+    "inputSchema" : {
+      "properties" : {
+        "name" : {
+          "description" : "Current name",
+          "type" : "string"
+        },
+        "new_name" : {
+          "description" : "New name",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "name",
+        "new_name"
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "rename_screen"
+  },
+  {
     "description" : "Rename a section.",
     "inputSchema" : {
       "properties" : {
@@ -2089,6 +2157,46 @@
     "name" : "reset_to_defaults"
   },
   {
+    "description" : "Run a stock screen and get the matches as a table (symbol, name, price, change, volume, market cap and every field filtered or sorted on). Give a saved or built-in screen's name, or describe one with universe \/ filters \/ sort. To chart a match use set_symbol; to keep the matches use create_watchlist or watchlist_add.",
+    "inputSchema" : {
+      "properties" : {
+        "desc" : {
+          "description" : "Highest first (default true)",
+          "type" : "boolean"
+        },
+        "filters" : {
+          "description" : "Filters, all of which must hold: [{field, min, max}] for numbers (either bound; 1.5B, 500M and 20K are read) or [{field, values: [...]}] for sector and exchange. Fields: list_screen_fields",
+          "items" : {
+            "type" : "object"
+          },
+          "type" : "array"
+        },
+        "limit" : {
+          "description" : "Most rows to return (default 100, at most 500)",
+          "type" : "integer"
+        },
+        "name" : {
+          "description" : "A saved or built-in screen (instead of filters)",
+          "type" : "string"
+        },
+        "sort" : {
+          "description" : "Field to sort by (default: the first filter's)",
+          "type" : "string"
+        },
+        "universe" : {
+          "description" : "us_stocks (default; US listed, no OTC), us_etfs, or watchlist:<name>",
+          "type" : "string"
+        }
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : false,
+    "name" : "run_screen"
+  },
+  {
     "description" : "Save the current chart setup: with 'name', as a new layout (or overwrite that name); without, update the current layout.",
     "inputSchema" : {
       "properties" : {
@@ -2108,6 +2216,42 @@
     },
     "mutates" : true,
     "name" : "save_layout"
+  },
+  {
+    "description" : "Save a screen under a name (a saved screen of that name is replaced). It appears in the Screener window.",
+    "inputSchema" : {
+      "properties" : {
+        "desc" : {
+          "description" : "Highest first (default true)",
+          "type" : "boolean"
+        },
+        "filters" : {
+          "description" : "Filters, all of which must hold: [{field, min, max}] for numbers (either bound; 1.5B, 500M and 20K are read) or [{field, values: [...]}] for sector and exchange. Fields: list_screen_fields",
+          "items" : {
+            "type" : "object"
+          },
+          "type" : "array"
+        },
+        "name" : {
+          "description" : "Screen name",
+          "type" : "string"
+        },
+        "sort" : {
+          "description" : "Field to sort by (default: the first filter's)",
+          "type" : "string"
+        },
+        "universe" : {
+          "description" : "us_stocks (default; US listed, no OTC), us_etfs, or watchlist:<name>",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "name"
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "save_screen"
   },
   {
     "description" : "Save the current strategy under a name (strategies.json, on this Mac).",

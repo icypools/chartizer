@@ -247,6 +247,7 @@ public sealed partial class MainWindow
                     "curve" => OpenCurve(),
                     "options" => OpenOptions(),
                     "portfolio" => OpenPortfolios(),
+                    "screener" => OpenScreener((string?)args["query"]),
                     "settings" => OpenPrefs(),
                     _ => null,
                 };

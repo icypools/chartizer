@@ -29,6 +29,7 @@ pub mod net;
 pub mod pace;
 pub mod portfolio;
 pub mod router;
+pub mod screener;
 pub mod source;
 pub mod stream;
 pub mod wti;
@@ -84,7 +85,7 @@ impl Quote {
     }
 }
 
-fn now() -> Now {
+pub(crate) fn now() -> Now {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     Now::new(t, chrono_tz::America::New_York)
 }
@@ -168,7 +169,7 @@ pub fn fix_fx_daily_closes(bars: &[Bar], last: Option<f64>) -> Vec<Bar> {
         .collect()
 }
 
-fn chart(symbol: &str, range: &str, interval: &str, pre_post: bool) -> Result<Value, DataError> {
+pub(crate) fn chart(symbol: &str, range: &str, interval: &str, pre_post: bool) -> Result<Value, DataError> {
     chart_with(symbol, range, interval, pre_post, "")
 }
 
@@ -193,7 +194,7 @@ fn chart_with(symbol: &str, range: &str, interval: &str, pre_post: bool, extra: 
     Ok(r.clone())
 }
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'=' => (b as char).to_string(),
@@ -975,13 +976,29 @@ pub fn yahoo_crumb_json(url: &str) -> Result<Value, DataError> {
     yahoo_crumb_bytes(url).and_then(|b| net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into())))
 }
 
+/// A JSON POST in the Yahoo session with the crumb added to `url`'s query (the screener), retried once with a new
+/// session.
+pub fn yahoo_crumb_post(url: &str, payload: &Value) -> Result<Value, DataError> {
+    yahoo_crumb_send(url, Some(payload)).and_then(|b| net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into())))
+}
+
 /// `yahoo_crumb_json`'s answer as the bytes fetched (a JSON object, else it's asked again with a new crumb).
 pub fn yahoo_crumb_bytes(url: &str) -> Result<Vec<u8>, DataError> {
+    yahoo_crumb_send(url, None)
+}
+
+fn yahoo_crumb_send(url: &str, payload: Option<&Value>) -> Result<Vec<u8>, DataError> {
     let mut last = DataError::BadResponse("Yahoo request failed".into());
     for attempt in 0..2 {
         let r = yahoo_crumb(attempt > 0).and_then(|c| {
             let u = format!("{url}{}crumb={}", if url.contains('?') { "&" } else { "?" }, encode(&c));
-            let (code, body) = yahoo_session_get(&u, false, false)?;
+            let (code, body) = match payload {
+                None => yahoo_session_get(&u, false, false)?,
+                Some(p) => {
+                    let headers = [("User-Agent", SAFARI_UA), ("Content-Type", "application/json")];
+                    net::send_in("yahoo", false, &net::Request { method: "POST", url: &u, headers: &headers, body: Some(p.to_string().into_bytes()), timeout: 20 })?
+                }
+            };
             match net::json(&body) {
                 Some(v) if code == 200 && v.is_object() => Ok(body),
                 _ => Err(DataError::BadResponse(format!("HTTP {code} from {}", host(&u)))),

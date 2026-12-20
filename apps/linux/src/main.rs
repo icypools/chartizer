@@ -29,6 +29,7 @@ mod paint;
 mod panel_symbol;
 mod prefs;
 mod scale;
+mod screener;
 mod series;
 mod shortcuts;
 mod settings;
@@ -656,6 +657,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         tools.append(Some("Futures curve"), Some("win.curve"));
         tools.append(Some("Options"), Some("win.options"));
         tools.append(Some("Portfolios"), Some("win.portfolios"));
+        tools.append(Some("Screener"), Some("win.screener"));
         menu.append_section(None, &tools);
         let file = gio::Menu::new();
         file.append(Some("New Window"), Some("win.new-window"));
@@ -695,6 +697,11 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (st6, ui6) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| portfolios::open(&st6, &ui6));
         actions.add_action(&act);
+        let act = gio::SimpleAction::new("screener", None);
+        let (st7, ui7) = (state.clone(), ui.clone());
+        act.connect_activate(move |_, _| screener::open(&st7, &ui7));
+        actions.add_action(&act);
+        ui.accel("win.screener", &["<Control><Shift>s"]);
     }
     header.pack_end(&layout_btn);
     header.pack_end(&grid_btn);
@@ -1216,6 +1223,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             "curve" => curve::open(&state, &ui),
             "options" => options::open(&state, &ui),
             "portfolios" => portfolios::open(&state, &ui),
+            "screener" => screener::open(&state, &ui),
             r if r.starts_with("row:") => {
                 if let Ok(i) = r[4..].parse::<usize>() {
                     if let Some(row) = ui.list.row_at_index(i as i32) {

@@ -38,6 +38,7 @@ pub mod portfolios;
 pub mod prefs;
 pub mod presets;
 pub mod records;
+pub mod screener;
 pub mod search;
 pub mod session;
 pub mod symbols;

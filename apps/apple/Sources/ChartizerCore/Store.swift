@@ -1093,6 +1093,12 @@ final class Store {
     var flagColors: [String] = LocalPrefs.shared.strings("watchlist.flagColors") {
         didSet { if oldValue != flagColors { LocalPrefs.shared.set(flagColors.isEmpty ? nil : flagColors, forKey: "watchlist.flagColors") } }
     }
+    /// The stock screener's saved screens (Screener.swift): one JSON text per screen.
+    var screens: [String] = LocalPrefs.shared.strings("screener.screens") {
+        didSet { if oldValue != screens { LocalPrefs.shared.set(screens.isEmpty ? nil : screens, forKey: "screener.screens") } }
+    }
+    /// The screen an agent asked the Screener panel to open on (open_panel's query).
+    @ObservationIgnored var screenerRequest: String?
     /// The flag colors sheet.
     var flagColorsShown = false
     @ObservationIgnored var lastFlagColor = "red"

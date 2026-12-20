@@ -185,6 +185,7 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("options.strategyWidth", Kind::Double),
     ("options.strikes", Kind::Int),
     ("options.twoSided", Kind::Bool),
+    ("screener.screens", Kind::Strings),
     ("secContact", Kind::Str),
     ("settings.section", Kind::Str),
     ("sync.bookmark", Kind::OptStr),

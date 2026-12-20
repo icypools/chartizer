@@ -332,6 +332,8 @@ extension Store {
             if fc != flagColors { flagColors = fc }
             let fl = LocalPrefs.shared.stringMap("watchlist.flags")
             if fl != flags { flags = fl }
+            let sc = LocalPrefs.shared.strings("screener.screens")
+            if sc != screens { screens = sc }
         }
         if names.contains("settings.json") { reloadSharedUIState() }
     }
