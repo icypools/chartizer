@@ -279,6 +279,9 @@ public sealed partial class MainWindow
             var nameBox = new TextBox { Header = "Name", Text = (string?)draft["name"] ?? "", Width = 200 };
             nameBox.TextChanged += (_, _) => draft["name"] = nameBox.Text;
             top.Children.Add(nameBox);
+            // The fields' names follow the screen's timeframe ("50-week average" on a weekly screen).
+            var tfId = (string?)draft["timeframe"] ?? "1d";
+            string Label(JsonNode? f) => (string?)f?["labels"]?[tfId] ?? (string?)f?["label"] ?? "";
             var universes = Arr(cat["universes"]).Select(u => ((string)u!["id"]!, (string)u["label"]!)).ToList();
             var uni = new ComboBox { Header = "Universe", MinWidth = 180 };
             foreach (var u in universes) uni.Items.Add(u.Item2);
@@ -290,12 +293,12 @@ public sealed partial class MainWindow
             var frame = new ComboBox { Header = "Technicals on", MinWidth = 110 };
             foreach (var t in frames) frame.Items.Add(t.Item2);
             frame.SelectedIndex = Math.Max(0, Array.FindIndex(frames, t => t.Item1 == ((string?)draft["timeframe"] ?? "1d")));
-            frame.SelectionChanged += (_, _) => { if (frame.SelectedIndex >= 0) draft["timeframe"] = frames[frame.SelectedIndex].Item1; };
+            frame.SelectionChanged += (_, _) => { if (frame.SelectedIndex >= 0) { draft["timeframe"] = frames[frame.SelectedIndex].Item1; RenderForm(); } };
             ToolTipService.SetToolTip(frame, "On Weekly, the 50-day average is the 50-week one");
             top.Children.Add(frame);
             var sortable = fields.Where(f => (bool?)f["sortable"] == true).ToList();
             var sort = new ComboBox { Header = "Sort by", MinWidth = 180 };
-            foreach (var f in sortable) sort.Items.Add((string?)f["label"]);
+            foreach (var f in sortable) sort.Items.Add(Label(f));
             sort.SelectedIndex = sortable.FindIndex(f => (string?)f["id"] == (string?)draft["sort"]);
             sort.SelectionChanged += (_, _) => { if (sort.SelectedIndex >= 0) draft["sort"] = (string?)sortable[sort.SelectedIndex]["id"]; };
             top.Children.Add(sort);
@@ -313,7 +316,7 @@ public sealed partial class MainWindow
                 var row = new Grid { ColumnSpacing = 8 };
                 foreach (var w in new[] { new GridLength(190), new GridLength(1, GridUnitType.Star), GridLength.Auto })
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
-                row.Children.Add(new TextBlock { Text = (string?)fd?["label"] ?? (string?)f["field"] ?? "", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+                row.Children.Add(new TextBlock { Text = fd != null ? Label(fd) : (string?)f["field"] ?? "", VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
                 FrameworkElement value;
                 if ((string?)fd?["unit"] == "choice")
                 {
@@ -373,7 +376,7 @@ public sealed partial class MainWindow
                 foreach (var f in fields.Where(x => (string?)x["group"] == (string?)g && !used.Contains((string?)x["id"])))
                 {
                     var fid = (string?)f["id"];
-                    var item = new MenuFlyoutItem { Text = (string?)f["label"] ?? "" };
+                    var item = new MenuFlyoutItem { Text = Label(f) };
                     item.Click += (_, _) =>
                     {
                         Arr(draft["filters"]).Add(new JsonObject { ["field"] = fid, ["min"] = "", ["max"] = "", ["values"] = new JsonArray() });

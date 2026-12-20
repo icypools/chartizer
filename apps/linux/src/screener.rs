@@ -396,6 +396,8 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     let fields: Vec<Value> = cat["fields"].as_array().cloned().unwrap_or_default();
     let field = |id: &str| fields.iter().find(|f| f["id"] == id).cloned().unwrap_or(Value::Null);
 
+    // The fields' names follow the screen's timeframe ("50-week average" on a weekly screen).
+    let tf_id = draft["timeframe"].as_str().unwrap_or("1d");
     // Universe and sort.
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let universes: Vec<(String, String)> = cat["universes"].as_array().into_iter().flatten().map(|u| (u["id"].as_str().unwrap_or("").to_string(), u["label"].as_str().unwrap_or("").to_string())).collect();
@@ -418,16 +420,17 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     tf.set_tooltip_text(Some("The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"));
     tf.set_selected(TIMEFRAMES.iter().position(|t| draft["timeframe"] == t.0).unwrap_or(1) as u32);
     {
-        let ed = ed.clone();
+        let (ed, render) = (ed.clone(), render.clone());
         tf.connect_selected_notify(move |d| {
             if let Some(t) = TIMEFRAMES.get(d.selected() as usize) {
                 ed.borrow_mut().draft["timeframe"] = json!(t.0);
+                rerender(&render, FORM);
             }
         });
     }
     top.append(&tf);
     top.append(&gtk::Label::builder().label("Sort by").hexpand(true).xalign(1.0).css_classes(["dim-label"]).build());
-    let sortable: Vec<(String, String)> = fields.iter().filter(|f| f["sortable"] == true).map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["label"].as_str().unwrap_or("").to_string())).collect();
+    let sortable: Vec<(String, String)> = fields.iter().filter(|f| f["sortable"] == true).map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["labels"][tf_id].as_str().unwrap_or("").to_string())).collect();
     let sort = gtk::DropDown::from_strings(&sortable.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
     sort.set_selected(sortable.iter().position(|u| draft["sort"] == u.0.as_str()).unwrap_or(0) as u32);
     {
@@ -453,7 +456,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     for (i, f) in draft["filters"].as_array().into_iter().flatten().enumerate() {
         let fd = field(f["field"].as_str().unwrap_or(""));
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let label = fd["label"].as_str().unwrap_or(f["field"].as_str().unwrap_or(""));
+        let label = fd["labels"][tf_id].as_str().unwrap_or(f["field"].as_str().unwrap_or(""));
         row.append(&gtk::Label::builder().label(label).xalign(0.0).width_request(330).ellipsize(pango::EllipsizeMode::End).tooltip_text(label).build());
         if fd["unit"] == "choice" {
             let picked: Vec<String> = f["values"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
@@ -523,7 +526,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     for g in cat["groups"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         pb.append(&gtk::Label::builder().label(g).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(6).margin_start(8).build());
         for f in fields.iter().filter(|f| f["group"] == g && !used.iter().any(|u| f["id"] == u.as_str())) {
-            let b = gtk::Button::builder().css_classes(["flat"]).child(&gtk::Label::builder().label(f["label"].as_str().unwrap_or("")).xalign(0.0).build()).build();
+            let b = gtk::Button::builder().css_classes(["flat"]).child(&gtk::Label::builder().label(f["labels"][tf_id].as_str().unwrap_or("")).xalign(0.0).build()).build();
             let (ed, render, pop, f) = (ed.clone(), render.clone(), pop.clone(), f.clone());
             b.connect_clicked(move |_| {
                 pop.popdown();

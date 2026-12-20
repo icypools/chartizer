@@ -120,6 +120,18 @@ const WATCHLIST: &str = "watchlist:";
 /// one. Performance and the 52-week numbers keep their calendar meaning.
 pub const TIMEFRAMED: [&str; 9] = ["rsi", "vs_ema10", "vs_sma20", "vs_ema21", "vs_sma50", "vs_sma200", "sma50_vs_200", "adr", "atr_pct"];
 
+impl Field {
+    /// The field's name on a timeframe's bars: "Price vs 50-day average %" reads "50-week" on weekly ones.
+    pub fn title(&self, timeframe: &str) -> String {
+        let unit = match timeframe {
+            "1h" if TIMEFRAMED.contains(&self.id) => ("hour", "hourly"),
+            "1w" if TIMEFRAMED.contains(&self.id) => ("week", "weekly"),
+            _ => return self.label.to_string(),
+        };
+        self.label.replace("-day", &format!("-{}", unit.0)).replace("days)", &format!("{}s)", unit.0)).replace("daily", unit.1)
+    }
+}
+
 pub fn field(id: &str) -> Option<&'static Field> {
     let l = id.trim().to_lowercase();
     FIELDS.iter().find(|f| f.id == l || f.label.to_lowercase() == l || f.short.to_lowercase() == l)
@@ -382,12 +394,7 @@ impl Screen {
 
     /// A field's name on this screen: "Price vs 50-day average %" reads "50-week" on a weekly screen.
     pub fn title(&self, f: &Field) -> String {
-        let unit = match self.timeframe {
-            "1h" if TIMEFRAMED.contains(&f.id) => ("hour", "hourly"),
-            "1w" if TIMEFRAMED.contains(&f.id) => ("week", "weekly"),
-            _ => return f.label.to_string(),
-        };
-        f.label.replace("-day", &format!("-{}", unit.0)).replace("days)", &format!("{}s)", unit.0)).replace("daily", unit.1)
+        f.title(self.timeframe)
     }
 
     fn filter_text(&self, x: &Filter) -> String {
@@ -727,6 +734,8 @@ pub fn fields_json() -> Value {
             .map(|x| {
                 json!({
                     "id": x.id, "label": x.label, "short": x.short, "group": x.group,
+                    // The name by the screen's timeframe (the same but for the fields in `TIMEFRAMED`).
+                    "labels": {"1h": x.title("1h"), "1d": x.label, "1w": x.title("1w")},
                     "unit": match x.unit { Unit::Price => "price", Unit::Percent(_) => "percent", Unit::Ratio => "number", Unit::Big => "amount", Unit::Choice => "choice" },
                     "choices": x.choices(), "filterOnly": x.src == Src::Server || x.unit == Unit::Choice, "bars": x.src == Src::Bars,
                     "sortable": x.src != Src::Server && x.unit != Unit::Choice,
@@ -870,7 +879,7 @@ mod tests {
         assert!(e(json!({"filters": [{"field": "price"}]})).contains("minimum"));
         assert!(e(json!({"filters": [{"field": "price", "min": 5, "max": 1}]})).contains("above"));
         assert!(e(json!({"filters": [{"field": "sector", "values": ["Tech"]}]})).contains("one of"));
-        assert!(e(json!({"universe": "watchlist:Main", "filters": [{"field": "roe", "min": 5}]})).contains("watchlist"));
+        assert!(e(json!({"universe": "watchlist:Main", "filters": [{"field": "roe", "min": 5}]})).contains("list of symbols"));
         assert!(e(json!({"sort": "roe"})).contains("filter only"));
         assert!(e(json!({"universe": "mars"})).contains("universe"));
     }
@@ -898,13 +907,13 @@ mod tests {
     #[test]
     fn metrics() {
         let bars: Vec<Bar> = (0..260).map(|i| { let c = 100.0 + i as f64; Bar { time: 1_700_000_000.0 + i as f64 * 86_400.0, open: c, high: c * 1.02, low: c * 0.98, close: c, volume: 1.0 } }).collect();
-        let m: HashMap<&str, f64> = bar_metrics(&bars).into_iter().collect();
+        let m: HashMap<&str, f64> = bar_metrics(&bars, "1d").into_iter().collect();
         assert_eq!(m["rsi"], 100.0);
         assert!((m["perf_1w"] - (359.0 / 354.0 - 1.0) * 100.0).abs() < 1e-9);
         assert!((m["adr"] - (1.02 / 0.98 - 1.0) * 100.0).abs() < 1e-9);
         assert!((m["vs_sma20"] - (359.0 / 349.5 - 1.0) * 100.0).abs() < 1e-9);
         assert!(m.contains_key("perf_ytd") && m.contains_key("perf_6m") && m.contains_key("atr_pct"));
-        assert!(bar_metrics(&bars[..1]).is_empty());
+        assert!(bar_metrics(&bars[..1], "1d").is_empty());
     }
 
     #[test]
@@ -936,7 +945,8 @@ mod tests {
         let v = view(&t, &["Main".into()]);
         assert_eq!(v["saved"].as_array().unwrap().len(), 1);
         assert_eq!(v["saved"][0]["filters"][0]["minText"], "10");
-        assert_eq!(v["universes"][2]["id"], "watchlist:Main");
+        assert_eq!(v["universes"][2]["id"], "sp500");
+        assert_eq!(v["universes"].as_array().unwrap().last().unwrap()["id"], "watchlist:Main");
         let id = v["saved"][0]["id"].as_str().unwrap().to_string();
         // Saving under the same name replaces it and keeps the id.
         let t = edit(&t, &json!({"op": "save", "screen": {"name": "mine", "filters": [{"field": "price", "min": 20}]}})).unwrap();
@@ -951,5 +961,17 @@ mod tests {
         assert!(find(&t, "top gainers").unwrap().builtin);
         let t2 = edit(&edit(&t, &json!({"op": "save", "screen": sc})).unwrap(), &json!({"op": "reset"})).unwrap();
         assert_eq!(t2, t);
+    }
+
+    #[test]
+    fn field_names_follow_the_timeframe() {
+        let f = fields_json();
+        let of = |id: &str| f.as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["labels"].clone();
+        assert_eq!(of("vs_sma50")["1w"], "Price vs 50-week average %");
+        assert_eq!(of("vs_sma50")["1h"], "Price vs 50-hour average %");
+        assert_eq!(of("vs_sma50")["1d"], "Price vs 50-day average %");
+        assert_eq!(of("adr")["1w"], "Average weekly range % (20 weeks)");
+        // Calendar numbers keep their names.
+        assert_eq!(of("perf_1m")["1w"], of("perf_1m")["1d"]);
     }
 }

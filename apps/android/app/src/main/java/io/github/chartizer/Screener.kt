@@ -191,6 +191,8 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
             }
 
             if (editing) {
+                // A field's name follows the screen's timeframe ("50-week average" on a weekly screen).
+                fun name(f: JSONObject): String = f.optJSONObject("labels")?.optString(d.timeframe)?.ifEmpty { null } ?: f.optString("label")
                 OutlinedTextField(d.name, { draft = d.copy(name = it) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 val universes = cat.optJSONArray("universes").objects()
                 var uniMenu by remember { mutableStateOf(false) }
@@ -213,7 +215,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                     val fd = field(f.field)
                     fun set(n: DraftFilter) { draft = d.copy(filters = d.filters.toMutableList().also { it[i] = n }) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(fd?.optString("label") ?: f.field, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text(fd?.let { name(it) } ?: f.field, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         IconButton(onClick = { draft = d.copy(filters = d.filters.filterIndexed { k, _ -> k != i }) }) { Icon(Icons.Filled.Close, "Remove this filter") }
                     }
                     if (fd?.optString("unit") == "choice") {
@@ -241,16 +243,16 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                             if (fields.none { it.optString("group") == name && it.optString("id") !in used }) continue
                             DropdownMenuItem(text = { Text(name) }, onClick = { group = name })
                         } else for (f in fields.filter { it.optString("group") == g && it.optString("id") !in used })
-                            DropdownMenuItem(text = { Text(f.optString("label")) }, onClick = { addMenu = false; draft = d.copy(filters = d.filters + DraftFilter(f.optString("id"))) })
+                            DropdownMenuItem(text = { Text(name(f)) }, onClick = { addMenu = false; draft = d.copy(filters = d.filters + DraftFilter(f.optString("id"))) })
                     }
                 }
                 val sortable = fields.filter { it.optBoolean("sortable") }
                 var sortMenu by remember { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box {
-                        OutlinedButton(onClick = { sortMenu = true }) { Text("Sort by: ${sortable.firstOrNull { it.optString("id") == d.sort }?.optString("label") ?: "the first filter"}") }
+                        OutlinedButton(onClick = { sortMenu = true }) { Text("Sort by: ${sortable.firstOrNull { it.optString("id") == d.sort }?.let { name(it) } ?: "the first filter"}") }
                         DropdownMenu(sortMenu, { sortMenu = false }) {
-                            for (f in sortable) DropdownMenuItem(text = { Text(f.optString("label")) }, leadingIcon = { CheckMark(f.optString("id") == d.sort) }, onClick = { sortMenu = false; draft = d.copy(sort = f.optString("id")) })
+                            for (f in sortable) DropdownMenuItem(text = { Text(name(f)) }, leadingIcon = { CheckMark(f.optString("id") == d.sort) }, onClick = { sortMenu = false; draft = d.copy(sort = f.optString("id")) })
                         }
                     }
                     FilterChip(selected = d.desc, onClick = { draft = d.copy(desc = !d.desc) }, label = { Text(if (d.desc) "Highest first" else "Lowest first") })

@@ -6,11 +6,14 @@ import SwiftUI
 /// core's; this keeps the Store's copy and the views.
 struct ScreenField: Identifiable, Equatable {
     let id: String
-    let label: String
+    /// The name by the screen's timeframe: "Price vs 50-day average %" reads "50-week" on a weekly screen.
+    let labels: [String: String]
     let group: String
     let unit: String
     let choices: [String]
     let sortable: Bool
+
+    func label(_ timeframe: String) -> String { labels[timeframe] ?? labels["1d"] ?? id }
 }
 
 struct ScreenFilter: Identifiable, Equatable {
@@ -117,7 +120,7 @@ extension Store {
         c.builtin = ((v["builtin"] as? [[String: Any]]) ?? []).map(ScreenDraft.init)
         c.groups = v["groups"] as? [String] ?? []
         c.fields = ((v["fields"] as? [[String: Any]]) ?? []).map {
-            ScreenField(id: $0["id"] as? String ?? "", label: $0["label"] as? String ?? "", group: $0["group"] as? String ?? "",
+            ScreenField(id: $0["id"] as? String ?? "", labels: $0["labels"] as? [String: String] ?? [:], group: $0["group"] as? String ?? "",
                         unit: $0["unit"] as? String ?? "", choices: $0["choices"] as? [String] ?? [], sortable: $0["sortable"] as? Bool ?? false)
         }
         c.universes = ((v["universes"] as? [[String: Any]]) ?? []).map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
@@ -455,7 +458,7 @@ struct ScreenerView: View {
 
     private var sortPicker: some View {
         Picker("Sort by", selection: $draft.sort) {
-            ForEach(catalog.fields.filter(\.sortable)) { Text($0.label).tag($0.id) }
+            ForEach(catalog.fields.filter(\.sortable)) { Text($0.label(draft.timeframe)).tag($0.id) }
         }
     }
 
@@ -464,7 +467,7 @@ struct ScreenerView: View {
             ForEach(catalog.groups, id: \.self) { g in
                 Section(g) {
                     ForEach(catalog.fields.filter { f in f.group == g && !draft.filters.contains { $0.field == f.id } }) { f in
-                        Button(f.label) { draft.filters.append(ScreenFilter(field: f.id, values: f.unit == "choice" ? [f.choices.first ?? ""] : [])) }
+                        Button(f.label(draft.timeframe)) { draft.filters.append(ScreenFilter(field: f.id, values: f.unit == "choice" ? [f.choices.first ?? ""] : [])) }
                     }
                 }
             }
@@ -481,7 +484,7 @@ struct ScreenerView: View {
 
     @ViewBuilder private func filterRow(_ f: Binding<ScreenFilter>) -> some View {
         let field = catalog.field(f.wrappedValue.field)
-        let label = field?.label ?? f.wrappedValue.field
+        let label = field?.label(draft.timeframe) ?? f.wrappedValue.field
         #if os(iOS)
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline)
