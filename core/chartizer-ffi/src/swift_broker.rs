@@ -172,6 +172,8 @@ pub(crate) fn hub_state(mut out: Value) -> Value {
         // since the last call (for LocalPrefs' "data.sources.off").
         "on": ids(BrokerId::ALL.into_iter().filter(|b| broker::is_on(*b)).collect()),
         "connected": ids(BrokerId::ALL.into_iter().filter(|b| broker::is_connected(*b)).collect()),
+        // The "Connected" section of Settings, in the person's order (set up: a sign-in the broker ended included).
+        "ranked": ids(broker::ranked()),
         "switchedOn": ids(broker::take_switched_on()),
     });
     out

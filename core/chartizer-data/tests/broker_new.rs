@@ -301,7 +301,16 @@ fn connected_brokers_are_listed_first() {
     assert_eq!(&ids(false)[..2], &["public".to_string(), "tradestation".to_string()], "connected ones in the person's order");
     let rows = broker::sources_json(false);
     assert_eq!(rows["sources"][0]["position"], json!(1));
-    assert_eq!(broker::display_order()[..2], [BrokerId::Public, BrokerId::Tradestation]);
+    assert_eq!(broker::ranked(), [BrokerId::Public, BrokerId::Tradestation]);
+    // Two sections: the set-up ones ranked under "Connected", the rest unranked under "Not connected".
+    assert_eq!((rows["ranked"].clone(), rows["sources"][0]["heading"].clone(), rows["sources"][1]["heading"].clone()), (json!(2), json!("Connected"), json!(null)));
+    assert_eq!((rows["sources"][2]["heading"].clone(), rows["sources"][2]["position"].clone()), (json!("Not connected"), json!(null)));
+    // A sign-in the broker ended keeps its place in "Connected" (it was set up; it needs signing in again).
+    broker::set_status(BrokerId::Tradestation, broker::Status::NeedsSignIn("ended".into()));
+    assert!(!broker::is_connected(BrokerId::Tradestation));
+    assert_eq!(broker::ranked(), [BrokerId::Public, BrokerId::Tradestation]);
+    assert_eq!(broker::sources_json(false)["sources"][1]["position"], json!(2));
+    broker::set_status(BrokerId::Tradestation, broker::Status::Connected { until: None });
     assert_eq!(broker::order(), broker::DEFAULT_ORDER.to_vec(), "the saved order is untouched");
     // The phone's list: the desktop-only ones last, as before.
     let m = ids(true);

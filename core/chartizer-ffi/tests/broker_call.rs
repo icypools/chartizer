@@ -20,12 +20,14 @@ fn data_sources_page() {
     assert_eq!(schwab["flow"], "oauth2");
     assert_eq!(schwab["fields"][1]["kind"], "secret");
 
+    // Not connected: no rank, so nothing to move.
     let m = call(&json!({"fn": "brokerMove", "localDir": d, "broker": "schwab", "delta": -1}));
-    assert_eq!(m["sources"][0]["id"], "schwab");
+    assert_eq!((m["sources"][0]["id"].clone(), m["sources"][0]["position"].clone(), m["ranked"].clone()), (json!("ibkr"), json!(null), json!(0)));
+    assert_eq!(m["sources"][0]["heading"], "Not connected");
     let e = call(&json!({"fn": "brokerSetEnabled", "localDir": d, "broker": "alpaca", "enabled": false}));
     assert_eq!(e["sources"][5]["enabled"], false);
     let prefs = std::fs::read_to_string(dir.join("prefs.json")).unwrap();
-    assert!(prefs.contains("\"data.sources\"") && prefs.contains("\"data.sources.off\""));
+    assert!(prefs.contains("\"data.sources.off\""));
     let r = call(&json!({"fn": "brokerResetOrder", "localDir": d}));
     assert_eq!(r["sources"][0]["id"], "ibkr");
 
@@ -42,6 +44,18 @@ fn data_sources_page() {
     assert_eq!((tr["enabled"].clone(), tr["switchable"].clone()), (json!(true), json!(true)));
     let prefs: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
     assert_eq!(prefs["data.sources.off"], json!(["alpaca", "etrade", "ibkr", "moomoo", "public", "schwab", "tastytrade", "tradestation", "webull"]));
+    // Two set up: the "Connected" section, in the person's order (Tradier before Alpaca), and the arrows swap them.
+    let alpaca = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "alpaca").unwrap().clone();
+    let values: serde_json::Map<String, serde_json::Value> = alpaca["fields"].as_array().unwrap().iter().map(|f| (f["key"].as_str().unwrap().to_string(), json!("dummy"))).collect();
+    assert_eq!(call(&json!({"fn": "brokerConnect", "localDir": d, "broker": "alpaca", "values": values}))["ok"], true);
+    let l = call(&json!({"fn": "brokerList", "localDir": d}));
+    let top = |l: &serde_json::Value| (l["sources"][0]["id"].clone(), l["sources"][1]["id"].clone(), l["sources"][2]["heading"].clone(), l["ranked"].clone());
+    assert_eq!(top(&l), (json!("tradier"), json!("alpaca"), json!("Not connected"), json!(2)));
+    let m = call(&json!({"fn": "brokerMove", "localDir": d, "broker": "alpaca", "delta": -1}));
+    assert_eq!(top(&m), (json!("alpaca"), json!("tradier"), json!("Not connected"), json!(2)));
+    assert!(std::fs::read_to_string(dir.join("prefs.json")).unwrap().contains("\"data.sources\""), "the order is saved");
+    assert_eq!(call(&json!({"fn": "brokerMove", "localDir": d, "broker": "tradier", "delta": 1}))["sources"][1]["id"], "tradier", "the last of the section stays");
+    call(&json!({"fn": "brokerDisconnect", "broker": "alpaca"}));
     call(&json!({"fn": "brokerDisconnect", "broker": "tradier"}));
     let l = call(&json!({"fn": "brokerList", "localDir": d}));
     assert!(l["sources"].as_array().unwrap().iter().all(|r| r["enabled"] == false), "disconnected: off");

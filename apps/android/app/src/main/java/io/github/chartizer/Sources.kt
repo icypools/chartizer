@@ -312,11 +312,18 @@ private fun DataSourcesDialog(model: ChartModel, onDismiss: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     val rows = list.optJSONArray("sources") ?: JSONArray()
-                    val usable = (0 until rows.length()).count { rows.getJSONObject(it).optBoolean("available", true) }
+                    // Two sections: "Connected" (set up, ranked 1 … ranked) and "Not connected" (no rank).
+                    val ranked = list.optInt("ranked")
                     for (i in 0 until rows.length()) {
                         val r = rows.getJSONObject(i)
+                        if (!r.isNull("heading")) {
+                            Text(
+                                r.optString("heading"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+                            )
+                        }
                         key(r.optString("id")) {
-                            BrokerCard(model, r, list, usable, open == r.optString("id")) { open = if (open == r.optString("id")) null else r.optString("id") }
+                            BrokerCard(model, r, list, ranked, open == r.optString("id")) { open = if (open == r.optString("id")) null else r.optString("id") }
                         }
                     }
                     FredKeyCard(model)
@@ -426,7 +433,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
                     )
                 }
                 IconButton(onClick = { help = true }) { Icon(Icons.Outlined.Info, contentDescription = "$title setup help") }
-                if (available) {
+                if (available && pos > 0) {
                     IconButton(onClick = { model.brokerCall(JSONObject().put("fn", "brokerMove").put("broker", id).put("delta", -1)); reload() }, enabled = pos > 1) {
                         Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Use before the one above")
                     }

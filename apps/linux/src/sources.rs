@@ -278,6 +278,12 @@ pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> a
             }
             let again = refill.borrow().clone();
             for r in l["sources"].as_array().into_iter().flatten() {
+                // The section's heading above its first row: "Connected" (ranked), "Not connected".
+                if let Some(h) = r["heading"].as_str() {
+                    let head = adw::ActionRow::builder().use_markup(false).title(h).activatable(false).css_classes(["heading"]).build();
+                    group.add(&head);
+                    rows.borrow_mut().push(head.upcast());
+                }
                 let w = broker_row(r, l, &ui, &open, again.clone());
                 group.add(&w);
                 rows.borrow_mut().push(w.upcast());
@@ -419,7 +425,10 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     let title = r["title"].as_str().unwrap_or("").to_string();
     let st = &r["status"];
     let row = adw::ExpanderRow::builder().use_markup(false)
-        .title(format!("{}. {title}", r["position"].as_u64().unwrap_or(0)))
+        .title(match r["position"].as_u64() {
+            Some(n) => format!("{n}. {title}"),
+            None => title.clone(),
+        })
         .subtitle(st["label"].as_str().unwrap_or(""))
         .expanded(open.borrow().as_deref() == Some(id.as_str()))
         .build();
@@ -460,9 +469,12 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     let help = gtk::MenuButton::builder().icon_name("help-about-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(format!("How to get {title} API access")).build();
     help.set_popover(Some(&help_popover(r, l, ui)));
     row.add_suffix(&help);
-    let pos = r["position"].as_u64().unwrap_or(1);
-    let count = l["sources"].as_array().map(|a| a.len()).unwrap_or(1) as u64;
-    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, "Use before the one above", pos > 1), ("go-down-symbolic", 1, "Use after the one below", pos < count)] {
+    // Only the "Connected" section is ranked: the others have no arrows.
+    let (pos, count) = (r["position"].as_u64(), l["ranked"].as_u64().unwrap_or(0));
+    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, "Use before the one above", pos > Some(1)), ("go-down-symbolic", 1, "Use after the one below", pos < Some(count))] {
+        if pos.is_none() {
+            break;
+        }
         let b = gtk::Button::builder().icon_name(icon).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tip).sensitive(enabled).build();
         let (id, reload) = (id.clone(), reload.clone());
         b.connect_clicked(move |_| reload(&call(json!({"fn": "brokerMove", "broker": id, "delta": delta}))));

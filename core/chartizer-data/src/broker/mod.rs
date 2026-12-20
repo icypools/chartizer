@@ -1094,18 +1094,23 @@ pub fn set_order(o: Vec<BrokerId>, off: HashSet<BrokerId>) {
     });
 }
 
-/// Connected brokers ahead of the rest, each group keeping its order (the list every app shows).
-fn connected_first(order: Vec<BrokerId>, connected: impl Fn(&BrokerId) -> bool) -> Vec<BrokerId> {
-    let (mut top, rest): (Vec<BrokerId>, Vec<BrokerId>) = order.into_iter().partition(|b| connected(b));
+/// Set up: keys or a sign-in are saved for it, one the broker has since ended included ("Sign in again"). These are
+/// the "Connected" section of the list, the ones the person ranks; the rest sit below it, unranked.
+fn set_up_in(h: &Hub, b: BrokerId, now: f64) -> bool {
+    !matches!(status_in(h, b, now), Status::NotSetUp)
+}
+
+/// The set-up brokers ahead of the rest, each group keeping its order (the list every app shows).
+fn set_up_first(order: Vec<BrokerId>, set_up: impl Fn(&BrokerId) -> bool) -> Vec<BrokerId> {
+    let (mut top, rest): (Vec<BrokerId>, Vec<BrokerId>) = order.into_iter().partition(|b| set_up(b));
     top.extend(rest);
     top
 }
 
-/// The order the brokers are listed in: the connected ones first, then the others, each group in the person's order.
-/// Routing is unchanged by it (only connected brokers serve, in the person's order).
-pub fn display_order() -> Vec<BrokerId> {
+/// The set-up brokers in the person's order: the "Connected" section, the only ones that are ranked and moved.
+pub fn ranked() -> Vec<BrokerId> {
     let now = now_t();
-    with_hub(|h| connected_first(h.order.clone(), |b| connected_in(h, *b, now)))
+    with_hub(|h| h.order.iter().copied().filter(|b| set_up_in(h, *b, now)).collect())
 }
 
 // Order and on / off live in prefs.json ("data.sources", "data.sources.off"), as on the Mac, so they sync with the
@@ -1726,22 +1731,24 @@ pub fn test(b: BrokerId) -> Result<String, BrokerError> {
 /// desktop-only ones unavailable.
 pub fn sources_json(mobile: bool) -> Value {
     let now = now_t();
-    let (order, on, statuses, pending) = with_hub(|h| {
+    let (order, on, statuses, pending, set_up) = with_hub(|h| {
         let st: Vec<(BrokerId, Status)> = BrokerId::ALL.iter().map(|b| (*b, status_in(h, *b, now))).collect();
         let on: HashMap<BrokerId, (bool, bool)> =
             BrokerId::ALL.iter().map(|b| (*b, (connected_in(h, *b, now), connected_in(h, *b, now) && !h.off.contains(b)))).collect();
-        (h.order.clone(), on, st, h.pending.keys().copied().collect::<HashSet<_>>())
+        let set_up: HashSet<BrokerId> = BrokerId::ALL.iter().copied().filter(|b| set_up_in(h, *b, now)).collect();
+        (h.order.clone(), on, st, h.pending.keys().copied().collect::<HashSet<_>>(), set_up)
     });
-    // Connected brokers first, each group in the person's order.
-    let order = connected_first(order, |b| on.get(b).is_some_and(|x| x.0));
+    // Two sections: "Connected" (set up, ranked in the person's order), then "Not connected" (no rank).
+    let order = set_up_first(order, |b| set_up.contains(b));
     let shown: Vec<BrokerId> = order.into_iter().filter(|b| !mobile || b.desktop_only().is_none()).collect();
+    let ranked = shown.iter().filter(|b| set_up.contains(b)).count();
     let mut rows: Vec<Value> = shown
         .iter()
         .enumerate()
         .map(|(i, b)| {
             let st = statuses.iter().find(|(x, _)| x == b).map(|(_, s)| s.clone()).unwrap_or(Status::NotSetUp);
             let (connected, enabled) = on.get(b).copied().unwrap_or_default();
-            row(*b, &st, now, Some(i + 1), enabled, connected, true, pending.contains(b))
+            row(*b, &st, now, (i < ranked).then_some(i + 1), enabled, connected, true, pending.contains(b))
         })
         .collect();
     if mobile {
@@ -1749,8 +1756,18 @@ pub fn sources_json(mobile: bool) -> Value {
             rows.push(row(*b, &Status::NotSetUp, now, None, false, false, false, false));
         }
     }
+    // The section's heading, on its first row (the shell shows it above that row).
+    for (i, r) in rows.iter_mut().enumerate() {
+        r["heading"] = match i {
+            0 if ranked > 0 => json!("Connected"),
+            _ if i == ranked => json!("Not connected"),
+            _ => Value::Null,
+        };
+    }
     json!({
         "sources": rows,
+        // How many of them are ranked: the rows with a `position` (1 … ranked), the "Connected" section.
+        "ranked": ranked,
         "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's secure store.{}", if mobile { " Interactive Brokers and moomoo are desktop only: their gateway programs run on a computer." } else { "" }),
         "helpFooter": "Market data only: Chartizer never places orders. Keys stay in this device's secure store.",
         "untested": "Not yet tested with a live account.",

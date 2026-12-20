@@ -78,7 +78,8 @@ A line not yet seen working on every platform says where it was seen.
 - Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index *(seen
   on: Mac, Linux, Windows, Android)*
 - Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Interactive
-  Brokers, Public, Webull, TradeStation, moomoo; the ones you have connected are listed first
+  Brokers, Public, Webull, TradeStation, moomoo; the ones you have set up sit in a "Connected" section you rank, the rest
+  below it
 - The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends, then a red
   "not connected" mark on the chart's source label that opens Settings → Data Sources *(seen on: iPhone, Linux,
   Windows, Android)*

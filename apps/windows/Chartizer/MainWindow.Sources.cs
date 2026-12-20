@@ -380,7 +380,15 @@ public sealed partial class MainWindow
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
             });
             var rows = list["sources"]?.AsArray() ?? new JsonArray();
-            foreach (var r in rows) if (r != null) panel.Children.Add(BrokerRow(r, list, rows.Count, Fill));
+            // Two sections: "Connected" (set up, ranked 1 … ranked) and "Not connected" (no rank).
+            var ranked = (int?)list["ranked"] ?? 0;
+            foreach (var r in rows)
+            {
+                if (r == null) continue;
+                if ((string?)r["heading"] is { } heading)
+                    panel.Children.Add(new TextBlock { Text = heading, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+                panel.Children.Add(BrokerRow(r, list, ranked, Fill));
+            }
             panel.Children.Add(FredPanel());
         }
         Fill(BrokerCall(new JsonObject { ["fn"] = "brokerList" }));
@@ -400,7 +408,8 @@ public sealed partial class MainWindow
     {
         var id = (string?)r["id"] ?? "";
         var title = (string?)r["title"] ?? "";
-        var pos = (int?)r["position"] ?? 1;
+        // Its rank in "Connected"; 0 in "Not connected" (no number, no arrows).
+        var pos = (int?)r["position"] ?? 0;
         var st = r["status"];
 
         var header = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -412,7 +421,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(on, switchable ? $"Use {title}" : $"Connect {title} to switch it on");
         on.Toggled += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerSetEnabled", ["broker"] = id, ["enabled"] = on.IsOn }));
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        names.Children.Add(new TextBlock { Text = $"{pos}. {title}", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        names.Children.Add(new TextBlock { Text = pos > 0 ? $"{pos}. {title}" : title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var statusText = new TextBlock { Text = (string?)st?["label"] ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = StatusBrush((string?)st?["state"]) };
         names.Children.Add(statusText);
         var help = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Flyout = HelpFlyout(r, list) };
@@ -422,6 +431,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(up, "Use before the one above");
         up.Click += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerMove", ["broker"] = id, ["delta"] = -1 }));
         var down = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = pos < count };
+        if (pos == 0) up.Visibility = down.Visibility = Visibility.Collapsed;
         ToolTipService.SetToolTip(down, "Use after the one below");
         down.Click += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerMove", ["broker"] = id, ["delta"] = 1 }));
         Grid.SetColumn(names, 1); Grid.SetColumn(help, 2); Grid.SetColumn(up, 3); Grid.SetColumn(down, 4);

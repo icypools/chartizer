@@ -40,8 +40,9 @@ Data Sources → Cache** shows its size and **Clear cache** empties it (settings
 Connect the brokerage accounts you have in **Settings → Data Sources**, on every platform. Interactive Brokers is
 first by default (Mac, Linux and Windows: its gateway runs on a computer), then Schwab, E*TRADE, tastytrade, Tradier,
 Alpaca, Public, Webull, TradeStation and moomoo (Mac, Linux and Windows: through moomoo's OpenD program on the
-computer); move them in any order. The list shows the brokers you have connected first, then the rest, each group in
-your order. Public serves quotes and option chains with greeks; Webull (with its OpenAPI market-data subscription and,
+computer). The list has two sections. "Connected" holds the brokers you have set up (keys or a sign-in saved,
+one whose sign-in has since ended included): they are numbered, and the arrows move them, which is the order they
+serve in. "Not connected" holds the rest, with no rank. Public serves quotes and option chains with greeks; Webull (with its OpenAPI market-data subscription and,
 where the key has it, a one-time approval in the Webull app), TradeStation and moomoo serve quotes and chart history,
 for US stocks and ETFs. For stocks, ETFs and indices, each kind of data (quotes, chart history, option
 chains, symbol search) comes from the first connected broker, in the order you set, that offers it and carries the

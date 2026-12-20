@@ -10,18 +10,23 @@ struct DataSourcesSettings: View {
     var body: some View {
         let _ = version
         let hub = BrokerHub.shared
-        let shown = hub.listed
+        let ranked = hub.ranked
+        // Two sections: the brokers you have set up, ranked (first to last is the order they serve in), then the rest.
+        if !ranked.isEmpty {
+            Section {
+                ForEach(Array(ranked.enumerated()), id: \.element) { i, b in
+                    BrokerRow(broker: b, index: i, count: ranked.count, expanded: open == b) { open = open == b ? nil : b }
+                }
+            } header: {
+                header("Connected", reset: true)
+            }
+        }
         Section {
-            ForEach(Array(shown.enumerated()), id: \.element) { i, b in
-                BrokerRow(broker: b, index: i, count: shown.count, expanded: open == b) { open = open == b ? nil : b }
+            ForEach(hub.unranked, id: \.self) { b in
+                BrokerRow(broker: b, index: nil, count: 0, expanded: open == b) { open = open == b ? nil : b }
             }
         } header: {
-            HStack {
-                Text("Brokers")
-                Spacer()
-                Button("Reset order") { hub.resetSwitches() }
-                .buttonStyle(.borderless).font(.caption).textCase(nil)
-            }
+            header(ranked.isEmpty ? "Brokers" : "Not connected", reset: ranked.isEmpty)
         } footer: {
             Text("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's Keychain.\(Platform.isMac ? "" : " Interactive Brokers and moomoo are on the Mac only: their gateway programs run on a computer.")")
         }
@@ -29,9 +34,24 @@ struct DataSourcesSettings: View {
     }
 }
 
+private extension DataSourcesSettings {
+    /// A section's title; the first one shown carries "Reset order".
+    func header(_ title: String, reset: Bool) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if reset {
+                Button("Reset order") { BrokerHub.shared.resetSwitches() }
+                    .buttonStyle(.borderless).font(.caption).textCase(nil)
+            }
+        }
+    }
+}
+
 private struct BrokerRow: View {
     let broker: BrokerID
-    let index: Int
+    /// Its rank in the "Connected" section; nil in "Not connected" (no number, no arrows).
+    let index: Int?
     let count: Int
     let expanded: Bool
     let toggle: () -> Void
@@ -49,7 +69,7 @@ private struct BrokerRow: View {
                     .disabled(!connected)
                     .tip(connected ? "Use \(broker.title)" : "Connect \(broker.title) to switch it on")
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(index + 1). \(broker.title)").fontWeight(.medium)
+                    Text(index.map { "\($0 + 1). \(broker.title)" } ?? broker.title).fontWeight(.medium)
                     Text(status.label).font(.caption)
                         .foregroundStyle(status.isConnected ? Color(hex: "#089981") : (status == .notSetUp ? .secondary : Color(hex: "#F23645")))
                 }
@@ -58,8 +78,10 @@ private struct BrokerRow: View {
                     .tip("How to get \(broker.title) API access")
                     .popover(isPresented: $showHelp, arrowEdge: .trailing) { help }
                 Spacer()
-                Button { move(-1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0).tip("Use before the one above")
-                Button { move(1) } label: { Image(systemName: "chevron.down") }.disabled(index == count - 1).tip("Use after the one below")
+                if let index {
+                    Button { move(index, -1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0).tip("Use before the one above")
+                    Button { move(index, 1) } label: { Image(systemName: "chevron.down") }.disabled(index == count - 1).tip("Use after the one below")
+                }
                 // Always the gear; while the setup is open it sits in a highlighted pill.
                 Button(action: toggle) {
                     Image(systemName: "gearshape").frame(width: 24, height: 22).selectedHighlight(expanded)
@@ -121,10 +143,10 @@ private struct BrokerRow: View {
         #endif
     }
 
-    /// Swaps with the neighbour as listed, within the full order (brokers this device can't use keep their place).
-    private func move(_ d: Int) {
+    /// Swaps with its neighbour in "Connected", within the full order (the other brokers keep their place).
+    private func move(_ index: Int, _ d: Int) {
         var o = BrokerHub.shared.order
-        let shown = BrokerHub.shared.listed
+        let shown = BrokerHub.shared.ranked
         let j = index + d
         guard shown.indices.contains(j), let a = o.firstIndex(of: shown[index]), let b = o.firstIndex(of: shown[j]) else { return }
         o.swapAt(a, b)

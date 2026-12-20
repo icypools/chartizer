@@ -251,11 +251,14 @@ final class BrokerHub: @unchecked Sendable {
     /// Connected: only then can its switch be used (Connect or Sign in is how one that isn't switches on).
     func isConnected(_ b: BrokerID) -> Bool { Self.ids(core("brokerHubStatus"), "connected").contains(b) }
 
-    /// The order the brokers are listed in: connected ones first, then the rest, each group in the person's order.
-    var listed: [BrokerID] {
-        let on = Self.ids(core("brokerHubStatus"), "connected")
-        let o = order.filter { BrokerID.available.contains($0) }
-        return o.filter { on.contains($0) } + o.filter { !on.contains($0) }
+    /// The "Connected" section: the brokers set up on this device (a sign-in the broker ended included), in the
+    /// person's order. Only these are ranked and moved (the core's rule).
+    var ranked: [BrokerID] { Self.ids(core("brokerHubStatus"), "ranked").filter { BrokerID.available.contains($0) } }
+
+    /// The "Not connected" section: the rest, unranked.
+    var unranked: [BrokerID] {
+        let r = Set(ranked)
+        return order.filter { BrokerID.available.contains($0) && !r.contains($0) }
     }
 
     /// The person's switch; the core refuses on for a broker that isn't connected (the error's text, else nil).

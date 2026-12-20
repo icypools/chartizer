@@ -495,7 +495,10 @@ fn hub_routing_status_and_order() {
     // Settings rows.
     let rows = sources_json(false);
     let ids: Vec<&str> = rows["sources"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, DEFAULT_ORDER.iter().map(|b| b.id()).collect::<Vec<_>>());
+    // Tradier was set up, so it stays in the "Connected" section though its sign-in ended; the rest follow, unranked.
+    assert_eq!(ids[0], "tradier");
+    assert_eq!(ids[1..], DEFAULT_ORDER.iter().map(|b| b.id()).filter(|b| *b != "tradier").collect::<Vec<_>>());
+    assert_eq!((rows["ranked"].clone(), rows["sources"][0]["heading"].clone(), rows["sources"][1]["heading"].clone()), (json!(1), json!("Connected"), json!("Not connected")));
     let tr = rows["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
     assert_eq!(tr["status"]["state"], "needsSignIn");
     assert_eq!(tr["fields"][0]["kind"], "secret");
