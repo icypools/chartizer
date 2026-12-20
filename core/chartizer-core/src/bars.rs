@@ -51,7 +51,8 @@ fn start_of_day(t: f64, tz: Tz) -> f64 {
 
 /// The start of the intraday period `t` falls in, on the clock of `tz`: periods of `mins` minutes counted from local
 /// midnight (1h: 09:00, 10:00; 4h: 08:00, 12:00; 15m: :00, :15, :30, :45), whatever minute the source's bars or a
-/// trade carry. Every sub-day timeframe divides a day, so the same wall-clock times come round each day.
+/// trade carry. Every built-in sub-day timeframe divides a day, so the same wall-clock times come round each day; one of the
+/// person's own that doesn't (7m, 5h) keeps one unbroken grid, whose times shift from day to day.
 pub fn period_start(t: f64, mins: i64, tz: Tz) -> f64 {
     use chrono::Offset;
     let step = (mins.max(1) * 60) as f64;

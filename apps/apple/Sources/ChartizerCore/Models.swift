@@ -152,8 +152,8 @@ struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
 /// previous sample and closes at its own, so resampled candles show the real move instead of flat dots.
 func candlesFromSamples(_ pts: [(Date, Double)]) -> [Bar] { RustCore.candlesFromSamples(pts) ?? [] }
 
-/// Groups bars into this timeframe's buckets. Intraday buckets start at each day's first bar
-/// (09:30 for US stocks, 00:00 UTC for crypto). Safe to apply to bars already at the target size.
+/// Groups bars into this timeframe's buckets. Intraday buckets are clock-aligned (the core's bars.rs `period_start`:
+/// 1h bars at 09:00, 10:00 …). Safe to apply to bars already at the target size.
 func resample(_ bars: [Bar], to interval: Interval, timeZone: TimeZone = TimeZone(identifier: "America/New_York")!) -> [Bar] {
     guard bars.count > 1 else { return bars }
     return RustCore.resample(bars, to: interval, timeZone: timeZone) ?? bars

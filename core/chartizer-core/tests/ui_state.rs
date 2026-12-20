@@ -46,6 +46,7 @@ fn reads_settings_as_swifts_decoder() {
     assert!(load("").is_some());
     assert!(u::settings_load(r#"{"locked":false}"#).is_none(), "a non-optional key missing");
     assert!(load(r#","interval":"bogus""#).is_none(), "an unknown enum value");
+    assert_eq!(load(r#","interval":"90m""#).unwrap()["interval"], "90m", "a timeframe the person added");
     assert!(load(r#","watchlistWidth":"x""#).is_none(), "an optional of the wrong type");
     assert!(load(r#","watchlistWidth":1e-400"#).is_none(), "too small for a double");
     assert_eq!(load(r#","watchlistWidth":null,"x":1"#).unwrap().get("watchlistWidth"), None);

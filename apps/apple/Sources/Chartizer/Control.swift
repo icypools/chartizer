@@ -325,9 +325,17 @@ enum AppCommands {
         let c: AppCommand? = find(name)
         guard onChart || c != nil else { throw ControlError("Unknown command \(name)") }
         let mutates = CoreControl.mutates(name)
-        if mutates && name != "undo" { store.snapshotForAgent() }
-        let r: Any = onChart ? try await CoreControl.runOnChart(name, checked, store: store) : try await c!.run(store, CommandArgs(raw: checked))
-        if mutates && name != "undo" { store.agentToast = AgentToast(text: "Changed by AI agent: " + name.replacingOccurrences(of: "_", with: " ")) }
+        // (The undo tools returned above: `runOnHistory`.)
+        let before: [String: Any]? = mutates ? store.snapshotForAgent() : nil
+        let r: Any
+        do {
+            r = onChart ? try await CoreControl.runOnChart(name, checked, store: store) : try await c!.run(store, CommandArgs(raw: checked))
+        } catch {
+            // A refused call (a value out of range, an unknown name) leaves no undo step.
+            if let before { store.dropAgentSnapshot(ifUnchangedSince: before) }
+            throw error
+        }
+        if mutates { store.agentToast = AgentToast(text: "Changed by AI agent: " + name.replacingOccurrences(of: "_", with: " ")) }
         return r
     }
 }

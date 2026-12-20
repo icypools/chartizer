@@ -178,8 +178,18 @@ extension Store {
         undoState = (r["can_undo"] as? Bool ?? false, r["can_redo"] as? Bool ?? false)
     }
 
-    func snapshotForAgent() {
-        noteHistory(EditHistory.call(["op": "agent", "snap": undoSnapshot()]))
+    /// Before an agent's change: keeps the state as it is now for `undo`, and hands that snapshot back.
+    @discardableResult func snapshotForAgent() -> [String: Any] {
+        let snap: [String: Any] = undoSnapshot()
+        noteHistory(EditHistory.call(["op": "agent", "snap": snap]))
+        return snap
+    }
+
+    /// After an agent's command failed: when nothing changed since `snap` (a refused call), the step kept for it is
+    /// dropped, so the next `undo` puts back the change before it instead of answering "undone" and changing nothing.
+    func dropAgentSnapshot(ifUnchangedSince snap: [String: Any]) {
+        guard NSDictionary(dictionary: undoSnapshot()).isEqual(to: snap) else { return }
+        noteHistory(EditHistory.call(["op": "agent_undo"]))
     }
 
     @discardableResult func undoAgentChange() -> Bool {

@@ -43,7 +43,7 @@ extension Store {
     /// One edit (flags.rs `edit`); the core's message when it is refused.
     @discardableResult func editFlags(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("flagEdit", ["prefs": flagPrefsText, "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["error"] as? String ?? "Couldn't change the flag" }
+        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? "Couldn't change the flag" }
         takeFlagPrefs(t)
         return nil
     }

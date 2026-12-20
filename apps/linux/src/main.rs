@@ -371,7 +371,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let (show_futures, now) = (st.s.prefs.show_futures_names, chartizer_core::names::now());
     let mut rows = vec![];
     let (folded, list_id) = (lists::collapsed(), st.lists.current().id.clone());
-    let flagged = flags::view(state);
+    let flagged = flags::view();
     let badges = lists::delay_badges(&st.lists.current().symbols.iter().filter(|s| watchlist::section(s).is_none()).cloned().collect::<Vec<_>>());
     let mut hidden = false;
     for (index, s) in st.lists.current().symbols.iter().enumerate() {

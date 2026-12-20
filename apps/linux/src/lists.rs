@@ -384,7 +384,7 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
     }
     let sym = sym.clone();
     drop(st);
-    menu.append_section(None, &crate::flags::menu_section(state, &sym));
+    menu.append_section(None, &crate::flags::menu_section(&sym));
     let rest = gio::Menu::new();
     rest.append_item(&item("New section above…", "win.section-above", sym.clone()));
     rest.append_item(&item("Remove from watchlist", "win.remove-symbol", sym.clone()));

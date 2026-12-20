@@ -131,8 +131,9 @@ pub fn in_regular(symbol: &str, now: f64) -> bool {
 /// traded. `extended`: the chart shows extended hours.
 pub fn live_rules(symbol: &str, price_time: Option<f64>, extended: bool, now: f64) -> chartizer_core::live::Rules {
     // A formula follows its tickers: any of them trading lets it move.
-    let known: Vec<Hours> = leaves(symbol).iter().filter_map(|s| hours(s).filter(|h| !h.periods.is_empty())).collect();
-    let all_known = known.len() == leaves(symbol).len();
+    let leaves = leaves(symbol);
+    let known: Vec<Hours> = leaves.iter().filter_map(|s| hours(s).filter(|h| !h.periods.is_empty())).collect();
+    let all_known = known.len() == leaves.len();
     let at = price_time.unwrap_or(now);
     chartizer_core::live::Rules {
         extended,

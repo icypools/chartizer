@@ -45,7 +45,7 @@ extension Store {
     /// One edit (timeframes.rs `edit`); the core's message when it is refused.
     @discardableResult func editTimeframes(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("tfEdit", ["prefs": timeframePrefsText, "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["error"] as? String ?? "Couldn't change the timeframes" }
+        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? "Couldn't change the timeframes" }
         takeTimeframePrefs(t)
         return nil
     }

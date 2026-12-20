@@ -19,7 +19,7 @@ fn text() -> String {
 }
 
 /// `{"colors", "flags": {SYM: {color, hex, name}}, "count"}`.
-pub fn view(_state: &Shared) -> Value {
+pub fn view() -> Value {
     chartizer_core::flags::view(&text())
 }
 
@@ -59,8 +59,8 @@ pub fn marker(hex: &str) -> gtk::DrawingArea {
 }
 
 /// The row menu's entries: Flag (the colors, the current one ticked, Flag colors…), Unflag, Unflag all.
-pub fn menu_section(state: &Shared, symbol: &str) -> gio::Menu {
-    let v = view(state);
+pub fn menu_section(symbol: &str) -> gio::Menu {
+    let v = view();
     let cur = v["flags"][symbol.to_uppercase()]["color"].as_str().map(String::from);
     let item = |label: &str, action: &str, target: String| {
         let i = gio::MenuItem::new(Some(label), None);
@@ -135,7 +135,7 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             while let Some(c) = body.first_child() {
                 body.remove(&c);
             }
-            let v = view(&state);
+            let v = view();
             let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
             let mut added = 0;
             for c in v["colors"].as_array().into_iter().flatten() {
@@ -181,7 +181,7 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             {
                 let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
                 reset.connect_clicked(move |_| {
-                    let v = view(&state);
+                    let v = view();
                     for c in v["colors"].as_array().into_iter().flatten().filter(|c| c["custom"] == true) {
                         edit(&state, &ui, json!({"op": "removeColor", "color": c["id"]}));
                     }

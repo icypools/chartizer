@@ -807,11 +807,10 @@ final class Store {
         return g.ok
     }
 
-    /// Moves the newest bar with the latest quote so the chart ticks between full reloads: with the pre- / post-market
-    /// price when that bar is a pre- / post-market one (the core's rule, symbols.rs `live_close`).
+    /// Moves the newest bar with the latest quote, or starts the next one, so the chart ticks between full reloads
+    /// (the core's rule, live.rs, through RustCore.liveStep).
     private func patchLastBar() {
-        guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, quotes[sym] != nil, !barStore.isEmpty else { return }
-        guard let last = barStore.last, let q = quotes[sym] else { return }
+        guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, let q = quotes[sym], let last = barStore.last else { return }
         switch RustCore.liveStep(last: last, symbol: sym, interval: iv, quote: q, eth: extendedHours) {
         case .none: break
         case .move(let n): setNewest(n)

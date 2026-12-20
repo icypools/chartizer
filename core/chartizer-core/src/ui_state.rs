@@ -210,6 +210,8 @@ enum T {
     /// A UUID string, any case; written upper case.
     Uuid,
     Enum(fn() -> Vec<&'static str>),
+    /// A timeframe's name: a built-in one or one the person added ("90m"), as Swift's `Interval(rawValue:)` reads it.
+    Interval,
     Arr(&'static T),
     Map(&'static T),
     Obj(&'static [(&'static str, T, bool)]),
@@ -295,7 +297,7 @@ static STUDY: T = T::Obj(&[
 static UI_STATE: T = T::Obj(&[
     ("locked", T::Bool, REQ), ("logScale", T::Bool, REQ), ("percentScale", T::Bool, REQ), ("inverted", T::Bool, REQ),
     ("autoScale", T::Bool, REQ), ("compareSymbols", T::Arr(&STR), REQ), ("drawings", T::Map(&DRAWINGS), REQ),
-    ("watchlistWidth", T::Double, OPT), ("studies", T::Arr(&STUDY), OPT), ("symbol", T::Str, OPT), ("interval", T::Enum(intervals), OPT),
+    ("watchlistWidth", T::Double, OPT), ("studies", T::Arr(&STUDY), OPT), ("symbol", T::Str, OPT), ("interval", T::Interval, OPT),
     ("movingAverages", T::Arr(&AVERAGE), OPT), ("provider", T::Enum(providers), OPT), ("chartStyle", T::Lenient, OPT),
     ("theme", T::Str, OPT), ("appearance", T::Enum(appearances), OPT), ("lightTheme", T::Str, OPT), ("darkTheme", T::Str, OPT),
     ("zoom", T::Map(&DOUBLE), OPT), ("volume", T::Bool, OPT),
@@ -333,6 +335,7 @@ fn decode(v: &Value, t: &T) -> Option<Value> {
         T::Str => v.as_str().map(Value::from),
         T::Uuid => v.as_str().and_then(uuid).map(Value::from),
         T::Enum(values) => v.as_str().filter(|s| values().contains(s)).map(Value::from),
+        T::Interval => v.as_str().and_then(crate::Interval::from_name).map(|i| Value::from(i.name())),
         T::Arr(e) => v.as_array()?.iter().map(|x| decode(x, e)).collect::<Option<Vec<_>>>().map(Value::Array),
         T::Map(e) => v.as_object()?.iter().map(|(k, x)| Some((k.clone(), decode(x, e)?))).collect::<Option<Map<_, _>>>().map(Value::Object),
         T::Obj(fields) => {

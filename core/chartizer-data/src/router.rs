@@ -247,6 +247,7 @@ fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, r: Rout
         return;
     }
     let mut perps: Vec<String> = missing.iter().map(|(_, p)| p.to_string()).collect();
+    perps.sort();
     perps.dedup();
     let got = leaf_quotes(&perps, r, notes);
     for (s, p) in missing {
@@ -326,7 +327,9 @@ fn stocks_quotes(syms: &[String], r: Route) -> (HashMap<String, Quote>, Notes) {
         // row read +0.00% after hours) takes Yahoo's previous close when Yahoo has a real one.
         let mut q = q;
         if q.previous_close == q.price {
-            if let Some(y) = yahoo.get(s).filter(|y| y.previous_close != y.price && y.previous_close > 0.0) {
+            // (Yahoo's last answer on the polls between its checks, so the change doesn't flip back and forth.)
+            let known = yahoo.get(s).copied().or_else(|| fresh::with(|t| t.cached(s, YAHOO)));
+            if let Some(y) = known.filter(|y| y.previous_close != y.price && y.previous_close > 0.0) {
                 q.previous_close = y.previous_close;
             }
         }
