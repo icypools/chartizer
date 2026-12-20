@@ -321,8 +321,8 @@ public sealed partial class MainWindow
                 if ((string?)fd?["unit"] == "choice")
                 {
                     var pick = new DropDownButton { HorizontalAlignment = HorizontalAlignment.Stretch };
-                    void Label() => pick.Content = Arr(f["values"]).Count == 0 ? "Choose…" : string.Join(", ", Arr(f["values"]).Select(v => (string?)v));
-                    Label();
+                    void SetPickLabel() => pick.Content = Arr(f["values"]).Count == 0 ? "Choose…" : string.Join(", ", Arr(f["values"]).Select(v => (string?)v));
+                    SetPickLabel();
                     var menu = new MenuFlyout();
                     foreach (var c in Arr(fd?["choices"]))
                     {
@@ -333,7 +333,7 @@ public sealed partial class MainWindow
                             var vals = Arr(f["values"]).Select(v => (string?)v ?? "").Where(v => v != choice).ToList();
                             if (item.IsChecked) vals.Add(choice);
                             f["values"] = new JsonArray(vals.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray());
-                            Label();
+                            SetPickLabel();
                         };
                         menu.Items.Add(item);
                     }
