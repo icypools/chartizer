@@ -1163,14 +1163,47 @@ enum Keychain {
         return o
     }
 
-    static func read(_ key: String) -> String? {
+    static func read(_ key: String, remaking: Bool = true) -> String? {
         if let f = testFile { return testItems(f)[key] }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Chartizer",
                                 kSecAttrAccount as String: key, kSecReturnData as String: true]
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
+              let value = String(data: d, encoding: .utf8) else { return nil }
+        if remaking { remake(key, value) }
+        return value
     }
+
+    /// An item made or approved by an ad hoc build trusts that build's cdhash, which every rebuild changes, so macOS
+    /// asked for the password after each update even after "Always Allow". Made again by a certificate-signed build
+    /// (apps/apple/build.sh), it trusts the certificate and the identifier, which stay: once per item and signature.
+    private static func remake(_ key: String, _ value: String) {
+        #if os(macOS)
+        guard let req = ownRequirement, req.contains("certificate leaf") else { return }
+        var done = Platform.defaults.dictionary(forKey: "keychain.remade") as? [String: String] ?? [:]
+        guard done[key] != req else { return }
+        write(key, value)
+        if read(key, remaking: false) == value {
+            done[key] = req
+            Platform.defaults.set(done, forKey: "keychain.remade")
+        }
+        #endif
+    }
+
+    #if os(macOS)
+    /// The running app's designated requirement, as codesign prints it.
+    private static let ownRequirement: String? = {
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var req: SecRequirement?
+        var text: CFString?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopyDesignatedRequirement(staticCode, [], &req) == errSecSuccess, let req,
+              SecRequirementCopyString(req, [], &text) == errSecSuccess else { return nil }
+        return text as String?
+    }()
+    #endif
 
     static func write(_ key: String, _ value: String) {
         if let f = testFile {

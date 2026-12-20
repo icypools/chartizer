@@ -45,8 +45,10 @@ open dist/Chartizer.app
 A local build is signed ad hoc, so to the Keychain every build is a new app and macOS asks again before it hands over
 the saved broker keys. With a self-signed code-signing certificate named "Chartizer Local Signing" in your login
 keychain (Keychain Access → Certificate Assistant → Create a Certificate: Self-Signed Root, Code Signing; another
-name with `CHARTIZER_SIGN_IDENTITY`), `--install` signs the installed copy with it and one "Always Allow" lasts. The
-certificate and its key stay in the keychain, never in the repository.
+name with `CHARTIZER_SIGN_IDENTITY`), `--install` signs the installed copy with it and one "Always Allow" lasts. A key
+saved by an ad hoc build still trusts only that build's hash, however often it was allowed: the first certificate-signed
+copy that reads it saves it again (Keychain.remake, once per key and signature), so it trusts the certificate from then
+on. The certificate and its key stay in the keychain, never in the repository.
 
 `swift build --package-path apps/apple` / `swift test --package-path apps/apple` need
 `apps/apple/build/rust/ChartizerFFI.xcframework` (made by `scripts/build-rust-core.sh macos` or `./build.sh mac`) and stop
