@@ -6,7 +6,7 @@
 #                                in the project: the way to update the Mac app.
 #   ./build.sh ios [sim]         the iPhone / iPad app → dist/Chartizer-iOS.ipa, unsigned; sim: dist/Chartizer-iOS-sim.app
 #                                (apps/apple/build-ios.sh)
-#   ./build.sh linux [--check]   the Linux app → apps/linux/target/release/chartizer (apps/linux/build.sh)
+#   ./build.sh linux [--check|--install]   the Linux app → apps/linux/target/release/chartizer (apps/linux/build.sh)
 #   ./build.sh windows           the Windows app, on Windows (Git Bash) → apps/windows/Chartizer/bin/… (apps/windows/build.sh)
 #   ./build.sh android           the Android app → apps/android/app/build/outputs/apk/debug/app-debug.apk (apps/android/build.sh)
 # CHARTIZER_DIST=<dir> puts the mac and ios builds in <dir> instead of dist (a test build in a scratch folder).

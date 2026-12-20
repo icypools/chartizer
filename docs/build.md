@@ -13,7 +13,7 @@ the same commands as CI, and say what is missing when this machine can't build i
 ```sh
 ./build.sh mac [--install]   # Mac app (apps/apple/build.sh)
 ./build.sh ios [sim]         # iPhone / iPad app (apps/apple/build-ios.sh)
-./build.sh linux [--check]   # Linux app (apps/linux/build.sh); --check: cargo check only, also on a Mac
+./build.sh linux [--check|--install]   # Linux app (apps/linux/build.sh); --check: cargo check only, also on a Mac
 ./build.sh windows           # Windows app, on Windows from Git Bash (apps/windows/build.sh)
 ./build.sh android           # Android app (apps/android/build.sh)
 ./clean.sh mac|ios|apple|linux|windows|android|core|all   # removes that build output inside the project, prints the space freed
@@ -54,6 +54,7 @@ Needs GTK 4.12+ and libadwaita 1.5+ (Ubuntu 24.04 or newer, as in CI) and Rust:
 ```sh
 sudo apt install libgtk-4-dev libadwaita-1-dev     # or your distribution's GTK 4 and libadwaita packages
 ./build.sh linux    # apps/linux/target/release/chartizer, and core/target/release/chartizer-mcp (the AI-control bridge, shipped beside the app)
+./build.sh linux --install   # the same, then into your account's launcher with its icon (~/.local, or PREFIX=<dir>); --uninstall removes it
 ```
 
 It runs `cargo build --release` in `apps/linux`, then `cargo build --release -p chartizer-mcp` in `core`.
