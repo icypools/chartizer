@@ -243,76 +243,36 @@ enum AppCommands {
         })
         OptionsCommands.add(&c)
         SettingsCommands.add(&c)
-        c.append(AppCommand(name: "list_data_sources") { (s: Store, a: CommandArgs) async throws -> Any in
-            let hub = BrokerHub.shared, sym = a.optString("symbol") ?? s.selectedSymbol ?? ""
-            let list: [[String: Any]] = hub.order.enumerated().map { i, b in
-                ["broker": b.rawValue, "name": b.title, "position": i + 1, "on": hub.isOn(b), "status": hub.status(b).label,
-                 "connected": hub.status(b).isConnected,
-                 "sign_in": ["connected": "connected", "needsReconnect": "needs_reconnect"][hub.signIn(b)] ?? "never_connected", "offers": b.capabilities.map(\.title).sorted(), "tested_with_live_account": b.testedLive,
-                 "symbol_here": BrokerHub.brokerSymbol(sym, b) ?? NSNull()]
+        // The order and the switches: the core checks and answers (control/more.rs), the hub saves them.
+        c.append(AppCommand(name: "set_data_sources") { (s: Store, a: CommandArgs) async throws -> Any in
+            let r = try await CoreControl.runChanging("set_data_sources", a.raw, store: s)
+            if let text = r.changes["prefsFile"] as? String, let m = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] {
+                let hub = BrokerHub.shared
+                hub.order = (m["data.sources"] as? [String] ?? []).compactMap(BrokerID.init(rawValue:))
+                hub.disabled = Set((m["data.sources.off"] as? [String] ?? []).compactMap(BrokerID.init(rawValue:)))
             }
-            let used = hub.sources(sym)
-            return ["sources": list, "symbol": sym,
-                    "served": Dictionary(uniqueKeysWithValues: BrokerCapability.allCases.map { ($0.title, used[$0] ?? "Yahoo") }),
-                    "fallback": "Yahoo", "source_label": hub.label(sym) ?? NSNull()]
-        })
-        c.append(AppCommand(name: "set_data_sources") { (_: Store, a: CommandArgs) async throws -> Any in
-            let hub = BrokerHub.shared
-            func ids(_ k: String) throws -> [BrokerID] {
-                try ((a.array(k) as? [String]) ?? []).map { n in
-                    guard let b = BrokerID(rawValue: n.lowercased().replacingOccurrences(of: "*", with: "")) else { throw ControlError("Unknown broker \(n): use ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation or moomoo") }
-                    return b
-                }
-            }
-            let o = try ids("order")
-            if !o.isEmpty { hub.order = o + BrokerID.allCases.filter { !o.contains($0) } }
-            var d = hub.disabled
-            // Only a connected broker can be switched on: connecting needs the person's keys or sign-in, in Settings.
-            for b in try ids("on") {
-                guard hub.isConnected(b) else { throw ControlError("\(b.title) isn't connected: connect it in Settings → Data Sources first") }
-                d.remove(b)
-            }
-            for b in try ids("off") { d.insert(b) }
-            if d != hub.disabled { hub.disabled = d }
-            return ["order": hub.order.map(\.rawValue), "off": BrokerID.allCases.filter { !hub.isOn($0) }.map(\.rawValue).sorted()]
+            return r.result
         })
         c.append(AppCommand(name: "disconnect_broker") { (_: Store, a: CommandArgs) async throws -> Any in
             guard let b = BrokerID(rawValue: try a.string("broker").lowercased().replacingOccurrences(of: "*", with: "")) else { throw ControlError("Unknown broker") }
             BrokerHub.shared.disconnect(b)
             return ["broker": b.rawValue, "status": BrokerHub.shared.status(b).label]
         })
+        // The feed picks: the core checks the pick and answers (control/more.rs); the Store applies it (its caches,
+        // the live feeds, the reload).
         c.append(AppCommand(name: "set_crypto_feed") { (s: Store, a: CommandArgs) async throws -> Any in
-            let sym = a.optString("symbol") ?? s.selectedSymbol ?? ""
-            guard SymbolMap.cryptoProduct(sym) != nil else { throw ControlError("\(sym) isn't a crypto symbol") }
-            let f = try a.string("feed")
-            if f.lowercased() == "default" { s.setCryptoFeed(nil, for: sym); return ["symbol": sym, "feed": "default"] }
-            await CryptoDirectory.shared.ensureLoaded()
-            guard CryptoDirectory.shared.feeds(for: sym).contains(where: { $0.symbol == f.uppercased() }) else {
-                throw ControlError("\(f) isn't one of \(sym)'s feeds; see list_crypto_feeds")
+            let r = try await CoreControl.run("set_crypto_feed", a.raw, store: s)
+            if let d = r as? [String: Any], let sym = d["symbol"] as? String, let f = d["feed"] as? String {
+                s.setCryptoFeed(f == "default" ? nil : f, for: sym)
             }
-            s.setCryptoFeed(f.uppercased(), for: sym)
-            return ["symbol": sym, "feed": f.uppercased()]
-        })
-        c.append(AppCommand(name: "list_index_feeds") { (s: Store, a: CommandArgs) async throws -> Any in
-            let sym = a.optString("symbol") ?? s.selectedSymbol ?? ""
-            guard let f = IndexCFD.family(sym), let k = IndexCFD.kind(sym) else {
-                throw ControlError("\(sym) isn't an index name with sources (\(IndexCFD.families.flatMap(\.aliases).joined(separator: ", ")))")
-            }
-            return ["symbol": sym, "index": f.name, "choice": IndexCFD.choice(sym)?.rawValue ?? "automatic",
-                    "automatic": IndexCFD.automatic(f).rawValue, "in_use": k.rawValue, "in_use_symbol": f.symbol(k) ?? NSNull(),
-                    "feeds": f.kinds.map { ["feed": $0.rawValue, "symbol": f.symbol($0) ?? "", "source": IndexCFD.sourceTitle(f, $0),
-                                            "freshness": IndexCFD.freshness(f, $0)] }]
+            return r
         })
         c.append(AppCommand(name: "set_index_feed") { (s: Store, a: CommandArgs) async throws -> Any in
-            let sym = a.optString("symbol") ?? s.selectedSymbol ?? ""
-            guard let f = IndexCFD.family(sym) else { throw ControlError("\(sym) isn't an index name with sources; see list_index_feeds") }
-            let v = try a.string("feed").lowercased()
-            if v == "automatic" || v == "default" { s.setIndexFeed(nil, for: sym); return ["symbol": sym, "feed": "automatic"] }
-            guard let k = IndexCFD.Kind(rawValue: v), f.symbol(k) != nil else {
-                throw ControlError("\(f.name) has \(f.kinds.map(\.rawValue).joined(separator: ", "))")
+            let r = try await CoreControl.run("set_index_feed", a.raw, store: s)
+            if let d = r as? [String: Any], let sym = d["symbol"] as? String {
+                s.setIndexFeed((d["feed"] as? String).flatMap(IndexCFD.Kind.init(rawValue:)), for: sym)
             }
-            s.setIndexFeed(k, for: sym)
-            return ["symbol": sym, "feed": k.rawValue, "shows": f.symbol(k) ?? ""]
+            return r
         })
         return c
     }()

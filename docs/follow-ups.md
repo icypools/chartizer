@@ -5,16 +5,18 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 
 ## AI control
 
-- The Mac still runs some commands in Swift because they act on its own state: windows, tabs and grids
-  (`set_grid`, `select_chart`, `set_chart_sync`, the pane commands, `list_windows`, `new_window`, the tab commands,
-  `show_watchlist`, `open_panel`, `open_settings`, `show_event_card`, `screenshot`); the Options panel's commands
-  (they drive the panel's live chain and strategy); brokers, feeds and sync (`list_data_sources`,
-  `set_data_sources`, `disconnect_broker`, `set_crypto_feed`, `list_index_feeds`, `set_index_feed`, the sync
-  commands: Keychain, iCloud Drive, the Mac's routing). The core defines and checks them all.
+- What the Mac still runs in Swift, and why:
+  - Windows, tabs, grids and panels (`set_grid`, `select_chart`, `set_chart_sync`, the pane commands, `list_windows`,
+    `new_window`, the tab commands, `show_watchlist`, `open_panel`, `open_settings`, `show_event_card`, `screenshot`):
+    each shell runs these itself, on its own windows (Linux and Windows too). The core defines and checks them.
+  - Platform services: `disconnect_broker` (the Keychain item), the sync commands and `export_settings` /
+    `import_settings` (CloudSync.swift: iCloud Drive), `reset_to_defaults` (the Store's reset).
+  - To move: the Options panel's commands (OptionsCommands.swift drives the panel's live chain and strategy; on
+    Linux and Windows the core runs them and the shell's Options window takes the builder back).
+  Moved 2026-12-20, the core checks and answers and the Mac only applies the pick: `list_index_feeds`,
+  `set_index_feed`, `set_crypto_feed`, `list_data_sources`, `set_data_sources`.
 - The core's argument messages for window commands differ from the Mac's (the Mac checks the window first, e.g.
   "No window 0; there are 1").
-- `list_index_feeds` and `set_index_feed` are the core's too now (chartizer_data::index `info` / `set_choice`), but the
-  Mac still answers them in Swift (Control.swift); `get_perp_stats` is the core's everywhere.
 
 ## Cache
 

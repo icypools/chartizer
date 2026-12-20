@@ -30,6 +30,7 @@ enum CoreControl {
         "describe_symbol", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
         "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
         "list_screen_fields", "list_screens", "run_screen", "get_cache_status",
+        "list_index_feeds", "list_data_sources",
         "get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile",
     ]
 
@@ -300,6 +301,12 @@ enum CoreControl {
 
     /// Runs one of `runByCore` (blocking on the network, so off the main thread).
     @MainActor static func run(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
+        try await runChanging(name, args, store: store).result
+    }
+
+    /// The same for a command that changes something the app keeps: its answer, and what it changed for the app to
+    /// take (`changes.prefsFile`: prefs.json's text after it).
+    @MainActor static func runChanging(_ name: String, _ args: [String: Any], store: Store) async throws -> (result: Any, changes: [String: Any]) {
         var st: [String: Any] = state(store)
         if routed.contains(name) {
             var route: [String: Any] = RustRoute.args(brokers: true)
@@ -319,8 +326,8 @@ enum CoreControl {
         if name == "describe_symbol", var d = r["result"] as? [String: Any], let sym = d["symbol"] as? String,
            d["crypto_market"] != nil, let i = CryptoSources.shared.info(sym) {
             d["bar_sources"] = i
-            return d
+            return (d, [:])
         }
-        return r["result"] ?? NSNull()
+        return (r["result"] ?? NSNull(), r["changes"] as? [String: Any] ?? [:])
     }
 }

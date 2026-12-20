@@ -1160,11 +1160,12 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 .enumerate()
                 .map(|(i, b)| {
                     let st = broker::status(*b);
-                    let here = route["routes"].as_object().and_then(|r| r.values().flat_map(|l| l.as_array().cloned().unwrap_or_default()).find(|x| x["broker"] == b.id())).map(|x| x["brokerSymbol"].clone());
+                    // What the broker calls the symbol, connected or not (null: it doesn't carry it).
+                    let here = broker::broker_symbol(&sym, *b, chartizer_core::futures::Now::new(t, chrono_tz::America::New_York));
                     let mut offers: Vec<&str> = b.capabilities().iter().map(|c| c.title()).collect();
                     offers.sort();
                     json!({"broker": b.id(), "name": b.title(), "position": i + 1, "on": broker::is_on(*b), "status": st.label(t), "connected": st.is_connected(), "sign_in": sign_in_id(broker::SignIn::of(&st)),
-                           "offers": offers, "tested_with_live_account": b.tested_live(), "symbol_here": here.unwrap_or(Value::Null)})
+                           "offers": offers, "tested_with_live_account": b.tested_live(), "symbol_here": here})
                 })
                 .collect();
             let mut served = Map::new();
@@ -1177,7 +1178,7 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "set_data_sources" => {
             let ids = |k: &str| -> Result<Vec<BrokerId>, String> {
                 let names: Vec<String> = a.0[k].as_array().map(|x| x.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
-                broker_ids(&names).map_err(|_| "Unknown broker: use ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation or moomoo".to_string())
+                broker_ids(&names)
             };
             let o = ids("order")?;
             let mut order = broker::order();
