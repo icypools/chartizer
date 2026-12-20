@@ -29,90 +29,90 @@ exceptions, all on the phones: no several windows or window tabs, no keyboard sh
 Brokers (its gateway runs on a computer), up to 4 charts per window on the iPhone (6 on the iPad), and on the iPhone
 the drawing tools don't fold to one button. Each app uses its platform's own design.
 
-Checked so far (2026-12-16), in the running apps (a Mac test copy; the iPhone, Linux, Windows and Android CI
-screenshots and tests): of 46 claims (44 feature lines, plus the folding drawing tools and keyboard shortcuts above),
-39 were seen working on the Mac, 12 on the iPhone (4 more are phone exceptions), 22 on Linux, 25 on Windows and 19 on
-Android (3 more are phone exceptions); 13 on all five, and symbol search on all five once economic data is left out.
-A line not yet seen working everywhere says where it was seen.
+Checked so far (2026-12-20), in the running apps (a Mac test copy; the iPhone, Linux, Windows and Android CI
+screenshots and tests of the same build): of 47 claims (45 feature lines, plus the folding drawing tools and keyboard
+shortcuts above), 44 were seen working on the Mac, 28 on the iPhone (4 more are phone exceptions), 47 on Linux, 46 on
+Windows and 44 on Android (3 more are phone exceptions); 25 on all five, and 29 on every platform that has them. A
+line not yet seen working everywhere says where it was seen. On the iPhone that mostly means no capture shows it yet,
+not that it is missing.
 [docs/parity.md](docs/parity.md) has the full table; [docs/features.md](docs/features.md) has the details.
 
 **Charts**
-- 13 chart types: candles, bars, line, area, baseline, Heikin-Ashi and more *(seen on: Mac, Android)*
-- 24 timeframes from 1 minute to 12 months, plus your own (any whole number of minutes, hours, days, weeks or
-  months, such as 7m, 90m, 4D), with starred favorites and foldable groups in the picker *(seen on: Mac, Linux, Windows)*
-- Log, percent, inverted and auto scale; stretch the price axis *(seen on: Mac, Linux, Windows)*
-- Pan, zoom, crosshair and OHLC legend; zoom kept per chart *(seen on: Mac)*
-- Several charts per window (up to 16), each with its own timeframe if you like; saved layouts *(seen on: Mac,
-  Linux, Windows)*
+- 13 chart types: candles, bars, line, area, baseline, Heikin-Ashi and more
+- 24 timeframes from 1 minute to 12 months, plus your own (any whole number of minutes, hours, days, weeks or months,
+  such as 7m, 90m, 4D), with starred favorites and foldable groups in the picker *(seen on: Mac, Linux, Windows,
+  Android)*
+- Log, percent, inverted and auto scale; stretch the price axis
+- Pan, zoom, crosshair and OHLC legend; zoom kept per chart *(seen on: Mac, Linux, Android)*
+- Several charts per window (up to 16), each with its own timeframe if you like; saved layouts
 - Several windows and window tabs
-- Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row *(seen on: Mac,
-  iPhone; the second row is missing on Linux and Windows)*
+- Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row
 - Extended-hours bars and shading for US stocks
 - Extended-hours price line on daily and longer charts
 - A source label on the chart: where the data comes from and which session it shows
-- Earnings and dividend markers with details *(seen on: Linux, Windows)*
+- Earnings and dividend markers with details
+- Click a line, the volume or a pane to select it; delete it or change its visual order *(seen on: iPhone, Linux,
+  Windows, Android)*
 
 **Indicators**
-- Indicators in their own panes or on the price chart, with every input, line style and level editable *(seen on:
-  Mac)*
-- Moving averages (8 types) and volume are indicators too: remove them or add them back *(seen on: Mac)*
+- Indicators in their own panes or on the price chart, with every input, line style and level editable
+- Moving averages (8 types) and volume are indicators too: remove them or add them back *(seen on: Mac, Linux,
+  Windows, Android)*
 - Anchored VWAP with standard-deviation bands
-- Volume profiles: visible range and fixed period *(seen on: Mac, Linux, Windows)*
-- Net dollar volume, summed across crypto exchanges with a wash-trading filter *(seen on: Mac)*
-- Save any indicator's settings as your default *(seen on: Mac)*
+- Volume profiles: visible range and fixed period *(seen on: Mac, Linux, Windows, Android)*
+- Net dollar volume, summed across crypto exchanges with a wash-trading filter
+- Save any indicator's settings as your default *(seen on: Mac, Linux, Windows, Android)*
 
 **Drawings, compares and formulas**
-- 11 drawing tools with magnet mode *(seen on: Mac, iPhone)*
+- 11 drawing tools with magnet mode
 - Compare symbols on one chart
 - Formula symbols such as `AAPL/COST`
 
 **Watchlists and search**
 - Several watchlists with sections, side by side as tabs
 - Live price and change, tick flash, logos, flags, extended-hours prices, delayed badges
-- Symbol search across stocks, futures, FX, bonds and crypto
+- Symbol search across stocks, futures, FX, bonds, crypto and economic data (FRED series)
 
 **Data**
-- Free sources: Yahoo, Coinbase, Kraken, Binance, OKX, Hyperliquid, CNBC, Deribit, FRED (a free key on Linux,
-  Windows and Android) *(seen on: Mac)*
+- Free sources: Yahoo, Coinbase, Kraken, Binance, OKX, Hyperliquid, CNBC, Deribit, FRED (a free key on Linux, Windows
+  and Android) *(seen on: Mac, Linux, Windows, Android)*
 - Live crypto, spot and perpetuals, with funding and open interest; pick the exchange per coin *(seen on: Mac, Linux,
   Windows, Android)*
-- Index names (US 100, US 500, US 30, US 2000): pick the futures or the cash index, or the perpetual for US 100
-  and US 500 *(seen on: Mac)*
-- Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index
-  *(seen on: Mac)*
-- Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca,
-  Interactive Brokers
-- Quiet when idle: nothing is fetched or drawn while no chart can be seen *(seen on: Mac)*
+- Index names (US 100, US 500, US 30, US 2000): pick the futures or the cash index, or the perpetual for US 100 and US
+  500 *(seen on: Mac, Linux, Windows, Android)*
+- Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index *(seen
+  on: Mac, Linux, Windows, Android)*
+- Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Interactive
+  Brokers
+- The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends *(seen on: iPhone, Linux,
+  Windows, Android)*
+- A cache that shows the last copy at once, capped at 200 MB *(seen on: iPhone, Linux, Windows, Android)*
+- Quiet when idle: nothing is fetched or drawn while no chart can be seen
 
 **Financials, options and futures**
 - Financials: overview, earnings, estimates, dividends, income statement *(seen on: Mac, Linux, Windows, Android)*
-- Options chain with IV and greeks *(seen on: Mac, Linux, Windows, Android)*
-- Options strategy builder: 35 presets, payoff at expiry and on any date, saved strategies *(seen on: Mac)*
+- Options chain with IV and greeks
+- Options strategy builder: 35 presets, payoff at expiry and on any date, saved strategies *(seen on: Mac, Linux,
+  Windows, Android)*
 - Futures curves with historical overlays
 
 **Portfolios**
 - Portfolios charted as symbols (`PF:NAME`): weights, long and short, rebalancing, dividends, other currencies
-  *(seen on: Mac)*
 - A new portfolio from a watchlist: its symbols, equally weighted, then edited like any other
-- A portfolio list with returns and each holding's P&L *(seen on: Windows, Android)*
+- A portfolio list with returns and each holding's P&L *(seen on: Mac, Linux, Windows, Android)*
 
 **Settings and sync**
+- Themes in light and dark, following the system; custom themes with an editor, export and import *(seen on: Mac,
+  Linux, Windows, Android)*
 - Every setting with Reset to defaults; settings export and import *(seen on: Mac, Linux, Windows, Android)*
-- Undo and redo of your own changes *(seen on: Mac, Android)*
-- Sync between devices: iCloud Drive on the Mac and iPhone, a folder you pick on Linux, Windows and Android *(seen
-  on: Mac, Linux, Windows, Android)*
-- Damaged files kept aside, never written over *(seen on: Mac)*
+- Undo and redo of your own changes
+- Sync between devices: iCloud Drive on the Mac and iPhone, a folder you pick on Linux, Windows and Android *(seen on:
+  Mac, Linux, Windows, Android)*
+- Damaged files kept aside, never written over
 
 **AI control**
 - An AI agent can do and read everything you can, through the `chartizer-mcp` server (off by default, every change
-  undoable). See [AI control (MCP)](#ai-control-mcp). *(seen on: Mac, Windows; the phones have none)*
-
-**Not yet seen working on any platform**
-- Click a line, the volume or a pane to select it; delete it or change its visual order
-- Themes in light and dark, following the system; custom themes with an editor, export and import
-- The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends
-- A cache that shows the last copy at once, capped at 200 MB
-- Symbol search for economic data (FRED series): it finds nothing (a bug)
+  undoable; the phones have none). See [AI control (MCP)](#ai-control-mcp).
 
 ## iPhone and iPad
 
