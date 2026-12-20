@@ -100,7 +100,7 @@ run_windows() {
   tree_tar > "$o/tree.tgz" && scp -q "$o/tree.tgz" "$WIN_SSH:chartizer-validate/tree.tgz" && rm "$o/tree.tgz" \
     && ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; tar -xzf tree.tgz; Remove-Item tree.tgz' >/dev/null || { result "windows: FAIL copy"; return 1; }
   # Git Bash runs build.sh; ARM64 here (CHARTIZER_WINDOWS_PLATFORM), x64 in CI.
-  ssh "$WIN_SSH" '$env:CHARTIZER_WINDOWS_PLATFORM = "ARM64"; cd $HOME\chartizer-validate; & "C:\Program Files\Git\bin\bash.exe" -lc "./build.sh windows"; exit $LASTEXITCODE' > "$o/build.log" 2>&1 \
+  ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; cmd /c scripts\windows-checks\build-arm64.cmd; exit $LASTEXITCODE' > "$o/build.log" 2>&1 \
     || { result "windows: FAIL build (validate-out/windows/build.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
     # Interactive: the app needs the signed-in desktop, so the checks run as a scheduled task in the dev session.

@@ -22,8 +22,9 @@ the Windows password is in `~/.config/chartizer-vms/windows.txt`, outside the re
 - By hand: `ssh chartizer-linux`, then in a clone (`git clone -b dev https://github.com/icypools/chartizer`):
   `./build.sh linux`, `scripts/linux-checks.sh [mcp|shots|claims]`. The app on the VM's desktop:
   `XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 apps/linux/target/release/chartizer &`.
-- Windows: `ssh chartizer-win` (PowerShell), then in Git Bash (`& "C:\Program Files\Git\bin\bash.exe" -l`):
-  `CHARTIZER_WINDOWS_PLATFORM=ARM64 ./build.sh windows` (x64 is the default, for CI). The checks need the desktop
+- Windows: `ssh chartizer-win` (PowerShell), then `cmd /c scripts\windows-checks\build-arm64.cmd`, which runs
+  `CHARTIZER_WINDOWS_PLATFORM=ARM64 ./build.sh windows` from a Developer environment (a plain `bash -l` puts Git's own
+  `link` ahead of MSVC's and the core fails to link; x64 is the default, for CI). The checks need the desktop
   session, which SSH doesn't have: `powershell -File scripts\windows-checks\run-interactive.ps1 [shots|claims|mcp|all]`
   runs `scripts/windows-checks.ps1` there as a scheduled task and prints its log.
 - The checks write each app's settings: Linux in a scratch folder (`XDG_CONFIG_HOME`), Windows in the `dev` account's
