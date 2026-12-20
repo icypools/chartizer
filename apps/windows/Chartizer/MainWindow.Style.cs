@@ -75,6 +75,7 @@ public sealed partial class MainWindow
         var style = r["style"]!.AsObject();
         var shown = r["applied"]!.AsObject();
         var panel = new StackPanel { Spacing = 12, MinWidth = 440 };
+        panel.Children.Add(ThemePicker(rebuild));
 
         var type = new ComboBox { Header = "Type", Width = 260 };
         foreach (var t in TypeBox.Items) type.Items.Add(t);

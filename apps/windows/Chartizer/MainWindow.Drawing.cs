@@ -55,6 +55,7 @@ public sealed partial class MainWindow
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
             ToolTipService.SetToolTip(open, "Show drawing tools");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(open, "Show drawing tools");
             open.Click += (_, _) => SetToolRailFolded(false);
             toolRailHost.Child = new Border { Child = open, Padding = new Thickness(4) };
         }
@@ -83,6 +84,7 @@ public sealed partial class MainWindow
         {
             var b = new Button { Content = content, Width = 36, Height = 34, Padding = new Thickness(0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
             ToolTipService.SetToolTip(b, tip);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
             return b;
         }
         // Fold the strip to one button (as the Mac's chevron at its top).
@@ -142,7 +144,6 @@ public sealed partial class MainWindow
         deleteDrawingButton.Click += (_, _) => DeleteSelectedDrawing();
         bar.Children.Add(deleteDrawingButton);
         var clear = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, "Remove all drawings on this symbol");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(clear, "Remove all drawings on this symbol");
         clear.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
         bar.Children.Add(clear);
         var host = new Border
