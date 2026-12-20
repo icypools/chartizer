@@ -87,6 +87,30 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 - [ ] State-changing tools are undoable
 - [ ] docs/mcp.md lists every tool
 
+## 8. Behaviour on every platform
+
+The owner's ask (2026-12-20): "I want everything to be checked", not only the look: how each screen closes, reacts to
+the pointer and the keyboard, resizes and shows nothing or an error. The Mac is the reference. A cell gets the date
+it was click-tested in the running app (the VMs of `docs/vms.md`, the Simulator, the emulator); `–` is not tested
+yet, `n/a` doesn't apply there. A failure goes in the log below and its cell stays `–` until the fix is tested.
+
+| Behaviour | Mac | iPhone | Linux | Windows | Android |
+|---|---|---|---|---|---|
+| Popovers and menus close on a click outside and on Esc | – | – | – | – | – |
+| Panels and settings (Financials, Options, Portfolio, Screener, Curve, Chart style, Settings) close on a click outside and on Esc; questions and name prompts stay until answered | – | – | – | – | – |
+| Panels open inside the window and fit a small one | – | – | 2026-12-20 | – | – |
+| Toolbar at 1400, 1100, 900 px and the narrowest window: nothing cut off, what doesn't fit is in a menu | – | n/a | 2026-12-20 | 2026-12-20 | n/a |
+| Watchlist columns (Symbol, Last, Chg%) never cut off, at every window width | – | – | – | 2026-12-20 | – |
+| Grid: each size (2 to 16 charts), then back to one: legend, scale pill, zone corner and source pill on the active chart | – | – | 2026-12-20 | – | – |
+| Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | – | – | n/a |
+| Focus: symbol search by click, Ctrl/⌘+K and typing; Esc or a choice goes back to the symbol | – | – | – | – | – |
+| Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘ elsewhere) | – | n/a | – | – | n/a |
+| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | – | – | – | – |
+| Tick flash: the price only, in a pill (watchlist and the top quote) | – | – | – | – | – |
+| Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | – | – | – | – |
+| Error states: offline, a broker's sign-in ended, an unknown symbol | – | – | – | – | – |
+| HiDPI / Retina scale: text sharp, nothing overlaps | – | – | – | – | – |
+
 ## Log
 
 | Date | Platforms | Found | Fixed in |
@@ -99,3 +123,8 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 | 2026-12-13 | MCP | Unknown tool parameters ignored silently (`create_watchlist` with symbols made an empty list) | aca5c55 |
 | 2026-12-13 | Mac, iOS | Built-in Default layout always marked "(changed)" (moving averages got new ids on each read) | gesture-test commit |
 | 2026-12-13 | iPhone | Broker setup help popover ran off the left edge of the screen | gesture-test commit |
+| 2026-12-20 | Linux | Panels opened as full-size windows of their own, not inside the window | 0d96673 |
+| 2026-12-20 | Linux | Toolbar cut off in a narrow window | 0d96673 |
+| 2026-12-20 | Linux | Scale pill and zone corner at the old cell's place after 16 charts → one | 7340144 |
+| 2026-12-20 | Windows | Data source took the toolbar; timeframes folded before panel buttons; Chg% cut off | c001880 |
+| 2026-12-20 | Windows | Dialogs ignored a click outside them | (pending its test) |
