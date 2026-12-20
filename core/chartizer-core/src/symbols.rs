@@ -99,6 +99,9 @@ pub fn contract_symbol(sym: &str) -> String {
     if let Some(n) = index_row_name(sym) {
         return n.to_string();
     }
+    if let Some(n) = plain_name(sym) {
+        return n;
+    }
     let u = sym.to_uppercase();
     let body = u.rsplit(':').next().unwrap_or("");
     match yahoo_alias(body).and_then(|y| y.strip_suffix("=F")) {
@@ -274,8 +277,14 @@ pub fn unsupported(raw: &str) -> bool {
     u.starts_with("CRYPTOCAP:") && cap_series(&u).is_none()
 }
 
-/// Short name for display: every exchange prefix stripped ("FRED:SOFR - FRED:IORB" -> "SOFR - IORB").
+/// Short name for display: every exchange prefix stripped ("FRED:SOFR - FRED:IORB" -> "SOFR - IORB"), a stock
+/// index's broker names as the index ("Nasdaq 100").
 pub fn display(raw: &str) -> String {
+    // A stock index under any of its broker names: its plain name (NAS100 -> "Nasdaq 100"); the source pill says
+    // which market the chart shows.
+    if let Some(f) = feed_family(raw).filter(|f| !f.is_commodity()) {
+        return f.name.to_string();
+    }
     if !raw.contains(':') {
         return raw.to_string();
     }
@@ -710,6 +719,28 @@ pub fn feed_family(raw: &str) -> Option<&'static IndexFamily> {
         return None;
     }
     INDEX_FAMILIES.iter().find(|f| f.aliases.contains(&sym))
+}
+
+/// The app's own name for a symbol typed as Yahoo spells it: ^VIX is VIX, DX-Y.NYB is DXY, EURUSD=X is EURUSD, GC=F is
+/// GC1!: a name that maps back to that same Yahoo ticker. None for anything else (a symbol pinned to an exchange too).
+pub fn plain_name(raw: &str) -> Option<String> {
+    let u = raw.trim().to_uppercase();
+    if u.contains(':') {
+        return None;
+    }
+    let now = crate::names::now();
+    let candidate = if let Some(r) = u.strip_suffix("=F") {
+        format!("{r}1!")
+    } else if let Some(r) = u.strip_suffix("=X") {
+        r.to_string()
+    } else if let Some(r) = u.strip_prefix('^') {
+        r.to_string()
+    } else if u == "DX-Y.NYB" {
+        "DXY".to_string()
+    } else {
+        return None;
+    };
+    (candidate != u && !candidate.is_empty() && yahoo(&candidate, now) == u).then_some(candidate)
 }
 
 /// The one name a stock index goes by in lists and search (its first alias: SPX500, NAS100, US30, US2000, JP225,

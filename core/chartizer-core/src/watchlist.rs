@@ -122,6 +122,13 @@ pub fn instrument_key(symbol: &str) -> Option<String> {
     if let Some(n) = crate::symbols::index_row_name(symbol) {
         return Some(format!("index:{n}"));
     }
+    // A Yahoo spelling (^VIX, DX-Y.NYB, EURUSD=X) and the app's name for it: one row.
+    let plain = crate::symbols::plain_name(symbol).unwrap_or_else(|| symbol.trim().to_uppercase());
+    if plain != symbol.trim().to_uppercase() || crate::symbols::plain_name(&crate::symbols::yahoo(&plain, crate::names::now())).as_deref() == Some(plain.as_str()) {
+        if !plain.ends_with("1!") {
+            return Some(format!("yahoo:{plain}"));
+        }
+    }
     let u = symbol.to_uppercase();
     let u = u.rsplit(':').next().unwrap_or("");
     if let Some(y) = crate::symbols::yahoo_alias(u).filter(|y| y.ends_with("=F")) {

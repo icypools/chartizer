@@ -36,15 +36,15 @@
   "changed" : {
     "search.assemble" : {
       "commit" : "dev 2026-12-20",
-      "h" : "fe241f1da72d6444",
+      "h" : "2ac82a1427b01108",
       "n" : 3168,
-      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
+      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
     },
     "search.assembleCont" : {
       "commit" : "dev 2026-12-20",
-      "h" : "30e277071a2dcd31",
+      "h" : "a994012ab93a260b",
       "n" : 2376,
-      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
+      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
     },
     "search.builtInName" : {
       "commit" : "dev 2026-12-20",
@@ -60,15 +60,15 @@
     },
     "search.local" : {
       "commit" : "dev 2026-12-20",
-      "h" : "72a20f630c0b22be",
+      "h" : "b0bca48479bb1b30",
       "n" : 88,
-      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
+      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
     },
     "search.localNoNames" : {
       "commit" : "dev 2026-12-20",
-      "h" : "64b353cbe766d97c",
+      "h" : "2e1c9efc458a389e",
       "n" : 88,
-      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
+      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
     }
   },
   "now" : 1797190358,

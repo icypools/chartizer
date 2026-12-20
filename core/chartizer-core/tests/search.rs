@@ -131,7 +131,9 @@ fn one_hit_per_index() {
         assert!(s.contains(&sym.to_string()), "{q}: {s:?}");
         assert!(!s.iter().any(|x| ["SPX", "NDX", "DJI", "US100", "US500"].contains(&x.as_str())), "{q}: {s:?}");
     }
-    assert_eq!(search_local("spx500", &[], now())[0].name, "S&P 500");
+    assert_eq!(chartizer_core::symbols::display("SPX500"), "S&P 500");
+    assert_eq!(chartizer_core::symbols::display("CAPITALCOM:US100"), "Nasdaq 100");
+    assert_eq!(chartizer_core::symbols::display("SPX"), "SPX");
     // A commodity's broker name finds its contract.
     assert!(syms("ukoi").contains(&"BZ1!".to_string()));
 }

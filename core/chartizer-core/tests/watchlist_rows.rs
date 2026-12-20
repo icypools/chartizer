@@ -1,5 +1,5 @@
 //! One row per instrument: two names of the same continuous future (USOIL and CL1!) are one row in a list, shown
-//! under the contract symbol (CL1!).
+//! under the contract symbol (CL1!); a stock index's names and cash index (US100, NDX) one row as NAS100.
 use chartizer_core::watchlist::{instrument_key, one_row_each, Watchlist};
 
 #[test]
@@ -9,11 +9,16 @@ fn names_of_one_future_share_a_row() {
     assert_eq!(instrument_key("NATURALGAS"), instrument_key("NG1!"));
     assert_eq!(instrument_key("SOYBEAN"), instrument_key("ZS1!"));
     assert_eq!((instrument_key("GOLD"), instrument_key("CORN")), (None, None));
-    // The second contract, a stock, an index name with its own choice of feed: rows of their own.
-    for s in ["CL2!", "AAPL", "NAS100", "NDX", "###FUTURES", "1!"] {
+    // The second contract, a stock, a cash index pinned to an exchange: rows of their own.
+    for s in ["CL2!", "AAPL", "TVC:NDX", "###FUTURES", "1!"] {
         assert_eq!(instrument_key(s), None, "{s}");
     }
+    // A stock index's names and its plain cash index: one row (the source pill picks the market).
+    assert_eq!(instrument_key("NAS100"), instrument_key("NDX"));
+    assert_eq!(instrument_key("US100"), instrument_key("NAS100"));
     let rows = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Yahoo's spellings and the app's names: one row under the app's.
+    assert_eq!(one_row_each(rows(&["VIX", "^VIX", "DX-Y.NYB", "DXY", "EURUSD=X", "EURUSD", "GC=F", "GC1!", "CBOE:VIX"])), rows(&["VIX", "DXY", "EURUSD", "GC1!", "CBOE:VIX"]));
     assert_eq!(
         one_row_each(rows(&["###MACRO", "USOIL", "GOLD", "###FUTURES", "CL1!", "NG1!", "CL2!", "NATURALGAS", "AAPL", "AAPL"])),
         rows(&["###MACRO", "CL1!", "GOLD", "###FUTURES", "NG1!", "CL2!", "AAPL", "AAPL"])

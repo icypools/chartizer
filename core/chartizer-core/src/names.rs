@@ -56,10 +56,14 @@ pub fn describe(symbol: &str, now: Now) -> Option<(String, Option<String>, Optio
             return Some((format!("{} Futures", f.name), Some(f.exchange.to_string()), None));
         }
     }
-    // Broker index names (NAS100, US500 …): the index and where the app shows it from (its automatic source).
+    // Broker index names (NAS100, US500 …): where the app shows it from (its automatic source); a stock index's own
+    // name is its display name.
     if let Some(f) = symbols::index_family(symbol) {
         let k = if f.perp.is_some() { symbols::IndexKind::Perp } else { symbols::IndexKind::Cash };
-        return Some((f.name.to_string(), Some(symbols::index_source_title(f, k)), None));
+        if f.is_commodity() {
+            return Some((f.name.to_string(), Some(symbols::index_source_title(f, k)), None));
+        }
+        return Some((symbols::index_source_title(f, k), None, None));
     }
     // The cash indices CNBC serves (no Yahoo answer names them).
     if let Some(i) = symbols::CNBC_INDICES.iter().find(|i| symbols::cnbc_index(symbol) == Some(i.1)) {

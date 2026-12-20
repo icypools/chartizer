@@ -380,7 +380,7 @@ pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
             add_hit(&mut out, SearchHit { symbol: sym.to_string(), name: name.to_string(), exchange: exchange_name(sym, None, None, now), kind: kind.to_string() });
         }
     }
-    // The stock indices under their one name (SPX500 · S&P 500), found by any of their names (US500, SPX, NDX …) or
+    // The stock indices under their one name (SPX500, shown as "S&P 500"), found by any of their names (US500, SPX, NDX …) or
     // by name; commodities by their contract (UKOIL finds BZ1!).
     if lq.chars().count() >= 2 {
         for f in symbols::INDEX_FAMILIES.iter() {
@@ -388,7 +388,8 @@ pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
             if f.name.to_lowercase().contains(&lq) || names.into_iter().any(|a| a.to_lowercase().trim_start_matches('^').starts_with(&lq)) {
                 let sym = symbols::contract_symbol(f.aliases[0]);
                 if !out.iter().any(|h: &SearchHit| h.symbol == sym) {
-                    add_hit(&mut out, SearchHit { symbol: sym.clone(), name: f.name.to_string(), exchange: exchange_name(&sym, None, None, now), kind: instrument_kind(&sym, now).into() });
+                    let name = if f.is_commodity() { f.name.to_string() } else { "Stock index: perpetual, futures or cash".to_string() };
+                    add_hit(&mut out, SearchHit { symbol: sym.clone(), name, exchange: exchange_name(&sym, None, None, now), kind: instrument_kind(&sym, now).into() });
                 }
             }
         }

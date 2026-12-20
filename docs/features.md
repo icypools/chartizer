@@ -112,10 +112,12 @@ Where each platform stands: [parity.md](parity.md).
   perpetual (trade.xyz XYZ100 and SP500: free, live around the clock, history from late 2025), the CME front-month
   future (live from a connected broker that carries it, otherwise Yahoo, 10 minutes late) or the cash index. They're
   different series (funding, basis), so a chart shows one and the label says which; automatic is futures with such a
-  broker, else the perpetual, else the cash index. The same menu adds one source as its own watchlist row. A list
+  broker, else the perpetual, else the cash index. The same menu adds one source as its own watchlist row. Rows, the
+  chart and search show the index by its own name ("Nasdaq 100", "S&P 500", "Nikkei 225"), the source under it; a list
   shows each index once: its other names and its plain cash index (SPX, NDX, DJI, RUT, ^N225, ^KS200) fold into one row
   when a list loads, and search offers one hit per index found by any of those names; a row pinned to a source
-  (TVC:SPX, NQ1!, the perpetual) stays its own.
+  (TVC:SPX, NQ1!, the perpetual) stays its own, under its own symbol. Yahoo's spellings fold the same way into the
+  app's names (^VIX into VIX, DX-Y.NYB into DXY, EURUSD=X into EURUSD, GC=F into GC1!).
 - Nikkei 225 and KOSPI 200 index names the same way: JP225 (JPN225, NIKKEI225) and KR200 (KOSPI200). Their sources, in
   that order and automatic first: the Hyperliquid perpetual (trade.xyz JP225 / KR200, live around the clock; they trade
   only a few times an hour, so the quote and the last bar are the venue's mark price, the history its trade candles),

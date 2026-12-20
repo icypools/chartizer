@@ -1,4 +1,59 @@
 {
+  "apply.0" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3e7e59769e4836b1",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.1" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "cef941deb45ae23d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.100" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "aa0fcb91eb400527",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.110" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c0b2b3f4c8fe18d9",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.116" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6a7766f0e41b1aa6",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.119" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ed8a5e32635eef07",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.120" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3098438a825beb8a",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.122" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c31e51be27b1fceb",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.123" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "272007ca02ac0742",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.127" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b8811f5f2ca4d947",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.13" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "cec741b34a95ca37",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
   "apply.131" : {
     "commit" : "dev 2026-12-19",
     "h" : "fca0f117bc3d100f",
@@ -9,30 +64,340 @@
     "h" : "18b9ad1032efbb65",
     "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
+  "apply.137" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5fbf7fcf46fee7c9",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.14" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "2e68b91504844703",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.142" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f10ed8de25b2fd60",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.143" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1e60b76dd58645bf",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.144" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8c4bd1ca3052c65c",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.145" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1d3a7af07dee2737",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.146" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "52b02520d77574b6",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.15" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5d7117bb532dfdd3",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.16" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6d695fdcecf7c2a2",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.18" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "578e1cfcee08fe85",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.20" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "65c27df726c2e6f6",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.22" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "30c254031c1e664a",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.23" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "53dea88ed837c477",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.26" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "30a3d404e8f48cee",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.30" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a2e5801e7e2e5b30",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.31" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "840d2c3afc62eab2",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.33" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1d38c8c8b37dc705",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.35" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6329c686c3ea46f2",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.39" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "28d67fd77d949147",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.4" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ae8ddf4efefcb1d1",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.40" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f9faf2ee6559d30b",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.43" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "79069c8534cd16d8",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.44" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4d1c6290c63c7078",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.49" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6aa40c26f137308a",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.52" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3f60a112f906a06a",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.55" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "91070a3a1add3ef7",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.64" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "200babd8fc91bcb7",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.68" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3cb6a8d70c15863a",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.72" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "654f0414acfadad5",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.74" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "85c131be5b029fc6",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.78" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "636b46027c7a4dcb",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
   "apply.82" : {
-    "commit" : "dev 2026-12-19",
-    "h" : "71db3891bc5336d1",
-    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+    "commit" : "dev 2026-12-20",
+    "h" : "a693408c07c03cba",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.84" : {
     "commit" : "dev 2026-12-19",
     "h" : "42eea447a66fc45c",
     "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
+  "apply.89" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e0037ddecc4e11c8",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.96" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b8409c73e42f4d70",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.99" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e28e2922c1b63224",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.100" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3aa600793edc0236",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.105" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "be69aac2e2c4c9a0",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.118" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b586da3bb6c6aa97",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.119" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "63465eabc1048186",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.120" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5efde37c8f0e3111",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.122" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "142fe814f2fd8c4f",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.123" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ac268578909f21c1",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.125" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b3cfd05c8826d03d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.13" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "d6be1bab793a1ba8",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
   "edit.131" : {
     "commit" : "dev 2026-12-19",
     "h" : "f2d299e701fca8d6",
     "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
+  "edit.137" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "129ec89dc4c9bbf1",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.14" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "eb6fc66b69cd5121",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.142" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c8ff7583d843e9f5",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.144" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "75350387f8f1903d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.18" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "34f2e5fdb192365c",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.26" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f6bd7c17ed67624",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.47" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f617b75276d5d708",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.49" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "42760ef81db12864",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.50" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f0f102b8e75674f1",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.57" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8c45381c8987b474",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.59" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e0f265b4577a9379",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.68" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9e6ffb0aacc005b4",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.72" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e311185e5d0f2f11",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.73" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "76ae826eccfaffad",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.74" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "46f3cadf41604b0",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.77" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "877268ace027ff3d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
   "edit.82" : {
-    "commit" : "dev 2026-12-19",
-    "h" : "6eae2c56243b14a5",
-    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+    "commit" : "dev 2026-12-20",
+    "h" : "504e770306a6d59f",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.84" : {
     "commit" : "dev 2026-12-19",
     "h" : "a811db69fa573109",
     "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  },
+  "edit.89" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3eca4f057f8a9202",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.94" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "7f9caf06c0893813",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.98" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "343950f6e10ea4ba",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.10" : {
     "commit" : "dev 2026-12-20",
@@ -61,8 +426,8 @@
   },
   "load.23" : {
     "commit" : "dev 2026-12-20",
-    "h" : "c5bd6717531eae04",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "d1f5c376186eb973",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.24" : {
     "commit" : "dev 2026-12-20",
@@ -76,8 +441,8 @@
   },
   "load.28" : {
     "commit" : "dev 2026-12-20",
-    "h" : "1855b41f1407e6ba",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "32ec7553a5e9d1a9",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.30" : {
     "commit" : "dev 2026-12-20",
@@ -91,18 +456,18 @@
   },
   "load.33" : {
     "commit" : "dev 2026-12-20",
-    "h" : "ef97b9ab485390bf",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "5e2867231c5e0936",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.34" : {
     "commit" : "dev 2026-12-20",
-    "h" : "7bac171d5d7d7a1b",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "cb47dbedae93289c",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.35" : {
     "commit" : "dev 2026-12-20",
-    "h" : "e7851965932526a5",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "1b8c6744eeaa29f2",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.36" : {
     "commit" : "dev 2026-12-20",
@@ -116,18 +481,18 @@
   },
   "load.39" : {
     "commit" : "dev 2026-12-20",
-    "h" : "6ea61a25e6bac3d0",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "55177e7ce16bc31c",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.40" : {
     "commit" : "dev 2026-12-20",
-    "h" : "8f40702ac1cc4985",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "91d6ee08629ee6ce",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.41" : {
     "commit" : "dev 2026-12-20",
-    "h" : "6ec4fc039b09eb2",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "442dcea79faa0b2b",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.42" : {
     "commit" : "dev 2026-12-20",
@@ -136,18 +501,18 @@
   },
   "load.43" : {
     "commit" : "dev 2026-12-20",
-    "h" : "391a8ae298e461e5",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "e40e85b039644841",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.44" : {
     "commit" : "dev 2026-12-20",
-    "h" : "a5ac3d13f5c5caa1",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "1169b7e7d2b5fb9e",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.46" : {
     "commit" : "dev 2026-12-20",
-    "h" : "b4f97b2b31fee8d1",
-    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "efeaa85d7658a5d4",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.47" : {
     "commit" : "dev 2026-12-20",
@@ -171,13 +536,13 @@
   },
   "load.52" : {
     "commit" : "dev 2026-12-20",
-    "h" : "11818a036dc6de21",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "ff5c681d7f7e8a26",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.53" : {
     "commit" : "dev 2026-12-20",
-    "h" : "ca4afc7f4dd9da16",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "fbd665fb3e7857db",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.54" : {
     "commit" : "dev 2026-12-20",
@@ -196,8 +561,8 @@
   },
   "load.57" : {
     "commit" : "dev 2026-12-20",
-    "h" : "1ce8c1df480ca62f",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "9483b3d29d4a2913",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.58" : {
     "commit" : "dev 2026-12-20",
@@ -206,8 +571,8 @@
   },
   "load.59" : {
     "commit" : "dev 2026-12-20",
-    "h" : "494449d441e8bdc2",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "a58915997e9a6ffb",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.6" : {
     "commit" : "dev 2026-12-20",
@@ -231,18 +596,18 @@
   },
   "load.63" : {
     "commit" : "dev 2026-12-20",
-    "h" : "b5f1afb29997abe6",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "970b1524d5cd506b",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.64" : {
     "commit" : "dev 2026-12-20",
-    "h" : "21e80395d21ad261",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "6bedefdf859bcd00",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.66" : {
     "commit" : "dev 2026-12-20",
-    "h" : "b127325f81b5ce03",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "e4c70a11910637e8",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.67" : {
     "commit" : "dev 2026-12-20",
@@ -251,8 +616,8 @@
   },
   "load.68" : {
     "commit" : "dev 2026-12-20",
-    "h" : "715dd14f89191f82",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "1f2ed845b20ba75",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.69" : {
     "commit" : "dev 2026-12-20",
@@ -281,8 +646,8 @@
   },
   "load.74" : {
     "commit" : "dev 2026-12-20",
-    "h" : "e0b9615f752c8d57",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "ccc98cba5260a7e6",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.75" : {
     "commit" : "dev 2026-12-20",
@@ -291,8 +656,8 @@
   },
   "load.78" : {
     "commit" : "dev 2026-12-20",
-    "h" : "57b8e0b983c404cf",
-    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "2a0ec32f0a6e5bde",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.79" : {
     "commit" : "dev 2026-12-20",
@@ -301,8 +666,8 @@
   },
   "load.80" : {
     "commit" : "dev 2026-12-20",
-    "h" : "fb250230dde06fce",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "bbfd0c8d4240a71",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "load.9" : {
     "commit" : "dev 2026-12-20",
@@ -311,13 +676,13 @@
   },
   "save.0" : {
     "commit" : "dev 2026-12-20",
-    "h" : "4030200638e966b2",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "28ede0c6daa45df8",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.1" : {
     "commit" : "dev 2026-12-20",
-    "h" : "131a683571016ea8",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "5d55119232c471ed",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.10" : {
     "commit" : "dev 2026-12-20",
@@ -381,8 +746,8 @@
   },
   "save.110" : {
     "commit" : "dev 2026-12-20",
-    "h" : "bcaefc118f7d4a9c",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "4d65349bcc82dff8",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.111" : {
     "commit" : "dev 2026-12-20",
@@ -411,8 +776,8 @@
   },
   "save.116" : {
     "commit" : "dev 2026-12-20",
-    "h" : "ef561e011ec9570e",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "1314b05f569b39ad",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.117" : {
     "commit" : "dev 2026-12-20",
@@ -426,8 +791,8 @@
   },
   "save.119" : {
     "commit" : "dev 2026-12-20",
-    "h" : "7d705ab3141a24eb",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "617f91a82f65ec9d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.12" : {
     "commit" : "dev 2026-12-20",
@@ -436,8 +801,8 @@
   },
   "save.120" : {
     "commit" : "dev 2026-12-20",
-    "h" : "a57f487822c68fbb",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "ffff08230e7457ae",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.121" : {
     "commit" : "dev 2026-12-20",
@@ -446,8 +811,8 @@
   },
   "save.122" : {
     "commit" : "dev 2026-12-20",
-    "h" : "692fe379e571de8",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "6d14dc051247f6b7",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.123" : {
     "commit" : "dev 2026-12-20",
@@ -471,8 +836,8 @@
   },
   "save.127" : {
     "commit" : "dev 2026-12-20",
-    "h" : "255ab39e52b539c8",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "cd5ad0afbedc2dc9",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.128" : {
     "commit" : "dev 2026-12-20",
@@ -526,8 +891,8 @@
   },
   "save.137" : {
     "commit" : "dev 2026-12-20",
-    "h" : "e06ec068886bcda",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "5d7217239b21f909",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.138" : {
     "commit" : "dev 2026-12-20",
@@ -541,8 +906,8 @@
   },
   "save.14" : {
     "commit" : "dev 2026-12-20",
-    "h" : "e38a2c5a0d07c26c",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "b81df4f1f53bd937",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.140" : {
     "commit" : "dev 2026-12-20",
@@ -556,28 +921,28 @@
   },
   "save.142" : {
     "commit" : "dev 2026-12-20",
-    "h" : "327eec6042d284d6",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "7e2356cb446ef5bf",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.143" : {
     "commit" : "dev 2026-12-20",
-    "h" : "c539dcc309b201e",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "53319bb780e84cd9",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.144" : {
     "commit" : "dev 2026-12-20",
-    "h" : "d4d29b749cbb722d",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "883ecfd69d9bfeaa",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.145" : {
     "commit" : "dev 2026-12-20",
-    "h" : "2c93db6cc7ebaa86",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "26df3d7037cdb934",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.146" : {
     "commit" : "dev 2026-12-20",
-    "h" : "92416dbdabc4722",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "52c983710b555587",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.147" : {
     "commit" : "dev 2026-12-20",
@@ -596,13 +961,13 @@
   },
   "save.15" : {
     "commit" : "dev 2026-12-20",
-    "h" : "49ca0b9c16730e4e",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "a689f4bb20fbb6ff",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.16" : {
     "commit" : "dev 2026-12-20",
-    "h" : "1b0dec2f2d98a18f",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "7d180506599be4ee",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.17" : {
     "commit" : "dev 2026-12-20",
@@ -611,8 +976,8 @@
   },
   "save.18" : {
     "commit" : "dev 2026-12-20",
-    "h" : "b745230ddfcd2fea",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "f2a53ed03582c229",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.19" : {
     "commit" : "dev 2026-12-20",
@@ -626,8 +991,8 @@
   },
   "save.20" : {
     "commit" : "dev 2026-12-20",
-    "h" : "d752fc3d6ea2ea57",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "62c1f7bfb29b2dac",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.21" : {
     "commit" : "dev 2026-12-20",
@@ -636,13 +1001,13 @@
   },
   "save.22" : {
     "commit" : "dev 2026-12-20",
-    "h" : "8de114d41213b863",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "498f7e66606ecfda",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.23" : {
     "commit" : "dev 2026-12-20",
-    "h" : "4a513380c7bdd0eb",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "905b73b5ec37118c",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.24" : {
     "commit" : "dev 2026-12-20",
@@ -656,8 +1021,8 @@
   },
   "save.26" : {
     "commit" : "dev 2026-12-20",
-    "h" : "20263cef2de073e9",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "69b3bf9fa67f5876",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.27" : {
     "commit" : "dev 2026-12-20",
@@ -681,13 +1046,13 @@
   },
   "save.30" : {
     "commit" : "dev 2026-12-20",
-    "h" : "9e6a208055f94b7a",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "d8d293826738e4e3",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.31" : {
     "commit" : "dev 2026-12-20",
-    "h" : "31172823468ae860",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "7901b85e3a3df0d3",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.32" : {
     "commit" : "dev 2026-12-20",
@@ -696,8 +1061,8 @@
   },
   "save.33" : {
     "commit" : "dev 2026-12-20",
-    "h" : "1b97daa356984efe",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "cf51a792a4267c87",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.34" : {
     "commit" : "dev 2026-12-20",
@@ -706,8 +1071,8 @@
   },
   "save.35" : {
     "commit" : "dev 2026-12-20",
-    "h" : "156a5a1a93809dcf",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "54cddd0f69b975b2",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.36" : {
     "commit" : "dev 2026-12-20",
@@ -726,18 +1091,18 @@
   },
   "save.39" : {
     "commit" : "dev 2026-12-20",
-    "h" : "27eb56f004f72a42",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "a2b441b6f9c3fe7e",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.4" : {
     "commit" : "dev 2026-12-20",
-    "h" : "31cea09db56c75a0",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "9c38a623855c1edd",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.40" : {
     "commit" : "dev 2026-12-20",
-    "h" : "9d997e988ab2b21a",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "4a702d058defae35",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.41" : {
     "commit" : "dev 2026-12-20",
@@ -751,13 +1116,13 @@
   },
   "save.43" : {
     "commit" : "dev 2026-12-20",
-    "h" : "6becaaa681ce162c",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "3b2c3dcf2268f7a1",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.44" : {
     "commit" : "dev 2026-12-20",
-    "h" : "891fb60472905ed6",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "519eb29add14d003",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.45" : {
     "commit" : "dev 2026-12-20",
@@ -781,8 +1146,8 @@
   },
   "save.49" : {
     "commit" : "dev 2026-12-20",
-    "h" : "3bdca38a3a6966d9",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "99bd9787a2cd8dd0",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.5" : {
     "commit" : "dev 2026-12-20",
@@ -816,8 +1181,8 @@
   },
   "save.55" : {
     "commit" : "dev 2026-12-20",
-    "h" : "5fe4e269add98d8b",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "5d4b751734d80a52",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.56" : {
     "commit" : "dev 2026-12-20",
@@ -866,8 +1231,8 @@
   },
   "save.64" : {
     "commit" : "dev 2026-12-20",
-    "h" : "8a7c930ba56fcb9",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "a47dc8012a93fcb4",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.65" : {
     "commit" : "dev 2026-12-20",
@@ -886,8 +1251,8 @@
   },
   "save.68" : {
     "commit" : "dev 2026-12-20",
-    "h" : "5c0b9dcb33705b85",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "7b3e40149cb33708",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.69" : {
     "commit" : "dev 2026-12-20",
@@ -911,8 +1276,8 @@
   },
   "save.72" : {
     "commit" : "dev 2026-12-20",
-    "h" : "86fd7643edc8e43f",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "833f578f943f2a8d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.73" : {
     "commit" : "dev 2026-12-20",
@@ -921,8 +1286,8 @@
   },
   "save.74" : {
     "commit" : "dev 2026-12-20",
-    "h" : "144e3bb7d22d04b9",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "3756f0c2fbc9da62",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.75" : {
     "commit" : "dev 2026-12-20",
@@ -966,8 +1331,8 @@
   },
   "save.82" : {
     "commit" : "dev 2026-12-20",
-    "h" : "eede59f811fa689",
-    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "89d6b1e72612362d",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.83" : {
     "commit" : "dev 2026-12-20",
@@ -1001,8 +1366,8 @@
   },
   "save.89" : {
     "commit" : "dev 2026-12-20",
-    "h" : "eb4d91f06753240d",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "ea13616ece1e69b0",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.9" : {
     "commit" : "dev 2026-12-20",
@@ -1041,8 +1406,8 @@
   },
   "save.96" : {
     "commit" : "dev 2026-12-20",
-    "h" : "3061a07b8049c732",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "ba2791d8037f3b47",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "save.97" : {
     "commit" : "dev 2026-12-20",
@@ -1056,7 +1421,7 @@
   },
   "save.99" : {
     "commit" : "dev 2026-12-20",
-    "h" : "bba5fd3ef497e647",
-    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+    "h" : "6f72cc65c376e564",
+    "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   }
 }

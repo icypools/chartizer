@@ -106,11 +106,11 @@ fn titles_freshness_and_flags() {
     for (raw, f) in [("JP225", "🇯🇵"), ("JPN225", "🇯🇵"), ("KR200", "🇰🇷"), ("KOSPI200", "🇰🇷"), ("NAS100", "🇺🇸"), ("US30", "🇺🇸"), ("SPX", "🇺🇸")] {
         assert_eq!(logo::kind(raw, n), LogoKind::Flag(f.into()), "{raw}");
     }
-    // A watchlist row's name: the index and its automatic source.
+    // A watchlist row: the index as its name, its automatic source on the line under it.
+    assert_eq!(chartizer_core::symbols::display("JP225"), "Nikkei 225");
     let d = chartizer_core::names::describe("JP225", n).unwrap();
-    assert_eq!((d.0.as_str(), d.1.as_deref()), ("Nikkei 225", Some("Hyperliquid perp (trade.xyz JP225, mark price)")));
-    let d = chartizer_core::names::describe("KR200", n).unwrap();
-    assert_eq!(d.0, "KOSPI 200");
+    assert_eq!((d.0.as_str(), d.1.as_deref()), ("Hyperliquid perp (trade.xyz JP225, mark price)", None));
+    assert_eq!(chartizer_core::symbols::display("KR200"), "KOSPI 200");
     let d = chartizer_core::names::describe("^KS200", n).unwrap();
     assert_eq!((d.0.as_str(), d.1.as_deref()), ("KOSPI 200 Index", Some("KRX")));
     // Exchange time zone of the KOSPI 200 cash index.

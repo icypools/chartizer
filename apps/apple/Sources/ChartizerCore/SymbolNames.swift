@@ -71,10 +71,12 @@ final class SymbolNames: @unchecked Sendable {
         if y.hasSuffix("=F"), let f = FuturesInfo.of(String(y.dropLast(2)) + "1!") {
             return (f.name + " Futures", f.exchange, nil)
         }
-        // Broker index names (NAS100, US500…): the index, and the source the app shows it from.
+        // Broker index names (NAS100, US500…): the source the app shows it from (a stock index's own name is its
+        // display name, "Nasdaq 100"); a commodity's name and source.
         if let f = IndexCFD.family(symbol) {
             let k = IndexCFD.choice(symbol) ?? IndexCFD.automatic(f)
-            return (f.name, IndexCFD.sourceTitle(f, k), nil)
+            if f.cash.isEmpty { return (f.name, IndexCFD.sourceTitle(f, k), nil) }
+            return (IndexCFD.sourceTitle(f, k), nil, nil)
         }
         if let c = cached(symbol) { return (c.name, c.exchange, nil) }
         return nil

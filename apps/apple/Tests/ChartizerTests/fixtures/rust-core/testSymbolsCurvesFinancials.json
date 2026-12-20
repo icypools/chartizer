@@ -13,14 +13,14 @@
       "n" : 4902
     }
   },
-  "now" : 1797175265,
-  "zone" : "America/New_York",
   "changed" : {
     "symbol" : {
       "commit" : "dev 2026-12-20",
-      "h" : "61d9c1c4d418fa4a",
+      "h" : "711bb8baf9fdb74c",
       "n" : 4902,
-      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
     }
-  }
+  },
+  "now" : 1797175265,
+  "zone" : "America/New_York"
 }
