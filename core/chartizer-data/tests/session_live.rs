@@ -24,6 +24,12 @@ fn sec_without_an_email_live() {
     let earnings = e.iter().filter(|x| x.kind == EventKind::Earnings).count();
     println!("AAPL earnings days: {earnings}");
     assert!(earnings > 12, "SEC's filing days beyond Nasdaq's four quarters: {earnings}");
+    let with_eps = e.iter().filter(|x| x.kind == EventKind::Earnings && x.value.is_some()).count();
+    println!("with EPS: {with_eps}");
+    for x in e.iter().filter(|x| x.kind == EventKind::Earnings).rev().take(8) {
+        println!("  {} {:?} est {:?}", chartizer_core::option_chain::day(x.time), x.value, x.estimate);
+    }
+    assert!(with_eps * 10 >= earnings * 8, "most releases carry their reported EPS: {with_eps} of {earnings}");
     let cik: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("sec").join("cik.json")).expect("cik.json")).unwrap();
     assert_eq!(cik["AAPL"], 320193);
     let f = chartizer_data::financials("BRK-B").expect("financials");

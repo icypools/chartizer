@@ -105,6 +105,22 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
     assert_eq!(earn[1].time, net::ny_day("2026-07-30").unwrap());
     assert!(e.iter().any(|x| x.kind == EventKind::Dividend));
 
+    // The EPS a release reported: the quarter that ended before it, not one further back or still to end.
+    let day = |d: &str| net::ny_day(d).unwrap();
+    let mut filed = vec![ChartEvent { time: day("2025-10-30"), kind: EventKind::Earnings, value: None, estimate: None },
+        ChartEvent { time: day("2026-01-29"), kind: EventKind::Earnings, value: None, estimate: None },
+        ChartEvent { time: day("2020-01-29"), kind: EventKind::Earnings, value: None, estimate: None }];
+    chartizer_data::fill_reported_eps(&mut filed, &vec![(day("2025-06-28"), 1.57), (day("2025-09-27"), 1.85), (day("2025-12-27"), 2.84)]);
+    assert_eq!(filed.iter().map(|e| e.value).collect::<Vec<_>>(), vec![Some(1.85), Some(2.84), None]);
+
+    // Reports Nasdaq no longer lists keep the consensus this machine saw; an upcoming one is shown, not kept.
+    let ev = |d: &str, kind, value, estimate| ChartEvent { time: day(d), kind, value, estimate };
+    let old = vec![ev("2025-01-30", EventKind::Earnings, Some(2.4), Some(2.35)), ev("2025-05-01", EventKind::Earnings, Some(1.6), Some(1.62))];
+    let now = vec![ev("2025-05-01", EventKind::Earnings, Some(1.65), Some(1.62)), ev("2025-07-31", EventKind::Earnings, Some(1.57), Some(1.43)), ev("2025-10-30", EventKind::Upcoming, None, Some(1.7))];
+    let (keep, all) = chartizer_data::keep_estimates(old, now);
+    assert_eq!(keep.iter().map(|e| (e.value, e.estimate)).collect::<Vec<_>>(), vec![(Some(2.4), Some(2.35)), (Some(1.65), Some(1.62)), (Some(1.57), Some(1.43))]);
+    assert_eq!(all.len(), 4);
+
     // SEC's filings (no numbers) and Nasdaq's report days: Nasdaq's replaces a filing within 3 days.
     let at = |d: &str, v: Option<f64>| ChartEvent { time: net::ny_day(d).unwrap(), kind: EventKind::Earnings, value: v, estimate: None };
     let m = chartizer_data::merge_earnings(vec![at("2026-07-31", None), at("2025-10-30", None)], vec![at("2026-07-30", Some(1.0))]);

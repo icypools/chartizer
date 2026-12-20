@@ -4,9 +4,11 @@ All free; quotes may be delayed depending on the exchange. The same feeds on eve
 chartizer-data).
 
 - Yahoo Finance: stock, ETF, index, futures and FX bars and quotes; symbol search; option chains; estimates; dividends
-- SEC EDGAR: reported financials (10-Q / 10-K) and the older earnings dates. The app asks as itself, with no email
-  or other personal detail
-- Nasdaq: consensus EPS forecasts for later quarters and years
+- SEC EDGAR: reported financials (10-Q / 10-K) and the older earnings dates, each with the EPS that quarter
+  reported. The app asks as itself, with no email or other personal detail
+- Nasdaq: consensus EPS forecasts for later quarters and years, and the last four reports with their consensus. Each
+  report seen is kept on this machine (`estimates/` in the cache folder, which "Clear cache" leaves alone), so older
+  earnings bubbles keep their estimate and surprise from then on
 - CNBC: government bond yields (FRED or Yahoo when CNBC is down), the KOSPI 200 cash index (Yahoo keeps only days of its history)
 - EIA: the second-month WTI settlement, which stands in for Yahoo's front-month crude oil on its expiry days
 - FRED (St. Louis Fed): economic series. Optional free API key (Settings → Data Sources; request one at

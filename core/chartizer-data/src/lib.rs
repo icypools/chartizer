@@ -654,7 +654,8 @@ pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
             if let Some(d) = upcoming_dividend(symbol, &out, now().t) {
                 out.push(d);
             }
-            out.extend(merge_earnings(sec.join().unwrap_or_default(), nasdaq.join().unwrap_or_default()));
+            let nasdaq = kept_estimates(symbol, nasdaq.join().unwrap_or_default());
+            out.extend(merge_earnings(sec.join().unwrap_or_default(), nasdaq));
             out.sort_by(|a, b| a.time.total_cmp(&b.time));
             match stale {
                 Some((e, _)) if out.is_empty() => e,
@@ -881,6 +882,38 @@ pub fn merge_earnings(sec: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<
     out
 }
 
+/// Nasdaq's earnings reports with the ones this machine saw before: Nasdaq gives the consensus for the last four
+/// quarters only, so each report seen is kept (estimates/<ticker>.json in the cache folder, a few KB) and older
+/// bubbles keep their estimate and surprise. Not one of `cache::ENTRIES`: it can't be fetched again, so neither the
+/// size cap nor "Clear cache" removes it.
+fn kept_estimates(symbol: &str, nasdaq: Vec<chartizer_core::events::ChartEvent>) -> Vec<chartizer_core::events::ChartEvent> {
+    let Some(file) = net::cache_dir().map(|d| d.join("estimates").join(format!("{}.json", safe_name(&symbols::yahoo(symbol, now()))))) else { return nasdaq };
+    let old = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| events_read(&v)).map(|(e, _)| e).unwrap_or_default();
+    let (keep, all) = keep_estimates(old.clone(), nasdaq);
+    if keep != old {
+        if let Some(d) = file.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(&file, events_json(&keep, now().t).to_string());
+    }
+    all
+}
+
+/// (what to keep, what to show): the reports kept before (`old`) and Nasdaq's now. Kept: every report with its EPS
+/// and consensus, Nasdaq's copy replacing a kept one within 3 days of it. Shown: Nasdaq's events and the kept ones it
+/// no longer has.
+pub fn keep_estimates(old: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<chartizer_core::events::ChartEvent>) -> (Vec<chartizer_core::events::ChartEvent>, Vec<chartizer_core::events::ChartEvent>) {
+    use chartizer_core::events::EventKind;
+    let gone: Vec<_> = old.into_iter().filter(|o| !nasdaq.iter().any(|n| (n.time - o.time).abs() <= 3.0 * 86_400.0)).collect();
+    let mut keep = gone.clone();
+    keep.extend(nasdaq.iter().filter(|n| n.kind == EventKind::Earnings && n.value.is_some() && n.estimate.is_some()).cloned());
+    keep.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let mut all = gone;
+    all.extend(nasdaq);
+    all.sort_by(|a, b| a.time.total_cmp(&b.time));
+    (keep, all)
+}
+
 /// SEC Central Index Keys by ticker: looked up once a ticker through EDGAR's company search and kept in the cache
 /// (sec/cik.json; a company's number doesn't change). None when SEC doesn't list the ticker or didn't answer.
 fn sec_cik(ticker: &str) -> Option<u64> {
@@ -915,11 +948,26 @@ fn sec_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     }
     let Some(id) = sec_cik(&ticker) else { return vec![] };
     let Some(v) = sec_get(&format!("https://data.sec.gov/submissions/CIK{id:010}.json"), 20) else { return vec![] };
-    let out = parse_sec_earnings(&v);
+    let mut out = parse_sec_earnings(&v);
+    // The filing list has the days only: the EPS each release reported is in the company's filed facts.
+    if !out.is_empty() {
+        if let Some(eps) = sec_series(symbol).get("quarterlyDilutedEPS") {
+            fill_reported_eps(&mut out, eps);
+        }
+    }
     if let Ok(mut g) = cache.lock() {
         g.insert(ticker, out.clone());
     }
     out
+}
+
+/// Gives each earnings release the diluted EPS of the quarter it reported: the latest quarter in `eps` (quarter end,
+/// value) that ended before the release, within 100 days of it (a year's last quarter is reported up to three months
+/// after it ends). A release with no such quarter keeps no number.
+pub fn fill_reported_eps(events: &mut [chartizer_core::events::ChartEvent], eps: &chartizer_core::financials::Points) {
+    for e in events.iter_mut().filter(|e| e.value.is_none()) {
+        e.value = eps.iter().filter(|(end, _)| *end < e.time && e.time - *end <= 100.0 * 86_400.0).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, v)| (*v * 1e4).round() / 1e4);
+    }
 }
 
 // MARK: Financials (FinancialsProvider)
