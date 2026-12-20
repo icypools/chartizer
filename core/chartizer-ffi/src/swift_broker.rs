@@ -339,6 +339,63 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
             tastytrade::access_token(&c2)?;
             json!({"credential": {"clientSecret": cs, "refreshToken": rt}})
         }
+        // Public, Webull, TradeStation and moomoo: one form for all four (the fields are the core's, `brokerInfo`).
+        // step "connect" (key and gateway brokers) → {"credential","message"}; "start" (TradeStation) →
+        // {"authorizeUrl","state","message"}; "finish" (with "pasted" and "state") → {"credential","message"}.
+        "brokerSignIn" => {
+            let b = v["broker"].as_str().and_then(BrokerId::from_id).ok_or_else(|| BrokerError::Bad("broker".into()))?;
+            let t = |k: &str| v["values"][k].as_str().unwrap_or("").trim().to_string();
+            let with = |creds: Creds| Ctx { creds, ..c.clone() };
+            let cred_json = |cr: &Creds| cr.0.iter().filter(|(_, x)| !x.is_empty()).map(|(k, x)| (k.clone(), json!(x))).collect::<serde_json::Map<_, _>>();
+            match (b, s("step").as_str()) {
+                (BrokerId::Public, "connect") => {
+                    if t("secret").is_empty() {
+                        return Err(BrokerError::Bad("Enter the secret key".into()));
+                    }
+                    let cr = Creds::default().with("secret", t("secret")).with("accountId", t("accountId"));
+                    c.tokens.clear_prefix("public:");
+                    broker::public::access_token(&with(cr.clone()))?;
+                    json!({"credential": cred_json(&cr), "message": "Connected."})
+                }
+                (BrokerId::Webull, "connect") => {
+                    if t("appKey").is_empty() || t("appSecret").is_empty() {
+                        return Err(BrokerError::Bad("Enter the app key and the app secret".into()));
+                    }
+                    let cr = Creds::default().with("appKey", t("appKey")).with("appSecret", t("appSecret"));
+                    c.tokens.clear_prefix("webull:");
+                    match broker::webull::create_token(&with(cr.clone())) {
+                        Ok(Some(tok)) => json!({"credential": cred_json(&cr.with("accessToken", tok)),
+                            "message": "Saved. If the key has two-step verification on, approve it within 5 minutes in the Webull app (Menu → Messages → OpenAPI Notifications)."}),
+                        Err(e @ BrokerError::Auth(_)) => return Err(e),
+                        _ => json!({"credential": cred_json(&cr), "message": "Saved."}),
+                    }
+                }
+                (BrokerId::Moomoo, "connect") => {
+                    let g = if t("gateway").is_empty() { broker::moomoo::DEFAULT_GATEWAY.to_string() } else { t("gateway") };
+                    broker::moomoo::address(&g)?;
+                    let cr = Creds::default().with("gateway", g);
+                    broker::moomoo::check_sign_in(&with(cr.clone()))?;
+                    json!({"credential": cred_json(&cr), "message": "Connected to OpenD. Keep it running while you use Chartizer."})
+                }
+                (BrokerId::Tradestation, "start") => {
+                    if t("appKey").is_empty() || t("appSecret").is_empty() {
+                        return Err(BrokerError::Bad("Enter the API key and secret".into()));
+                    }
+                    let state = broker::oauth::new_state();
+                    json!({"authorizeUrl": broker::tradestation::authorize_url(&t("appKey"), &state), "state": state,
+                        "message": "Approve on TradeStation's page, then paste the address the browser ends on (it fails to load; that's expected)."})
+                }
+                (BrokerId::Tradestation, "finish") => {
+                    let state = s("state");
+                    let code = broker::tradestation::code_from(&s("pasted"), Some(&state).filter(|x| !x.is_empty()).map(|x| x.as_str()))?;
+                    let p = broker::tradestation::exchange_code(http, &t("appKey"), &t("appSecret"), &code)?;
+                    c.tokens.set_token(broker::tradestation::ACCESS_KEY, &p.access, p.expires_in, c.now);
+                    let cr = Creds::default().with("appKey", t("appKey")).with("appSecret", t("appSecret")).with("refreshToken", p.refresh);
+                    json!({"credential": cred_json(&cr), "message": "Connected."})
+                }
+                _ => return Err(BrokerError::Bad(format!("Use {}", b.connect_label()))),
+            }
+        }
         _ => {
             broker::ibkr::check_sign_in(c)?;
             json!({"ok": true})
@@ -349,7 +406,7 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
 /// `call` with a given transport (tests replay recorded answers).
 pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, String> {
     let ctx = |v: &Value| Ctx { http: http.clone(), creds: creds(v), tokens: tokens(), now: now_of(v) };
-    if matches!(f, "brokerEtradeStart" | "brokerEtradeFinish" | "brokerSchwabFinish" | "brokerTastyConnect" | "brokerIbkrCheck") {
+    if matches!(f, "brokerEtradeStart" | "brokerEtradeFinish" | "brokerSchwabFinish" | "brokerTastyConnect" | "brokerIbkrCheck" | "brokerSignIn") {
         return Ok(sign_in(f, v, &ctx(v)).unwrap_or_else(|e| err(&e)));
     }
     let b = || v["broker"].as_str().and_then(BrokerId::from_id).ok_or_else(|| "broker".to_string());
@@ -414,7 +471,9 @@ pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, 
         }
         "brokerInfo" => json!({"brokers": BrokerId::ALL.iter().map(|b| json!({
             "id": b.id(), "title": b.title(), "blurb": b.blurb_apple(), "steps": b.setup_steps_apple(), "url": b.setup_url(),
-            "capabilities": b.capabilities().iter().map(|c| c.id()).collect::<Vec<_>>(), "testedLive": b.tested_live()})).collect::<Vec<_>>()}),
+            "capabilities": b.capabilities().iter().map(|c| c.id()).collect::<Vec<_>>(), "testedLive": b.tested_live(),
+            "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder})).collect::<Vec<_>>(), "flow": b.flow().id(), "connectLabel": b.connect_label(), "codeLabel": b.code_label(),
+            "desktopOnly": b.desktop_only().is_some()})).collect::<Vec<_>>()}),
         _ => return Err(format!("unknown fn {f}")),
     })
 }

@@ -83,7 +83,7 @@ not that it is missing.
 - Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index *(seen
   on: Mac, Linux, Windows, Android)*
 - Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Interactive
-  Brokers
+  Brokers, Public, Webull, TradeStation, moomoo; the ones you have connected are listed first
 - The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends *(seen on: iPhone, Linux,
   Windows, Android)*
 - A cache that shows the last copy at once, capped at 200 MB *(seen on: iPhone, Linux, Windows, Android)*
@@ -305,15 +305,20 @@ Data Sources → Cache** shows its size and **Clear cache** empties it (settings
 ### Brokerage accounts (optional)
 
 Connect the brokerage accounts you have in **Settings → Data Sources**, on every platform. Interactive Brokers is
-first by default (Mac, Linux and Windows: its gateway runs on a computer), then Schwab, E*TRADE, tastytrade, Tradier
-and Alpaca; move them in any order. For stocks, ETFs and indices, each kind of data (quotes, chart history, option
+first by default (Mac, Linux and Windows: its gateway runs on a computer), then Schwab, E*TRADE, tastytrade, Tradier,
+Alpaca, Public, Webull, TradeStation and moomoo (Mac, Linux and Windows: through moomoo's OpenD program on the
+computer); move them in any order. The list shows the brokers you have connected first, then the rest, each group in
+your order. Public serves quotes and option chains with greeks; Webull (with its OpenAPI market-data subscription and,
+where the key has it, a one-time approval in the Webull app), TradeStation and moomoo serve quotes and chart history,
+for US stocks and ETFs. For stocks, ETFs and indices, each kind of data (quotes, chart history, option
 chains, symbol search) comes from the first connected broker, in the order you set, that offers it and carries the
 symbol; Yahoo fills in the rest, and the chart says which source served what ("E*TRADE quotes · Yahoo history").
 Every broker is off until it is connected: its switch stays off and can't be used until you connect it with your keys
 or sign-in (the gear), which switches it on; disconnecting turns it off, and Reset to defaults switches every broker
 off (connections are kept). A broker that isn't connected makes no network request at all. Market data only:
-Chartizer never calls an order, trade, position or balance endpoint (the one account call is IBKR's account list,
-which its gateway requires before it serves market data). Keys and sign-ins are kept in this device's secure store
+Chartizer never calls an order, trade, position or balance endpoint (the two account calls are IBKR's account list,
+which its gateway requires before it serves market data, and Public's, read once for the account ID its quote
+addresses need unless you type that ID in yourself; nothing else of either answer is kept). Keys and sign-ins are kept in this device's secure store
 (Keychain, the Secret Service on Linux, Windows Credential Manager, an Android Keystore key), never in settings files,
 sync or the repository. None of them has been tried with a live account yet; each is built from its API reference
 and tested against recorded responses.

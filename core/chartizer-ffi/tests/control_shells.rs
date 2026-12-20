@@ -246,7 +246,7 @@ fn ai_control_cannot_switch_on_an_unconnected_broker() {
     assert!(r["error"].is_null(), "{r}");
     assert!(BrokerId::ALL.iter().all(|b| !broker::is_on(*b)), "an empty off list switches nothing on");
     let r = run(Some(&mut s), &json!({"command": "get_settings", "args": {"section": "data"}, "state": st}));
-    assert_eq!(r["result"]["data"]["settings"]["brokers_off"]["value"].as_array().map(|a| a.len()), Some(6), "{r}");
+    assert_eq!(r["result"]["data"]["settings"]["brokers_off"]["value"].as_array().map(|a| a.len()), Some(BrokerId::ALL.len()), "{r}");
     // A connected broker can be switched off and on.
     broker::set_credential(BrokerId::Tradier, Some(broker::Creds::default().with("token", "dummy")));
     assert!(go("set_data_sources", json!({"off": ["tradier"]}))["error"].is_null());

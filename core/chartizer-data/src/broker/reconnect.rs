@@ -9,6 +9,10 @@
 //! | tastytrade | nothing on a schedule (grant deleted, secret regenerated) | — | access token (15 min) | paste a new refresh token from Create Grant |
 //! | IBKR | gateway session | idle ~5 min, daily reset | /tickle every minute | Reconnect: sign in at the gateway's page; Chartizer notices by itself |
 //! | Tradier, Alpaca | nothing (until the token or keys are regenerated) | — | — | paste the new token / keys |
+//! | Public | nothing (until the secret key is revoked) | — | access token (1 h) from the secret key | paste a new secret key |
+//! | Webull | the two-step token after 15 idle days | — | — | Connect again and approve in the Webull app |
+//! | TradeStation | refresh token: never by default (daily on a key set to rotating tokens) | — | access token (20 min) | Reconnect: approve on TradeStation's page, paste the address it ends on |
+//! | moomoo | OpenD's own sign-in | when OpenD says so | — | sign in to OpenD, then Connect |
 //!
 //! The end is the broker's answer (`BrokerError::Auth`, from `http::sign_in_refused` and each adapter's refresh), never
 //! a clock. Nothing here sees a password: the person signs in on the broker's page, in the system browser.
@@ -68,6 +72,10 @@ pub fn ended_text(b: BrokerId) -> &'static str {
         BrokerId::Ibkr => "the IBKR gateway signed out",
         BrokerId::Tradier => "Tradier refused the saved token",
         BrokerId::Alpaca => "Alpaca refused the saved keys",
+        BrokerId::Public => "Public refused the saved secret key",
+        BrokerId::Webull => "Webull refused the saved keys",
+        BrokerId::Tradestation => "TradeStation ended the sign-in",
+        BrokerId::Moomoo => "OpenD isn't signed in",
     }
 }
 
@@ -184,6 +192,10 @@ pub fn begin_reconnect(b: BrokerId) -> Result<Value, BrokerError> {
                 h.version += 1;
             });
             json!({"authorizeUrl": page, "prompt": "Sign in at the gateway's page in your browser. Chartizer switches Interactive Brokers back on by itself when you have."})
+        }
+        // moomoo's OpenD has no page to open: the person signs in to OpenD, then clicks Connect.
+        Flow::Key if b == BrokerId::Moomoo => {
+            json!({"prompt": "Sign in to OpenD on this computer, then click Connect for moomoo in Settings → Data Sources.", "setupUrl": b.setup_url()})
         }
         Flow::Key => json!({"prompt": format!("Paste a new one from {} in Settings → Data Sources.", b.title()), "setupUrl": b.setup_url()}),
     };

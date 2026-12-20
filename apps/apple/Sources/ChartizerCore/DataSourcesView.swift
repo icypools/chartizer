@@ -10,7 +10,7 @@ struct DataSourcesSettings: View {
     var body: some View {
         let _ = version
         let hub = BrokerHub.shared
-        let shown = hub.order.filter { BrokerID.available.contains($0) }
+        let shown = hub.listed
         Section {
             ForEach(Array(shown.enumerated()), id: \.element) { i, b in
                 BrokerRow(broker: b, index: i, count: shown.count, expanded: open == b) { open = open == b ? nil : b }
@@ -23,7 +23,7 @@ struct DataSourcesSettings: View {
                 .buttonStyle(.borderless).font(.caption).textCase(nil)
             }
         } footer: {
-            Text("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's Keychain.\(Platform.isMac ? "" : " Interactive Brokers is on the Mac only: its gateway runs on a computer.")")
+            Text("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's Keychain.\(Platform.isMac ? "" : " Interactive Brokers and moomoo are on the Mac only: their gateway programs run on a computer.")")
         }
         .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in version += 1 }
     }
@@ -121,10 +121,10 @@ private struct BrokerRow: View {
         #endif
     }
 
-    /// Moves within the full order (brokers this device can't use keep their place).
+    /// Swaps with the neighbour as listed, within the full order (brokers this device can't use keep their place).
     private func move(_ d: Int) {
         var o = BrokerHub.shared.order
-        let shown = o.filter { BrokerID.available.contains($0) }
+        let shown = BrokerHub.shared.listed
         let j = index + d
         guard shown.indices.contains(j), let a = o.firstIndex(of: shown[index]), let b = o.firstIndex(of: shown[j]) else { return }
         o.swapAt(a, b)
@@ -143,6 +143,8 @@ private struct BrokerSetup: View {
     @StateVar private var waitingForCode = false
     @StateVar private var busy = false
     @StateVar private var message: String?
+    @StateVar private var values: [String: String] = [:]
+    @StateVar private var oauthState = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -204,11 +206,69 @@ private struct BrokerSetup: View {
                     c["feed"] = flag ? "sip" : "iex"; c.save(.alpaca)
                     BrokerHub.shared.setStatus(.alpaca, .connected(until: nil)); message = "Saved."
                 }.disabled(a.isEmpty || b.isEmpty)
+            case .public, .webull, .tradestation, .moomoo:
+                described
             }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
         .textFieldStyle(.roundedBorder)
         .frame(maxWidth: 360, alignment: .leading)
+    }
+
+    /// A form drawn from the core's description of the broker: its fields, then Connect, or a sign-in in the browser
+    /// finished by pasting the address it ends on. The core checks the values and answers the credential to save.
+    @ViewBuilder private var described: some View {
+        let fields = broker.fields
+        ForEach(fields, id: \.self) { f in
+            let key = f["key"] ?? ""
+            let text = Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
+            let field = Group {
+                if f["kind"] == "secret" { SecureField(f["label"] ?? key, text: text) }
+                else { TextField(f["label"] ?? key, text: text, prompt: (f["placeholder"] ?? "").isEmpty ? nil : Text(f["placeholder"] ?? "")) }
+            }
+            #if os(iOS)
+            field.textInputAutocapitalization(.never).autocorrectionDisabled()
+            #else
+            field
+            #endif
+        }
+        if broker.signsInInBrowser {
+            Button(broker.connectLabel) {
+                run {
+                    let r = try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": "start", "values": values], transport: URLSessionTransport())
+                    guard let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) else { return "The sign-in page couldn't be opened." }
+                    oauthState = r["state"] as? String ?? ""
+                    openURL(u); waitingForCode = true
+                    return r["message"] as? String ?? ""
+                }
+            }.disabled(busy)
+            if waitingForCode {
+                TextField(broker.codeLabel, text: $code)
+                Button("Finish") {
+                    run {
+                        let r = try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": "finish", "values": values, "state": oauthState, "pasted": code],
+                                                         transport: URLSessionTransport())
+                        waitingForCode = false; code = ""
+                        return connected(r)
+                    }
+                }.disabled(code.isEmpty || busy)
+            }
+        } else {
+            Button(broker.connectLabel) {
+                run { connected(try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": "connect", "values": values], transport: URLSessionTransport())) }
+            }.disabled(busy)
+        }
+    }
+
+    /// Saves the credential the core answered (Keychain) and marks the broker connected.
+    private func connected(_ r: [String: Any]) -> String {
+        var c = BrokerCredentials()
+        for (k, v) in (r["credential"] as? [String: String]) ?? [:] { c[k] = v }
+        guard !c.values.isEmpty else { return "Nothing was saved." }
+        c.save(broker)
+        BrokerHub.shared.setStatus(broker, .connected(until: nil))
+        values = [:]
+        return r["message"] as? String ?? "Connected."
     }
 
     private func run(_ f: @escaping () async throws -> String) {

@@ -63,7 +63,7 @@ private val dataSourcesRevision = mutableIntStateOf(0)
 
 private const val BROKER_STORE_ALIAS = "chartizer.brokers"
 private const val BROKER_STORE_PREFS = "chartizer_brokers"
-private val BROKER_IDS = listOf("etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr")
+private val BROKER_IDS = listOf("etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr", "public", "webull", "tradestation", "moomoo")
 
 private fun ChartModel.brokerCall(o: JSONObject): JSONObject =
     call(o.put("localDir", filesDir.absolutePath).put("mobile", true))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()

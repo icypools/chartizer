@@ -30,10 +30,11 @@ pub mod defaults {
     pub const FAVORITE_INTERVALS: [&str; 10] = ["5m", "15m", "1h", "4h", "D", "W", "M", "3M", "6M", "12M"];
     pub const SETTINGS_SECTION: &str = "general";
     /// Brokerage data sources, first to last (each used only once connected).
-    pub const DATA_SOURCES: [&str; 6] = ["ibkr", "schwab", "etrade", "tastytrade", "tradier", "alpaca"];
+    pub const DATA_SOURCES: [&str; 10] =
+        ["ibkr", "schwab", "etrade", "tastytrade", "tradier", "alpaca", "public", "webull", "tradestation", "moomoo"];
     /// Orders shipped by earlier versions: someone still on one of these never chose an order, so they get today's.
-    pub const FORMER_DATA_SOURCES: [&[&str]; 2] =
-        [&["etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr"], &["etrade", "tastytrade", "schwab", "tradier", "alpaca"]];
+    pub const FORMER_DATA_SOURCES: [&[&str]; 3] =
+        [&["ibkr", "schwab", "etrade", "tastytrade", "tradier", "alpaca"], &["etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr"], &["etrade", "tastytrade", "schwab", "tradier", "alpaca"]];
     pub const OPTION_RATE: f64 = 0.04;
     pub const OPTION_STRIKES: i64 = 15;
     pub const OPTION_ALL_STRIKES: bool = false;

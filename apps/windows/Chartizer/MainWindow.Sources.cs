@@ -26,7 +26,7 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private const string VaultResource = "Chartizer";
-    private static readonly string[] BrokerIds = { "etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr" };
+    private static readonly string[] BrokerIds = { "etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr", "public", "webull", "tradestation", "moomoo" };
     private bool pendingDataSources;
     private string? openBroker;
 

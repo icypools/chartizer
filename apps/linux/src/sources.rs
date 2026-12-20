@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 const SERVICE: &str = "Chartizer";
-const BROKERS: [&str; 6] = ["etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr"];
+const BROKERS: [&str; 10] = ["etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr", "public", "webull", "tradestation", "moomoo"];
 
 fn call(mut v: Value) -> Value {
     v["localDir"] = json!(config_dir().display().to_string());

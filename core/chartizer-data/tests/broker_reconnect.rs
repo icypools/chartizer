@@ -259,6 +259,10 @@ fn no_requests_while_ended_and_back_on_after_a_gateway_reconnect() {
     set_credential(BrokerId::Tradier, ended(Creds::default().with("token", "t")));
     set_credential(BrokerId::Alpaca, ended(Creds::default().with("keyID", "k").with("secret", "s")));
     set_credential(BrokerId::Ibkr, ended(Creds::default().with("gateway", "https://localhost:5000")));
+    set_credential(BrokerId::Public, ended(Creds::default().with("secret", "s")));
+    set_credential(BrokerId::Webull, ended(Creds::default().with("appKey", "k").with("appSecret", "s")));
+    set_credential(BrokerId::Tradestation, ended(Creds::default().with("appKey", "k").with("appSecret", "s").with("refreshToken", "r")));
+    set_credential(BrokerId::Moomoo, ended(Creds::default().with("gateway", "127.0.0.1:11111")));
     note_fallback("AAPL", Capability::Quotes);
     let none = |f: &Fake| {
         assert!(route_quotes(&["AAPL".into(), "SPY".into()]).is_empty());

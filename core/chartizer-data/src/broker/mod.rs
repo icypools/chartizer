@@ -32,11 +32,15 @@ pub mod alpaca;
 pub mod etrade;
 pub mod http;
 pub mod ibkr;
+pub mod moomoo;
 pub mod oauth;
+pub mod public;
 pub mod reconnect;
 pub mod schwab;
 pub mod tastytrade;
+pub mod tradestation;
 pub mod tradier;
+pub mod webull;
 
 use crate::Quote;
 use chartizer_core::futures::Now;
@@ -64,6 +68,10 @@ pub enum BrokerId {
     Tradier,
     Alpaca,
     Ibkr,
+    Public,
+    Webull,
+    Tradestation,
+    Moomoo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -128,13 +136,34 @@ const fn field(key: &'static str, label: &'static str, kind: &'static str, place
 }
 
 /// The shipped order (Defaults.dataSources).
-pub const DEFAULT_ORDER: [BrokerId; 6] =
-    [BrokerId::Ibkr, BrokerId::Schwab, BrokerId::Etrade, BrokerId::Tastytrade, BrokerId::Tradier, BrokerId::Alpaca];
+pub const DEFAULT_ORDER: [BrokerId; 10] = [
+    BrokerId::Ibkr,
+    BrokerId::Schwab,
+    BrokerId::Etrade,
+    BrokerId::Tastytrade,
+    BrokerId::Tradier,
+    BrokerId::Alpaca,
+    BrokerId::Public,
+    BrokerId::Webull,
+    BrokerId::Tradestation,
+    BrokerId::Moomoo,
+];
 
 pub const ISSUES_URL: &str = "https://github.com/icypools/chartizer/issues";
 
 impl BrokerId {
-    pub const ALL: [BrokerId; 6] = [BrokerId::Etrade, BrokerId::Tastytrade, BrokerId::Schwab, BrokerId::Tradier, BrokerId::Alpaca, BrokerId::Ibkr];
+    pub const ALL: [BrokerId; 10] = [
+        BrokerId::Etrade,
+        BrokerId::Tastytrade,
+        BrokerId::Schwab,
+        BrokerId::Tradier,
+        BrokerId::Alpaca,
+        BrokerId::Ibkr,
+        BrokerId::Public,
+        BrokerId::Webull,
+        BrokerId::Tradestation,
+        BrokerId::Moomoo,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -144,6 +173,10 @@ impl BrokerId {
             BrokerId::Tradier => "tradier",
             BrokerId::Alpaca => "alpaca",
             BrokerId::Ibkr => "ibkr",
+            BrokerId::Public => "public",
+            BrokerId::Webull => "webull",
+            BrokerId::Tradestation => "tradestation",
+            BrokerId::Moomoo => "moomoo",
         }
     }
 
@@ -159,6 +192,10 @@ impl BrokerId {
             BrokerId::Tradier => "Tradier",
             BrokerId::Alpaca => "Alpaca",
             BrokerId::Ibkr => "Interactive Brokers",
+            BrokerId::Public => "Public",
+            BrokerId::Webull => "Webull",
+            BrokerId::Tradestation => "TradeStation",
+            BrokerId::Moomoo => "moomoo",
         }
     }
 
@@ -169,7 +206,9 @@ impl BrokerId {
             // No candle history: charts come from Yahoo.
             BrokerId::Etrade => &[Quotes, Options, Search],
             BrokerId::Tastytrade | BrokerId::Schwab | BrokerId::Tradier => &[Quotes, Bars, Options, Search],
-            BrokerId::Alpaca | BrokerId::Ibkr => &[Quotes, Bars],
+            BrokerId::Alpaca | BrokerId::Ibkr | BrokerId::Webull | BrokerId::Tradestation | BrokerId::Moomoo => &[Quotes, Bars],
+            // History by period only, not by bar size: charts come from Yahoo.
+            BrokerId::Public => &[Quotes, Options],
         }
     }
 
@@ -177,15 +216,19 @@ impl BrokerId {
         self.capabilities().contains(&c)
     }
 
-    /// IBKR's gateway is a Java program that runs on a computer: not on a phone.
+    /// IBKR's gateway and moomoo's OpenD are programs that run on a computer: not on a phone.
     pub fn desktop_only(self) -> Option<&'static str> {
-        (self == BrokerId::Ibkr).then_some("Desktop only: IBKR's Client Portal Gateway is a Java program that runs on a computer, not on a phone.")
+        match self {
+            BrokerId::Ibkr => Some("Desktop only: IBKR's Client Portal Gateway is a Java program that runs on a computer, not on a phone."),
+            BrokerId::Moomoo => Some("Desktop only: moomoo's OpenD is a program that runs on a computer, not on a phone."),
+            _ => None,
+        }
     }
 
     pub fn flow(self) -> Flow {
         match self {
             BrokerId::Etrade => Flow::OAuth1,
-            BrokerId::Schwab => Flow::OAuth2,
+            BrokerId::Schwab | BrokerId::Tradestation => Flow::OAuth2,
             BrokerId::Ibkr => Flow::Gateway,
             _ => Flow::Key,
         }
@@ -211,6 +254,10 @@ impl BrokerId {
                 field("feed", "Paid plan with full market data (SIP)", "toggle", ""),
             ],
             BrokerId::Ibkr => vec![field("gateway", "Gateway address", "text", ibkr::DEFAULT_GATEWAY)],
+            BrokerId::Public => vec![field("secret", "Secret key", "secret", ""), field("accountId", "Account ID (optional)", "text", "")],
+            BrokerId::Webull => vec![field("appKey", "App key", "text", ""), field("appSecret", "App secret", "secret", "")],
+            BrokerId::Tradestation => vec![field("appKey", "API key", "text", ""), field("appSecret", "API secret", "secret", "")],
+            BrokerId::Moomoo => vec![field("gateway", "OpenD address", "text", moomoo::DEFAULT_GATEWAY)],
         }
     }
 
@@ -219,6 +266,7 @@ impl BrokerId {
         match self {
             BrokerId::Etrade => "Sign in at E*TRADE…",
             BrokerId::Schwab => "Sign in at Schwab…",
+            BrokerId::Tradestation => "Sign in at TradeStation…",
             _ => "Connect",
         }
     }
@@ -226,6 +274,7 @@ impl BrokerId {
         match self {
             BrokerId::Etrade => Some("Code from E*TRADE"),
             BrokerId::Schwab => Some("Address the browser ended on (https://127.0.0.1/?code=…)"),
+            BrokerId::Tradestation => Some("Address the browser ended on (http://localhost:3000/?code=…)"),
             _ => None,
         }
     }
@@ -239,6 +288,10 @@ impl BrokerId {
             BrokerId::Tradier => "Real-time quotes, chart history and options with a Tradier brokerage account's API token.",
             BrokerId::Alpaca => "Free account: IEX real-time quotes (about 2–3 % of volume) and history; full market data is a paid plan.",
             BrokerId::Ibkr => "Quotes and chart history through IBKR's Client Portal Gateway, running on this computer (IBKR Pro, with your market-data subscriptions).",
+            BrokerId::Public => "Real-time quotes and option chains with greeks, with a Public brokerage account's secret key. No chart history: charts stay on Yahoo.",
+            BrokerId::Webull => "Real-time quotes and chart history for US stocks and ETFs, with a Webull OpenAPI key and Webull's OpenAPI market-data subscription.",
+            BrokerId::Tradestation => "Real-time quotes and long chart history at any bar size. Needs an API key from TradeStation; the sign-in normally lasts until you revoke it.",
+            BrokerId::Moomoo => "Quotes and chart history through moomoo's OpenD program, running on this computer and signed in with your moomoo login.",
         }
     }
 
@@ -279,6 +332,28 @@ impl BrokerId {
                 "Open https://localhost:5000 in your browser, accept the certificate warning, and sign in with your IBKR login (and two-factor).",
                 "Click Connect here. Chartizer keeps the gateway's session alive; if it signs out (IBKR's nightly reset or a sign-in elsewhere), Chartizer offers Reconnect, opens the gateway's page, and switches IBKR back on by itself once you have signed in there.",
             ],
+            BrokerId::Public => &[
+                "Sign in at public.com and open Settings → Security → API.",
+                "Generate a secret key and copy it (it is shown once; you can revoke it there at any time).",
+                "Paste it here and click Connect. Chartizer reads your account's ID from Public once, because Public's quote addresses need it; type the ID in the second box to skip that.",
+            ],
+            BrokerId::Webull => &[
+                "Sign in at webull.com with an open brokerage account, click your avatar, open Developer Console → API Keys and apply for the API service (Webull reviews it in a day or two).",
+                "Register an API application with the Market Data permission, click Generate Key and copy the app key and app secret (shown once).",
+                "Subscribe to market data for OpenAPI use (Nasdaq Basic or TotalView): the app's or desktop's subscription doesn't cover it.",
+                "Paste both here and click Connect. If the key has two-step verification on (Webull's default), approve it within 5 minutes in the Webull app: Menu → Messages → OpenAPI Notifications. Then click Test.",
+            ],
+            BrokerId::Tradestation => &[
+                "Ask TradeStation's Client Experience team for an API key (the API page explains how); you get a key and a secret.",
+                "Paste both here and click Sign in. Approve on TradeStation's page; only market data is asked for.",
+                "The browser ends on http://localhost:3000/?code=… and fails to load; that's expected. Copy that address and paste it here.",
+                "The sign-in normally lasts until you revoke it. If TradeStation ends it, Chartizer offers Reconnect TradeStation. Yahoo fills in meanwhile.",
+            ],
+            BrokerId::Moomoo => &[
+                "Download moomoo's OpenD from moomoo's OpenAPI page and start it on this computer.",
+                "Sign in to OpenD with your moomoo login (the first time it asks you to accept the API agreement).",
+                "Leave its API address at 127.0.0.1 and port 11111 (the default) and click Connect here. Keep OpenD running while you use Chartizer.",
+            ],
         }
     }
 
@@ -308,6 +383,10 @@ impl BrokerId {
             BrokerId::Tradier => "https://dash.tradier.com/settings/api",
             BrokerId::Alpaca => "https://app.alpaca.markets",
             BrokerId::Ibkr => "https://www.interactivebrokers.com/campus/ibkr-api-page/cpapi-v1/",
+            BrokerId::Public => "https://public.com/api/docs/quickstart",
+            BrokerId::Webull => "https://developer.webull.com/apis/docs/getting-started",
+            BrokerId::Tradestation => "https://api.tradestation.com/docs/",
+            BrokerId::Moomoo => "https://www.moomoo.com/download/OpenAPI",
         }
     }
 
@@ -324,8 +403,16 @@ impl BrokerId {
             BrokerId::Tastytrade => &["clientSecret", "refreshToken"],
             BrokerId::Tradier => &["token"],
             BrokerId::Alpaca => &["keyID", "secret"],
-            BrokerId::Ibkr => &["gateway"],
+            BrokerId::Ibkr | BrokerId::Moomoo => &["gateway"],
+            BrokerId::Public => &["secret"],
+            BrokerId::Webull => &["appKey", "appSecret"],
+            BrokerId::Tradestation => &["appKey", "appSecret", "refreshToken"],
         }
+    }
+
+    /// US stocks and ETFs only, under the symbol as listed (no translator of its own).
+    fn us_stocks_only(self) -> bool {
+        matches!(self, BrokerId::Public | BrokerId::Webull | BrokerId::Tradestation | BrokerId::Moomoo)
     }
 }
 
@@ -337,6 +424,10 @@ pub fn broker_symbol(s: &str, b: BrokerId, now: Now) -> Option<String> {
         BrokerId::Ibkr => (matches!(i.asset_class, AssetClass::Equity | AssetClass::Index)
             && HOME_VENUES.contains(&i.venue.as_deref().unwrap_or("US")))
         .then(|| s.to_string()),
+        b if b.us_stocks_only() => (i.asset_class == AssetClass::Equity
+            && HOME_VENUES.contains(&i.venue.as_deref().unwrap_or("US"))
+            && i.root.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+        .then(|| i.root.clone()),
         _ => translator(b).and_then(|t| t.symbol(&i, now)),
     }
 }
@@ -348,7 +439,7 @@ fn translator(b: BrokerId) -> Option<Box<dyn SymbolTranslator>> {
         BrokerId::Schwab => Box::new(SchwabTranslator),
         BrokerId::Tradier => Box::new(TradierTranslator),
         BrokerId::Alpaca => Box::new(AlpacaTranslator),
-        BrokerId::Ibkr => return None,
+        BrokerId::Ibkr | BrokerId::Public | BrokerId::Webull | BrokerId::Tradestation | BrokerId::Moomoo => return None,
     })
 }
 
@@ -557,6 +648,13 @@ pub fn str_of(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
+/// 00:00 New York of the day a time falls on there (where the chart keeps a daily bar).
+pub fn ny_day_start(t: f64) -> Option<f64> {
+    use chrono::TimeZone;
+    let d = chrono_tz::America::New_York.timestamp_opt(t as i64, 0).single()?.date_naive();
+    chrono_tz::America::New_York.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).earliest().map(|x| x.timestamp() as f64)
+}
+
 /// The largest supported bar size that divides the timeframe's minutes (Interval.base(from:)).
 pub fn base_minutes(interval: Interval, supported: &[i64]) -> i64 {
     match interval.minutes() {
@@ -654,6 +752,10 @@ pub fn quotes(b: BrokerId, ctx: &Ctx, syms: &[String]) -> Result<HashMap<String,
         BrokerId::Tradier => tradier::quotes(ctx, syms),
         BrokerId::Alpaca => alpaca::quotes(ctx, syms),
         BrokerId::Ibkr => ibkr::quotes(ctx, syms),
+        BrokerId::Public => public::quotes(ctx, syms),
+        BrokerId::Webull => webull::quotes(ctx, syms),
+        BrokerId::Tradestation => tradestation::quotes(ctx, syms),
+        BrokerId::Moomoo => moomoo::quotes(ctx, syms),
     }
 }
 
@@ -665,7 +767,10 @@ pub fn bars(b: BrokerId, ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec
         BrokerId::Tradier => tradier::bars(ctx, sym, interval),
         BrokerId::Alpaca => alpaca::bars(ctx, sym, interval),
         BrokerId::Ibkr => ibkr::bars(ctx, sym, interval),
-        BrokerId::Etrade => Err(BrokerError::Unsupported),
+        BrokerId::Webull => webull::bars(ctx, sym, interval),
+        BrokerId::Tradestation => tradestation::bars(ctx, sym, interval),
+        BrokerId::Moomoo => moomoo::bars(ctx, sym, interval),
+        BrokerId::Etrade | BrokerId::Public => Err(BrokerError::Unsupported),
     }
 }
 
@@ -690,7 +795,10 @@ pub fn as_chart_bars(b: BrokerId, bars: Vec<Bar>, interval: Interval) -> Vec<Bar
             let (period, _) = tastytrade::candle_period(interval);
             (period == "1d" || period == format!("{}m", m.unwrap_or(0))) && (interval == Interval::D1 || m.is_some())
         }
-        BrokerId::Etrade => true,
+        BrokerId::Webull => interval == Interval::D1 || (interval.is_intraday() && m.is_some() && m == Some(base_minutes(interval, &webull::SIZES))),
+        BrokerId::Tradestation => interval == Interval::D1 || tradestation::bars_request(interval).3.is_some(),
+        BrokerId::Moomoo => interval == Interval::D1 || (interval.is_intraday() && m.is_some() && m == Some(base_minutes(interval, &moomoo::SIZES))),
+        BrokerId::Etrade | BrokerId::Public => true,
     };
     if keep {
         return bars;
@@ -704,6 +812,7 @@ pub fn option_chain(b: BrokerId, ctx: &Ctx, underlying: &str, chart_symbol: &str
         BrokerId::Tastytrade => tastytrade::option_chain(ctx, underlying, chart_symbol, expiry, rate),
         BrokerId::Schwab => schwab::option_chain(ctx, underlying, chart_symbol, expiry, rate),
         BrokerId::Tradier => tradier::option_chain(ctx, underlying, chart_symbol, expiry, rate),
+        BrokerId::Public => public::option_chain(ctx, underlying, chart_symbol, expiry, rate),
         _ => Err(BrokerError::Unsupported),
     }
 }
@@ -776,6 +885,7 @@ fn transport(b: BrokerId) -> Arc<dyn Transport> {
     }
     static NET: OnceLock<Arc<http::Net>> = OnceLock::new();
     static LOCAL: OnceLock<Arc<http::LocalGateway>> = OnceLock::new();
+    // moomoo's OpenD isn't HTTP: its adapter opens its own connection to this computer and ignores this.
     if b == BrokerId::Ibkr {
         LOCAL.get_or_init(|| Arc::new(http::LocalGateway::new())).clone()
     } else {
@@ -981,6 +1091,20 @@ pub fn set_order(o: Vec<BrokerId>, off: HashSet<BrokerId>) {
             h.version += 1;
         }
     });
+}
+
+/// Connected brokers ahead of the rest, each group keeping its order (the list every app shows).
+fn connected_first(order: Vec<BrokerId>, connected: impl Fn(&BrokerId) -> bool) -> Vec<BrokerId> {
+    let (mut top, rest): (Vec<BrokerId>, Vec<BrokerId>) = order.into_iter().partition(|b| connected(b));
+    top.extend(rest);
+    top
+}
+
+/// The order the brokers are listed in: the connected ones first, then the others, each group in the person's order.
+/// Routing is unchanged by it (only connected brokers serve, in the person's order).
+pub fn display_order() -> Vec<BrokerId> {
+    let now = now_t();
+    with_hub(|h| connected_first(h.order.clone(), |b| connected_in(h, *b, now)))
 }
 
 // Order and on / off live in prefs.json ("data.sources", "data.sources.off"), as on the Mac, so they sync with the
@@ -1396,7 +1520,42 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             ibkr::check_sign_in(&ctx_for(b, c.clone(), now))?;
             (c, "Connected to the gateway. Keep it running while you use Chartizer.".to_string())
         }
-        BrokerId::Etrade | BrokerId::Schwab => return Err(BrokerError::Bad(format!("Use {}", b.connect_label()))),
+        BrokerId::Public => {
+            let sec = t("secret");
+            if sec.is_empty() {
+                return Err(BrokerError::Bad("Enter the secret key".into()));
+            }
+            let c = Creds::default().with("secret", sec).with("accountId", t("accountId"));
+            tokens().clear_prefix("public:");
+            public::access_token(&ctx_for(b, c.clone(), now))?;
+            (c, "Connected.".to_string())
+        }
+        BrokerId::Webull => {
+            let (k, s) = (t("appKey"), t("appSecret"));
+            if k.is_empty() || s.is_empty() {
+                return Err(BrokerError::Bad("Enter the app key and the app secret".into()));
+            }
+            let c = Creds::default().with("appKey", k).with("appSecret", s);
+            tokens().clear_prefix("webull:");
+            // The two-step check's token, where the key has it; a key without the check connects as it is.
+            match webull::create_token(&ctx_for(b, c.clone(), now)) {
+                Ok(Some(tok)) => (
+                    c.with("accessToken", tok),
+                    "Saved. If the key has two-step verification on, approve it within 5 minutes in the Webull app (Menu → Messages → OpenAPI Notifications), then click Test.".to_string(),
+                ),
+                Err(e @ BrokerError::Auth(_)) => return Err(e),
+                _ => (c, "Saved.".to_string()),
+            }
+        }
+        BrokerId::Moomoo => {
+            let g = t("gateway");
+            let g = if g.is_empty() { moomoo::DEFAULT_GATEWAY.to_string() } else { g };
+            moomoo::address(&g)?;
+            let c = Creds::default().with("gateway", g);
+            moomoo::check_sign_in(&ctx_for(b, c.clone(), now))?;
+            (c, "Connected to OpenD. Keep it running while you use Chartizer.".to_string())
+        }
+        BrokerId::Etrade | BrokerId::Schwab | BrokerId::Tradestation => return Err(BrokerError::Bad(format!("Use {}", b.connect_label()))),
     };
     set_credential(b, Some(creds.clone()));
     set_status(b, Status::Connected { until: None });
@@ -1437,6 +1596,13 @@ pub fn begin_oauth(b: BrokerId, values: &Map<String, Value>) -> Result<Value, Br
             let url = schwab::authorize_url(&k, &state, pkce.as_ref().map(|p| p.1.as_str()));
             (url, Creds::default().with("appKey", k).with("appSecret", s), pkce.map(|p| p.0))
         }
+        BrokerId::Tradestation => {
+            let (k, s) = (t("appKey"), t("appSecret"));
+            if k.is_empty() || s.is_empty() {
+                return Err(BrokerError::Bad("Enter the API key and secret".into()));
+            }
+            (tradestation::authorize_url(&k, &state), Creds::default().with("appKey", k).with("appSecret", s), None)
+        }
         _ => return Err(BrokerError::Bad(format!("{} connects with a key, not a browser sign-in", b.title()))),
     };
     let pkce = verifier.is_some();
@@ -1445,6 +1611,7 @@ pub fn begin_oauth(b: BrokerId, values: &Map<String, Value>) -> Result<Value, Br
     });
     let prompt = match b {
         BrokerId::Etrade => "Sign in on E*TRADE's page in your browser, accept, and paste the code it shows.",
+        BrokerId::Tradestation => "Approve on TradeStation's page in your browser, then paste the address the browser ends on (it fails to load; that's expected).",
         _ => "Approve on Schwab's page in your browser, then paste the address the browser ends on (it fails to load; that's expected).",
     };
     Ok(json!({"authorizeUrl": url, "state": state, "pkce": pkce, "prompt": prompt, "codeLabel": b.code_label()}))
@@ -1495,6 +1662,14 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
             access = Some((tok.access, tok.expires_in));
             (c, "Connected for about 7 days; Chartizer asks you to reconnect when Schwab ends the sign-in.".to_string())
         }
+        BrokerId::Tradestation => {
+            let code = tradestation::code_from(code, Some(&p.state))?;
+            let (k, s) = (p.values.get("appKey").unwrap_or(""), p.values.get("appSecret").unwrap_or(""));
+            let tok = tradestation::exchange_code(http.as_ref(), k, s, &code)?;
+            let c = Creds::default().with("appKey", k).with("appSecret", s).with("refreshToken", tok.refresh);
+            access = Some((tok.access, tok.expires_in));
+            (c, "Connected. Chartizer asks you to reconnect if TradeStation ends the sign-in.".to_string())
+        }
         _ => return Err(BrokerError::Bad(format!("{} connects with a key, not a browser sign-in", b.title()))),
     };
     with_hub(|h| {
@@ -1503,6 +1678,7 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
     set_credential(b, Some(creds.clone()));
     match (b, access) {
         (BrokerId::Schwab, Some((a, exp))) => tokens().set_token(schwab::ACCESS_KEY, &a, exp, now),
+        (BrokerId::Tradestation, Some((a, exp))) => tokens().set_token(tradestation::ACCESS_KEY, &a, exp, now),
         // A fresh E*TRADE token needs no renewal for 90 minutes.
         (BrokerId::Etrade, _) => etrade::note_use(&tokens(), creds.get("token").unwrap_or(""), now),
         _ => {}
@@ -1524,6 +1700,9 @@ pub fn test(b: BrokerId) -> Result<String, BrokerError> {
     let ctx = ctx_for(b, creds, now.t);
     if b == BrokerId::Ibkr {
         ibkr::check_sign_in(&ctx).inspect_err(|e| failed(b, e))?;
+    }
+    if b == BrokerId::Moomoo {
+        moomoo::check_sign_in(&ctx).inspect_err(|e| failed(b, e))?;
     }
     let sym = broker_symbol("SPY", b, now).unwrap_or_else(|| "SPY".into());
     match quotes(b, &ctx, std::slice::from_ref(&sym)) {
@@ -1552,6 +1731,8 @@ pub fn sources_json(mobile: bool) -> Value {
             BrokerId::ALL.iter().map(|b| (*b, (connected_in(h, *b, now), connected_in(h, *b, now) && !h.off.contains(b)))).collect();
         (h.order.clone(), on, st, h.pending.keys().copied().collect::<HashSet<_>>())
     });
+    // Connected brokers first, each group in the person's order.
+    let order = connected_first(order, |b| on.get(b).is_some_and(|x| x.0));
     let shown: Vec<BrokerId> = order.into_iter().filter(|b| !mobile || b.desktop_only().is_none()).collect();
     let mut rows: Vec<Value> = shown
         .iter()
@@ -1569,7 +1750,7 @@ pub fn sources_json(mobile: bool) -> Value {
     }
     json!({
         "sources": rows,
-        "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's secure store.{}", if mobile { " Interactive Brokers is desktop only: its gateway runs on a computer." } else { "" }),
+        "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's secure store.{}", if mobile { " Interactive Brokers and moomoo are desktop only: their gateway programs run on a computer." } else { "" }),
         "helpFooter": "Market data only: Chartizer never places orders. Keys stay in this device's secure store.",
         "untested": "Not yet tested with a live account.",
         "issuesUrl": ISSUES_URL,

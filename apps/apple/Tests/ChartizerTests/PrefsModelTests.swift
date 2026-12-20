@@ -123,6 +123,8 @@ final class PrefsModelTests: XCTestCase {
     func testPrefs() {
         guard let rec = FileFixtures.load("prefs") else { return XCTFail("no recorded Swift answers for prefs") }
         let answers = PrefsCases.answers(RustPrefs())
+        // After a deliberate change of a shipped default (every read prints them): RECORD_FILE_MODELS=prefs.
+        if ProcessInfo.processInfo.environment["RECORD_FILE_MODELS"] == "prefs" { FileFixtures.save("prefs", answers.mapValues(FileFixtures.fnv)) }
         XCTAssertEqual(Set(rec.keys), Set(answers.keys), "prefs: cases")
         let bad = answers.filter { rec[$0.key] != FileFixtures.fnv($0.value) }.map(\.key).sorted()
         XCTAssertEqual(bad, [], "prefs: differs from the Swift answers")

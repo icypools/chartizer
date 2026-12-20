@@ -12,7 +12,7 @@ fn data_sources_page() {
 
     let l = call(&json!({"fn": "brokerLoad", "localDir": d, "credentials": {}}));
     let rows = l["sources"].as_array().unwrap();
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 10);
     assert_eq!(rows[0]["id"], "ibkr");
     assert!(rows.iter().all(|r| r["status"]["state"] == "notSetUp"));
     assert!(l["footer"].as_str().unwrap().contains("never places orders"));
@@ -41,15 +41,16 @@ fn data_sources_page() {
     let tr = l["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap().clone();
     assert_eq!((tr["enabled"].clone(), tr["switchable"].clone()), (json!(true), json!(true)));
     let prefs: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
-    assert_eq!(prefs["data.sources.off"], json!(["alpaca", "etrade", "ibkr", "schwab", "tastytrade"]));
+    assert_eq!(prefs["data.sources.off"], json!(["alpaca", "etrade", "ibkr", "moomoo", "public", "schwab", "tastytrade", "tradestation", "webull"]));
     call(&json!({"fn": "brokerDisconnect", "broker": "tradier"}));
     let l = call(&json!({"fn": "brokerList", "localDir": d}));
     assert!(l["sources"].as_array().unwrap().iter().all(|r| r["enabled"] == false), "disconnected: off");
     call(&json!({"fn": "brokerResetOrder", "localDir": d}));
 
     let mobile = call(&json!({"fn": "brokerList", "mobile": true}));
-    assert_eq!(mobile["sources"][5]["id"], "ibkr");
-    assert_eq!(mobile["sources"][5]["available"], false);
+    assert_eq!(mobile["sources"][8]["id"], "ibkr");
+    assert_eq!(mobile["sources"][8]["available"], false);
+    assert_eq!(mobile["sources"][9]["id"], "moomoo");
 
     assert_eq!(call(&json!({"fn": "brokerStoreKey", "broker": "tradier"})), json!({"service": "Chartizer", "account": "broker.tradier"}));
     assert!(call(&json!({"fn": "brokerTest", "broker": "tradier"}))["error"].as_str().unwrap().contains("Not connected"));

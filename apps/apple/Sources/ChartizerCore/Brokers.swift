@@ -9,13 +9,13 @@ import ChartizerFFI
 // Keys and tokens live only in the Keychain (one item per broker), never in settings files or the repository.
 
 enum BrokerID: String, CaseIterable, Codable, Sendable, Identifiable {
-    case etrade, tastytrade, schwab, tradier, alpaca, ibkr
+    case etrade, tastytrade, schwab, tradier, alpaca, ibkr, `public`, webull, tradestation, moomoo
     var id: String { rawValue }
 
-    /// The brokers this device can use: IBKR's gateway runs on a Mac, so the iPhone has the others.
+    /// The brokers this device can use: IBKR's gateway and moomoo's OpenD run on a Mac, so the iPhone has the others.
     static var available: [BrokerID] {
         #if os(iOS)
-        allCases.filter { $0 != .ibkr }
+        allCases.filter { $0 != .ibkr && $0 != .moomoo }
         #else
         allCases
         #endif
@@ -38,6 +38,13 @@ enum BrokerID: String, CaseIterable, Codable, Sendable, Identifiable {
 
     /// Where to start (opened in the browser).
     var setupURL: URL { URL(string: info["url"] as? String ?? "https://example.invalid")! }
+
+    /// The setup form's fields (key, label, kind "text" | "secret", placeholder), sign-in flow and button texts, for
+    /// the brokers whose form is drawn from the core's description (Public, Webull, TradeStation, moomoo).
+    var fields: [[String: String]] { info["fields"] as? [[String: String]] ?? [] }
+    var signsInInBrowser: Bool { info["flow"] as? String == "oauth2" }
+    var connectLabel: String { info["connectLabel"] as? String ?? "Connect" }
+    var codeLabel: String { info["codeLabel"] as? String ?? "Address the browser ended on" }
 
     /// No adapter has been run against a live account yet: only against the documented API and recorded responses.
     var testedLive: Bool { info["testedLive"] as? Bool ?? false }
@@ -244,6 +251,13 @@ final class BrokerHub: @unchecked Sendable {
     /// Connected: only then can its switch be used (Connect or Sign in is how one that isn't switches on).
     func isConnected(_ b: BrokerID) -> Bool { Self.ids(core("brokerHubStatus"), "connected").contains(b) }
 
+    /// The order the brokers are listed in: connected ones first, then the rest, each group in the person's order.
+    var listed: [BrokerID] {
+        let on = Self.ids(core("brokerHubStatus"), "connected")
+        let o = order.filter { BrokerID.available.contains($0) }
+        return o.filter { on.contains($0) } + o.filter { !on.contains($0) }
+    }
+
     /// The person's switch; the core refuses on for a broker that isn't connected (the error's text, else nil).
     @discardableResult
     func setOn(_ b: BrokerID, _ on: Bool) -> String? {
@@ -371,7 +385,7 @@ final class BrokerHub: @unchecked Sendable {
     /// The adapter for given credentials (tests pass fake ones and a recording transport).
     static func makeAdapter(_ b: BrokerID, credentials c: BrokerCredentials, transport: any HTTPTransport) -> (any BrokerAdapter)? {
         #if os(iOS)
-        if b == .ibkr { return nil }
+        if b == .ibkr || b == .moomoo { return nil }
         #endif
         return RustBrokerClient(b, credentials: c, transport: transport)
     }

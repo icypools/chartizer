@@ -237,6 +237,8 @@ final class BrokerRoutingTests: XCTestCase {
         // Deliberate change since the recording: Tradier's refused token says so in its own words (reconnect.rs).
         diffs = BrokerRecordTests.withoutChanges(diffs, [(".status.tradier: Sign in again: the broker refused the sign-in (401) | Sign in again: Tradier refused the saved token", "clearer sign-in error")],
                                                  matches: { $0.hasSuffix($1) })
+        // Brokers added since the recording (Public, Webull, TradeStation, moomoo): each status list has them, not connected.
+        diffs.removeAll { d in ["public", "webull", "tradestation", "moomoo"].contains { d.hasSuffix(".status.\($0): nil | Optional(Not connected)") } }
         diffs += Self.labelRule(got)
         if !diffs.isEmpty { try? diffs.joined(separator: "\n").write(toFile: (ProcessInfo.processInfo.environment["ROUTING_DIFFS"] ?? "/dev/null"), atomically: true, encoding: .utf8) }
         XCTAssertEqual(diffs.count, 0, diffs.prefix(30).joined(separator: "\n"))

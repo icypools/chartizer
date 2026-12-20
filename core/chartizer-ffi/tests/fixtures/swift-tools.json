@@ -692,7 +692,7 @@
     "inputSchema" : {
       "properties" : {
         "broker" : {
-          "description" : "etrade, tastytrade, schwab, tradier or alpaca",
+          "description" : "ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation or moomoo",
           "type" : "string"
         }
       },
@@ -1395,7 +1395,7 @@
     "name" : "list_crypto_feeds"
   },
   {
-    "description" : "Brokerage accounts used for stock, ETF and index data (Interactive Brokers, Schwab, E*TRADE, tastytrade, Tradier, Alpaca): their order, whether each is on and connected, what each offers, and for a symbol which source served its quotes, chart history and options (Yahoo when no broker did), with the chart's source label (source_label: the live quote's source and the session it reports, e.g. \"Yahoo · pre-market\" or \"E*TRADE · after hours · Yahoo history\"; a crypto or index name's market). Each broker's sign_in: connected, needs_reconnect (connected before; the broker ended the sign-in, so Yahoo serves until the person reconnects) or never_connected. Connecting or reconnecting a broker needs the person's own keys and sign-in, in Settings → Data Sources or the app's Reconnect prompt; it can't be done here.",
+    "description" : "Brokerage accounts used for stock, ETF and index data (Interactive Brokers, Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Public, Webull, TradeStation, moomoo): their order (the app lists connected brokers first, then the rest, each group in this order), whether each is on and connected, what each offers, and for a symbol which source served its quotes, chart history and options (Yahoo when no broker did), with the chart's source label (source_label: the live quote's source and the session it reports, e.g. \"Yahoo · pre-market\" or \"E*TRADE · after hours · Yahoo history\"; a crypto or index name's market). Each broker's sign_in: connected, needs_reconnect (connected before; the broker ended the sign-in, so Yahoo serves until the person reconnects) or never_connected. Connecting or reconnecting a broker needs the person's own keys and sign-in, in Settings → Data Sources or the app's Reconnect prompt; it can't be done here.",
     "inputSchema" : {
       "properties" : {
         "symbol" : {
@@ -2388,7 +2388,7 @@
           "type" : "array"
         },
         "order" : {
-          "description" : "Brokers first to last (ibkr, schwab, etrade, tastytrade, tradier, alpaca); missing ones go last",
+          "description" : "Brokers first to last (ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation, moomoo); missing ones go last",
           "items" : {
             "type" : "string"
           },

@@ -155,7 +155,8 @@ pub fn call(v: &Value) -> Value {
         "brokerMove" => need(&|b| {
             let mobile = v["mobile"].as_bool().unwrap_or(false);
             let mut o = broker::order();
-            let shown: Vec<BrokerId> = o.iter().copied().filter(|x| !mobile || x.desktop_only().is_none()).collect();
+            // The neighbour as listed (connected brokers first).
+            let shown: Vec<BrokerId> = broker::display_order().into_iter().filter(|x| !mobile || x.desktop_only().is_none()).collect();
             let d = v["delta"].as_i64().unwrap_or(0);
             if let Some(i) = shown.iter().position(|x| *x == b) {
                 let j = i as i64 + d;

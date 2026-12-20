@@ -495,14 +495,16 @@ fn hub_routing_status_and_order() {
     // Settings rows.
     let rows = sources_json(false);
     let ids: Vec<&str> = rows["sources"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, vec!["ibkr", "schwab", "etrade", "tastytrade", "tradier", "alpaca"]);
+    assert_eq!(ids, DEFAULT_ORDER.iter().map(|b| b.id()).collect::<Vec<_>>());
     let tr = rows["sources"].as_array().unwrap().iter().find(|r| r["id"] == "tradier").unwrap();
     assert_eq!(tr["status"]["state"], "needsSignIn");
     assert_eq!(tr["fields"][0]["kind"], "secret");
     assert!(!rows.to_string().contains("dummy-tradier-token"), "the list never shows a secret");
     let mobile = sources_json(true);
-    let last = mobile["sources"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!(last["id"], "ibkr");
+    let all = mobile["sources"].as_array().unwrap();
+    assert_eq!(all[all.len() - 2]["id"], "ibkr");
+    let last = all.last().unwrap().clone();
+    assert_eq!(last["id"], "moomoo");
     assert_eq!(last["available"], false);
     assert!(last["unavailableReason"].as_str().unwrap().contains("Desktop only"));
 
@@ -521,7 +523,7 @@ fn hub_routing_status_and_order() {
     save_order(&dir).unwrap();
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
     assert_eq!(saved["chart.eth"], false);
-    assert_eq!(saved["data.sources"], json!(["schwab", "ibkr", "etrade", "tastytrade", "tradier", "alpaca"]));
+    assert_eq!(saved["data.sources"], json!(["schwab", "ibkr", "etrade", "tastytrade", "tradier", "alpaca", "public", "webull", "tradestation", "moomoo"]));
     assert_eq!(saved["data.sources.off"], json!(["alpaca"]));
     set_order(DEFAULT_ORDER.to_vec(), Default::default());
     load_order(&dir);
@@ -638,7 +640,7 @@ fn switches_follow_the_connection() {
     std::fs::write(dir.join("prefs.json"), r#"{"chart.eth": false, "data.sources.off": ["alpaca"]}"#).unwrap();
     load_order(&dir);
     assert!(BrokerId::ALL.iter().all(|b| !is_on(*b)), "not connected: off");
-    assert_eq!(off_now().len(), 6);
+    assert_eq!(off_now().len(), BrokerId::ALL.len());
 
     // Connecting switches it on (and says so once, for the shell that keeps prefs.json).
     let c = connect(BrokerId::Tradier, json!({"token": "dummy-tradier-token"}).as_object().unwrap()).unwrap();
@@ -720,6 +722,8 @@ fn status_labels() {
 /// No broker module names an order, trade, account, balance, position or transfer endpoint. The one documented
 /// exception: IBKR's gateway requires its account list (/iserver/accounts) once before market-data snapshots answer;
 /// it is only read, and its answer is ignored (`ibkr::ACCOUNTS_PATH`).
+/// A second one: Public puts an id of the brokerage account in every market-data address, so its list is read once for
+/// that id and nothing else (`public::ACCOUNT_LIST_PATH`), unless the person typed the id in the setup form.
 #[test]
 fn broker_modules_name_no_order_or_account_endpoints() {
     let _serial = serial();
@@ -727,7 +731,7 @@ fn broker_modules_name_no_order_or_account_endpoints() {
         "/orders", "/order", "/accounts", "/account", "/trade", "/trading", "/positions", "/position", "/balances", "/balance",
         "/transfers", "/transfer", "/portfolio", "/preview",
     ];
-    const ALLOWED: [&str; 1] = ["/iserver/accounts"];
+    const ALLOWED: [&str; 2] = ["/iserver/accounts", "/userapigateway/trading/account"];
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dir = root.join("src/broker");
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();

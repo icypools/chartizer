@@ -259,7 +259,7 @@ enum AppCommands {
             let hub = BrokerHub.shared
             func ids(_ k: String) throws -> [BrokerID] {
                 try ((a.array(k) as? [String]) ?? []).map { n in
-                    guard let b = BrokerID(rawValue: n.lowercased().replacingOccurrences(of: "*", with: "")) else { throw ControlError("Unknown broker \(n): use ibkr, schwab, etrade, tastytrade, tradier or alpaca") }
+                    guard let b = BrokerID(rawValue: n.lowercased().replacingOccurrences(of: "*", with: "")) else { throw ControlError("Unknown broker \(n): use ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation or moomoo") }
                     return b
                 }
             }
