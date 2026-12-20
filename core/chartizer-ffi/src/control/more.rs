@@ -1165,8 +1165,12 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let sym = ctx.symbol(a);
             let route = broker::route_info(&sym);
             let t = now();
-            let list: Vec<Value> = broker::order()
+            // Only the connected brokers have a place in the order (they come first in it).
+            let ranked = broker::ranked();
+            let rest: Vec<_> = broker::order().into_iter().filter(|b| !ranked.contains(b)).collect();
+            let list: Vec<Value> = ranked
                 .iter()
+                .chain(rest.iter())
                 .enumerate()
                 .map(|(i, b)| {
                     let st = broker::status(*b);
@@ -1174,7 +1178,7 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     let here = broker::broker_symbol(&sym, *b, chartizer_core::futures::Now::new(t, chrono_tz::America::New_York));
                     let mut offers: Vec<&str> = b.capabilities().iter().map(|c| c.title()).collect();
                     offers.sort();
-                    json!({"broker": b.id(), "name": b.title(), "position": i + 1, "on": broker::is_on(*b), "status": st.label(t), "connected": st.is_connected(), "sign_in": sign_in_id(broker::SignIn::of(&st)),
+                    json!({"broker": b.id(), "name": b.title(), "position": (i < ranked.len()).then_some(i + 1), "on": broker::is_on(*b), "status": st.label(t), "connected": st.is_connected(), "sign_in": sign_in_id(broker::SignIn::of(&st)),
                            "offers": offers, "tested_with_live_account": b.tested_live(), "symbol_here": here})
                 })
                 .collect();
