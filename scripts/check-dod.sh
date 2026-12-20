@@ -1,12 +1,12 @@
 #!/bin/sh
-# Definition-of-done checks (see CLAUDE.md): MCP tools documented in the README, the five-platform parity table.
+# Definition-of-done checks (see CLAUDE.md): MCP tools documented in docs/mcp.md, the five-platform parity table.
 cd "$(dirname "$0")/.." || exit 1
 status=0
 # The MCP tools are the core's registry (every platform serves it).
 tools=$(grep -ho 'cmd("[a-z_]*"' core/chartizer-ffi/src/control.rs core/chartizer-ffi/src/control/*.rs | sed 's/.*"\(.*\)"/\1/' | sort -u)
 missing=""
-for t in $tools; do grep -q "\`$t\`" README.md || missing="$missing $t"; done
-if [ -n "$missing" ]; then echo "MCP tools not in the README:$missing"; status=1; fi
+for t in $tools; do grep -q "\`$t\`" docs/mcp.md || missing="$missing $t"; done
+if [ -n "$missing" ]; then echo "MCP tools not in docs/mcp.md:$missing"; status=1; fi
 if [ -f docs/parity.md ]; then
   # The five-platform table (CLAUDE.md, "Five platforms"): Feature | Mac | iPhone | Linux | Windows | Android |
   # Verified | Notes. Each platform cell is ✓, open (a gap, listed under "Open items") or n/a (left out on purpose,

@@ -78,6 +78,20 @@ workflows in step.
 - `CHARTIZER_SYNC_DIR=/tmp/x` points iCloud sync at a scratch folder (two test copies, or a copy and the simulator,
   can then sync with each other without touching iCloud Drive).
 
+## Keep it current and small
+
+The owner's rule (2026-12-20): "Every time you change a feature, the README should be adjusted accordingly, otherwise
+it falls out of date", and "don't bias towards appending without deleting", for the code as much as the text.
+
+- A change to a feature updates the README in the same commit: its feature line when what the app does changed, and
+  the page in `docs/` that has the detail. The README stays short (what the app is, the feature list, how to build,
+  links); detail lives in `docs/`: `features.md`, `build.md`, `data-sources.md`, `sync-and-files.md`, `mcp.md`,
+  `dev.md`, `parity.md`.
+- Replace, don't append. When a change makes text or code obsolete, delete it in that change: the old code path, the
+  helper nothing calls any more, the option nobody reads, the paragraph about how it used to work. No commented-out
+  code, no "kept for now" copies (git has the history).
+- Say a thing once. Before adding a paragraph or a function, look for the one that already covers it and change that.
+
 ## Every feature is exposed via MCP
 
 - Each new feature ships with matching `chartizer-mcp` tools, in the same commit or the next one: anything a user can
@@ -89,7 +103,7 @@ workflows in step.
   when a feature adds state that neither it nor the chart's `chartState` covers. The steps (bursts, redo, depths) and
   the snapshots are the core's edit history (`history`); a snapshot goes back through `Store.take` like a command's
   change.
-- Document new tools in the README's "AI control (MCP)" section.
+- Document new tools in `docs/mcp.md` (the README only says what AI control is and links there).
 
 ## Five platforms
 
@@ -104,8 +118,8 @@ entry under "Open items" in the owner's words, not an exception.
 
 A feature or fix counts as done only when all four hold:
 
-1. **MCP:** matching `chartizer-mcp` tools exist (the core's registry, served by the Mac, Linux and Windows), state changes go through undo, and the README's
-   "AI control (MCP)" section lists them.
+1. **MCP:** matching `chartizer-mcp` tools exist (the core's registry, served by the Mac, Linux and Windows), state changes go through undo, and `docs/mcp.md`
+   lists them.
 2. **Five-platform parity:** it works on the Mac, the iPhone, Linux, Windows and Android (or the platform is `n/a`
    with its reason in docs/parity.md), checked in the running apps: the iPhone in the Simulator (screenshot or
    `scripts/ios-smoke.sh`), Linux, Windows and Android in their CI screenshots or tests. `docs/parity.md` gets the row
@@ -116,7 +130,7 @@ A feature or fix counts as done only when all four hold:
 4. **Commit:** one logical commit, pushed. Its message ends with a `Parity: …` line saying where the change landed.
 
 `scripts/check-dod.sh` checks the parity table (eight columns; every platform cell `✓`, `open` with an "Open: <n>"
-item, or `n/a` with an "n/a: <reason>") and flags MCP tools missing from the README. Run `scripts/install-hooks.sh`
+item, or `n/a` with an "n/a: <reason>") and flags MCP tools missing from `docs/mcp.md`. Run `scripts/install-hooks.sh`
 once per clone: the commit-msg hook refuses a commit that changes the UI of some shells but not all five
 (`apps/apple/Sources/Chartizer` other than the MCP server, `apps/apple/Sources/ChartizerCore` for Mac and iPhone, `apps/apple/Sources/ChartizerMobile`,
 `apps/linux`, `apps/windows`, `apps/android`) without a `Parity: …` line; when it touches one shell only, that line

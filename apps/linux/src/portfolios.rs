@@ -47,7 +47,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New portfolio").build();
     header.pack_start(&new_btn);
     // New from a watchlist: its symbols, equally weighted.
-    let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text("New portfolio from a watchlist").build();
+    let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text("New portfolio from a watchlist: its symbols, equally weighted").build();
     header.pack_start(&from_btn);
     let chart_btn = gtk::Button::builder().label("Chart").css_classes(["suggested-action"]).tooltip_text("Chart this portfolio").build();
     header.pack_end(&chart_btn);

@@ -80,7 +80,7 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 - [ ] Every tool runs with valid input and returns a clear error on bad input (`scripts/control-compare.py` on the
   Mac; the CI step "AI control (MCP)" on Linux and Windows)
 - [ ] State-changing tools are undoable
-- [ ] README lists every tool
+- [ ] docs/mcp.md lists every tool
 
 ## Log
 

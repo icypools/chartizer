@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         // New from a watchlist: its symbols, equally weighted (the core resolves the list).
         var fromBtn = new Button { Content = new FontIcon { Glyph = "\uE8FD", FontSize = 12 } };
-        ToolTipService.SetToolTip(fromBtn, "New portfolio from a watchlist");
+        ToolTipService.SetToolTip(fromBtn, "New portfolio from a watchlist: its symbols, equally weighted");
         tools.Children.Add(newBtn); tools.Children.Add(fromBtn); tools.Children.Add(dupBtn); tools.Children.Add(delBtn);
         left.Children.Add(tools);
         Grid.SetRow(list, 1);

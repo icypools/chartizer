@@ -71,7 +71,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                     // New from a watchlist: its symbols, equally weighted (the core resolves the list).
                     var fromMenu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { fromMenu = true }) { Icon(Icons.AutoMirrored.Filled.List, "New portfolio from a watchlist") }
+                        IconButton(onClick = { fromMenu = true }) { Icon(Icons.AutoMirrored.Filled.List, "New portfolio from a watchlist: its symbols, equally weighted") }
                         DropdownMenu(fromMenu, { fromMenu = false }) {
                             val lists = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull() ?: JSONArray()
                             for (k in 0 until lists.length()) {

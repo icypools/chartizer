@@ -9,6 +9,12 @@ words); `n/a` it deliberately doesn't, with the reason in the notes ("n/a: …")
 working: in the Simulator for the iPhone (`sim`, `UI test`), in CI screenshots or tests for Linux, Windows and
 Android (`CI`; workflows `linux.yml`, `windows.yml`, `android.yml`, artifacts `*-screenshots`).
 
+The README's feature lines, checked so far (2026-12-20), in the running apps (a Mac test copy; the iPhone, Linux, Windows and Android CI
+screenshots and tests of the same build): of 47 claims (45 feature lines, plus the folding drawing tools and keyboard
+shortcuts above), 44 were seen working on the Mac, 28 on the iPhone (4 more are phone exceptions), 47 on Linux, 46 on
+Windows and 44 on Android (3 more are phone exceptions); 25 on all five, and 29 on every platform that has them. On the iPhone that mostly means no capture shows it yet,
+not that it is missing.
+
 `scripts/check-dod.sh` fails on a row without the eight columns, on a cell other than `✓` / `open` / `n/a`, on an
 `n/a` row whose notes give no "n/a:" reason and on an `open` row whose notes don't say "Open:". The table was audited
 against the code of each shell on 2026-12-14.

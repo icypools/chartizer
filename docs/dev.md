@@ -58,7 +58,8 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   screen quotes the list's symbols. The shells call `screener` (the catalog), `screenerEdit` and `screenerRun`.
   Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with
   `CHARTIZER_POPUP=screener`; iPhone `CHARTIZER_SHEET=screener`; Android extras `popup=screener`, `screener=<name>`);
-  with `CHARTIZER_DEMO` the run answers twelve made-up rows. The live check is
+  with `CHARTIZER_DEMO` the run answers twelve made-up rows. `CHARTIZER_PRESS_QUIT=<seconds>` (Mac) presses ⌘Q that
+  long after launch: with a sheet open the app must still quit (the key monitor in AppDelegate). The live check is
   `cargo test -p chartizer-data --test screener_live -- --ignored --nocapture`.
 
 ## CI

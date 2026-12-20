@@ -1427,6 +1427,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // "User canceled" while a sheet is open, before asking this delegate. Handle it here instead.
         NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(handleQuit(_:reply:)),
                                                      forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEQuitApplication))
+        // ⌘Q with a sheet, an alert or a modal panel open: AppKit disables the Quit menu item then, so the key did
+        // nothing. It quits the same way the Dock's Quit does: the panels close, then the app terminates.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            guard e.keyCode == 12, e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function]) == .command,
+                  MainActor.assumeIsolated({ Self.hasModals }) else { return e }
+            MainActor.assumeIsolated { Self.quitClosingPanels() }
+            return nil
+        }
+        // Debug hook CHARTIZER_PRESS_QUIT=<seconds>: a ⌘Q key press that long after launch (checks the above in a test copy).
+        if let t = ProcessInfo.processInfo.environment["CHARTIZER_PRESS_QUIT"].flatMap(Double.init) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12) {
+                    NSApp.postEvent(e, atStart: false)
+                }
+            }
+        }
         // A toolbar item that holds several controls gets the first control's tooltip for all of them; each control
         // carries its own (`tip`), so the item's is cleared.
         // SwiftUI sets the item's tooltip again when it updates the toolbar, so it is cleared after each window update

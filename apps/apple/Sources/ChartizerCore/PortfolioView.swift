@@ -101,7 +101,7 @@ struct PortfolioView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Text("Click a portfolio to chart it; \(Image(systemName: "pencil")) edits it. Saved portfolios are also in the Portfolios watchlist.")
+                Text("Click a portfolio to chart it; \(Image(systemName: "pencil")) edits it. \(Image(systemName: "list.bullet.rectangle")) starts one from a watchlist: its symbols, equally weighted. Saved portfolios are also in the Portfolios watchlist.")
                     .font(.caption).foregroundStyle(.secondary).padding(10)
             }
             .listStyle(.sidebar)
@@ -116,7 +116,7 @@ struct PortfolioView: View {
             HStack(spacing: 4) {
                 Button { newPortfolio() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help("New portfolio")
                 Menu { fromWatchlistItems } label: { Image(systemName: "list.bullet.rectangle").frame(width: 22, height: 20) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("New portfolio from a watchlist")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("New portfolio from a watchlist: its symbols, equally weighted")
                 Button { if let s = saved { duplicate(s) } } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
                     .help("Duplicate").disabled(saved == nil)
                 Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help("Delete").disabled(saved == nil)
