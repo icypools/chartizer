@@ -7,7 +7,7 @@ has the logic; each app is a native shell over it. What each platform has: `docs
 `./build.sh ios` takes too). The owner's installed copy is `/Applications/Chartizer.app`, put there by
 `./build.sh mac --install` (builds in a temporary folder, refused while it runs, leaves no copy in the project): after
 every update that reaches main, by default (the owner's standing rule: quit a running copy normally, never forced,
-install, reopen it); never as a test step (`CHARTIZER_INSTALL_DIR=<scratch dir>` installs there instead of /Applications,
+install, reopen it in the background: `open -g /Applications/Chartizer.app`, then `osascript -e 'tell application id "local.chartizer" to reopen'` for its window, never `open` alone, which brings it to the front and takes the keys the owner is typing elsewhere); never as a test step (`CHARTIZER_INSTALL_DIR=<scratch dir>` installs there instead of /Applications,
 for testing the install itself); the Swift package is `apps/apple` (run its tests as
 `CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple`: without a data folder some
 tests reach the real Keychain, which can put a password prompt on the owner's screen).
