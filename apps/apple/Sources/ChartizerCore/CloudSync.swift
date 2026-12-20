@@ -324,6 +324,10 @@ extension Store {
             let rm = LocalPrefs.shared.int("chart.rightMargin")
             if rm != rightMargin { rightMargin = rm }
             collapsedSections = Set(LocalPrefs.shared.strings("watchlist.collapsed"))
+            let fc = LocalPrefs.shared.strings("watchlist.flagColors")
+            if fc != flagColors { flagColors = fc }
+            let fl = LocalPrefs.shared.stringMap("watchlist.flags")
+            if fl != flags { flags = fl }
         }
         if names.contains("settings.json") { reloadSharedUIState() }
     }

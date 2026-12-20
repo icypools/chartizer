@@ -581,6 +581,15 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             };
             Value::Array(list.unwrap_or_default().into_iter().map(|(s, d, t)| json!({"short": s, "date": d, "title": t})).collect())
         }
+        // Symbol flags (chartizer_core::flags; prefs.json "watchlist.flags" / "watchlist.flagColors").
+        // `{"fn":"flags","prefs"}` → `{"colors":[{id,name,hex,custom}],"flags":{SYM:{color,hex,name}},"count"}`;
+        // `{"fn":"flagEdit","prefs","op":{"op":"set"|"toggle"|
+        // "clear"|"clearAll"|"addColor"|"removeColor","symbol"?,"color"?}}` → `{"prefs"}` (the new prefs.json text) or `{"error"}`.
+        "flags" => chartizer_core::flags::view(v["prefs"].as_str().unwrap_or("{}")),
+        "flagEdit" => match chartizer_core::flags::edit(v["prefs"].as_str().unwrap_or("{}"), &v["op"]) {
+            Ok(t) => json!({"prefs": t}),
+            Err(e) => json!({"error": e}),
+        },
         "indexFeeds" => chartizer_data::index::info(v["symbol"].as_str().unwrap_or("")).unwrap_or(Value::Null),
         "indexFeedSet" => match chartizer_data::index::set_choice(v["prefs"].as_str().unwrap_or("{}"), v["symbol"].as_str().unwrap_or(""), v["feed"].as_str()) {
             Ok(t) => json!({"prefs": t}),

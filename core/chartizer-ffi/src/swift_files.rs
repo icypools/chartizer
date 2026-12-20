@@ -22,7 +22,8 @@ const FNS: &[&str] = &[
     "layoutsText", "layoutsApply", "sameSetup", "gridNormalized", "gridMoved", "gridEqual", "gridPresets", "gridName",
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeColors",
-    "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay",
+    "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
+    "flags", "flagEdit",
     "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
 
@@ -217,6 +218,10 @@ fn run(f: &str, v: &Value) -> R {
         },
         // A watchlist's rows as equally weighted holdings (portfolios::equal_holdings).
         "pfFromSymbols" => Ok(json!({"holdings": chartizer_core::portfolios::equal_holdings(&strings(&v["symbols"])).into_iter().map(|(s, w)| json!({"symbol": s, "weight": w})).collect::<Vec<_>>()})),
+        // Symbol flags (chartizer_core::flags): `{"prefs": text of the two keys}` → the view;
+        // `{"prefs", "op"}` → `{"prefs"}` (the new text).
+        "flags" => Ok(chartizer_core::flags::view(st(&v["prefs"]))),
+        "flagEdit" => Ok(json!({"prefs": chartizer_core::flags::edit(st(&v["prefs"]), &v["op"])?})),
         "pfBook" => Ok(json!({"name": pf::book_name(st(&v["symbol"]))})),
         "pfSymbolName" => Ok(json!({"r": pf::Portfolio::symbol_name(st(&v["name"]))})),
         other => Err(format!("unknown fn swift.{other}")),

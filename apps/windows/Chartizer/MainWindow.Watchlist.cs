@@ -253,6 +253,8 @@ public sealed partial class MainWindow
             m.Items.Add(sub);
         }
         m.Items.Add(new MenuFlyoutSeparator());
+        AddFlagItems(m, r);
+        m.Items.Add(new MenuFlyoutSeparator());
         Add(m.Items, "New section above…", async () => { if (await AskName("New section") is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); });
         Add(m.Items, "Remove from watchlist", () => Edit(Op("remove", ("symbol", r.Symbol))));
         return m;

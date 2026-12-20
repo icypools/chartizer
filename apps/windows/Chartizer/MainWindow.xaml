@@ -116,6 +116,10 @@
                     <Grid Background="Transparent" RightTapped="Row_RightTapped" Holding="Row_Holding">
                         <!-- The tick flash: the row tinted up / down for a moment (MainWindow.Watchlist.cs). -->
                         <Border Background="{x:Bind FlashBrush, Mode=OneWay}" CornerRadius="4" />
+                        <!-- The symbol's flag: a bar in its color at the row's left edge (MainWindow.Flags.cs). -->
+                        <Border Background="{x:Bind FlagBrush, Mode=OneWay}" Visibility="{x:Bind FlagVisibility, Mode=OneWay}" Width="3" Height="16"
+                                CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-2,0,0,0"
+                                ToolTipService.ToolTip="Flagged" AutomationProperties.Name="Flagged" />
                         <Grid Padding="4,6" ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />

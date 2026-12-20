@@ -434,6 +434,7 @@ struct WatchlistView: View {
                                 .padding(.horizontal, 4).padding(.vertical, 1))
                             .contextMenu {
                                 Button("Compare with current chart") { store.addCompare(sym) }
+                                FlagMenuItems(symbol: sym)
                                 if store.currentList?.isPortfolios == true {
                                     // The Portfolios list follows the saved portfolios: they're edited in their panel.
                                     Button("Edit portfolio…") { store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio") }
@@ -502,11 +503,17 @@ struct WatchlistView: View {
             }
             // ⌘⌫ removes the selected symbol (as in Finder). A plain Delete did too, so one stray Backspace, say
             // while correcting a ticker being typed, silently dropped a row.
+            // ⌥Return: flag the selected symbol (the color used last), or remove its flag.
+            .onKeyPress(keys: [.return], phases: .down) { k in
+                guard k.modifiers.contains(.option), let s = store.selectedSymbol, !s.hasPrefix("###") else { return .ignored }
+                store.toggleFlag(s); return .handled
+            }
             .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { k in
                 guard k.modifiers.contains(.command), let s = store.selectedSymbol, !s.hasPrefix("###") else { return .ignored }
                 store.removeSymbol(s); return .handled
             }
         }
+        .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
         .sheet(item: $sectionEdit) { e in
             SectionNameSheet(title: e.old == nil ? "New section" : "Rename section", name: e.old?.capitalized ?? "") { n in
                 if let old = e.old { store.editCurrentList { $0.renameSection(old, to: n) } }
@@ -548,6 +555,7 @@ struct WatchRow: View {
         WatchColumns(widths: widths) {
             HStack(spacing: 6) {
                 TickerLogo(symbol: symbol)
+                    .overlay(alignment: .leading) { FlagMarker(symbol: symbol).offset(x: -6) }
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(SymbolMap.display(symbol)).fontWeight(.medium).lineLimit(1).truncationMode(.tail)

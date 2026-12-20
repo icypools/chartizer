@@ -189,6 +189,8 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("themes.families", Kind::Present),
     ("watchlist.colWidths", Kind::Widths),
     ("watchlist.collapsed", Kind::Strings),
+    ("watchlist.flagColors", Kind::Strings),
+    ("watchlist.flags", Kind::StrMap),
     ("watchlist.futuresNames", Kind::Bool),
 ];
 

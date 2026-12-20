@@ -272,7 +272,7 @@ public sealed partial class MainWindow
             Native.Call(new JsonObject { ["fn"] = "setPortfolios", ["file"] = pf }.ToJsonString());
         }
         // update_indicator's save_as_default / reset write the saved indicator defaults to prefs.json.
-        if (ch["prefsFile"] is JsonValue) LoadStudyDefaults();
+        if (ch["prefsFile"] is JsonValue) { LoadStudyDefaults(); ApplyFlags(); }
         if ((bool?)ch["prefs"] == true && Cmd(new { cmd = "prefs" }) is JsonObject prefs)
         {
             prefs.Remove("dark");

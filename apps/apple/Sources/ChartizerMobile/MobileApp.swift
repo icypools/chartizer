@@ -109,6 +109,7 @@ struct WatchlistsTab: View {
             .refreshable { await store.refreshQuotes() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
+            .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }
             .modifier(ListAlerts(store: store, name: $name, newList: $newList, renameList: $renameList, newSection: $newSection, renamingSection: $renamingSection))
         }
     }
@@ -218,6 +219,7 @@ struct WatchlistsTab: View {
     @ViewBuilder private func rowMenu(_ sym: String) -> some View {
         Button { store.selectedSymbol = sym; openChart() } label: { Label("Open chart", systemImage: "chart.xyaxis.line") }
         Button { store.addCompare(sym) } label: { Label("Compare with current chart", systemImage: "plus.forwardslash.minus") }
+        FlagMenuItems(symbol: sym)
         if store.currentList?.isPortfolios == true {
             // The Portfolios list follows the saved portfolios: they're edited in their panel.
             Button { store.selectedSymbol = sym; openChart(); store.panelRequest = PanelRequest(name: "portfolio") } label: {
@@ -281,6 +283,7 @@ struct MobileWatchRow: View {
         let q = cell.quote
         HStack(spacing: 10) {
             TickerLogo(symbol: symbol, size: 28)
+                .overlay(alignment: .leading) { FlagMarker(symbol: symbol, height: 22).offset(x: -8) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(SymbolMap.display(symbol)).font(.body.weight(.semibold)).lineLimit(1)

@@ -59,6 +59,23 @@
     "name" : "add_drawing"
   },
   {
+    "description" : "Add a flag color of your own (#RRGGBB) to the seven built in; up to 12.",
+    "inputSchema" : {
+      "properties" : {
+        "color" : {
+          "description" : "#RRGGBB",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "color"
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "add_flag_color"
+  },
+  {
     "description" : "Add an indicator from the library (see list_indicator_types). Returns its id.",
     "inputSchema" : {
       "properties" : {
@@ -703,6 +720,27 @@
     },
     "mutates" : false,
     "name" : "export_theme"
+  },
+  {
+    "description" : "Flag a symbol with a color: a marker at the left edge of its row in every watchlist. color 'none' removes the flag.",
+    "inputSchema" : {
+      "properties" : {
+        "color" : {
+          "description" : "red (default), blue, green, orange, purple, cyan, pink, an added color (#RRGGBB), or none",
+          "type" : "string"
+        },
+        "symbol" : {
+          "description" : "Defaults to the chart's symbol",
+          "type" : "string"
+        }
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "flag_symbol"
   },
   {
     "description" : "Light \/ dark: the mode (system = Match system, light, dark), the light and dark chart themes, whether the system is dark, and the theme showing.",
@@ -1353,6 +1391,20 @@
     "name" : "list_drawings"
   },
   {
+    "description" : "The flag colors (built in and added) and every flagged symbol with its color.",
+    "inputSchema" : {
+      "properties" : {
+
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : false,
+    "name" : "list_flags"
+  },
+  {
     "description" : "For a CFD-style index name (NAS100, US100, US500, SPX500, US30, US2000; any broker prefix such as CAPITALCOM:), the markets it can show (Hyperliquid perpetual, CME futures, cash index) with their symbols and freshness, and which one the chart uses.",
     "inputSchema" : {
       "properties" : {
@@ -1812,6 +1864,23 @@
     },
     "mutates" : true,
     "name" : "remove_drawing"
+  },
+  {
+    "description" : "Remove an added flag color; symbols flagged with it lose their flag.",
+    "inputSchema" : {
+      "properties" : {
+        "color" : {
+          "description" : "#RRGGBB",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "color"
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "remove_flag_color"
   },
   {
     "description" : "Remove an indicator (by id or name). 'all': true removes every indicator.",
@@ -3025,6 +3094,20 @@
     },
     "mutates" : false,
     "name" : "undo_edit"
+  },
+  {
+    "description" : "Remove every symbol's flag.",
+    "inputSchema" : {
+      "properties" : {
+
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "unflag_all"
   },
   {
     "description" : "Change an indicator's parameters, color or visibility.",

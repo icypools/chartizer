@@ -58,6 +58,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     var adding by remember { mutableStateOf(popup == "add") }
     var naming by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var flagColors by remember { mutableStateOf(false) }
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.toIntOrNull() ?: -1) }
     fun edit(o: JSONObject) { model.editList(o) }
 
@@ -141,12 +142,13 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
                     }
                     DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) })
+                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) }, flagColors = { flagColors = true })
                     }
                 }
             }
         }
     }
+    if (flagColors) FlagColorsDialog(model) { flagColors = false }
     if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> edit(op("add", "symbol" to sym, "section" to sec)) }
     naming?.let { (t, init, f) -> NameDialog(t, init, onDismiss = { naming = null }, onSave = f) }
     if (confirmDelete) AlertDialog(
@@ -186,7 +188,14 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
     val surface = MaterialTheme.colorScheme.surface
     val lit = level.value > 0f
     ListItem(
-        leadingContent = { TickerLogo(r.symbol, 28.dp) },
+        leadingContent = {
+            // A flagged symbol's marker at the row's left edge (Flags.kt).
+            val flag = model.flagColor(r.symbol)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (flag != null) { FlagMarker(flag); Spacer(Modifier.width(5.dp)) }
+                TickerLogo(r.symbol, 28.dp)
+            }
+        },
         headlineContent = {
             Row(verticalAlignment = Alignment.Top) {
                 Text(r.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -232,7 +241,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
 }
 
 @Composable
-private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit) {
+private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit) {
     if (r.section) {
         DropdownMenuItem(text = { Text("Rename section…") }, onClick = { close(); ask("Rename section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) } })
         DropdownMenuItem(text = { Text("Remove header (keep tickers)") }, onClick = { close(); edit(op("removeSection", "name" to r.name)) })
@@ -248,6 +257,7 @@ private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JS
         DropdownMenuItem(text = { Text("Move to end of list") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to null)) })
     }
     HorizontalDivider()
+    FlagMenuItems(model, r.symbol, close, flagColors)
     DropdownMenuItem(text = { Text("New section above…") }, onClick = { close(); ask("New section", "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) } })
     DropdownMenuItem(text = { Text("Remove from watchlist", color = MaterialTheme.colorScheme.error) }, onClick = { close(); edit(op("remove", "symbol" to r.symbol)) })
 }

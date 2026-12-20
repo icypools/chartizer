@@ -57,6 +57,7 @@ fun ChartModel.setRailFolded(on: Boolean) {
 
 fun ChartModel.loadCollapsed() {
     railFolded = rawPref("draw.railCollapsed") == true
+    loadFlags()
     collapsed = (rawPref("watchlist.collapsed") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
 }
 
@@ -286,4 +287,21 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
             }
         }
     }
+}
+
+// Symbol flags (the core's flags.rs): prefs.json "watchlist.flags" / "watchlist.flagColors", the Mac's keys.
+
+/** The flag colors and each flagged symbol's color, read from prefs.json: at start, after an edit or a sync. */
+fun ChartModel.loadFlags() {
+    val req = JSONObject().put("fn", "flags").put("prefs", readUser(prefsFile) ?: "{}")
+    flagView = call(req)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+}
+
+/** One edit (flags.rs `edit`), saved; the core's message when it is refused. */
+fun ChartModel.flagEdit(op: JSONObject): String? {
+    val r = call(JSONObject().put("fn", "flagEdit").put("prefs", readUser(prefsFile) ?: "{}").put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val text = r?.optString("prefs")?.takeIf { it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Couldn't change the flag"
+    writeUser(prefsFile, text)
+    loadFlags()
+    return null
 }

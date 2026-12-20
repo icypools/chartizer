@@ -46,6 +46,9 @@ struct ShellSnapshot: Codable {
     var flash: Bool
     var futuresNames: Bool
     var sync: Bool
+    /// Symbol flags and the added flag colors.
+    var flags: [String: String] = [:]
+    var flagColors: [String] = []
 }
 
 /// The core's edit history (core/chartizer-ffi/src/control/more.rs, `history`): it keeps the snapshots (the chart as
@@ -161,7 +164,8 @@ extension Store {
                                   appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme,
                                   extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, portfolios: portfolios,
                                   layouts: layouts, currentLayout: currentLayoutID,
-                                  flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled)
+                                  flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled,
+                                  flags: flags, flagColors: flagColors)
         let obj: Any = (try? JSONEncoder().encode(shell)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
         return ["chart": chartState(), "shell": obj]
     }
@@ -272,6 +276,8 @@ extension Store {
         }
         if LocalPrefs.shared.bool("flashTicks") != s.flash { LocalPrefs.shared.set(s.flash, forKey: "flashTicks") }
         if showFuturesNames != s.futuresNames { showFuturesNames = s.futuresNames }
+        if flagColors != s.flagColors { flagColors = s.flagColors }
+        if flags != s.flags { flags = s.flags }
         if CloudSync.shared.enabled != s.sync { CloudSync.shared.setEnabled(s.sync) }
         if portfolios != s.portfolios { portfolios = s.portfolios }
         if layouts != s.layouts || currentLayoutID != s.currentLayout {

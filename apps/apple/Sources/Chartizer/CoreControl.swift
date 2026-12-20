@@ -69,7 +69,17 @@ enum CoreControl {
         "set_appearance", "set_theme", "update_theme",
         "create_portfolio", "delete_portfolio", "list_portfolios", "update_portfolio",
         "get_settings", "set_preferences", "set_setting",
+        "add_flag_color", "flag_symbol", "list_flags", "remove_flag_color", "unflag_all",
     ]
+
+    private static let flagTools: Set<String> = ["add_flag_color", "flag_symbol", "list_flags", "remove_flag_color", "unflag_all"]
+
+    @MainActor private static func flagPrefs(_ s: Store) -> String {
+        var m: [String: Any] = [:]
+        if !s.flags.isEmpty { m["watchlist.flags"] = s.flags }
+        if !s.flagColors.isEmpty { m["watchlist.flagColors"] = s.flagColors }
+        return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
 
     /// Runs one of `runOnChart` on the live chart's session, after it took the Store's settings; a change comes back
     /// into the Store (the Store keeps the undo snapshots and edit history: `shellUndo`).
@@ -91,6 +101,8 @@ enum CoreControl {
         st["macPortfolios"] = portfolios(store, args)
         st["macSettings"] = settings(store)
         if name == "get_state" { st["macShell"] = shell(store) }
+        // The flag tools edit prefs.json's two flag keys: only those cross, the Store saves them.
+        if flagTools.contains(name) { st["prefsFile"] = flagPrefs(store) }
         let changing: Bool = mutates(name)
         if changing { st["shellUndo"] = true; st["withSnapshot"] = true }
         let req: [String: Any] = ["command": name, "args": args, "state": st]
@@ -139,6 +151,7 @@ enum CoreControl {
             if l != s.portfolios { s.portfolios = l }
         }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
+        if let t = changes["prefsFile"] as? String { s.takeFlagPrefs(t) }
         if let m = changes["macSettings"] as? [String: Any] { takeSettings(m, into: s) }
         if let t = changes["macThemes"] as? [String: Any] {
             if let c = decode(t["custom"], as: [CustomTheme].self) {

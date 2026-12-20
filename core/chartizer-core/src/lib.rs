@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod drawings;
 pub mod expr;
 pub mod feeds;
+pub mod flags;
 pub mod fin_view;
 pub mod financials;
 pub mod format;

@@ -5,7 +5,7 @@
 use super::*;
 use chartizer_core::watchlist::{self as wl, Lists};
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 18] = [
     "list_watchlists",
     "select_watchlist",
     "create_watchlist",
@@ -19,6 +19,11 @@ const NAMES: [&str; 13] = [
     "rename_section",
     "remove_section",
     "collapse_section",
+    "list_flags",
+    "flag_symbol",
+    "unflag_all",
+    "add_flag_color",
+    "remove_flag_color",
 ];
 
 /// One of these commands (they run without a chart).
@@ -41,6 +46,32 @@ pub(super) fn load(ctx: &Ctx) -> Lists {
 
 fn save(ctx: &mut Ctx, l: &Lists) {
     ctx.changes.insert("watchlists".into(), json!(wl::file_text(&l.lists, l.selected.as_deref())));
+}
+
+const FLAG_NAMES: [&str; 5] = ["list_flags", "flag_symbol", "unflag_all", "add_flag_color", "remove_flag_color"];
+
+/// Symbol flags (chartizer_core::flags): kept in prefs.json, the same in every list.
+fn flags(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+    use chartizer_core::flags as fl;
+    let text = more::prefs_text(ctx);
+    let op = match name {
+        "list_flags" => return Ok(fl::view(&text)),
+        "flag_symbol" => {
+            let sym = ctx.symbol(a);
+            match a.str("color").map(|c| c.trim().to_lowercase()).as_deref() {
+                Some("none") => json!({"op": "clear", "symbol": sym}),
+                c => json!({"op": "set", "symbol": sym, "color": c}),
+            }
+        }
+        "unflag_all" => json!({"op": "clearAll"}),
+        "add_flag_color" => json!({"op": "addColor", "color": a.need("color")?}),
+        _ => json!({"op": "removeColor", "color": a.need("color")?}),
+    };
+    let next = fl::edit(&text, &op)?;
+    if next != text {
+        more::set_prefs_text(ctx, next.clone());
+    }
+    Ok(fl::view(&next))
 }
 
 /// The list a command is about: `list` by name (any case), else the shown one.
@@ -102,6 +133,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             more::edit_prefs(ctx, |m| more::set_or_remove(m, "watchlist.collapsed", json!(cur)));
         }
         return Ok(json!("ok"));
+    }
+    if FLAG_NAMES.contains(&name) {
+        return flags(ctx, name, a);
     }
     if name == "create_watchlist" {
         let n = a.need("name")?;

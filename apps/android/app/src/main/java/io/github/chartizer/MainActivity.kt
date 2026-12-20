@@ -147,6 +147,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
 
     /** Folded watchlist sections, as the Mac keeps them in prefs.json "watchlist.collapsed": "<list id>|<SECTION>". */
     var collapsed by mutableStateOf(setOf<String>())
+    /** Symbol flags as the core reads prefs.json: {"colors", "flags": {SYM: {color, hex, name}}, "count"} (Flags.kt). */
+    var flagView by mutableStateOf(JSONObject())
     fun isCollapsed(section: String) = "$listId|$section" in collapsed
     /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     var railFolded by mutableStateOf(false)

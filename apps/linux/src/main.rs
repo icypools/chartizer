@@ -13,6 +13,7 @@ mod compare;
 mod control;
 mod events;
 mod feeds;
+mod flags;
 mod curve;
 mod options;
 mod portfolios;
@@ -370,6 +371,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let (show_futures, now) = (st.s.prefs.show_futures_names, chartizer_core::names::now());
     let mut rows = vec![];
     let (folded, list_id) = (lists::collapsed(), st.lists.current().id.clone());
+    let flagged = flags::view(state);
     let badges = lists::delay_badges(&st.lists.current().symbols.iter().filter(|s| watchlist::section(s).is_none()).cloned().collect::<Vec<_>>());
     let mut hidden = false;
     for (index, s) in st.lists.current().symbols.iter().enumerate() {
@@ -397,6 +399,11 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             continue;
         }
         let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(6).margin_bottom(6).build();
+        // A flagged symbol's marker at the row's left edge (the logo stays where it is on the other rows).
+        if let Some(hex) = flagged["flags"][s.to_uppercase()]["hex"].as_str() {
+            hb.set_margin_start(1);
+            hb.append(&flags::marker(hex));
+        }
         hb.append(&logos::widget(s, 20));
         // The ticker over its name ("Corn · Dec 2026" for futures), then price and change.
         let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
@@ -734,6 +741,24 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         }
     }
     lists::install_actions(&state, &ui);
+    flags::install_actions(&state, &ui);
+    // Alt+Return on the watchlist: flag the selected symbol (the color used last), or remove its flag.
+    {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (state, ui2) = (state.clone(), ui.clone());
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && mods.contains(gdk::ModifierType::ALT_MASK) {
+                if let Some(sym) = ui2.list.selected_row().map(|r| r.widget_name().to_string()).filter(|s| !s.is_empty() && !s.starts_with("Gtk")) {
+                    let (state, ui3) = (state.clone(), ui2.clone());
+                    glib::idle_add_local_once(move || flags::toggle(&state, &ui3, &sym));
+                    return glib::Propagation::Stop;
+                }
+            }
+            glib::Propagation::Proceed
+        });
+        ui.list.add_controller(keys);
+    }
     lists::rebuild_menu(&state, &ui);
     add_button.set_popover(Some(&lists::add_popover(&state, &ui)));
 

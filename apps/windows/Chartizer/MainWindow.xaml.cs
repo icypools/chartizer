@@ -26,6 +26,10 @@ public sealed class Row : INotifyPropertyChanged
     public int Index { get; init; }
     public Style NameStyle => (Style)Application.Current.Resources[IsSection ? "CaptionTextBlockStyle" : "BodyStrongTextBlockStyle"];
     public double NameOpacity => IsSection ? 0.6 : 1;
+    private Brush? flagBrush;
+    /// <summary>The symbol's flag: the marker at the row's left edge (MainWindow.Flags.cs); none without a flag.</summary>
+    public Brush? FlagBrush { get => flagBrush; set { flagBrush = value; Changed(nameof(FlagBrush)); Changed(nameof(FlagVisibility)); } }
+    public Visibility FlagVisibility => flagBrush is null ? Visibility.Collapsed : Visibility.Visible;
     private string price = "", change = "", subtitle = "";
     private Brush? changeBrush, flashBrush;
     public string Price { get => price; set { if (price == value) return; price = value; Changed(nameof(Price)); } }
@@ -267,6 +271,7 @@ public sealed partial class MainWindow : Window
         BuildListStrip();
         FillQuotes(null);
         RefreshNames();
+        ApplyFlags();
     }
 
     private string? lastQuotes;

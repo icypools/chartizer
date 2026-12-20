@@ -1068,6 +1068,18 @@ final class Store {
         LocalPrefs.shared.set(Array(hiddenSeries), forKey: "chart.hidden")
     }
 
+    /// Symbol flags (SymbolFlags.swift): symbol → a built-in color's id or an added "#RRGGBB"; the added colors.
+    var flags: [String: String] = LocalPrefs.shared.stringMap("watchlist.flags") {
+        didSet { if oldValue != flags { LocalPrefs.shared.set(flags.isEmpty ? nil : flags, forKey: "watchlist.flags") } }
+    }
+    var flagColors: [String] = LocalPrefs.shared.strings("watchlist.flagColors") {
+        didSet { if oldValue != flagColors { LocalPrefs.shared.set(flagColors.isEmpty ? nil : flagColors, forKey: "watchlist.flagColors") } }
+    }
+    /// The flag colors sheet.
+    var flagColorsShown = false
+    @ObservationIgnored var lastFlagColor = "red"
+    @ObservationIgnored var flagCache: (key: String, palette: [FlagColor], hex: [String: String])?
+
     /// Collapsed sections, keyed "<list id>|<section name>".
     var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed"))
     func isCollapsed(_ section: String) -> Bool { collapsedSections.contains("\(currentList?.id.uuidString ?? "")|\(section)") }
