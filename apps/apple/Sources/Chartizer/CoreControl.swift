@@ -30,7 +30,7 @@ enum CoreControl {
         "describe_symbol", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
         "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
         "list_screen_fields", "list_screens", "run_screen", "get_cache_status",
-        "list_index_feeds", "list_data_sources",
+        "list_index_feeds", "list_data_sources", "get_option_expiries", "get_option_chain",
         "get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile",
     ]
 
@@ -305,9 +305,9 @@ enum CoreControl {
     }
 
     /// The same for a command that changes something the app keeps: its answer, and what it changed for the app to
-    /// take (`changes.prefsFile`: prefs.json's text after it).
-    @MainActor static func runChanging(_ name: String, _ args: [String: Any], store: Store) async throws -> (result: Any, changes: [String: Any]) {
-        var st: [String: Any] = state(store)
+    /// take (`changes.prefsFile`: prefs.json's text after it). `extra`: more of the app's state for the command.
+    @MainActor static func runChanging(_ name: String, _ args: [String: Any], store: Store, extra: [String: Any] = [:]) async throws -> (result: Any, changes: [String: Any]) {
+        var st: [String: Any] = state(store).merging(extra) { _, new in new }
         if routed.contains(name) {
             var route: [String: Any] = RustRoute.args(brokers: true)
             route["currencies"] = RustRoute.currencies(store.portfolios.map(\.symbol))

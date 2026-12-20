@@ -1912,28 +1912,7 @@ fn options(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 .collect(),
         ));
     }
-    let mut q = json!({"fn": "optionsView", "symbol": ctx.symbol(a), "demo": ctx.demo, "w": 600, "h": 300});
-    if let Some(e) = a.str("expiry") {
-        q["expiry"] = json!(e);
-    }
-    if name == "get_option_chain" {
-        // Default: the nearest expiry (the Mac's), not the view's month out.
-        if a.str("expiry").is_none() {
-            if let Some(e) = more::nearest_expiry(&ctx.symbol(a), ctx.demo) {
-                q["expiry"] = json!(chartizer_core::option_chain::day(e));
-            }
-        }
-        q["strikes"] = json!(a.f64("strikes").unwrap_or(10.0) as u64);
-        q["allStrikes"] = json!(a.bool("all_strikes").unwrap_or(false));
-    }
-    let mut r = crate::options_view_call(&q);
-    if let Some(e) = r["error"].as_str() {
-        return Err(e.to_string());
-    }
-    Ok(match name {
-        "get_option_expiries" => json!({"symbol": r["chain"]["symbol"], "expiries": r["chain"]["expiries"]}),
-        _ => r["chain"].take(),
-    })
+    more::chain_commands(ctx, name, a)
 }
 
 #[cfg(test)]
@@ -2145,6 +2124,19 @@ mod tests {
         assert_eq!(r["result"]["legs"].as_array().unwrap().len(), 4, "{r}");
         assert_eq!(r["result"]["days_forward"], 3.0, "{r}");
         assert!(r["result"]["max_profit"].is_number(), "{r}");
+        // A shell whose Options window keeps the strategy (the Mac) sends it and takes the builder back.
+        let window = json!({"strategy": {"name": "Mine", "symbol": "SPY", "multiplier": 100.0, "model": "bsm", "rate": 0.04, "yield": 0.0, "view": null,
+            "legs": [{"kind": "C", "quantity": 1, "strike": 500.0, "expiry": 4102444800.0, "price": 2.0, "iv": 0.2}]}, "spot": 500.0, "daysForward": 2.0, "ivShift": 0.0});
+        let r = run(None, &json!({"command": "remove_option_leg", "args": {"all": true}, "state": {"demo": true, "builder": window}}));
+        assert_eq!((r["result"]["name"].clone(), r["result"]["days_forward"].clone(), r["result"]["legs"].clone()), (json!("Mine"), json!(2.0), json!([])), "{r}");
+        assert_eq!(r["changes"]["builder"]["strategy"]["legs"], json!([]), "{r}");
+        let r = run(None, &json!({"command": "get_payoff", "args": {}, "state": {"demo": true, "builder": null}}));
+        assert_eq!((r["result"]["symbol"].clone(), r["changes"]["builder"]["spot"].clone()), (json!(""), json!(0.0)), "no window strategy: none in the builder: {r}");
+        let r = run(None, &json!({"command": "get_option_chain", "args": {"symbol": "SPY", "strikes": 1}, "state": {"demo": true}}));
+        assert_eq!(r["result"]["strikes"].as_array().map(Vec::len), Some(3), "{r}");
+        assert!(r["result"]["strikes"][1]["call"]["contract"].is_string() && r["result"]["expiry"].as_str().is_some_and(|d| d.len() == 10), "{r}");
+        let r = run(None, &json!({"command": "get_option_expiries", "args": {"symbol": "SPY"}, "state": {"demo": true}}));
+        assert!(r["result"]["expiries"][0]["date"].is_string() && r["result"]["expiries"][0]["days"].is_number(), "{r}");
         let r = run(None, &json!({"command": "get_payoff", "args": {"preset": "Straddle"}}));
         assert_eq!(r["error"], "get_payoff doesn't take preset; it takes: days_forward, iv_change, points");
         assert_eq!(run(None, &json!({"command": "set_symbol", "args": {"symbol": "X"}}))["ok"], false);

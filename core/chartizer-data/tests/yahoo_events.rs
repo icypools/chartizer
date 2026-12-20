@@ -88,9 +88,14 @@ fn earnings_from_nasdaq_and_sec_without_an_email() {
         }
         Err(format!("offline: {}", r.url))
     })));
+    // Its own cache folder: a copy saved by an earlier run would answer without asking anyone.
+    let dir = std::env::temp_dir().join(format!("cz-events-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    net::set_cache_dir(&dir.display().to_string());
     let e = chartizer_data::events("ZZEV");
     let urls = seen.lock().unwrap().clone();
     net::set_transport(None);
+    let _ = std::fs::remove_dir_all(&dir);
     assert!(urls.iter().any(|u| u.contains("data.sec.gov/submissions")), "SEC is asked: {urls:?}");
     let earn: Vec<_> = e.iter().filter(|x| x.kind == EventKind::Earnings).collect();
     // SEC's older filing day, then Nasdaq's two (the filing a day after Nasdaq's July report is the same release).

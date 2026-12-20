@@ -11,10 +11,11 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
     each shell runs these itself, on its own windows (Linux and Windows too). The core defines and checks them.
   - Platform services: `disconnect_broker` (the Keychain item), the sync commands and `export_settings` /
     `import_settings` (CloudSync.swift: iCloud Drive), `reset_to_defaults` (the Store's reset).
-  - To move: the Options panel's commands (OptionsCommands.swift drives the panel's live chain and strategy; on
-    Linux and Windows the core runs them and the shell's Options window takes the builder back).
   Moved 2026-12-20, the core checks and answers and the Mac only applies the pick: `list_index_feeds`,
-  `set_index_feed`, `set_crypto_feed`, `list_data_sources`, `set_data_sources`.
+  `set_index_feed`, `set_crypto_feed`, `list_data_sources`, `set_data_sources`, and every Options command (the chain
+  and its expiries in one answer shape on every desktop; the strategy builder takes the Mac window's strategy with
+  the request, `state.builder`, and hands it back, `changes.builder`; a future, which has no chain, is priced with
+  Black-76 from its last close on every desktop).
 - The core's argument messages for window commands differ from the Mac's (the Mac checks the window first, e.g.
   "No window 0; there are 1").
 

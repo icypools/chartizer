@@ -754,7 +754,19 @@ pub(super) fn exec_more(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
         "get_portfolio_series" => portfolio_series(ctx, a),
         "export_settings" | "import_settings" => bundle(ctx, name, a),
         "build_strategy" | "apply_preset" | "add_option_leg" | "remove_option_leg" | "set_payoff_range" | "save_strategy" | "list_strategies"
-        | "load_strategy" | "delete_strategy" | "set_option_columns" | "set_option_strikes" | "get_payoff" => builder(ctx, name, a),
+        | "load_strategy" | "delete_strategy" | "set_option_columns" | "set_option_strikes" | "get_payoff" => {
+            // A shell whose Options window keeps the strategy (the Mac) sends it with the request (`state.builder`: a
+            // snapshot as `builder_snapshot` gives, or null for none) and takes the builder back (`changes.builder`).
+            let window = ctx.state.get("builder").cloned();
+            if let Some(w) = &window {
+                options_builder(&json!({"set": w}));
+            }
+            let r = builder(ctx, name, a);
+            if window.is_some() && r.is_ok() {
+                ctx.changes.insert("builder".into(), builder_snapshot());
+            }
+            r
+        }
         _ => return None,
     })
 }
@@ -1433,7 +1445,12 @@ struct Builder {
     days_forward: f64,
     iv_shift: f64,
     chain: Option<OptionChain>,
+    /// The volatility a leg starts from when the chain has none for it: the chain's at the money, a future's realized
+    /// volatility, else 30%.
+    default_iv: f64,
 }
+
+const DEFAULT_IV: f64 = 0.3;
 
 static BUILDER: Mutex<Option<Builder>> = Mutex::new(None);
 
@@ -1472,7 +1489,7 @@ pub(super) fn builder_snapshot() -> Value {
     BUILDER
         .lock()
         .ok()
-        .and_then(|b| b.as_ref().map(|b| json!({"strategy": strategy_value(&b.strategy), "spot": b.spot, "daysForward": b.days_forward, "ivShift": b.iv_shift})))
+        .and_then(|b| b.as_ref().map(|b| json!({"strategy": strategy_value(&b.strategy), "spot": b.spot, "daysForward": b.days_forward, "ivShift": b.iv_shift, "defaultIV": b.default_iv})))
         .unwrap_or(Value::Null)
 }
 
@@ -1498,6 +1515,7 @@ fn restore_builder(v: &Value) {
             *b = None;
             return;
         }
+        let default_iv = v["defaultIV"].as_f64().or(b.as_ref().map(|x| x.default_iv)).unwrap_or(DEFAULT_IV);
         let chain = b.as_mut().and_then(|x| x.chain.take());
         *b = Some(Builder {
             strategy: strategy_from_value(&v["strategy"]),
@@ -1505,6 +1523,7 @@ fn restore_builder(v: &Value) {
             days_forward: v["daysForward"].as_f64().unwrap_or(0.0),
             iv_shift: v["ivShift"].as_f64().unwrap_or(0.0),
             chain,
+            default_iv,
         });
     }
 }
@@ -1575,11 +1594,6 @@ fn load_chain(sym: &str, expiry: Option<f64>, demo: bool) -> Result<OptionChain,
     }
 }
 
-/// The first listed expiry of a symbol.
-pub(super) fn nearest_expiry(sym: &str, demo: bool) -> Option<f64> {
-    load_chain(&sym.to_uppercase(), None, demo).ok()?.expiries.first().copied()
-}
-
 /// The listed expiry nearest a YYYY-MM-DD day.
 fn expiry_near(s: &str, c: Option<&OptionChain>) -> Result<f64, String> {
     let d = oc::parse_day(s).ok_or("Expiry as YYYY-MM-DD")?;
@@ -1601,6 +1615,33 @@ fn chain_for(sym: &str, expiry: Option<&str>, demo: bool) -> Result<OptionChain,
     }
 }
 
+/// get_option_expiries and get_option_chain: the symbol's listed expiries, or one expiry's chain (the one nearest
+/// `expiry`, else the one about a month out, as the Options window opens), `strikes` each side of the money.
+pub(super) fn chain_commands(ctx: &Ctx, name: &str, a: &Args) -> R {
+    let c = chain_for(&ctx.symbol(a).to_uppercase(), a.str("expiry").as_deref(), ctx.demo)?;
+    let t = now();
+    let days = |e: f64| chartizer_core::option_chain::dte(e, t);
+    if name == "get_option_expiries" {
+        return Ok(json!({"symbol": c.symbol, "source": c.source, "expiries": c.expiries.iter().map(|e| json!({"date": day(*e), "days": days(*e)})).collect::<Vec<_>>()}));
+    }
+    let opt = |v: Option<f64>, places: i32| v.map(|x| round(x, places)).unwrap_or(Value::Null);
+    let contract = |q: Option<&chartizer_core::option_chain::OptionContract>| match q {
+        None => Value::Null,
+        Some(q) => json!({"contract": q.id, "bid": opt(q.bid, 2), "ask": opt(q.ask, 2), "mid": opt(q.mid(), 3), "last": opt(q.last, 2), "change": opt(q.change, 2),
+            "volume": q.volume, "open_interest": q.open_interest, "iv": opt(q.iv, 4), "delta": opt(q.greeks.map(|g| g.delta), 4),
+            "gamma": opt(q.greeks.map(|g| g.gamma), 5), "theta": opt(q.greeks.map(|g| g.theta), 4), "vega": opt(q.greeks.map(|g| g.vega), 4),
+            "rho": opt(q.greeks.map(|g| g.rho), 4), "theoretical": opt(q.theo, 3)}),
+    };
+    let ks = c.strikes();
+    let n = if a.bool("all_strikes") == Some(true) { ks.len() } else { a.f64("strikes").map(|x| x.max(0.0) as usize).unwrap_or(10) };
+    let atm = c.atm_strike().unwrap_or(c.underlying);
+    let i = ks.iter().position(|k| *k == atm).unwrap_or(0);
+    let shown = &ks[i.saturating_sub(n)..(i + n + 1).min(ks.len())];
+    Ok(json!({"symbol": c.symbol, "underlying": round(c.underlying, 2), "expiry": day(c.expiry), "days": days(c.expiry), "source": c.source,
+        "as_of": iso(c.as_of), "rate": round(c.rate, 4), "dividend_yield": round(c.yield_, 4), "multiplier": c.multiplier, "atm_iv": opt(c.atm_iv(), 4),
+        "strikes": shown.iter().map(|k| json!({"strike": k, "call": contract(c.call(*k)), "put": contract(c.put(*k))})).collect::<Vec<_>>()}))
+}
+
 /// One leg from an agent's {type, quantity, strike, expiry, price, iv} (OptionsCommands.leg).
 fn add_leg(b: &mut Builder, d: &Value) -> Result<(), String> {
     let a = Args(d);
@@ -1613,12 +1654,35 @@ fn add_leg(b: &mut Builder, d: &Value) -> Result<(), String> {
         None => b.chain.as_ref().map(|c| c.expiry).unwrap_or(now() + 30.0 * 86_400.0),
     };
     let iv = a.f64("iv").map(|v| if v > 3.0 { v / 100.0 } else { v });
-    let default_iv = b.chain.as_ref().and_then(|c| c.atm_iv()).unwrap_or(0.3);
+    let default_iv = b.chain.as_ref().and_then(|c| c.atm_iv()).unwrap_or(b.default_iv);
     ov::add_theoretical_leg(&mut b.strategy, b.chain.as_ref(), kind, q, k, e, iv, b.spot, default_iv, now());
     if let (Some(px), Some(l)) = (a.f64("price"), b.strategy.legs.last_mut()) {
         l.price = px;
     }
     Ok(())
+}
+
+/// A builder to start a strategy on a symbol: its chain (for `expiry`, a YYYY-MM-DD day), or for a future, which
+/// has no free chain, its last daily close priced with Black-76 from the volatility of its last 30 closes
+/// (Store.loadOptionChain).
+fn start(sym: &str, expiry: Option<&str>, demo: bool) -> Result<Builder, String> {
+    use chartizer_core::option_chain::OptionVenue;
+    let t = now();
+    let at = chartizer_core::futures::Now::new(t, chrono_tz::America::New_York);
+    if !demo && matches!(OptionVenue::of(sym, at), OptionVenue::Futures(_)) {
+        let closes: Vec<f64> = chartizer_data::bars(sym, Interval::D1, false).map_err(|e| e.to_string())?.iter().map(|b| b.close).collect();
+        let spot = closes.last().copied().filter(|p| *p > 0.0).ok_or_else(|| format!("No price for {sym}"))?;
+        let mut strategy = OptionStrategy::new(sym);
+        strategy.model = OptionModel::Black76;
+        strategy.multiplier = chartizer_core::futures::multiplier(sym, at);
+        strategy.rate = chartizer_data::risk_free_rate();
+        return Ok(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv: ov::realized_vol(&closes).unwrap_or(DEFAULT_IV) });
+    }
+    let chain = chain_for(sym, expiry, demo)?;
+    if chain.underlying <= 0.0 {
+        return Err(format!("No price for {sym}"));
+    }
+    Ok(Builder { strategy: ov::strategy_for(&chain), spot: chain.underlying, days_forward: 0.0, iv_shift: 0.0, default_iv: chain.atm_iv().unwrap_or(DEFAULT_IV), chain: Some(chain) })
 }
 
 fn saved_list(ctx: &Ctx) -> Vec<chartizer_core::strategies::SavedStrategy> {
@@ -1681,7 +1745,7 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     m.remove("options.columns");
                 });
             } else if let Some(list) = a.0["columns"].as_array() {
-                let cols: Vec<String> = list.iter().map(|c| c.as_str().filter(|c| catalog.iter().any(|x| x == c)).map(String::from).ok_or_else(|| format!("Unknown column {c}"))).collect::<Result<_, _>>()?;
+                let cols: Vec<String> = list.iter().map(|c| c.as_str().filter(|c| catalog.iter().any(|x| x == c)).map(String::from).ok_or_else(|| format!("Unknown column {}", c.as_str().map(String::from).unwrap_or_else(|| c.to_string())))).collect::<Result<_, _>>()?;
                 if cols.is_empty() {
                     return Err("At least one column".into());
                 }
@@ -1723,7 +1787,7 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     match name {
         // The builder's strategy as it stands (an empty one before any), valued days_forward ahead with an IV change.
         "get_payoff" => {
-            let b = guard.get_or_insert_with(|| Builder { strategy: OptionStrategy::new(""), spot: 0.0, days_forward: 0.0, iv_shift: 0.0, chain: None });
+            let b = guard.get_or_insert_with(|| Builder { strategy: OptionStrategy::new(""), spot: 0.0, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv: DEFAULT_IV });
             if let Some(d) = a.f64("days_forward") {
                 b.days_forward = d.max(0.0);
             }
@@ -1734,35 +1798,38 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "build_strategy" | "apply_preset" => {
             let sym = ctx.symbol(a).to_uppercase();
-            let chain = chain_for(&sym, a.str("expiry").as_deref(), demo)?;
-            if chain.underlying <= 0.0 {
-                return Err(format!("No price for {sym}"));
-            }
+            let mut b = start(&sym, a.str("expiry").as_deref(), demo)?;
             let t = now();
-            let preset = a.str("preset");
-            let strategy = if let Some(p) = preset {
+            if let Some(p) = a.str("preset") {
                 let pr = chartizer_core::presets::named(&p).ok_or_else(|| if name == "apply_preset" { format!("Unknown preset {p}. See list_strategy_presets.") } else { format!("Unknown preset {p}") })?;
-                let next = ov::later_expiry(pr, &chain).and_then(|e| load_chain(&sym, Some(e), demo).ok());
-                ov::build_preset(pr, &chain, next.as_ref(), a.f64("width").map(|w| w as i64).unwrap_or(1).max(1), t)
+                let next = b.chain.as_ref().and_then(|c| ov::later_expiry(pr, c)).and_then(|e| load_chain(&sym, Some(e), demo).ok());
+                b.strategy.name = pr.name.to_string();
+                b.strategy.legs = ov::preset_legs(pr, &b.strategy, b.chain.as_ref(), next.as_ref(), b.spot, b.default_iv, a.f64("width").map(|w| w as i64).unwrap_or(1).max(1), t);
             } else if let Some(legs) = a.0["legs"].as_array() {
-                let mut b = Builder { strategy: ov::strategy_for(&chain), spot: chain.underlying, days_forward: 0.0, iv_shift: 0.0, chain: Some(chain.clone()) };
                 b.strategy.name = "Custom".into();
                 for d in legs {
                     add_leg(&mut b, d)?;
                 }
-                b.strategy
             } else {
                 return Err("Give a preset or legs".into());
-            };
-            let (df, ivs) = guard.as_ref().map(|b| (b.days_forward, b.iv_shift)).unwrap_or((0.0, 0.0));
-            *guard = Some(Builder { strategy, spot: chain.underlying, days_forward: df, iv_shift: ivs, chain: Some(chain) });
+            }
+            // The date and volatility the payoff is valued at stay with the symbol.
+            if let Some(old) = guard.as_ref().filter(|o| o.strategy.symbol.eq_ignore_ascii_case(&sym)) {
+                (b.days_forward, b.iv_shift) = (old.days_forward, old.iv_shift);
+            }
+            *guard = Some(b);
             open_options(ctx, a);
         }
         "add_option_leg" => {
-            if guard.is_none() {
-                let sym = ctx.symbol(a).to_uppercase();
-                let chain = load_chain(&sym, None, demo)?;
-                *guard = Some(Builder { strategy: ov::strategy_for(&chain), spot: chain.underlying, days_forward: 0.0, iv_shift: 0.0, chain: Some(chain) });
+            // No strategy yet: one starts on the chart's symbol. The window's strategy without its chain here (the
+            // Mac's): the chain of the expiry the window shows, so the leg is priced from its quotes.
+            match guard.as_mut() {
+                None => *guard = Some(start(&ctx.symbol(a).to_uppercase(), None, demo)?),
+                Some(b) if b.chain.is_none() && !b.strategy.symbol.is_empty() => {
+                    let shown = ctx.state["builder"]["expiry"].as_f64();
+                    b.chain = load_chain(&b.strategy.symbol.to_uppercase(), shown, demo).ok();
+                }
+                _ => {}
             }
             let b = guard.as_mut().expect("builder");
             add_leg(b, a.0)?;
@@ -1809,10 +1876,12 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "save_strategy" => {
             let n = a.need("name")?;
             // An empty strategy (none built, or every leg removed) isn't saved: the Mac answers the same.
-            let b = guard.as_ref().filter(|b| !b.strategy.legs.is_empty()).ok_or("No strategy: add legs first")?;
+            let b = guard.as_mut().filter(|b| !b.strategy.legs.is_empty()).ok_or("No strategy: add legs first")?;
             let mut list = saved_list(ctx);
             let s = to_saved(&b.strategy);
             sf::save_as(&mut list, s, &n, now() as i64, &watchlist::new_id());
+            // The strategy in the builder is the saved one from here on (its name shows it).
+            b.strategy.name = list.iter().find(|s| s.name.eq_ignore_ascii_case(&n)).map(|s| s.name.clone()).unwrap_or(n);
             ctx.changes.insert("strategies".into(), json!(sf::to_text(&list)));
             return Ok(json!(list.iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
         }
@@ -1822,7 +1891,8 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let strategy = from_saved(&st);
             let chain = load_chain(&strategy.symbol, None, demo).ok();
             let spot = chain.as_ref().map(|c| c.underlying).unwrap_or(0.0);
-            *guard = Some(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain });
+            let default_iv = chain.as_ref().and_then(|c| c.atm_iv()).unwrap_or(DEFAULT_IV);
+            *guard = Some(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain, default_iv });
             if let Some(s) = ctx.s.as_deref_mut() {
                 if s.symbol != st.symbol {
                     s.symbol = st.symbol.clone();
