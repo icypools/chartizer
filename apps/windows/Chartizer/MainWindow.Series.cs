@@ -142,7 +142,46 @@ public sealed partial class MainWindow
         var resetView = new MenuFlyoutItem { Text = "Reset chart view" };
         resetView.Click += (_, _) => { lock (chartLock) Native.cz_chart_reset_view(chart); NoteZoom(active); Canvas.Invalidate(); };
         menu.Items.Add(resetView);
+        // Anchor a VWAP on the bar under the pointer (the crosshair's), in local time as on the Mac.
+        // On the price chart: a time under the pointer and no indicator pane there (the crosshair goes to the
+        // right-click's point, which a pen or touch press doesn't hover first).
+        lock (chartLock) Native.cz_chart_hover(chart, p.X, p.Y);
+        if (Cmd(new { cmd = "hoverTime" })?["time"] is JsonValue tv && tv.TryGetValue(out double t) && Cmd(new { cmd = "paneAt", x = p.X, y = p.Y })?["key"] is null)
+        {
+            var iv = Native.Interval(chart);
+            var intraday = iv.Length > 0 && char.IsLower(iv[^1]);
+            var when = DateTimeOffset.FromUnixTimeSeconds((long)t).ToLocalTime();
+            var anchor = new MenuFlyoutItem { Text = $"Anchor VWAP here ({when.ToString(intraday ? "MMM d, yyyy HH:mm" : "MMM d, yyyy")})" };
+            anchor.Click += (_, _) => MenuTool("add_indicator", new JsonObject { ["name"] = "VWAP", ["anchor"] = ((long)t).ToString() });
+            menu.Items.Add(anchor);
+        }
+        // Move the price chart among the indicator panes (the Mac's two items).
+        var stack = RunSession("list_panes", new JsonObject(), false)["result"] as JsonArray ?? new JsonArray();
+        if (stack.Count > 1)
+        {
+            var at = stack.Select(x => (string?)x?["id"]).ToList().IndexOf("price");
+            foreach (var (title, dir, can) in new[] { ("Move price chart up", "up", at > 0), ("Move price chart down", "down", at < stack.Count - 1) })
+            {
+                var mi = new MenuFlyoutItem { Text = title, IsEnabled = can };
+                mi.Click += (_, _) => MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = dir });
+                menu.Items.Add(mi);
+            }
+        }
         return menu;
+    }
+
+    /// <summary>One of the chart menu's items that the core's tools run (as an agent's would), noted as a step of
+    /// your own undo.</summary>
+    private void MenuTool(string name, JsonObject args)
+    {
+        var state = ControlState();
+        state["shellUndo"] = true; // not a step of the agent's history
+        var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
+        string raw;
+        lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
+        if (JsonNode.Parse(raw)?["changes"] is JsonObject ch) ApplyControlChanges(ch);
+        NoteEdit();
+        Canvas.Invalidate();
     }
 
     /// <summary>Debug hook: CHARTIZER_SELECT_SERIES=x,y (or a key: volume, cmp:MSFT) selects that once the chart shows;

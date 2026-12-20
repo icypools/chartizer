@@ -280,9 +280,12 @@ pub fn fit_text(cr: &cairo::Context, text: &str, max: f64) -> String {
 pub fn legend_margins(st: &crate::State) -> (i32, i32, i32) {
     let (w, h) = st.grid.size;
     let f = st.grid.frames.get(st.grid.active).copied().filter(|_| st.grid.frames.len() > 1).unwrap_or((0.0, 0.0, w, h));
-    let start = (f.0 + legend_left(f) - 10.0).max(0.0) as i32;
+    // At the price chart's top, below any indicator pane moved above it (as on the Mac), and then clear of the
+    // drawing strip as a lower cell's legend is.
+    let top = f.1 + st.s.chart.plot_rect(f.2, f.3).y.max(0.0);
+    let start = (f.0 + legend_left((f.0, top, f.2, f.3)) - 10.0).max(0.0) as i32;
     let end = ((w - (f.0 + f.2)).max(0.0) + chartizer_core::chart::AXIS_WIDTH) as i32;
-    (start, end, f.1 as i32)
+    (start, end, top as i32)
 }
 
 /// Puts the active chart's legend where `legend_margins` says; from the draw, on the next idle and only when they

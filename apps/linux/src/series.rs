@@ -105,6 +105,17 @@ pub fn install(state: &Shared, ui: &Rc<Ui>) {
                     }
                     Some("delete-drawing") => json!({"cmd":"deleteSelected"}),
                     Some("clear-compares") => json!({"cmd":"clearCompares"}),
+                    // The core's own tools, run as the person's change (saved, and a step of their undo).
+                    Some(a) if a.starts_with("anchor-vwap:") => {
+                        let t = a["anchor-vwap:".len()..].to_string();
+                        crate::control::run_own(&state, &ui, json!({"command":"add_indicator","args":{"name":"VWAP","anchor":t}}));
+                        return;
+                    }
+                    Some(d @ ("price-up" | "price-down")) => {
+                        let dir = if d == "price-up" { "up" } else { "down" };
+                        crate::control::run_own(&state, &ui, json!({"command":"move_pane","args":{"id":"price","direction":dir}}));
+                        return;
+                    }
                     _ => return,
                 };
                 state.borrow_mut().s.command(&cmd);
@@ -139,7 +150,7 @@ fn moves_menu(key: &str, moves: &Value, custom: bool) -> gio::Menu {
 
 /// The chart's menu at (x, y) (the drawing area's coordinates; `lx`, `ly` the active chart's own).
 pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
-    let (target, layers, selected_drawing, compares, in_plot) = {
+    let (target, layers, selected_drawing, compares, in_plot, anchor, panes) = {
         let mut st = state.borrow_mut();
         let p = st.s.chart.plot_rect(st.s.size.0, st.s.size.1);
         let in_plot = lx >= p.x && lx <= p.max_x() && ly >= p.y && ly <= p.max_y();
@@ -150,7 +161,12 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
         if let Some(k) = &hit {
             st.s.command(&json!({"cmd":"selectSeries","key":k}));
         }
-        (target, st.s.command(&json!({"cmd":"layers"})), selected, !st.s.compare_symbols.is_empty(), in_plot)
+        // The bar under the pointer (the crosshair's) for "Anchor VWAP here"; the panes above and below the price chart.
+        let anchor = if in_plot { st.s.command(&json!({"cmd":"hoverTime"}))["time"].as_f64() } else { None };
+        let panes = st.s.studies.iter().filter(|r| !r.study.kind.overlay()).fold((0, 0), |(a, b), r| {
+            if r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true) { (a + 1, b) } else { (a, b + 1) }
+        });
+        (target, st.s.command(&json!({"cmd":"layers"})), selected, !st.s.compare_symbols.is_empty(), in_plot, anchor, panes)
     };
     ui.area.queue_draw();
     let items = layers["items"].as_array().cloned().unwrap_or_default();
@@ -202,6 +218,28 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
     let item = gio::MenuItem::new(Some("Reset chart view"), None);
     item.set_action_and_target_value(Some("win.chart-menu"), Some(&"reset-view".to_variant()));
     rest.append_item(&item);
+    if let Some(t) = anchor {
+        let intraday = state.borrow().s.chart.interval.is_intraday();
+        // In local time, as the Mac's menu shows it.
+        let when = glib::DateTime::from_unix_local(t as i64)
+            .and_then(|d| d.format(if intraday { "%b %-d, %Y %H:%M" } else { "%b %-d, %Y" }))
+            .map(|g| g.to_string())
+            .unwrap_or_default();
+        let item = gio::MenuItem::new(Some(&format!("Anchor VWAP here ({when})")), None);
+        item.set_action_and_target_value(Some("win.chart-menu"), Some(&format!("anchor-vwap:{}", t as i64).to_variant()));
+        rest.append_item(&item);
+    }
+    if panes.0 + panes.1 > 0 {
+        for (title, act, can) in [("Move price chart up", "price-up", panes.0 > 0), ("Move price chart down", "price-down", panes.1 > 0)] {
+            let item = gio::MenuItem::new(Some(title), None);
+            if can {
+                item.set_action_and_target_value(Some("win.chart-menu"), Some(&act.to_variant()));
+            } else {
+                item.set_action_and_target_value(Some("win.layer-none"), Some(&"".to_variant()));
+            }
+            rest.append_item(&item);
+        }
+    }
     if compares {
         let item = gio::MenuItem::new(Some("Remove all compares"), None);
         item.set_action_and_target_value(Some("win.chart-menu"), Some(&"clear-compares".to_variant()));

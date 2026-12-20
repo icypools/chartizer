@@ -98,7 +98,29 @@ pub(crate) fn esc(s: &str) -> String {
 pub(crate) fn panel_dialog(ui: &Ui, title: &str, w: i32, h: i32) -> adw::Dialog {
     let (ww, wh) = (ui.window.width(), ui.window.height());
     let fit = |want: i32, room: i32| if room > 0 { want.min(room - 64).max(360) } else { want };
-    adw::Dialog::builder().title(title).content_width(fit(w, ww)).content_height(fit(h, wh)).follows_content_size(false).build()
+    let dialog = adw::Dialog::builder().title(title).content_width(fit(w, ww)).content_height(fit(h, wh)).follows_content_size(false).build();
+    // A press on the dimmed window around it closes it, as a click outside the Mac's sheets and popovers does (Esc
+    // closes it too, libadwaita's own).
+    let outside = gtk::GestureClick::new();
+    outside.set_propagation_phase(gtk::PropagationPhase::Capture);
+    {
+        let (window, weak) = (ui.window.clone(), dialog.downgrade());
+        outside.connect_pressed(move |g, _, x, y| {
+            let Some(d) = weak.upgrade() else { return };
+            if window.visible_dialog().as_ref() != Some(&d) {
+                return;
+            }
+            let inside = d.child().and_then(|c| c.compute_bounds(&window)).is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+            if !inside {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                d.close();
+            }
+        });
+    }
+    ui.window.add_controller(outside.clone());
+    let window = ui.window.clone();
+    dialog.connect_closed(move |_| window.remove_controller(&outside));
+    dialog
 }
 
 pub(crate) fn toast(text: &str) -> adw::Toast {
@@ -564,7 +586,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         });
     }
     let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text("Open Settings → Data Sources to reconnect").build();
-    overlay.add_overlay(&feeds::chart_source_label(&state, &broker_warning));
+    let source_row = feeds::chart_source_label(&state, &broker_warning);
+    overlay.add_overlay(&source_row);
 
     // Sidebar: the watchlist.
     let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
@@ -691,7 +714,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let layout_btn = grid::layout_button(&state, &ui);
     let grid_btn = grid::grid_button(&state, &ui);
     start.append(&compare_btn);
-    start.append(&feed_btn);
+    // A crypto symbol's or an index name's source picker is the chart's source pill itself, as on the Mac.
+    source_row.append(&feed_btn);
     start.append(&tf_box);
     for w in [style_btn.upcast_ref::<gtk::Widget>(), layout_btn.upcast_ref(), grid_btn.upcast_ref(), ui.bar.watch.upcast_ref(), ind_btn.upcast_ref(), settings_btn.upcast_ref()] {
         tools_box.append(w);

@@ -953,6 +953,12 @@ impl Session {
             // Where the floating source label's bottom sits above the chart's bottom edge at the last drawn size: on
             // the price chart, above indicator panes and the time axis (Chart::source_label_bottom).
             "sourceLabelBottom" => json!({"bottom": self.chart.source_label_bottom(self.size.0, self.size.1)}),
+            // The price chart's rectangle at the last drawn size (below any indicator pane moved above it): where the
+            // shells put the legend.
+            "plotRect" => {
+                let r = self.chart.plot_rect(self.size.0, self.size.1);
+                json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})
+            }
             "syncTime" => {
                 self.chart.sync_time = v.get("time").and_then(Value::as_f64);
                 json!({"x": self.chart.sync_time.and_then(|t| self.chart.time_x(t, self.size.0, self.size.1))})

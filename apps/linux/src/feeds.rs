@@ -66,6 +66,8 @@ pub fn sync(state: &Shared) {
             }
         }
     });
+    // The pill's plain label hides or shows with the picker.
+    refresh_source(key);
     let perp = perp_symbol(&sym);
     let hit = PERP.with(|p| {
         let mut p = p.borrow_mut();
@@ -186,7 +188,21 @@ fn show_source(l: &gtk::Label, s: &crate::State) {
     if l.label().as_str() != text.as_deref().unwrap_or("") {
         l.set_label(text.as_deref().unwrap_or(""));
     }
-    l.set_visible(text.is_some());
+    // A symbol with sources to pick (crypto, an index name): the picker's button shows the text instead.
+    let mut menu = false;
+    let mut c = row.first_child();
+    while let Some(w) = c {
+        if let Some(b) = w.downcast_ref::<gtk::MenuButton>().filter(|b| b.is_visible()) {
+            menu = true;
+            if let (Some(t), Some(bl)) = (&text, b.child().and_downcast::<gtk::Label>()) {
+                if bl.label().as_str() != t {
+                    bl.set_label(t);
+                }
+            }
+        }
+        c = w.next_sibling();
+    }
+    l.set_visible(text.is_some() && !menu);
 }
 
 /// Refreshes a chart's source line on the next idle (once, however many asks come before it).
@@ -365,10 +381,9 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     let scroll = gtk::ScrolledWindow::builder().child(&body).propagate_natural_height(true).max_content_height(520).hscrollbar_policy(gtk::PolicyType::Never).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
-    // The source's name can be long ("NYMEX CL futures · 10-min delayed (Yahoo/CME)"): it ends in "…" past 22
-    // characters, so a narrow header keeps its buttons; the tooltip has all of it.
-    let text = gtk::Label::builder().label("Feed").ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(22).build();
-    let b = gtk::MenuButton::builder().child(&text).always_show_arrow(true).tooltip_text(FEED_TIP).popover(&pop).visible(false).build();
+    // In the chart's source pill, in place of its plain label (show_source): the source's text and a chevron.
+    let text = gtk::Label::builder().label("Feed").ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(56).build();
+    let b = gtk::MenuButton::builder().child(&text).always_show_arrow(true).has_frame(false).css_classes(["scale-capsule", "source-label", "caption"]).valign(gtk::Align::End).tooltip_text(FEED_TIP).popover(&pop).visible(false).build();
     let (state2, ui2) = (state.clone(), ui.clone());
     pop.connect_show(move |pop| {
         while let Some(c) = body.first_child() {

@@ -99,6 +99,12 @@ public sealed partial class MainWindow : Window
         if (id != null) windowId = id;
         startGrid = start;
         screenshot = IsMainWindow ? Environment.GetEnvironmentVariable("CHARTIZER_SCREENSHOT") : null;
+        // Debug hook CHARTIZER_DISMISS_LOG=<file>: a line per dialog that a click outside will close (LightDismiss.cs).
+        if (Environment.GetEnvironmentVariable("CHARTIZER_DISMISS_LOG") is { Length: > 0 } dismissLog)
+        {
+            LightDismiss.Hooked = d => File.AppendAllText(dismissLog, $"hooked {(d.Title as string) ?? d.GetType().Name}\n");
+            LightDismiss.Missed = d => File.AppendAllText(dismissLog, $"missed {(d.Title as string) ?? d.GetType().Name}\n");
+        }
         InitializeComponent();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);

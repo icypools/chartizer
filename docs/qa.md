@@ -97,7 +97,7 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | Behaviour | Mac | iPhone | Linux | Windows | Android |
 |---|---|---|---|---|---|
 | Popovers and menus close on a click outside and on Esc | – | – | – | – | – |
-| Panels and settings (Financials, Options, Portfolio, Screener, Curve, Chart style, Settings) close on a click outside and on Esc; questions and name prompts stay until answered | – | – | – | – | – |
+| Panels and settings (Financials, Options, Portfolio, Screener, Curve, Chart style, Settings) close on a click outside and on Esc; questions and name prompts stay until answered | – | – | 2026-12-20 | 2026-12-20 | – |
 | Panels open inside the window and fit a small one | – | – | 2026-12-20 | – | – |
 | Toolbar at 1400, 1100, 900 px and the narrowest window: nothing cut off, what doesn't fit is in a menu | – | n/a | 2026-12-20 | 2026-12-20 | n/a |
 | Watchlist columns (Symbol, Last, Chg%) never cut off, at every window width | – | – | – | 2026-12-20 | – |
@@ -105,7 +105,7 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | – | – | n/a |
 | Focus: symbol search by click, Ctrl/⌘+K and typing; Esc or a choice goes back to the symbol | – | – | – | – | – |
 | Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘ elsewhere) | – | n/a | – | – | n/a |
-| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | – | – | – | – |
+| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | – | chart 2026-12-20 | chart 2026-12-20 | – |
 | Tick flash: the price only, in a pill (watchlist and the top quote) | – | – | – | – | – |
 | Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | – | – | – | – |
 | Error states: offline, a broker's sign-in ended, an unknown symbol | – | – | – | – | – |
@@ -127,4 +127,6 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-20 | Linux | Toolbar cut off in a narrow window | 0d96673 |
 | 2026-12-20 | Linux | Scale pill and zone corner at the old cell's place after 16 charts → one | 7340144 |
 | 2026-12-20 | Windows | Data source took the toolbar; timeframes folded before panel buttons; Chg% cut off | c001880 |
-| 2026-12-20 | Windows | Dialogs ignored a click outside them | (pending its test) |
+| 2026-12-20 | Linux, Windows | Dialogs ignored a click outside them | this commit |
+| 2026-12-20 | Linux, Windows | Chart menu lacked "Anchor VWAP here" and "Move price chart up / down"; the legend stayed over a pane moved above the price chart | this commit |
+| 2026-12-20 | Linux | Crypto and index source picker in the toolbar, not the chart's source pill | this commit |

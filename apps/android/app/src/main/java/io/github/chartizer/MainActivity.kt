@@ -305,6 +305,16 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun cmd(name: String, vararg kv: Pair<String, Any?>): String? =
         command(JSONObject().apply { put("cmd", name); kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
 
+    /** One of the core's tools on this chart, as a change of the person's (`shellUndo`: not an agent's step); saved
+     *  and noted for undo unless it only reads. */
+    fun menuTool(name: String, args: JSONObject, save: Boolean = true): JSONObject? {
+        val q = JSONObject().put("command", name).put("args", args).put("state", JSONObject().put("shellUndo", true))
+        if (!lock.tryLock()) return null
+        val r = try { Core.take(Core.lib.cz_control(handle, q.toString())) } finally { lock.unlock() }
+        if (save) afterSettingsChange()
+        return r?.let { runCatching { JSONObject(it) }.getOrNull() }
+    }
+
     /** Saves chart.json and refreshes what the settings sheet and the indicator chips show. */
     fun afterSettingsChange() {
         // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
@@ -593,6 +603,19 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         DropdownMenuItem(text = { Text("Futures curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
                         DropdownMenuItem(text = { Text("Financials") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, onClick = { moreMenu = false; financials = true })
                         DropdownMenuItem(text = { Text("Arrange all, front to back") }, leadingIcon = { Icon(Icons.Filled.Layers, null) }, onClick = { moreMenu = false; arrange = true })
+                        // The Mac's chart-menu items, touch-adapted: anchor at the crosshair's bar (long-press shows it).
+                        model.cmd("hoverTime")?.let { JSONObject(it).optDouble("time") }?.takeIf { !it.isNaN() }?.let { t ->
+                            val intraday = model.interval.lastOrNull()?.isLowerCase() == true
+                            val at = java.time.Instant.ofEpochSecond(t.toLong()).atZone(java.time.ZoneId.systemDefault())
+                            val label = if (intraday) "${formatDate(at.toLocalDate())} ${"%02d:%02d".format(at.hour, at.minute)}" else formatDate(at.toLocalDate())
+                            DropdownMenuItem(text = { Text("Anchor VWAP at crosshair ($label)") }, onClick = { moreMenu = false; model.menuTool("add_indicator", JSONObject().put("name", "VWAP").put("anchor", t.toLong().toString())) })
+                        }
+                        val stack = model.menuTool("list_panes", JSONObject(), save = false)?.optJSONArray("result")
+                        if (stack != null && stack.length() > 1) {
+                            val at = (0 until stack.length()).indexOfFirst { stack.getJSONObject(it).optString("id") == "price" }
+                            DropdownMenuItem(text = { Text("Move price chart up") }, enabled = at > 0, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "up")) })
+                            DropdownMenuItem(text = { Text("Move price chart down") }, enabled = at < stack.length() - 1, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "down")) })
+                        }
                         DropdownMenuItem(text = { Text("Indicator and average settings") }, leadingIcon = { Icon(Icons.Filled.Tune, null) }, onClick = { moreMenu = false; settingsPage = 1 })
                     }
                     LayoutMenu(model, demo, layoutMenu) { layoutMenu = false }

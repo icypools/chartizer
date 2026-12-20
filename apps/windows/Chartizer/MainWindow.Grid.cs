@@ -66,7 +66,7 @@ public sealed partial class MainWindow
 
     /// <summary>Where the source label's bottom sits above each chart's bottom edge (core sourceLabelBottom), by chart.</summary>
     private readonly Dictionary<IntPtr, double> cellSourceBottom = new();
-    private double sourceBottom = 46;
+    private double sourceBottom = 46, plotTop;
 
     /// <summary>The drawing strip's band (top, bottom) in the chart area, vertically centred at its left edge.</summary>
     private (double Top, double Bottom) RailBand()
@@ -105,7 +105,9 @@ public sealed partial class MainWindow
                     // Chart::source_label_bottom at this size).
                     var sb = (double?)CommandOn(cells[i], new { cmd = "sourceLabelBottom" })?["bottom"] ?? 46;
                     cellSourceBottom[cells[i]] = sb;
-                    if (i == active && Math.Abs(sb - sourceBottom) > 0.5) { sourceBottom = sb; DispatcherQueue.TryEnqueue(() => PlaceLegend()); }
+                    // The price chart's top (the legend's place) moves when a pane goes above or below it.
+                    var pt = (double?)CommandOn(cells[i], new { cmd = "plotRect" })?["y"] ?? 0;
+                    if (i == active && (Math.Abs(sb - sourceBottom) > 0.5 || Math.Abs(pt - plotTop) > 0.5)) { sourceBottom = sb; plotTop = pt; DispatcherQueue.TryEnqueue(() => PlaceLegend()); }
                 }
                 finally { Monitor.Exit(chartLock); }
             }
@@ -286,7 +288,8 @@ public sealed partial class MainWindow
         var f = grid ? frames[active] : new Windows.Foundation.Rect(0, 0, ChartGrid.ActualWidth, ChartGrid.ActualHeight);
         // Within the active chart, left of its price axis (the legend line ellipsizes), clear of the drawing strip.
         var left = f.X + LegendLeft(f);
-        LegendPanel.Margin = new Thickness(left, 8 + f.Y, 0, 0);
+        // At the price chart's top, below any indicator pane moved above it (as on the Mac).
+        LegendPanel.Margin = new Thickness(left, 8 + f.Y + Math.Max(0, plotTop), 0, 0);
         LegendPanel.MaxWidth = f.Width > 0 ? Math.Max(0, f.Width - (left - f.X) - AxisWidth) : double.PositiveInfinity;
         // The source label: bottom left of the active chart's price chart, above indicator panes, the time axis and
         // the lowest row of event bubbles (a grid's other charts draw theirs, DrawCellSource).
