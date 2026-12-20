@@ -117,34 +117,8 @@ against the code of each shell on 2026-12-14.
 
 ## Open items
 
-Gaps found in the 2026-12-14 audit (24 and 25 carried over from the port). Each lands on every platform that lacks
-it, in one change. Technical follow-ups that aren't platform gaps are in `docs/follow-ups.md`.
-
-1. (Closed: Android shows Hyperliquid perp funding and open interest under the quote.)
-2. (Closed: Android picks the NAS100 / US500 / US30 / US2000 source and shows which one.)
-3. (Closed: Android collapses watchlist sections and has the tab strip of lists.)
-4. (Closed: Android shows ticker logos.)
-5. (Closed: Android's watchlist rows have the flag, the extended-hours price and the D / EOD badges.)
-6. (Closed: Android has the chart style settings.)
-7. (Closed: Android remembers each chart's zoom as candle width.)
-8. (Closed: an indicator pane's price axis stretches on Android.)
-9. (Closed: VWAP on Android has the anchors and ±σ bands.)
-10. (Closed: Android folds the drawing tools strip, kept in the same preference the AI command sets on the desktops.)
-11. (Closed: Android selects and removes lines, volume, profiles and panes, with Visual order and Arrange all.)
-12. (Closed: Android has the Options Columns choice.)
-13. (Closed: Android has saved strategies and shows a strategy set in the builder.)
-14. (Closed: Android zooms and pans the payoff chart.)
-15. (Closed: Android's Financials, Options and futures curve titles switch the symbol in place.)
-16. (Closed: Android's date fields have the presets menu.)
-17. (Closed: Android sets the extended-hours shading color and opacity.)
-18. (Closed: Android exports and imports settings to a file.)
-19. (Closed: Android undoes and redoes your own changes.)
-20. (Closed: Android's menus mark the current choice with a checkmark.)
-21. (Closed: every desktop has the Mac's keyboard shortcuts.)
-22. (Closed: Linux and Windows have several windows and window tabs.)
-23. (Closed: on Linux and Windows the agent's window and grid commands work and undo.)
-24. (Closed: "same expiry" is the New York day on all five; the Mac and iPhone used the device's day.)
-25. (Closed: on all five a venue is left out by code or title in any case, and a venue's USD and USDT markets add up.)
+None. A gap found later goes here as a numbered item in the owner's words, and its row's cell says `open` with
+"Open: <n>" in the notes. Technical follow-ups that aren't platform gaps are in `docs/follow-ups.md`.
 
 ## Platform notes
 

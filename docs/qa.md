@@ -11,7 +11,8 @@ Priority when something fails: crashes > wrong data > broken interactions > layo
 ## 0. Health
 
 - [ ] No new reports in `~/Library/Logs/DiagnosticReports/Chartizer-*.ips` (Mac and simulator apps)
-- [ ] `swift test --package-path apps/apple` passes; `scripts/check-dod.sh` prints "Definition of done: OK"
+- [ ] `CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple` passes (without
+  the data folder some tests reach the real Keychain); `cargo test --workspace` in `core/` passes; `scripts/check-dod.sh` prints "Definition of done: OK"
 - [ ] `CHARTIZER_VALIDATE=1`: no bad candles, out-of-order times or unexplained spikes on any feed / timeframe
 - [ ] CPU near zero when idle (markets closed), memory stable after switching 30 symbols
 - [ ] First run (empty support folder): shipped defaults, `Store.firstRunReport` identical on Mac and iOS
@@ -59,7 +60,10 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 - [ ] Financials: overview, EPS, estimates (quarterly / annual), dividends (quarterly, annual, adjusted / as paid), statements
 - [ ] Options: expiries, strikes ±N / all, columns, greeks, strategies (each preset), legs, payoff zoom, save / load
 - [ ] Futures curve: contracts, overlays
-- [ ] Portfolios: create, edit holdings, rebalance, dividends, chart, delete
+- [ ] Portfolios: create (empty, from a watchlist, from a sector basket), edit holdings, rebalance, dividends, chart, delete
+- [ ] Screener: each built-in screen runs; each universe (US stocks, ETFs, S&P 500, Nasdaq 100, a sector basket, a
+  watchlist); hourly / daily / weekly; add and remove filters, sort; save, rename, delete; a match charts; matches to
+  a watchlist
 - [ ] Panel symbol switcher (Financials, Options, Curve)
 
 ## 5. Look
@@ -72,7 +76,8 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 ## 6. Settings and sync
 
 - [ ] Every settings page; each setting saved, and covered by Reset to defaults
-- [ ] Data sources: broker order, enable / disable, setup help; SEC email
+- [ ] Data sources: broker order, enable / disable, setup help; SEC email; a sign-in that ended (the Reconnect bar,
+  then the red "not connected" mark on the source label)
 - [ ] Sync (scratch folder): Mac ↔ iPhone both ways, and a Linux / Windows / Android device on the same folder; export / import
 
 ## 7. AI control (Mac, Linux, Windows)

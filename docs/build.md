@@ -95,7 +95,8 @@ Android Studio's default SDK folder).
 Run `scripts/install-hooks.sh` once after cloning. The hooks enforce the definition of done (CLAUDE.md):
 a commit that changes the UI of some platforms but not all five needs a `Parity: …` line saying where else it lands
 (or the docs/parity.md exception), and `scripts/check-dod.sh` must pass before a commit or push. Tests: `cargo test --workspace` in `core/`,
-`swift test --package-path apps/apple`; `scripts/ios-smoke.sh` checks a fresh iOS install on a throwaway simulator
+`CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple` (without the data folder
+some tests reach the real Keychain); `scripts/ios-smoke.sh` checks a fresh iOS install on a throwaway simulator
 (first-run defaults the same as the Mac, every tab opens) and `scripts/ios-ui-tests.sh` runs the iOS gesture tests.
 
 ## iPhone and iPad

@@ -3,43 +3,11 @@
 The README lists the features in short; this page has the details. Names in `code` are the matching AI-control tools.
 Where each platform stands: [parity.md](parity.md).
 
-  over the chart, drawing tools in a floating glass capsule, glass scale switches, and symbol search as a floating
-  glass panel like Spotlight. The plot, the watchlist text and the options chain stay opaque for readability.
-  Reduce Transparency and Increase Contrast are handled by the system; on macOS 14 and 15 the same pieces use
-  materials.
+## Charts
+
 - Candles, bars, line, area, baseline and more, black and white by default (`set_chart_style` `monoBars`), 1m to 12M timeframes (starred favorites), log / % / inverted / auto scale
 - Zoom is remembered per chart as candle width, so switching D / W / M keeps the candles the same size; double-click
   a chart to go back to the default zoom. Zoom stays per device (not synced)
-- Chart themes, each in a light and a dark version: Paper (black and white, the default), Classic, Midnight, Terminal,
-  Solar, Ocean and High contrast (both colorblind-friendly) and Synthwave. A theme colors the whole chart: background,
-  axes, candles, volume, moving averages, every indicator, drawings, volume profiles. Colors you pick yourself stay;
-  "Reset colors to theme" drops them. Pick one in the chart style menu (`list_themes`, `set_theme`)
-- Custom themes: "New theme" in the theme grid (or right-click a theme → Customize a copy) starts one from the current
-  theme; the editor sets every color of its light and dark variants (chart, candles, volume, volume profile, the 8
-  moving averages, the 15 indicator and compare colors) with the chart updating as you go. Export… / Import theme…
-  share a theme as a JSON file. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
-  (`create_theme`, `get_theme`, `update_theme`, `delete_theme`, `export_theme`, `import_theme`)
-- Light and dark mode: by default the app matches the system's light / dark mode (including Auto at sunset), showing
-  the theme's light or dark version, window included; or keep it always light or always dark. Settings → Appearance
-  can also mix themes (one's light version with another's dark) (`get_appearance`, `set_appearance`)
-- Volume profiles, two indicators: Visible Range (one profile for the bars in view) and Fixed Period (one per
-  15m / 1h / 4h / day / week / month / quarter / half / year on any timeframe; by default the next timeframe up, so a
-  daily profile spans that day's hourly candles). Up / down split, value area (70 %), POC and VAH / VAL lines, POCs
-  extended until revisited, labels, left or right. Style: filled rows, outline only (one stepped outline, no fill,
-  width settable) or outline and fill; opacity 80 % by default. Fixed Period extras: value area extended until revisited,
-  the previous period's high / low across each period with pDH / pDL (pWH, pMH…) tags on the price axis, period open
-  lines, and each profile's volume and range under it. Built from finer bars than the chart where they load
-  (`add_indicator`, `update_indicator` with `period`, `placement`, `prior_levels`, `extend_value_area`, `open_lines`,
-  `stats`…; `get_volume_profile`)
-- VWAP anchored to each session, week, month, quarter, half year or year, to the bars in view, or to a date (right-click
-  a bar: "Anchor VWAP here"); ±1σ / ±2σ / ±3σ volume-weighted standard deviation bands with a shaded inner band. Add
-  as many as you like, each in its own color (`add_indicator` / `update_indicator` with `anchor`, `bands`, `band_fill`)
-- Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length,
-  price source, offset, color, width and dash; add as many as you like. Every indicator's settings cover its inputs,
-  price source and moving-average type where it has them, each line's color / width / dash / visibility, guide levels
-  and their fill, and decimals. "Save as my default" makes new charts and new copies start that way; "Reset" goes back
-  to your default or the shipped one. See [docs/indicators.md](indicators.md) (`set_moving_averages`,
-  `update_indicator` with `source`, `ma_type`, `offset`, `lines`, `levels`, `precision`, `save_as_default`, `reset`)
 - Time zone of the time axis and crosshair: the exchange's (default), UTC, your local zone or any other, from the corner
   under the price axis or Settings → Chart. Daily and longer bars keep their session's date (`get_time_zone`, `set_time_zone`)
 - "Also show my time zone" (on by default): intraday charts get a second, smaller row of times in your own zone under the
@@ -54,6 +22,86 @@ Where each platform stands: [parity.md](parity.md).
   iPhone) → Visual order: <it> → Bring to front / Bring forward / Send backward / Send to back. Nothing under the
   pointer means the price. "Arrange all" lists everything on the price chart front to back, grouped like the legend
   (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
+- The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
+  can sit above the chart; drag a divider to resize
+- Several charts per window (presets up to 16 and custom rows × columns; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
+  Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
+  (marked with a pin, click it to go back). Sync options: symbol, same timeframe, crosshair, time range.
+  The window grid is saved in windows.json and in saved layouts.
+- Dates are typed (1/15/2024, 2024-01-15, Jan 15 2024, 15 Jan 24, in your locale or ISO; ↑ / ↓ step a day), picked
+  from a calendar that opens on the field's month, or set from presets (start of the year, 1 / 3 / 5 / 10 years ago):
+  the portfolio start and the VWAP anchor.
+
+## Look and themes
+
+- Liquid Glass design (macOS 26 / iOS 26): a native glass toolbar in groups, the watchlist as a floating glass panel
+  over the chart, drawing tools in a floating glass capsule, glass scale switches, and symbol search as a floating
+  glass panel like Spotlight. The plot, the watchlist text and the options chain stay opaque for readability.
+  Reduce Transparency and Increase Contrast are handled by the system; on macOS 14 and 15 the same pieces use
+  materials.
+- Chart themes, each in a light and a dark version: Paper (black and white, the default), Classic, Midnight, Terminal,
+  Solar, Ocean and High contrast (both colorblind-friendly) and Synthwave. A theme colors the whole chart: background,
+  axes, candles, volume, moving averages, every indicator, drawings, volume profiles. Colors you pick yourself stay;
+  "Reset colors to theme" drops them. Pick one in the chart style menu (`list_themes`, `set_theme`)
+- Custom themes: "New theme" in the theme grid (or right-click a theme → Customize a copy) starts one from the current
+  theme; the editor sets every color of its light and dark variants (chart, candles, volume, volume profile, the 8
+  moving averages, the 15 indicator and compare colors) with the chart updating as you go. Export… / Import theme…
+  share a theme as a JSON file. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
+  (`create_theme`, `get_theme`, `update_theme`, `delete_theme`, `export_theme`, `import_theme`)
+- Light and dark mode: by default the app matches the system's light / dark mode (including Auto at sunset), showing
+  the theme's light or dark version, window included; or keep it always light or always dark. Settings → Appearance
+  can also mix themes (one's light version with another's dark) (`get_appearance`, `set_appearance`)
+
+## Indicators
+
+- Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length,
+  price source, offset, color, width and dash; add as many as you like. Every indicator's settings cover its inputs,
+  price source and moving-average type where it has them, each line's color / width / dash / visibility, guide levels
+  and their fill, and decimals. "Save as my default" makes new charts and new copies start that way; "Reset" goes back
+  to your default or the shipped one. See [docs/indicators.md](indicators.md) (`set_moving_averages`,
+  `update_indicator` with `source`, `ma_type`, `offset`, `lines`, `levels`, `precision`, `save_as_default`, `reset`)
+- Volume profiles, two indicators: Visible Range (one profile for the bars in view) and Fixed Period (one per
+  15m / 1h / 4h / day / week / month / quarter / half / year on any timeframe; by default the next timeframe up, so a
+  daily profile spans that day's hourly candles). Up / down split, value area (70 %), POC and VAH / VAL lines, POCs
+  extended until revisited, labels, left or right. Style: filled rows, outline only (one stepped outline, no fill,
+  width settable) or outline and fill; opacity 80 % by default. Fixed Period extras: value area extended until revisited,
+  the previous period's high / low across each period with pDH / pDL (pWH, pMH…) tags on the price axis, period open
+  lines, and each profile's volume and range under it. Built from finer bars than the chart where they load
+  (`add_indicator`, `update_indicator` with `period`, `placement`, `prior_levels`, `extend_value_area`, `open_lines`,
+  `stats`…; `get_volume_profile`)
+- VWAP anchored to each session, week, month, quarter, half year or year, to the bars in view, or to a date (right-click
+  a bar: "Anchor VWAP here"); ±1σ / ±2σ / ±3σ volume-weighted standard deviation bands with a shaded inner band. Add
+  as many as you like, each in its own color (`add_indicator` / `update_indicator` with `anchor`, `bands`, `band_fill`)
+- Net Dollar Volume indicator: volume × typical price, so assets add up; for a portfolio, long minus short (or gross,
+  or one line per holding). Crypto can be summed across every venue Chartizer reads (Coinbase, Kraken, Binance, OKX,
+  Hyperliquid; perpetuals optional), with a wash-trading filter that drops a venue's bar when its volume per unit of
+  price range is far above the other venues' (3 robust standard deviations); venues can be left out, and the legend
+  says which were counted or filtered
+
+## Drawings, compares and formulas
+
+- Drawing tools with magnet mode (the magnet in the tool capsule, or hold ⌘: points snap to the high, low, open or
+  close), compare symbols, formula symbols (e.g. `AAPL/COST`)
+- Date & price range labels move out of the way: past the end the range points to, else the other end, inside, or
+  stepped further out, never over another range's label, a drawing's label, the legend or the drawing tools.
+
+## Watchlists and search
+
+- Watchlists with sections, drag-to-reorder lists and rows, resizable columns, ticker logos, delayed-feed badges
+- Watchlist: the chart's symbol has the app's soft capsule highlight; clicking a row never scrolls the list, and a
+  symbol picked elsewhere (typed, searched, from MCP) is scrolled into view only when it's off-screen; ↑ / ↓ step
+  through the symbols. Removing a row from the keyboard takes ⌘⌫ (a plain Delete no longer does).
+- Symbol search: each result has + (add to the watchlist, into a section, or to another list; a check when it's
+  already there) and the compare button (the toolbar's ⊕). Return opens, ⌘Return compares, ⌥Return adds. Symbols
+  already in a watchlist show their name and a list icon. `open_panel` with `search` takes a `query`.
+
+## Data
+
+- Pre-market / after-hours bars and quotes for US stocks
+- Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
+  e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
+  menu under the chart (iPhone: ⋯ → Data source). The default joins older daily history from the exchange that goes
+  back furthest, only where the two agree within 1%.
 - CFD-style index names (NAS100 / US100 / USTEC, US500 / SPX500, US30, US2000, with or without a broker prefix such as
   `CAPITALCOM:`) pick their source like a crypto coin, from the label at the chart's bottom left: the Hyperliquid
   perpetual (trade.xyz XYZ100 and SP500: free, live around the clock, history from late 2025), the CME front-month
@@ -66,8 +114,13 @@ Where each platform stands: [parity.md](parity.md).
   the CME NKD future (Nikkei only: live from a connected broker that carries it, otherwise Yahoo, 10 minutes late)
   and the cash index (Nikkei 225 from Yahoo, KOSPI 200 from CNBC, both 20 minutes late). The plain names keep their
   meaning: NIKKEI / NI225 / ^N225 the cash Nikkei 225, KOSPI / ^KS11 the KOSPI Composite.
-- Date & price range labels move out of the way: past the end the range points to, else the other end, inside, or
-  stepped further out, never over another range's label, a drawing's label, the legend or the drawing tools.
+- Earnings and dividend markers with reported vs. estimate details
+
+## Financials, options and futures
+
+- Financials sheet: overview, earnings, estimates, dividends, income statement. Estimates reach about 5 quarters
+  and 2–4 fiscal years ahead (Yahoo, plus Nasdaq for EPS further out when the two agree). Quarters reported but not
+  filed yet take revenue from the earnings release
 - Dividends tab: dividends per share by quarter or by year (the current year marked YTD), special dividends flagged.
   Adjusted (per today's share) or As paid; the note names the splits, including spinoffs the data books as splits.
   `get_financials` returns `dividends_by_quarter`, `dividends_by_year`, `dividends_by_year_as_paid`, `splits` and
@@ -75,15 +128,17 @@ Where each platform stands: [parity.md](parity.md).
   period with a published consensus (about five quarters and four years of EPS, two of revenue) and never extrapolate.
 - Financials, Options and the futures curve: click the panel's title (company name ⌄) to switch to another symbol in
   place: type to search, or pick from the current watchlist. The chart follows. `open_panel` takes a `symbol`.
-- Symbol search: each result has + (add to the watchlist, into a section, or to another list; a check when it's
-  already there) and the compare button (the toolbar's ⊕). Return opens, ⌘Return compares, ⌥Return adds. Symbols
-  already in a watchlist show their name and a list icon. `open_panel` with `search` takes a `query`.
-- Dates are typed (1/15/2024, 2024-01-15, Jan 15 2024, 15 Jan 24, in your locale or ISO; ↑ / ↓ step a day), picked
-  from a calendar that opens on the field's month, or set from presets (start of the year, 1 / 3 / 5 / 10 years ago):
-  the portfolio start and the VWAP anchor.
-- Watchlist: the chart's symbol has the app's soft capsule highlight; clicking a row never scrolls the list, and a
-  symbol picked elsewhere (typed, searched, from MCP) is scrolled into view only when it's off-screen; ↑ / ↓ step
-  through the symbols. Removing a row from the keyboard takes ⌘⌫ (a plain Delete no longer does).
+- Options (⌘O): chain with bid/ask/last/volume/open interest, IV and greeks (pick the columns; ±15 strikes or All
+  strikes), and a strategy builder: click an ask to buy or a bid to sell, or start from one of 35 strategies in the
+  Strategies menu (single legs, covered/collar, verticals, straddles/strangles, condors and butterflies, ratios and
+  backspreads, synthetics, jade lizard, calendars and diagonals), with short strikes picked by delta. Payoff at expiry and on any date with an IV change, max profit/loss, breakevens, probability of
+  profit, position greeks (delta, gamma, theta, vega, rho). Zoom the payoff chart with scroll or pinch, drag to pan,
+  drag an axis to scale it, double-click to reset; the zoom is saved with the strategy. Strategies are saved in strategies.json. Stocks, ETFs and indices from a connected broker that serves chains, else Yahoo; BTC and
+  ETH from Deribit; futures have no free chain, so their legs are priced with Black-76 from a volatility you set.
+- Futures curve with historical overlays
+
+## Portfolios
+
 - Portfolios as symbols: a starting composition (holdings with weights, long or short, a start date and value) charted
   as `PF:NAME` anywhere a symbol goes (chart, watchlist, compare, grid panes). Buy-and-hold from the first open, so the
   weights drift; optional monthly / quarterly / yearly rebalancing, dividends paid into cash, holdings in other
@@ -94,6 +149,9 @@ Where each platform stands: [parity.md](parity.md).
   holding's P&L; Open Chart saves and charts. Each holding's currency comes from its quotes (pence and other minor
   units included), with a per-holding override. Saved portfolios also appear in an automatic, read-only
   **Portfolios** watchlist (right-click → Edit portfolio…)
+
+## Screener
+
 - Screener (the funnel button; in the chart menu on the phones): finds stocks by what you ask of them. A screen is a
   universe (US stocks, US ETFs, the S&P 500, the Nasdaq 100, the members of a sector fund such as XLK or XLF, or one
   of your watchlists), a timeframe, up to 20 filters and a sort. The timeframe (hourly, daily or weekly; daily unless
@@ -113,34 +171,3 @@ Where each platform stands: [parity.md](parity.md).
   beyond the 52-week numbers) are checked on the first 300 of them, which the window says when it applies. Growth,
   margins, return on equity, debt, sector and exchange filter US stocks and ETFs only and show no column.
   "Reset to defaults" forgets your saved screens.
-- Net Dollar Volume indicator: volume × typical price, so assets add up; for a portfolio, long minus short (or gross,
-  or one line per holding). Crypto can be summed across every venue Chartizer reads (Coinbase, Kraken, Binance, OKX,
-  Hyperliquid; perpetuals optional), with a wash-trading filter that drops a venue's bar when its volume per unit of
-  price range is far above the other venues' (3 robust standard deviations); venues can be left out, and the legend
-  says which were counted or filtered
-- The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
-  can sit above the chart; drag a divider to resize
-- Drawing tools with magnet mode (the magnet in the tool capsule, or hold ⌘: points snap to the high, low, open or
-  close), compare symbols, formula symbols (e.g. `AAPL/COST`)
-- Watchlists with sections, drag-to-reorder lists and rows, resizable columns, ticker logos, delayed-feed badges
-- Pre-market / after-hours bars and quotes for US stocks
-- Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
-  e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
-  menu under the chart (iPhone: ⋯ → Data source). The default joins older daily history from the exchange that goes
-  back furthest, only where the two agree within 1%.
-- Earnings and dividend markers with reported vs. estimate details
-- Financials sheet: overview, earnings, estimates, dividends, income statement. Estimates reach about 5 quarters
-  and 2–4 fiscal years ahead (Yahoo, plus Nasdaq for EPS further out when the two agree). Quarters reported but not
-  filed yet take revenue from the earnings release
-- Futures curve with historical overlays
-- Options (⌘O): chain with bid/ask/last/volume/open interest, IV and greeks (pick the columns; ±15 strikes or All
-  strikes), and a strategy builder: click an ask to buy or a bid to sell, or start from one of 35 strategies in the
-  Strategies menu (single legs, covered/collar, verticals, straddles/strangles, condors and butterflies, ratios and
-  backspreads, synthetics, jade lizard, calendars and diagonals), with short strikes picked by delta. Payoff at expiry and on any date with an IV change, max profit/loss, breakevens, probability of
-  profit, position greeks (delta, gamma, theta, vega, rho). Zoom the payoff chart with scroll or pinch, drag to pan,
-  drag an axis to scale it, double-click to reset; the zoom is saved with the strategy. Strategies are saved in strategies.json. Stocks, ETFs and indices from Yahoo, BTC and
-  ETH from Deribit; futures have no free chain, so their legs are priced with Black-76 from a volatility you set.
-- Several charts per window (presets up to 16 and custom rows × columns; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
-  Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
-  (marked with a pin, click it to go back). Sync options: symbol, same timeframe, crosshair, time range.
-  The window grid is saved in windows.json and in saved layouts.

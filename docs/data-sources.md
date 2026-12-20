@@ -78,6 +78,10 @@ price on the bar its trade falls in, by the trade's own time).
 | Tradier | real-time | yes | chains with greeks | API access token |
 | Alpaca | IEX on the free plan (SIP if you pay) | yes | — | API key ID and secret |
 | Interactive Brokers (Mac, Linux, Windows) | your IBKR subscriptions | yes | — (Yahoo) | IBKR's Client Portal Gateway running on the same computer, signed in at https://localhost:5000 in the browser |
+| Public | real-time | — (Yahoo) | chains with greeks | your Public account's secret key (and the account ID, optional) |
+| Webull | real-time with Webull's OpenAPI market-data subscription | yes | — (Yahoo) | OpenAPI app key and secret; where the key has it, a one-time approval in the Webull app |
+| TradeStation | real-time | yes, any bar size | — (Yahoo) | your API key and secret, then a browser sign-in; normally lasts until you revoke it |
+| moomoo (Mac, Linux, Windows) | your moomoo subscriptions | yes | — (Yahoo) | moomoo's OpenD program running on the same computer, signed in with your moomoo login |
 
 **When a sign-in ends.** Chartizer never stores or types your broker password, and never automates a broker's login
 page: you sign in on the broker's own page, in your browser. What it does instead: while the app runs it keeps sign-ins
@@ -98,5 +102,9 @@ needs reconnecting (`list_data_sources`, `sign_in`) but can't reconnect it.
 | tastytrade | nothing on a schedule (refresh tokens don't expire) | only if you delete the grant or regenerate the secret | the 15-minute access token | paste a new refresh token (Create Grant) |
 | Tradier | nothing (token lasts until regenerated) | — | — | paste the new token |
 | Alpaca | nothing (keys last until regenerated) | — | — | paste the new keys |
+| Public | nothing (until the secret key is revoked) | — | the 1-hour access token | paste a new secret key |
+| Webull | the two-step token | after 15 idle days | — | Connect again and approve in the Webull app |
+| TradeStation | refresh token | never by default (daily on a key set to rotating tokens) | the 20-minute access token | Reconnect: approve on TradeStation's page, paste the address it ends on |
+| moomoo | OpenD's own sign-in | when OpenD says so | — | sign in to OpenD, then Connect |
 
 **Connecting a broker.** The steps for each broker (where to get its keys, what to paste, what to expect) are in the app: Settings → Data Sources → the broker's ⓘ.
