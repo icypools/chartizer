@@ -16,6 +16,9 @@ extension RustCoreTests {
         var diffs: [String] = []
         for row in fx["delays"] as! [[String: Any]] {
             let raw = row["raw"] as! String
+            // Commodity names (GOLD, USOIL, CL1! …) gained a choice of sources after the recording: they are checked
+            // in the core's tests (index_families.rs), not against the recorded "no sources".
+            if IndexCFD.family(raw)?.cash.isEmpty == true { continue }
             var a = clock
             a["raw"] = raw
             a["choice"] = row["choice"]!
@@ -50,8 +53,16 @@ extension RustCoreTests {
 
     /// The wrappers: no pick saved and no broker in the test run, so automatic.
     func testIndexWrappers() {
-        XCTAssertEqual(IndexCFD.families.map(\.name), ["Nasdaq 100", "S&P 500", "Dow Jones 30", "Russell 2000", "Nikkei 225", "KOSPI 200"])
-        XCTAssertEqual(IndexCFD.hip3Perps.map(\.1), ["XYZ100", "SP500", "JP225", "KR200"])
+        XCTAssertEqual(IndexCFD.families.map(\.name), ["Nasdaq 100", "S&P 500", "Dow Jones 30", "Russell 2000", "Nikkei 225", "KOSPI 200",
+                                                       "WTI Crude Oil", "Brent Crude Oil", "Natural Gas", "Gold", "Silver", "Copper", "Platinum",
+                                                       "Palladium", "Heating Oil"])
+        XCTAssertEqual(IndexCFD.hip3Perps.map(\.1), ["XYZ100", "SP500", "JP225", "KR200", "CL", "BRENTOIL", "NATGAS", "GOLD", "SILVER", "COPPER",
+                                                     "PLATINUM", "PALLADIUM", "HO"])
+        // A commodity: its future unless the perpetual is picked; no cash market.
+        XCTAssertEqual(IndexCFD.family("USOIL")?.name, "WTI Crude Oil")
+        XCTAssertEqual(IndexCFD.family("CL1!")?.kinds, [.perp, .futures])
+        XCTAssertEqual(IndexCFD.effective("GOLD"), "GC1!")
+        XCTAssertFalse(IndexCFD.perpBacked("GOLD"))
         XCTAssertEqual(IndexCFD.markQuoted, ["xyz:JP225", "xyz:KR200"])
         XCTAssertEqual(IndexCFD.family("JP225")?.name, "Nikkei 225")
         XCTAssertEqual(IndexCFD.family("KOSPI200")?.name, "KOSPI 200")

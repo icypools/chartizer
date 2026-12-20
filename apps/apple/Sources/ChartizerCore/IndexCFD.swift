@@ -9,6 +9,8 @@ import SwiftUI
 /// The pick is saved per symbol in prefs.json ("index.feeds", so it syncs). Without one: futures when a connected
 /// broker carries them, else the perpetual, else the cash index (Nikkei 225 and KOSPI 200: the perpetual first, quoted
 /// at its mark price). One source per chart: they're never spliced together.
+/// Commodities (USOIL, GOLD, NATURALGAS, CL1!, GC1! …) have the same choice between their front-month future and
+/// trade.xyz's perpetual; they stay on the future unless the perpetual is picked or the future doesn't answer.
 /// The families, the pick's rules, the titles and the freshness line are the Rust core's (chartizer_core::feeds,
 /// symbols.rs); Swift reads the saved pick and asks BrokerHub whether a connected broker carries the future.
 enum IndexCFD {
@@ -27,7 +29,8 @@ enum IndexCFD {
         let perp: String?          // HYPERLIQUID:<base>USD.P, a market listed in hip3Perps
 
         func symbol(_ k: Kind) -> String? {
-            switch k { case .perp: perp; case .futures: futures; case .cash: cash }
+            // A commodity (USOIL, GOLD, CL1! …) has a future and a perpetual, no cash market.
+            switch k { case .perp: perp; case .futures: futures; case .cash: cash.isEmpty ? nil : cash }
         }
         var kinds: [Kind] { Kind.allCases.filter { symbol($0) != nil } }
     }

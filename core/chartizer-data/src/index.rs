@@ -34,8 +34,22 @@ pub fn futures_broker(f: &IndexFamily) -> Option<&'static str> {
 
 /// The symbol whose prices an index name shows, or None for any other symbol.
 pub fn effective(raw: &str) -> Option<&'static str> {
-    let f = symbols::index_family(raw)?;
+    let f = symbols::feed_family(raw)?;
     feeds::index_effective(raw, choice(raw).as_deref(), futures_broker(f).is_some())
+}
+
+/// The market to read `raw` from, when that is another symbol than `raw` itself (CL1! on its future is CL1!).
+pub fn redirect(raw: &str) -> Option<&'static str> {
+    effective(raw).filter(|e| !e.eq_ignore_ascii_case(raw.rsplit(':').next().unwrap_or(raw)))
+}
+
+/// A commodity's perpetual, to fall back on when its future doesn't answer and nothing was picked (USOIL, CL1! …).
+pub fn fallback(raw: &str) -> Option<&'static str> {
+    let f = symbols::feed_family(raw).filter(|f| f.is_commodity())?;
+    if choice(raw).is_some() || effective(raw) == f.perp {
+        return None;
+    }
+    f.perp
 }
 
 /// When the futures session that `now` belongs to opened: the latest 5 PM Central on a Sunday to Thursday (CME's
@@ -101,7 +115,7 @@ pub fn feed_delay(raw: &str) -> Option<FeedDelay> {
 /// An index name's sources for the Feed menu and AI control's list_index_feeds (Control.swift's answer): the pick
 /// ("automatic" when none), what automatic means, the market in use and every source with its title and freshness.
 pub fn info(raw: &str) -> Option<Value> {
-    let f = symbols::index_family(raw)?;
+    let f = symbols::feed_family(raw)?;
     let live_via = futures_broker(f);
     let k = feeds::index_kind(raw, choice(raw).as_deref(), live_via.is_some())?;
     let now = Now::new(crate::net::now(), chrono_tz::America::New_York);
@@ -121,7 +135,7 @@ pub fn info(raw: &str) -> Option<Value> {
 /// prefs.json's text with an index name's pick set (`None`: automatic), and the picks loaded. Err with the reason
 /// when the name has no such source.
 pub fn set_choice(prefs_file: &str, raw: &str, kind: Option<&str>) -> Result<String, String> {
-    let f = symbols::index_family(raw).ok_or_else(|| format!("{raw} isn't an index name with sources; see list_index_feeds"))?;
+    let f = symbols::feed_family(raw).ok_or_else(|| format!("{raw} isn't an index or commodity name with sources; see list_index_feeds"))?;
     let k = match kind.map(|k| k.trim().to_lowercase()).filter(|k| k != "automatic" && k != "default") {
         None => None,
         Some(k) => Some(feeds::index_kind_named(&k).filter(|k| f.symbol(*k).is_some()).ok_or_else(|| {
@@ -176,6 +190,15 @@ mod tests {
         let t = set_choice(&t, "NAS100", Some("automatic")).unwrap();
         assert!(serde_json::from_str::<Value>(&t).unwrap().get("index.feeds").is_none());
         assert!(info("AAPL").is_none());
+        // A commodity: on its future unless the perpetual is picked; the perpetual is its fallback meanwhile.
+        assert_eq!((effective("USOIL"), redirect("USOIL"), fallback("USOIL")), (Some("CL1!"), Some("CL1!"), Some("HYPERLIQUID:CLUSD.P")));
+        assert_eq!((effective("CL1!"), redirect("CL1!"), fallback("cl1!")), (Some("CL1!"), None, Some("HYPERLIQUID:CLUSD.P")));
+        assert_eq!(info("USOIL").unwrap()["in_use_source"], "NYMEX CL futures");
+        let t = set_choice("{}", "CL1!", Some("perp")).unwrap();
+        assert_eq!((redirect("CL1!"), fallback("CL1!")), (Some("HYPERLIQUID:CLUSD.P"), None));
+        assert!(set_choice(&t, "CL1!", Some("cash")).unwrap_err().contains("WTI Crude Oil has perp, futures"));
+        set_choice(&t, "CL1!", None).unwrap();
+        assert!(fallback("NAS100").is_none() && fallback("AAPL").is_none());
         let s = json!({"funding_rate": 0.0000125, "funding_period": "1h", "open_interest_usd": 1.24e9});
         assert_eq!(perp_line(&s), "funding 0.0013%/1h · OI $1.24B");
         // Saturday 2026-12-19 11:00 Central: Friday's session, opened Thursday 17:00 Central (23:00 UTC).

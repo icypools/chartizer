@@ -486,8 +486,12 @@ impl IndexFamily {
         match k {
             IndexKind::Perp => self.perp,
             IndexKind::Futures => self.futures,
-            IndexKind::Cash => Some(self.cash),
+            IndexKind::Cash => Some(self.cash).filter(|c| !c.is_empty()),
         }
+    }
+    /// A commodity (WTI, gold …): a future and a perpetual, no cash index.
+    pub fn is_commodity(&self) -> bool {
+        self.cash.is_empty()
     }
     pub fn kinds(&self) -> Vec<IndexKind> {
         IndexKind::ALL.into_iter().filter(|k| self.symbol(*k).is_some()).collect()
@@ -495,7 +499,12 @@ impl IndexFamily {
 }
 
 /// HIP-3 market -> the base it's listed under (HYPERLIQUID:<base>USD.P).
-pub const HIP3_PERPS: [(&str, &str); 4] = [("xyz:XYZ100", "XYZ100"), ("xyz:SP500", "SP500"), ("xyz:JP225", "JP225"), ("xyz:KR200", "KR200")];
+pub const HIP3_PERPS: [(&str, &str); 13] = [
+    ("xyz:XYZ100", "XYZ100"), ("xyz:SP500", "SP500"), ("xyz:JP225", "JP225"), ("xyz:KR200", "KR200"),
+    // Commodities (the commodity families below).
+    ("xyz:CL", "CL"), ("xyz:BRENTOIL", "BRENTOIL"), ("xyz:NATGAS", "NATGAS"), ("xyz:GOLD", "GOLD"), ("xyz:SILVER", "SILVER"),
+    ("xyz:COPPER", "COPPER"), ("xyz:PLATINUM", "PLATINUM"), ("xyz:PALLADIUM", "PALLADIUM"), ("xyz:HO", "HO"),
+];
 
 /// HIP-3 markets that trade only a few times an hour: their quote is the venue's mark price (Hyperliquid's
 /// `markPx`, from its oracle and book), polled, not the last trade, and they're not streamed trade by trade. Their
@@ -507,7 +516,7 @@ pub fn hip3_mark_quoted(coin: &str) -> bool {
     HIP3_MARK_QUOTED.contains(&coin)
 }
 
-pub const INDEX_FAMILIES: [IndexFamily; 6] = [
+pub const INDEX_FAMILIES: [IndexFamily; 15] = [
     IndexFamily {
         name: "Nasdaq 100",
         aliases: &["NAS100", "US100", "USTEC", "USTECH", "NDX100", "NAS100USD", "USTECH100"],
@@ -563,6 +572,92 @@ pub const INDEX_FAMILIES: [IndexFamily; 6] = [
         country: "KR",
         perp_first: true,
     },
+    // Commodities: the front-month future (a connected broker's, else Yahoo's, 10 minutes late) or trade.xyz's
+    // perpetual on Hyperliquid (live around the clock, history from 2026). No cash market here (`cash` is empty).
+    // Automatic stays on the future: a perpetual isn't the front contract (natural gas's stood 13% from NG1! on
+    // 2026-12-19) and has a year of history; it is the pick for a live price and the fallback when the future
+    // doesn't answer.
+    IndexFamily {
+        name: "WTI Crude Oil",
+        aliases: &["USOIL", "CL1!"],
+        cash: "",
+        futures: Some("CL1!"),
+        perp: Some("HYPERLIQUID:CLUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Brent Crude Oil",
+        aliases: &["UKOIL", "SPOTBRENT", "BZ1!"],
+        cash: "",
+        futures: Some("BZ1!"),
+        perp: Some("HYPERLIQUID:BRENTOILUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Natural Gas",
+        aliases: &["NATURALGAS", "NG1!"],
+        cash: "",
+        futures: Some("NG1!"),
+        perp: Some("HYPERLIQUID:NATGASUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Gold",
+        aliases: &["GOLD", "GC1!"],
+        cash: "",
+        futures: Some("GC1!"),
+        perp: Some("HYPERLIQUID:GOLDUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Silver",
+        aliases: &["SILVER", "SI1!"],
+        cash: "",
+        futures: Some("SI1!"),
+        perp: Some("HYPERLIQUID:SILVERUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Copper",
+        aliases: &["COPPER", "HG1!"],
+        cash: "",
+        futures: Some("HG1!"),
+        perp: Some("HYPERLIQUID:COPPERUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Platinum",
+        aliases: &["PLATINUM", "PL1!"],
+        cash: "",
+        futures: Some("PL1!"),
+        perp: Some("HYPERLIQUID:PLATINUMUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Palladium",
+        aliases: &["PA1!"],
+        cash: "",
+        futures: Some("PA1!"),
+        perp: Some("HYPERLIQUID:PALLADIUMUSD.P"),
+        country: "",
+        perp_first: false,
+    },
+    IndexFamily {
+        name: "Heating Oil",
+        aliases: &["HO1!"],
+        cash: "",
+        futures: Some("HO1!"),
+        perp: Some("HYPERLIQUID:HOUSD.P"),
+        country: "",
+        perp_first: false,
+    },
 ];
 
 /// Cash indices CNBC serves with their full history where Yahoo keeps only days of it (Yahoo's ^KS200 has
@@ -577,6 +672,12 @@ pub fn cnbc_index(raw: &str) -> Option<&'static str> {
 
 /// The family of an index name, with or without a broker prefix (CAPITALCOM:NAS100, OANDA:NAS100USD).
 pub fn index_family(raw: &str) -> Option<&'static IndexFamily> {
+    feed_family(raw).filter(|f| !f.is_commodity())
+}
+
+/// The family of a name with a choice of markets: an index name (`index_family`) or a commodity's (USOIL, GOLD,
+/// CL1!, GC1! …).
+pub fn feed_family(raw: &str) -> Option<&'static IndexFamily> {
     let r = raw.to_uppercase();
     if r.ends_with(".P") {
         return None;
@@ -609,7 +710,12 @@ pub fn index_source_title(f: &IndexFamily, k: IndexKind) -> String {
                 format!("Hyperliquid perp (trade.xyz {base})")
             }
         }
-        IndexKind::Futures => format!("CME {} futures", f.futures.map(|s| s.replace("1!", "")).unwrap_or_default()),
+        IndexKind::Futures => {
+            let root = f.futures.map(|s| s.replace("1!", "")).unwrap_or_default();
+            // A commodity's own exchange (NYMEX CL, COMEX GC); the index futures are CME's.
+            let exchange = if f.is_commodity() { crate::futures::ROOTS.iter().find(|r| r.0 == root).map(|r| r.2).unwrap_or("CME") } else { "CME" };
+            format!("{exchange} {root} futures")
+        }
         IndexKind::Cash => format!("{} cash index", f.name),
     }
 }

@@ -118,6 +118,10 @@ pub fn feed_delay(raw: &str, effective: Option<&str>, now: Now) -> Option<FeedDe
 /// cash index; for a family whose perpetual comes first (`perp_first`: Nikkei 225, KOSPI 200) the perpetual, else
 /// the futures, else the cash index.
 pub fn index_automatic(f: &IndexFamily, futures_live: bool) -> IndexKind {
+    // A commodity stays on its future, live from a broker or delayed (symbols.rs says why).
+    if f.is_commodity() && f.futures.is_some() {
+        return IndexKind::Futures;
+    }
     if f.perp_first && f.perp.is_some() {
         return IndexKind::Perp;
     }
@@ -133,7 +137,7 @@ pub fn index_kind_named(s: &str) -> Option<IndexKind> {
 
 /// The market an index name shows: the pick (`choice`, prefs.json "index.feeds"), if the family has it, else automatic.
 pub fn index_kind(raw: &str, choice: Option<&str>, futures_live: bool) -> Option<IndexKind> {
-    let f = symbols::index_family(raw)?;
+    let f = symbols::feed_family(raw)?;
     if let Some(c) = choice.and_then(index_kind_named) {
         if f.symbol(c).is_some() {
             return Some(c);
@@ -144,7 +148,7 @@ pub fn index_kind(raw: &str, choice: Option<&str>, futures_live: bool) -> Option
 
 /// The symbol whose prices an index name shows (HYPERLIQUID:XYZ100USD.P, NQ1!, NDX), or None for any other symbol.
 pub fn index_effective(raw: &str, choice: Option<&str>, futures_live: bool) -> Option<&'static str> {
-    let f = symbols::index_family(raw)?;
+    let f = symbols::feed_family(raw)?;
     f.symbol(index_kind(raw, choice, futures_live)?)
 }
 

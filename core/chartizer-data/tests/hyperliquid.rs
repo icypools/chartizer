@@ -32,10 +32,12 @@ fn as_swift_did() {
     let a = v("swift-answers.json").unwrap();
     for (s, m) in [("spotMeta.json", "meta.json"), ("spotMeta-edge.json", "meta-edge.json"), ("meta.json", "spotMeta.json")] {
         let got: Map<String, Value> = hl::parse_markets(v(s).as_ref(), v(m).as_ref()).into_iter().map(|(k, id)| (k, json!([id, id]))).collect();
-        // Added after the recording: the Nikkei 225 and KOSPI 200 perpetuals (HIP3_PERPS), listed whatever the answers.
+        // Added after the recording: the Nikkei 225 and KOSPI 200 perpetuals and the commodity ones (HIP3_PERPS),
+        // listed whatever the answers.
         let mut want = a[format!("markets:{s}+{m}")].as_object().unwrap().clone();
-        for (k, id) in [("JP225/USD.P", "xyz:JP225"), ("KR200/USD.P", "xyz:KR200")] {
-            assert!(want.insert(k.into(), json!([id, id])).is_none(), "{k} recorded");
+        for (id, base) in &chartizer_core::symbols::HIP3_PERPS[2..] {
+            let k = format!("{base}/USD.P");
+            assert!(want.insert(k.clone(), json!([id, id])).is_none(), "{k} recorded");
         }
         assert_eq!(Value::Object(got), Value::Object(want), "{s}+{m}");
     }

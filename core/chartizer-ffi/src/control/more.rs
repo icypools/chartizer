@@ -1273,7 +1273,7 @@ fn pending(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             chartizer_data::crypto::load_feeds(&prefs_text(ctx));
             chartizer_data::index::info(&sym).ok_or_else(|| {
                 let all: Vec<&str> = chartizer_core::symbols::INDEX_FAMILIES.iter().flat_map(|f| f.aliases.iter().copied()).collect();
-                format!("{sym} isn't an index name with sources ({})", all.join(", "))
+                format!("{sym} isn't an index or commodity name with sources ({})", all.join(", "))
             })
         }
         _ => {

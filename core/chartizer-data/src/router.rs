@@ -81,10 +81,23 @@ fn cap_symbol(s: &str) -> String {
 /// Yahoo's intraday stray zero-volume prints pulled back into line.
 pub fn leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
     // An index name (NAS100, US500) shows the market picked for it: a perpetual, the future or the cash index.
-    if let Some(e) = index::effective(symbol) {
-        return leaf_bars(e, interval, r, notes);
+    if let Some(e) = index::redirect(symbol) {
+        return match leaf_bars(e, interval, r, notes) {
+            // A commodity whose future doesn't answer: its perpetual.
+            Err(err) => match index::fallback(symbol).filter(|p| *p != e) {
+                Some(p) => leaf_bars(p, interval, r, notes).map_err(|_| err),
+                None => Err(err),
+            },
+            ok => ok,
+        };
     }
-    let raw = raw_leaf_bars(symbol, interval, r, notes)?;
+    let raw = match raw_leaf_bars(symbol, interval, r, notes) {
+        Ok(b) if !b.is_empty() => b,
+        other => match index::fallback(symbol) {
+            Some(p) => return leaf_bars(p, interval, r, notes).or(other),
+            None => other?,
+        },
+    };
     let src = source(symbol);
     let stable = matches!(symbols::cap_series(symbol), Some("USDT" | "USDC"));
     Ok(clean(&raw, src == Source::Yahoo || src == Source::Cnbc || (src == Source::Cap && !stable), src == Source::Yahoo && interval.is_intraday()))
@@ -148,7 +161,7 @@ fn spawn_map<T: Send + 'static>(syms: Vec<String>, f: fn(&str) -> Option<T>) -> 
 
 /// Plain symbols' quotes, grouped by source and fetched side by side; a symbol nothing answers is left out.
 pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<String, Quote> {
-    let index: Vec<(String, &'static str)> = symbols0.iter().filter_map(|s| index::effective(s).map(|e| (s.clone(), e))).collect();
+    let index: Vec<(String, &'static str)> = symbols0.iter().filter_map(|s| index::redirect(s).map(|e| (s.clone(), e))).collect();
     if !index.is_empty() {
         let mut ask: Vec<String> = symbols0.iter().filter(|s| !index.iter().any(|(k, _)| k == *s)).cloned().collect();
         for (_, e) in &index {
@@ -168,6 +181,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
                 out.insert(s, q);
             }
         }
+        fill_fallbacks(symbols0, &mut out, r, notes);
         return out;
     }
     let mut by: HashMap<Source, Vec<String>> = HashMap::new();
@@ -211,6 +225,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
             out.entry(k).or_insert(q);
         }
     }
+    fill_fallbacks(symbols0, &mut out, r, notes);
     // Whether each price moved since the last answer (pace.rs: a moving price keeps the open cadence).
     for (k, q) in &out {
         let newest = match (q.ext, q.ext_time, q.time) {
@@ -221,6 +236,27 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
         crate::pace::note_price(k, newest);
     }
     out
+}
+
+/// A commodity whose future gave no quote (USOIL, CL1! …; nothing picked): its perpetual's, the day's change from
+/// the futures session's open like an index name on a perpetual.
+fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, r: Route, notes: &mut Notes) {
+    let missing: Vec<(String, &'static str)> =
+        symbols0.iter().filter(|s| !out.contains_key(*s)).filter_map(|s| index::fallback(s).map(|p| (s.clone(), p))).collect();
+    if missing.is_empty() {
+        return;
+    }
+    let mut perps: Vec<String> = missing.iter().map(|(_, p)| p.to_string()).collect();
+    perps.dedup();
+    let got = leaf_quotes(&perps, r, notes);
+    for (s, p) in missing {
+        if let Some(mut q) = got.get(p).cloned() {
+            if let Some(open) = index::session_reference(p).filter(|x| *x > 0.0) {
+                q.previous_close = open;
+            }
+            out.insert(s, q);
+        }
+    }
 }
 
 /// Brokers first, in order, for what they carry; Yahoo for the rest (its names and currencies noted).

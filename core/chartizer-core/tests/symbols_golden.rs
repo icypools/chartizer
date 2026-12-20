@@ -141,7 +141,9 @@ fn symbols_match_swift() {
 
     // Families added after the recording (declared here, checked in tests/index_families.rs); the recorded ones
     // must answer as recorded.
-    const ADDED: [&str; 2] = ["Nikkei 225", "KOSPI 200"];
+    const ADDED: [&str; 11] = [
+        "Nikkei 225", "KOSPI 200", "WTI Crude Oil", "Brent Crude Oil", "Natural Gas", "Gold", "Silver", "Copper", "Platinum", "Palladium", "Heating Oil",
+    ];
     let recorded: Vec<&IndexFamily> = INDEX_FAMILIES.iter().filter(|f| !ADDED.contains(&f.name)).collect();
     assert_eq!(recorded.len() + ADDED.len(), INDEX_FAMILIES.len());
     let titles = g["index_titles"].as_array().unwrap();

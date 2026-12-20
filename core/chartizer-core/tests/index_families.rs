@@ -29,7 +29,7 @@ fn names_and_aliases() {
     }
     // The canonical names (first alias) the owner's watchlist rows use.
     let names: Vec<(&str, &str)> = INDEX_FAMILIES.iter().map(|f| (f.name, f.aliases[0])).collect();
-    assert_eq!(&names[4..], [("Nikkei 225", "JP225"), ("KOSPI 200", "KR200")]);
+    assert_eq!(&names[4..6], [("Nikkei 225", "JP225"), ("KOSPI 200", "KR200")]);
     // Index names, not crypto pairs.
     for raw in ["JP225", "JP225USD", "KR200", "KR200USD"] {
         assert_eq!(sm::crypto_product(raw), None, "{raw}");
@@ -115,4 +115,36 @@ fn titles_freshness_and_flags() {
     assert_eq!((d.0.as_str(), d.1.as_deref()), ("KOSPI 200 Index", Some("KRX")));
     // Exchange time zone of the KOSPI 200 cash index.
     assert_eq!(chartizer_core::timezones::exchange_zone_at("^KS200", n, &|_| false), chrono_tz::Asia::Seoul);
+}
+
+/// Commodities: a future or a perpetual, never an index name; automatic stays on the future.
+#[test]
+fn commodities_have_a_future_and_a_perpetual() {
+    for (raw, name, fut, perp) in [
+        ("USOIL", "WTI Crude Oil", "CL1!", "HYPERLIQUID:CLUSD.P"), ("CL1!", "WTI Crude Oil", "CL1!", "HYPERLIQUID:CLUSD.P"),
+        ("GOLD", "Gold", "GC1!", "HYPERLIQUID:GOLDUSD.P"), ("NATURALGAS", "Natural Gas", "NG1!", "HYPERLIQUID:NATGASUSD.P"),
+        ("UKOIL", "Brent Crude Oil", "BZ1!", "HYPERLIQUID:BRENTOILUSD.P"), ("PA1!", "Palladium", "PA1!", "HYPERLIQUID:PALLADIUMUSD.P"),
+    ] {
+        let f = sm::feed_family(raw).unwrap_or_else(|| panic!("{raw}"));
+        assert_eq!(f.name, name);
+        assert!(sm::index_family(raw).is_none(), "{raw} is no index name");
+        assert_eq!(f.kinds(), vec![IndexKind::Perp, IndexKind::Futures], "{raw}");
+        for live in [false, true] {
+            assert_eq!(feeds::index_effective(raw, None, live), Some(fut), "{raw} automatic");
+        }
+        assert_eq!(feeds::index_effective(raw, Some("perp"), false), Some(perp), "{raw} picked");
+        assert_eq!(feeds::index_effective(raw, Some("cash"), false), Some(fut), "{raw} has no cash market");
+        assert!(sm::HIP3_PERPS.iter().any(|(_, b)| perp == format!("HYPERLIQUID:{b}USD.P")), "{perp} listed");
+    }
+    // Not commodities with sources: other contracts, the soybean future (no perpetual), a stock.
+    for raw in ["CL2!", "CLZ6", "SOYBEAN", "ZS1!", "AAPL", "HYPERLIQUID:CLUSD.P", "NYMEX:CL1!"] {
+        assert!(sm::feed_family(raw).is_none(), "{raw}");
+    }
+    let t = |raw: &str, k| sm::index_source_title(sm::feed_family(raw).unwrap(), k);
+    assert_eq!(t("USOIL", IndexKind::Futures), "NYMEX CL futures");
+    assert_eq!(t("GOLD", IndexKind::Futures), "COMEX GC futures");
+    assert_eq!(t("GOLD", IndexKind::Perp), "Hyperliquid perp (trade.xyz GOLD)");
+    assert_eq!(t("NAS100", IndexKind::Futures), "CME NQ futures", "unchanged");
+    // The logo and the name stay the future's.
+    assert_eq!(logo::kind("GOLD", now()), logo::kind("GC1!", now()));
 }

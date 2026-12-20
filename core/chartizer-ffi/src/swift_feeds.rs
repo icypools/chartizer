@@ -16,7 +16,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             "hip3": HIP3_PERPS.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
             "markQuoted": symbols::HIP3_MARK_QUOTED,
         })),
-        "indexFamily" => Ok(json!({ "r": symbols::index_family(st(&v["raw"])).map(|f| f.name) })),
+        "indexFamily" => Ok(json!({ "r": symbols::feed_family(st(&v["raw"])).map(|f| f.name) })),
         "indexAutomatic" => family(v).map(|f| json!({ "r": feeds::index_automatic(f, v["live"].as_bool().unwrap_or(false)).name() })),
         "indexKind" => Ok(json!({ "r": feeds::index_kind(st(&v["raw"]), v["choice"].as_str(), v["live"].as_bool().unwrap_or(false)).map(|k| k.name()) })),
         "indexTitle" => family(v).and_then(|f| Ok(json!({ "r": symbols::index_source_title(f, kind(v)?) }))),

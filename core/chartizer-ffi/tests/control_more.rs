@@ -352,7 +352,7 @@ fn ported_commands() {
     assert_eq!(r["result"]["funding_period"], "1h", "{r}");
     assert!(r["result"]["line"].as_str().unwrap().starts_with("funding "), "{r}");
     assert!(run(None, &json!({"command": "get_perp_stats", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't a perpetual"));
-    assert!(run(None, &json!({"command": "list_index_feeds", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't an index name"));
+    assert!(run(None, &json!({"command": "list_index_feeds", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't an index or commodity name"));
     assert!(run(None, &json!({"command": "list_crypto_feeds", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't a crypto symbol"));
 
     // Export / import through a scratch settings folder.

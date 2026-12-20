@@ -435,6 +435,8 @@ The agent gets one tool for each feature:
 - **Crypto feeds:** `list_crypto_feeds`, `set_crypto_feed`, `get_perp_stats` (`describe_symbol` shows the bar sources).
 - **Index sources:** `list_index_feeds`, `set_index_feed` (`perp`, `futures`, `cash` or `automatic`) for CFD-style index names
   (NAS100, US500, US30, US2000, JP225, KR200 …); `get_perp_stats` works on an index showing its perpetual. `watchlist_add` takes `after`.
+  The same two tools pick a commodity's source (USOIL, UKOIL, NATURALGAS, GOLD, SILVER, COPPER, PLATINUM and their
+  front-month futures CL1!, BZ1!, NG1!, GC1!, SI1!, HG1!, PL1!, PA1!, HO1!): `futures` or `perp`.
 - **Symbol flags:** `list_flags` (the colors and every flagged symbol), `flag_symbol` (a color: red, blue, green,
   orange, purple, cyan, pink or an added one; `none` removes it), `unflag_all`, `add_flag_color` and
   `remove_flag_color` (colors of your own, up to 12); all undoable.
