@@ -113,6 +113,8 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             })
             .collect(),
     );
+    // The strip's refresh, for handlers built before it.
+    let lock_refresh: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let set_tool = {
         let (state, ui) = (state.clone(), ui.clone());
         Rc::new(move |tool: Option<String>| {
@@ -123,6 +125,22 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     };
     // Guards re-entry while refresh() sets the toggles.
     let syncing = Rc::new(std::cell::Cell::new(false));
+    // The cursor: lit while no tool is being placed; a click puts the tool down.
+    let cursor = gtk::ToggleButton::builder().child(&glyph("M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z")).tooltip_text("Cursor").css_classes(["flat"]).build();
+    {
+        let (set_tool, syncing, later) = (set_tool.clone(), syncing.clone(), lock_refresh.clone());
+        cursor.connect_toggled(move |_| {
+            if syncing.get() {
+                return;
+            }
+            set_tool(None);
+            if let Some(f) = later.borrow().clone() {
+                f();
+            }
+        });
+    }
+    bar.append(&cursor);
+    bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     for (name, b) in buttons.iter() {
         let (set_tool, name, syncing, refresh_later) = (set_tool.clone(), name.clone(), syncing.clone(), ());
         let _ = refresh_later;
@@ -152,7 +170,6 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         ui.actions.add_action(&a);
     }
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let lock_refresh: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let magnet = gtk::ToggleButton::builder()
         .child(&glyph(icons["magnet"].as_str().unwrap_or("")))
         .tooltip_text("Magnet: snap points to the nearest high, low, open or close")
@@ -203,14 +220,18 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     bar.append(&color);
     let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text("Delete drawing (Delete)").css_classes(["flat"]).visible(false).build();
     bar.append(&delete);
+    let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text("Remove all drawings on this symbol").css_classes(["flat"]).build();
+    bar.append(&clear);
     let refresh: Rc<dyn Fn()> = {
-        let (state, buttons, magnet, lock, color, delete, syncing, win) = (state.clone(), buttons.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), syncing.clone(), ui.actions.clone());
+        let (state, buttons, cursor, clear, magnet, lock, color, delete, syncing, win) = (state.clone(), buttons.clone(), cursor.clone(), clear.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), syncing.clone(), ui.actions.clone());
         Rc::new(move || {
             let ds: Value = state.borrow_mut().s.command(&json!({"cmd":"drawState"}));
             syncing.set(true);
             for (name, b) in buttons.iter() {
                 b.set_active(ds["tool"].as_str() == Some(name.as_str()));
             }
+            cursor.set_active(!ds["tool"].is_string());
+            clear.set_sensitive(ds["count"].as_u64().unwrap_or(0) > 0);
             magnet.set_active(ds["magnet"].as_bool().unwrap_or(false));
             let locked = ds["locked"].as_bool().unwrap_or(false);
             lock.set_active(locked);
@@ -232,6 +253,15 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         let (state, ui, refresh) = (state.clone(), ui.clone(), refresh.clone());
         delete.connect_clicked(move |_| {
             state.borrow_mut().s.command(&json!({"cmd":"deleteSelected"}));
+            settings::save(&state);
+            refresh();
+            ui.area.queue_draw();
+        });
+    }
+    {
+        let (state, ui, refresh) = (state.clone(), ui.clone(), refresh.clone());
+        clear.connect_clicked(move |_| {
+            state.borrow_mut().s.command(&json!({"cmd":"clearDrawings"}));
             settings::save(&state);
             refresh();
             ui.area.queue_draw();

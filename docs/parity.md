@@ -71,6 +71,7 @@ against the code of each shell on 2026-12-14.
 | Net Dollar Volume: one rule for leaving out a venue and for two markets of one venue | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 tests | A venue is left out when an excluded entry matches its code or title in any case; two markets of one venue (USD and USDT) add up. Core `net_volume::is_excluded` / `venue_plan` / `venue_sum`, which every shell calls (the Mac and iPhone through nvPlan / nvVenues, the others through chartizer-data) |
 | Compare symbols, formulas | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | |
 | Drawing tools (11), magnet, select / drag / delete / color, date & price range label | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI; iOS 2026-12-13 UI test | |
+| Drawing tools strip: a cursor button, lit while no tool is being placed, and "Remove all drawings on this symbol" | ✓ | ✓ | ✓ | open | open | 2026-12-20 Linux in the Ubuntu VM (both buttons on the strip; not clicked there) | iPhone: remove all is in its drawing bar, which shows only while drawing, so Done stands in for the cursor. Linux: draw_tools.rs, the core's `clearDrawings`. Open: 1 (Windows), Open: 2 (Android) |
 | Drawing tools strip folds to one button (AI: `set_preferences` `drawing_tools_folded`) | ✓ | n/a | ✓ | ✓ | ✓ | Mac; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | n/a: the iPhone's drawing bar shows only while drawing (from the pencil), so there is nothing to fold. |
 | Select a line, volume, profile or pane on the chart and remove it | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Visual order of what's under the pointer, Arrange all | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
@@ -128,9 +129,9 @@ A gap found later goes here as a numbered item in the owner's words, and its row
 1. Windows window layout and toolbar (2026-12-20): "treat the Mac OS app as sort of the canonical reference point, and
    then make sure that both Linux and Windows have everything in the toolbar, all the same features", each in its
    own OS's design language. Linux is done; Windows is audited once its VM is ready.
-2. Android chart corner (2026-12-20): found while bringing Linux to the Mac's chart; the owner's standing rule is that
-   "every user-facing feature or behaviour change lands on all five platforms". Android's time axis corner is empty;
-   the zone is picked in its settings only.
+2. Android chart (2026-12-20): found while bringing Linux to the Mac's chart; the owner's standing rule is that
+   "every user-facing feature or behaviour change lands on all five platforms". Android's time axis corner is empty
+   (the zone is picked in its settings only), and its drawing tools have no cursor button and no remove-all.
 
 ## Platform notes
 
