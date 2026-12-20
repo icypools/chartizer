@@ -1,4 +1,5 @@
-//! One row per instrument: two names of the same continuous future (USOIL and CL1!) are one row in a list.
+//! One row per instrument: two names of the same continuous future (USOIL and CL1!) are one row in a list, shown
+//! under the contract symbol (CL1!).
 use chartizer_core::watchlist::{instrument_key, one_row_each, Watchlist};
 
 #[test]
@@ -14,10 +15,20 @@ fn names_of_one_future_share_a_row() {
     let rows = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(
         one_row_each(rows(&["###MACRO", "USOIL", "GOLD", "###FUTURES", "CL1!", "NG1!", "CL2!", "NATURALGAS", "AAPL", "AAPL"])),
-        rows(&["###MACRO", "USOIL", "GOLD", "###FUTURES", "NG1!", "CL2!", "AAPL", "AAPL"])
+        rows(&["###MACRO", "CL1!", "GC1!", "###FUTURES", "NG1!", "CL2!", "AAPL", "AAPL"])
     );
-    let mut w = Watchlist { id: "x".into(), name: "L".into(), symbols: rows(&["USOIL"]) };
-    w.add("CL1!", None);
+    assert_eq!(
+        one_row_each(rows(&["CORN", "WHEAT", "SOYBEAN", "UKOIL", "TVC:USOIL", "COPPER", "PLATINUM", "SILVER", "US10Y", "DXY", "NAS100"])),
+        rows(&["ZC1!", "ZW1!", "ZS1!", "BZ1!", "CL1!", "HG1!", "PL1!", "SI1!", "US10Y", "DXY", "NAS100"])
+    );
+    let mut w = Watchlist { id: "x".into(), name: "L".into(), symbols: rows(&["CL1!"]) };
+    w.add("USOIL", None);
+    w.add("GOLD", None);
     w.add("ES1!", None);
-    assert_eq!(w.symbols, rows(&["USOIL", "ES1!"]));
+    assert_eq!(w.symbols, rows(&["CL1!", "GC1!", "ES1!"]));
+    // A flag set on the other name is the contract's.
+    let prefs = chartizer_core::flags::edit("{}", &serde_json::json!({"op": "set", "symbol": "usoil", "color": "red"})).unwrap();
+    assert!(prefs.contains("\"CL1!\""), "{prefs}");
+    let old: serde_json::Map<String, serde_json::Value> = serde_json::from_str(r#"{"watchlist.flags": {"GOLD": "blue"}}"#).unwrap();
+    assert_eq!(chartizer_core::flags::flags(&old).get("GC1!").and_then(|v| v.as_str()), Some("blue"));
 }

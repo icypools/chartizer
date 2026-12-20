@@ -52,7 +52,7 @@ fn one() -> i64 {
 pub fn defaults(id: String) -> Vec<Watchlist> {
     let s = [
         "###INDICES", "SPY", "QQQ", "DIA", "IWM", "###STOCKS", "AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "COST", "WMT",
-        "###CRYPTO", "COINBASE:BTCUSD", "COINBASE:ETHUSD", "###MACRO", "US10Y", "GOLD", "USOIL", "DXY",
+        "###CRYPTO", "COINBASE:BTCUSD", "COINBASE:ETHUSD", "###MACRO", "US10Y", "GC1!", "CL1!", "DXY",
     ];
     vec![Watchlist { id, name: "Watchlist".into(), symbols: s.iter().map(|x| x.to_string()).collect() }]
 }
@@ -110,12 +110,13 @@ pub fn instrument_key(symbol: &str) -> Option<String> {
     u.strip_suffix("1!").filter(|r| !r.is_empty()).map(|r| format!("{r}=F"))
 }
 
-/// A list's rows with one row per instrument: a later name of a future already in the list is dropped (the first
-/// stays where it is).
+/// A list's rows with one row per instrument, each future under its contract symbol (USOIL shows as CL1!): a later
+/// name of a future already in the list is dropped (the first stays where it is).
 pub fn one_row_each(symbols: Vec<String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     symbols
         .into_iter()
+        .map(|s| if is_header(&s) { s } else { crate::symbols::contract_symbol(&s) })
         .filter(|s| match instrument_key(s) {
             Some(k) if seen.contains(&k) => false,
             Some(k) => {
@@ -156,6 +157,7 @@ impl Watchlist {
 
     /// Adds a ticker at the end of a section, or at the very end when `section` is None. No duplicates.
     pub fn add(&mut self, symbol: &str, section: Option<&str>) {
+        let symbol = &crate::symbols::contract_symbol(symbol);
         let key = instrument_key(symbol);
         if symbol.is_empty() || self.symbols.iter().any(|s| s == symbol || (key.is_some() && instrument_key(s) == key)) {
             return;

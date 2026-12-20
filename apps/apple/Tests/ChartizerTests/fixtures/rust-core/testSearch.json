@@ -35,30 +35,36 @@
   },
   "changed" : {
     "search.assemble" : {
-      "commit" : "dev 2026-12-19",
-      "h" : "67176ee136d51a2c",
+      "commit" : "dev 2026-12-20",
+      "h" : "fe241f1da72d6444",
       "n" : 3168,
-      "why" : "Search ranking (owner, 2026-12-19): exact symbol, stocks and ETFs, futures and indexes, crypto and perps"
+      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and a commodity's other name (UKOIL, GOLD, CORN) finds the contract's name"
     },
     "search.assembleCont" : {
-      "commit" : "dev 2026-12-19",
-      "h" : "69678308074d8bc1",
+      "commit" : "dev 2026-12-20",
+      "h" : "30e277071a2dcd31",
       "n" : 2376,
-      "why" : "Search ranking (owner, 2026-12-19): exact symbol, stocks and ETFs, futures and indexes, crypto and perps"
+      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and a commodity's other name (UKOIL, GOLD, CORN) finds the contract's name"
     },
     "search.local" : {
-      "commit" : "e65d115",
-      "h" : "f2ec7b28e7d954c6",
+      "commit" : "dev 2026-12-20",
+      "h" : "72a20f630c0b22be",
       "n" : 88,
-      "why" : "Economic data in symbol search (e65d115): the curated FRED series are offered as FRED:<ID> hits"
+      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and a commodity's other name (UKOIL, GOLD, CORN) finds the contract's name"
     },
     "search.localNoNames" : {
-      "commit" : "e65d115",
-      "h" : "ea7bf4847cbf20c4",
+      "commit" : "dev 2026-12-20",
+      "h" : "64b353cbe766d97c",
       "n" : 88,
-      "why" : "Economic data in symbol search (e65d115): the curated FRED series are offered as FRED:<ID> hits"
+      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and a commodity's other name (UKOIL, GOLD, CORN) finds the contract's name"
+    },
+    "search.builtInName" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "d5cae39a8bbc8c15",
+      "n" : 485,
+      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and a commodity's other name (UKOIL, GOLD, CORN) finds the contract's name"
     }
   },
   "now" : 1797190358,
-  "zone" : "America\/New_York"
+  "zone" : "America/New_York"
 }

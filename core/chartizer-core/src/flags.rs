@@ -40,7 +40,8 @@ fn map_of(text: &str) -> Map<String, Value> {
 
 /// The flags in a prefs.json text: symbol → color (string entries only).
 pub fn flags(prefs: &Map<String, Value>) -> Map<String, Value> {
-    prefs.get(FLAGS_KEY).and_then(Value::as_object).map(|o| o.iter().filter(|(_, c)| c.is_string()).map(|(k, c)| (k.clone(), c.clone())).collect()).unwrap_or_default()
+    // A flag set on a commodity's other name (USOIL) is the contract's (CL1!), as its row shows.
+    prefs.get(FLAGS_KEY).and_then(Value::as_object).map(|o| o.iter().filter(|(_, c)| c.is_string()).map(|(k, c)| (crate::symbols::contract_symbol(k), c.clone())).collect()).unwrap_or_default()
 }
 
 /// The colors the person added, as "#RRGGBB".
@@ -79,7 +80,7 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
     let mut f = flags(&m);
     let mut c = custom(&m);
     let st = |k: &str| op[k].as_str().map(str::trim).filter(|s| !s.is_empty());
-    let sym = || st("symbol").map(crate::watchlist::normalize).filter(|s| !s.is_empty() && !crate::watchlist::is_header(s)).ok_or("symbol: a symbol".to_string());
+    let sym = || st("symbol").map(|s| crate::symbols::contract_symbol(&crate::watchlist::normalize(s))).filter(|s| !s.is_empty() && !crate::watchlist::is_header(s)).ok_or("symbol: a symbol".to_string());
     match op["op"].as_str().unwrap_or("") {
         "set" => {
             let col = color(st("color").unwrap_or("red"), &c)?;

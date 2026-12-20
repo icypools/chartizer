@@ -93,6 +93,17 @@ pub(crate) fn is_currency(s: &str) -> bool {
     CURRENCIES.contains(&s)
 }
 
+/// A commodity's other name as its continuous contract (USOIL → CL1!, GOLD → GC1!, CORN → ZC1!; an exchange prefix
+/// dropped): the one name every list, flag and search shows for that future. Anything else unchanged.
+pub fn contract_symbol(sym: &str) -> String {
+    let u = sym.to_uppercase();
+    let body = u.rsplit(':').next().unwrap_or("");
+    match yahoo_alias(body).and_then(|y| y.strip_suffix("=F")) {
+        Some(root) => format!("{root}1!"),
+        None => sym.to_string(),
+    }
+}
+
 /// Display symbols that map to a different Yahoo ticker.
 pub fn yahoo_alias(sym: &str) -> Option<&'static str> {
     Some(match sym {

@@ -30,7 +30,7 @@ pub const BUILT_IN: &[(&str, &str, &str, &str)] = &[
     ("CRYPTOCAP:ETH.D", "Ether dominance, %", "index", "ether eth dominance"),
     ("CRYPTOCAP:USDT.D", "Tether dominance, %", "index", "tether usdt dominance stablecoin"),
     ("CRYPTOCAP:USDT + CRYPTOCAP:USDC", "USDT + USDC market cap", "index", "stablecoin usdt usdc market cap"),
-    ("UKOIL", "Brent Crude Oil", "futures", "brent crude oil"),
+    ("BZ1!", "Brent Crude Oil Futures", "futures", "brent crude oil ukoil"),
     ("NG1!", "Natural Gas Futures", "futures", "natural gas natgas"),
     ("RB1!", "RBOB Gasoline Futures", "futures", "gasoline rbob"),
     ("GC1!", "Gold Futures", "futures", "gold xau"),
@@ -340,7 +340,7 @@ pub fn instrument_kind(s: &str, now: Now) -> &'static str {
 
 /// Name of a built-in instrument, e.g. US10Y → "US 10-Year Yield".
 pub fn built_in_name(s: &str) -> Option<&'static str> {
-    let u = s.to_uppercase();
+    let u = symbols::contract_symbol(&s.to_uppercase());
     BUILT_IN.iter().find(|r| r.0.to_uppercase() == u || symbols::display(r.0).to_uppercase() == u).map(|r| r.1)
 }
 
