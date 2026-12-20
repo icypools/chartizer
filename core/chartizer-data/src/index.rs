@@ -86,24 +86,39 @@ pub fn futures_hours(now: f64) -> crate::pace::Hours {
 /// The day's change of an index name shown from a perpetual (NAS100 on Hyperliquid): against the futures session's
 /// open at 5 PM Central, as the index's future on CME counts it, not the crypto day (00:00 UTC, or the last 24
 /// hours), so the row reads what the future's row reads. The price at the open comes from the perpetual's hourly
-/// bars, fetched once a session per market.
+/// bars, fetched once a session per market; a lookup that fails is tried again `REFERENCE_RETRY` later (every quote
+/// poll asks for the reference: without the wait a failing market's hourly bars were requested on each).
 pub fn session_reference(perp: &str) -> Option<f64> {
-    type Memo = std::collections::HashMap<String, (f64, f64)>;
-    static REF: OnceLock<Mutex<Memo>> = OnceLock::new();
-    let memo = REF.get_or_init(Default::default);
-    let open = futures_session_open(crate::net::now());
-    if let Some((at, p)) = memo.lock().ok().and_then(|m| m.get(perp).copied()) {
-        if at == open {
-            return Some(p);
+    static REF: OnceLock<Mutex<ReferenceMemo>> = OnceLock::new();
+    let now = crate::net::now();
+    let open = futures_session_open(now);
+    reference_with(REF.get_or_init(Default::default), perp, open, now, || {
+        let bars = crate::crypto::bars(perp, chartizer_core::Interval::H1).ok()?;
+        // The hour that starts at the open opens at the session's first price; without it, the last close before.
+        bars.iter().find(|b| b.time == open).map(|b| b.open).or_else(|| bars.iter().rev().find(|b| b.time < open).map(|b| b.close))
+    })
+}
+
+/// Seconds before a session reference that couldn't be read is asked for again.
+const REFERENCE_RETRY: f64 = 60.0;
+
+/// Per market: the session (its open) the entry is for, the price at that open (None: the lookup failed) and when
+/// it was looked up.
+type ReferenceMemo = std::collections::HashMap<String, (f64, Option<f64>, f64)>;
+
+/// `session_reference`'s memo: the price kept for the session, `lookup` run when there is none (a failed lookup
+/// at most every `REFERENCE_RETRY`).
+fn reference_with(memo: &Mutex<ReferenceMemo>, perp: &str, open: f64, now: f64, lookup: impl FnOnce() -> Option<f64>) -> Option<f64> {
+    if let Some((at, p, tried)) = memo.lock().ok().and_then(|m| m.get(perp).copied()) {
+        if at == open && (p.is_some() || (now - tried).abs() < REFERENCE_RETRY) {
+            return p;
         }
     }
-    let bars = crate::crypto::bars(perp, chartizer_core::Interval::H1).ok()?;
-    // The hour that starts at the open opens at the session's first price; without it, the last close before.
-    let p = bars.iter().find(|b| b.time == open).map(|b| b.open).or_else(|| bars.iter().rev().find(|b| b.time < open).map(|b| b.close))?;
+    let p = lookup();
     if let Ok(mut m) = memo.lock() {
-        m.insert(perp.to_string(), (open, p));
+        m.insert(perp.to_string(), (open, p, now));
     }
-    Some(p)
+    p
 }
 
 /// A symbol's delay badge.
@@ -199,6 +214,13 @@ mod tests {
         assert!(set_choice(&t, "CL1!", Some("cash")).unwrap_err().contains("WTI Crude Oil has perp, futures"));
         set_choice(&t, "CL1!", None).unwrap();
         assert!(fallback("NAS100").is_none() && fallback("AAPL").is_none());
+        // The session's reference: looked up once; a failed lookup again only after the wait, a new session at once.
+        let memo = Mutex::new(ReferenceMemo::new());
+        let asked = std::cell::Cell::new(0);
+        let ask = |open: f64, now: f64, answer: Option<f64>| reference_with(&memo, "P", open, now, || { asked.set(asked.get() + 1); answer });
+        assert_eq!((ask(100.0, 110.0, None), ask(100.0, 115.0, Some(7.0)), ask(100.0, 169.0, Some(7.0)), asked.get()), (None, None, None, 1));
+        assert_eq!((ask(100.0, 171.0, Some(7.0)), ask(100.0, 999.0, None), asked.get()), (Some(7.0), Some(7.0), 2));
+        assert_eq!((ask(200.0, 1000.0, Some(8.0)), asked.get()), (Some(8.0), 3));
         let s = json!({"funding_rate": 0.0000125, "funding_period": "1h", "open_interest_usd": 1.24e9});
         assert_eq!(perp_line(&s), "funding 0.0013%/1h · OI $1.24B");
         // Saturday 2026-12-19 11:00 Central: Friday's session, opened Thursday 17:00 Central (23:00 UTC).

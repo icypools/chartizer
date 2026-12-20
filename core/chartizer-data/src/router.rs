@@ -84,7 +84,8 @@ pub fn leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) 
     if let Some(e) = index::redirect(symbol) {
         return match leaf_bars(e, interval, r, notes) {
             // A commodity whose future doesn't answer: its perpetual.
-            Err(err) => match index::fallback(symbol).filter(|p| *p != e) {
+            // (Not when `e` falls back on that perpetual itself: the call above has just asked it.)
+            Err(err) => match index::fallback(symbol).filter(|p| *p != e && index::fallback(e) != Some(*p)) {
                 Some(p) => leaf_bars(p, interval, r, notes).map_err(|_| err),
                 None => Err(err),
             },
@@ -170,6 +171,8 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
             }
         }
         let mut out = leaf_quotes(&ask, r, notes);
+        // The perpetuals that call has just asked as fallbacks without an answer: not asked a second time below.
+        let tried: Vec<&'static str> = ask.iter().filter(|a| !out.contains_key(*a)).filter_map(|a| index::fallback(a)).collect();
         for (s, e) in index {
             if let Some(mut q) = out.get(e).cloned() {
                 // An index name on a perpetual: the day's change from the futures session's open (index.rs).
@@ -181,7 +184,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
                 out.insert(s, q);
             }
         }
-        fill_fallbacks(symbols0, &mut out, r, notes);
+        fill_fallbacks(symbols0, &mut out, &tried, r, notes);
         return out;
     }
     let mut by: HashMap<Source, Vec<String>> = HashMap::new();
@@ -225,7 +228,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
             out.entry(k).or_insert(q);
         }
     }
-    fill_fallbacks(symbols0, &mut out, r, notes);
+    fill_fallbacks(symbols0, &mut out, &[], r, notes);
     // Whether each price moved since the last answer (pace.rs: a moving price keeps the open cadence).
     for (k, q) in &out {
         let newest = match (q.ext, q.ext_time, q.time) {
@@ -239,10 +242,14 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
 }
 
 /// A commodity whose future gave no quote (USOIL, CL1! …; nothing picked): its perpetual's, the day's change from
-/// the futures session's open like an index name on a perpetual.
-fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, r: Route, notes: &mut Notes) {
-    let missing: Vec<(String, &'static str)> =
-        symbols0.iter().filter(|s| !out.contains_key(*s)).filter_map(|s| index::fallback(s).map(|p| (s.clone(), p))).collect();
+/// the futures session's open like an index name on a perpetual. `tried`: perpetuals this poll has already asked
+/// without an answer.
+fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, tried: &[&str], r: Route, notes: &mut Notes) {
+    let missing: Vec<(String, &'static str)> = symbols0
+        .iter()
+        .filter(|s| !out.contains_key(*s))
+        .filter_map(|s| index::fallback(s).filter(|p| !tried.contains(p)).map(|p| (s.clone(), p)))
+        .collect();
     if missing.is_empty() {
         return;
     }

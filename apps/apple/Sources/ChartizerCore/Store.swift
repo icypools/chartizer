@@ -1096,7 +1096,7 @@ final class Store {
     /// The flag colors sheet.
     var flagColorsShown = false
     @ObservationIgnored var lastFlagColor = "red"
-    @ObservationIgnored var flagCache: (key: String, palette: [FlagColor], hex: [String: String])?
+    @ObservationIgnored var flagCache: (flags: [String: String], colors: [String], palette: [FlagColor], hex: [String: String])?
 
     /// Collapsed sections, keyed "<list id>|<section name>".
     var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed"))

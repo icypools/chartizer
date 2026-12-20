@@ -21,16 +21,17 @@ extension Store {
 
     /// The colors to pick from and each flagged symbol's color.
     private func flagView() -> (palette: [FlagColor], hex: [String: String]) {
-        let key: String = flagPrefsText
-        if let c = flagCache, c.key == key { return (c.palette, c.hex) }
-        let v: [String: Any] = RustCore.call("flags", ["prefs": key]) ?? [:]
+        // Asked for every watchlist row drawn: the answer is kept for the flags it was made from (compared as they
+        // are; their JSON text only when they changed).
+        if let c = flagCache, c.flags == flags, c.colors == flagColors { return (c.palette, c.hex) }
+        let v: [String: Any] = RustCore.call("flags", ["prefs": flagPrefsText]) ?? [:]
         let palette: [FlagColor] = ((v["colors"] as? [[String: Any]]) ?? []).compactMap { c in
             guard let id = c["id"] as? String, let hex = c["hex"] as? String else { return nil }
             return FlagColor(id: id, name: c["name"] as? String ?? id, hex: hex, custom: c["custom"] as? Bool ?? false)
         }
         var hex: [String: String] = [:]
         for (s, f) in (v["flags"] as? [String: [String: Any]]) ?? [:] { hex[s] = f["hex"] as? String }
-        flagCache = (key, palette, hex)
+        flagCache = (flags, flagColors, palette, hex)
         return (palette, hex)
     }
 

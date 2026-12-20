@@ -171,11 +171,20 @@ fn load(kind: &str, dex: Option<&str>) -> HashMap<String, Map<String, Value>> {
 /// A market's context, every market's fetched in one request and kept 5 seconds (perpetuals: the main list and each
 /// HIP-3 deployer's).
 pub fn context(p: &Pair) -> Option<Map<String, Value>> {
+    let held = |now: f64| -> Option<Option<Map<String, Value>>> {
+        let g = contexts().lock().ok()?;
+        g.get(&p.perp).filter(|(t, _)| now - t <= 5.0).map(|(_, m)| m.get(&p.rest).cloned())
+    };
+    if let Some(c) = held(net::now()) {
+        return c;
+    }
+    // One download at a time per list: a poll asks for its markets side by side, and each of them found the list
+    // stale and downloaded it again. Whoever waited finds the fresh one.
+    static FETCH: [Mutex<()>; 2] = [Mutex::new(()), Mutex::new(())];
+    let _g = FETCH[p.perp as usize].lock().unwrap_or_else(|e| e.into_inner());
     let now = net::now();
-    if let Some((t, m)) = contexts().lock().ok()?.get(&p.perp) {
-        if now - t <= 5.0 {
-            return m.get(&p.rest).cloned();
-        }
+    if let Some(c) = held(now) {
+        return c;
     }
     let all = if p.perp {
         let mut all = load("metaAndAssetCtxs", None);
