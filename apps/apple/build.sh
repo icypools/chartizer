@@ -86,11 +86,13 @@ if [[ $INSTALL == 1 ]]; then
   # The installed copy keeps one identity across builds when this Mac has a code-signing certificate of that name
   # (CHARTIZER_SIGN_IDENTITY, default "Chartizer Local Signing"; docs/build.md): the Keychain then goes on trusting
   # it with the saved broker keys. Without one, or while macOS still waits for the first "Always Allow" on the
-  # certificate's key (20 seconds), the app stays signed ad hoc.
+  # certificate's key (no limit from a terminal, where the person can answer it; 20 seconds otherwise, as when an
+  # agent runs it), the app stays signed ad hoc.
   ID="${CHARTIZER_SIGN_IDENTITY:-Chartizer Local Signing}"
   if security find-identity -p codesigning 2>/dev/null | grep -qF "\"$ID\""; then
     codesign --force -s "$ID" "$APP" 2>/dev/null & SIGN=$!
-    ( sleep 20; kill $SIGN 2>/dev/null ) & WATCH=$!
+    if [[ -t 0 ]]; then WAIT=86400; else WAIT=20; fi
+    ( sleep $WAIT; kill $SIGN 2>/dev/null ) & WATCH=$!
     if wait $SIGN 2>/dev/null; then
       echo "Signed as $ID"
     else
