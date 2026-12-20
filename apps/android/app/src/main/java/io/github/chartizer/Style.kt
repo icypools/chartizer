@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
 // Chart style settings (ChartTypes.swift ChartStyleSettings), from the chart type menu's "Style settings…": the
-// chart type, candle parts and their colors, bars / baseline colors, black and white, line color and width, bar
+// theme picker (Themes.kt), the chart type, candle parts and their colors, bars / baseline colors, black and white, line color and width, bar
 // thickness, area fill, baseline level (the core's "chartStyle" / "setChartStyle", saved in chart.json as the Mac's
 // chartStyle), and the extended-hours shading's color and opacity (prefs.json "chart.extHoursColor",
 // "chart.extHoursOpacity"; an empty color is the theme's), with Reset to defaults.
@@ -66,6 +66,8 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Chart style", style = MaterialTheme.typography.titleLarge)
+            ThemePicker(model)
+            HorizontalDivider()
             // Type
             var typeMenu by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {

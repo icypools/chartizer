@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -107,7 +108,11 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel, demo: Boolean = f
     }
 }
 
-/** The drawing tools over the chart's left edge: favorites, more tools, magnet, and color and delete for a selection. */
+/** The pointer arrow of the strip's cursor button (16 × 16, as the tools' glyphs). */
+private const val CURSOR_GLYPH = "M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z"
+
+/** The drawing tools over the chart's left edge: the cursor, favorites, more tools, magnet, lock, color and delete for
+ *  a selection, and remove-all. */
 @Composable
 fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boolean = false) {
     val tools = remember { model.cmd("tools")?.let { JSONArray(it) } ?: JSONArray() }
@@ -127,6 +132,10 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             IconButton(onClick = { model.setRailFolded(true) }, modifier = Modifier.height(28.dp)) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Hide drawing tools", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).
+            val noTool = !ds.has("tool") || ds.isNull("tool")
+            IconToggleButton(checked = noTool, onCheckedChange = { setTool(null) }) { Icon(glyph(CURSOR_GLYPH), "Cursor") }
+            HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
             for (i in 0 until tools.length()) {
                 val t = tools.getJSONObject(i)
                 if (!t.optBoolean("favorite")) continue
@@ -162,6 +171,9 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                     ColorChoicePublic(ds.optString("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
                 }
                 IconButton(onClick = { model.cmd("deleteSelected"); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, "Delete drawing") }
+            }
+            IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }) {
+                Icon(Icons.Filled.DeleteSweep, "Remove all drawings on this symbol", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

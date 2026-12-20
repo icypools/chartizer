@@ -382,6 +382,8 @@ class MainActivity : ComponentActivity() {
 fun App(model: ChartModel, extra: (String) -> String?) {
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(when (extra("tab")) { "watchlist" -> 0; "settings" -> 2; else -> 1 }) }
+    // The chart's zone corner was tapped: Settings opens on its zone picker.
+    var zoneAsked by remember { mutableStateOf(false) }
     val demo = extra("demo") != null
     model.demoMode = demo
     LaunchedEffect(Unit) {
@@ -459,23 +461,24 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Watchlist") })
-                NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text("Chart") })
-                NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
+                NavigationBarItem(selected = tab == 0, onClick = { zoneAsked = false; tab = 0 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Watchlist") })
+                NavigationBarItem(selected = tab == 1, onClick = { zoneAsked = false; tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text("Chart") })
+                NavigationBarItem(selected = tab == 2, onClick = { zoneAsked = false; tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (tab == 0) WatchlistScreen(model, extra("popup")) { sym -> tab = 1; scope.launch { model.load(sym, null, demo) } }
-            else if (tab == 2) SettingsScreen(model, demo, extra("popup") == "zones", extra("popup") == "theme-edit", extra("popup") == "sync")
-            else ChartScreen(model, demo, extra("popup"), extra("draw_demo") != null, extra("search"), extra("events"), extra("overlays"), extra("index_feed"), extra("select_series"), extra("screener"))
+            else if (tab == 2) SettingsScreen(model, demo, extra("popup") == "zones" || zoneAsked, extra("popup") == "theme-edit", extra("popup") == "sync")
+            else ChartScreen(model, demo, extra("popup"), extra("draw_demo") != null, extra("search"), extra("events"), extra("overlays"), extra("index_feed"), extra("select_series"), extra("screener"),
+                onZone = { zoneAsked = true; tab = 2 })
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDemo: Boolean = false, searchDemo: String? = null, eventsHook: String? = null, extraOverlays: String? = null, indexFeedHook: String? = null, selectHook: String? = null, screenerHook: String? = null) {
+fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDemo: Boolean = false, searchDemo: String? = null, eventsHook: String? = null, extraOverlays: String? = null, indexFeedHook: String? = null, selectHook: String? = null, screenerHook: String? = null, onZone: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(searchDemo ?: "") }
     // The first search hit, which the keyboard's search key opens (else the text as typed).
@@ -701,6 +704,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 model.cmd("sourceLabelBottom")?.let { runCatching { JSONObject(it).optDouble("bottom", 46.0) }.getOrNull() } ?: 46.0
             }
             if (model.version >= 0 && model.cells.size <= 1) SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp))
+            if (model.cells.size <= 1) ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)
             SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
             if (drawing) DrawingTools(model, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), moreOpen = popup == "draw-tools")
             if (query.isNotBlank()) SearchResults(model, query, demo, Modifier.align(Alignment.TopCenter), onFirst = { firstHit = it }) { sym ->

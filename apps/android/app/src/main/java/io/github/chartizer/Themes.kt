@@ -76,6 +76,81 @@ private fun themeHex(c: Color): String {
     return "#%02X%02X%02X".format(b(c.red), b(c.green), b(c.blue))
 }
 
+/** A few candles and an average in a theme's colors (the Mac's ThemePreview). */
+@Composable
+private fun ThemePreview(theme: JSONObject?, modifier: Modifier = Modifier) {
+    val bg = themeColor(theme?.optString("background")?.ifEmpty { null } ?: "#FFFFFF")
+    val up = themeColor(theme?.optString("up")?.ifEmpty { null } ?: "#089981")
+    val down = themeColor(theme?.optString("down")?.ifEmpty { null } ?: "#F23645")
+    val line = themeColor(theme?.optString("line")?.ifEmpty { null } ?: "#2962FF")
+    androidx.compose.foundation.Canvas(modifier.height(44.dp).background(bg)) {
+        val closes = floatArrayOf(10f, 11f, 10.4f, 12f, 13f, 12.3f, 14f, 13.2f)
+        val (w, h) = size.width to size.height
+        fun y(v: Float) = h * 0.8f * (1 - (v - 8.5f) / 7f) + 4.dp.toPx()
+        val step = w / (closes.size + 1)
+        val path = androidx.compose.ui.graphics.Path()
+        closes.forEachIndexed { i, close ->
+            val open = if (i > 0) closes[i - 1] else close - 0.5f
+            val x = step * (i + 1)
+            val top = y(maxOf(open, close))
+            val bottom = y(minOf(open, close))
+            val c = if (close >= open) up else down
+            drawRect(c, androidx.compose.ui.geometry.Offset(x - 0.5.dp.toPx(), top - 3.dp.toPx()), androidx.compose.ui.geometry.Size(1.dp.toPx(), bottom - top + 6.dp.toPx()))
+            drawRect(c, androidx.compose.ui.geometry.Offset(x - step * 0.3f, top), androidx.compose.ui.geometry.Size(step * 0.6f, maxOf(bottom - top, 1.dp.toPx())))
+            val from = maxOf(i - 2, 0)
+            val avg = (from..i).map { closes[it] }.average().toFloat()
+            if (i == 0) path.moveTo(x, y(avg) + 5.dp.toPx()) else path.lineTo(x, y(avg) + 5.dp.toPx())
+        }
+        drawPath(path, line, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+    }
+}
+
+/** The theme picker at the top of the chart style settings (the Mac's ThemePicker): the appearance, then a tile for
+ *  each theme family with its light and dark charts side by side; the one in use is outlined. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ThemePicker(model: ChartModel) {
+    val p = model.prefs
+    val choices = remember(p.toString(), customThemesRevision.intValue) { model.cmd("choices")?.let { JSONObject(it) } ?: JSONObject() }
+    val themes = choices.optJSONArray("themes") ?: JSONArray()
+    fun theme(id: String) = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == id }
+    val families = choices.optJSONArray("families")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    val modes = choices.optJSONArray("appearances") ?: JSONArray()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Theme", style = MaterialTheme.typography.titleSmall)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            for (i in 0 until modes.length()) {
+                val m = modes.getJSONArray(i)
+                SegmentedButton(
+                    selected = p.optString("appearance") == m.getString(0),
+                    onClick = { model.setPref(JSONObject().put("appearance", m.getString(0))) },
+                    shape = SegmentedButtonDefaults.itemShape(i, modes.length()),
+                ) { Text(m.getString(1).replace("Always ", "").replace("Match ", "").replaceFirstChar { it.uppercase() }) }
+            }
+        }
+        for (row in families.chunked(3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (f in row) {
+                    val (light, dark) = f.optString("light") to f.optString("dark")
+                    val picked = p.optString("lightTheme") == light && p.optString("darkTheme") == dark
+                    val shape = RoundedCornerShape(6.dp)
+                    Column(
+                        Modifier.weight(1f).clickable(onClickLabel = "${f.optString("name")} theme") { model.setPref(JSONObject().put("lightTheme", light).put("darkTheme", dark)) },
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(Modifier.clip(shape).border(if (picked) 2.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)) {
+                            ThemePreview(theme(light), Modifier.weight(1f))
+                            ThemePreview(theme(dark), Modifier.weight(1f))
+                        }
+                        Text(f.optString("name"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ThemeSwatch(bg: String?, up: String?) {
     Box(
