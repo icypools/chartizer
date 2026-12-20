@@ -89,6 +89,7 @@ against the code of each shell on 2026-12-14.
 | Typed dates with a calendar and presets (portfolio start, VWAP anchor) | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Multi-chart grid (23 presets), per-chart timeframes, saved layouts | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | layouts.json in the Swift shape |
 | Appearance, 8 theme families (light and dark), custom themes with editor, export / import | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |
+| Theme picker at the top of the chart style settings: the appearance (system, light, dark) and every theme as a tile with its light and dark variants; a click picks both | ✓ | ✓ | ✓ | open | open | 2026-12-20 Linux in the Ubuntu VM: Midnight and "Always dark" clicked through the accessibility bus, the chart and prefs.json followed | Linux: themes.rs `picker` in the style popover, which scrolls when the window is short. Windows and Android pick themes in Settings only. Open: 1 (Windows), Open: 2 (Android) |
 | Extended-hours shading color and opacity | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Time zone of the time axis, plus your own zone; right margin | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |
 | The chart's time zone named in the corner under the price axis (ET, CET, UTC+9; your own zone under it when shown); a click opens the zone picker | ✓ | ✓ | ✓ | open | open | 2026-12-20 Linux in the Ubuntu VM (the label; a click opened the zone picker) | Linux: scale.rs, the core's `timezones::abbr`. Open: 1 (Windows), Open: 2 (Android) |
@@ -131,7 +132,8 @@ A gap found later goes here as a numbered item in the owner's words, and its row
    own OS's design language. Linux is done; Windows is audited once its VM is ready.
 2. Android chart (2026-12-20): found while bringing Linux to the Mac's chart; the owner's standing rule is that
    "every user-facing feature or behaviour change lands on all five platforms". Android's time axis corner is empty
-   (the zone is picked in its settings only), and its drawing tools have no cursor button and no remove-all.
+   (the zone is picked in its settings only), its drawing tools have no cursor button and no remove-all, and its
+   chart style settings have no theme picker.
 
 ## Platform notes
 

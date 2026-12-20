@@ -399,3 +399,103 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
     }
     tb.set_content(Some(&p));
 }
+
+/// A small chart in a theme's colors (ThemePreview): candles on the theme's background.
+fn preview(theme: &Value) -> gtk::DrawingArea {
+    let c = |k: &str, d: &str| rgba(theme[k].as_str().unwrap_or(d));
+    let (bg, up, down, line) = (c("background", "#FFFFFF"), c("up", "#089981"), c("down", "#F23645"), c("line", "#2962FF"));
+    let a = gtk::DrawingArea::builder().content_width(46).content_height(44).hexpand(true).build();
+    a.set_draw_func(move |_, cr, w, h| {
+        const CLOSES: [f64; 8] = [10.0, 11.0, 10.4, 12.0, 13.0, 12.3, 14.0, 13.2];
+        let (w, h) = (w as f64, h as f64);
+        let set = |c: &gdk::RGBA| cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, c.alpha() as f64);
+        set(&bg);
+        cr.rectangle(0.0, 0.0, w, h);
+        let _ = cr.fill();
+        let y = |v: f64| h * 0.8 * (1.0 - (v - 8.5) / 7.0) + 4.0;
+        let step = w / (CLOSES.len() as f64 + 1.0);
+        for (i, close) in CLOSES.iter().enumerate() {
+            let open = if i > 0 { CLOSES[i - 1] } else { close - 0.5 };
+            let x = step * (i as f64 + 1.0);
+            let (top, bottom) = (y(open.max(*close)), y(open.min(*close)));
+            set(if close >= &open { &up } else { &down });
+            cr.rectangle(x - 0.5, top - 3.0, 1.0, bottom - top + 6.0);
+            cr.rectangle(x - step * 0.3, top, step * 0.6, (bottom - top).max(1.0));
+            let _ = cr.fill();
+        }
+        set(&line);
+        cr.set_line_width(1.2);
+        for (i, _) in CLOSES.iter().enumerate() {
+            let from = i.saturating_sub(2);
+            let avg = CLOSES[from..=i].iter().sum::<f64>() / (i - from + 1) as f64;
+            let (x, yy) = (step * (i as f64 + 1.0), y(avg) + 5.0);
+            if i == 0 { cr.move_to(x, yy) } else { cr.line_to(x, yy) }
+        }
+        let _ = cr.stroke();
+    });
+    a
+}
+
+/// The theme picker of the chart style settings (ThemePicker): the appearance (system, light, dark), then every
+/// theme as a tile, its light variant on the left and its dark one on the right; a click picks both. `changed` runs
+/// after a pick (the popover fills itself again). Custom themes are made and edited in Settings > Appearance.
+pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
+    thread_local! { static CSS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    if !CSS.with(|c| c.replace(true)) {
+        let p = gtk::CssProvider::new();
+        p.load_from_string(".theme-tile { padding: 3px; } .theme-tile .theme-art { border-radius: 6px; border: 1px solid alpha(currentColor, 0.25); } .theme-tile.picked .theme-art { border: 2px solid @accent_color; } .theme-tile.picked label { color: @accent_color; }");
+        if let Some(d) = gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(&d, &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
+    }
+    let (p, choices) = {
+        let mut st = state.borrow_mut();
+        (st.s.command(&json!({"cmd":"prefs"})), st.s.command(&json!({"cmd":"choices"})))
+    };
+    let out = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    out.append(&gtk::Label::builder().label("Theme").xalign(0.0).css_classes(["heading"]).build());
+    // Appearance: one of three, side by side.
+    let modes = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).css_classes(["linked"]).build();
+    let mut first: Option<gtk::ToggleButton> = None;
+    for a in choices["appearances"].as_array().into_iter().flatten() {
+        let (id, title) = (a[0].as_str().unwrap_or("").to_string(), a[1].as_str().unwrap_or(""));
+        let b = gtk::ToggleButton::builder().label(title).active(p["appearance"].as_str() == Some(id.as_str())).build();
+        match &first {
+            Some(f) => b.set_group(Some(f)),
+            None => first = Some(b.clone()),
+        }
+        let (state, ui, changed) = (state.clone(), ui.clone(), changed.clone());
+        b.connect_toggled(move |b| {
+            if b.is_active() {
+                prefs::set(&state, &ui, json!({"appearance": id}));
+                changed();
+            }
+        });
+        modes.append(&b);
+    }
+    out.append(&modes);
+    let grid = gtk::Grid::builder().column_spacing(6).row_spacing(6).column_homogeneous(true).build();
+    let theme = |id: &str| choices["themes"].as_array().into_iter().flatten().find(|t| t["id"].as_str() == Some(id)).cloned().unwrap_or(Value::Null);
+    for (i, f) in choices["families"].as_array().into_iter().flatten().enumerate() {
+        let (light, dark) = (f["light"].as_str().unwrap_or("").to_string(), f["dark"].as_str().unwrap_or("").to_string());
+        let name = f["name"].as_str().unwrap_or("");
+        let art = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).overflow(gtk::Overflow::Hidden).css_classes(["theme-art"]).build();
+        art.append(&preview(&theme(&light)));
+        art.append(&preview(&theme(&dark)));
+        let tile = gtk::Box::new(gtk::Orientation::Vertical, 3);
+        tile.append(&art);
+        tile.append(&gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption"]).build());
+        let b = gtk::Button::builder().child(&tile).tooltip_text(format!("{name} theme")).css_classes(["flat", "theme-tile"]).build();
+        if p["lightTheme"].as_str() == Some(light.as_str()) && p["darkTheme"].as_str() == Some(dark.as_str()) {
+            b.add_css_class("picked");
+        }
+        let (state, ui, changed) = (state.clone(), ui.clone(), changed.clone());
+        b.connect_clicked(move |_| {
+            prefs::set(&state, &ui, json!({"lightTheme": light, "darkTheme": dark}));
+            changed();
+        });
+        grid.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
+    }
+    out.append(&grid);
+    out
+}

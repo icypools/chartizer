@@ -17,7 +17,9 @@ use std::rc::Rc;
 /// The header's style button; the popover is filled from the current settings each time it opens.
 pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(10).margin_bottom(10).margin_start(12).margin_end(12).width_request(300).build();
-    let pop = gtk::Popover::builder().child(&body).build();
+    // Scrolls when the window is short (a popover taller than the screen never opens).
+    let scroll = gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true).max_content_height(560).build();
+    let pop = gtk::Popover::builder().child(&scroll).build();
     let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text("Chart style").popover(&pop).build();
     let (state, ui) = (state.clone(), ui.clone());
     pop.connect_show(move |_| fill(&body, &state, &ui));
@@ -33,6 +35,16 @@ fn row(title: &str) -> gtk::Box {
 fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     while let Some(c) = body.first_child() {
         body.remove(&c);
+    }
+    {
+        // The theme first, as in the Mac's style settings; a pick fills the popover again (the colors below follow).
+        let (b, state2, ui2) = (body.clone(), state.clone(), ui.clone());
+        let again: Rc<dyn Fn()> = Rc::new(move || {
+            let (b, state2, ui2) = (b.clone(), state2.clone(), ui2.clone());
+            gtk::glib::idle_add_local_once(move || fill(&b, &state2, &ui2));
+        });
+        body.append(&crate::themes::picker(state, ui, again));
+        body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     }
     style_section(body, state, ui);
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
