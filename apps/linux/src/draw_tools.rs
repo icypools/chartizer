@@ -152,6 +152,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         ui.actions.add_action(&a);
     }
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let lock_refresh: Rc<std::cell::RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
     let magnet = gtk::ToggleButton::builder()
         .child(&glyph(icons["magnet"].as_str().unwrap_or("")))
         .tooltip_text("Magnet: snap points to the nearest high, low, open or close")
@@ -168,6 +169,22 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         });
     }
     bar.append(&magnet);
+    // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
+    let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").tooltip_text("Lock chart in place").css_classes(["flat"]).build();
+    {
+        let (state, syncing, refresh) = (state.clone(), syncing.clone(), lock_refresh.clone());
+        lock.connect_toggled(move |b| {
+            if syncing.get() {
+                return;
+            }
+            state.borrow_mut().s.command(&json!({"cmd":"lock","on":b.is_active()}));
+            settings::save(&state);
+            if let Some(f) = refresh.borrow().clone() {
+                f();
+            }
+        });
+    }
+    bar.append(&lock);
     // The selected drawing: its color, and delete.
     let color = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).tooltip_text("Drawing color").visible(false).build();
     {
@@ -187,7 +204,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text("Delete drawing (Delete)").css_classes(["flat"]).visible(false).build();
     bar.append(&delete);
     let refresh: Rc<dyn Fn()> = {
-        let (state, buttons, magnet, color, delete, syncing, win) = (state.clone(), buttons.clone(), magnet.clone(), color.clone(), delete.clone(), syncing.clone(), ui.actions.clone());
+        let (state, buttons, magnet, lock, color, delete, syncing, win) = (state.clone(), buttons.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), syncing.clone(), ui.actions.clone());
         Rc::new(move || {
             let ds: Value = state.borrow_mut().s.command(&json!({"cmd":"drawState"}));
             syncing.set(true);
@@ -195,6 +212,10 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
                 b.set_active(ds["tool"].as_str() == Some(name.as_str()));
             }
             magnet.set_active(ds["magnet"].as_bool().unwrap_or(false));
+            let locked = ds["locked"].as_bool().unwrap_or(false);
+            lock.set_active(locked);
+            lock.set_icon_name(if locked { "changes-prevent-symbolic" } else { "changes-allow-symbolic" });
+            lock.set_tooltip_text(Some(if locked { "Unlock chart (allow moving, zooming and drawing)" } else { "Lock chart in place" }));
             if let Some(a) = win.lookup_action("draw-tool").and_downcast::<gtk::gio::SimpleAction>() {
                 a.set_state(&ds["tool"].as_str().unwrap_or("").to_variant());
             }
@@ -216,6 +237,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             ui.area.queue_draw();
         });
     }
+    *lock_refresh.borrow_mut() = Some(refresh.clone());
     refresh();
     Tools { widget: outer, refresh }
 }

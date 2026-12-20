@@ -82,6 +82,7 @@ Where each platform stands: [parity.md](parity.md).
 
 - Drawing tools with magnet mode (the magnet in the tool capsule, or hold ⌘: points snap to the high, low, open or
   close), compare symbols, formula symbols (e.g. `AAPL/COST`)
+- Lock chart in place (the lock by the drawing tools): no moving, zooming or drawing until you unlock it
 - Date & price range labels move out of the way: past the end the range points to, else the other end, inside, or
   stepped further out, never over another range's label, a drawing's label, the legend or the drawing tools.
 

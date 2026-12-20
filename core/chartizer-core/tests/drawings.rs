@@ -53,6 +53,26 @@ fn place_select_drag_delete() {
     assert_eq!(s.command(&json!({"cmd":"deleteSelected"}))["count"], 0);
 }
 
+/// Lock chart in place: no tool, no drag of a drawing or the price axis; saved with the chart's settings.
+#[test]
+fn a_locked_chart_refuses_the_gestures() {
+    let mut s = session();
+    s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}));
+    assert_eq!(s.command(&json!({"cmd":"lock","on":true})), json!({"locked": true}));
+    let ds = s.command(&json!({"cmd":"drawState"}));
+    assert_eq!((ds["locked"].clone(), ds["tool"].clone()), (json!(true), json!(null)));
+    assert_eq!(s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}))["tool"], json!(null));
+    let x = s.size.0 - 20.0;
+    assert_eq!(s.command(&json!({"cmd":"scaleDragBegin","x":x,"y":300}))["axis"], false);
+    assert_eq!(s.settings_json()["locked"], true);
+    let mut other = session();
+    other.apply_settings(&s.settings_json());
+    assert!(other.locked);
+    s.command(&json!({"cmd":"lock","on":false}));
+    assert_eq!(s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}))["tool"], "Horizontal line");
+    assert_eq!(s.command(&json!({"cmd":"scaleDragBegin","x":x,"y":300}))["axis"], true);
+}
+
 #[test]
 fn magnet_snaps_to_ohlc() {
     let mut s = session();

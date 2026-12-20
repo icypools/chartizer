@@ -927,7 +927,10 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
                 let step = dx - st.drag_last;
                 st.drag_last = dx;
                 let pw = st.s.size.0 - AXIS_WIDTH;
-                st.s.chart.pan(step, pw);
+                // A locked chart stays in place (the toolbar's lock).
+                if !st.s.locked {
+                    st.s.chart.pan(step, pw);
+                }
             }
             drop(st);
             ui.area.queue_draw();
@@ -978,6 +981,9 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             let mut st = state.borrow_mut();
             let pw = st.s.size.0 - AXIS_WIDTH;
             let precise = c.unit() == gdk::ScrollUnit::Surface;
+            if st.s.locked {
+                return glib::Propagation::Stop;
+            }
             if dx.abs() > dy.abs() {
                 let per_bar = (pw / st.s.chart.visible_count).max(0.5);
                 st.s.chart.pan(-dx * if precise { 1.0 } else { 40.0 } / per_bar * per_bar, pw);

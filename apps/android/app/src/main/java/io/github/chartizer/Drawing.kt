@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
@@ -149,6 +150,12 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
             IconToggleButton(checked = ds.optBoolean("magnet"), onCheckedChange = { model.cmd("magnet", "on" to it); model.afterSettingsChange() }) {
                 Icon(glyph(magnetIcon), "Magnet")
+            }
+            // Lock chart in place: no moving, zooming or drawing by touch until unlocked (the core refuses the gestures).
+            val locked = ds.optBoolean("locked")
+            IconToggleButton(checked = locked, onCheckedChange = { model.cmd("lock", "on" to it); model.afterSettingsChange() }) {
+                Icon(Icons.Filled.Lock, if (locked) "Unlock chart" else "Lock chart in place",
+                    tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
             }
             if (!ds.isNull("selected") && ds.has("selected")) {
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {

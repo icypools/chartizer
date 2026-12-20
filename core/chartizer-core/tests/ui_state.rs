@@ -79,7 +79,9 @@ fn shells_write_a_settings_json_the_mac_reads() {
     let mut mac = state.clone();
     mac["magnet"] = serde_json::from_str::<serde_json::Value>(&text).unwrap()["magnet"].clone();
     assert_eq!(u::settings_text(&mac), text);
-    // Another device's keys survive.
-    let again = chartizer_core::sync::overlay(&text.replace("\"locked\" : false", "\"locked\" : true"), &s.settings_json());
-    assert_eq!(u::settings_load(&again).unwrap()["locked"], true);
+    // The lock is the shells' too: another device's lock comes in with the settings, and this device's goes out.
+    let theirs: serde_json::Value = serde_json::from_str(&text.replace("\"locked\" : false", "\"locked\" : true")).unwrap();
+    s.apply_settings(&theirs);
+    assert!(s.locked);
+    assert_eq!(u::settings_load(&chartizer_core::sync::overlay(&text, &s.settings_json())).unwrap()["locked"], true);
 }

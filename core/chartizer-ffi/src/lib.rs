@@ -239,7 +239,10 @@ pub extern "C" fn cz_chart_toggle_study(h: *mut Session, short: *const c_char, o
 pub extern "C" fn cz_chart_pan(h: *mut Session, dx: f64) {
     with(h, |c| {
         let pw = c.size.0 - chartizer_core::chart::AXIS_WIDTH;
-        c.chart.pan(dx, pw)
+        // A locked chart stays in place (the toolbar's lock).
+        if !c.locked {
+            c.chart.pan(dx, pw)
+        }
     });
 }
 
@@ -247,7 +250,9 @@ pub extern "C" fn cz_chart_pan(h: *mut Session, dx: f64) {
 pub extern "C" fn cz_chart_zoom(h: *mut Session, factor: f64) {
     with(h, |c| {
         let pw = c.size.0 - chartizer_core::chart::AXIS_WIDTH;
-        c.chart.zoom(factor, pw)
+        if !c.locked {
+            c.chart.zoom(factor, pw)
+        }
     });
 }
 

@@ -14,6 +14,7 @@ public sealed partial class MainWindow
 {
     private readonly List<(string Name, ToggleButton Button)> toolButtons = new();
     private ToggleButton? magnetButton;
+    private ToggleButton? lockButton;
     private Button? drawColorButton, deleteDrawingButton;
     private bool syncingTools;
     private Border? toolRailHost;
@@ -123,6 +124,10 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(magnetButton, "Magnet: snap points to the nearest high, low, open or close");
         magnetButton.Click += (_, _) => { Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true }); SaveChartSettings(); };
         bar.Children.Add(magnetButton);
+        // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
+        lockButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE785", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
+        lockButton.Click += (_, _) => { Cmd(new { cmd = "lock", on = lockButton.IsChecked == true }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
+        bar.Children.Add(lockButton);
         drawColorButton = Plain(new Border(), "Drawing color");
         bar.Children.Add(drawColorButton);
         deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, "Delete drawing (Delete)");
@@ -168,6 +173,10 @@ public sealed partial class MainWindow
         syncingTools = true;
         foreach (var (name, b) in toolButtons) b.IsChecked = (string?)ds["tool"] == name;
         magnetButton.IsChecked = (bool?)ds["magnet"] == true;
+        var locked = (bool?)ds["locked"] == true;
+        lockButton!.IsChecked = locked;
+        ((FontIcon)lockButton.Content).Glyph = locked ? "\uE72E" : "\uE785";
+        ToolTipService.SetToolTip(lockButton, locked ? "Unlock chart (allow moving, zooming and drawing)" : "Lock chart in place");
         var selected = ds["selected"] != null;
         drawColorButton!.Visibility = deleteDrawingButton!.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         if (selected)

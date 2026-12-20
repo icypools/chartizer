@@ -447,6 +447,9 @@ impl Session {
     /// Starts dragging a handle of the selected drawing, or its body; false when (x, y) is on neither, so the
     /// shell pans instead.
     pub fn drag_begin(&mut self, x: f64, y: f64, touch: bool) -> bool {
+        if self.locked {
+            return false;
+        }
         self.sync_drawings();
         let Some(f) = self.frame() else { return false };
         let Some(id) = self.chart.selected.clone() else { return false };
@@ -967,14 +970,27 @@ impl Session {
                     "tool": self.chart.active_tool.map(|t| t.name()),
                     "pending": self.chart.pending.len(),
                     "magnet": self.chart.magnet,
+                    "locked": self.locked,
                     "selected": self.chart.selected,
                     "count": self.chart.drawings.len(),
                     "color": self.chart.selected.as_ref().and_then(|s| self.chart.drawings.iter().find(|d| &d.id == s)).map(|d| d.color.clone()),
                 })
             }
+            // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the gestures' entry points
+            // check it: `drag_begin`, `scale_drag_begin`, the pane axis, `setTool`, the shells' pan and zoom).
+            "lock" => {
+                if let Some(on) = v.get("on").and_then(Value::as_bool) {
+                    self.locked = on;
+                    if on {
+                        self.chart.active_tool = None;
+                        self.chart.pending.clear();
+                    }
+                }
+                json!({"locked": self.locked})
+            }
             "setTool" => {
                 self.sync_drawings();
-                self.chart.active_tool = v.get("tool").and_then(Value::as_str).and_then(DrawingTool::from_name);
+                self.chart.active_tool = v.get("tool").and_then(Value::as_str).and_then(DrawingTool::from_name).filter(|_| !self.locked);
                 self.chart.pending.clear();
                 self.chart.selected = None;
                 json!({"tool": self.chart.active_tool.map(|t| t.name())})
@@ -1183,7 +1199,7 @@ impl Session {
             // "paneAxisBegin" {x, y} → {"pane": k | null}; "paneAxisTo" {dy} (points down since it began) →
             // {"stretch"}; "paneAxisEnd" → {"stretch" | null}; "paneAxisReset" {x, y} → {"pane": k | null}.
             "paneAxisBegin" => {
-                let k = self.pane_axis_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0));
+                let k = if self.locked { None } else { self.pane_axis_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0)) };
                 self.pane_axis = k.map(|k| (k, self.chart.panes.get(k).map(|p| p.scale).unwrap_or(1.0)));
                 self.pane_gesture.0 = None;
                 json!({"pane": k})
@@ -1203,7 +1219,7 @@ impl Session {
                 }
             }
             "paneAxisReset" => {
-                let k = self.pane_axis_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0));
+                let k = if self.locked { None } else { self.pane_axis_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0)) };
                 if let Some(k) = k {
                     self.set_pane_scale(k, None);
                 }
@@ -1428,6 +1444,7 @@ impl Session {
             "volume": self.volume,
             "drawings": drawings.iter().map(|(k, v)| (k.clone(), Value::Array(v.iter().map(Drawing::to_json).collect()))).collect::<serde_json::Map<_, _>>(),
             "magnet": self.chart.magnet,
+            "locked": self.locked,
             "compareSymbols": self.compare_symbols,
             // The Mac's settings.json keys for the scale switches.
             "logScale": self.chart.options.log,
@@ -1472,6 +1489,9 @@ impl Session {
         }
         if let Some(m) = v.get("magnet").and_then(Value::as_bool) {
             self.chart.magnet = m;
+        }
+        if let Some(l) = v.get("locked").and_then(Value::as_bool) {
+            self.locked = l;
         }
         if let Some(a) = v.get("compareSymbols").and_then(Value::as_array) {
             let syms: Vec<String> = a.iter().filter_map(|s| s.as_str().map(str::to_uppercase)).collect();
@@ -1957,6 +1977,9 @@ impl Session {
     pub fn scale_drag_begin(&mut self, x: f64, y: f64) -> bool {
         let plot = self.chart.plot_rect(self.size.0, self.size.1);
         self.scale_drag = None;
+        if self.locked {
+            return false;
+        }
         if x < plot.max_x() || y < plot.y || y > plot.max_y() {
             return false;
         }
