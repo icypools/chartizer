@@ -310,6 +310,7 @@ pub fn sync_ui(state: &Shared, ui: &Rc<Ui>) {
     let _ = frame;
     place_legend(&state.borrow(), &ui.legend_box);
     ui.legend.set_text(&legend);
+    crate::toolbar::refresh(state, ui);
     crate::timeframes::refresh(state, ui);
     crate::scale::refresh(state, ui);
     ui.syncing.set(true);

@@ -38,6 +38,7 @@ mod style;
 mod themes;
 mod sync;
 mod timeframes;
+mod toolbar;
 mod undo;
 mod windows;
 mod zoom;
@@ -173,6 +174,10 @@ pub(crate) struct Ui {
     /// The watchlist sidebar beside the chart (show_watchlist) and the symbol search field (open_panel search).
     split: adw::OverlaySplitView,
     search: gtk::SearchEntry,
+    /// The header bar's pieces that follow the chart (toolbar.rs).
+    bar: toolbar::Toolbar,
+    /// The tab's page: the header over the chart and the watchlist.
+    root: adw::ToolbarView,
     /// This tab's "win.*" actions (on the page, so each tab of a window has its own) and its keyboard shortcuts
     /// (live while the tab is the one shown: crate::windows).
     actions: gio::SimpleActionGroup,
@@ -194,7 +199,7 @@ impl Ui {
 
     /// This tab's page in its window.
     pub(crate) fn page(&self) -> adw::TabPage {
-        self.tabs.page(&self.split)
+        self.tabs.page(&self.root)
     }
 }
 
@@ -234,6 +239,7 @@ pub(crate) fn reload_if_stale(state: &Shared, ui: &Rc<Ui>) {
 pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
     grid::follow(state, ui);
     feeds::sync(state);
+    toolbar::refresh(state, ui);
     // The chart's symbol is kept live whether or not the watchlist has it.
     lists::stream_set(state, ui);
     LOADED_AT.with(|l| l.borrow_mut().insert(Rc::as_ptr(state) as usize, std::time::Instant::now()));
@@ -369,7 +375,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     lists::clear_rows();
     let st = state.borrow();
     let dark = st.s.chart.theme.dark;
-    let (show_futures, now) = (st.s.prefs.show_futures_names, chartizer_core::names::now());
+    let show_futures = st.s.prefs.show_futures_names;
     let mut rows = vec![];
     let (folded, list_id) = (lists::collapsed(), st.lists.current().id.clone());
     let flagged = flags::view();
@@ -399,7 +405,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         if hidden {
             continue;
         }
-        let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(6).margin_bottom(6).build();
+        let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(3).margin_bottom(3).build();
         // A flagged symbol's marker at the row's left edge (the logo stays where it is on the other rows).
         if let Some(hex) = flagged["flags"][s.to_uppercase()]["hex"].as_str() {
             hb.set_margin_start(1);
@@ -422,7 +428,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             }
             top.append(&l);
         }
-        let sub_text = chartizer_core::names::subtitle(s, show_futures, now);
+        let sub_text = lists::row_subtitle(s, show_futures);
         let sub = gtk::Label::builder().label(&sub_text).xalign(0.0).visible(!sub_text.is_empty()).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build();
         names.append(&top);
         names.append(&sub);
@@ -432,7 +438,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         let last = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
         last.append(&price);
         last.append(&ext);
-        let chg = gtk::Label::builder().xalign(1.0).width_chars(8).css_classes(["numeric"]).build();
+        let chg = gtk::Label::builder().xalign(1.0).width_chars(lists::CHANGE_CHARS).css_classes(["numeric"]).build();
         if let Some(q) = st.quotes.get(s) {
             price.set_label(&fmt(q.price));
             lists::set_ext(&ext, q, dark);
@@ -452,6 +458,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     for (row, index) in rows {
         lists::decorate_row(state, ui, &row, index);
     }
+    lists::select_current(state, ui);
 }
 
 fn build(app: &adw::Application) {
@@ -540,15 +547,19 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     // Sidebar: the watchlist.
     let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
     let scroller = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-    let list_button = gtk::MenuButton::builder().label("Watchlist").css_classes(["flat"]).tooltip_text("Watchlists").build();
-    let add_button = gtk::MenuButton::builder().icon_name("list-add-symbolic").tooltip_text("Add symbol").build();
-    let side_header = adw::HeaderBar::builder().title_widget(&list_button).show_end_title_buttons(false).build();
-    side_header.pack_end(&add_button);
+    let list_button = gtk::MenuButton::builder().label("Watchlist").css_classes(["flat", "heading"]).tooltip_text("Watchlists").build();
+    let add_button = gtk::MenuButton::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text("Add symbol").build();
+    // The panel's own title row (the window's header runs across the top, as the Mac's toolbar does).
+    let side_header = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_start(6).margin_end(6).margin_top(6).margin_bottom(4).build();
+    side_header.append(&list_button);
+    side_header.append(&gtk::Box::builder().hexpand(true).build());
+    side_header.append(&add_button);
     let side = adw::ToolbarView::new();
     side.add_top_bar(&side_header);
     let list_tabs = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(10).margin_end(10).margin_bottom(6).css_classes(["list-tabs"]).build();
     let tabs_scroll = gtk::ScrolledWindow::builder().child(&list_tabs).vscrollbar_policy(gtk::PolicyType::Never).hscrollbar_policy(gtk::PolicyType::External).build();
     side.add_top_bar(&tabs_scroll);
+    side.add_top_bar(&lists::column_header());
     side.set_content(Some(&scroller));
 
     // Header bar: symbol, timeframe, chart type, indicators.
@@ -568,11 +579,11 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     overlay.add_overlay(&scale_capsule.widget);
 
     let header = adw::HeaderBar::new();
-    // The header's left-hand controls in one row that scrolls sideways when the window is short of room: the header's
-    // minimum width then stays below the window's, so the window never lays its content out wider than itself (a
-    // window with breakpoints ignores its content's minimum size and clips what's wider: the price axis and its tags
-    // went past the right edge at 1360 px).
-    let start = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let bar = toolbar::Toolbar::new(&search);
+    // The header's left-hand controls in one row that scrolls sideways when even the folded bar (toolbar.rs) is short
+    // of room: the header's minimum width then stays below the window's, so the window never lays its content out
+    // wider than itself (a window with breakpoints ignores its content's minimum size and clips what's wider).
+    let start = bar.start.clone();
     let start_scroll = gtk::ScrolledWindow::builder()
         .child(&start)
         .hscrollbar_policy(gtk::PolicyType::External)
@@ -584,28 +595,33 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     header.pack_start(&start_scroll);
     // No window title in the middle, which would take width from the controls (the window manager still has it).
     header.set_show_title(false);
-    start.append(&search);
-    let tf_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    // The chips scroll sideways when the header is short of room, so the buttons after them stay on screen.
-    let chips_scroll = gtk::ScrolledWindow::builder().child(&tf.chips).hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_width(true).min_content_width(120).build();
-    tf_box.append(&chips_scroll);
+    // The Mac's order: symbol and compare | timeframes | chart type, style, layout, grid, watchlist, indicators |
+    // panels; the quote and reload at the right.
+    start.append(&bar.stack);
+    let tf_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
+    tf_box.append(&tf.chips);
     tf_box.append(&tf.picker);
-    start.append(&tf_box);
-    start.append(&type_drop);
-    start.append(&ind_btn);
+    let tools_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
+    tools_box.append(&type_drop);
+    let ind_label = bar.labelled(&toolbar::icon("indicators"), "Indicators", 2);
+    ind_btn.set_child(Some(&ind_label));
+    ind_btn.add_css_class("flat");
     let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text("Indicator and moving average settings").build();
-    start.append(&settings_btn);
+    // As wide as the header, to fit the bar to (toolbar::fit).
+    let ruler = gtk::DrawingArea::builder().hexpand(true).content_height(0).build();
     let content = adw::ToolbarView::new();
     content.add_top_bar(&header);
-    content.set_content(Some(&overlay));
+    content.add_top_bar(&ruler);
     let toast = adw::ToastOverlay::new();
-    toast.set_child(Some(&content));
+    content.set_content(Some(&toast));
 
-    let split = adw::OverlaySplitView::builder().sidebar(&side).content(&toast).min_sidebar_width(240.0).max_sidebar_width(320.0).build();
+    // The watchlist on the right, as on the Mac.
+    let split = adw::OverlaySplitView::builder().sidebar(&side).content(&overlay).sidebar_position(gtk::PackType::End).min_sidebar_width(280.0).max_sidebar_width(380.0).sidebar_width_fraction(0.26).build();
+    toast.set_child(Some(&split));
     let actions = gio::SimpleActionGroup::new();
-    split.insert_action_group("win", Some(&actions));
+    content.insert_action_group("win", Some(&actions));
     let shortcuts = gtk::ShortcutController::new();
-    split.add_controller(shortcuts.clone());
+    content.add_controller(shortcuts.clone());
     let (window, tabs, bp) = match host {
         Some(h) => (h.window.clone(), h.tabs.clone(), h.breakpoint.clone()),
         None => {
@@ -624,12 +640,12 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     };
     bp.add_setter(&split, "collapsed", Some(&true.to_value()));
     let page = match host.map(|h| h.page()) {
-        Some(p) => tabs.add_page(&split, Some(&p)),
-        None => tabs.append(&split),
+        Some(p) => tabs.add_page(&content, Some(&p)),
+        None => tabs.append(&content),
     };
     page.set_title("Chartizer");
 
-    let ui = Rc::new(Ui { area: area.clone(), legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
+    let ui = Rc::new(Ui { area: area.clone(), legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
     // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs; the core decides when and which).
     {
         let (state, weak) = (state.clone(), Rc::downgrade(&ui));
@@ -643,13 +659,19 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     timeframes::install(&state, &ui);
     scale::install(&state, &ui);
     let style_btn = style::button(&state, &ui);
-    start.append(&style_btn);
     let compare_btn = compare::button(&state, &ui);
-    start.append(&compare_btn);
     let feed_btn = feeds::button(&state, &ui);
-    start.append(&feed_btn);
     let layout_btn = grid::layout_button(&state, &ui);
     let grid_btn = grid::grid_button(&state, &ui);
+    start.append(&compare_btn);
+    start.append(&feed_btn);
+    start.append(&tf_box);
+    for w in [style_btn.upcast_ref::<gtk::Widget>(), layout_btn.upcast_ref(), grid_btn.upcast_ref(), ui.bar.watch.upcast_ref(), ind_btn.upcast_ref(), settings_btn.upcast_ref()] {
+        tools_box.append(w);
+    }
+    start.append(&tools_box);
+    start.append(&ui.bar.panels);
+    toolbar::install(&state, &ui, &ruler);
     // The primary menu: Settings (Ctrl+,).
     {
         let menu = gio::Menu::new();
@@ -675,6 +697,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         menu.append_section(None, &general);
         let primary = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main menu").menu_model(&menu).primary(true).build();
         header.pack_end(&primary);
+        header.pack_end(&ui.bar.reload);
+        header.pack_end(&ui.bar.quote);
         let act = gio::SimpleAction::new("settings", None);
         let (st2, ui2) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| prefs::open(&st2, &ui2));
@@ -704,8 +728,6 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         actions.add_action(&act);
         ui.accel("win.screener", &["<Control><Shift>s"]);
     }
-    header.pack_end(&layout_btn);
-    header.pack_end(&grid_btn);
     // The Mac's shortcuts (Ctrl for ⌘): symbol search, compare, indicators, save the layout.
     {
         let add = |name: &str, keys: &[&str], f: Box<dyn Fn()>| {
@@ -714,10 +736,10 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             actions.add_action(&a);
             ui.accel(&format!("win.{name}"), keys);
         };
-        let s2 = search.clone();
-        add("symbol-search", &["<Control>k"], Box::new(move || {
-            s2.grab_focus();
-        }));
+        let s2 = ui.clone();
+        add("symbol-search", &["<Control>k"], Box::new(move || toolbar::search(&s2, None)));
+        let (st4, ui4) = (state.clone(), ui.clone());
+        add("reload", &["<Control>r"], Box::new(move || load(&st4, &ui4)));
         let st2 = state.clone();
         add("new-window", &["<Control>n"], Box::new(move || {
             windows::open(&st2);
@@ -1106,9 +1128,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
                 // Typing a letter or digit on the chart starts a symbol search with it (as on the Mac).
                 k => match k.to_unicode().filter(|c| c.is_ascii_alphanumeric()) {
                     Some(c) if (mods & (gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK)).is_empty() => {
-                        ui.search.grab_focus();
-                        ui.search.set_text(&c.to_ascii_uppercase().to_string());
-                        ui.search.set_position(-1);
+                        toolbar::search(&ui, Some(&c.to_ascii_uppercase().to_string()));
                         return glib::Propagation::Stop;
                     }
                     _ => return glib::Propagation::Proceed,
@@ -1243,11 +1263,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     }
     // Debug hook: CHARTIZER_SEARCH=text types into the search field (CI screenshots).
     if let Some(q) = env("CHARTIZER_SEARCH") {
-        let search = search.clone();
-        crate::ci::after(std::time::Duration::from_millis(1500), move || {
-            search.grab_focus();
-            search.set_text(&q);
-        });
+        let ui = ui.clone();
+        crate::ci::after(std::time::Duration::from_millis(1500), move || toolbar::search(&ui, Some(&q)));
     }
     // Debug hook: CHARTIZER_IMPORT=<file> merges an exported settings file in at start (Settings > Sync > Import…).
     if let Some(p) = env("CHARTIZER_IMPORT") {
@@ -1269,6 +1286,11 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
 
 fn main() -> glib::ExitCode {
     paint::register_measure();
+    // GTK 4.14's default renderer draws no symbolic icons on software OpenGL (a virtual machine without 3D): every
+    // icon button came out blank. Its older OpenGL renderer draws them; a renderer the person chose is left alone.
+    if std::env::var_os("GSK_RENDERER").is_none() {
+        std::env::set_var("GSK_RENDERER", "gl");
+    }
     let app = adw::Application::builder().application_id(APP_ID).flags(gio::ApplicationFlags::NON_UNIQUE).build();
     app.connect_activate(build);
     app.run_with_args::<&str>(&[])

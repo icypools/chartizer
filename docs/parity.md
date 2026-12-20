@@ -24,6 +24,7 @@ against the code of each shell on 2026-12-14.
 | Feature | Mac | iPhone | Linux | Windows | Android | Verified | Notes |
 |---|---|---|---|---|---|---|---|
 | Native look | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI; iOS 2026-12-12 sim | Liquid Glass on Mac and iPhone (material fallbacks before macOS / iOS 26), libadwaita on Linux, Fluent with Mica on Windows, Material 3 on Android |
+| Desktop window as the Mac's: the toolbar across the window (the chart's symbol with its logo, which opens search; compare; starred timeframes; chart type, style, layout, charts in the window, watchlist toggle, indicators; Financials, Options, Portfolio, Screener and Curve as buttons; the quote and reload at the right), folding in steps in a narrow window, and the watchlist as a panel on the right with Symbol / Last / Chg% over its rows and the chart's symbol highlighted | ✓ | n/a | ✓ | open | n/a | Mac; Linux 2026-12-20 in the Ubuntu VM beside a Mac test copy | n/a: the phones have a tab bar and one chart to a screen. Open: 1. Linux: toolbar.rs; icons also show on software OpenGL (GSK_RENDERER=gl unless set) |
 | Shared logic: bars, indicators, VWAP, profiles, formulas, option math, portfolios, sync merge, symbols, chart draw list | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | One Rust core (`core/`); bit-identical on Apple, within 1e-9 elsewhere (goldens in core/golden) |
 | Damaged user files kept aside (watchlists, layouts, settings, prefs, portfolios, themes, strategies, grid): moved to `<name>-damaged-<date time>.json`, the user told, never written over; saves atomic; the sync never takes or sends a copy that doesn't read | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 tests (core user_files, Swift UserFileTests); Linux, Windows, Android 2026-12-14 CI build | Core `userfile.rs` (`userFileRead` / `userFileSave` / `userFileNotices`), `sync::plan` |
 | Damaged user file restored from the sync folder's copy when sync is on and that copy reads (device-local keys not taken; damaged file still kept aside; "restored from your sync folder" notice) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 core user_files tests, Swift UserFileTests; Linux, Windows, Android 2026-12-14 CI build (shared notice path) | Core `userfile.rs` reads plain sync folders itself (Linux, Windows, Android with a path); Mac / iPhone (iCloud Drive) and Android (picked folder) hand the copy in (`userFileRestore`). Not prefs.json on Apple (it holds the sync switch; merged back in once sync is turned on again) |
@@ -122,6 +123,10 @@ against the code of each shell on 2026-12-14.
 
 A gap found later goes here as a numbered item in the owner's words, and its row's cell says `open` with
 "Open: <n>" in the notes. Technical follow-ups that aren't platform gaps are in `docs/follow-ups.md`.
+
+1. Windows window layout and toolbar (2026-12-20): "treat the Mac OS app as sort of the canonical reference point, and
+   then make sure that both Linux and Windows have everything in the toolbar, all the same features", each in its
+   own OS's design language. Linux is done; Windows is audited once its VM is ready.
 
 ## Platform notes
 

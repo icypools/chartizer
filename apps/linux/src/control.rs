@@ -816,7 +816,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                     return shell(state, ui, "open_settings", &json!({}));
                 }
                 "search" => {
-                    ui.search.grab_focus();
+                    crate::toolbar::search(ui, None);
                     if let Some(q) = args["query"].as_str() {
                         ui.search.set_text(&q.to_uppercase());
                         ui.search.set_position(-1);

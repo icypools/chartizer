@@ -111,7 +111,7 @@ pub fn chart_source_label(state: &Shared, warning: &gtk::Button) -> gtk::Box {
         .visible(false)
         .ellipsize(gtk::pango::EllipsizeMode::Middle)
         .max_width_chars(56)
-        .css_classes(["scale-capsule", "source-label", "caption", "dim-label"])
+        .css_classes(["scale-capsule", "source-label", "caption"])
         .build();
     l.set_can_target(false);
     let key = crate::windows::key(state);

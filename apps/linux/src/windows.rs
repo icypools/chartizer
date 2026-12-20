@@ -43,7 +43,7 @@ pub fn get(n: usize) -> Option<(Shared, Rc<Ui>)> {
 /// The tab shown in a window.
 fn shown_in(tabs: &adw::TabView) -> Option<(Shared, Rc<Ui>)> {
     let child = tabs.selected_page()?.child();
-    all().into_iter().find(|(_, u)| u.split.upcast_ref::<gtk::Widget>() == &child)
+    all().into_iter().find(|(_, u)| u.root.upcast_ref::<gtk::Widget>() == &child)
 }
 
 /// The tabs of one window, in tab-bar order.
@@ -52,7 +52,7 @@ pub fn tabs_of(ui: &Ui) -> Vec<(Shared, Rc<Ui>)> {
     let mut v = vec![];
     for i in 0..pages.n_items() {
         if let Some(p) = pages.item(i).and_downcast::<adw::TabPage>() {
-            if let Some(t) = all().into_iter().find(|(_, u)| u.split.upcast_ref::<gtk::Widget>() == &p.child()) {
+            if let Some(t) = all().into_iter().find(|(_, u)| u.root.upcast_ref::<gtk::Widget>() == &p.child()) {
                 v.push(t);
             }
         }
@@ -62,7 +62,7 @@ pub fn tabs_of(ui: &Ui) -> Vec<(Shared, Rc<Ui>)> {
 
 /// Whether this tab is the one its window shows.
 pub fn is_shown(ui: &Ui) -> bool {
-    ui.tabs.selected_page().is_some_and(|p| p.child() == *ui.split.upcast_ref::<gtk::Widget>())
+    ui.tabs.selected_page().is_some_and(|p| p.child() == *ui.root.upcast_ref::<gtk::Widget>())
 }
 
 /// A window AI control brought to the front (before the window manager says so).
@@ -107,7 +107,7 @@ pub fn add(state: &Shared, ui: &Rc<Ui>) {
         });
         ui.tabs.connect_close_page(|t, page| {
             let child = page.child();
-            WINDOWS.with(|w| w.borrow_mut().retain(|(_, u)| u.split.upcast_ref::<gtk::Widget>() != &child));
+            WINDOWS.with(|w| w.borrow_mut().retain(|(_, u)| u.root.upcast_ref::<gtk::Widget>() != &child));
             if t.n_pages() <= 1 {
                 if let Some(w) = t.root().and_downcast::<gtk::Window>() {
                     glib::idle_add_local_once(move || w.close());

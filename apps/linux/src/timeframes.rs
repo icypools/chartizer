@@ -16,6 +16,34 @@ pub struct Widgets {
     pub chips: gtk::Box,
     pub picker: gtk::MenuButton,
     list: gtk::Box,
+    /// The bar is short of room (toolbar.rs): only the current timeframe's chip shows.
+    compact: std::cell::Cell<bool>,
+}
+
+impl Widgets {
+    pub fn set_compact(&self, on: bool) {
+        self.compact.set(on);
+        let mut c = self.chips.first_child();
+        while let Some(w) = c {
+            w.set_visible(!on || w.downcast_ref::<gtk::ToggleButton>().is_some_and(|b| b.is_active()));
+            c = w.next_sibling();
+        }
+    }
+
+    /// In compact mode: shows the starred chips again, first to last, for as long as `fits` says the bar has room.
+    pub fn grow(&self, fits: impl Fn() -> bool) {
+        let mut c = self.chips.first_child();
+        while let Some(w) = c {
+            if !w.is_visible() {
+                w.set_visible(true);
+                if !fits() {
+                    w.set_visible(false);
+                    return;
+                }
+            }
+            c = w.next_sibling();
+        }
+    }
 }
 
 /// The widgets, before the window's state exists (`install` wires them).
@@ -31,7 +59,7 @@ pub fn widgets() -> Widgets {
         .build();
     let pop = gtk::Popover::builder().child(&scroll).build();
     let picker = gtk::MenuButton::builder().popover(&pop).icon_name("pan-down-symbolic").tooltip_text("All timeframes").build();
-    Widgets { chips, picker, list }
+    Widgets { chips, picker, list, compact: Default::default() }
 }
 
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
@@ -81,7 +109,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     }
     let favs: Vec<String> = tf["favorites"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).collect();
     for f in &favs {
-        let b = gtk::ToggleButton::builder().label(f.as_str()).active(*f == cur).tooltip_text(long(f)).build();
+        let b = gtk::ToggleButton::builder().label(f.as_str()).active(*f == cur).visible(*f == cur || !ui.tf.compact.get()).tooltip_text(long(f)).build();
         b.add_css_class("numeric");
         let (state, ui, name) = (state.clone(), ui.clone(), f.clone());
         b.connect_clicked(move |_| pick(&state, &ui, &name));

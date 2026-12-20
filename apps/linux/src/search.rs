@@ -149,6 +149,7 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
             token.set(token.get() + 1);
             pop.popdown();
             entry.set_text("");
+            crate::toolbar::search_done(&ui);
             state.borrow_mut().s.symbol = s.to_uppercase();
             load(&state, &ui);
         })
@@ -189,18 +190,27 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
     }
     entry.add_controller(keys);
     {
-        let pop = pop.clone();
-        entry.connect_stop_search(move |_| pop.popdown());
+        let (pop, ui) = (pop.clone(), ui.clone());
+        entry.connect_stop_search(move |e| {
+            pop.popdown();
+            e.set_text("");
+            crate::toolbar::search_done(&ui);
+            ui.area.grab_focus();
+        });
     }
     let focus = gtk::EventControllerFocus::new();
     {
-        let (pop, token) = (pop.clone(), token.clone());
+        let (pop, token, ui, entry) = (pop.clone(), token.clone(), ui.clone(), entry.clone());
         focus.connect_leave(move |_| {
             // Leaving for one of the popover's own buttons keeps it: those close it themselves.
-            let (pop, token, t) = (pop.clone(), token.clone(), token.get());
+            let (pop, token, t, ui, entry) = (pop.clone(), token.clone(), token.get(), ui.clone(), entry.clone());
             glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
                 if token.get() == t && !pop.has_focus() && pop.focus_child().is_none() {
                     pop.popdown();
+                    if !entry.has_focus() && entry.focus_child().is_none() {
+                        entry.set_text("");
+                        crate::toolbar::search_done(&ui);
+                    }
                 }
             });
         });

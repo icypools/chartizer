@@ -134,5 +134,5 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
             ui.area.queue_draw();
         });
     }
-    gtk::MenuButton::builder().label("Compare").popover(&pop).tooltip_text("Compare with other symbols or formulas").build()
+    gtk::MenuButton::builder().icon_name("list-add-symbolic").popover(&pop).tooltip_text("Compare with other symbols or formulas (Ctrl+Shift+K)").build()
 }

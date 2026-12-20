@@ -87,7 +87,7 @@ const TAB_CSS: &str = "
 ";
 
 /// The lists side by side above the rows (the Mac's tab strip): a click shows a list, a drag sideways reorders,
-/// right-click for Move left / Move right / Rename / Delete. Hidden while there is one list.
+/// right-click for Move left / Move right / Rename / Delete.
 pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
     TAB_STYLE.with(|d| {
         if !d.replace(true) {
@@ -106,9 +106,6 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
         let st = state.borrow();
         (st.lists.watchlists.iter().map(|w| (w.id.clone(), w.name.clone())).collect(), st.lists.current().id.clone())
     };
-    if let Some(sc) = strip.parent().and_then(|v| v.parent()) {
-        sc.set_visible(lists.len() > 1);
-    }
     let count = lists.len();
     for (k, (id, name)) in lists.into_iter().enumerate() {
         let on = id == current;
@@ -614,7 +611,53 @@ pub fn change_markup(q: &Quote, dark: bool) -> String {
 /// knows ("" until a quote brought it).
 pub fn subtitle(state: &Shared, symbol: &str) -> String {
     let show = state.borrow().s.prefs.show_futures_names;
-    chartizer_core::names::subtitle(symbol, show, chartizer_core::names::now())
+    row_subtitle(symbol, show)
+}
+
+/// The same, for a row being built. A plain stock or ETF has none: its logo says what it is, and the row's width
+/// goes to the ticker and the prices (WatchRow.subtitle on the Mac).
+pub fn row_subtitle(symbol: &str, show_futures_names: bool) -> String {
+    let now = chartizer_core::names::now();
+    let company = matches!(chartizer_core::logo::kind(symbol, now), chartizer_core::logo::LogoKind::Remote { .. }) && chartizer_core::symbols::crypto_product(symbol).is_none();
+    if company && !(show_futures_names && chartizer_core::names::futures_label(symbol, now).is_some()) {
+        return String::new();
+    }
+    chartizer_core::names::subtitle(symbol, show_futures_names, now)
+}
+
+/// "Symbol | Last | Chg%" over the rows, in the rows' columns.
+pub fn column_header() -> gtk::Box {
+    let b = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(20).margin_end(20).margin_bottom(4).build();
+    let l = |t: &str, x: f32| gtk::Label::builder().label(t).xalign(x).css_classes(["caption", "dim-label"]).build();
+    let symbol = l("Symbol", 0.0);
+    symbol.set_hexpand(true);
+    let chg = l("Chg%", 1.0);
+    chg.set_width_chars(CHANGE_CHARS);
+    b.append(&symbol);
+    b.append(&l("Last", 1.0));
+    b.append(&chg);
+    b
+}
+
+/// The change column's width in characters ("+12.34%").
+pub const CHANGE_CHARS: i32 = 7;
+
+/// Marks the chart's symbol's row (the Mac's soft highlight); no row when the list doesn't have it.
+pub fn select_current(state: &Shared, ui: &Rc<Ui>) {
+    let symbol = state.borrow().s.symbol.clone();
+    let mut row = ui.list.first_child();
+    while let Some(w) = row {
+        if w.widget_name() == symbol.as_str() {
+            if let Some(r) = w.downcast_ref::<gtk::ListBoxRow>() {
+                if ui.list.selected_row().as_ref() != Some(r) {
+                    ui.list.select_row(Some(r));
+                }
+            }
+            return;
+        }
+        row = w.next_sibling();
+    }
+    ui.list.unselect_all();
 }
 
 fn install_css(style: &Value) {
@@ -808,6 +851,7 @@ fn update_rows(state: &Shared, _ui: &Rc<Ui>, syms: &[String]) {
             }
         });
     }
+    crate::toolbar::quote(state, _ui);
 }
 
 /// The flash: full tint for a step, half for a step, then a fade back (the CSS transition).
