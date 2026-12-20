@@ -340,7 +340,7 @@ pub fn instrument_kind(s: &str, now: Now) -> &'static str {
 
 /// Name of a built-in instrument, e.g. US10Y → "US 10-Year Yield".
 pub fn built_in_name(s: &str) -> Option<&'static str> {
-    let u = symbols::contract_symbol(&s.to_uppercase());
+    let u = s.to_uppercase();
     BUILT_IN.iter().find(|r| r.0.to_uppercase() == u || symbols::display(r.0).to_uppercase() == u).map(|r| r.1)
 }
 
