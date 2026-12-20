@@ -99,7 +99,7 @@ if [[ $INSTALL == 1 ]]; then
       codesign --force -s - "$APP"
       echo "note: not signed as $ID (allow codesign to use its key in the macOS prompt, with Always Allow); signed ad hoc"
     fi
-    kill $WATCH 2>/dev/null || true
+    { kill $WATCH && wait $WATCH; } 2>/dev/null || true
   fi
   rm -rf "$DEST"
   ditto "$APP" "$DEST"
