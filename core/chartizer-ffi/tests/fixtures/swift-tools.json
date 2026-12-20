@@ -2215,7 +2215,7 @@
           "type" : "string"
         },
         "timeframe" : {
-          "description" : "The bars the moving-average, RSI, ADR and ATR filters are worked out on (default 1d)",
+          "description" : "The bars the moving-average, RSI, ADR and ATR filters are worked out on: 1h, 1d (default), 1w, 1q or 1y",
           "enum" : [
             "1h",
             "1d",
@@ -2281,7 +2281,7 @@
           "type" : "string"
         },
         "timeframe" : {
-          "description" : "The bars the moving-average, RSI, ADR and ATR filters are worked out on (default 1d)",
+          "description" : "The bars the moving-average, RSI, ADR and ATR filters are worked out on: 1h, 1d (default), 1w, 1q or 1y",
           "enum" : [
             "1h",
             "1d",

@@ -5,6 +5,7 @@
 use crate::{net, DataError};
 use chartizer_core::screener::{bar_metrics, Row, Screen};
 use chartizer_core::symbols;
+use chartizer_core::{bars::resample, Interval};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -117,7 +118,10 @@ fn list_rows(symbols_in: &[String]) -> Result<Vec<Row>, DataError> {
         .collect())
 }
 
-/// The technical numbers of one symbol on a timeframe's bars: a year of days, three months of hours, five years of weeks.
+/// The technical numbers of one symbol on a timeframe's bars: a year of days, three months of hours, five years of
+/// weeks; for quarters and years, every month Yahoo has, grouped by calendar quarter or year (New York). A long
+/// average needs that many bars: on yearly bars few stocks have a 50-year one and none a 200-year one, and a stock
+/// without the number doesn't pass a filter on it.
 fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
     let now = net::now();
     let key = format!("{symbol}|{timeframe}");
@@ -129,10 +133,19 @@ fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
     let (range, interval) = match timeframe {
         "1h" => ("3mo", "60m"),
         "1w" => ("5y", "1wk"),
+        "1q" | "1y" => ("max", "1mo"),
         _ => ("1y", "1d"),
     };
     let r = crate::chart(symbol, range, interval, false).ok()?;
-    let m = bar_metrics(&crate::parse_yahoo_bars(&r), timeframe);
+    let mut bars = crate::parse_yahoo_bars(&r);
+    if let Some(iv) = match timeframe {
+        "1q" => Some(Interval::Mo3),
+        "1y" => Some(Interval::Mo12),
+        _ => None,
+    } {
+        bars = resample(&bars, iv, chrono_tz::America::New_York);
+    }
+    let m = bar_metrics(&bars, timeframe);
     if m.is_empty() {
         return None;
     }

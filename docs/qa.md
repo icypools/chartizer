@@ -62,7 +62,7 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 - [ ] Futures curve: contracts, overlays
 - [ ] Portfolios: create (empty, from a watchlist, from a sector basket), edit holdings, rebalance, dividends, chart, delete
 - [ ] Screener: each built-in screen runs; each universe (US stocks, ETFs, S&P 500, Nasdaq 100, a sector basket, a
-  watchlist); hourly / daily / weekly; add and remove filters, sort; save, rename, delete; a match charts; matches to
+  watchlist); hourly / daily / weekly / quarterly / yearly; add and remove filters, sort; save, rename, delete; a match charts; matches to
   a watchlist
 - [ ] Panel symbol switcher (Financials, Options, Curve)
 

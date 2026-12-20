@@ -37,6 +37,13 @@ fn screens_live() {
         let t = show(&s, None);
         assert!(t["count"].as_u64().unwrap() > 0);
     }
+    // Quarterly and yearly bars: long averages exist only for the stocks listed long enough.
+    for (tf, avg) in [("1q", "vs_sma50"), ("1y", "vs_sma20")] {
+        let s = Screen::parse(&json!({"name": tf, "universe": "nasdaq100", "timeframe": tf, "filters": [{"field": avg, "min": -90}, {"field": "rsi", "min": 1}], "sort": avg})).unwrap();
+        let t = show(&s, None);
+        let n = t["matched"].as_u64().unwrap();
+        assert!(n > 20 && n < 101, "{tf}: {n}");
+    }
     let h = chartizer_data::screener::basket_holdings("xle", false).unwrap();
     let hs = h["holdings"].as_array().unwrap();
     println!("\n== {} {:?}", h["name"], hs.iter().take(5).collect::<Vec<_>>());

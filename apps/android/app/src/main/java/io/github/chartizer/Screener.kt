@@ -36,7 +36,7 @@ private data class DraftFilter(val field: String, val min: String = "", val max:
 private data class Draft(
     val id: String? = null, val name: String = "New screen", val builtin: Boolean = false, val universe: String = "us_stocks",
     val sort: String? = null, val desc: Boolean = true, val filters: List<DraftFilter> = emptyList(),
-    /** The bars the technical filters are worked out on: "1h", "1d" or "1w". */
+    /** The bars the technical filters are worked out on: "1h", "1d", "1w", "1q" or "1y". */
     val timeframe: String = "1d",
 ) {
     /** What the core takes: empty bounds left out. */
@@ -204,7 +204,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                 }
                 // The bars the moving-average, RSI, ADR and ATR filters are worked out on (the 50-day average is the 50-week one on Weekly).
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val frames = listOf("1h" to "Hourly", "1d" to "Daily", "1w" to "Weekly")
+                    val frames = listOf("1h" to "Hourly", "1d" to "Daily", "1w" to "Weekly", "1q" to "Quarterly", "1y" to "Yearly")
                     frames.forEachIndexed { i, (id, title) ->
                         SegmentedButton(selected = d.timeframe == id, onClick = { draft = d.copy(timeframe = id) }, shape = SegmentedButtonDefaults.itemShape(i, frames.size)) { Text(title, fontSize = 12.sp) }
                     }

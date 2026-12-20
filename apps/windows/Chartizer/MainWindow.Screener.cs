@@ -289,7 +289,7 @@ public sealed partial class MainWindow
             uni.SelectionChanged += (_, _) => { if (uni.SelectedIndex >= 0) draft["universe"] = universes[uni.SelectedIndex].Item1; };
             top.Children.Add(uni);
             // The bars the moving-average, RSI, ADR and ATR filters are worked out on.
-            var frames = new[] { ("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly") };
+            var frames = new[] { ("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly") };
             var frame = new ComboBox { Header = "Technicals on", MinWidth = 110 };
             foreach (var t in frames) frame.Items.Add(t.Item2);
             frame.SelectedIndex = Math.Max(0, Array.FindIndex(frames, t => t.Item1 == ((string?)draft["timeframe"] ?? "1d")));

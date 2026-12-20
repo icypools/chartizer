@@ -99,7 +99,7 @@ A line not yet seen working on every platform says where it was seen.
 
 **Screener**
 - A stock screener over US stocks, US ETFs, the S&P 500, the Nasdaq 100, a sector basket (XLK, XLF …) or one of your
-  watchlists: filters on price, volume, fundamentals and technicals (on hourly, daily or weekly bars), ten built-in
+  watchlists: filters on price, volume, fundamentals and technicals (on hourly, daily, weekly, quarterly or yearly bars), ten built-in
   screens, your own saved ones, and the matches sent to the chart or a watchlist
 
 **Settings and sync**

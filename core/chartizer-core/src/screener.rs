@@ -126,6 +126,8 @@ impl Field {
         let unit = match timeframe {
             "1h" if TIMEFRAMED.contains(&self.id) => ("hour", "hourly"),
             "1w" if TIMEFRAMED.contains(&self.id) => ("week", "weekly"),
+            "1q" if TIMEFRAMED.contains(&self.id) => ("quarter", "quarterly"),
+            "1y" if TIMEFRAMED.contains(&self.id) => ("year", "yearly"),
             _ => return self.label.to_string(),
         };
         self.label.replace("-day", &format!("-{}", unit.0)).replace("days)", &format!("{}s)", unit.0)).replace("daily", unit.1)
@@ -179,7 +181,7 @@ pub struct Screen {
     pub name: String,
     /// "us_stocks", "us_etfs", a basket's id (baskets.rs: "sp500", "xlk" …) or "watchlist:<name>".
     pub universe: String,
-    /// The bars the technical filters are worked out on (`TIMEFRAMED`): "1h", "1d" or "1w".
+    /// The bars the technical filters are worked out on (`TIMEFRAMED`): "1h", "1d", "1w", "1q" or "1y".
     pub timeframe: &'static str,
     pub filters: Vec<Filter>,
     pub sort: &'static Field,
@@ -348,7 +350,9 @@ impl Screen {
                 None | Some("1d" | "d" | "daily" | "day") => "1d",
                 Some("1h" | "h" | "60m" | "hourly" | "hour") => "1h",
                 Some("1w" | "w" | "1wk" | "weekly" | "week") => "1w",
-                Some(_) => return Err("timeframe: 1h, 1d or 1w".into()),
+                Some("1q" | "q" | "3m" | "3mo" | "quarterly" | "quarter") => "1q",
+                Some("1y" | "y" | "12m" | "yearly" | "year" | "annual") => "1y",
+                Some(_) => return Err("timeframe: 1h, 1d, 1w, 1q or 1y".into()),
             },
             filters,
             sort,
@@ -425,6 +429,8 @@ impl Screen {
         let tf = match self.timeframe {
             "1h" => Some("Hourly bars".to_string()),
             "1w" => Some("Weekly bars".to_string()),
+            "1q" => Some("Quarterly bars".to_string()),
+            "1y" => Some("Yearly bars".to_string()),
             _ => None,
         };
         std::iter::once(self.universe_label()).chain(tf).chain(self.filters.iter().map(|x| self.filter_text(x))).collect::<Vec<_>>().join(" · ")
@@ -735,7 +741,7 @@ pub fn fields_json() -> Value {
                 json!({
                     "id": x.id, "label": x.label, "short": x.short, "group": x.group,
                     // The name by the screen's timeframe (the same but for the fields in `TIMEFRAMED`).
-                    "labels": {"1h": x.title("1h"), "1d": x.label, "1w": x.title("1w")},
+                    "labels": {"1h": x.title("1h"), "1d": x.label, "1w": x.title("1w"), "1q": x.title("1q"), "1y": x.title("1y")},
                     "unit": match x.unit { Unit::Price => "price", Unit::Percent(_) => "percent", Unit::Ratio => "number", Unit::Big => "amount", Unit::Choice => "choice" },
                     "choices": x.choices(), "filterOnly": x.src == Src::Server || x.unit == Unit::Choice, "bars": x.src == Src::Bars,
                     "sortable": x.src != Src::Server && x.unit != Unit::Choice,
@@ -755,7 +761,7 @@ pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
         "saved": saved(&map_of(prefs_text)).iter().map(Screen::view).collect::<Vec<_>>(),
         "builtin": builtin().iter().map(Screen::view).collect::<Vec<_>>(),
         "fields": fields_json(), "groups": GROUPS, "universes": universes,
-        "timeframes": [{"id": "1h", "label": "Hourly"}, {"id": "1d", "label": "Daily"}, {"id": "1w", "label": "Weekly"}],
+        "timeframes": [{"id": "1h", "label": "Hourly"}, {"id": "1d", "label": "Daily"}, {"id": "1w", "label": "Weekly"}, {"id": "1q", "label": "Quarterly"}, {"id": "1y", "label": "Yearly"}],
     })
 }
 
@@ -971,6 +977,10 @@ mod tests {
         assert_eq!(of("vs_sma50")["1h"], "Price vs 50-hour average %");
         assert_eq!(of("vs_sma50")["1d"], "Price vs 50-day average %");
         assert_eq!(of("adr")["1w"], "Average weekly range % (20 weeks)");
+        assert_eq!(of("vs_sma50")["1q"], "Price vs 50-quarter average %");
+        assert_eq!(of("adr")["1y"], "Average yearly range % (20 years)");
+        assert_eq!(Screen::parse(&json!({"timeframe": "Quarterly"})).unwrap().timeframe, "1q");
+        assert_eq!(Screen::parse(&json!({"timeframe": "annual"})).unwrap().summary(), "US stocks · Yearly bars");
         // Calendar numbers keep their names.
         assert_eq!(of("perf_1m")["1w"], of("perf_1m")["1d"]);
     }

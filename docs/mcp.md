@@ -58,7 +58,7 @@ The agent gets one tool for each feature:
 - **Screener:** `list_screens` (yours and the built-in ones), `list_screen_fields` (what a filter can be on, with
   units and choices), `run_screen` (a saved or built-in screen by `name`, or one described in the call: `universe`
   `us_stocks` / `us_etfs` / `sp500` / `nasdaq100` / a sector fund such as `xlk` / `watchlist:<name>`, `timeframe`
-  `1h` / `1d` / `1w` for the technical filters, `filters` such as `{"field": "market_cap", "min": "10B"}`, `sort`,
+  `1h` / `1d` / `1w` / `1q` / `1y` for the technical filters, `filters` such as `{"field": "market_cap", "min": "10B"}`, `sort`,
   `desc`, `limit`; the answer has the matching symbols, ready for `watchlist_add` or `set_symbol`), `save_screen`,
   `rename_screen`, `delete_screen`; `open_panel` with `screener` (`query`: the screen to open).
 - **Price axis:** `get_price_scale`, `set_price_scale` (auto-fit, or a stretch and shift of the fitted range; also per indicator pane).

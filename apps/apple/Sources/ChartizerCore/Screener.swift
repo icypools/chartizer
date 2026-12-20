@@ -29,7 +29,7 @@ struct ScreenDraft: Identifiable {
     var name = ""
     var builtin = false
     var universe = "us_stocks"
-    /// The bars the technical filters are worked out on: "1h", "1d" or "1w".
+    /// The bars the technical filters are worked out on: "1h", "1d", "1w", "1q" or "1y".
     var timeframe = "1d"
     var filters: [ScreenFilter] = []
     var sort = "volume"
@@ -450,6 +450,7 @@ struct ScreenerView: View {
     private var timeframePicker: some View {
         Picker("Technicals on", selection: $draft.timeframe) {
             Text("Hourly").tag("1h"); Text("Daily").tag("1d"); Text("Weekly").tag("1w")
+            Text("Quarterly").tag("1q"); Text("Yearly").tag("1y")
         }
         #if os(macOS)
         .labelsHidden().help("The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one")

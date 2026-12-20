@@ -415,7 +415,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     }
     top.append(&uni);
     // The bars the technical filters are worked out on.
-    const TIMEFRAMES: [(&str, &str); 3] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly")];
+    const TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
     let tf = gtk::DropDown::from_strings(&TIMEFRAMES.map(|t| t.1));
     tf.set_tooltip_text(Some("The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"));
     tf.set_selected(TIMEFRAMES.iter().position(|t| draft["timeframe"] == t.0).unwrap_or(1) as u32);

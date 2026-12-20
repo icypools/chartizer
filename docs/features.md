@@ -154,9 +154,11 @@ Where each platform stands: [parity.md](parity.md).
 
 - Screener (the funnel button; in the chart menu on the phones): finds stocks by what you ask of them. A screen is a
   universe (US stocks, US ETFs, the S&P 500, the Nasdaq 100, the members of a sector fund such as XLK or XLF, or one
-  of your watchlists), a timeframe, up to 20 filters and a sort. The timeframe (hourly, daily or weekly; daily unless
-  you change it) is the bars the moving-average, RSI, ADR and ATR filters are worked out on: on a weekly screen
-  "above the 50-day average" means the 50-week one. Today's change, gap and volume are always the session's, and
+  of your watchlists), a timeframe, up to 20 filters and a sort. The timeframe (hourly, daily, weekly, quarterly or
+  yearly; daily unless you change it) is the bars the moving-average, RSI, ADR and ATR filters are worked out on: on
+  a weekly screen "above the 50-day average" means the 50-week one. Quarterly and yearly bars use every month of
+  history there is, and a long average needs that many bars: a 50-quarter average takes twelve and a half years of
+  listing, a 50-year one very few stocks have, and a stock without the number doesn't pass a filter on it. Today's change, gap and volume are always the session's, and
   performance over a week to a year keeps its calendar meaning. The index and sector members are a list that ships
   with the app (`scripts/update-baskets.py` renews it). Filters, each a minimum, a
   maximum or both (amounts as 1.5B, 500M, 20K): price, change, gap, volume, average and relative volume, dollar
