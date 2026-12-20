@@ -91,6 +91,12 @@ def short(v, n=400):
 
 
 def main():
+    # Windows consoles default to a code page that can't print every answer (an arrow in the sync status).
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--mcp", required=True)
     ap.add_argument("--out", required=True)
@@ -485,6 +491,11 @@ def main():
         return r
     both("P1", "pf-chart", p1)
     check("P2", "holdings-pnl", lambda: short(m.call("get_portfolio_series", {"name": "CIMIX", "count": 2}, 120), 500))
+    # (Windows shows panels as dialogs, one at a time: the strategy builder's is still open.)
+    try:
+        m.call("open_panel", {"panel": "none"})
+    except Fail:
+        pass
     both("P2", "portfolio-list", lambda: m.call("open_panel", {"panel": "portfolio"}))
     try:
         m.call("open_panel", {"panel": "none"})

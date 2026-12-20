@@ -302,6 +302,8 @@ public sealed partial class MainWindow
         if (layout != null) ApplyLayout((JsonObject)layout.DeepClone());
         if ((bool?)ch["chart"] == true)
         {
+            // set_zoom (and undo of it): remembered like a zoom by hand, so the next timeframe keeps it.
+            NoteZoom(active);
             SaveChartSettings();
             SyncHeader();
         }
