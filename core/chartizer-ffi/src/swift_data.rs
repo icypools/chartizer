@@ -17,11 +17,11 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             net::set_cache_dir(st(&v["cacheDir"]));
             Ok(json!({}))
         }
-        "events" => Ok(events(&chartizer_data::events(st(&v["symbol"]), st(&v["contact"])))),
+        "events" => Ok(events(&chartizer_data::events(st(&v["symbol"])))),
         "yahooEvents" => Ok(events(&chartizer_data::yahoo_events(st(&v["symbol"])))),
         "splits" => Ok(json!({ "splits": chartizer_data::splits(st(&v["symbol"])).iter().map(|s| json!([hex(s.date), hex(s.factor), s.ratio])).collect::<Vec<_>>() })),
         // A company's financials: Yahoo (crumb session), SEC filings and Nasdaq forecasts fetched and merged.
-        "finLoad" => Ok(match chartizer_data::financials(st(&v["symbol"]), st(&v["contact"])) {
+        "finLoad" => Ok(match chartizer_data::financials(st(&v["symbol"])) {
             Ok(f) => json!({ "r": crate::swift_fin::fin_json(&f) }),
             Err(e) => json!({ "failed": e.to_string() }),
         }),

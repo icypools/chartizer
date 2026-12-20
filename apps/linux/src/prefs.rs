@@ -1,5 +1,5 @@
-//! The Settings window (SettingsView): appearance and chart themes, time zone, right margin, extended hours and the
-//! SEC contact, the watchlist's futures names and tick flash, with "Reset to defaults". Values live in the core (`Session::prefs`) and are saved to prefs.json.
+//! The Settings window (SettingsView): appearance and chart themes, time zone, right margin, extended hours,
+//! the watchlist's futures names and tick flash, with "Reset to defaults". Values live in the core (`Session::prefs`) and are saved to prefs.json.
 
 use crate::{config_dir, env, Shared, Ui};
 use adw::prelude::*;
@@ -232,19 +232,6 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     time.add(&margin);
     general.add(&time);
-
-    // Data: SEC EDGAR asks clients for a contact email (earnings dates and filings).
-    let data = adw::PreferencesGroup::builder()
-        .title("Data")
-        .description("SEC EDGAR serves earnings dates and filings only to clients that give a contact email. It is sent to SEC only.")
-        .build();
-    let sec = adw::EntryRow::builder().use_markup(false).title("Contact email for SEC").text(s("secContact")).show_apply_button(true).build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        sec.connect_apply(move |e| set(&state, &ui, json!({"secContact": e.text().to_string()})));
-    }
-    data.add(&sec);
-    general.add(&data);
 
     // Watchlist: futures as "Corn · Dec 2026" under the ticker, and the tick flash.
     let wl = adw::PreferencesGroup::builder().title("Watchlist").build();

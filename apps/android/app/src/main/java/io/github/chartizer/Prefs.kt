@@ -5,15 +5,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -43,7 +40,6 @@ fun ChartModel.loadPrefs(extra: String?, popup: String? = null) {
     if (popup == "theme-demo" || popup == "theme-edit") customThemeDemo()
     applyPrefsAll(JSONObject())
     loadCollapsed()
-    call(JSONObject().put("fn", "setSecContact").put("contact", prefs.optString("secContact")))
 }
 
 /** A prefs.json key the shell keeps itself (the core's session doesn't read it), e.g. "watchlist.collapsed". */
@@ -97,7 +93,6 @@ fun ChartModel.setPref(change: JSONObject) {
     val file = readUser(prefsFile)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
     prefs.keys().forEach { k -> if (k != "dark" && k != "timeZoneTitle") file.put(k, prefs.get(k)) }
     writeUser(prefsFile, file.toString(2))
-    call(JSONObject().put("fn", "setSecContact").put("contact", prefs.optString("secContact")))
     refresh()
 }
 
@@ -195,19 +190,6 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                 headlineContent = { Text("Flash price changes") },
                 supportingContent = { Text("Tint a row green or red when its price ticks up or down") },
                 trailingContent = { Switch(p.optBoolean("flashTicks", true), { model.setPref(JSONObject().put("flashTicks", it)) }) },
-            )
-        }
-        item { SectionTitle("Data") }
-        item {
-            var email by remember(p.optString("secContact")) { mutableStateOf(p.optString("secContact")) }
-            OutlinedTextField(
-                email, { email = it },
-                label = { Text("Contact email for SEC") },
-                supportingText = { Text("SEC EDGAR serves earnings dates and filings only to clients that give a contact email. It is sent to SEC only.") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { model.setPref(JSONObject().put("secContact", email.trim())) }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
         }
         item { SyncSection(model) }

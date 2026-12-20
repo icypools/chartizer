@@ -1356,10 +1356,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             s.reset_averages();
             s.reset_view();
             s.command(&json!({"cmd": "resetPrefs"}));
-            let mut v = s.prefs.to_json();
-            if let Some(o) = v.as_object_mut() {
-                o.remove("secContact");
-            }
+            let v = s.prefs.to_json();
             ctx.prefs_changed();
             ctx.chart_changed();
             ctx.reload();
@@ -1824,12 +1821,12 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 s.command(&json!({"cmd": "demoEvents"}));
                 s.events.clone()
             } else {
-                chartizer_data::events(&sym, &crate::sec_contact())
+                chartizer_data::events(&sym)
             };
             Ok(Value::Array(ev.iter().map(|e| json!({"time": iso(e.time), "kind": e.kind.name(), "value": e.value, "estimate": e.estimate})).collect()))
         }
         "get_financials" | "get_estimates" => {
-            let f = if demo { Ok(chartizer_core::fin_view::demo(now())) } else { chartizer_data::financials(&sym, &crate::sec_contact()) };
+            let f = if demo { Ok(chartizer_core::fin_view::demo(now())) } else { chartizer_data::financials(&sym) };
             let f = f.map_err(|e| e.to_string())?;
             let mut j = f.to_json();
             j["symbol"] = json!(sym);

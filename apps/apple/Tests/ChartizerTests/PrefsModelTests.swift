@@ -17,7 +17,7 @@ enum PrefsCases {
     static let keys = ["chart.eth", "tf.favorites", "chart.hidden", "chart.layers", "chart.timeZone", "chart.timeZoneRecents",
                        "chart.showLocalTime", "chart.rightMargin", "chart.extHoursColor", "chart.extHoursOpacity",
                        "watchlist.collapsed", "watchlist.colWidths", "watchlist.futuresNames", "flashTicks", "aiControl",
-                       "secContact", "fin.tab", "settings.section", "curve.overlays", "options.columns", "options.columns.phone",
+                       "fin.tab", "settings.section", "curve.overlays", "options.columns", "options.columns.phone",
                        "options.strikes", "options.allStrikes", "options.twoSided", "options.strategyWidth", "crypto.feeds",
                        "index.feeds", "draw.magnet", "draw.railCollapsed", "data.sources", "data.sources.off", "themes.families",
                        "sync.enabled", "sync.bookmark", "indicator.defaults", "indicator.movingAverages"]
@@ -98,7 +98,7 @@ struct RustPrefs: PrefsEngine {
         o["tf.favorites"] = C.describe(p.strings("tf.favorites").compactMap(Interval.init(rawValue:)).map(\.rawValue))
         for k in ["chart.hidden", "chart.layers", "chart.timeZoneRecents", "watchlist.collapsed", "options.columns", "options.columns.phone",
                   "data.sources", "data.sources.off"] { o[k] = C.describe(p.strings(k)) }
-        for k in ["chart.timeZone", "chart.extHoursColor", "secContact", "fin.tab", "settings.section", "curve.overlays"] { o[k] = p.string(k) }
+        for k in ["chart.timeZone", "chart.extHoursColor", "fin.tab", "settings.section", "curve.overlays"] { o[k] = p.string(k) }
         for k in ["chart.showLocalTime", "watchlist.futuresNames", "flashTicks", "aiControl", "options.allStrikes", "options.twoSided",
                   "draw.magnet", "draw.railCollapsed", "themes.families", "sync.enabled"] { o[k] = "\(p.bool(k))" }
         o["chart.rightMargin"] = "\(p.int("chart.rightMargin"))"

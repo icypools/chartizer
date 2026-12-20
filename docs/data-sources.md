@@ -4,9 +4,8 @@ All free; quotes may be delayed depending on the exchange. The same feeds on eve
 chartizer-data).
 
 - Yahoo Finance: stock, ETF, index, futures and FX bars and quotes; symbol search; option chains; estimates; dividends
-- SEC EDGAR: reported financials (10-Q / 10-K) and earnings dates. SEC answers only clients that give a contact
-  email: enter yours under Settings → Data Sources (it is sent to SEC only); without it there are no SEC financials or
-  earnings dates
+- SEC EDGAR: reported financials (10-Q / 10-K) and the older earnings dates. The app asks as itself, with no email
+  or other personal detail
 - Nasdaq: consensus EPS forecasts for later quarters and years
 - CNBC: government bond yields (FRED or Yahoo when CNBC is down), the KOSPI 200 cash index (Yahoo keeps only days of its history)
 - EIA: the second-month WTI settlement, which stands in for Yahoo's front-month crude oil on its expiry days
@@ -28,7 +27,7 @@ Chartizer is a personal tool, not financial advice. Respect each source's terms 
 Downloads are kept in the cache folder (`~/Library/Caches/Chartizer` on the Mac, the app's cache folder elsewhere),
 the same way on every platform (the core's `cache.rs`): only what the app shows, compactly. Financials keep the
 merged numbers the Financials window draws (a few KB a symbol; SEC filings keep the parsed revenue, EPS and income
-series, not SEC's multi-MB raw answer; SEC's ticker list as ticker and company number, refreshed weekly), chart events (dividends, earnings, splits) their short history, ticker logos
+series, not SEC's multi-MB raw answer; each ticker's SEC company number once looked up), chart events (dividends, earnings, splits) their short history, ticker logos
 their 36 px image. The Financials window shows the last copy at once with a small spinner while it refreshes (a
 failed refresh keeps it); event markers appear under the chart when they arrive and never hold the chart back. Logos
 are checked again in the background after a week (If-Modified-Since, else the bytes compared) and replaced only when

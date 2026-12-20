@@ -26,11 +26,10 @@ pub fn fetch(state: &Shared, ui: &Rc<Ui>) {
     if symbol == have {
         return;
     }
-    let contact = state.borrow().s.prefs.sec_contact.clone();
     let (state, ui) = (state.clone(), ui.clone());
     glib::spawn_future_local(async move {
         let s2 = symbol.clone();
-        let evs = crate::ci::blocking(move || chartizer_data::events(&s2, &contact)).await.unwrap_or_default();
+        let evs = crate::ci::blocking(move || chartizer_data::events(&s2)).await.unwrap_or_default();
         let mut st = state.borrow_mut();
         if st.s.symbol == symbol {
             st.s.set_events(&symbol, evs, None);

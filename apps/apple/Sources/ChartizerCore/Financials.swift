@@ -89,9 +89,8 @@ actor FinancialsProvider {
         if let t = inflight[sym] { return try await t.value }
         // Fetched and merged by chartizer-data (financials(): Yahoo in its crumb session, SEC filings kept a day on
         // disk, Nasdaq).
-        let contact = LocalPrefs.shared.string("secContact")
         let t = Task { () async throws -> Financials in
-            let r = try await RustData.call("finLoad", ["symbol": raw, "contact": contact])
+            let r = try await RustData.call("finLoad", ["symbol": raw])
             guard let o = r["r"] as? [String: Any] else { throw DataError.badResponse("No financial data for \(SymbolMap.display(raw))") }
             return RustFinancials.financials(o)
         }

@@ -232,7 +232,7 @@ enum CoreControl {
                 "time_zone": s.chartTimeZone, "show_local_time": s.showLocalTime, "right_margin": s.rightMargin,
                 "extended_price_line": s.extPriceLine, "event_bubbles": s.showEvents,
                 "broker_order": hub.order.map(\.rawValue), "brokers_off": BrokerID.allCases.filter { !hub.isOn($0) }.map(\.rawValue).sorted(),
-                "broker_status": status, "sec_contact_set": !LocalPrefs.shared.string("secContact").isEmpty,
+                "broker_status": status,
                 "fred_key_set": FREDKey.isSet, "icloud_sync": CloudSync.shared.enabled,
                 "ai_control": ControlServer.shared.isRunning, "favorite_timeframes": favorites,
                 "extended_hours_color": s.extHoursColor, "extended_hours_opacity": s.extHoursOpacity]

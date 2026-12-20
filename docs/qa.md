@@ -76,7 +76,7 @@ For each: quote, change, extended hours, chart on 1m / 1h / D / W / M, name and 
 ## 6. Settings and sync
 
 - [ ] Every settings page; each setting saved, and covered by Reset to defaults
-- [ ] Data sources: broker order, enable / disable, setup help; SEC email; a sign-in that ended (the Reconnect bar,
+- [ ] Data sources: broker order, enable / disable, setup help; a sign-in that ended (the Reconnect bar,
   then the red "not connected" mark on the source label)
 - [ ] Sync (scratch folder): Mac ↔ iPhone both ways, and a Linux / Windows / Android device on the same folder; export / import
 

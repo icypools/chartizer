@@ -1073,11 +1073,9 @@ impl Session {
                 }
                 self.prefs_view()
             }
-            // Everything in the Settings window back to the shipped defaults (the SEC contact is kept, as on the Mac it
-            // lives with the data sources).
+            // Everything in the Settings window back to the shipped defaults.
             "resetPrefs" => {
-                let contact = std::mem::take(&mut self.prefs.sec_contact);
-                self.prefs = crate::prefs::Prefs { sec_contact: contact, ..Default::default() };
+                self.prefs = crate::prefs::Prefs::default();
                 self.apply_theme();
                 self.apply_time_zone();
                 self.reset_view();

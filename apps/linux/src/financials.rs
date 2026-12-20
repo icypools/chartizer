@@ -21,10 +21,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
 
 /// The same, on a tab ("overview", "earnings", "estimates", "dividends", "statements"; AI control's open_panel `tab`).
 pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
-    let (symbol, contact) = {
-        let st = state.borrow();
-        (st.s.symbol.clone(), st.s.prefs.sec_contact.clone())
-    };
+    let symbol = state.borrow().s.symbol.clone();
     let win = adw::Window::builder().title(format!("{} · Financials", display(&symbol))).default_width(920).default_height(780).transient_for(&ui.window).build();
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -72,7 +69,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
             } else {
                 let s3 = s2.clone();
                 let divs = std::thread::spawn(move || chartizer_data::dividends(&s3));
-                let f = chartizer_data::financials(&s2, &contact).map_err(|e| e.to_string());
+                let f = chartizer_data::financials(&s2).map_err(|e| e.to_string());
                 f.map(|f| (f, divs.join().unwrap_or_default()))
             }
         })

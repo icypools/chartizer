@@ -613,11 +613,10 @@ pub fn search_fetch(q: &str, continuous: Option<&str>) -> (Option<Vec<u8>>, Opti
 // MARK: Earnings and dividends (DataProvider.events)
 
 /// The D / E markers under a chart: Yahoo's dividends (and earnings, where it has them), Nasdaq's earnings report days
-/// (with EPS and consensus) and, when the person gave a contact address, SEC 8-K item 2.02 filings (earnings
-/// releases), oldest first. Only for symbols Yahoo serves (RoutedProvider.events): not formulas, portfolios, crypto,
-/// market caps or the CNBC / FRED / DVOL series. `contact`: the email SEC asks clients to send; sent to SEC only, and
-/// SEC isn't asked without one.
-pub fn events(symbol: &str, contact: &str) -> Vec<chartizer_core::events::ChartEvent> {
+/// (with EPS and consensus) and SEC 8-K item 2.02 filings (earnings releases, the older ones), oldest first. Only for
+/// symbols Yahoo serves (RoutedProvider.events): not formulas, portfolios, crypto, market caps or the CNBC / FRED /
+/// DVOL series.
+pub fn events(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     let other_source = symbols::cap_series(symbol).is_some()
         || symbols::crypto_product(symbol).is_some()
         || symbols::cnbc_symbol(symbol).is_some()
@@ -645,10 +644,8 @@ pub fn events(symbol: &str, contact: &str) -> Vec<chartizer_core::events::ChartE
             e
         }
         stale => {
-            // SEC answers only clients that give a contact address (its company_tickers.json is refused without
-            // one), so with none SEC isn't asked; Nasdaq's report days serve either way.
-            let (sym, c) = (symbol.to_string(), contact.to_string());
-            let sec = std::thread::spawn(move || if c.contains('@') { sec_earnings(&sym, &c) } else { vec![] });
+            let sym = symbol.to_string();
+            let sec = std::thread::spawn(move || sec_earnings(&sym));
             let sym = symbol.to_string();
             let nasdaq = std::thread::spawn(move || nasdaq_earnings(&sym));
             let mut out = yahoo_events(symbol);
@@ -797,18 +794,15 @@ pub fn dividends_cached(symbol: &str) -> Option<(Vec<chartizer_core::events::Cha
     Some((d, s))
 }
 
-fn sec_get(url: &str, contact: &str) -> Option<Value> {
-    let ua = if contact.trim().is_empty() { "Chartizer personal charting app".to_string() } else { format!("Chartizer {}", contact.trim()) };
-    net::json(&net::get(url, &[("User-Agent", &ua), ("Accept", "application/json")], 20).ok()?)
+/// A GET to SEC as the app, with no personal contact: data.sec.gov and EDGAR's search answer that.
+fn sec_get(url: &str, timeout: u64) -> Option<Value> {
+    net::json(&net::get(url, &[("User-Agent", "Chartizer/1.0 (charting app)"), ("Accept", "application/json")], timeout).ok()?)
 }
 
-/// SEC's company_tickers.json: upper-cased ticker → Central Index Key.
-pub fn parse_sec_tickers(v: &Value) -> HashMap<String, u64> {
-    v.as_object()
-        .into_iter()
-        .flat_map(|o| o.values())
-        .filter_map(|e| Some((e.get("ticker")?.as_str()?.to_uppercase(), net::swift_num(e.get("cik_str")?)? as u64)))
-        .collect()
+/// EDGAR's company search answer (efts.sec.gov search-index) to the Central Index Key of the company that lists
+/// `ticker` (upper case, share classes with a dash: BRK-B).
+pub fn parse_sec_cik(v: &Value, ticker: &str) -> Option<u64> {
+    v["hits"]["hits"].as_array()?.iter().find(|h| h["_source"]["tickers"].as_str().is_some_and(|l| l.split(',').any(|x| x.trim().eq_ignore_ascii_case(ticker))))?["_id"].as_str()?.parse().ok()
 }
 
 /// A company's submissions file to its earnings releases (8-K filings with item 2.02), at midnight New York on the
@@ -878,7 +872,7 @@ fn nasdaq_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     }
 }
 
-/// The earnings events from SEC's filings (`sec`, no numbers; none when SEC wasn't asked: no contact address) and
+/// The earnings events from SEC's filings (`sec`, no numbers) and
 /// from Nasdaq (`nasdaq`, with EPS and consensus): a Nasdaq report day replaces an SEC filing within 3 days of it.
 pub fn merge_earnings(sec: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<chartizer_core::events::ChartEvent>) -> Vec<chartizer_core::events::ChartEvent> {
     let mut out: Vec<_> = sec.into_iter().filter(|e| !nasdaq.iter().any(|n| (n.time - e.time).abs() <= 3.0 * 86_400.0)).collect();
@@ -887,45 +881,27 @@ pub fn merge_earnings(sec: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<
     out
 }
 
-/// How long the saved copy of SEC's ticker list serves before it is downloaded again (listings change slowly).
-const SEC_TICKERS_FRESH: f64 = 7.0 * 86_400.0;
-
-/// SEC's ticker list (company_tickers.json, about 1 MB) as ticker → CIK: from the cache's compact copy
-/// (sec/tickers.json) while it is under a week old, else downloaded and saved; a failed download falls back on the
-/// old copy.
-fn sec_tickers(contact: &str) -> Option<HashMap<String, u64>> {
-    let file = net::cache_dir().map(|d| d.join("sec").join("tickers.json"));
-    let saved = || -> Option<HashMap<String, u64>> { serde_json::from_slice(&std::fs::read(file.as_ref()?).ok()?).ok().filter(|m: &HashMap<String, u64>| !m.is_empty()) };
-    if file.as_deref().and_then(cache::age).is_some_and(|a| a < SEC_TICKERS_FRESH) {
-        if let Some(m) = saved() {
-            return Some(m);
-        }
-    }
-    match sec_get("https://www.sec.gov/files/company_tickers.json", contact).map(|v| parse_sec_tickers(&v)).filter(|m| !m.is_empty()) {
-        Some(m) => {
-            if let (Some(f), Ok(bytes)) = (&file, serde_json::to_vec(&m)) {
-                cache::write(f, &bytes);
-            }
-            Some(m)
-        }
-        None => saved(),
-    }
-}
-
-/// SEC Central Index Keys by ticker (`sec_tickers`, read once a run; asked again after a failure).
-fn sec_cik(ticker: &str, contact: &str) -> Option<u64> {
+/// SEC Central Index Keys by ticker: looked up once a ticker through EDGAR's company search and kept in the cache
+/// (sec/cik.json; a company's number doesn't change). None when SEC doesn't list the ticker or didn't answer.
+fn sec_cik(ticker: &str) -> Option<u64> {
     static CIK: OnceLock<Mutex<Option<HashMap<String, u64>>>> = OnceLock::new();
-    let m = CIK.get_or_init(|| Mutex::new(None));
-    let mut g = m.lock().ok()?;
-    if g.is_none() {
-        *g = Some(sec_tickers(contact)?);
+    let file = net::cache_dir().map(|d| d.join("sec").join("cik.json"));
+    let ticker = ticker.replace('.', "-");
+    let mut g = CIK.get_or_init(|| Mutex::new(None)).lock().ok()?;
+    let map = g.get_or_insert_with(|| file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    if let Some(c) = map.get(&ticker) {
+        return Some(*c);
     }
-    let map = g.as_ref()?;
-    map.get(ticker).or_else(|| map.get(&ticker.replace('-', "."))).copied()
+    let cik = parse_sec_cik(&sec_get(&format!("https://efts.sec.gov/LATEST/search-index?keysTyped={}", encode(&ticker)), 20)?, &ticker)?;
+    map.insert(ticker, cik);
+    if let (Some(f), Ok(bytes)) = (&file, serde_json::to_vec(&*map)) {
+        cache::write(f, &bytes);
+    }
+    Some(cik)
 }
 
 /// A symbol's earnings releases from SEC, kept for the session once read.
-fn sec_earnings(symbol: &str, contact: &str) -> Vec<chartizer_core::events::ChartEvent> {
+fn sec_earnings(symbol: &str) -> Vec<chartizer_core::events::ChartEvent> {
     use chartizer_core::events::ChartEvent;
     static CACHE: OnceLock<Mutex<HashMap<String, Vec<ChartEvent>>>> = OnceLock::new();
     let ticker = symbols::yahoo(symbol, now()).to_uppercase();
@@ -937,8 +913,8 @@ fn sec_earnings(symbol: &str, contact: &str) -> Vec<chartizer_core::events::Char
     if let Some(c) = cache.lock().ok().and_then(|g| g.get(&ticker).cloned()) {
         return c;
     }
-    let Some(id) = sec_cik(&ticker, contact) else { return vec![] };
-    let Some(v) = sec_get(&format!("https://data.sec.gov/submissions/CIK{id:010}.json"), contact) else { return vec![] };
+    let Some(id) = sec_cik(&ticker) else { return vec![] };
+    let Some(v) = sec_get(&format!("https://data.sec.gov/submissions/CIK{id:010}.json"), 20) else { return vec![] };
     let out = parse_sec_earnings(&v);
     if let Ok(mut g) = cache.lock() {
         g.insert(ticker, out.clone());
@@ -1103,16 +1079,16 @@ pub fn sec_compact_read(v: &Value) -> Option<(chartizer_core::financials::Series
     Some((out, fetched))
 }
 
-/// SEC filings' series for a company (empty without a CIK, e.g. without a contact email SEC refuses the ticker list).
+/// SEC filings' series for a company (empty without a CIK: SEC doesn't list the ticker).
 /// Parsed series are kept in memory per CIK, and on disk as the compact file (net::cache_dir()/sec/CIK….series.json)
 /// for a day; a stale copy beats nothing. An older raw companyfacts file (the Mac's cache before) is read once,
 /// replaced by the compact one and removed.
-fn sec_series(symbol: &str, contact: &str) -> chartizer_core::financials::Series {
+fn sec_series(symbol: &str) -> chartizer_core::financials::Series {
     if !symbols::has_financials(symbol, now()) {
         return Default::default();
     }
     let ticker = symbols::yahoo(symbol, now()).to_uppercase();
-    let Some(cik) = sec_cik(&ticker, contact) else { return Default::default() };
+    let Some(cik) = sec_cik(&ticker) else { return Default::default() };
     let mem = sec_mem();
     if let Some(m) = mem.lock().ok().and_then(|g| g.get(&cik).cloned()) {
         return m;
@@ -1145,8 +1121,7 @@ fn sec_series(symbol: &str, contact: &str) -> chartizer_core::financials::Series
         }
         stale => {
             let url = format!("https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010}.json");
-            let ua = if contact.trim().is_empty() { "Chartizer personal charting app".to_string() } else { format!("Chartizer {}", contact.trim()) };
-            match net::get(&url, &[("User-Agent", &ua), ("Accept", "application/json")], 30).ok().and_then(|b| net::json(&b)) {
+            match sec_get(&url, 30) {
                 Some(v) => keep(chartizer_core::financials::parse_sec_facts(&v, now().t), now().t),
                 None => match stale {
                     Some((s, _)) => s,
@@ -1191,9 +1166,8 @@ pub fn financials_cached(symbol: &str) -> Option<(chartizer_core::financials::Fi
 
 /// A company's financials (FinancialsProvider.load): Yahoo timeseries and quoteSummary, SEC filings and Nasdaq
 /// forecasts fetched in parallel and merged; cached in memory for 30 minutes and kept on disk as the compact
-/// `to_json` (net::cache_dir()/fin, what the window shows, for `financials_cached`). `sec_contact`: the email the
-/// person gave for SEC (sent to SEC only); without it SEC contributes nothing.
-pub fn financials(symbol: &str, sec_contact: &str) -> Result<chartizer_core::financials::Financials, DataError> {
+/// `to_json` (net::cache_dir()/fin, what the window shows, for `financials_cached`).
+pub fn financials(symbol: &str) -> Result<chartizer_core::financials::Financials, DataError> {
     use chartizer_core::financials::assemble;
     let cache = fin_mem();
     let sym = symbols::yahoo(symbol, now());
@@ -1203,10 +1177,10 @@ pub fn financials(symbol: &str, sec_contact: &str) -> Result<chartizer_core::fin
         }
     }
     let (s1, s2, s3) = (sym.clone(), sym.clone(), sym.clone());
-    let (raw, contact) = (symbol.to_string(), sec_contact.to_string());
+    let raw = symbol.to_string();
     let series = std::thread::spawn(move || fin_timeseries(&s1));
     let summary = std::thread::spawn(move || fin_summary(&s2));
-    let filings = std::thread::spawn(move || sec_series(&raw, &contact));
+    let filings = std::thread::spawn(move || sec_series(&raw));
     let forecasts = std::thread::spawn(move || nasdaq_forecasts(&s3));
     let ts = series.join().ok().and_then(Result::ok).unwrap_or_default();
     let summary = summary.join().ok().and_then(Result::ok);

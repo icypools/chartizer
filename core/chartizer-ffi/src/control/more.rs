@@ -976,7 +976,6 @@ pub(super) fn entries() -> Vec<(&'static str, &'static str, String, bool)> {
         ("data", "broker_order", "Brokers first to last (list); missing ones go last".into(), true),
         ("data", "brokers_off", "Brokers that are off (list); one that isn't connected is always off".into(), true),
         ("data", "broker_status", "Each broker's connection (read-only: connecting needs the person's own keys, in Settings)".into(), false),
-        ("data", "sec_contact_set", "Whether an email for SEC is filled in (read-only; the person types it)".into(), false),
         ("data", "fred_key_set", "Whether a FRED API key is set (read-only; only the person adds it, in Settings)".into(), false),
         ("sync", "icloud_sync", "Sync via iCloud Drive (true/false)".into(), true),
         ("ai", "ai_control", "Allow AI control (read-only here: only the person turns it on or off)".into(), false),
@@ -1002,7 +1001,6 @@ fn setting_value(ctx: &Ctx, key: &str) -> Value {
         "broker_order" => json!(broker::order().iter().map(|b| b.id()).collect::<Vec<_>>()),
         "brokers_off" => json!(broker::off_now().iter().map(|b| b.id()).collect::<Vec<_>>()),
         "broker_status" => Value::Object(broker::BrokerId::ALL.iter().map(|b| (b.id().to_string(), json!(broker::status(*b).label(now())))).collect()),
-        "sec_contact_set" => json!(!p.sec_contact.is_empty()),
         "fred_key_set" => json!(chartizer_data::fred::has_key()),
         "icloud_sync" => {
             let dir = ctx.state["localDir"].as_str().unwrap_or("");

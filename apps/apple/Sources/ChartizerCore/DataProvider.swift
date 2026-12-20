@@ -74,8 +74,7 @@ struct RoutedProvider: DataProvider {
     /// chartizer-data (events()).
     func events(symbol: String) async throws -> [ChartEvent] {
         guard !Portfolio.isPortfolio(symbol), Expr.parse(symbol) == nil, Self.yahooServed(symbol) else { return [] }
-        let contact = LocalPrefs.shared.string("secContact")
-        return YahooProvider.events(try await RustData.call("events", ["symbol": symbol, "contact": contact]))
+        return YahooProvider.events(try await RustData.call("events", ["symbol": symbol]))
     }
 
     /// Not a market cap, crypto, CNBC yield, FRED series, DVOL or a symbol with no free source.

@@ -162,8 +162,6 @@ account, and every change is undoable. Setup and every tool: [docs/mcp.md](docs/
 - Market data only: Chartizer never calls a broker's order, trade, position or balance endpoints (IBKR's gateway
   needs its account list read first; nothing else of the account is asked).
 - AI control is off by default and local to your user account; nothing listens on the network.
-- The contact email for SEC is sent to SEC only. It is a setting in `prefs.json`, so it goes with that file into sync
-  and settings exports; AI control sees only whether it is set.
 - Settings, watchlists and layouts stay on the device unless you turn on sync (your own iCloud Drive or folder).
 - A damaged settings file is restored only from your own sync folder, and only while sync is on.
 

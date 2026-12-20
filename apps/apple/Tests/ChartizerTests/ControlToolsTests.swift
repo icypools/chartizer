@@ -58,14 +58,14 @@ import XCTest
         XCTAssertFalse(CoreControl.runByCore.contains("set_setting"))
     }
 
-    /// The core's settings runner (control/mac_settings.rs) as the Mac drives it: whether keys, the SEC email, the
+    /// The core's settings runner (control/mac_settings.rs) as the Mac drives it: whether keys, the
     /// FRED key and the AI-control switch are set can be read, never their values, and none of them can be changed.
     func testSettingsKeepSecrets() {
-        let settings: [String: Any] = ["fred_key_set": true, "sec_contact_set": true, "ai_control": true, "flash_ticks": false]
+        let settings: [String: Any] = ["fred_key_set": true, "ai_control": true, "flash_ticks": false]
         func run(_ name: String, _ args: [String: Any]) -> [String: Any] {
             CoreControl.call(["command": name, "args": args, "state": ["macSettings": settings, "shellUndo": true]])
         }
-        for key in ["fred_key_set", "sec_contact_set", "broker_status"] {
+        for key in ["fred_key_set", "broker_status"] {
             let r = run("set_setting", ["section": "data", "key": key, "value": "x"])
             XCTAssertEqual(r["error"] as? String, "\(key) can only be changed by the person in Settings")
         }
@@ -78,7 +78,7 @@ import XCTest
         let all = run("get_settings", [:])
         XCTAssertEqual(all["ok"] as? Bool, true)
         let data = ((all["result"] as? [String: Any])?["data"] as? [String: Any])?["settings"] as? [String: Any]
-        for key in ["fred_key_set", "sec_contact_set"] {
+        for key in ["fred_key_set"] {
             XCTAssertEqual((data?[key] as? [String: Any])?["value"] as? Bool, true, key)
             XCTAssertEqual((data?[key] as? [String: Any])?["settable"] as? Bool, false, key)
         }

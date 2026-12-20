@@ -352,10 +352,7 @@ pub fn load_cell(state: &Shared, ui: &Rc<Ui>, i: usize) {
         load(state, ui);
         return;
     }
-    let (eth, contact) = {
-        let st = state.borrow();
-        (st.s.prefs.extended_hours, st.s.prefs.sec_contact.clone())
-    };
+    let eth = state.borrow().s.prefs.extended_hours;
     let (symbol, interval, need_events) = {
         let st = state.borrow();
         let s = &st.grid.cells[i];
@@ -370,7 +367,7 @@ pub fn load_cell(state: &Shared, ui: &Rc<Ui>, i: usize) {
         if !demo && need_events {
             let (state, ui, symbol, s3) = (state.clone(), ui.clone(), symbol.clone(), symbol.clone());
             glib::spawn_future_local(async move {
-                let evs = crate::ci::blocking(move || chartizer_data::events(&s3, &contact)).await.unwrap_or_default();
+                let evs = crate::ci::blocking(move || chartizer_data::events(&s3)).await.unwrap_or_default();
                 let mut guard = state.borrow_mut();
                 let st = &mut *guard;
                 let a = st.grid.active;

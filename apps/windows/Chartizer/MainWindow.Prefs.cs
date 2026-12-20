@@ -8,8 +8,8 @@ using Microsoft.UI.Xaml.Media;
 
 namespace Chartizer;
 
-/// <summary>The Settings dialog (SettingsView): appearance and chart themes, time zone, right margin, extended hours and
-/// the SEC contact, with Reset to defaults. Values live in the core (Session prefs), saved to prefs.json.</summary>
+/// <summary>The Settings dialog (SettingsView): appearance and chart themes, time zone, right margin, extended hours,
+/// with Reset to defaults. Values live in the core (Session prefs), saved to prefs.json.</summary>
 public sealed partial class MainWindow
 {
     private static string PrefsPath => System.IO.Path.Combine(ConfigDir, "prefs.json");
@@ -33,7 +33,6 @@ public sealed partial class MainWindow
         ApplyAppearance();
         WatchlistPrefsChanged();
         InitPortfolios();
-        Native.Call(new JsonObject { ["fn"] = "setSecContact", ["contact"] = (string?)Cmd(new { cmd = "prefs" })?["secContact"] ?? "" }.ToJsonString());
         // Ctrl+, opens Settings (the comma key has no VirtualKey name, so no KeyboardAccelerator).
         Root.PreviewKeyDown += (_, e) =>
         {
@@ -57,7 +56,6 @@ public sealed partial class MainWindow
     private void SavePrefs()
     {
         var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
-        Native.Call(new JsonObject { ["fn"] = "setSecContact", ["contact"] = (string?)prefs["secContact"] ?? "" }.ToJsonString());
         var file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new JsonObject();
         foreach (var (k, v) in prefs)
             if (k is not ("dark" or "timeZoneTitle")) file[k] = v?.DeepClone();
@@ -237,16 +235,6 @@ public sealed partial class MainWindow
         panel.Children.Add(Toggle("Show futures names", "watchlist.futuresNames", (bool?)prefs["watchlist.futuresNames"] ?? true));
         panel.Children.Add(Toggle("Flash price changes", "flashTicks", (bool?)prefs["flashTicks"] ?? true));
 
-        panel.Children.Add(Header("Data"));
-        var sec = new TextBox { Header = "Contact email for SEC", Text = (string?)prefs["secContact"] ?? "", PlaceholderText = "you@example.com" };
-        sec.LostFocus += (_, _) => SetPref(new JsonObject { ["secContact"] = sec.Text.Trim() });
-        panel.Children.Add(sec);
-        panel.Children.Add(new TextBlock
-        {
-            Text = "SEC EDGAR serves earnings dates and filings only to clients that give a contact email. It is sent to SEC only.",
-            TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        });
         AddAIControlSection(panel);
         AddSyncSection(panel);
         AddDataSourcesEntry(panel);

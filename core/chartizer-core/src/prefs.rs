@@ -186,7 +186,6 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("options.strikes", Kind::Int),
     ("options.twoSided", Kind::Bool),
     ("screener.screens", Kind::Strings),
-    ("secContact", Kind::Str),
     ("settings.section", Kind::Str),
     ("sync.bookmark", Kind::OptStr),
     ("sync.enabled", Kind::Bool),
@@ -376,8 +375,6 @@ pub struct Prefs {
     pub ext_price_line: bool,
     /// "chart.events": the earnings and dividend bubbles, switched like an indicator.
     pub events: bool,
-    /// The email SEC EDGAR requests carry (earnings dates, filings); sent to SEC only.
-    pub sec_contact: String,
     pub flash_ticks: bool,
     /// "watchlist.futuresNames".
     pub show_futures_names: bool,
@@ -417,7 +414,6 @@ impl Default for Prefs {
             ext_hours_opacity: EXT_HOURS_OPACITY,
             ext_price_line: EXT_PRICE_LINE,
             events: EVENTS,
-            sec_contact: String::new(),
             flash_ticks: FLASH_TICKS,
             show_futures_names: SHOW_FUTURES_NAMES,
             favorite_intervals: FAVORITE_INTERVALS.iter().map(|s| s.to_string()).collect(),
@@ -472,9 +468,6 @@ impl Prefs {
         }
         if let Some(x) = b("chart.events") {
             self.events = x;
-        }
-        if let Some(c) = s("secContact") {
-            self.sec_contact = c.trim().to_string();
         }
         if let Some(x) = b("flashTicks") {
             self.flash_ticks = x;
@@ -621,7 +614,6 @@ impl Prefs {
             "chart.extHoursOpacity": self.ext_hours_opacity,
             "chart.extPriceLine": self.ext_price_line,
             "chart.events": self.events,
-            "secContact": self.sec_contact,
             "flashTicks": self.flash_ticks,
             "watchlist.futuresNames": self.show_futures_names,
             "tf.favorites": self.favorite_intervals,

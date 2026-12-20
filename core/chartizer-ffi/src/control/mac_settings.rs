@@ -166,7 +166,7 @@ mod tests {
     use serde_json::{json, Value};
 
     fn call(name: &str, args: Value) -> Value {
-        let state = json!({"shellUndo": true, "macSettings": {"fred_key_set": true, "sec_contact_set": false, "ai_control": true,
+        let state = json!({"shellUndo": true, "macSettings": {"fred_key_set": true, "ai_control": true,
             "right_margin": 6, "time_zone": "exchange", "light_theme": "paper"}, "macThemes": {"custom": []}});
         run(None, &json!({"command": name, "args": args, "state": state}))
     }
@@ -174,7 +174,7 @@ mod tests {
     #[test]
     fn secrets_stay_out_of_reach() {
         let _state = crate::test_state();
-        for (sec, key) in [("data", "fred_key_set"), ("data", "sec_contact_set"), ("ai", "ai_control"), ("data", "broker_status")] {
+        for (sec, key) in [("data", "fred_key_set"), ("ai", "ai_control"), ("data", "broker_status")] {
             let r = call("set_setting", json!({"section": sec, "key": key, "value": "true"}));
             assert_eq!(r["error"], json!(format!("{key} can only be changed by the person in Settings")));
             assert!(r["changes"].get("macSettings").is_none());

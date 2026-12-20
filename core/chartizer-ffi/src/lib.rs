@@ -126,9 +126,8 @@ pub extern "C" fn cz_chart_load(h: *mut Session, symbol: *const c_char, interval
         }
         // A new symbol's earnings and dividends load alongside its bars.
         let events = (demo == 0 && c.events_symbol != c.symbol).then(|| {
-            let contact = if c.prefs.sec_contact.is_empty() { sec_contact() } else { c.prefs.sec_contact.clone() };
             let sym = c.symbol.clone();
-            std::thread::spawn(move || chartizer_data::events(&sym, &contact))
+            std::thread::spawn(move || chartizer_data::events(&sym))
         });
         let bars = if demo != 0 {
             Ok(session::demo_bars(600, 42, c.interval))
@@ -313,13 +312,6 @@ pub extern "C" fn cz_control(h: *mut Session, json: *const c_char) -> *mut c_cha
 }
 
 /// Fetches the compare symbols not loaded for this timeframe yet, in parallel (generated bars for demos).
-/// The email the person gave for SEC EDGAR requests (settings), sent to SEC only.
-fn sec_contact() -> String {
-    SEC_CONTACT.lock().map(|g| g.clone()).unwrap_or_default()
-}
-
-static SEC_CONTACT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-
 /// Fetches what the chart's studies need beside the bars (`Session::extras_request`); false when nothing was needed.
 pub fn load_extras(c: &mut Session, demo: bool) -> bool {
     match c.extras_request() {
@@ -417,12 +409,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
     use serde_json::{json, Value};
     let file = || LayoutFile::parse(v["file"].as_str().unwrap_or(""));
     let r = match v["fn"].as_str().unwrap_or("") {
-        "setSecContact" => {
-            if let Ok(mut g) = SEC_CONTACT.lock() {
-                *g = v["contact"].as_str().unwrap_or("").trim().to_string();
-            }
-            Value::Null
-        }
         "gridPresets" => Value::Array(
             GridPreset::presets()
                 .into_iter()
@@ -449,7 +435,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "sameSetup" => json!(same_setup(&v["a"], &v["b"])),
         // Blocks (network). `reportedOn` (unix seconds, optional): adds "reportedQuarter", the key of the quarter an
         // earnings release on that date reports (the E marker's popover).
-        "financials" => match chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim(), &sec_contact()) {
+        "financials" => match chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim()) {
             Ok(f) => {
                 let mut j = f.to_json();
                 if let Some(t) = v["reportedOn"].as_f64() {
@@ -519,7 +505,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
                     None => return json!({"error": "Not cached", "uncached": true}),
                 }
             } else {
-                chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim(), &sec_contact())
+                chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim())
             };
             match fin {
                 Ok(f) => {

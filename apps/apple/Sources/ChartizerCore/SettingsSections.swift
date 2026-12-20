@@ -52,7 +52,6 @@ struct SettingsSectionContent: View {
     @Environment(Store.self) private var store
     let section: SettingsSection
     @StateVar private var flashTicks = LocalPrefs.shared.bool("flashTicks")
-    @StateVar private var secContact = LocalPrefs.shared.string("secContact")
     /// The switch shows whether the AI-control server is running (as on Linux and Windows), not only what was saved.
     @StateVar private var aiControl = SettingsSectionContent.aiControlOn
     static var aiControlOn: Bool {
@@ -67,15 +66,9 @@ struct SettingsSectionContent: View {
     @ViewBuilder private var dataSections: some View {
         DataSourcesSettings()
         Section {
-            TextField("Email for SEC (earnings dates)", text: $secContact)
-                #if os(iOS)
-                .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                #endif
-                .onChange(of: secContact) { _, v in LocalPrefs.shared.set(v, forKey: "secContact") }
+            Text("Stocks: your connected brokers first (above), then Yahoo, which is free and usually within a few seconds of live. Crypto streams live from the first exchange that lists the pair: Coinbase, Kraken, Binance (public data), then OKX; USD markets before USDT. An exchange prefix such as KRAKEN:BTCUSD picks one. Earnings dates come from Nasdaq and SEC filings. Economic series come from FRED, DVOL from Deribit.").font(.callout).foregroundStyle(.secondary)
         } header: {
             Text("Free sources")
-        } footer: {
-            Text("Stocks: your connected brokers first (above), then Yahoo, which is free and usually within a few seconds of live. Crypto streams live from the first exchange that lists the pair: Coinbase, Kraken, Binance (public data), then OKX; USD markets before USDT. An exchange prefix such as KRAKEN:BTCUSD picks one. Earnings dates come from SEC filings; SEC requires a contact email, which is sent only to SEC. Economic series come from FRED, DVOL from Deribit.")
         }
         FREDKeySettings()
         CacheSettings()
