@@ -152,10 +152,22 @@ struct ContentView: View {
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             if store.showSearch {
+                // In the search field a letter goes in as a capital at once (the field showed the typed lowercase
+                // letter until its next redraw).
+                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView {
+                    if e.modifierFlags.intersection([.command, .control, .option]).isEmpty, !tv.hasMarkedText(),
+                       let ch = e.characters, ch.count == 1, ch != ch.uppercased() {
+                        tv.insertText(ch.uppercased(), replacementRange: tv.selectedRange())
+                        return nil
+                    }
+                    return e
+                }
+                // The panel is up but its field has no focus yet: Return, Escape and the arrows act on the panel
+                // (they went to the watchlist underneath, so Return sometimes opened nothing).
+                if [36, 76, 53, 125, 126].contains(Int(e.keyCode)), SearchKeys.handler?(e.keyCode, e.modifierFlags) == true { return nil }
                 // Keys typed while the search sheet is still opening (its field not focused yet) go into the query,
                 // so fast typing never drops a letter.
-                guard !(NSApp.keyWindow?.firstResponder is NSTextView),
-                      e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
+                guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
                 // Backspace while the sheet opens edits the query: it must never reach the watchlist underneath,
                 // where Delete would remove the selected symbol.
                 if e.keyCode == 51 || e.keyCode == 117 { if !store.searchText.isEmpty { store.searchText.removeLast() }; return nil }
@@ -705,12 +717,19 @@ struct SectionHeader: View {
 
 // MARK: - Search (type anywhere)
 
+/// The search panel's keys while its field has no focus yet (the app's key monitor asks; true: handled).
+@MainActor enum SearchKeys {
+    static var handler: ((UInt16, NSEvent.ModifierFlags) -> Bool)?
+}
+
 struct SearchPanel: View {
     @Environment(Store.self) private var store
     private func dismiss() { store.showSearch = false }
     @StateVar private var hits: [SearchHit] = []
     @StateVar private var pick = 0
     @StateVar private var hovered: String?
+    /// The query `hits` answer: a Return faster than the list takes the query's own first match, not a stale row.
+    @StateVar private var hitsFor = ""
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -727,7 +746,7 @@ struct SearchPanel: View {
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder).font(.title3)
                 .focused($focused)
-                .onSubmit { choose(hits.indices.contains(pick) && Expr.parse(store.searchText) == nil ? hits[pick].symbol : store.searchText) }
+                .onSubmit { choose(currentChoice) }
                 .onKeyPress(.downArrow) { pick = min(pick + 1, max(hits.count - 1, 0)); return .handled }
                 // ⌘Return compares, ⌥Return adds to the watchlist (at the end), whatever the panel was opened for.
                 .onKeyPress(.return, phases: .down) { k in
@@ -783,12 +802,27 @@ struct SearchPanel: View {
         }
         .padding(18)
         .frame(width: 700)
+        .onDisappear { SearchKeys.handler = nil }
         .onAppear {
             focused = true
+            SearchKeys.handler = { code, mods in
+                switch code {
+                case 53: dismiss()
+                case 125: pick = min(pick + 1, max(hits.count - 1, 0))
+                case 126: pick = max(pick - 1, 0)
+                default:
+                    if mods.contains(.command) { compare(currentChoice) }
+                    else if mods.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss() }
+                    else { choose(currentChoice) }
+                }
+                return true
+            }
             // Typed-to-open: the first letter is already in the field. Put the caret after it instead of selecting
             // it, so the next key adds to it (NVDA, not VDA).
             for delay in [0.0, 0.05, 0.15] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    // The focus asked for before the field was in the window is dropped: ask again.
+                    if !(NSApp.keyWindow?.firstResponder is NSTextView) { focused = false; focused = true }
                     if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.selectedRange().length > 0 {
                         tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
                     }
@@ -801,20 +835,25 @@ struct SearchPanel: View {
             let q = store.searchText
             let wl = store.watchlists.flatMap(\.symbols)
             let local = searchSymbolsLocal(q, watchlistSymbols: wl)
-            if !local.isEmpty || q.isEmpty { hits = local; pick = 0 }
+            if !local.isEmpty || q.isEmpty { hits = local; hitsFor = q; pick = 0 }
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             let r = await searchSymbols(q, watchlistSymbols: wl)
             if !Task.isCancelled, q == store.searchText {
                 let p = hits.indices.contains(pick) ? hits[pick].symbol : nil
                 hits = r
+                hitsFor = q
                 pick = p.flatMap { s in r.firstIndex { $0.symbol == s } } ?? 0
             }
         }
     }
 
     private var currentChoice: String {
-        hits.indices.contains(pick) && Expr.parse(store.searchText) == nil ? hits[pick].symbol : store.searchText
+        let q: String = store.searchText
+        guard Expr.parse(q) == nil else { return q }
+        if hitsFor == q { return hits.indices.contains(pick) ? hits[pick].symbol : q }
+        // Return came before the list caught up with the typing: the query's own first match.
+        return searchSymbolsLocal(q, watchlistSymbols: store.watchlists.flatMap(\.symbols)).first?.symbol ?? q
     }
 
     private func compare(_ raw: String) {
@@ -1063,6 +1102,7 @@ struct DetailView: View {
                         Text(SymbolMap.display(s)).font(.caption)
                         Button { store.compareSymbols.removeAll { $0 == s } } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.borderless).font(.caption)
+                            .tip("Remove \(SymbolMap.display(s)) from the comparison").accessibilityLabel("Remove \(SymbolMap.display(s)) from the comparison")
                     }
                 }
             }

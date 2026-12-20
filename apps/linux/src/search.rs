@@ -76,6 +76,16 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
     pop.set_halign(gtk::Align::Start);
     let hits: Rc<RefCell<Vec<SearchHit>>> = Rc::default();
     let token = Rc::new(Cell::new(0u64));
+    // Tickers read best in capitals: what is typed shows in uppercase at once (name searches ignore case).
+    entry.connect_changed(|e| {
+        let (text, upper) = (e.text().to_string(), e.text().to_uppercase());
+        // Only when the capitals have as many characters (ß would move the caret).
+        if text != upper && text.chars().count() == upper.chars().count() {
+            let at = e.position();
+            e.set_text(&upper);
+            e.set_position(at);
+        }
+    });
     let show: Rc<dyn Fn(Vec<SearchHit>, bool)> = {
         let (state, ui, results, pop, entry, hits, status) = (state.clone(), ui.clone(), results.clone(), pop.clone(), entry.clone(), hits.clone(), status.clone());
         Rc::new(move |list: Vec<SearchHit>, done: bool| {

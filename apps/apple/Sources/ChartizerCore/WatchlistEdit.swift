@@ -116,7 +116,9 @@ struct SearchHitButtons: View {
             let list = store.currentList
             if let list, list.symbols.contains(symbol.uppercased()) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).frame(width: 26, height: 22)
-                    .help("In \(list.name)")
+                    .contentShape(Rectangle())
+                    .tip("Already in \(list.name)")
+                    .accessibilityLabel("Already in \(list.name)")
             } else {
                 Menu {
                     if let list, !list.isPortfolios {
@@ -145,20 +147,22 @@ struct SearchHitButtons: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "plus").frame(width: 26, height: 22)
+                    Image(systemName: "plus").frame(width: 26, height: 22).contentShape(Rectangle())
                 }
                 .borderlessMenu()
                 .menuIndicator(.hidden)
                 #if os(macOS)
                 .fixedSize()
                 #endif
-                .help("Add to watchlist (⌥Return)")
+                .tip("Add to watchlist (⌥Return)")
+                .accessibilityLabel("Add to watchlist")
             }
             Button { if let onCompare { onCompare(symbol) } else { store.addCompare(symbol); onDone() } } label: {
-                Image(systemName: "plus.circle").frame(width: 26, height: 22)
+                Image(systemName: "plus.circle").frame(width: 26, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .help("Compare with the chart (⌘Return)")
+            .tip("Compare with the chart (⌘Return)")
+            .accessibilityLabel("Compare with the chart")
         }
     }
 }

@@ -84,6 +84,8 @@ public sealed partial class MainWindow
         // The results list is as wide as the box by default: let it be wide enough for names and exchanges.
         SymbolBox.Loaded += (_, _) =>
         {
+            // Tickers read best in capitals: what is typed shows in uppercase at once.
+            if (FindTextBox(SymbolBox) is { } field) field.CharacterCasing = CharacterCasing.Upper;
             if (FindPopup(SymbolBox) is { Child: FrameworkElement c })
             {
                 c.MinWidth = 560;
@@ -117,6 +119,17 @@ public sealed partial class MainWindow
         }
     }
 
+
+    private static TextBox? FindTextBox(DependencyObject d)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = VisualTreeHelper.GetChild(d, i);
+            if (c is TextBox t) return t;
+            if (FindTextBox(c) is { } found) return found;
+        }
+        return null;
+    }
 
     private static Microsoft.UI.Xaml.Controls.Primitives.Popup? FindPopup(DependencyObject d)
     {

@@ -128,7 +128,7 @@ struct WatchlistsTab: View {
                 if let l = store.currentList, store.watchlists.count > 1 {
                     Button(role: .destructive) { store.deleteList(l.id) } label: { Label("Delete \(l.name)", systemImage: "trash") }
                 }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Watchlist actions") }
         }
     }
 
@@ -583,6 +583,7 @@ struct ChartTab: View {
                         }
                     } label: {
                         Image(systemName: "chevron.down.circle").font(.subheadline).padding(.horizontal, 6).padding(.vertical, 5)
+                            .accessibilityLabel("All timeframes")
                     }
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)

@@ -180,6 +180,7 @@ struct PortfolioView: View {
                             .buttonStyle(.plain)
                             Button { pick(p.id) } label: { Image(systemName: "pencil").frame(width: 34, height: 30).selectedHighlight(selected == p.id) }
                                 .buttonStyle(.borderless)
+                                .tip("Edit \(p.name)").accessibilityLabel("Edit \(p.name)")
                         }
                     }
                 } header: { Text("Saved · tap to chart") }

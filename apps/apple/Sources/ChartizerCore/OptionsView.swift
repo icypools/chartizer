@@ -475,6 +475,7 @@ struct StrategyBuilderView: View {
                     Spacer()
                     Button { o.strategy.legs.remove(at: i) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .tip("Remove this leg").accessibilityLabel("Remove this leg")
                 }
                 .font(.system(size: 12).monospacedDigit())
             }

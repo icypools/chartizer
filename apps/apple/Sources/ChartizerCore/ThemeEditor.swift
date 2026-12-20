@@ -30,6 +30,7 @@ struct ThemeEditor: View {
                         Button("Delete theme", role: .destructive) { confirmDelete = true }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .tip("Theme actions").accessibilityLabel("Theme actions")
                 }
                 TextField("Name", text: Binding(get: { t.name }, set: { n in
                     var c = t; c.name = n.isEmpty ? t.name : n; CustomThemes.shared.update(c)
