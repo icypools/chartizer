@@ -548,13 +548,19 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     legend_box.append(&compare_chips);
     legend_box.append(&feeds::perp_label(&state));
     overlay.add_overlay(&legend_box);
+    let scale_capsule = scale::capsule();
+    overlay.add_overlay(&scale_capsule.widget);
+    overlay.add_overlay(&scale_capsule.zone);
     {
-        let (state, key, legend_box) = (state.clone(), windows::key(&state), legend_box.clone());
+        let (state, key, legend_box, capsule) = (state.clone(), windows::key(&state), legend_box.clone(), scale_capsule.clone());
         area.set_draw_func(move |_, cr, w, h| {
             let mut st = state.borrow_mut();
             grid::paint(&mut st, cr, w as f64, h as f64);
             feeds::source_label_check(&st, key);
+            // The legend, the scale capsule and the zone corner follow the active chart's frame as the draw laid it
+            // out (a layout change, a resize, a divider drag), not as it was when they were last refreshed.
             grid::place_legend(&st, &legend_box);
+            scale::place_for(&st, &capsule);
         });
     }
     let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text("Open Settings → Data Sources to reconnect").build();
@@ -591,9 +597,6 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let ind_scroll = gtk::ScrolledWindow::builder().child(&ind_box).min_content_height(420).min_content_width(260).build();
     let ind_pop = gtk::Popover::builder().child(&ind_scroll).build();
     let ind_btn = gtk::MenuButton::builder().label("Indicators").popover(&ind_pop).tooltip_text("Indicators (Ctrl+/)").build();
-    let scale_capsule = scale::capsule();
-    overlay.add_overlay(&scale_capsule.widget);
-    overlay.add_overlay(&scale_capsule.zone);
 
     let header = adw::HeaderBar::new();
     let bar = toolbar::Toolbar::new(&search);

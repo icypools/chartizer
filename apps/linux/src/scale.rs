@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::cell::Cell;
 use std::rc::Rc;
 
+#[derive(Clone)]
 pub struct Capsule {
     pub widget: gtk::Box,
     percent: gtk::ToggleButton,
@@ -64,6 +65,26 @@ pub fn capsule() -> Capsule {
     }
     place(&c, 0.0, 0.0);
     c
+}
+
+/// The active chart's distance from the area's right and bottom edges (0 for one chart).
+fn inset(st: &crate::State) -> (f64, f64) {
+    let (w, h) = st.grid.size;
+    match st.grid.frames.get(st.grid.active) {
+        Some(f) if st.grid.frames.len() > 1 => ((w - f.0 - f.2).max(0.0), (h - f.1 - f.3).max(0.0)),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// From the draw: the capsule and the zone corner where the frames just laid out put the active chart, on the next
+/// idle and only when that moved them.
+pub fn place_for(st: &crate::State, c: &Capsule) {
+    let (right, bottom) = inset(st);
+    if c.zone.margin_end() == right as i32 + 2 && c.zone.margin_bottom() == bottom as i32 + 2 {
+        return;
+    }
+    let c = c.clone();
+    gtk::glib::idle_add_local_once(move || place(&c, right, bottom));
 }
 
 /// Keeps the capsule at the active chart's bottom right (`right`, `bottom`: the chart's distance from the area's edges).
@@ -126,11 +147,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
             zone = format!("{zone}\n{}", chartizer_core::timezones::abbr(second, now));
         }
         let zone_title = chartizer_core::timezones::title(&st.s.prefs.time_zone, &st.s.symbol);
-        let (w, h) = st.grid.size;
-        let (right, bottom) = match st.grid.frames.get(st.grid.active) {
-            Some(f) if st.grid.frames.len() > 1 => ((w - f.0 - f.2).max(0.0), (h - f.1 - f.3).max(0.0)),
-            _ => (0.0, 0.0),
-        };
+        let (right, bottom) = inset(&st);
         (r, right, bottom, zone, zone_title)
     };
     let c = &ui.scale;
