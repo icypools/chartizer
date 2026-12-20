@@ -13,7 +13,7 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private readonly List<(string Name, ToggleButton Button)> toolButtons = new();
-    private ToggleButton? magnetButton;
+    private ToggleButton? magnetButton, cursorButton;
     private ToggleButton? lockButton;
     private Button? drawColorButton, deleteDrawingButton;
     private bool syncingTools;
@@ -90,11 +90,19 @@ public sealed partial class MainWindow
         fold.Height = 20;
         fold.Click += (_, _) => SetToolRailFolded(true);
         bar.Children.Add(fold);
+        // The cursor: lit while no tool is being placed; a click puts the tool down (the Mac's).
+        cursorButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE8B0", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
+        ToolTipService.SetToolTip(cursorButton, "Cursor");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cursorButton, "Cursor");
+        cursorButton.Click += (_, _) => { if (!syncingTools) SetTool(null); };
+        bar.Children.Add(cursorButton);
+        bar.Children.Add(new MenuFlyoutSeparator());
         foreach (var t in tools.Where(t => (bool?)t!["favorite"] == true))
         {
             var name = (string?)t!["name"] ?? "";
             var b = new ToggleButton { Content = Glyph((string?)t["icon"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
             ToolTipService.SetToolTip(b, name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
             b.Click += (_, _) => { if (!syncingTools) SetTool(b.IsChecked == true ? name : null); };
             toolButtons.Add((name, b));
             bar.Children.Add(b);
@@ -133,6 +141,10 @@ public sealed partial class MainWindow
         deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, "Delete drawing (Delete)");
         deleteDrawingButton.Click += (_, _) => DeleteSelectedDrawing();
         bar.Children.Add(deleteDrawingButton);
+        var clear = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, "Remove all drawings on this symbol");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(clear, "Remove all drawings on this symbol");
+        clear.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
+        bar.Children.Add(clear);
         var host = new Border
         {
             Child = bar, CornerRadius = new CornerRadius(8), Margin = new Thickness(8, 0, 0, 0),
@@ -172,6 +184,7 @@ public sealed partial class MainWindow
         if (ds == null || magnetButton == null) return;
         syncingTools = true;
         foreach (var (name, b) in toolButtons) b.IsChecked = (string?)ds["tool"] == name;
+        if (cursorButton != null) cursorButton.IsChecked = ds["tool"] == null;
         magnetButton.IsChecked = (bool?)ds["magnet"] == true;
         var locked = (bool?)ds["locked"] == true;
         lockButton!.IsChecked = locked;

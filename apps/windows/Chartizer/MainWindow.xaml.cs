@@ -344,7 +344,7 @@ public sealed partial class MainWindow : Window
             if (screenshot != null) lock (chartLock) Native.Load(chart, "", "", true);
         }
         else Error.IsOpen = false;
-        Legend.Text = Native.Legend(chart);
+        ShowLegend();
         // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
         AppWindow.Title = $"{Native.Display(Native.Symbol(chart))} · {Native.Interval(chart)}";
         ShowTopQuote();
@@ -409,7 +409,7 @@ public sealed partial class MainWindow : Window
                 dragX = p.X;
             }
             Native.cz_chart_hover(chart, p.X, p.Y);
-            Legend.Text = Native.Legend(chart);
+            ShowLegend();
         }
         finally { Monitor.Exit(chartLock); }
         Canvas.Invalidate();
@@ -422,7 +422,7 @@ public sealed partial class MainWindow : Window
             lock (chartLock)
             {
                 Native.cz_chart_hover(chart, -1, -1);
-                Legend.Text = Native.Legend(chart);
+                ShowLegend();
             }
             Canvas.Invalidate();
         }

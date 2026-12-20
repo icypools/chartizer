@@ -323,6 +323,7 @@ public sealed partial class MainWindow
         }
         // set_preferences drawing_tools_folded: the strip is the shell's.
         if (ch["toolRailCollapsed"] is JsonValue tr && tr.TryGetValue<bool>(out var folded)) SetToolRailFolded(folded);
+        if (ch["legendFolded"] is JsonValue legendFold && legendFold.TryGetValue<bool>(out var rowsFolded)) SetLegendFolded(rowsFolded);
         if (ch["strategies"] is JsonValue sv && sv.TryGetValue<string>(out var strategies))
         {
             Directory.CreateDirectory(ConfigDir);

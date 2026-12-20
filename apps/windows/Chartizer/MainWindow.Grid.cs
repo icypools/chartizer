@@ -271,7 +271,7 @@ public sealed partial class MainWindow
         var ti = TypeBox.Items.IndexOf(type);
         if (ti >= 0) TypeBox.SelectedIndex = ti;
         syncingHeader = false;
-        Legend.Text = Native.Legend(chart);
+        ShowLegend();
         SyncStudiesMenu();
         RefreshCompares();
         RefreshDrawTools();

@@ -1,21 +1,34 @@
 //! The legend's rows under the symbol and OHLC line, for the shells that build theirs from the session (Linux,
 //! Windows, Android; the Mac and iPhone build the same rows in ChartView's `legend`): the moving-average set with each
 //! average's value in its color, each overlay indicator with its lines' values, and the volume, all read at the bar
-//! under the crosshair (else the latest); then the earnings and dividends of that bar.
+//! under the crosshair (else the latest); then the earnings and dividends of that bar, and the time zone's short name
+//! for the axis corner.
 
 use crate::format::{compact, fmt};
 use crate::session::Session;
 use serde_json::{json, Value};
 
 impl Session {
+    fn put_zone(&self, out: &mut Value) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        out["zone"] = json!(crate::timezones::abbr(self.chart.tz, now));
+        out["zone2"] = json!(self.own_second_zone().map(|z| crate::timezones::abbr(z, now)));
+        out["zoneTitle"] = json!(crate::timezones::title(&self.prefs.time_zone, &self.symbol));
+    }
+
     /// `{"rows":[{"key","title","hidden","values":[{"text","color","dim"}]}], "events":[text]}`: `key` is the row's
     /// series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it), `hidden` whether it is
     /// hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's theme (absent: the
     /// text color), `dim` an average hidden on its own.
+    ///
+    /// With them the axis corner's texts (TimeZoneCornerButton): `zone` the chart zone's short name ("ET", "UTC+9"),
+    /// `zone2` your own zone's when the time axis shows it too, `zoneTitle` the setting spelled out.
     pub fn legend_rows(&self) -> Value {
         let bars = &self.chart.bars;
         if bars.is_empty() {
-            return json!({"rows": [], "events": []});
+            let mut out = json!({"rows": [], "events": []});
+            self.put_zone(&mut out);
+            return out;
         }
         let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(bars.len() - 1);
         let at = |v: &[f64]| v.get(i).copied().filter(|x| x.is_finite());
@@ -67,7 +80,9 @@ impl Session {
                 }
             })
             .collect();
-        json!({"rows": rows, "events": events})
+        let mut out = json!({"rows": rows, "events": events});
+        self.put_zone(&mut out);
+        out
     }
 }
 
