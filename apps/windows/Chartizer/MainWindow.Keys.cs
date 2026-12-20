@@ -38,11 +38,27 @@ public sealed partial class MainWindow
         var digit = key >= VirtualKey.Number0 && key <= VirtualKey.Number9;
         if (alt || !(letter || digit) || Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return false;
         SymbolBox.Text = ((char)key).ToString();
-        SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
-        // The caret after the typed letter (the box's inner TextBox).
-        if (FindChild<TextBox>(SymbolBox) is { } tb) tb.SelectionStart = tb.Text.Length;
+        // Programmatic focus: keyboard focus selects the box's text, and the next letter would replace the first.
+        SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        // The caret after the typed letter (the box's inner TextBox), now and again on the next key: focus events
+        // arrive later and may select the text after this line ran (NVDA, never VDA).
+        if (FindChild<TextBox>(SymbolBox) is { } tb)
+        {
+            tb.SelectionStart = tb.Text.Length;
+            void CaretToEnd(object s, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+            {
+                tb.PreviewKeyDown -= CaretToEnd;
+                if (tb.Text.Length > 0 && tb.SelectionLength == tb.Text.Length) tb.Select(tb.Text.Length, 0);
+            }
+            tb.PreviewKeyDown -= typedCaret;
+            typedCaret = CaretToEnd;
+            tb.PreviewKeyDown += CaretToEnd;
+        }
         return true;
     }
+
+    /// <summary>The one-shot handler that puts the caret after a typed-to-open letter (replaced on each such letter).</summary>
+    private Microsoft.UI.Xaml.Input.KeyEventHandler? typedCaret;
 
     private static T? FindChild<T>(Microsoft.UI.Xaml.DependencyObject parent) where T : Microsoft.UI.Xaml.DependencyObject
     {

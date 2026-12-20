@@ -684,22 +684,22 @@ fn preset(id: &str, name: &str, filters: Value, sort: &str, desc: bool) -> Scree
 /// The screens that come with the app. They can be run and copied, not changed.
 pub fn builtin() -> Vec<Screen> {
     vec![
-        preset("gainers", "Top gainers", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "1M"}, {"field": "change", "min": 4}]), "change", true),
-        preset("losers", "Top losers", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "1M"}, {"field": "change", "max": -4}]), "change", false),
-        preset("active", "Most active by dollar volume", json!([{"field": "price", "min": 1}, {"field": "volume", "min": "1M"}]), "dollar_volume", true),
-        preset("relvol", "Unusual volume", json!([{"field": "price", "min": 5}, {"field": "avg_volume", "min": "500K"}, {"field": "rel_volume", "min": 2}]), "rel_volume", true),
-        preset("gaps", "Gapping up", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "500K"}, {"field": "gap", "min": 3}]), "gap", true),
-        preset("highs", "Near 52-week highs", json!([{"field": "price", "min": 10}, {"field": "avg_volume", "min": "500K"}, {"field": "market_cap", "min": "1B"}, {"field": "from_high", "min": -3}]), "perf_1y", true),
+        preset("gainers", "Top Gainers", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "1M"}, {"field": "change", "min": 4}]), "change", true),
+        preset("losers", "Top Losers", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "1M"}, {"field": "change", "max": -4}]), "change", false),
+        preset("active", "Most Active by Dollar Volume", json!([{"field": "price", "min": 1}, {"field": "volume", "min": "1M"}]), "dollar_volume", true),
+        preset("relvol", "Unusual Volume", json!([{"field": "price", "min": 5}, {"field": "avg_volume", "min": "500K"}, {"field": "rel_volume", "min": 2}]), "rel_volume", true),
+        preset("gaps", "Gapping Up", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "500K"}, {"field": "gap", "min": 3}]), "gap", true),
+        preset("highs", "Near 52-Week Highs", json!([{"field": "price", "min": 10}, {"field": "avg_volume", "min": "500K"}, {"field": "market_cap", "min": "1B"}, {"field": "from_high", "min": -3}]), "perf_1y", true),
         preset(
             "momentum",
-            "Momentum leaders",
+            "Momentum Leaders",
             json!([{"field": "price", "min": 10}, {"field": "avg_volume", "min": "1M"}, {"field": "market_cap", "min": "1B"}, {"field": "perf_1y", "min": 50}, {"field": "vs_sma50", "min": 0}, {"field": "vs_sma200", "min": 0}, {"field": "from_high", "min": -15}, {"field": "adr", "min": 3}]),
             "perf_3m",
             true,
         ),
-        preset("growth", "Fast growers", json!([{"field": "price", "min": 10}, {"field": "market_cap", "min": "1B"}, {"field": "revenue_growth", "min": 25}, {"field": "eps_growth", "min": 25}, {"field": "vs_sma200", "min": 0}]), "perf_1y", true),
-        preset("oversold", "Oversold large caps", json!([{"field": "market_cap", "min": "20B"}, {"field": "avg_volume", "min": "1M"}, {"field": "rsi", "max": 30}]), "rsi", false),
-        preset("value", "Large-cap value with a dividend", json!([{"field": "market_cap", "min": "10B"}, {"field": "pe", "min": 0, "max": 15}, {"field": "dividend_yield", "min": 2}]), "dividend_yield", true),
+        preset("growth", "Fast Growers", json!([{"field": "price", "min": 10}, {"field": "market_cap", "min": "1B"}, {"field": "revenue_growth", "min": 25}, {"field": "eps_growth", "min": 25}, {"field": "vs_sma200", "min": 0}]), "perf_1y", true),
+        preset("oversold", "Oversold Large Caps", json!([{"field": "market_cap", "min": "20B"}, {"field": "avg_volume", "min": "1M"}, {"field": "rsi", "max": 30}]), "rsi", false),
+        preset("value", "Large-Cap Value with a Dividend", json!([{"field": "market_cap", "min": "10B"}, {"field": "pe", "min": 0, "max": 15}, {"field": "dividend_yield", "min": 2}]), "dividend_yield", true),
     ]
 }
 
@@ -952,10 +952,10 @@ mod tests {
         let t = edit(&t, &json!({"op": "save", "screen": {"name": "mine", "filters": [{"field": "price", "min": 20}]}})).unwrap();
         let s = find(&t, "MINE").unwrap();
         assert_eq!((s.id.as_str(), s.filters[0].min), (id.as_str(), Some(20.0)));
-        assert!(edit(&t, &json!({"op": "save", "screen": {"name": "Top gainers", "filters": []}})).is_err());
+        assert!(edit(&t, &json!({"op": "save", "screen": {"name": "Top Gainers", "filters": []}})).is_err());
         let t = edit(&t, &json!({"op": "rename", "name": "Mine", "to": "Yours"})).unwrap();
         assert!(find(&t, "yours").is_some() && find(&t, &id).is_some());
-        assert!(edit(&t, &json!({"op": "delete", "name": "Top gainers"})).unwrap_err().contains("Built-in"));
+        assert!(edit(&t, &json!({"op": "delete", "name": "Top Gainers"})).unwrap_err().contains("Built-in"));
         let t = edit(&t, &json!({"op": "delete", "id": id})).unwrap();
         assert!(!t.contains(KEY) && t.contains("aiControl"));
         assert!(find(&t, "top gainers").unwrap().builtin);

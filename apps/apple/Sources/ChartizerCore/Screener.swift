@@ -254,7 +254,7 @@ struct ScreenerView: View {
                 HStack(spacing: 10) {
                     PanelCloseButton()
                     Text(draft.name.isEmpty ? "New screen" : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
-                    if draft.builtin { Text("Built in").font(.caption).foregroundStyle(.secondary) }
+                    if draft.builtin { Text("Built In").font(.caption).foregroundStyle(.secondary) }
                     else if dirty { Text(saved == nil ? "New" : "Edited").font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     timeframePicker.fixedSize()

@@ -53,8 +53,7 @@ Chartizer never calls an order, trade, position or balance endpoint (the two acc
 which its gateway requires before it serves market data, and Public's, read once for the account ID its quote
 addresses need unless you type that ID in yourself; nothing else of either answer is kept). Keys and sign-ins are kept in this device's secure store
 (Keychain, the Secret Service on Linux, Windows Credential Manager, an Android Keystore key), never in settings files,
-sync or the repository. None of them has been tried with a live account yet; each is built from its API reference
-and tested against recorded responses.
+sync or the repository.
 
 **Freshest quote wins.** For a symbol a broker carries, Yahoo's quote is fetched as well, and the one whose newest
 trade or quote is latest is shown, judged from each source's own timestamp (E*TRADE's `timeOfLastTrade` /

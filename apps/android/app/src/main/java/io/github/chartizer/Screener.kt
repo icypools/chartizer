@@ -170,7 +170,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
 
             if (d == null) {
                 // The screens: yours, then the built-in ones.
-                for ((title, list) in listOf("My screens" to saved, "Built in" to builtin)) {
+                for ((title, list) in listOf("My Screens" to saved, "Built In" to builtin)) {
                     if (list.isEmpty()) continue
                     Text(title, style = MaterialTheme.typography.titleSmall, color = dim)
                     for (s in list) ListItem(

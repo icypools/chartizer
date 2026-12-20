@@ -116,8 +116,8 @@ public sealed partial class MainWindow
                     if ((string?)s["id"] is { } sid && sid == (string?)draft["id"]) list.SelectedItem = row;
                 }
             }
-            Group("MY SCREENS", Arr(cat["saved"]));
-            Group("BUILT IN", Arr(cat["builtin"]));
+            Group("My Screens", Arr(cat["saved"]));
+            Group("Built In", Arr(cat["builtin"]));
             syncing = false;
         }
 

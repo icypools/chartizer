@@ -150,11 +150,41 @@ struct ContentView: View {
         NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { MagnetState.shared.held = false }
         }
+        // Debug hook CHARTIZER_TYPE=<text>:<ms between keys>:<seconds after launch>, in a test copy: the text typed
+        // over the chart as key presses, then what the search field holds written to
+        // <data dir>/typed.txt. Checks that fast typing loses no letter.
+        if let dir = ProcessInfo.processInfo.environment["CHARTIZER_DATA_DIR"], let ask = ProcessInfo.processInfo.environment["CHARTIZER_TYPE"] {
+            let parts = ask.split(separator: ":").map(String.init)
+            let (text, gap, after) = (parts.first ?? "", (parts.count > 1 ? Double(parts[1]) ?? 10 : 10) / 1000, parts.count > 2 ? Double(parts[2]) ?? 8 : 8)
+            DispatchQueue.main.asyncAfter(deadline: .now() + after) {
+                SearchKeys.testing = true
+                for (i, ch) in text.enumerated() {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + gap * Double(i)) {
+                        if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: String(ch), charactersIgnoringModifiers: String(ch), isARepeat: false, keyCode: 0) {
+                            NSApp.postEvent(e, atStart: false)
+                        }
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + gap * Double(text.count) + 1.0) {
+                    let field = (SearchKeys.window?.firstResponder as? NSTextView)?.string
+                    try? "store=\(store.searchText) field=\(field ?? "none")".write(toFile: dir + "/typed.txt", atomically: true, encoding: .utf8)
+                }
+            }
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
             if store.showSearch {
                 // In the search field a letter goes in as a capital at once (the field showed the typed lowercase
                 // letter until its next redraw).
-                if let tv = NSApp.keyWindow?.firstResponder as? NSTextView {
+                if let tv = SearchKeys.window?.firstResponder as? NSTextView {
+                    // The field has just taken focus, which selects what was typed while the panel opened: the
+                    // caret goes after it before this key lands, so the key adds to it (NVDA, never VDA). Done here,
+                    // on the key itself, because a timer can run after the key.
+                    if SearchKeys.fresh {
+                        SearchKeys.fresh = false
+                        let n = (tv.string as NSString).length
+                        if n > 0, tv.selectedRange() == NSRange(location: 0, length: n) { tv.setSelectedRange(NSRange(location: n, length: 0)) }
+                    }
                     if e.modifierFlags.intersection([.command, .control, .option]).isEmpty, !tv.hasMarkedText(),
                        let ch = e.characters, ch.count == 1, ch != ch.uppercased() {
                         tv.insertText(ch.uppercased(), replacementRange: tv.selectedRange())
@@ -177,7 +207,7 @@ struct ContentView: View {
                 store.searchText += ch.uppercased()
                 return nil
             }
-            if NSApp.keyWindow?.firstResponder is NSTextView { return e }
+            if SearchKeys.window?.firstResponder is NSTextView { return e }
             let mods = e.modifierFlags.intersection([.command, .control, .option])
             guard mods.isEmpty, let ch = e.charactersIgnoringModifiers, ch.count == 1,
                   let scalar = ch.unicodeScalars.first,
@@ -720,6 +750,12 @@ struct SectionHeader: View {
 /// The search panel's keys while its field has no focus yet (the app's key monitor asks; true: handled).
 @MainActor enum SearchKeys {
     static var handler: ((UInt16, NSEvent.ModifierFlags) -> Bool)?
+    /// True from the panel's opening until the first key that reaches its focused field (the app's key monitor).
+    static var fresh = false
+    /// The window whose first responder the search keys go by: the key window (a hidden test copy has none: the
+    /// CHARTIZER_TYPE hook takes the one whose field has the focus).
+    static var testing = false
+    static var window: NSWindow? { testing ? NSApp.windows.first { $0.firstResponder is NSTextView } : NSApp.keyWindow }
 }
 
 struct SearchPanel: View {
@@ -805,6 +841,7 @@ struct SearchPanel: View {
         .onDisappear { SearchKeys.handler = nil }
         .onAppear {
             focused = true
+            SearchKeys.fresh = true
             SearchKeys.handler = { code, mods in
                 switch code {
                 case 53: dismiss()
@@ -817,15 +854,11 @@ struct SearchPanel: View {
                 }
                 return true
             }
-            // Typed-to-open: the first letter is already in the field. Put the caret after it instead of selecting
-            // it, so the next key adds to it (NVDA, not VDA).
+            // The focus asked for before the field was in the window is dropped: ask again. (The caret is put after
+            // what was typed meanwhile by the key monitor, on the next key: SearchKeys.fresh.)
             for delay in [0.0, 0.05, 0.15] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    // The focus asked for before the field was in the window is dropped: ask again.
-                    if !(NSApp.keyWindow?.firstResponder is NSTextView) { focused = false; focused = true }
-                    if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.selectedRange().length > 0 {
-                        tv.setSelectedRange(NSRange(location: (tv.string as NSString).length, length: 0))
-                    }
+                    if !(SearchKeys.window?.firstResponder is NSTextView) { focused = false; focused = true }
                 }
             }
         }

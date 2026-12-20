@@ -390,9 +390,10 @@ impl BrokerId {
         }
     }
 
-    /// No adapter has been run against a live account yet: only against the documented API and recorded responses.
+    /// Whether the adapter has run against a live account (the owner's E*TRADE, 2026-12); the others only against
+    /// the documented API and recorded responses, which Settings says on their rows.
     pub fn tested_live(self) -> bool {
-        false
+        self == BrokerId::Etrade
     }
 
     /// The keys a credential must hold for this broker to serve data.

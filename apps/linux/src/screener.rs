@@ -209,7 +209,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
                 fill_side(&list, &cat, &ed.borrow().draft);
                 let d = ed.borrow().draft.clone();
                 title.set_title(d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("New screen"));
-                title.set_subtitle(if d["builtin"] == true { "Built in" } else { "" });
+                title.set_subtitle(if d["builtin"] == true { "Built In" } else { "" });
             }
             if what & FORM != 0 {
                 fill_form(&state, &form, &cat, &ed, &render2);
@@ -368,7 +368,7 @@ fn fill_side(list: &gtk::ListBox, cat: &Value, draft: &Value) {
         let l = gtk::Label::builder().label(t).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(8).margin_start(6).build();
         gtk::ListBoxRow::builder().child(&l).activatable(false).selectable(false).build()
     };
-    for (group, title, prefix) in [("saved", "My screens", "s:"), ("builtin", "Built in", "b:")] {
+    for (group, title, prefix) in [("saved", "My Screens", "s:"), ("builtin", "Built In", "b:")] {
         let screens: Vec<&Value> = cat[group].as_array().into_iter().flatten().collect();
         if screens.is_empty() {
             continue;

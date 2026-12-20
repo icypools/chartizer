@@ -46,7 +46,7 @@ enum BrokerID: String, CaseIterable, Codable, Sendable, Identifiable {
     var connectLabel: String { info["connectLabel"] as? String ?? "Connect" }
     var codeLabel: String { info["codeLabel"] as? String ?? "Address the browser ended on" }
 
-    /// No adapter has been run against a live account yet: only against the documented API and recorded responses.
+    /// Whether the adapter has run against a live account (the core says; the others show a note in Settings).
     var testedLive: Bool { info["testedLive"] as? Bool ?? false }
 }
 

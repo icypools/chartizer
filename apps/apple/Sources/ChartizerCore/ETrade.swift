@@ -8,7 +8,7 @@ import Foundation
 // Eastern time and after two hours without a request; the core renews it before that (the last use is saved in the
 // Keychain) and, when E*TRADE answers that the sign-in has ended, shows one Reconnect prompt (BrokerReconnect.swift). The API has no candle history, so charts stay on Yahoo.
 // The core signs and builds the requests and reads the answers (swift_broker.rs); this file keeps the Keychain writes.
-// Untested with a live account: written against E*TRADE's API reference and recorded responses (BrokerRecordTests).
+// Written against E*TRADE's API reference and recorded responses (BrokerRecordTests); in use with a live account.
 
 enum ETradeClient {
     /// Step 1: a request token (saved), and the page where the person approves it and gets a verifier code.
