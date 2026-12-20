@@ -1,72 +1,1062 @@
 {
-  "apply.131": {
-    "commit": "dev 2026-12-19",
-    "h": "fca0f117bc3d100f",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "apply.131" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "fca0f117bc3d100f",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "apply.133": {
-    "commit": "dev 2026-12-19",
-    "h": "18b9ad1032efbb65",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "apply.133" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "18b9ad1032efbb65",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "apply.82": {
-    "commit": "dev 2026-12-19",
-    "h": "71db3891bc5336d1",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "apply.82" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "71db3891bc5336d1",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "apply.84": {
-    "commit": "dev 2026-12-19",
-    "h": "42eea447a66fc45c",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "apply.84" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "42eea447a66fc45c",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "edit.131": {
-    "commit": "dev 2026-12-19",
-    "h": "f2d299e701fca8d6",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "edit.131" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "f2d299e701fca8d6",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "edit.82": {
-    "commit": "dev 2026-12-19",
-    "h": "6eae2c56243b14a5",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "edit.82" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "6eae2c56243b14a5",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "edit.84": {
-    "commit": "dev 2026-12-19",
-    "h": "a811db69fa573109",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "edit.84" : {
+    "commit" : "dev 2026-12-19",
+    "h" : "a811db69fa573109",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
-  "load.46": {
-    "commit": "dev 2026-12-19",
-    "h": "f19180b15c94eda6",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.10" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e6e0a3278b0f9a07",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   },
-  "load.75": {
-    "commit": "dev 2026-12-19",
-    "h": "9813100d0977e15e",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.11" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5ff518a228b5eac7",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   },
-  "load.78": {
-    "commit": "dev 2026-12-19",
-    "h": "35950addf72cf5f6",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.19" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ba361ac1f0199cab",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   },
-  "save.131": {
-    "commit": "dev 2026-12-19",
-    "h": "cf4247e76b7735d4",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.21" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "19b2ed45877a0a34",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   },
-  "save.133": {
-    "commit": "dev 2026-12-19",
-    "h": "64199086e9a67879",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.22" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f31a5e0f8c501d91",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   },
-  "save.82": {
-    "commit": "dev 2026-12-19",
-    "h": "e1e4320c9c216004",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.23" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c5bd6717531eae04",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   },
-  "save.84": {
-    "commit": "dev 2026-12-19",
-    "h": "e9aaa683ec44ece8",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  "load.24" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b8bdd654e03cd8cc",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.27" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9d270f8f2b28c18",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.28" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1855b41f1407e6ba",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.30" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "21b951fd79389b29",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.32" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b3f6fe3f1b38f32",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.33" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ef97b9ab485390bf",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.34" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "7bac171d5d7d7a1b",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.35" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e7851965932526a5",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.36" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "2194561cb69eab9a",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.37" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "73f13f794aeac7bc",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.39" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6ea61a25e6bac3d0",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.40" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8f40702ac1cc4985",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.41" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6ec4fc039b09eb2",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.42" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "fe33d72057554488",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.43" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "391a8ae298e461e5",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.44" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a5ac3d13f5c5caa1",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.46" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b4f97b2b31fee8d1",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.47" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f555636d77e1b07f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.48" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1cede04e38e31678",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.50" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f4678d39631e2453",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.51" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "aef4237ae02f7268",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.52" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "11818a036dc6de21",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.53" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ca4afc7f4dd9da16",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.54" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9e6b3a3653130cfe",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.55" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9ec805d655476bc",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.56" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "d573a116c724b72f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.57" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1ce8c1df480ca62f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.58" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1f0059eb569db861",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.59" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "494449d441e8bdc2",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.6" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8b6c0f30785ce9f7",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.60" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "459ee0a04e7a4951",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.61" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "93d24d51d332fb2c",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.62" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e0e5753ce659f6e1",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.63" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b5f1afb29997abe6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.64" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "21e80395d21ad261",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.66" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b127325f81b5ce03",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.67" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "655a0e98413fd10d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.68" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "715dd14f89191f82",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.69" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9cd36347de7cab49",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.70" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "7eb85b78402330a1",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.71" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5b06e6842dac6bdc",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.72" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c2f221c7c54fcdec",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.73" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5df6e1276d85b514",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.74" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e0b9615f752c8d57",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.75" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6612f4c251d4af73",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.78" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "57b8e0b983c404cf",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.79" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4add5debe80c1d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.80" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "fb250230dde06fce",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "load.9" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5ff518a228b5eac7",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.0" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4030200638e966b2",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.1" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "131a683571016ea8",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.10" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "d36f0ecc55f843bd",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.100" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f5c8700662346ae7",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.101" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "71b97588a8347d0d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.102" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.103" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "874b90e678790631",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.104" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "18e8dab2fffb1f74",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.105" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "db08ff0f44acd037",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.106" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.107" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "879396cf3f354125",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.108" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ce663cab0de369d1",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.109" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.11" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "85b8aa99d48c336e",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.110" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "bcaefc118f7d4a9c",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.111" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1310702d6476fe84",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.112" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "d109fb9cf87a7293",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.113" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a0e290945f90c011",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.114" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.115" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "eb983af892a7fa03",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.116" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ef561e011ec9570e",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.117" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.118" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6b25183aef1b8cbb",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.119" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "7d705ab3141a24eb",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.12" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.120" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a57f487822c68fbb",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.121" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ae180c8ff022de03",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.122" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "692fe379e571de8",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.123" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "56265aff0f0a7ef6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.124" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5931c52675e0ee35",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.125" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "aa1a91d57215d103",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.126" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1cd276267cbe78ab",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.127" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "255ab39e52b539c8",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.128" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f3cab92d96b8fee5",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.129" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b2268d873d0f4c8e",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.13" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e4a7d5aa5f1c8051",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.130" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "bac6612571cd1a39",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.131" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4dca8fbc2970d315",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.132" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.133" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6d5103594cbb7a52",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.134" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6c577adf74116656",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.135" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "24b1b57739728fec",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.136" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6810018ff76daef0",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.137" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e06ec068886bcda",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.138" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "88f3736c2f7a5fe3",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.139" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "58b36a16dae84c26",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.14" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e38a2c5a0d07c26c",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.140" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4567cb29e9484724",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.141" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "2d9a0c57ec17775d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.142" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "327eec6042d284d6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.143" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c539dcc309b201e",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.144" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "d4d29b749cbb722d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.145" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "2c93db6cc7ebaa86",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.146" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "92416dbdabc4722",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.147" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.148" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.149" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e399c579c84f68f7",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.15" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "49ca0b9c16730e4e",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.16" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1b0dec2f2d98a18f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.17" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e35016a504e453d7",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.18" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b745230ddfcd2fea",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.19" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.2" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.20" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "d752fc3d6ea2ea57",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.21" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "737efd4f195550f6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.22" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8de114d41213b863",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.23" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4a513380c7bdd0eb",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.24" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1800e55de7046ae2",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.25" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "27e873d51f7f5be5",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.26" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "20263cef2de073e9",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.27" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "67e7b942825a35c2",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.28" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c41a2d1d2da49ebd",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.29" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "492f74c5544fe90d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.3" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "ff079d52eb47bf9d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.30" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9e6a208055f94b7a",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.31" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "31172823468ae860",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.32" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e93f6e218c734f08",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.33" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1b97daa356984efe",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.34" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6bac1759c9a936c6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.35" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "156a5a1a93809dcf",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.36" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "85cd16e3ab6b4c52",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.37" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a84f5ca1c12577cf",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.38" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.39" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "27eb56f004f72a42",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.4" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "31cea09db56c75a0",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.40" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9d997e988ab2b21a",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.41" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.42" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9fd93e8025ac49af",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.43" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6becaaa681ce162c",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.44" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "891fb60472905ed6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.45" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "fbca8fb3c4c5a4df",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.46" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b6812713dcc2d44c",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.47" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "c549a2dd97220916",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.48" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "1b1be882fece9f22",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.49" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3bdca38a3a6966d9",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.5" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8e95800c8a8fb485",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.50" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "2e1161d84f68a9ba",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.51" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3c70d86501fa4b01",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.52" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b9ff6eb907056a0d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.53" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "63ecc1908cfdee54",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.54" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "866785e6f1c70a56",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.55" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5fe4e269add98d8b",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.56" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "fa34e9f99d4232a4",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.57" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "596bbb5d34cdc88f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.58" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "739cb73ee9ab9b02",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.59" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.6" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e99bfab71249132d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.60" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9224a97883680e99",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.61" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.62" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "4ecffaeb2f77c88d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.63" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "edbc86ef7d0532b4",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.64" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8a7c930ba56fcb9",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.65" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9e4573a1baa1e5f3",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.66" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b9ccdda9ed26ecb3",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.67" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a41021af1feaa365",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.68" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5c0b9dcb33705b85",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.69" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "6ab4c475149e1aa6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.7" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.70" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "5563e4bcbeb919f1",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.71" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a4aae1a28f2a27d6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.72" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "86fd7643edc8e43f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.73" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "a4eccb86f86c6845",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.74" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "144e3bb7d22d04b9",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.75" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "31240d35a139b274",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.76" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "50497029a4ec6b16",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.77" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.78" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3a9c6ab0ad938ff",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.79" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3aabb96620cb4f5f",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.8" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "fea79a698c9f58a6",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.80" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "b177600df0849d17",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.81" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "606d6a9cf4bcabbe",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.82" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "eede59f811fa689",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.83" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.84" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "2ae1faa396ce78e7",
+    "why" : "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add; Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.85" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.86" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "e7d262c5b9f31c7a",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.87" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.88" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9235e80bb665e8eb",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.89" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "eb4d91f06753240d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.9" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8364e04791d92795",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.90" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "13d390897882b43d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.91" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "f32f3bb88f514480",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.92" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.93" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "9676bfb4c59220e9",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.94" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "8151f87deb6e907d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.95" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3cbdb3327cbc56da",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.96" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "3061a07b8049c732",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.97" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "23430cc337cca523",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.98" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "39c1320d3c11d55d",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
+  },
+  "save.99" : {
+    "commit" : "dev 2026-12-20",
+    "h" : "bba5fd3ef497e647",
+    "why" : "Watchlist file version 2 (owner, 2026-12-20): GOLD and CORN are the listed stock and ETF; a version 1 file's GOLD and CORN are read as GC1! and ZC1!, and files are written as version 2"
   }
 }

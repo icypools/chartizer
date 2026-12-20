@@ -333,7 +333,7 @@ impl CurveSpec {
             "USOIL" | "WTI" => Some("CL"),
             "UKOIL" | "BRENT" => Some("BZ"),
             "NATGAS" | "NGAS" => Some("NG"),
-            "XAUUSD" | "GOLD" => Some("GC"),
+            "XAUUSD" => Some("GC"),
             "XAGUSD" | "SILVER" => Some("SI"),
             "COPPER" => Some("HG"),
             "XPTUSD" => Some("PL"),

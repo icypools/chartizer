@@ -18,8 +18,11 @@ final class FXDailyTests: XCTestCase {
 
 final class InstrumentAliasTests: XCTestCase {
     func testAliasesAreWhatTheyChart() {
-        XCTAssertEqual(Instrument.parse("GOLD")?.assetClass, .future)
-        XCTAssertEqual(Instrument.parse("GOLD")?.root, "GC")
+        XCTAssertEqual(Instrument.parse("SILVER")?.assetClass, .future)
+        XCTAssertEqual(Instrument.parse("SILVER")?.root, "SI")
+        // A name that is also a listed ticker is the ticker (GOLD: Gold.com; CORN: Teucrium's ETF).
+        XCTAssertEqual(Instrument.parse("GOLD")?.assetClass, .equity)
+        XCTAssertEqual(Instrument.parse("CORN")?.assetClass, .equity)
         XCTAssertEqual(Instrument.parse("USOIL")?.root, "CL")
         XCTAssertEqual(Instrument.parse("CRYPTOCAP:TOTAL")?.assetClass, .index)
         XCTAssertEqual(Instrument.parse("AAPL")?.assetClass, .equity)

@@ -81,12 +81,29 @@ pub fn uuid_from(bytes: [u8; 16]) -> String {
     format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
 }
 
+/// The file's version: 2 since GOLD and CORN mean the stock and the ETF (2026-12-20); in a version 1 file they meant
+/// the futures, and are read as GC1! and ZC1!.
+pub const FILE_VERSION: i64 = 2;
+
+fn from_version_1(symbols: Vec<String>) -> Vec<String> {
+    symbols
+        .into_iter()
+        .map(|s| match s.as_str() {
+            "GOLD" => "GC1!".to_string(),
+            "CORN" => "ZC1!".to_string(),
+            _ => s,
+        })
+        .collect()
+}
+
 impl WatchlistFile {
     pub fn parse(json: &str) -> Option<WatchlistFile> {
         let mut f: WatchlistFile = serde_json::from_str(json).ok()?;
         for w in &mut f.watchlists {
-            w.symbols = one_row_each(std::mem::take(&mut w.symbols));
+            let rows = std::mem::take(&mut w.symbols);
+            w.symbols = one_row_each(if f.version < FILE_VERSION { from_version_1(rows) } else { rows });
         }
+        f.version = FILE_VERSION;
         if f.watchlists.is_empty() { None } else { Some(f) }
     }
     /// As the Mac app writes it (Swift's `JSONEncoder`, `.prettyPrinted`, properties in declaration order).
@@ -382,7 +399,12 @@ pub fn parse_swift(text: &str) -> Option<(Vec<Watchlist>, Option<String>)> {
     if !swift_int(o.get("version")?) {
         return None;
     }
-    let lists = o.get("watchlists")?.as_array()?.iter().map(list_from).collect::<Option<Vec<_>>>()?;
+    let mut lists = o.get("watchlists")?.as_array()?.iter().map(list_from).collect::<Option<Vec<_>>>()?;
+    if o["version"].as_f64().unwrap_or(0.0) < FILE_VERSION as f64 {
+        for w in &mut lists {
+            w.symbols = one_row_each(from_version_1(std::mem::take(&mut w.symbols)));
+        }
+    }
     let selected = match o.get("selectedListID") {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) => Some(swift_uuid(s)?),
@@ -391,11 +413,11 @@ pub fn parse_swift(text: &str) -> Option<(Vec<Watchlist>, Option<String>)> {
     if lists.is_empty() { None } else { Some((lists, selected)) }
 }
 
-/// `LocalWatchlists.save`'s text (version 1, the lists, the selected id when there is one). Swift's `JSONEncoder`
+/// `LocalWatchlists.save`'s text (`FILE_VERSION`, the lists, the selected id when there is one). Swift's `JSONEncoder`
 /// without `.sortedKeys` wrote the keys in its per-process hash order, so any order is what the Swift app writes;
 /// this writes them sorted, as with `.sortedKeys`, so the file stays the same from one save to the next.
 pub fn file_text(lists: &[Watchlist], selected: Option<&str>) -> String {
-    let mut top = json!({"version": 1, "watchlists": lists.iter().map(list_json).collect::<Vec<_>>()});
+    let mut top = json!({"version": FILE_VERSION, "watchlists": lists.iter().map(list_json).collect::<Vec<_>>()});
     if let Some(s) = selected {
         top["selectedListID"] = json!(s);
     }

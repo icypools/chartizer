@@ -14,5 +14,13 @@
     }
   },
   "now" : 1797175265,
-  "zone" : "America\/New_York"
+  "zone" : "America/New_York",
+  "changed" : {
+    "symbol" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "61d9c1c4d418fa4a",
+      "n" : 4902,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    }
+  }
 }

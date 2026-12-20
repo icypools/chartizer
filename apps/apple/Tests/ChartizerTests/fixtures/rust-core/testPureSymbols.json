@@ -50,5 +50,49 @@
     }
   },
   "now" : 1797175254,
-  "zone" : "America\/New_York"
+  "zone" : "America/New_York",
+  "changed" : {
+    "ibkr.searchKey" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "bd3867bc02a98bf6",
+      "n" : 433,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
+    "instrument" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "c4ac70d9337e2b24",
+      "n" : 449,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
+    "instrument.symbol" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "c44158572e4d5f36",
+      "n" : 433,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
+    "occ.symbol" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "39775a15528750b6",
+      "n" : 866,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
+    "translator.instrument" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "96f4c9ead3471504",
+      "n" : 3332,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
+    "translator.lookup" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "35da7cb70a763f72",
+      "n" : 3031,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
+    "translator.symbol" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "e1961540389ced98",
+      "n" : 3031,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    }
+  }
 }

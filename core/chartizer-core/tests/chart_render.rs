@@ -89,8 +89,11 @@ fn watchlist_file_round_trip() {
     let f = WatchlistFile::parse(swift).unwrap();
     assert_eq!(f.watchlists[0].symbols[0], "###STOCKS");
     assert_eq!(section(&f.watchlists[0].symbols[0]), Some("STOCKS"));
+    // Written back as it was read, as the current version (2: GOLD and CORN are tickers, watchlist.rs).
     let back: serde_json::Value = serde_json::from_str(&f.to_json()).unwrap();
-    assert_eq!(back, serde_json::from_str::<serde_json::Value>(swift).unwrap());
+    let mut want = serde_json::from_str::<serde_json::Value>(swift).unwrap();
+    want["version"] = serde_json::json!(2);
+    assert_eq!(back, want);
     assert!(WatchlistFile::parse(r#"{"watchlists": []}"#).is_none());
     let id = uuid_from([0xAB; 16]);
     assert_eq!(id.len(), 36);

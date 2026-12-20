@@ -16,9 +16,10 @@ extension RustCoreTests {
         var diffs: [String] = []
         for row in fx["delays"] as! [[String: Any]] {
             let raw = row["raw"] as! String
-            // Commodity names (GOLD, USOIL, CL1! …) gained a choice of sources after the recording: they are checked
-            // in the core's tests (index_families.rs), not against the recorded "no sources".
-            if IndexCFD.family(raw)?.cash.isEmpty == true { continue }
+            // Commodity names (USOIL, CL1! …) gained a choice of sources after the recording: they are checked in
+            // the core's tests (index_families.rs), not against the recorded "no sources". GOLD and CORN were recorded
+            // as the futures and are the listed stock and ETF since 2026-12-20 (symbols.rs, yahoo_alias).
+            if IndexCFD.family(raw)?.cash.isEmpty == true || ["GOLD", "CORN"].contains(raw.split(separator: ":").last.map(String.init) ?? raw) { continue }
             var a = clock
             a["raw"] = raw
             a["choice"] = row["choice"]!
@@ -61,8 +62,9 @@ extension RustCoreTests {
         // A commodity: its future unless the perpetual is picked; no cash market.
         XCTAssertEqual(IndexCFD.family("USOIL")?.name, "WTI Crude Oil")
         XCTAssertEqual(IndexCFD.family("CL1!")?.kinds, [.perp, .futures])
-        XCTAssertEqual(IndexCFD.effective("GOLD"), "GC1!")
-        XCTAssertFalse(IndexCFD.perpBacked("GOLD"))
+        XCTAssertEqual(IndexCFD.effective("GC1!"), "GC1!")
+        XCTAssertFalse(IndexCFD.perpBacked("GC1!"))
+        XCTAssertNil(IndexCFD.family("GOLD"), "GOLD is Gold.com's stock")
         XCTAssertEqual(IndexCFD.markQuoted, ["xyz:JP225", "xyz:KR200"])
         XCTAssertEqual(IndexCFD.family("JP225")?.name, "Nikkei 225")
         XCTAssertEqual(IndexCFD.family("KOSPI200")?.name, "KOSPI 200")

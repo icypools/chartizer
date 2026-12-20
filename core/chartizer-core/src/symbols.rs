@@ -93,7 +93,7 @@ pub(crate) fn is_currency(s: &str) -> bool {
     CURRENCIES.contains(&s)
 }
 
-/// A commodity's other name as its continuous contract (USOIL → CL1!, GOLD → GC1!, CORN → ZC1!; an exchange prefix
+/// A commodity's other name as its continuous contract (USOIL → CL1!, SILVER → SI1!, WHEAT → ZW1!; an exchange prefix
 /// dropped): the one name every list, flag and search shows for that future. Anything else unchanged.
 pub fn contract_symbol(sym: &str) -> String {
     let u = sym.to_uppercase();
@@ -104,7 +104,8 @@ pub fn contract_symbol(sym: &str) -> String {
     }
 }
 
-/// Display symbols that map to a different Yahoo ticker.
+/// Display symbols that map to a different Yahoo ticker. A name that is also a listed ticker isn't one: GOLD is
+/// Gold.com's stock and CORN Teucrium's corn ETF (their futures are GC1! and ZC1!).
 pub fn yahoo_alias(sym: &str) -> Option<&'static str> {
     Some(match sym {
         "SPX500" => "^GSPC",
@@ -117,13 +118,11 @@ pub fn yahoo_alias(sym: &str) -> Option<&'static str> {
         "US05Y" => "^FVX",
         "US30Y" => "^TYX",
         "VX1!" => "^VIX",
-        "GOLD" => "GC=F",
         "SILVER" => "SI=F",
         "USOIL" => "CL=F",
         "UKOIL" | "SPOTBRENT" => "BZ=F",
         "NATURALGAS" => "NG=F",
         "SOYBEAN" => "ZS=F",
-        "CORN" => "ZC=F",
         "WHEAT" => "ZW=F",
         "COPPER" => "HG=F",
         "PLATINUM" => "PL=F",
@@ -617,7 +616,7 @@ pub const INDEX_FAMILIES: [IndexFamily; 15] = [
     },
     IndexFamily {
         name: "Gold",
-        aliases: &["GOLD", "GC1!"],
+        aliases: &["GC1!"],
         cash: "",
         futures: Some("GC1!"),
         perp: Some("HYPERLIQUID:GOLDUSD.P"),

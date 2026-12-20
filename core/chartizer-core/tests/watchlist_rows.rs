@@ -8,6 +8,7 @@ fn names_of_one_future_share_a_row() {
     assert_eq!(instrument_key("NYMEX:CL1!").as_deref(), Some("CL=F"));
     assert_eq!(instrument_key("NATURALGAS"), instrument_key("NG1!"));
     assert_eq!(instrument_key("SOYBEAN"), instrument_key("ZS1!"));
+    assert_eq!((instrument_key("GOLD"), instrument_key("CORN")), (None, None));
     // The second contract, a stock, an index name with its own choice of feed: rows of their own.
     for s in ["CL2!", "AAPL", "NAS100", "NDX", "###FUTURES", "1!"] {
         assert_eq!(instrument_key(s), None, "{s}");
@@ -15,20 +16,29 @@ fn names_of_one_future_share_a_row() {
     let rows = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(
         one_row_each(rows(&["###MACRO", "USOIL", "GOLD", "###FUTURES", "CL1!", "NG1!", "CL2!", "NATURALGAS", "AAPL", "AAPL"])),
-        rows(&["###MACRO", "CL1!", "GC1!", "###FUTURES", "NG1!", "CL2!", "AAPL", "AAPL"])
+        rows(&["###MACRO", "CL1!", "GOLD", "###FUTURES", "NG1!", "CL2!", "AAPL", "AAPL"])
     );
     assert_eq!(
-        one_row_each(rows(&["CORN", "WHEAT", "SOYBEAN", "UKOIL", "TVC:USOIL", "COPPER", "PLATINUM", "SILVER", "US10Y", "DXY", "NAS100"])),
-        rows(&["ZC1!", "ZW1!", "ZS1!", "BZ1!", "CL1!", "HG1!", "PL1!", "SI1!", "US10Y", "DXY", "NAS100"])
+        one_row_each(rows(&["WHEAT", "SOYBEAN", "UKOIL", "TVC:USOIL", "COPPER", "PLATINUM", "SILVER", "US10Y", "DXY", "NAS100"])),
+        rows(&["ZW1!", "ZS1!", "BZ1!", "CL1!", "HG1!", "PL1!", "SI1!", "US10Y", "DXY", "NAS100"])
     );
+    // GOLD (Gold.com) and CORN (Teucrium's ETF) are listed tickers: they stay, except in a file written before they
+    // were (version 1), where they meant the futures.
+    assert_eq!(one_row_each(rows(&["GOLD", "CORN", "GC1!"])), rows(&["GOLD", "CORN", "GC1!"]));
+    let file = |v: i64| format!(r#"{{"version": {v}, "watchlists": [{{"id": "11111111-2222-4333-8444-555555555555", "name": "L", "symbols": ["GOLD", "CORN", "GC1!"]}}]}}"#);
+    let old = chartizer_core::watchlist::WatchlistFile::parse(&file(1)).unwrap();
+    assert_eq!(old.watchlists[0].symbols, rows(&["GC1!", "ZC1!"]));
+    assert!(old.to_json().contains("\"version\" : 2"), "{}", old.to_json());
+    assert_eq!(chartizer_core::watchlist::WatchlistFile::parse(&file(2)).unwrap().watchlists[0].symbols, rows(&["GOLD", "CORN", "GC1!"]));
+    assert_eq!(chartizer_core::watchlist::parse_swift(&file(1)).unwrap().0[0].symbols, rows(&["GC1!", "ZC1!"]));
     let mut w = Watchlist { id: "x".into(), name: "L".into(), symbols: rows(&["CL1!"]) };
     w.add("USOIL", None);
-    w.add("GOLD", None);
+    w.add("SILVER", None);
     w.add("ES1!", None);
-    assert_eq!(w.symbols, rows(&["CL1!", "GC1!", "ES1!"]));
+    assert_eq!(w.symbols, rows(&["CL1!", "SI1!", "ES1!"]));
     // A flag set on the other name is the contract's.
     let prefs = chartizer_core::flags::edit("{}", &serde_json::json!({"op": "set", "symbol": "usoil", "color": "red"})).unwrap();
     assert!(prefs.contains("\"CL1!\""), "{prefs}");
-    let old: serde_json::Map<String, serde_json::Value> = serde_json::from_str(r#"{"watchlist.flags": {"GOLD": "blue"}}"#).unwrap();
-    assert_eq!(chartizer_core::flags::flags(&old).get("GC1!").and_then(|v| v.as_str()), Some("blue"));
+    let old: serde_json::Map<String, serde_json::Value> = serde_json::from_str(r#"{"watchlist.flags": {"SILVER": "blue"}}"#).unwrap();
+    assert_eq!(chartizer_core::flags::flags(&old).get("SI1!").and_then(|v| v.as_str()), Some("blue"));
 }

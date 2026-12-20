@@ -18790,128 +18790,114 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 12,
-        "exchange" : "CMX",
-        "months" : [
-          2,
-          4,
-          6,
-          8,
-          10,
-          12
-        ],
-        "name" : "Gold",
-        "root" : "GC"
-      },
+      "curve" : null,
       "display" : "GOLD",
       "dvol" : null,
       "fred" : null,
       "futures" : null,
-      "has_extended" : false,
-      "has_financials" : false,
+      "has_extended" : true,
+      "has_financials" : true,
       "index_family" : null,
       "instrument" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "GOLD"
       },
       "is_perp" : false,
       "multiplier" : "3ff0000000000000",
       "occ" : null,
       "raw" : "GOLD",
       "reparsed" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "GOLD"
       },
       "translators" : {
         "Alpaca" : {
-          "back" : null,
+          "back" : {
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
+          },
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "GOLD"
         },
         "E*TRADE" : {
-          "back" : null,
+          "back" : {
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
+          },
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "GOLD"
         },
         "IBKR" : {
           "back" : null,
           "from" : null,
           "key" : {
-            "exchange" : "COMEX",
-            "secType" : "FUT",
-            "symbol" : "GC"
+            "secType" : "STK",
+            "symbol" : "GOLD"
           },
           "lookup" : true,
           "symbol" : null
         },
         "Schwab" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
-          "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
-          },
-          "lookup" : false,
-          "symbol" : "\/GC"
-        },
-        "tastytrade" : {
-          "back" : null,
           "from" : {
             "class" : "equity",
             "root" : "GOLD",
             "symbol" : "GOLD"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "GOLD"
         },
-        "Tradier" : {
-          "back" : null,
+        "tastytrade" : {
+          "back" : {
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
+          },
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "GOLD"
+        },
+        "Tradier" : {
+          "back" : {
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
+          },
+          "from" : {
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
+          },
+          "lookup" : false,
+          "symbol" : "GOLD"
         },
         "Yahoo" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -18919,11 +18905,11 @@
             "symbol" : "GOLD"
           },
           "lookup" : false,
-          "symbol" : "GC=F"
+          "symbol" : "GOLD"
         }
       },
       "unsupported" : false,
-      "yahoo" : "GC=F",
+      "yahoo" : "GOLD",
       "yahoo_contract" : null
     },
     {
@@ -20879,20 +20865,7 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 12,
-        "exchange" : "CMX",
-        "months" : [
-          2,
-          4,
-          6,
-          8,
-          10,
-          12
-        ],
-        "name" : "Gold",
-        "root" : "GC"
-      },
+      "curve" : null,
       "display" : "GOLD",
       "dvol" : null,
       "fred" : null,
@@ -20911,20 +20884,16 @@
       "occ" : null,
       "raw" : "NYSE:GOLD",
       "reparsed" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "GOLD"
       },
       "translators" : {
         "Alpaca" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -20937,11 +20906,9 @@
         },
         "E*TRADE" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -20964,11 +20931,9 @@
         },
         "Schwab" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -20995,11 +20960,9 @@
         },
         "Tradier" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -21012,11 +20975,9 @@
         },
         "Yahoo" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -21024,7 +20985,7 @@
             "symbol" : "NYSE:GOLD"
           },
           "lookup" : false,
-          "symbol" : "GC=F"
+          "symbol" : "GOLD"
         }
       },
       "unsupported" : false,
@@ -44926,127 +44887,114 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 10,
-        "exchange" : "CBT",
-        "months" : [
-          3,
-          5,
-          7,
-          9,
-          12
-        ],
-        "name" : "Corn",
-        "root" : "ZC"
-      },
+      "curve" : null,
       "display" : "CORN",
       "dvol" : null,
       "fred" : null,
       "futures" : null,
-      "has_extended" : false,
-      "has_financials" : false,
+      "has_extended" : true,
+      "has_financials" : true,
       "index_family" : null,
       "instrument" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "ZC",
-        "symbol" : "ZC1!",
-        "venue" : "CBOT"
+        "class" : "equity",
+        "root" : "CORN",
+        "symbol" : "CORN"
       },
       "is_perp" : false,
       "multiplier" : "3ff0000000000000",
       "occ" : null,
       "raw" : "CORN",
       "reparsed" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "ZC",
-        "symbol" : "ZC1!",
-        "venue" : "CBOT"
+        "class" : "equity",
+        "root" : "CORN",
+        "symbol" : "CORN"
       },
       "translators" : {
         "Alpaca" : {
-          "back" : null,
+          "back" : {
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
+          },
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "ZC",
-            "symbol" : "ZC1!",
-            "venue" : "CBOT"
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "CORN"
         },
         "E*TRADE" : {
-          "back" : null,
+          "back" : {
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
+          },
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "ZC",
-            "symbol" : "ZC1!",
-            "venue" : "CBOT"
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "CORN"
         },
         "IBKR" : {
           "back" : null,
           "from" : null,
           "key" : {
-            "exchange" : "CBOT",
-            "secType" : "FUT",
-            "symbol" : "ZC"
+            "secType" : "STK",
+            "symbol" : "CORN"
           },
           "lookup" : true,
           "symbol" : null
         },
         "Schwab" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "ZC",
-            "symbol" : "ZC1!",
-            "venue" : "CBOT"
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
           },
-          "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "ZC",
-            "symbol" : "ZC1!",
-            "venue" : "CBOT"
-          },
-          "lookup" : false,
-          "symbol" : "\/ZC"
-        },
-        "tastytrade" : {
-          "back" : null,
           "from" : {
             "class" : "equity",
             "root" : "CORN",
             "symbol" : "CORN"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "CORN"
         },
-        "Tradier" : {
-          "back" : null,
+        "tastytrade" : {
+          "back" : {
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
+          },
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "ZC",
-            "symbol" : "ZC1!",
-            "venue" : "CBOT"
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
           },
           "lookup" : false,
-          "symbol" : null
+          "symbol" : "CORN"
+        },
+        "Tradier" : {
+          "back" : {
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
+          },
+          "from" : {
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
+          },
+          "lookup" : false,
+          "symbol" : "CORN"
         },
         "Yahoo" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "ZC",
-            "symbol" : "ZC1!",
-            "venue" : "CBOT"
+            "class" : "equity",
+            "root" : "CORN",
+            "symbol" : "CORN"
           },
           "from" : {
             "class" : "equity",
@@ -45054,11 +45002,11 @@
             "symbol" : "CORN"
           },
           "lookup" : false,
-          "symbol" : "ZC=F"
+          "symbol" : "CORN"
         }
       },
       "unsupported" : false,
-      "yahoo" : "ZC=F",
+      "yahoo" : "CORN",
       "yahoo_contract" : null
     },
     {
@@ -45206,54 +45154,38 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 12,
-        "exchange" : "CMX",
-        "months" : [
-          2,
-          4,
-          6,
-          8,
-          10,
-          12
-        ],
-        "name" : "Gold",
-        "root" : "GC"
-      },
+      "curve" : null,
       "display" : "GOLD",
       "dvol" : null,
       "fred" : null,
       "futures" : null,
-      "has_extended" : false,
-      "has_financials" : false,
+      "has_extended" : true,
+      "has_financials" : true,
       "index_family" : null,
       "instrument" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "TVC:GOLD",
+        "venue" : "TVC"
       },
       "is_perp" : false,
       "multiplier" : "3ff0000000000000",
       "occ" : null,
       "raw" : "TVC:GOLD",
       "reparsed" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "TVC:GOLD",
+        "venue" : "TVC"
       },
       "translators" : {
         "Alpaca" : {
           "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "TVC:GOLD",
+            "venue" : "TVC"
           },
           "lookup" : false,
           "symbol" : null
@@ -45261,11 +45193,10 @@
         "E*TRADE" : {
           "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "TVC:GOLD",
+            "venue" : "TVC"
           },
           "lookup" : false,
           "symbol" : null
@@ -45274,30 +45205,22 @@
           "back" : null,
           "from" : null,
           "key" : {
-            "exchange" : "COMEX",
-            "secType" : "FUT",
-            "symbol" : "GC"
+            "secType" : "STK",
+            "symbol" : "GOLD"
           },
           "lookup" : true,
           "symbol" : null
         },
         "Schwab" : {
-          "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
-          },
+          "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "TVC:GOLD",
+            "venue" : "TVC"
           },
           "lookup" : false,
-          "symbol" : "\/GC"
+          "symbol" : null
         },
         "tastytrade" : {
           "back" : null,
@@ -45312,22 +45235,19 @@
         "Tradier" : {
           "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "TVC:GOLD",
+            "venue" : "TVC"
           },
           "lookup" : false,
           "symbol" : null
         },
         "Yahoo" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -45335,11 +45255,11 @@
             "symbol" : "TVC:GOLD"
           },
           "lookup" : false,
-          "symbol" : "GC=F"
+          "symbol" : "GOLD"
         }
       },
       "unsupported" : false,
-      "yahoo" : "GC=F",
+      "yahoo" : "GOLD",
       "yahoo_contract" : null
     },
     {
@@ -46337,54 +46257,38 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 12,
-        "exchange" : "CMX",
-        "months" : [
-          2,
-          4,
-          6,
-          8,
-          10,
-          12
-        ],
-        "name" : "Gold",
-        "root" : "GC"
-      },
+      "curve" : null,
       "display" : "GOLD",
       "dvol" : null,
       "fred" : null,
       "futures" : null,
-      "has_extended" : false,
-      "has_financials" : false,
+      "has_extended" : true,
+      "has_financials" : true,
       "index_family" : null,
       "instrument" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "CAPITALCOM:GOLD",
+        "venue" : "CAPITALCOM"
       },
       "is_perp" : false,
       "multiplier" : "3ff0000000000000",
       "occ" : null,
       "raw" : "CAPITALCOM:GOLD",
       "reparsed" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "CAPITALCOM:GOLD",
+        "venue" : "CAPITALCOM"
       },
       "translators" : {
         "Alpaca" : {
           "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "CAPITALCOM:GOLD",
+            "venue" : "CAPITALCOM"
           },
           "lookup" : false,
           "symbol" : null
@@ -46392,11 +46296,10 @@
         "E*TRADE" : {
           "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "CAPITALCOM:GOLD",
+            "venue" : "CAPITALCOM"
           },
           "lookup" : false,
           "symbol" : null
@@ -46405,30 +46308,22 @@
           "back" : null,
           "from" : null,
           "key" : {
-            "exchange" : "COMEX",
-            "secType" : "FUT",
-            "symbol" : "GC"
+            "secType" : "STK",
+            "symbol" : "GOLD"
           },
           "lookup" : true,
           "symbol" : null
         },
         "Schwab" : {
-          "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
-          },
+          "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "CAPITALCOM:GOLD",
+            "venue" : "CAPITALCOM"
           },
           "lookup" : false,
-          "symbol" : "\/GC"
+          "symbol" : null
         },
         "tastytrade" : {
           "back" : null,
@@ -46443,22 +46338,19 @@
         "Tradier" : {
           "back" : null,
           "from" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "CAPITALCOM:GOLD",
+            "venue" : "CAPITALCOM"
           },
           "lookup" : false,
           "symbol" : null
         },
         "Yahoo" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -46466,11 +46358,11 @@
             "symbol" : "CAPITALCOM:GOLD"
           },
           "lookup" : false,
-          "symbol" : "GC=F"
+          "symbol" : "GOLD"
         }
       },
       "unsupported" : false,
-      "yahoo" : "GC=F",
+      "yahoo" : "GOLD",
       "yahoo_contract" : null
     },
     {
@@ -46478,20 +46370,7 @@
       "cnbc" : null,
       "crypto_parts" : null,
       "crypto_product" : null,
-      "curve" : {
-        "count" : 12,
-        "exchange" : "CMX",
-        "months" : [
-          2,
-          4,
-          6,
-          8,
-          10,
-          12
-        ],
-        "name" : "Gold",
-        "root" : "GC"
-      },
+      "curve" : null,
       "display" : "GOLD",
       "dvol" : null,
       "fred" : null,
@@ -46510,20 +46389,16 @@
       "occ" : null,
       "raw" : "NYSE:GOLD",
       "reparsed" : {
-        "class" : "future",
-        "continuous" : 1,
-        "root" : "GC",
-        "symbol" : "GC1!",
-        "venue" : "COMEX"
+        "class" : "equity",
+        "root" : "GOLD",
+        "symbol" : "GOLD"
       },
       "translators" : {
         "Alpaca" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -46536,11 +46411,9 @@
         },
         "E*TRADE" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -46563,11 +46436,9 @@
         },
         "Schwab" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -46594,11 +46465,9 @@
         },
         "Tradier" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -46611,11 +46480,9 @@
         },
         "Yahoo" : {
           "back" : {
-            "class" : "future",
-            "continuous" : 1,
-            "root" : "GC",
-            "symbol" : "GC1!",
-            "venue" : "COMEX"
+            "class" : "equity",
+            "root" : "GOLD",
+            "symbol" : "GOLD"
           },
           "from" : {
             "class" : "equity",
@@ -46623,7 +46490,7 @@
             "symbol" : "NYSE:GOLD"
           },
           "lookup" : false,
-          "symbol" : "GC=F"
+          "symbol" : "GOLD"
         }
       },
       "unsupported" : false,

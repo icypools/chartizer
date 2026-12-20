@@ -46,6 +46,18 @@
       "n" : 2376,
       "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
     },
+    "search.builtInName" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "917234974d9fc2cd",
+      "n" : 485,
+      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
+    },
+    "search.exchange" : {
+      "commit" : "dev 2026-12-20",
+      "h" : "fe39aa15ee174bd2",
+      "n" : 15520,
+      "why" : "GOLD and CORN are listed tickers (owner, 2026-12-20): GOLD is Gold.com's stock and CORN Teucrium's corn ETF, not the futures (GC1!, ZC1!)"
+    },
     "search.local" : {
       "commit" : "dev 2026-12-20",
       "h" : "72a20f630c0b22be",
@@ -56,12 +68,6 @@
       "commit" : "dev 2026-12-20",
       "h" : "64b353cbe766d97c",
       "n" : 88,
-      "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
-    },
-    "search.builtInName" : {
-      "commit" : "dev 2026-12-20",
-      "h" : "917234974d9fc2cd",
-      "n" : 485,
       "why" : "Futures under their contract symbols (owner, 2026-12-20): Brent is BZ1! in search, and the old names find the contract"
     }
   },
