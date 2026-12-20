@@ -38,8 +38,8 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 fn swift_parity() {
     let _serial = serial();
     let swift = swift_tools();
-    assert_eq!(swift.len(), 135);
-    assert_eq!(tools().as_array().unwrap().len(), 135);
+    assert_eq!(swift.len(), 138);
+    assert_eq!(tools().as_array().unwrap().len(), 138);
     let ours: Map<String, Value> = tools().as_array().unwrap().iter().map(|t| (t["name"].as_str().unwrap().to_string(), t.clone())).collect();
     let ported: Vec<&str> = PORTED.split_whitespace().collect();
     assert_eq!(ported.len(), 46);

@@ -56,6 +56,24 @@ fn new_tools() {
     assert_eq!(r["result"]["favorite_timeframes"], json!(["1h", "D", "2W"]), "{r}");
     assert!(!s.prefs.show_futures_names);
     assert_eq!(go(&mut s, "get_timeframes", json!({}), st.clone())["result"]["favorites"], json!(["1h", "D", "2W"]));
+    // A timeframe of the person's own: added, charted, folded away and removed.
+    let r = go(&mut s, "add_timeframe", json!({"timeframe": "90m"}), st.clone());
+    assert_eq!(r["result"]["custom"], json!(["90m"]), "{r}");
+    assert_eq!(r["changes"]["prefs"], true);
+    assert_eq!(s.prefs.custom_intervals, ["90m"]);
+    assert_eq!(go(&mut s, "add_timeframe", json!({"timeframe": "15m"}), st.clone())["ok"], false);
+    assert_eq!(go(&mut s, "add_timeframe", json!({"timeframe": "30s"}), st.clone())["ok"], false);
+    let r = go(&mut s, "set_timeframe", json!({"timeframe": "90m"}), st.clone());
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(s.interval.name(), "90m");
+    let r = go(&mut s, "fold_timeframe_group", json!({"group": "Minutes"}), st.clone());
+    assert_eq!(r["result"]["collapsed"], json!(["Minutes"]), "{r}");
+    assert_eq!(r["result"]["current"], "90m");
+    let r = go(&mut s, "remove_timeframe", json!({"timeframe": "90m"}), st.clone());
+    assert_eq!(r["result"]["custom"], json!([]), "{r}");
+    assert_eq!(go(&mut s, "remove_timeframe", json!({"timeframe": "90m"}), st.clone())["ok"], false);
+    assert_eq!(go(&mut s, "fold_timeframe_group", json!({"group": "Minutes", "folded": false}), st.clone())["result"]["collapsed"], json!([]));
+    assert_eq!(go(&mut s, "set_timeframe", json!({"timeframe": "D"}), st.clone())["ok"], true);
     // Futures names.
     let d = run(None, &json!({"command": "describe_symbol", "args": {"symbol": "ZCZ26"}, "state": st}));
     assert_eq!(d["result"]["futures_root"], "ZC");

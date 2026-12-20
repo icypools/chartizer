@@ -188,7 +188,6 @@ fn nv_options_patch(a: &Args) -> Map<String, Value> {
 /// Every command the desktop ports serve.
 pub fn registry() -> Vec<Command> {
     use Kind::*;
-    let tf_names: Vec<&str> = Interval::ALL.iter().map(|i| i.name()).collect();
     let types: Vec<&str> = ChartType::ALL.iter().map(|t| t.name()).collect();
     let sym = || opt("symbol", "string", "Defaults to the chart's symbol");
     let mut c = vec![
@@ -202,7 +201,7 @@ pub fn registry() -> Vec<Command> {
         cmd("list_indicator_types", Session, false, "Every indicator in the library with its parameters and defaults.", vec![]),
         // Chart
         cmd("set_symbol", Session, true, "Open a symbol or formula on the chart (e.g. AAPL, COINBASE:BTCUSD, CRYPTOCAP:BTC.D, 'NVDA/AMD').", vec![req("symbol", "string", "Symbol or formula")]),
-        cmd("set_timeframe", Session, true, "Chart timeframe.", vec![req("timeframe", "string", "One of the timeframes").choices(tf_names.clone())]),
+        cmd("set_timeframe", Session, true, "Chart timeframe.", vec![req("timeframe", "string", "A built-in timeframe (1m, 2m, 3m, 5m, 10m, 15m, 30m, 45m, 1h, 2h, 3h, 4h, 6h, 8h, 12h, D, 2D, 3D, W, 2W, M, 3M, 6M, 12M) or a custom one: a whole number of m, h, D, W or M, e.g. 7m, 90m, 5h, 4D, 3W, 2M")]),
         cmd("set_chart_type", Session, true, "Chart type (candles, Heikin-Ashi, line, area…).", vec![req("type", "string", "Chart type").choices(types)]),
         cmd("set_chart_style", Session, true, "Candle/line colors and sizes. Pass only the fields to change; 'reset': true restores defaults.", vec![opt("style", "object", "Fields of chart_style from get_state, e.g. {\"upBody\":\"#26A69A\",\"thickness\":0.6}"), opt("reset", "boolean", "Back to the default style (keeps the chart type)")]),
         // Indicators
@@ -215,7 +214,10 @@ pub fn registry() -> Vec<Command> {
         cmd("delete_portfolio", Session, true, "Delete a portfolio.", vec![req("name", "string", "Portfolio name or symbol")]),
         // Scale, visibility, timeframes, names
         cmd("set_visibility", Session, true, "Show or hide a series: 'volume', 'ma' (all moving averages), 'ma:<id>', 'st:<indicator id>', 'cmp:<symbol>'.", vec![req("key", "string", "Series key"), req("visible", "boolean", "Show (true) or hide (false)")]),
-        cmd("get_timeframes", Session, false, "Timeframes in the picker by group, with the starred ones (shown as chips beside it) and the current one.", vec![]),
+        cmd("get_timeframes", Session, false, "Timeframes in the picker by group (built in and added, with which groups are folded), the starred ones (shown as chips beside it) and the current one.", vec![]),
+        cmd("add_timeframe", Session, true, "Add a timeframe of your own to the picker: a whole number of minutes, hours, days, weeks or months (7m, 90m, 5h, 4D, 3W, 2M). set_timeframe then takes it like any other. Its bars are built from the same data as the built-in ones; nothing shorter than a minute.", vec![req("timeframe", "string", "e.g. 7m, 90m, 5h, 4D, 3W, 2M")]),
+        cmd("remove_timeframe", Session, true, "Remove a timeframe you added from the picker (and its star).", vec![req("timeframe", "string", "An added timeframe, e.g. 90m")]),
+        cmd("fold_timeframe_group", Session, true, "Fold or unfold a group in the timeframe picker.", vec![req("group", "string", "Minutes, Hours, Days, Weeks or Months"), opt("folded", "boolean", "Leave out to toggle")]),
         cmd("describe_symbol", Data, false, "What a symbol is: name, exchange, kind and, for futures, the contract month (ZC1! front month, ZC2! 2nd month, ZCZ6 Dec 2026).", vec![req("symbol", "string", "Symbol")]),
         // Custom themes
         cmd("delete_theme", Session, true, "Delete a custom theme; charts using it go back to Paper.", vec![req("theme", "string", "Custom theme id or name")]),
@@ -450,7 +452,18 @@ pub fn parse_interval(s: &str) -> Option<Interval> {
         "15min" => Some("15m"),
         _ => None,
     };
-    alias.and_then(Interval::from_name).or_else(|| Interval::ALL.iter().copied().find(|i| i.name().to_lowercase() == l))
+    if let Some(i) = alias.and_then(Interval::from_name).or_else(|| Interval::ALL.iter().copied().find(|i| i.name().to_lowercase() == l)) {
+        return Some(i);
+    }
+    // A custom timeframe in the other case: "5H", "4d", "3w" ("m" and "M" stay as typed: minutes and months).
+    let (digits, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit())?);
+    let unit = match unit {
+        "H" => "h",
+        "d" => "D",
+        "w" => "W",
+        _ => return None,
+    };
+    Interval::from_name(&format!("{digits}{unit}"))
 }
 
 fn study_kind(s: &str) -> Option<StudyKind> {
@@ -1328,7 +1341,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             ctx.reload();
             Ok(v)
         }
-        "get_price_scale" | "set_price_scale" | "set_visibility" | "get_timeframes" | "get_volume_profile" => chart_extra(ctx, name, a),
+        "get_price_scale" | "set_price_scale" | "set_visibility" | "get_volume_profile" => chart_extra(ctx, name, a),
         "describe_symbol" => {
             let sym = a.need("symbol")?; // as given, as the Mac answers
             if !ctx.demo && chartizer_core::names::describe(&sym, chartizer_core::names::now()).is_none() {
@@ -2138,7 +2151,6 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             ctx.chart_changed();
             Ok(json!({"key": k, "visible": v}))
         }
-        "get_timeframes" => Ok(ctx.s()?.timeframes_json()),
         "get_volume_profile" => {
             let s = ctx.s()?;
             let id = find_study(s, &a.need("id")?)?;

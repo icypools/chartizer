@@ -11,6 +11,7 @@ pub mod drawings;
 pub mod expr;
 pub mod feeds;
 pub mod flags;
+pub mod timeframes;
 pub mod fin_view;
 pub mod financials;
 pub mod format;
@@ -54,4 +55,4 @@ pub mod volume_profile;
 pub mod vwap;
 pub mod watchlist;
 
-pub use model::{Bar, Interval};
+pub use model::{Bar, Interval, Unit};

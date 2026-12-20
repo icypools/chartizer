@@ -29,7 +29,8 @@ fn favorite_timeframes_are_saved_in_picker_order() {
     assert_eq!(p.favorite_intervals, ["5m", "15m", "1h", "4h", "D", "W", "M", "3M", "6M", "12M"]);
     assert!(p.toggle_favorite("2h"));
     assert!(p.toggle_favorite("5m"));
-    assert!(!p.toggle_favorite("7m"));
+    // Not a timeframe; "7m" would be one of the person's own (timeframes.rs).
+    assert!(!p.toggle_favorite("7x"));
     assert_eq!(p.favorite_intervals, ["15m", "1h", "2h", "4h", "D", "W", "M", "3M", "6M", "12M"]);
     let j = p.to_json();
     assert_eq!(j["tf.favorites"][2], "2h");

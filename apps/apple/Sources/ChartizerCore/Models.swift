@@ -49,13 +49,71 @@ extension SymbolMap {
 }
 
 /// Timeframe range (seconds left out). Raw values are what the toolbar shows.
-enum Interval: String, CaseIterable, Identifiable, Codable {
-    case m1 = "1m", m2 = "2m", m3 = "3m", m5 = "5m", m10 = "10m", m15 = "15m", m30 = "30m", m45 = "45m"
-    case h1 = "1h", h2 = "2h", h3 = "3h", h4 = "4h", h6 = "6h", h8 = "8h", h12 = "12h"
-    case d1 = "D", d2 = "2D", d3 = "3D", w1 = "W", w2 = "2W", mo1 = "M", mo3 = "3M", mo6 = "6M", mo12 = "12M"
+/// A chart timeframe: one of the built-in ones (`allCases`) or one the person added ("7m", "90m", "5h", "4D", "3W",
+/// "2M": any whole number of minutes, hours, days, weeks or months; model.rs `Interval::Custom`). Its name is what the
+/// toolbar shows and what settings save.
+struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
+    let rawValue: String
+    /// Bars span `count` of `unit` ("m", "h", "D", "W", "M").
+    private let count: Int
+    private let unit: Character
+
+    /// Nil for anything that isn't a timeframe. A name for a built-in span is that built-in ("60m" is 1h).
+    init?(rawValue: String) {
+        guard let u = rawValue.last, "mhDWM".contains(u) else { return nil }
+        let digits = rawValue.dropLast()
+        var n = 1
+        if digits.isEmpty {
+            guard "DWM".contains(u) else { return nil }
+        } else {
+            guard digits.allSatisfy({ $0.isASCII && $0.isNumber }), let v = Int(digits) else { return nil }
+            n = v
+        }
+        let most: Int = switch u { case "m": 1439; case "h": 23; case "D": 365; case "W": 52; default: 12 }
+        guard n >= 1, n <= most else { return nil }
+        // Whole hours are named in hours; one day, week or month by its letter alone.
+        if u == "m", n % 60 == 0 { self.init(n / 60, "h") } else { self.init(n, u) }
+    }
+
+    private init(_ n: Int, _ u: Character) {
+        count = n
+        unit = u
+        rawValue = (n == 1 && "DWM".contains(u)) ? String(u) : "\(n)\(u)"
+    }
+
+    static let m1 = Interval(1, "m"), m2 = Interval(2, "m"), m3 = Interval(3, "m"), m5 = Interval(5, "m"), m10 = Interval(10, "m")
+    static let m15 = Interval(15, "m"), m30 = Interval(30, "m"), m45 = Interval(45, "m")
+    static let h1 = Interval(1, "h"), h2 = Interval(2, "h"), h3 = Interval(3, "h"), h4 = Interval(4, "h"), h6 = Interval(6, "h")
+    static let h8 = Interval(8, "h"), h12 = Interval(12, "h")
+    static let d1 = Interval(1, "D"), d2 = Interval(2, "D"), d3 = Interval(3, "D"), w1 = Interval(1, "W"), w2 = Interval(2, "W")
+    static let mo1 = Interval(1, "M"), mo3 = Interval(3, "M"), mo6 = Interval(6, "M"), mo12 = Interval(12, "M")
+
+    /// The built-in timeframes, in the picker's order.
+    static let allCases: [Interval] = [.m1, .m2, .m3, .m5, .m10, .m15, .m30, .m45, .h1, .h2, .h3, .h4, .h6, .h8, .h12,
+                                       .d1, .d2, .d3, .w1, .w2, .mo1, .mo3, .mo6, .mo12]
     var id: String { rawValue }
 
-    /// Groups for the timeframe picker, as a dropdown.
+    /// One the person added (not a built-in).
+    var isCustom: Bool { !Self.allCases.contains(self) }
+
+    /// The picker's order: sub-day timeframes by their minutes, then days, weeks and months.
+    var sortKey: Int {
+        switch unit {
+        case "m": count
+        case "h": count * 60
+        case "D": 100_000 + count
+        case "W": 200_000 + count
+        default: 300_000 + count
+        }
+    }
+
+    /// `list` in the picker's order, each once.
+    static func ordered(_ list: [Interval]) -> [Interval] {
+        var seen: Set<Interval> = []
+        return list.filter { seen.insert($0).inserted }.sorted { $0.sortKey < $1.sortKey }
+    }
+
+    /// Groups for the timeframe picker, as a dropdown (the built-in ones; the picker adds the person's own).
     static let groups: [(String, [Interval])] = [
         ("Minutes", [.m1, .m2, .m3, .m5, .m10, .m15, .m30, .m45]),
         ("Hours", [.h1, .h2, .h3, .h4, .h6, .h8, .h12]),
@@ -64,9 +122,11 @@ enum Interval: String, CaseIterable, Identifiable, Codable {
         ("Months", [.mo1, .mo3, .mo6, .mo12]),
     ]
 
-    /// Long name for the picker ("6 hours").
+    /// Long name for the picker ("6 hours", "90 minutes").
     var longName: String {
-        if let m = minutes { return m < 60 ? "\(m) minute\(m == 1 ? "" : "s")" : "\(m / 60) hour\(m == 60 ? "" : "s")" }
+        if let m = minutes {
+            return m < 60 || m % 60 != 0 ? "\(m) minute\(m == 1 ? "" : "s")" : "\(m / 60) hour\(m == 60 ? "" : "s")"
+        }
         if let d = days { return "\(d) day\(d == 1 ? "" : "s")" }
         if let w = weeks { return "\(w) week\(w == 1 ? "" : "s")" }
         switch months ?? 1 {
@@ -78,18 +138,10 @@ enum Interval: String, CaseIterable, Identifiable, Codable {
     }
 
     /// Minutes per bar for intraday timeframes, nil otherwise.
-    var minutes: Int? {
-        switch self {
-        case .m1: 1; case .m2: 2; case .m3: 3; case .m5: 5; case .m10: 10; case .m15: 15; case .m30: 30; case .m45: 45
-        case .h1: 60; case .h2: 120; case .h3: 180; case .h4: 240; case .h6: 360; case .h8: 480; case .h12: 720
-        default: nil
-        }
-    }
-    var days: Int? { switch self { case .d1: 1; case .d2: 2; case .d3: 3; default: nil } }
-    var weeks: Int? { switch self { case .w1: 1; case .w2: 2; default: nil } }
-    var months: Int? {
-        switch self { case .mo1: 1; case .mo3: 3; case .mo6: 6; case .mo12: 12; default: nil }
-    }
+    var minutes: Int? { unit == "m" ? count : unit == "h" ? count * 60 : nil }
+    var days: Int? { unit == "D" ? count : nil }
+    var weeks: Int? { unit == "W" ? count : nil }
+    var months: Int? { unit == "M" ? count : nil }
     var isIntraday: Bool { minutes != nil }
 
     /// Largest base resolution (in minutes) from `supported` that divides this timeframe evenly.

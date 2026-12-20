@@ -9,7 +9,9 @@ namespace Chartizer;
 
 /// <summary>The timeframe picker (TimeframePicker on the Mac): the starred timeframes as chips in the header, the
 /// current one selected, beside a drop-down with every timeframe grouped (Minutes, Hours, Days, Weeks, Months), each
-/// with a star. Stars are prefs ("tf.favorites" in prefs.json; Reset to defaults restores them). Chips that don't fit
+/// with a star. A group's heading folds it, "Add timeframe" under the groups adds one of the person's own (any whole
+/// number of minutes, hours, days, weeks or months) and those have a remove button. Stars, added timeframes and
+/// folded groups are prefs ("tf.favorites", "tf.custom", "tf.collapsed" in prefs.json; Reset to defaults restores them). Chips that don't fit
 /// the header hide, and the drop-down then shows the current timeframe. Debug hook: CHARTIZER_POPUP=timeframes.</summary>
 public sealed partial class MainWindow
 {
@@ -129,6 +131,19 @@ public sealed partial class MainWindow
         BuildIntervalChips();
     }
 
+    /// <summary>A picker edit's answer: every chart takes the new lists, saved to prefs.json.</summary>
+    private void TookTimeframes(JsonNode? r)
+    {
+        ApplyPrefsAll(new JsonObject
+        {
+            ["tf.favorites"] = r?["favorites"]?.DeepClone() ?? new JsonArray(),
+            ["tf.custom"] = r?["custom"]?.DeepClone() ?? new JsonArray(),
+            ["tf.collapsed"] = r?["collapsed"]?.DeepClone() ?? new JsonArray(),
+        });
+        SavePrefs();
+        BuildIntervalChips();
+    }
+
     /// <summary>Every timeframe in its group: a click picks it, the star adds or removes its chip.</summary>
     private FrameworkElement TimeframePanel(Flyout fly)
     {
@@ -139,18 +154,37 @@ public sealed partial class MainWindow
         foreach (var g in tf?["groups"]?.AsArray() ?? new JsonArray())
         {
             var col = new StackPanel { Spacing = 2, MinWidth = 140 };
-            col.Children.Add(new TextBlock
+            var title = (string?)g?["title"] ?? "";
+            var folded = (bool?)g?["collapsed"] == true;
+            var inside = (g?["intervals"]?.AsArray() ?? new JsonArray()).Any(x => (string?)x?["name"] == current);
+            // The heading folds its group; folded, it names the current timeframe when that is inside.
+            var head = new Button
             {
-                Text = (string?)g?["title"] ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-                Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"], Margin = new Thickness(10, 0, 0, 4),
-            });
-            foreach (var iv in g?["intervals"]?.AsArray() ?? new JsonArray())
+                Content = new TextBlock
+                {
+                    Text = (folded ? "\u25B8  " : "\u25BE  ") + title + (folded && inside ? " \u00B7 " + current : ""),
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+                },
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 2),
+            };
+            ToolTipService.SetToolTip(head, (folded ? "Show " : "Hide ") + title);
+            head.Click += (_, _) =>
+            {
+                var r = Cmd(new { cmd = "toggleTimeframeGroup", title });
+                if ((bool?)r?["changed"] == true) TookTimeframes(r);
+                fly.Content = TimeframePanel(fly);
+            };
+            col.Children.Add(head);
+            foreach (var iv in folded ? new JsonArray() : g?["intervals"]?.AsArray() ?? new JsonArray())
             {
                 var name = (string?)iv?["name"] ?? "";
                 if (name.Length == 0) continue;
                 var starred = (bool?)iv?["starred"] == true;
                 var row = new Grid();
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var pick = new Button
                 {
@@ -169,13 +203,66 @@ public sealed partial class MainWindow
                 if (starred) star.Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
                 ToolTipService.SetToolTip(star, starred ? "Remove from favorites" : "Add to favorites");
                 star.Click += (_, _) => { ToggleFavorite(name); fly.Content = TimeframePanel(fly); };
-                Grid.SetColumn(star, 1);
+                Grid.SetColumn(star, 2);
                 row.Children.Add(pick);
+                if ((bool?)iv?["custom"] == true)
+                {
+                    var remove = new Button
+                    {
+                        Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 },
+                        Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 5, 6, 5), VerticalAlignment = VerticalAlignment.Stretch,
+                    };
+                    ToolTipService.SetToolTip(remove, "Remove this timeframe");
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove " + name);
+                    remove.Click += (_, _) =>
+                    {
+                        var r = Cmd(new { cmd = "removeTimeframe", interval = name });
+                        if ((bool?)r?["changed"] == true) TookTimeframes(r);
+                        fly.Content = TimeframePanel(fly);
+                    };
+                    Grid.SetColumn(remove, 1);
+                    row.Children.Add(remove);
+                }
                 row.Children.Add(star);
                 col.Children.Add(row);
             }
             columns.Children.Add(col);
         }
-        return columns;
+        // Add timeframe: a count and a unit.
+        var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => ((string?)u?["suffix"] ?? "", (string?)u?["name"] ?? "")).ToList();
+        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = 1439, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
+        ToolTipService.SetToolTip(count, "How many of the unit one bar spans");
+        var unit = new ComboBox { ItemsSource = units.Select(u => u.Item2).ToList(), SelectedIndex = 0, MinWidth = 110 };
+        ToolTipService.SetToolTip(unit, "Unit");
+        var add = new Button { Content = "Add" };
+        ToolTipService.SetToolTip(add, "Add this timeframe to the list");
+        var error = new TextBlock
+        {
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap, MaxWidth = 520,
+            Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], Visibility = Visibility.Collapsed,
+        };
+        add.Click += (_, _) =>
+        {
+            var n = double.IsNaN(count.Value) ? 0 : (int)Math.Round(count.Value);
+            var suffix = unit.SelectedIndex >= 0 && unit.SelectedIndex < units.Count ? units[unit.SelectedIndex].Item1 : "m";
+            var r = Cmd(new { cmd = "addTimeframe", interval = n + suffix });
+            if ((string?)r?["error"] is { } e) { error.Text = e; error.Visibility = Visibility.Visible; return; }
+            TookTimeframes(r);
+            fly.Content = TimeframePanel(fly);
+        };
+        var addRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 10, 0, 0) };
+        addRow.Children.Add(new TextBlock
+        {
+            Text = "Add timeframe", VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        });
+        addRow.Children.Add(count);
+        addRow.Children.Add(unit);
+        addRow.Children.Add(add);
+        var panel = new StackPanel { Spacing = 4 };
+        panel.Children.Add(columns);
+        panel.Children.Add(addRow);
+        panel.Children.Add(error);
+        return panel;
     }
 }

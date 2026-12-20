@@ -23,7 +23,7 @@ const FNS: &[&str] = &[
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeColors",
     "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
-    "flags", "flagEdit",
+    "flags", "flagEdit", "timeframes", "tfEdit",
     "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
 
@@ -220,6 +220,11 @@ fn run(f: &str, v: &Value) -> R {
         "pfFromSymbols" => Ok(json!({"holdings": chartizer_core::portfolios::equal_holdings(&strings(&v["symbols"])).into_iter().map(|(s, w)| json!({"symbol": s, "weight": w})).collect::<Vec<_>>()})),
         // Symbol flags (chartizer_core::flags): `{"prefs": text of the two keys}` → the view;
         // `{"prefs", "op"}` → `{"prefs"}` (the new text).
+        "timeframes" => Ok(chartizer_core::timeframes::view(st(&v["prefs"]), st(&v["current"]))),
+        "tfEdit" => Ok(match chartizer_core::timeframes::edit(st(&v["prefs"]), &v["op"]) {
+            Ok(t) => json!({"prefs": t}),
+            Err(e) => json!({"error": e}),
+        }),
         "flags" => Ok(chartizer_core::flags::view(st(&v["prefs"]))),
         "flagEdit" => Ok(json!({"prefs": chartizer_core::flags::edit(st(&v["prefs"]), &v["op"])?})),
         "pfBook" => Ok(json!({"name": pf::book_name(st(&v["symbol"]))})),

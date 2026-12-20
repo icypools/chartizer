@@ -885,7 +885,7 @@ struct GridPanel: View {
                 HStack(spacing: 8) {
                     Text("Shared timeframe").foregroundStyle(.secondary)
                     Picker("", selection: Binding(get: { st.shared }, set: { store.setSharedInterval($0, window: windowID) })) {
-                        ForEach(Interval.allCases) { Text($0.longName).tag($0) }
+                        ForEach(Interval.ordered(Interval.allCases + store.customIntervals)) { Text($0.longName).tag($0) }
                     }
                     .labelsHidden().fixedSize()
                     let n = st.ownInterval?.count ?? 0

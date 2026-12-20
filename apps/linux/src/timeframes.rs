@@ -1,7 +1,9 @@
 //! The timeframe controls (TimeframePicker.swift): the starred timeframes as chips beside a button whose popover lists
 //! all of them, grouped (Minutes, Hours, Days, Weeks, Months), each with a star. A click on a row switches the chart;
-//! a click on a star stars or unstars it. Stars are saved to prefs.json ("tf.favorites"); Reset to defaults restores
-//! the shipped ones. Debug hook: CHARTIZER_POPUP=timeframes opens the popover.
+//! a click on a star stars or unstars it. A group's heading folds it; "Add timeframe" at the bottom adds one of the
+//! person's own (any whole number of minutes, hours, days, weeks or months), which has a remove button. Stars,
+//! added timeframes and folded groups are saved to prefs.json ("tf.favorites", "tf.custom", "tf.collapsed"); Reset
+//! to defaults restores the shipped ones. Debug hook: CHARTIZER_POPUP=timeframes opens the popover.
 
 use crate::{load, Shared, Ui};
 use adw::prelude::*;
@@ -104,8 +106,28 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         list.remove(&c);
     }
     for g in tf["groups"].as_array().into_iter().flatten() {
-        let head = gtk::Label::builder().label(g["title"].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_start(10).margin_top(8).margin_bottom(2).build();
+        let title = g["title"].as_str().unwrap_or("").to_string();
+        let folded = g["collapsed"].as_bool().unwrap_or(false);
+        // The heading folds its group (the current timeframe's row stays findable: the heading names it).
+        let inside = g["intervals"].as_array().is_some_and(|a| a.iter().any(|i| i["name"].as_str() == Some(cur.as_str())));
+        let head_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        head_box.append(&gtk::Image::from_icon_name(if folded { "pan-end-symbolic" } else { "pan-down-symbolic" }));
+        let text = if folded && inside { format!("{title} · {cur}") } else { title.clone() };
+        head_box.append(&gtk::Label::builder().label(text).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
+        let head = gtk::Button::builder()
+            .child(&head_box)
+            .css_classes(["flat"])
+            .margin_top(4)
+            .tooltip_text(if folded { format!("Show {title}") } else { format!("Hide {title}") })
+            .build();
+        {
+            let (state, ui, title) = (state.clone(), ui.clone(), title.clone());
+            head.connect_clicked(move |_| edit(&state, &ui, json!({"cmd": "toggleTimeframeGroup", "title": title})));
+        }
         list.append(&head);
+        if folded {
+            continue;
+        }
         for i in g["intervals"].as_array().into_iter().flatten() {
             let name = i["name"].as_str().unwrap_or("").to_string();
             let starred = i["starred"].as_bool().unwrap_or(false);
@@ -136,10 +158,71 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
                 star.connect_clicked(move |_| toggle_star(&state, &ui, &name));
             }
             row.append(&go);
+            if i["custom"].as_bool() == Some(true) {
+                let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat", "circular"]).tooltip_text("Remove this timeframe").valign(gtk::Align::Center).build();
+                let (state, ui, name) = (state.clone(), ui.clone(), name.clone());
+                remove.connect_clicked(move |_| edit(&state, &ui, json!({"cmd": "removeTimeframe", "interval": name})));
+                row.append(&remove);
+            }
             row.append(&star);
             list.append(&row);
         }
     }
+    // Add timeframe: a count and a unit.
+    list.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
+    let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
+    let count = gtk::SpinButton::with_range(1.0, 1439.0, 1.0);
+    count.set_tooltip_text(Some("How many of the unit one bar spans"));
+    let units: Vec<(String, String)> = tf["units"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|u| (u["suffix"].as_str().unwrap_or("").to_string(), u["name"].as_str().unwrap_or("").to_string()))
+        .collect();
+    let unit = gtk::DropDown::from_strings(&units.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
+    unit.set_tooltip_text(Some("Unit"));
+    let add = gtk::Button::builder().label("Add").tooltip_text("Add this timeframe to the list").build();
+    let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
+    {
+        let (state, ui, count, unit, error) = (state.clone(), ui.clone(), count.clone(), unit.clone(), error.clone());
+        add.connect_clicked(move |_| {
+            let suffix = units.get(unit.selected() as usize).map(|u| u.0.clone()).unwrap_or_default();
+            let name = format!("{}{suffix}", count.value_as_int());
+            let r = state.borrow_mut().s.command(&json!({"cmd": "addTimeframe", "interval": name}));
+            match r["error"].as_str() {
+                Some(e) => {
+                    error.set_text(e);
+                    error.set_visible(true);
+                }
+                None => took(&state, &ui, &r),
+            }
+        });
+    }
+    add_row.append(&gtk::Label::builder().label("Add timeframe").css_classes(["caption-heading", "dim-label"]).build());
+    add_row.append(&count);
+    add_row.append(&unit);
+    add_row.append(&add);
+    list.append(&add_row);
+    list.append(&error);
+}
+
+/// Runs a picker edit on the chart's session and keeps its answer.
+fn edit(state: &Shared, ui: &Rc<Ui>, cmd: Value) {
+    let r = state.borrow_mut().s.command(&cmd);
+    if r["changed"] == true {
+        took(state, ui, &r);
+    }
+}
+
+/// After a picker edit: every chart of the grid gets the same lists, prefs.json is saved and the picker redrawn.
+fn took(state: &Shared, ui: &Rc<Ui>, r: &Value) {
+    crate::prefs::apply_all(state, &json!({"tf.favorites": r["favorites"], "tf.custom": r["custom"], "tf.collapsed": r["collapsed"]}));
+    crate::prefs::save(state);
+    let (state, ui) = (state.clone(), ui.clone());
+    glib::idle_add_local_once(move || {
+        refresh(&state, &ui);
+        fill_list(&state, &ui);
+    });
 }
 
 /// Stars or unstars a timeframe, saves prefs.json and gives every chart of the grid the same stars.

@@ -325,6 +325,7 @@ struct ChartTab: View {
     @Environment(Store.self) private var store
     var openSearch: () -> Void = {}
     @StateVar private var sheet: MobileSheet?
+    @StateVar private var timeframesShown = false
     @StateVar private var layoutName: LayoutMenu.NameEdit?
     // Debug hook: CHARTIZER_DO with tool:… or magnet opens the drawing tools (Store applies the actions).
     @StateVar private var drawing = ProcessInfo.processInfo.environment["CHARTIZER_DO"].map { $0.contains("tool:") || $0.contains("magnet") } ?? false
@@ -389,6 +390,7 @@ struct ChartTab: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $timeframesShown) { TimeframeEditor().environment(store) }
             .sheet(item: $sheet) { s in
                 NavigationStack {
                     Group {
@@ -557,7 +559,7 @@ struct ChartTab: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     // Starred timeframes (shared with the Mac's favorites setting), the current one, and the rest in a menu.
-                    let shown = Interval.allCases.filter { store.favoriteIntervals.contains($0) || $0 == store.interval }
+                    let shown = store.shownIntervals
                     ForEach(shown) { iv in
                         let on = store.interval == iv
                         Button { store.interval = iv } label: {
@@ -569,14 +571,24 @@ struct ChartTab: View {
                         .buttonStyle(.plain).id(iv)
                     }
                     Menu {
-                        ForEach(Interval.groups, id: \.0) { title, items in
-                            Section(title) {
-                                ForEach(items) { iv in
-                                    MenuChoice(iv.longName, selected: store.interval == iv) { store.interval = iv }
+                        // A folded group is a submenu; an open one lists its timeframes.
+                        ForEach(store.timeframeGroups) { g in
+                            if g.collapsed {
+                                Menu(g.title + (g.intervals.contains(store.interval) ? " · \(store.interval.rawValue)" : "")) {
+                                    ForEach(g.intervals) { iv in
+                                        MenuChoice(iv.longName, selected: store.interval == iv) { store.interval = iv }
+                                    }
+                                }
+                            } else {
+                                Section(g.title) {
+                                    ForEach(g.intervals) { iv in
+                                        MenuChoice(iv.longName, selected: store.interval == iv) { store.interval = iv }
+                                    }
                                 }
                             }
                         }
                         Divider()
+                        Button { timeframesShown = true } label: { Label("Edit timeframes…", systemImage: "slider.horizontal.3") }
                         Button { store.toggleFavorite(store.interval) } label: {
                             Label(store.favoriteIntervals.contains(store.interval) ? "Unstar \(store.interval.longName)" : "Star \(store.interval.longName)",
                                   systemImage: store.favoriteIntervals.contains(store.interval) ? "star.slash" : "star")

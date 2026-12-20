@@ -97,6 +97,13 @@ final class RustCoreTests: XCTestCase {
         default: break
         }
         let m = Mirror(reflecting: x)
+        // A timeframe is written as it was recorded (the old enum's case names: m5, h4, d1, w1, mo3).
+        if m.displayStyle != .optional, let iv = x as? Interval {
+            if let n = iv.minutes { return n >= 60 && n % 60 == 0 ? "h\(n / 60)" : "m\(n)" }
+            if let d = iv.days { return "d\(d)" }
+            if let w = iv.weeks { return "w\(w)" }
+            return "mo\(iv.months ?? 1)"
+        }
         switch m.displayStyle {
         case .optional: return m.children.first.map { "?" + fingerprint($0.value) } ?? "nil"
         case .collection: return "[" + m.children.map { fingerprint($0.value) }.joined(separator: ",") + "]"

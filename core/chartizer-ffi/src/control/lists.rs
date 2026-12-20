@@ -5,7 +5,7 @@
 use super::*;
 use chartizer_core::watchlist::{self as wl, Lists};
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 22] = [
     "list_watchlists",
     "select_watchlist",
     "create_watchlist",
@@ -24,6 +24,10 @@ const NAMES: [&str; 18] = [
     "unflag_all",
     "add_flag_color",
     "remove_flag_color",
+    "get_timeframes",
+    "add_timeframe",
+    "remove_timeframe",
+    "fold_timeframe_group",
 ];
 
 /// One of these commands (they run without a chart).
@@ -46,6 +50,39 @@ pub(super) fn load(ctx: &Ctx) -> Lists {
 
 fn save(ctx: &mut Ctx, l: &Lists) {
     ctx.changes.insert("watchlists".into(), json!(wl::file_text(&l.lists, l.selected.as_deref())));
+}
+
+const TIMEFRAME_NAMES: [&str; 4] = ["get_timeframes", "add_timeframe", "remove_timeframe", "fold_timeframe_group"];
+
+/// The timeframe picker (chartizer_core::timeframes): the added timeframes, the stars and the folded groups are
+/// prefs.json's; the chart's session, when there is one, takes the new lists at once.
+fn timeframes(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+    use chartizer_core::timeframes as tf;
+    let mut text = more::prefs_text(ctx);
+    // A shell whose chart session keeps the preferences (Linux, Windows): its values are the newest, the file may
+    // not have them yet. The Mac hands its own prefs.json over.
+    if !ctx.state["prefsFile"].is_string() {
+        if let Some(s) = ctx.s.as_ref() {
+            text = s.prefs.merge_into(&text);
+        }
+    }
+    let current = ctx.interval().name();
+    let op = match name {
+        "get_timeframes" => return Ok(tf::view(&text, current)),
+        "add_timeframe" => json!({"op": "add", "interval": a.need("timeframe")?}),
+        "remove_timeframe" => json!({"op": "remove", "interval": a.need("timeframe")?}),
+        _ => json!({"op": "fold", "group": a.need("group")?, "folded": a.bool("folded")}),
+    };
+    let next = tf::edit(&text, &op)?;
+    if next != text {
+        let v = tf::view(&next, current);
+        if let Some(s) = ctx.s.as_mut() {
+            s.apply_prefs(&json!({"tf.custom": v["custom"], "tf.collapsed": v["collapsed"], "tf.favorites": v["favorites"]}));
+            ctx.prefs_changed();
+        }
+        more::set_prefs_text(ctx, next.clone());
+    }
+    Ok(tf::view(&next, current))
 }
 
 const FLAG_NAMES: [&str; 5] = ["list_flags", "flag_symbol", "unflag_all", "add_flag_color", "remove_flag_color"];
@@ -133,6 +170,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             more::edit_prefs(ctx, |m| more::set_or_remove(m, "watchlist.collapsed", json!(cur)));
         }
         return Ok(json!("ok"));
+    }
+    if TIMEFRAME_NAMES.contains(&name) {
+        return timeframes(ctx, name, a);
     }
     if FLAG_NAMES.contains(&name) {
         return flags(ctx, name, a);

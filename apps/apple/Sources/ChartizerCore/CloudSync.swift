@@ -309,7 +309,11 @@ extension Store {
         if names.contains("themes.json") { CustomThemes.shared.reload(); dropMissingCustomThemes() }
         if names.contains("prefs.json") {
             LocalPrefs.shared.reload()
-            favoriteIntervals = LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:))
+            favoriteIntervals = Interval.ordered(LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:)))
+            let own: [Interval] = Interval.ordered(LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)).filter(\.isCustom))
+            if own != customIntervals { customIntervals = own }
+            let folded: Set<String> = Set(LocalPrefs.shared.strings("tf.collapsed"))
+            if folded != collapsedTimeframeGroups { collapsedTimeframeGroups = folded }
             hiddenSeries = Set(LocalPrefs.shared.strings("chart.hidden"))
             let lo = LocalPrefs.shared.strings("chart.layers")
             if lo != layerOrder { layerOrder = lo }

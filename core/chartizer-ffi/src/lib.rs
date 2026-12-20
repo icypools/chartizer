@@ -585,6 +585,11 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // `{"fn":"flags","prefs"}` → `{"colors":[{id,name,hex,custom}],"flags":{SYM:{color,hex,name}},"count"}`;
         // `{"fn":"flagEdit","prefs","op":{"op":"set"|"toggle"|
         // "clear"|"clearAll"|"addColor"|"removeColor","symbol"?,"color"?}}` → `{"prefs"}` (the new prefs.json text) or `{"error"}`.
+        "timeframes" => chartizer_core::timeframes::view(v["prefs"].as_str().unwrap_or("{}"), v["current"].as_str().unwrap_or("")),
+        "tfEdit" => match chartizer_core::timeframes::edit(v["prefs"].as_str().unwrap_or("{}"), &v["op"]) {
+            Ok(t) => json!({"prefs": t}),
+            Err(e) => json!({"error": e}),
+        },
         "flags" => chartizer_core::flags::view(v["prefs"].as_str().unwrap_or("{}")),
         "flagEdit" => match chartizer_core::flags::edit(v["prefs"].as_str().unwrap_or("{}"), &v["op"]) {
             Ok(t) => json!({"prefs": t}),

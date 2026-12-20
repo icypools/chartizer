@@ -331,8 +331,20 @@ final class Store {
     func toggleFavorite(_ iv: Interval) {
         var set = Set(favoriteIntervals)
         if set.contains(iv) { set.remove(iv) } else { set.insert(iv) }
-        favoriteIntervals = Interval.allCases.filter(set.contains)
+        favoriteIntervals = Interval.ordered(Array(set))
         LocalPrefs.shared.set(favoriteIntervals.map(\.rawValue), forKey: "tf.favorites")
+    }
+    /// Timeframes the person added to the picker (Timeframes.swift), saved in prefs.json "tf.custom".
+    var customIntervals: [Interval] = Interval.ordered(LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)).filter(\.isCustom)) {
+        didSet { if oldValue != customIntervals { LocalPrefs.shared.set(customIntervals.isEmpty ? nil : customIntervals.map(\.rawValue), forKey: "tf.custom") } }
+    }
+    /// The picker groups folded shut ("Minutes", "Hours" …), saved in prefs.json "tf.collapsed".
+    var collapsedTimeframeGroups: Set<String> = Set(LocalPrefs.shared.strings("tf.collapsed")) {
+        didSet {
+            if oldValue != collapsedTimeframeGroups {
+                LocalPrefs.shared.set(collapsedTimeframeGroups.isEmpty ? nil : Array(collapsedTimeframeGroups).sorted(), forKey: "tf.collapsed")
+            }
+        }
     }
     var drawings: [String: [Drawing]] = [:] { willSet { noteUserChange() } didSet { scheduleUISave() } }   // by symbol
     /// Saved layouts (layouts.json) and which one is in use.
@@ -1004,6 +1016,8 @@ final class Store {
         collapsedSections = []; layerOrder = Defaults.layerOrder
         LocalPrefs.shared.set(nil, forKey: "chart.timeZoneRecents")
         favoriteIntervals = Defaults.favoriteIntervals
+        customIntervals = []
+        collapsedTimeframeGroups = []
         savedWatchlistWidth = nil
         colWidths = Store.defaultColWidths
         saveUIStateNow()

@@ -49,6 +49,9 @@ struct ShellSnapshot: Codable {
     /// Symbol flags and the added flag colors.
     var flags: [String: String] = [:]
     var flagColors: [String] = []
+    /// The timeframes the person added and the picker groups folded shut.
+    var customIntervals: [String] = []
+    var foldedTimeframeGroups: [String] = []
 }
 
 /// The core's edit history (core/chartizer-ffi/src/control/more.rs, `history`): it keeps the snapshots (the chart as
@@ -165,7 +168,8 @@ extension Store {
                                   extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, portfolios: portfolios,
                                   layouts: layouts, currentLayout: currentLayoutID,
                                   flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled,
-                                  flags: flags, flagColors: flagColors)
+                                  flags: flags, flagColors: flagColors,
+                                  customIntervals: customIntervals.map(\.rawValue), foldedTimeframeGroups: Array(collapsedTimeframeGroups).sorted())
         let obj: Any = (try? JSONEncoder().encode(shell)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
         return ["chart": chartState(), "shell": obj]
     }
@@ -278,6 +282,14 @@ extension Store {
         if showFuturesNames != s.futuresNames { showFuturesNames = s.futuresNames }
         if flagColors != s.flagColors { flagColors = s.flagColors }
         if flags != s.flags { flags = s.flags }
+        let own: [Interval] = Interval.ordered(s.customIntervals.compactMap(Interval.init(rawValue:)).filter(\.isCustom))
+        if customIntervals != own {
+            customIntervals = own
+            // A star on a timeframe that is gone again goes with it.
+            let stars: [Interval] = favoriteIntervals.filter { !$0.isCustom || own.contains($0) }
+            if stars != favoriteIntervals { favoriteIntervals = stars; LocalPrefs.shared.set(stars.map(\.rawValue), forKey: "tf.favorites") }
+        }
+        if collapsedTimeframeGroups != Set(s.foldedTimeframeGroups) { collapsedTimeframeGroups = Set(s.foldedTimeframeGroups) }
         if CloudSync.shared.enabled != s.sync { CloudSync.shared.setEnabled(s.sync) }
         if portfolios != s.portfolios { portfolios = s.portfolios }
         if layouts != s.layouts || currentLayoutID != s.currentLayout {

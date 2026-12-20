@@ -1204,6 +1204,28 @@ impl Session {
                 r["changed"] = json!(ok);
                 r
             }
+            // A timeframe of the person's own ({interval: "90m"}): `added` its name, or `error`. Save prefs after.
+            "addTimeframe" => {
+                let res = self.prefs.add_custom_interval(v["interval"].as_str().unwrap_or(""));
+                let mut r = self.timeframes_json();
+                match res {
+                    Ok(n) => r["added"] = json!(n),
+                    Err(e) => r["error"] = json!(e),
+                }
+                r
+            }
+            "removeTimeframe" => {
+                let ok = self.prefs.remove_custom_interval(v["interval"].as_str().unwrap_or(""));
+                let mut r = self.timeframes_json();
+                r["changed"] = json!(ok);
+                r
+            }
+            "toggleTimeframeGroup" => {
+                let ok = self.prefs.toggle_tf_group(v["title"].as_str().unwrap_or(""));
+                let mut r = self.timeframes_json();
+                r["changed"] = json!(ok);
+                r
+            }
             // Volume profiles and net dollar volume.
             "volumeProfile" => self.volume_profile_json(v["id"].as_str()),
             "netVolume" => self.net_volume_json(v["id"].as_str()),
@@ -1942,15 +1964,7 @@ impl Session {
 
     /// The timeframe picker: groups with each timeframe's long name and star, the starred ones (chips) and the current.
     pub fn timeframes_json(&self) -> Value {
-        let fav = &self.prefs.favorite_intervals;
-        json!({
-            "groups": Interval::GROUPS.iter().map(|(title, ivs)| json!({
-                "title": title,
-                "intervals": ivs.iter().map(|i| json!({"name": i.name(), "long": i.long_name(), "starred": fav.iter().any(|f| f == i.name())})).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
-            "favorites": fav,
-            "current": self.interval.name(),
-        })
+        self.prefs.timeframes_json(self.interval.name())
     }
 
     /// "SPY · W   O … H … L … C …  +1.23 (+0.45%)" for the bar under the pointer, else the latest.

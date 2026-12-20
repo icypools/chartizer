@@ -280,6 +280,8 @@ public sealed partial class MainWindow
             SetPref(prefs);
             // prefs.json keys the shell reads itself (collapsed watchlist sections).
             ShowWatchlist();
+            // add_timeframe / remove_timeframe and stars: the chips follow.
+            BuildIntervalChips();
         }
         // set_preferences drawing_tools_folded: the strip is the shell's.
         if (ch["toolRailCollapsed"] is JsonValue tr && tr.TryGetValue<bool>(out var folded)) SetToolRailFolded(folded);

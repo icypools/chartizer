@@ -1131,7 +1131,7 @@ struct DetailView: View {
     @ViewBuilder private func timeframeGroup(_ level: Int, live: Bool) -> some View {
         @Bindable var store = store
         HStack(spacing: level >= 1 ? 0 : 2) {
-            ForEach(Interval.allCases.filter { (level < 5 && store.favoriteIntervals.contains($0)) || $0 == store.interval }) { iv in
+            ForEach(store.shownIntervals.filter { (level < 5 && store.favoriteIntervals.contains($0)) || $0 == store.interval }) { iv in
                 Button { store.interval = iv } label: {
                     Text(iv.rawValue)
                         .fontWeight(store.interval == iv ? .semibold : .regular)
@@ -1315,15 +1315,29 @@ struct TimeframePicker: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Interval.groups, id: \.0) { title, items in
-                    Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
-                    ForEach(items) { iv in row(iv) }
+                ForEach(store.timeframeGroups) { g in
+                    // The heading folds its group; folded, it names the current timeframe when that is inside.
+                    Button { store.toggleTimeframeGroup(g.title) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: g.collapsed ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold))
+                            Text(g.title.uppercased() + (g.collapsed && g.intervals.contains(store.interval) ? " · \(store.interval.rawValue)" : ""))
+                                .font(.caption2.weight(.semibold))
+                            Spacer()
+                        }
+                        .foregroundStyle(.secondary).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+                    .help(g.collapsed ? "Show \(g.title.lowercased())" : "Hide \(g.title.lowercased())")
+                    .accessibilityLabel(g.collapsed ? "Show \(g.title.lowercased())" : "Hide \(g.title.lowercased())")
+                    if !g.collapsed { ForEach(g.intervals) { iv in row(iv) } }
                 }
+                Divider().padding(.vertical, 8)
+                AddTimeframeRow().padding(.horizontal, 12)
             }
             .padding(.vertical, 6)
         }
-        .frame(width: 200, height: 460)
+        .frame(width: 230, height: 500)
     }
 
     private func row(_ iv: Interval) -> some View {
@@ -1335,6 +1349,12 @@ struct TimeframePicker: View {
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if iv.isCustom {
+                Button { store.removeTimeframe(iv) } label: {
+                    Image(systemName: "trash").foregroundStyle(.secondary).opacity(hovered == iv ? 1 : 0.35)
+                }
+                .buttonStyle(.borderless).help("Remove this timeframe").accessibilityLabel("Remove \(iv.longName)")
+            }
             Button { store.toggleFavorite(iv) } label: {
                 Image(systemName: fav ? "star.fill" : "star")
                     .foregroundStyle(fav ? Color(hex: "#F7C600") : Color.secondary)

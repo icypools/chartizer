@@ -188,6 +188,8 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("settings.section", Kind::Str),
     ("sync.bookmark", Kind::OptStr),
     ("sync.enabled", Kind::Bool),
+    ("tf.collapsed", Kind::Strings),
+    ("tf.custom", Kind::Favorites),
     ("tf.favorites", Kind::Favorites),
     ("themes.families", Kind::Present),
     ("watchlist.colWidths", Kind::Widths),
@@ -228,6 +230,7 @@ pub fn default_of(key: &str) -> Value {
         "options.twoSided" => json!(OPTION_TWO_SIDED_ONLY),
         "settings.section" => json!(SETTINGS_SECTION),
         "sync.enabled" => json!(ICLOUD_SYNC),
+        "tf.custom" => json!([]),
         "tf.favorites" => json!(FAVORITE_INTERVALS),
         "watchlist.colWidths" => json!(COL_WIDTHS),
         "watchlist.futuresNames" => json!(SHOW_FUTURES_NAMES),
@@ -315,8 +318,8 @@ pub fn read(map: &Map<String, Value>, key: &str) -> Value {
         Kind::StrMap => v.as_object().and_then(|o| o.iter().map(|(a, b)| Some((a.clone(), Value::from(b.as_str()?)))).collect::<Option<Map<_, _>>>()).map(Value::Object),
         Kind::Widths => v.as_array().and_then(|a| a.iter().map(cast_double).collect::<Option<Vec<f64>>>()).filter(|w| w.len() == 3).map(Value::from),
         Kind::Favorites => cast_strings(v).map(|names| {
-            let all: Vec<&str> = crate::Interval::ALL.iter().map(|i| i.name()).collect();
-            Value::from(all.into_iter().filter(|n| names.iter().any(|x| x == n)).collect::<Vec<_>>())
+            let custom = key == "tf.custom";
+            Value::from(crate::Interval::ordered(&names).into_iter().filter(|i| !custom || i.is_custom()).map(|i| i.name()).collect::<Vec<_>>())
         }),
         Kind::Sources => cast_strings(v).map(|s| {
             let former = defaults::FORMER_DATA_SOURCES.iter().any(|f| f.len() == s.len() && f.iter().zip(&s).all(|(a, b)| a == b));
@@ -378,6 +381,10 @@ pub struct Prefs {
     pub show_futures_names: bool,
     /// "tf.favorites": starred timeframes, always in the picker's order.
     pub favorite_intervals: Vec<String>,
+    /// "tf.custom": the timeframes the person added ("7m", "90m", "4D"), in the picker's order.
+    pub custom_intervals: Vec<String>,
+    /// "tf.collapsed": the picker groups folded shut ("Minutes", "Hours" …).
+    pub collapsed_tf_groups: Vec<String>,
     /// "chart.hidden": series hidden from the chart ("volume", "ma", "ma:<id>", "st:<id>", "cmp:<symbol>").
     pub hidden: Vec<String>,
     /// "chart.layers": the visual order on the price chart, back to front (crate::layers); empty: the shipped order.
@@ -412,6 +419,8 @@ impl Default for Prefs {
             flash_ticks: FLASH_TICKS,
             show_futures_names: SHOW_FUTURES_NAMES,
             favorite_intervals: FAVORITE_INTERVALS.iter().map(|s| s.to_string()).collect(),
+            custom_intervals: vec![],
+            collapsed_tf_groups: vec![],
             hidden: vec![],
             layers: vec![],
             indicator_defaults: Map::new(),
@@ -486,7 +495,15 @@ impl Prefs {
         if let Some(a) = v.get("tf.favorites").and_then(Value::as_array) {
             // As the Mac reads it: every timeframe the list names, in the picker's order (unknown names dropped).
             let names: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
-            self.favorite_intervals = crate::Interval::ALL.iter().filter(|i| names.contains(&i.name())).map(|i| i.name().to_string()).collect();
+            self.favorite_intervals = crate::Interval::ordered(&names).iter().map(|i| i.name().to_string()).collect();
+        }
+        if let Some(a) = v.get("tf.custom").and_then(Value::as_array) {
+            let names: Vec<&str> = a.iter().filter_map(Value::as_str).collect();
+            self.custom_intervals = crate::Interval::ordered(&names).iter().filter(|i| i.is_custom()).map(|i| i.name().to_string()).collect();
+        }
+        if let Some(a) = v.get("tf.collapsed").and_then(Value::as_array) {
+            self.collapsed_tf_groups =
+                crate::Interval::GROUPS.iter().map(|g| g.0).filter(|t| a.iter().any(|x| x.as_str() == Some(t))).map(String::from).collect();
         }
     }
 
@@ -511,7 +528,80 @@ impl Prefs {
         } else {
             set.push(iv.name().to_string());
         }
-        self.favorite_intervals = crate::Interval::ALL.iter().filter(|i| set.iter().any(|s| s == i.name())).map(|i| i.name().to_string()).collect();
+        self.favorite_intervals = crate::Interval::ordered(&set).iter().map(|i| i.name().to_string()).collect();
+        true
+    }
+
+    /// The timeframe picker: groups with each timeframe's long name and star, the starred ones (chips) and the current.
+    /// Each group also says whether it is folded (`collapsed`) and each timeframe whether the person added it
+    /// (`custom`); `custom` lists those, and `units` what "Add timeframe" offers.
+    pub fn timeframes_json(&self, current: &str) -> Value {
+        let fav = &self.favorite_intervals;
+        let custom = crate::Interval::ordered(&self.custom_intervals);
+        json!({
+            "groups": crate::Interval::GROUPS.iter().map(|(title, ivs)| {
+                let mut all: Vec<crate::Interval> = ivs.iter().copied().chain(custom.iter().copied().filter(|c| c.group() == *title)).collect();
+                all.sort_by_key(|i| i.sort_key());
+                json!({
+                    "title": title,
+                    "collapsed": self.collapsed_tf_groups.iter().any(|t| t == title),
+                    "intervals": all.iter().map(|i| json!({"name": i.name(), "long": i.long_name(), "starred": fav.iter().any(|f| f == i.name()),
+                                                            "custom": i.is_custom()})).collect::<Vec<_>>(),
+                })
+            }).collect::<Vec<_>>(),
+            "favorites": fav,
+            "custom": self.custom_intervals,
+            "collapsed": self.collapsed_tf_groups,
+            "units": [{"suffix": "m", "name": "minutes", "max": 1439}, {"suffix": "h", "name": "hours", "max": 23},
+                      {"suffix": "D", "name": "days", "max": 365}, {"suffix": "W", "name": "weeks", "max": 52},
+                      {"suffix": "M", "name": "months", "max": 12}],
+            "current": current,
+        })
+    }
+
+    /// The most timeframes a person can add.
+    pub const MAX_CUSTOM_INTERVALS: usize = 24;
+
+    /// Adds a timeframe of the person's own ("7m", "90m", "5h", "4D", "3W", "2M") to the picker. Ok: its name;
+    /// Err: why not (a sentence for the person).
+    pub fn add_custom_interval(&mut self, name: &str) -> Result<String, String> {
+        let t = name.trim();
+        let Some(iv) = crate::Interval::from_name(t) else {
+            return Err(format!("\"{t}\" isn't a timeframe. Use a whole number and a unit: 7m, 90m, 5h, 4D, 3W, 2M (up to 1439 minutes, 23 hours, 365 days, 52 weeks, 12 months)."));
+        };
+        if !iv.is_custom() {
+            return Err(format!("{} is already in the list.", iv.long_name()));
+        }
+        if self.custom_intervals.iter().any(|c| c == iv.name()) {
+            return Err(format!("{} is already in the list.", iv.long_name()));
+        }
+        if self.custom_intervals.len() >= Self::MAX_CUSTOM_INTERVALS {
+            return Err(format!("{} timeframes of your own is the most: remove one first.", Self::MAX_CUSTOM_INTERVALS));
+        }
+        self.custom_intervals.push(iv.name().to_string());
+        self.custom_intervals = crate::Interval::ordered(&self.custom_intervals).iter().map(|i| i.name().to_string()).collect();
+        Ok(iv.name().to_string())
+    }
+
+    /// Takes an added timeframe out of the picker, and its star with it. False: it wasn't one.
+    pub fn remove_custom_interval(&mut self, name: &str) -> bool {
+        let n = crate::Interval::from_name(name.trim()).map(|i| i.name()).unwrap_or("");
+        let had = self.custom_intervals.iter().any(|c| c == n);
+        self.custom_intervals.retain(|c| c != n);
+        if had {
+            self.favorite_intervals.retain(|c| c != n);
+        }
+        had
+    }
+
+    /// Folds or unfolds a picker group ("Minutes", "Hours" …). False: no such group.
+    pub fn toggle_tf_group(&mut self, title: &str) -> bool {
+        let Some(g) = crate::Interval::GROUPS.iter().map(|g| g.0).find(|t| t.eq_ignore_ascii_case(title.trim())) else { return false };
+        if let Some(k) = self.collapsed_tf_groups.iter().position(|t| t == g) {
+            self.collapsed_tf_groups.remove(k);
+        } else {
+            self.collapsed_tf_groups.push(g.to_string());
+        }
         true
     }
 
@@ -533,6 +623,8 @@ impl Prefs {
             "flashTicks": self.flash_ticks,
             "watchlist.futuresNames": self.show_futures_names,
             "tf.favorites": self.favorite_intervals,
+            "tf.custom": self.custom_intervals,
+            "tf.collapsed": self.collapsed_tf_groups,
             "chart.hidden": self.hidden,
         })
     }

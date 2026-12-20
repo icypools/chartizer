@@ -81,7 +81,11 @@ enum VolumeProfile {
     }
 
     /// The period a profile covers by default on a chart of `iv`: the next timeframe up.
-    static func defaultPeriod(for iv: Interval) -> Interval { RustCore.intervalTable[iv]?.defaultPeriod ?? .d1 }
+    static func defaultPeriod(for iv: Interval) -> Interval {
+        if let p = RustCore.intervalTable[iv]?.defaultPeriod { return p }
+        // A timeframe the person added (volume_profile.rs default_period).
+        return iv.isIntraday ? .d1 : iv.days != nil ? .w1 : iv.weeks != nil ? .mo1 : .mo12
+    }
 
     /// Timeframes a fixed profile can use.
     static let periods: [Interval] = RustCore.profilePeriods
@@ -91,7 +95,14 @@ enum VolumeProfile {
     static func periodStart(_ t: Date, _ p: Interval, utc: Bool) -> Date { RustCore.periodStart(t, p, utc: utc) ?? t }
 
     /// Approximate length of a timeframe, in minutes of trading (for picking a source resolution).
-    static func span(_ p: Interval) -> Double { RustCore.intervalTable[p]?.span ?? 1 }
+    static func span(_ p: Interval) -> Double {
+        if let s = RustCore.intervalTable[p]?.span { return s }
+        // A timeframe the person added (volume_profile.rs span).
+        if let m = p.minutes { return Double(m) }
+        if let d = p.days { return Double(d) * 390 }
+        if let w = p.weeks { return Double(w) * 5 * 390 }
+        return Double(p.months ?? 1) * 21 * 390
+    }
 
     /// The resolution to load for profiles of `period` on a chart of `chart` (nil: the chart's bars are fine enough).
     /// Aims for about 25 bars per profile, finer than the chart.
