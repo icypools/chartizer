@@ -100,6 +100,11 @@ public sealed partial class MainWindow
                 RefreshTabStrips();
                 break;
             }
+            case "cell" when open != null && step.Snap is { } c && (int?)c["cell"] is { } k && k < open.cells.Count:
+                lock (open.chartLock)
+                    Native.Control(open.cells[k], new JsonObject { ["command"] = "restore", ["args"] = new JsonObject { ["snapshot"] = c["before"]?.DeepClone() } }.ToJsonString());
+                open.Canvas.Invalidate();
+                break;
             case "grid" when open != null && step.Snap is { } g:
                 open.ApplySnapshot(g, false);
                 open.SetWatchlistShown((bool?)g["showWatchlist"] != false);

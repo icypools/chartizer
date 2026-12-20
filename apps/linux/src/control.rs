@@ -234,6 +234,8 @@ enum WindowStep {
     Grid { window: usize, grid: Value },
     Opened { window: usize },
     Closed { grid: Value },
+    /// The zoom or price scale of a chart other than the active one (`run_on_cell`), as the core snapshots it.
+    Cell { window: usize, cell: usize, before: Value },
 }
 
 thread_local! {
@@ -309,7 +311,7 @@ fn agent_undo(state: &Shared, ui: &Rc<Ui>, q: Value) -> Value {
             None
         }
     });
-    eprintln!("agent undo: {}", match &step { Some((_, _, _, WindowStep::Grid { .. })) => "grid", Some((_, _, _, WindowStep::Opened { .. })) => "opened", Some((_, _, _, WindowStep::Closed { .. })) => "closed", None => "chart" });
+    eprintln!("agent undo: {}", match &step { Some((_, _, _, WindowStep::Grid { .. })) => "grid", Some((_, _, _, WindowStep::Opened { .. })) => "opened", Some((_, _, _, WindowStep::Closed { .. })) => "closed", Some((_, _, _, WindowStep::Cell { .. })) => "cell", None => "chart" });
     let Some((_, core, no, step)) = step else {
         let r = run_session(state, ui, q, false);
         count_core(&r, true);
@@ -326,6 +328,14 @@ fn agent_undo(state: &Shared, ui: &Rc<Ui>, q: Value) -> Value {
         WindowStep::Opened { window } => {
             if let Some((_, u)) = find(window) {
                 crate::windows::close(&u);
+            }
+        }
+        WindowStep::Cell { window, cell, before } => {
+            if let Some((s, u)) = find(window) {
+                if let Some(c) = s.borrow_mut().grid.cells.get_mut(cell) {
+                    control::restore(c, &before);
+                }
+                u.area.queue_draw();
             }
         }
         WindowStep::Closed { grid } => {
@@ -380,6 +390,7 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
             Ok(args) => shell(state, ui, name, &args),
             Err(e) => json!({"ok": false, "error": e}),
         }),
+        "session" if cell_command(state, name, &req["args"]).is_some() => Step::Done(run_on_cell(state, ui, q, name)),
         // A chart or grid command for another window (`window`) runs on that window's chart.
         "session" => match req["args"]["window"].as_i64() {
             Some(n) => match crate::windows::get(n.max(0) as usize) {
@@ -412,6 +423,43 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
     crate::undo::rebase(state);
     if toast && r["mutates"] == true {
         show_toast(state, ui, q["command"].as_str().unwrap_or(""));
+    }
+    r
+}
+
+/// The chart (0-based) a zoom or price-scale command names with `chart`, when it is in the grid and isn't the active
+/// one (the active one is the window's session: `run_session`; a number outside the grid is the core's error).
+fn cell_command(state: &Shared, name: &str, args: &Value) -> Option<usize> {
+    if !matches!(name, "get_zoom" | "set_zoom" | "get_price_scale" | "set_price_scale") {
+        return None;
+    }
+    let k = (args["chart"].as_f64()? as usize).checked_sub(1)?;
+    let st = state.borrow();
+    (k != st.grid.active && k < st.grid.cells.len().min(st.grid.preset.count())).then_some(k)
+}
+
+/// A zoom or price-scale command on a chart of the grid other than the active one: it runs on that chart's own
+/// session, and its change is a step of the agent's undo here (the core's undo stack is the active chart's).
+fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
+    let Some(k) = cell_command(state, name, &q["args"]) else { return json!({"ok": false, "error": "No such chart"}) };
+    q["state"] = state_json(state);
+    q["state"]["grid"]["active"] = json!(k);
+    q["state"]["shellUndo"] = json!(true);
+    q["state"]["withSnapshot"] = json!(true);
+    let mut r = control::run(state.borrow_mut().grid.cells.get_mut(k), &q);
+    let before = r["before"].take();
+    if let Some(o) = r.as_object_mut() {
+        o.remove("before");
+        o.remove("snapshot");
+    }
+    if r["mutates"] == true {
+        let no = COMMAND_NO.with(|c| {
+            c.set(c.get() + 1);
+            c.get()
+        });
+        WINDOW_UNDO.with(|u| u.borrow_mut().push((core_steps(), false, no, WindowStep::Cell { window: crate::windows::key(state), cell: k, before })));
+        ui.area.queue_draw();
+        show_toast(state, ui, name);
     }
     r
 }

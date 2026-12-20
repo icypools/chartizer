@@ -15,9 +15,6 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
   "No window 0; there are 1").
 - `list_index_feeds` and `set_index_feed` are the core's too now (chartizer_data::index `info` / `set_choice`), but the
   Mac still answers them in Swift (Control.swift); `get_perp_stats` is the core's everywhere.
-- Done on the Mac only: `set_theme` `reset_colors`, `set_price_scale` for an indicator pane, `set_toggles`
-  `locked`; and `chart` / `window` arguments for a chart other than the active one (the core answers for the active
-  one).
 
 ## Cache
 

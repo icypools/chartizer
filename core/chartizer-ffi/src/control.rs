@@ -554,6 +554,13 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         // The chart as the session holds it (a shell's undo puts it back through the same path as a command's change).
         return json!({"ok": true, "result": s.map(|s| snapshot(s)).unwrap_or(Value::Null)});
     }
+    if name == "restore" {
+        // A snapshot put back: a shell's own undo step for a chart of its grid other than the active one.
+        if let Some(s) = s {
+            restore(s, &args["snapshot"]);
+        }
+        return json!({"ok": true, "result": Value::Null, "mutates": false, "changes": {}});
+    }
     if name == "note_edit" {
         let mut ctx = Ctx { s, state, changes: Map::new(), demo: false };
         return more::note_edit(&mut ctx, args.get("before"));
@@ -1266,8 +1273,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(r)
         }
         "set_theme" => {
-            if a.bool("reset_colors") == Some(true) {
-                return Err("reset_colors isn't available here yet".into());
+            let reset = a.bool("reset_colors") == Some(true);
+            if reset {
+                ctx.s()?.reset_colors();
+                ctx.chart_changed();
             }
             let Some(t) = a.str("theme") else { return Ok(appearance(ctx.s()?)) };
             let fam = theme::families().iter().find(|f| f.id == t || f.light == t || f.dark == t);
@@ -1991,6 +2000,47 @@ mod tests {
     }
     /// Several commands through the control layer on a demo chart, with undo. One test, since the undo history is
     /// shared by the process.
+    /// What every shell answers without the Mac's state: reset_colors, an indicator pane's stretch, the lock, and a
+    /// chart of the grid other than the active one (its own session, undone by the shell with `restore`).
+    #[test]
+    fn options_every_shell_has() {
+        let _state = crate::test_state();
+        clear_undo();
+        let mut s = Session::new(false);
+        s.set_bars(session::demo_bars(600, 42, s.interval));
+        let state = json!({"watchlists": "", "layouts": "", "portfolios": "", "demo": true, "grid": {"active": 0, "cells": 2}});
+        let go = |s: &mut Session, state: &Value, c: &str, a: Value| run(Some(s), &json!({"command": c, "args": a, "state": state}));
+
+        let r = go(&mut s, &state, "add_indicator", json!({"name": "rsi", "color": "#112233"}));
+        let id = r["result"]["id"].as_str().unwrap().to_string();
+        go(&mut s, &state, "set_chart_style", json!({"style": {"upBody": "#010203"}}));
+        let r = go(&mut s, &state, "set_theme", json!({"reset_colors": true}));
+        assert_eq!((r["ok"].clone(), r["mutates"].clone()), (json!(true), json!(true)), "{r}");
+        assert_eq!(s.chart.style.up_body, chartizer_core::theme::ChartStyle::default().up_body);
+        assert_ne!(s.studies[0].study.color, "#112233");
+
+        let r = go(&mut s, &state, "set_price_scale", json!({"indicator": id, "stretch": 2.0}));
+        assert_eq!(r["ok"], true, "{r}");
+        let r = go(&mut s, &state, "set_toggles", json!({"locked": true}));
+        assert_eq!(r["result"]["locked"], true, "{r}");
+        assert!(s.locked);
+
+        // Chart 2 while chart 1 is active: refused on the active chart's session, run by the shell on chart 2's.
+        let r = go(&mut s, &state, "set_price_scale", json!({"chart": 2, "stretch": 2.0}));
+        assert_eq!(r["error"], "Chart 2 isn't the active chart here: select_chart 2 first");
+        let mut other = Session::new(false);
+        other.set_bars(session::demo_bars(600, 7, other.interval));
+        let was = other.chart.manual_range;
+        let depth = undo_depth();
+        let cell = json!({"watchlists": "", "layouts": "", "portfolios": "", "demo": true, "grid": {"active": 1, "cells": 2}, "shellUndo": true, "withSnapshot": true});
+        let r = go(&mut other, &cell, "set_price_scale", json!({"chart": 2, "stretch": 2.0}));
+        assert_eq!((r["ok"].clone(), r["mutates"].clone()), (json!(true), json!(true)), "{r}");
+        assert_ne!(other.chart.manual_range, was);
+        assert_eq!(undo_depth(), depth, "the shell keeps this step");
+        go(&mut other, &cell, "restore", json!({"snapshot": r["before"]}));
+        assert_eq!(other.chart.manual_range, was);
+    }
+
     #[test]
     fn round_trip() {
         let _state = crate::test_state();

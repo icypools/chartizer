@@ -206,7 +206,11 @@ public sealed partial class MainWindow
             }
             case "session":
                 // Window N's active chart (the core checked N against window_count), else the window in front.
-                return await OnUi(() => TargetWindow(args).RunSession(name, args, true));
+                return await OnUi(() =>
+                {
+                    var w = TargetWindow(args);
+                    return w.CellCommand(name, args) is { } k ? w.RunOnCell(k, name, args) : w.RunSession(name, args, true);
+                });
             default:
                 return JsonNode.Parse(Native.Control(IntPtr.Zero, req.ToJsonString()))!;
         }
@@ -247,6 +251,40 @@ public sealed partial class MainWindow
             if (!was) ResetUndoBase();
         }
         if (toast && (bool?)r["mutates"] == true) ShowAgentNotice(name);
+        return r;
+    }
+
+    /// <summary>The chart (0-based) a zoom or price-scale command names with `chart`, when it is in the grid and isn't
+    /// the active one (the active one is RunSession's; a number outside the grid is the core's error).</summary>
+    private int? CellCommand(string name, JsonObject args)
+    {
+        if (name is not ("get_zoom" or "set_zoom" or "get_price_scale" or "set_price_scale")) return null;
+        if (args["chart"] is not JsonValue v || !v.TryGetValue<double>(out var n)) return null;
+        var k = (int)n - 1;
+        return k >= 0 && k < cells.Count && k != active ? k : null;
+    }
+
+    /// <summary>A zoom or price-scale command on a chart of the grid other than the active one: it runs on that chart's
+    /// own session, and its change is a step of the agent's undo here (the core's undo stack is the active chart's).</summary>
+    private JsonNode RunOnCell(int k, string name, JsonObject args)
+    {
+        var state = ControlState();
+        state["grid"]!["active"] = k;
+        state["shellUndo"] = true;
+        state["withSnapshot"] = true;
+        var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
+        string raw;
+        lock (chartLock) raw = Native.Control(cells[k], q.ToJsonString());
+        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = "No answer" };
+        var before = r["before"]?.DeepClone();
+        r.Remove("before");
+        r.Remove("snapshot");
+        if ((bool?)r["mutates"] == true)
+        {
+            WindowUndo.Add((CoreUndoDepth(), false, ++agentCommandNo, new WindowStep("cell", windowId, new JsonObject { ["cell"] = k, ["before"] = before })));
+            Canvas.Invalidate();
+            ShowAgentNotice(name);
+        }
         return r;
     }
 

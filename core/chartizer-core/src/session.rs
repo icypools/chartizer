@@ -349,6 +349,23 @@ impl Session {
 
     /// Changes the fields of `fields` (the saved shape: "upBody", "thickness" …); `reset` first goes back to the
     /// default style (with `keep_type` the chart type stays).
+    /// Back to the theme's colors: the candle, line, moving average and indicator colors picked by hand go (the
+    /// Mac's "Reset colors to theme").
+    pub fn reset_colors(&mut self) {
+        let d = theme::ChartStyle::default();
+        let st = &mut self.chart.style;
+        (st.up_body, st.down_body, st.up_border, st.down_border, st.up_wick, st.down_wick) = (d.up_body, d.down_body, d.up_border, d.down_border, d.up_wick, d.down_wick);
+        (st.line_color, st.up_color, st.down_color) = (d.line_color, d.up_color, d.down_color);
+        let pal = theme::palette::MOVING_AVERAGES;
+        for (i, m) in self.averages.iter_mut().enumerate() {
+            m.color = pal[i % pal.len()].to_string();
+        }
+        for r in &mut self.studies {
+            r.study.color = r.study.kind.default_color().to_string();
+        }
+        self.recompute();
+    }
+
     pub fn set_chart_style(&mut self, fields: Option<&serde_json::Map<String, Value>>, reset: bool, keep_type: bool) {
         if reset {
             let k = self.chart.style.kind;

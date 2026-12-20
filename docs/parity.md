@@ -97,6 +97,8 @@ against the code of each shell on 2026-12-14.
 | Keyboard shortcuts (undo, timeframes, panels) | ✓ | n/a | ✓ | ✓ | n/a | Mac; Linux 2026-12-14 CI; Windows 2026-12-14 CI | n/a: touch apps, no keyboard expected |
 | Several windows, window tabs | ✓ | n/a | ✓ | ✓ | n/a | Mac; Linux 2026-12-14 CI; Windows 2026-12-14 CI | n/a: a phone app has one window |
 | AI control (MCP server, `chartizer-mcp`), off by default, Undo notice | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 tests | n/a: the owner decided the iPhone and Android have no AI control: "no new way into the phone" (a phone app can't host a server other apps reach without opening it to every app on the device). Keys, sign-ins and the AI-control switch stay unreachable |
+| AI control answers the same on every desktop: `set_theme` `reset_colors`, an indicator pane's `set_price_scale`, and zoom / price scale for a chart of the grid other than the active one (`chart`) | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-20 core test `options_every_shell_has`; Linux type-checked; Windows compiles in the next CI run | n/a: no AI control on the phones (the row above). Off the Mac a chart other than the active one runs on its own session and is undone by the shell (`restore`) |
+| Lock chart in place (the toolbar's lock: no moving, zooming or drawing until unlocked; `set_toggles` `locked`) | ✓ | ✓ | open | open | open | 2026-12-20 found in the AI-control review | Open: 1 |
 | AI control: window and grid commands, and undoing them | ✓ | n/a | ✓ | ✓ | n/a | 2026-12-14 tests; Linux 2026-12-14 CI; Windows 2026-12-14 CI | n/a: no AI control on phones |
 | Quiet when idle: quotes paced by each market's own trading periods (a closed market asked again at its next session, an open one as often as before), nothing fetched or streamed while no chart can be seen, the live stream waking on change | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-15 Mac measured, core tests (pace.rs, stream.rs), Swift tests; Linux cargo check; iPhone, Windows, Android: shared code / CI | The rule is the core's (chartizer-data pace.rs, from Yahoo's `currentTradingPeriod`; no market times in the code). Mac and iPhone: the Store's refresh loop asks `paceDue`; Linux, Windows and Android: the core's stream poller paces itself and the shells wait on `streamWait` instead of polling every 250 ms, passing `visible` with `streamSet` |
 | Live quotes and bars: the chart's symbol about every second through a connected broker (every 2 s on the free feed), watchlist rows in one batch every 3 s, collapsed sections not asked; the newest quote wins after a broker's session ends; sub-day bars start on the clock (an hour bar on the hour) and a trade after a bar's period opens the next bar instead of stretching the last; after-hours day change against the day's close; index names from a perp count the day from the futures session's 5 PM Central open; futures counted as open Sunday evening to Friday afternoon | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-19 core tests (live_step, pace, index, search), Swift tests; Linux cargo check; Windows, Android: shared core, shell changes to be checked in the next CI run | |
@@ -117,8 +119,12 @@ against the code of each shell on 2026-12-14.
 
 ## Open items
 
-None. A gap found later goes here as a numbered item in the owner's words, and its row's cell says `open` with
+A gap found later goes here as a numbered item in the owner's words, and its row's cell says `open` with
 "Open: <n>" in the notes. Technical follow-ups that aren't platform gaps are in `docs/follow-ups.md`.
+
+1. Lock chart in place is on the Mac and the iPhone only. Linux, Windows and Android have no lock button, and
+   `set_toggles` `locked` there sets a flag nothing reads. (Owner, 2026-12-20: "The AI control should have full
+   parity… There should be full consistency.")
 
 ## Platform notes
 
