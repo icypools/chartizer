@@ -27,3 +27,6 @@ watchlists.json
 
 # Test copies of the app and all their data (scripts/test-copy.sh)
 /.test-copies/
+
+# Evidence from scripts/validate-local.sh
+/validate-out/

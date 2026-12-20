@@ -1,0 +1,141 @@
+#!/bin/bash
+# Validates the working tree on this Mac and in the local Linux and Windows VMs before a push to main: the checks CI
+# used to run on every push (.github/workflows), here instead. CI keeps the x86_64 builds and the release packages.
+#   scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]     (default: all five)
+#     mac      cargo tests (core), Swift tests, definition of done, ./build.sh mac, size budget, README claims
+#     ios      ./build.sh ios sim and the iOS smoke test (scripts/ios-ui-tests.sh, the gesture tests, stays separate)
+#     linux    the tree copied into the Ubuntu VM, ./build.sh linux, scripts/linux-checks.sh (AI control, shots, claims)
+#     windows  the tree copied into the Windows VM, ./build.sh windows, scripts/windows-checks.ps1 (shots, claims, AI control)
+#     android  ./build.sh android, then apps/android/ci/feature-shots.sh on an emulator (needs the Android SDK)
+#     --quick  builds and tests only: no screenshots, README claims or AI-control runs
+# Evidence (screenshots, claims.txt, logs) goes to validate-out/<platform>/ (git-ignored). Exit 1 if any part failed.
+# The VMs are UTM virtual machines reached over SSH; their names and SSH hosts (docs/vms.md sets them up):
+#   CHARTIZER_LINUX_VM   (default "Chartizer Linux (Ubuntu 24.04)", SSH host CHARTIZER_LINUX_SSH, default chartizer-linux)
+#   CHARTIZER_WINDOWS_VM (default "Chartizer Windows (11 ARM)",   SSH host CHARTIZER_WINDOWS_SSH, default chartizer-win)
+# A stopped VM is started with utmctl and stopped again at the end. The VMs are ARM64: the x86_64 builds stay in CI.
+cd "$(dirname "$0")/.." || exit 1
+ROOT=$PWD
+OUT=$ROOT/validate-out
+QUICK=0
+parts=()
+for a in "$@"; do
+  case $a in
+    --quick) QUICK=1 ;;
+    mac|ios|linux|windows|android) parts+=("$a") ;;
+    *) echo "usage: scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]" >&2; exit 2 ;;
+  esac
+done
+[[ ${#parts[@]} -gt 0 ]] || parts=(mac ios linux windows android)
+LINUX_VM=${CHARTIZER_LINUX_VM:-Chartizer Linux (Ubuntu 24.04)}; LINUX_SSH=${CHARTIZER_LINUX_SSH:-chartizer-linux}
+WIN_VM=${CHARTIZER_WINDOWS_VM:-Chartizer Windows (11 ARM)}; WIN_SSH=${CHARTIZER_WINDOWS_SSH:-chartizer-win}
+mkdir -p "$OUT"
+declare -a results
+started_vms=()
+result() { results+=("$1"); echo "== $1"; }
+log() { echo "-- $*"; }
+
+# The tracked and new (not ignored) files of the working tree, so a VM builds exactly what is here.
+# COPYFILE_DISABLE: no macOS ._ (AppleDouble) files in the archive (the XAML compiler reads ._App.xaml as XAML).
+tree_tar() { git ls-files -z -co --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --null -czf - -T -; }
+
+# README claims are evidence to read, not a gate (as in CI): the count of PASS / FAIL lines, for the summary.
+claims_note() { # folder, its path under validate-out
+  local f=$1/claims.txt; [[ -f $f ]] || return 0
+  echo "; README claims $(grep -c ' PASS' "$f") PASS, $(grep -c ' FAIL' "$f") FAIL (validate-out/$2/claims.txt)"
+}
+
+vm_up() { # name, ssh host: started if stopped, then waits for SSH (3 min)
+  local name=$1 host=$2
+  if command -v utmctl >/dev/null && utmctl status "$name" 2>/dev/null | grep -q stopped; then
+    log "starting VM $name"; utmctl start "$name" && started_vms+=("$name")
+  fi
+  for _ in $(seq 60); do ssh -o ConnectTimeout=3 -o BatchMode=yes "$host" exit 2>/dev/null && return 0; sleep 3; done
+  echo "error: no SSH to $host (VM \"$name\"): see docs/vms.md" >&2; return 1
+}
+
+run_mac() {
+  local o=$OUT/mac; rm -rf "$o"; mkdir -p "$o"
+  (cd core && cargo test --workspace) > "$o/cargo-test.log" 2>&1 || { result "mac: FAIL cargo test (validate-out/mac/cargo-test.log)"; return 1; }
+  scripts/build-rust-core.sh macos > "$o/rust-core.log" 2>&1 || { result "mac: FAIL Rust core (validate-out/mac/rust-core.log)"; return 1; }
+  TZ=America/New_York swift test --package-path apps/apple > "$o/swift-test.log" 2>&1 || { result "mac: FAIL Swift tests (validate-out/mac/swift-test.log)"; return 1; }
+  scripts/check-dod.sh > "$o/dod.log" 2>&1 || { result "mac: FAIL definition of done (validate-out/mac/dod.log)"; return 1; }
+  ./build.sh mac > "$o/build.log" 2>&1 || { result "mac: FAIL build (validate-out/mac/build.log)"; return 1; }
+  scripts/size-budget.sh dist/Chartizer.app > "$o/size.log" 2>&1 || { result "mac: FAIL size budget (validate-out/mac/size.log)"; return 1; }
+  if [[ $QUICK == 0 ]]; then
+    scripts/mac-claims.sh "$o/claims" > "$o/claims.log" 2>&1
+  fi
+  result "mac: ok$(claims_note "$o/claims" mac/claims)"
+}
+
+run_ios() {
+  local o=$OUT/ios; rm -rf "$o"; mkdir -p "$o"
+  ./build.sh ios sim > "$o/build.log" 2>&1 || { result "ios: FAIL build (validate-out/ios/build.log)"; return 1; }
+  local dt; dt=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | tail -1 | sed 's/ ($//')
+  SKIP_BUILD=1 KEEP_SCREENS="$o/screens" scripts/ios-smoke.sh "$dt" > "$o/smoke.log" 2>&1 \
+    || { result "ios: FAIL smoke test (validate-out/ios/smoke.log)"; return 1; }
+  result "ios: ok"
+}
+
+run_linux() {
+  local o=$OUT/linux; rm -rf "$o"; mkdir -p "$o"
+  vm_up "$LINUX_VM" "$LINUX_SSH" || { result "linux: FAIL no VM"; return 1; }
+  log "copying the tree into $LINUX_SSH:chartizer-validate"
+  tree_tar | ssh "$LINUX_SSH" 'rm -rf ~/chartizer-validate/apps/linux/shots && mkdir -p ~/chartizer-validate && tar -xzf - -C ~/chartizer-validate' \
+    || { result "linux: FAIL copy"; return 1; }
+  ssh "$LINUX_SSH" 'source ~/.cargo/env && cd ~/chartizer-validate && ./build.sh linux' > "$o/build.log" 2>&1 \
+    || { result "linux: FAIL build (validate-out/linux/build.log)"; return 1; }
+  if [[ $QUICK == 0 ]]; then
+    ssh "$LINUX_SSH" 'cd ~/chartizer-validate && scripts/linux-checks.sh all' < /dev/null > "$o/checks.log" 2>&1; local st=$?
+    ssh "$LINUX_SSH" 'cd ~/chartizer-validate/apps/linux && tar -czf - shots 2>/dev/null' | tar -xzf - -C "$o" 2>/dev/null
+    [[ $st == 0 ]] || { result "linux: FAIL checks (validate-out/linux/checks.log)$(claims_note "$o/shots/claims" linux/shots/claims)"; return 1; }
+  fi
+  result "linux: ok (ARM64)$(claims_note "$o/shots/claims" linux/shots/claims)"
+}
+
+run_windows() {
+  local o=$OUT/windows; rm -rf "$o"; mkdir -p "$o"
+  vm_up "$WIN_VM" "$WIN_SSH" || { result "windows: FAIL no VM"; return 1; }
+  log "copying the tree into $WIN_SSH:C:/Users/dev/chartizer-validate"
+  ssh "$WIN_SSH" 'New-Item -ItemType Directory -Force $HOME\chartizer-validate | Out-Null; Remove-Item -Recurse -Force $HOME\chartizer-validate\apps\windows\Chartizer\shots -ErrorAction SilentlyContinue' >/dev/null
+  tree_tar > "$o/tree.tgz" && scp -q "$o/tree.tgz" "$WIN_SSH:chartizer-validate/tree.tgz" && rm "$o/tree.tgz" \
+    && ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; tar -xzf tree.tgz; Remove-Item tree.tgz' >/dev/null || { result "windows: FAIL copy"; return 1; }
+  # Git Bash runs build.sh; ARM64 here (CHARTIZER_WINDOWS_PLATFORM), x64 in CI.
+  ssh "$WIN_SSH" '$env:CHARTIZER_WINDOWS_PLATFORM = "ARM64"; cd $HOME\chartizer-validate; & "C:\Program Files\Git\bin\bash.exe" -lc "./build.sh windows"; exit $LASTEXITCODE' > "$o/build.log" 2>&1 \
+    || { result "windows: FAIL build (validate-out/windows/build.log)"; return 1; }
+  if [[ $QUICK == 0 ]]; then
+    # Interactive: the app needs the signed-in desktop, so the checks run as a scheduled task in the dev session.
+    ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-checks\run-interactive.ps1' > "$o/checks.log" 2>&1; local st=$?
+    scp -q -r "$WIN_SSH:chartizer-validate/apps/windows/Chartizer/shots" "$o/" 2>/dev/null
+    [[ $st == 0 ]] || { result "windows: FAIL checks (validate-out/windows/checks.log)$(claims_note "$o/shots/claims" windows/shots/claims)"; return 1; }
+  fi
+  result "windows: ok (ARM64)$(claims_note "$o/shots/claims" windows/shots/claims)"
+}
+
+run_android() {
+  local o=$OUT/android; rm -rf "$o"; mkdir -p "$o"
+  local sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+  if [[ ! -x $sdk/emulator/emulator || ! -x $sdk/platform-tools/adb ]]; then
+    result "android: SKIPPED (no Android SDK with an emulator in $sdk; CI's android.yml still covers it)"; return 0
+  fi
+  export ANDROID_HOME=$sdk PATH=$sdk/platform-tools:$sdk/emulator:$PATH
+  ./build.sh android > "$o/build.log" 2>&1 || { result "android: FAIL build (validate-out/android/build.log)"; return 1; }
+  if [[ $QUICK == 0 ]]; then
+    local avd=${CHARTIZER_AVD:-$(emulator -list-avds | head -1)}
+    [[ -n $avd ]] || { result "android: FAIL no emulator (AVD) set up"; return 1; }
+    emulator -avd "$avd" -no-window -no-snapshot -noaudio -no-boot-anim > "$o/emulator.log" 2>&1 & local emu=$!
+    adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do sleep 2; done
+    adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk > "$o/install.log" 2>&1
+    adb shell settings put global hide_error_dialogs 1
+    mkdir -p apps/android/shots && bash apps/android/ci/feature-shots.sh > "$o/shots.log" 2>&1; local st=$?
+    mv apps/android/shots "$o/shots"; adb emu kill >/dev/null 2>&1; wait $emu 2>/dev/null
+    [[ $st == 0 ]] || { result "android: FAIL shots (validate-out/android/shots.log)"; return 1; }
+  fi
+  result "android: ok"
+}
+
+status=0
+for p in "${parts[@]}"; do "run_$p" || status=1; done
+for vm in "${started_vms[@]}"; do log "stopping VM $vm"; utmctl stop "$vm" >/dev/null 2>&1; done
+echo; echo "Local validation ($(git rev-parse --short HEAD)$(git diff --quiet || echo ', with uncommitted changes')):"
+printf '  %s\n' "${results[@]}"
+exit $status

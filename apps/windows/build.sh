@@ -2,7 +2,8 @@
 # Builds the Windows app (WinUI 3, C# over the Rust core's C ABI) the way CI does (.github/workflows/windows.yml):
 #   cargo build --release -p chartizer-ffi -p chartizer-mcp in core → core/target/release/chartizer_ffi.dll and
 #                                                                     chartizer-mcp.exe
-#   msbuild Chartizer.csproj -restore (Release, x64, win-x64) in apps/windows/Chartizer
+#   msbuild Chartizer.csproj -restore (Release, x64, win-x64; ARM64, win-arm64 with CHARTIZER_WINDOWS_PLATFORM=ARM64,
+#   as in the local ARM64 VM: docs/vms.md) in apps/windows/Chartizer
 #                                                                   → apps/windows/Chartizer/bin/…/Chartizer.exe
 # The project picks the DLL up from core/target/release, so CARGO_TARGET_DIR must stay unset here. Run it from Git Bash
 # as ./build.sh windows from the repository root (or apps/windows/build.sh directly).
@@ -43,9 +44,17 @@ if [[ ${#missing[@]} -gt 0 ]]; then
   printf 'error:   %s\n' "${missing[@]}" >&2
   exit 1
 fi
+PLATFORM=${CHARTIZER_WINDOWS_PLATFORM:-x64}
+case $PLATFORM in
+  x64) RID=win-x64; TRIPLE=x86_64-pc-windows-msvc ;;
+  ARM64) RID=win-arm64; TRIPLE=aarch64-pc-windows-msvc ;;
+  *) echo "error: CHARTIZER_WINDOWS_PLATFORM is x64 or ARM64" >&2; exit 2 ;;
+esac
+# The DLL has to match the app's platform: built for the host, which must be that platform.
+[[ "$(rustc -vV | sed -n 's/^host: //p')" == "$TRIPLE" ]] || { echo "error: $PLATFORM needs Rust's $TRIPLE toolchain as the default" >&2; exit 1; }
 (cd core && cargo build --release -p chartizer-ffi -p chartizer-mcp)
 # -switches, not /switches: Git Bash would take /p:… for a path and rewrite it.
-(cd apps/windows/Chartizer && "$MSBUILD" Chartizer.csproj -restore -p:Configuration=Release -p:Platform=x64 \
-  -p:RuntimeIdentifier=win-x64 -v:minimal)
+(cd apps/windows/Chartizer && "$MSBUILD" Chartizer.csproj -restore -p:Configuration=Release -p:Platform=$PLATFORM \
+  -p:RuntimeIdentifier=$RID -v:minimal)
 EXE=$(find apps/windows/Chartizer/bin -name Chartizer.exe -print -quit)
 echo "Built ${EXE:-apps/windows/Chartizer/bin (Chartizer.exe not found)} (the MCP bridge: core/target/release/chartizer-mcp.exe)"

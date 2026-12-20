@@ -70,14 +70,22 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 
 ## CI
 
-- CI: `.github/workflows/apple.yml` runs the Swift tests, builds both Apple apps and runs the iOS smoke test on a
-  push; the iOS gesture tests run there nightly and by hand only (run `scripts/ios-ui-tests.sh` on the Mac before a
-  push to main); the core's cargo tests run on Linux and Windows (the Mac's run is local); `.github/workflows/{core,linux,windows,android}.yml` builds each app, takes screenshots (debug hooks
+- Local first: `scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]` runs, before a push to
+  main, what CI ran on every push before: on the Mac the cargo and Swift tests, the definition of done, the Mac app,
+  its size budget and README claims (`scripts/mac-claims.sh`), the iOS app and smoke test; in the Ubuntu and Windows
+  VMs (`docs/vms.md`, ARM64) each app's build and checks (`scripts/linux-checks.sh`, `scripts/windows-checks.ps1`:
+  AI control, screenshots, README claims); Android's build and emulator shots when the SDK is installed. Evidence in
+  `validate-out/`.
+- CI on a push to main: the x86_64 Linux and Windows builds and their downloads (AppImage, tarball, zip), the Android
+  app and its emulator shots, the core's cargo tests on Linux and Windows. By hand (Actions, "Run workflow"):
+  `apple.yml` (Swift tests, both Apple apps, the iOS smoke test; the gesture tests also nightly), and `linux.yml` /
+  `windows.yml` with "checks" ticked, which run the same check scripts on x86_64. Before that cut (2026-12-20)
+  `.github/workflows/{core,linux,windows,android}.yml` built each app and took screenshots (debug hooks
   `CHARTIZER_SCREENSHOT`, `CHARTIZER_DEMO`, `CHARTIZER_SYMBOL`, `CHARTIZER_INTERVAL`, `CHARTIZER_STUDIES`,
   `CHARTIZER_HOVER`, `CHARTIZER_DARK`, `CHARTIZER_GRID=RxC` with `CHARTIZER_GRID_SIZES=0.7,0.3;0.4,0.6` (row shares, then
   each row's cell shares); Android takes them as intent extras, plus `pan=<points>`, `cell_tf=<k>:<interval>` (grid chart k
   live with its own timeframe), `popup=draw-tools` (drawing tools, magnet on, more tools open) and `options:<preset>|presets=1`
-  (the Strategies menu open)) and uploads downloadable builds. `scripts/readme-claims.py` drives a running app through
+  (the Strategies menu open)) and uploaded downloadable builds on every push; the screenshot hooks are the same in the check scripts. `scripts/readme-claims.py` drives a running app through
   `chartizer-mcp` (Mac test copies, Linux, Windows) and writes a PASS / FAIL line per README feature claim with what the
   app answered, plus screenshots named after the claim; `scripts/mac-window-shots.sh <pid> <prefix>` captures a copy's
   windows (panels the MCP screenshot doesn't take).

@@ -156,7 +156,10 @@ core, saved files): `docs/dev.md`. Features in detail: `docs/features.md`. Manua
 - Branches and CI (the owner's rule, 2026-12-16): all work happens on the `dev` branch (worktree `.worktrees/dev`),
   tested locally (cargo, the Swift tests, the iPhone gesture tests, `./build.sh linux --check`, the Android and
   Windows builds where the tools exist, test copies) and pushed for backup; no workflow runs there. The workflows
-  trigger on `main` and by hand only. `main` is fast-forwarded from `dev` at most a couple of times a day, and that
-  push is the one CI run; if it goes red, fix forward on `dev`. On a push CI builds and captures every app; the iPhone
-  gesture tests run in CI nightly and by hand only, so run `scripts/ios-ui-tests.sh` on the Mac before the push
+  trigger on `main` and by hand only. `main` is fast-forwarded from `dev` at most a couple of times a day, after
+  `scripts/validate-local.sh` passes (Mac, iOS simulator, the Linux and Windows VMs of `docs/vms.md`, Android when
+  its SDK is there: builds, tests, AI control, screenshots, README claims; evidence in `validate-out/`) and
+  `scripts/ios-ui-tests.sh`; that push is the one CI run, and if it goes red, fix forward on `dev`. On a push CI
+  builds the x86_64 Linux and Windows apps and their downloads, the Android app with its emulator shots, and runs the
+  core's tests on Linux and Windows; the Mac and iOS jobs and the Linux and Windows checks run there by hand only
   (details: `docs/dev.md`, CI).
