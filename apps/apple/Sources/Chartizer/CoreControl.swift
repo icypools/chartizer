@@ -29,7 +29,7 @@ enum CoreControl {
     static let runByCore: Set<String> = [
         "describe_symbol", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
         "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
-        "list_screen_fields", "list_screens", "run_screen",
+        "list_screen_fields", "list_screens", "run_screen", "get_cache_status",
         "get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile",
     ]
 

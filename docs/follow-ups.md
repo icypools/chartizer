@@ -18,15 +18,12 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 - Done on the Mac only: `set_theme` `reset_colors`, `set_price_scale` for an indicator pane, `set_toggles`
   `locked`; and `chart` / `window` arguments for a chart other than the active one (the core answers for the active
   one).
-- No read-only `get_cache_status` tool yet (the tool lists are recorded in several fixtures; add it with the next
-  control change).
 
 ## Cache
 
 - The transport doesn't hand response headers back, so logos send If-Modified-Since with the last check's time
   instead of the server's ETag / Last-Modified (a changed image is still caught by the hash).
-- The 200 MB cap is fixed (no setting).
-- SEC's company_tickers.json (~1 MB, once per run) isn't kept on disk.
+- The 200 MB cap is fixed, with no setting: what the cache keeps is small (a few KB a symbol), so nobody has needed one.
 
 ## Sync
 

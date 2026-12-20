@@ -887,13 +887,38 @@ pub fn merge_earnings(sec: Vec<chartizer_core::events::ChartEvent>, nasdaq: Vec<
     out
 }
 
-/// SEC Central Index Keys by ticker (company_tickers.json, loaded once; asked again after a failure).
+/// How long the saved copy of SEC's ticker list serves before it is downloaded again (listings change slowly).
+const SEC_TICKERS_FRESH: f64 = 7.0 * 86_400.0;
+
+/// SEC's ticker list (company_tickers.json, about 1 MB) as ticker → CIK: from the cache's compact copy
+/// (sec/tickers.json) while it is under a week old, else downloaded and saved; a failed download falls back on the
+/// old copy.
+fn sec_tickers(contact: &str) -> Option<HashMap<String, u64>> {
+    let file = net::cache_dir().map(|d| d.join("sec").join("tickers.json"));
+    let saved = || -> Option<HashMap<String, u64>> { serde_json::from_slice(&std::fs::read(file.as_ref()?).ok()?).ok().filter(|m: &HashMap<String, u64>| !m.is_empty()) };
+    if file.as_deref().and_then(cache::age).is_some_and(|a| a < SEC_TICKERS_FRESH) {
+        if let Some(m) = saved() {
+            return Some(m);
+        }
+    }
+    match sec_get("https://www.sec.gov/files/company_tickers.json", contact).map(|v| parse_sec_tickers(&v)).filter(|m| !m.is_empty()) {
+        Some(m) => {
+            if let (Some(f), Ok(bytes)) = (&file, serde_json::to_vec(&m)) {
+                cache::write(f, &bytes);
+            }
+            Some(m)
+        }
+        None => saved(),
+    }
+}
+
+/// SEC Central Index Keys by ticker (`sec_tickers`, read once a run; asked again after a failure).
 fn sec_cik(ticker: &str, contact: &str) -> Option<u64> {
     static CIK: OnceLock<Mutex<Option<HashMap<String, u64>>>> = OnceLock::new();
     let m = CIK.get_or_init(|| Mutex::new(None));
     let mut g = m.lock().ok()?;
     if g.is_none() {
-        *g = Some(parse_sec_tickers(&sec_get("https://www.sec.gov/files/company_tickers.json", contact)?));
+        *g = Some(sec_tickers(contact)?);
     }
     let map = g.as_ref()?;
     map.get(ticker).or_else(|| map.get(&ticker.replace('-', "."))).copied()

@@ -41,7 +41,7 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   dividends in `events/`), and add a new entry to `cache::ENTRIES`. `financials_cached` / `dividends_cached` /
   `finView` with `"cached": true` give the last copy at once for the window to show while it refreshes. Logos: the
   core fetches and re-checks (a week, If-Modified-Since or hash), the shell downsamples. Settings → Data Sources → Cache
-  ("cacheStatus", "cacheClear") on every platform; not in AI control (clearing is destructive, the size isn't app state).
+  ("cacheStatus", "cacheClear") on every platform; AI control reads the size (`get_cache_status`) and can't clear it.
 - Damaged user files kept aside (userfile.rs): only the newest per file, deleted after 30 days and crash-left
   `.<name>.tmp` files cleaned at start (the first read in a folder); Settings → Data Sources → Cache shows "N damaged
   files kept aside" with Remove (confirmed) on every platform (`userFilesAside`, `userFilesAsideRemove`); not in AI

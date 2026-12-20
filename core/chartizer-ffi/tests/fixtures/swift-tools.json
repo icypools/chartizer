@@ -854,6 +854,20 @@
     "name" : "get_bars"
   },
   {
+    "description" : "The download cache's size: bytes, files, the cap (200 MB, least recently used out) and the line Settings shows. Read-only: clearing it is the person's, in Settings → Data Sources.",
+    "inputSchema" : {
+      "properties" : {
+
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : false,
+    "name" : "get_cache_status"
+  },
+  {
     "description" : "Analyst consensus for the coming quarters and fiscal years: EPS (avg\/high\/low, analysts) and revenue, with the sources used (Yahoo for the next 2 quarters and years with revenue, Nasdaq for EPS further out).",
     "inputSchema" : {
       "properties" : {

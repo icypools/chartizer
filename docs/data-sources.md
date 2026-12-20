@@ -28,7 +28,7 @@ Chartizer is a personal tool, not financial advice. Respect each source's terms 
 Downloads are kept in the cache folder (`~/Library/Caches/Chartizer` on the Mac, the app's cache folder elsewhere),
 the same way on every platform (the core's `cache.rs`): only what the app shows, compactly. Financials keep the
 merged numbers the Financials window draws (a few KB a symbol; SEC filings keep the parsed revenue, EPS and income
-series, not SEC's multi-MB raw answer), chart events (dividends, earnings, splits) their short history, ticker logos
+series, not SEC's multi-MB raw answer; SEC's ticker list as ticker and company number, refreshed weekly), chart events (dividends, earnings, splits) their short history, ticker logos
 their 36 px image. The Financials window shows the last copy at once with a small spinner while it refreshes (a
 failed refresh keeps it); event markers appear under the chart when they arrive and never hold the chart back. Logos
 are checked again in the background after a week (If-Modified-Since, else the bytes compared) and replaced only when

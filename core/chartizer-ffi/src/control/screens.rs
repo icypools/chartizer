@@ -1,10 +1,11 @@
 //! The stock screener's commands (chartizer_core::screener, chartizer_data::screener): the saved screens live in
-//! prefs.json ("screener.screens"), a run reads Yahoo's screener and quotes. They need no chart.
+//! prefs.json ("screener.screens"), a run reads Yahoo's screener and quotes. They need no chart. Also the other read
+//! that needs none: the cache's size (`get_cache_status`).
 
 use super::*;
 use chartizer_core::screener as sc;
 
-const NAMES: [&str; 6] = ["list_screens", "list_screen_fields", "run_screen", "save_screen", "rename_screen", "delete_screen"];
+const NAMES: [&str; 7] = ["get_cache_status", "list_screens", "list_screen_fields", "run_screen", "save_screen", "rename_screen", "delete_screen"];
 
 pub(super) fn handles(name: &str) -> bool {
     NAMES.contains(&name)
@@ -41,6 +42,9 @@ pub(crate) fn run_screen(screen: &sc::Screen, lists: &[chartizer_core::watchlist
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+    if name == "get_cache_status" {
+        return Ok(chartizer_data::cache::status().to_json());
+    }
     let text = more::prefs_text(ctx);
     // The person's lists as the shell holds them (the Mac's text, or the other shells' file).
     let wl_text = ctx.changes.get("watchlists").and_then(Value::as_str).or_else(|| ctx.state["watchlists"].as_str()).unwrap_or("");
