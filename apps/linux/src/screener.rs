@@ -69,7 +69,7 @@ fn edit(op: Value) -> Result<(), String> {
     Ok(())
 }
 
-fn ask_name(parent: &adw::Window, title: &str, initial: &str, done: impl Fn(String) + 'static) {
+fn ask_name(parent: &adw::Dialog, title: &str, initial: &str, done: impl Fn(String) + 'static) {
     let entry = gtk::Entry::builder().text(initial).activates_default(true).build();
     let d = adw::AlertDialog::builder().heading(title).extra_child(&entry).build();
     d.add_responses(&[("cancel", "Cancel"), ("save", "Save")]);
@@ -85,7 +85,7 @@ fn ask_name(parent: &adw::Window, title: &str, initial: &str, done: impl Fn(Stri
     d.present(Some(parent));
 }
 
-fn confirm(parent: &adw::Window, heading: &str, body: &str, action: &str, done: impl Fn() + 'static) {
+fn confirm(parent: &adw::Dialog, heading: &str, body: &str, action: &str, done: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(heading).body(body).build();
     d.add_responses(&[("cancel", "Cancel"), ("go", action)]);
     d.set_response_appearance("go", adw::ResponseAppearance::Destructive);
@@ -144,7 +144,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     let first = want.and_then(|w| all.iter().find(|s| s["name"].as_str().is_some_and(|n| n.to_lowercase() == w))).or(all.first()).map(|s| draft_of(s)).unwrap_or(json!({}));
     let ed = Rc::new(RefCell::new(Ed { draft: first, results: None, running: false, message: String::new(), note: String::new(), run_id: 0 }));
 
-    let win = adw::Window::builder().title("Screener").default_width(1080).default_height(740).transient_for(&ui.window).build();
+    let win = crate::panel_dialog(ui, "Screener", 1080, 740);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new("Screener", "");
@@ -175,7 +175,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     right.append(&results);
     let paned = gtk::Paned::builder().start_child(&side).end_child(&right).position(240).shrink_start_child(false).build();
     tb.set_content(Some(&paned));
-    win.set_content(Some(&tb));
+    win.set_child(Some(&tb));
 
     let render: Render = Rc::new(RefCell::new(None));
     let pick: Rc<dyn Fn(Value)> = {
@@ -352,12 +352,11 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     // The render closure holds itself through `render`: let go when the window closes.
     {
         let render = render.clone();
-        win.connect_close_request(move |_| {
+        win.connect_closed(move |_| {
             *render.borrow_mut() = None;
-            glib::Propagation::Proceed
         });
     }
-    win.present();
+    win.present(Some(&ui.window));
     rerender(&render, SIDE | FORM | RESULTS);
     run(state, &ed, &render);
 }

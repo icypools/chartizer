@@ -69,8 +69,9 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
     body.append(&scroll);
     body.append(&status);
     // Not autohide: typing stays in the field while the results show (as a completion list does); it closes on
-    // Escape, on a choice, when the field is cleared or loses focus.
-    let pop = gtk::Popover::builder().child(&body).autohide(false).has_arrow(false).build();
+    // Escape, on a choice, when the field is cleared or loses focus. Its arrow points at the field, so the list reads
+    // as the field's popover, not a panel stuck to the window's corner.
+    let pop = gtk::Popover::builder().child(&body).autohide(false).has_arrow(true).build();
     pop.set_parent(entry);
     pop.set_position(gtk::PositionType::Bottom);
     pop.set_halign(gtk::Align::Start);

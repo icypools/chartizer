@@ -92,6 +92,15 @@ pub(crate) fn esc(s: &str) -> String {
 }
 
 /// A toast showing `text` as is (toasts read their title as markup by default).
+/// A panel (Options, Financials, Portfolios, Screener, a futures curve) as a dialog over the chart window, as the
+/// Mac's sheets are: it asks for `w` × `h` and gets what the window leaves, with a margin around it; in a very narrow
+/// window libadwaita shows it as a bottom sheet. Present it with `present(Some(&ui.window))`.
+pub(crate) fn panel_dialog(ui: &Ui, title: &str, w: i32, h: i32) -> adw::Dialog {
+    let (ww, wh) = (ui.window.width(), ui.window.height());
+    let fit = |want: i32, room: i32| if room > 0 { want.min(room - 64).max(360) } else { want };
+    adw::Dialog::builder().title(title).content_width(fit(w, ww)).content_height(fit(h, wh)).follows_content_size(false).build()
+}
+
 pub(crate) fn toast(text: &str) -> adw::Toast {
     adw::Toast::builder().title(text).use_markup(false).build()
 }
@@ -611,10 +620,13 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     tf_box.append(&tf.picker);
     let tools_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
     tools_box.append(&type_drop);
+    bar.fold_at(&type_drop, toolbar::TYPE_GONE);
     let ind_label = bar.labelled(&toolbar::icon("indicators"), "Indicators", 2);
     ind_btn.set_child(Some(&ind_label));
     ind_btn.add_css_class("flat");
     let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text("Indicator and moving average settings").build();
+    // Gone with the chart type in the narrowest header: the Indicators menu's Settings… opens the same page.
+    bar.fold_at(&settings_btn, toolbar::TYPE_GONE);
     // As wide as the header, to fit the bar to (toolbar::fit).
     let ruler = gtk::DrawingArea::builder().hexpand(true).content_height(0).build();
     let content = adw::ToolbarView::new();
@@ -638,9 +650,13 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             let body = adw::ToolbarView::new();
             body.add_top_bar(&bar);
             body.set_content(Some(&tabs));
-            // Never narrower than the toolbar needs (741 px): a narrower window clipped it and libadwaita warned
-            // "AdwToolbarView exceeds AdwBreakpointBin width" on every layout.
-            let window = adw::ApplicationWindow::builder().application(app).title("Chartizer").default_width(1360).default_height(860).width_request(760).height_request(400).content(&body).build();
+            // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button): a narrower
+            // window clipped it and libadwaita warned "AdwToolbarView exceeds AdwBreakpointBin width" on every layout.
+            let window = adw::ApplicationWindow::builder().application(app).title("Chartizer").default_width(1360).default_height(860).width_request(800).height_request(400).content(&body).build();
+            // Debug hook CHARTIZER_WINDOW_SIZE=WxH: the window's size at start (checks of a narrow window).
+            if let Some((w, h)) = env("CHARTIZER_WINDOW_SIZE").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
+                window.set_default_size(w, h);
+            }
             let bp = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 760sp").unwrap());
             window.add_breakpoint(bp.clone());
             (window, tabs, bp)

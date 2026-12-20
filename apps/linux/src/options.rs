@@ -303,7 +303,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         width: 440.0,
         ..Default::default()
     }));
-    let win = adw::Window::builder().default_width(1400).default_height(820).transient_for(&ui.window).build();
+    let win = crate::panel_dialog(ui, "Options", 1400, 820);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new("Options", "");
@@ -357,10 +357,22 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     stack.add_named(&strategy_box, Some("strategy"));
     side.append(&stack);
     let side_scroll = gtk::ScrolledWindow::builder().child(&side).hscrollbar_policy(gtk::PolicyType::Never).build();
-    let paned = gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).start_child(&chain).end_child(&side_scroll).resize_end_child(false).shrink_end_child(false).position(900).build();
+    // The chain on the left and the strategy on the right; in a dialog too narrow for both side by side (a small
+    // window), the strategy goes under the chain.
+    let wide = win.content_width() >= 1100;
+    let paned = if wide {
+        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - 470)
+    } else {
+        gtk::Paned::builder().orientation(gtk::Orientation::Vertical).position(win.content_height() * 11 / 20)
+    }
+    .start_child(&chain)
+    .end_child(&side_scroll)
+    .resize_end_child(!wide)
+    .shrink_end_child(!wide)
+    .build();
     tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
-    win.set_content(Some(&tb));
-    win.present();
+    win.set_child(Some(&tb));
+    win.present(Some(&ui.window));
 
     let parts = Rc::new(Parts { title, expiry: expiry.clone(), chain, legs, payoff: payoff.clone(), stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, strategy_box, empty, stack, syncing: Default::default() });
     let sh: Shared2 = (st.clone(), parts.clone());

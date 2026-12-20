@@ -22,7 +22,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
 /// The same, on a tab ("overview", "earnings", "estimates", "dividends", "statements"; AI control's open_panel `tab`).
 pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
     let symbol = state.borrow().s.symbol.clone();
-    let win = adw::Window::builder().title(format!("{} · Financials", display(&symbol))).default_width(920).default_height(780).transient_for(&ui.window).build();
+    let win = crate::panel_dialog(ui, &format!("{} · Financials", display(&symbol)), 920, 780);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let stack = adw::ViewStack::new();
@@ -45,8 +45,8 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
     tb.add_top_bar(&header);
     let spinner = gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build();
     tb.set_content(Some(&spinner));
-    win.set_content(Some(&tb));
-    win.present();
+    win.set_child(Some(&tb));
+    win.present(Some(&ui.window));
     let demo = env("CHARTIZER_DEMO").is_some();
     let dark = adw::StyleManager::default().is_dark();
     // While a fresh copy loads: a small spinner in the header (the cached copy is already showing) or the big one.
@@ -90,9 +90,9 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
 }
 
 /// Shows the financials' tabs (again, with fresher data: the tab in view stays; else `tab`, as AI control asked).
-fn fill(win: &adw::Window, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, f: Financials, (divs, splits): (Vec<ChartEvent>, Vec<Split>), dark: bool, tab: Option<&str>) {
+fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, f: Financials, (divs, splits): (Vec<ChartEvent>, Vec<Split>), dark: bool, tab: Option<&str>) {
     if let Some(n) = &f.name {
-        win.set_title(Some(&format!("{n} · Financials")));
+        win.set_title(&format!("{n} · Financials"));
     }
     let was = switcher.stack().and_then(|s| s.visible_child_name()).filter(|_| tb.content().is_some_and(|c| c.is::<adw::ViewStack>()));
     let stack = adw::ViewStack::new();

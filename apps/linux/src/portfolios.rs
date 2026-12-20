@@ -41,7 +41,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         // First use: one to start from (SPY 60 / TLT 40, a year back).
         edit(state, ui, &ed, json!({"op": "new", "name": "Sixty forty"}));
     }
-    let win = adw::Window::builder().title("Portfolios").default_width(980).default_height(720).transient_for(&ui.window).build();
+    let win = crate::panel_dialog(ui, "Portfolios", 980, 720);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New portfolio").build();
@@ -64,8 +64,8 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let scroll = gtk::ScrolledWindow::builder().child(&body).hexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     let paned = gtk::Paned::builder().start_child(&side).end_child(&scroll).position(230).shrink_start_child(false).build();
     tb.set_content(Some(&paned));
-    win.set_content(Some(&tb));
-    win.present();
+    win.set_child(Some(&tb));
+    win.present(Some(&ui.window));
 
     let render: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
     let r: Rc<dyn Fn()> = {
@@ -275,7 +275,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     }
     hg.set_header_suffix(Some(&add));
     for (i, h) in v["holdings"].as_array().into_iter().flatten().enumerate() {
-        let row = adw::ActionRow::new();
+        let row = adw::ActionRow::builder().use_markup(false).build();
         let sym = gtk::Entry::builder().text(h["symbol"].as_str().unwrap_or("")).placeholder_text("Symbol").width_chars(12).valign(gtk::Align::Center).build();
         {
             let (op, id) = (op.clone(), id.clone());

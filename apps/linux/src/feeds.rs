@@ -26,6 +26,8 @@ fn prefs_path() -> std::path::PathBuf {
     config_dir().join("prefs.json")
 }
 
+const FEED_TIP: &str = "Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.";
+
 /// The source's label from the market lists already known (no network), for the button.
 fn source_label(symbol: &str) -> String {
     let d = chartizer_data::crypto::directory_cached();
@@ -53,10 +55,14 @@ pub fn sync(state: &Shared) {
             let index = chartizer_data::index::info(&sym);
             let crypto = crypto_product(&sym).is_some();
             b.set_visible(crypto || index.is_some());
-            if let Some(i) = &index {
-                b.set_label(&format!("{} · {}", i["in_use_source"].as_str().unwrap_or(""), i["in_use_freshness"].as_str().unwrap_or("")));
-            } else if crypto {
-                b.set_label(&source_label(&sym));
+            let text = if let Some(i) = &index {
+                Some(format!("{} · {}", i["in_use_source"].as_str().unwrap_or(""), i["in_use_freshness"].as_str().unwrap_or("")))
+            } else {
+                crypto.then(|| source_label(&sym))
+            };
+            if let (Some(t), Some(l)) = (text, b.child().and_downcast::<gtk::Label>()) {
+                l.set_label(&t);
+                b.set_tooltip_text(Some(&format!("{t}\n\n{FEED_TIP}")));
             }
         }
     });
@@ -359,7 +365,10 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     let scroll = gtk::ScrolledWindow::builder().child(&body).propagate_natural_height(true).max_content_height(520).hscrollbar_policy(gtk::PolicyType::Never).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
-    let b = gtk::MenuButton::builder().label("Feed").tooltip_text("Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.").popover(&pop).visible(false).build();
+    // The source's name can be long ("NYMEX CL futures · 10-min delayed (Yahoo/CME)"): it ends in "…" past 22
+    // characters, so a narrow header keeps its buttons; the tooltip has all of it.
+    let text = gtk::Label::builder().label("Feed").ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(22).build();
+    let b = gtk::MenuButton::builder().child(&text).always_show_arrow(true).tooltip_text(FEED_TIP).popover(&pop).visible(false).build();
     let (state2, ui2) = (state.clone(), ui.clone());
     pop.connect_show(move |pop| {
         while let Some(c) = body.first_child() {

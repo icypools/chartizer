@@ -824,16 +824,12 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                     }
                 }
                 "none" => {
-                    // Every panel window of this one (financials, curve, options, portfolios) and Settings.
-                    for w in gtk::Window::list_toplevels() {
-                        if let Ok(w) = w.downcast::<gtk::Window>() {
-                            if w.transient_for().as_ref() == Some(ui.window.upcast_ref::<gtk::Window>()) {
-                                w.close();
-                            }
-                        }
-                    }
-                    if let Some(d) = SETTINGS.with(|s| s.borrow().as_ref().and_then(|w| w.upgrade())) {
-                        d.close();
+                    // Every panel dialog over this window (financials, curve, options, portfolios, screener) and Settings.
+                    // A closing dialog stays the visible one until its animation ends: stop at one already closed.
+                    let mut closed: Vec<adw::Dialog> = Vec::new();
+                    while let Some(d) = ui.window.visible_dialog().filter(|d| !closed.contains(d)) {
+                        d.force_close();
+                        closed.push(d);
                     }
                 }
                 p => return err(format!("No panel {p}")),

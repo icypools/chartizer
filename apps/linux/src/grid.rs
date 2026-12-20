@@ -746,7 +746,7 @@ fn preset_icon(p: &GridPreset) -> gtk::DrawingArea {
 pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     // One menu, refilled in place when it opens (a new model would replace the popover as it opens).
     let menu = gio::Menu::new();
-    let b = gtk::MenuButton::builder().label("Layout").tooltip_text("Saved layouts").menu_model(&menu).build();
+    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), "Layout", 2)).always_show_arrow(true).tooltip_text("Saved layouts").menu_model(&menu).build();
     let rebuild: Rc<dyn Fn()> = {
         let (state, ui2) = (state.clone(), ui.clone());
         Rc::new(move || {

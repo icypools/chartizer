@@ -27,7 +27,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         ui.toast.add_toast(crate::toast("No futures curve for this symbol"));
         return;
     };
-    let win = adw::Window::builder().title(format!("{} futures curve", spec.name)).default_width(900).default_height(760).transient_for(&ui.window).build();
+    let win = crate::panel_dialog(ui, &format!("{} futures curve", spec.name), 900, 760);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     // Click the title to switch the curve to another symbol.
@@ -42,8 +42,8 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     header.set_title_widget(Some(&switch));
     tb.add_top_bar(&header);
     tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
-    win.set_content(Some(&tb));
-    win.present();
+    win.set_child(Some(&tb));
+    win.present(Some(&ui.window));
     let demo = env("CHARTIZER_DEMO").is_some();
     let dark = adw::StyleManager::default().is_dark();
     glib::spawn_future_local(async move {

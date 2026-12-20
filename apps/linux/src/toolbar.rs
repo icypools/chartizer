@@ -2,7 +2,9 @@
 //! (a click turns it into the search field), the panel buttons (Financials, Options, Portfolio, Screener, and Curve
 //! for a future), the watchlist toggle, and the quote with reload at the right. A narrow window gives up room in
 //! steps (`fit`, the Mac's `fit` levels): the panels' labels become icons, then Indicators' and Layout's, and the quote
-//! shortens, then the starred timeframes fold into their picker. What still doesn't fit scrolls sideways.
+//! shortens, then the starred timeframes fold into their picker, then the panel buttons leave one by one from the end
+//! (Curve first), as GNOME apps move what doesn't fit into the main menu, which lists every panel, and last the chart
+//! type picker (Style has it too). What still doesn't fit scrolls sideways.
 
 use crate::{lists, load, logos, Shared, Ui};
 use adw::prelude::*;
@@ -21,8 +23,12 @@ headerbar .bar-group { margin-left: 6px; }
 
 /// The main menu, the window's buttons and the header's spacing and padding.
 const END_ROOM: i32 = 120;
-/// The last level: everything folded.
-const MAX_LEVEL: u32 = 4;
+/// The level where everything has folded but the panel buttons, which then leave one level at a time.
+const FOLDED: u32 = 4;
+/// The chart type picker goes after the panels (Style has the same picker).
+pub const TYPE_GONE: u32 = FOLDED + 6;
+/// The last level.
+const MAX_LEVEL: u32 = TYPE_GONE;
 
 pub struct Toolbar {
     /// The row of controls at the header's left.
@@ -38,7 +44,10 @@ pub struct Toolbar {
     pub panels: gtk::Box,
     financials: gtk::Button,
     options: gtk::Button,
-    curve: gtk::Button,
+    /// The panel buttons in order (Financials, Options, Portfolio, Screener, Curve).
+    panel_buttons: Vec<gtk::Button>,
+    /// Whether the chart's symbol has a futures curve (the Curve button shows only then).
+    has_curve: Cell<bool>,
     /// Labels beside an icon, each hidden from its level on.
     labels: RefCell<Vec<(gtk::Widget, u32)>>,
     /// What the bar has folded (0: nothing).
@@ -97,6 +106,12 @@ pub fn icon(kind: &'static str) -> gtk::DrawingArea {
                 cr.line_to(10.5, 4.7);
                 cr.move_to(1.2, 8.8);
                 cr.line_to(14.8, 8.8);
+            }
+            // A saved window: a frame split in two.
+            "layout" => {
+                cr.rectangle(1.5, 2.5, 13.0, 11.0);
+                cr.move_to(8.0, 2.5);
+                cr.line_to(8.0, 13.5);
             }
             // A funnel.
             "screener" => {
@@ -181,13 +196,14 @@ impl Toolbar {
         };
         let financials = panel("financials", "Financials", "Earnings, revenue, P/E (Ctrl+E)", "win.financials");
         let options = panel("options", "Options", "Options chain and strategy builder (Ctrl+O)", "win.options");
-        panel("portfolio", "Portfolio", "Portfolios: chart a basket of holdings from a start date", "win.portfolios");
-        panel("screener", "Screener", "Stock screener: filter US stocks, ETFs or a watchlist on price, volume, fundamentals and technicals (Ctrl+Shift+S)", "win.screener");
+        let portfolio = panel("portfolio", "Portfolio", "Portfolios: chart a basket of holdings from a start date", "win.portfolios");
+        let screener = panel("screener", "Screener", "Stock screener: filter US stocks, ETFs or a watchlist on price, volume, fundamentals and technicals (Ctrl+Shift+S)", "win.screener");
         let curve = panel("curve", "Curve", "Futures curve: every contract month, vs 1W / 1M / 3M / 1Y ago", "win.curve");
         let quote = gtk::Label::builder().use_markup(true).css_classes(["numeric", "bar-quote"]).build();
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Reload the chart (Ctrl+R)").build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text("Show or hide the watchlist").active(true).build();
-        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, quote, reload, watch, panels, financials, options, curve, labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
+        let panel_buttons = vec![financials.clone(), options.clone(), portfolio, screener, curve];
+        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, quote, reload, watch, panels, financials, options, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
     /// A button's label that goes at `level` (Indicators, Layout).
@@ -239,7 +255,8 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         let at = now();
         bar.financials.set_sensitive(chartizer_core::symbols::has_financials(&symbol, at));
         bar.options.set_sensitive(!matches!(chartizer_core::option_chain::OptionVenue::of(&symbol, at), chartizer_core::option_chain::OptionVenue::None));
-        bar.curve.set_visible(crate::curve::spec_of(&symbol).is_some());
+        bar.has_curve.set(crate::curve::spec_of(&symbol).is_some());
+        apply_panels(&bar.panel_buttons, bar.has_curve.get(), bar.level.get());
         *bar.shown.borrow_mut() = symbol;
         lists::select_current(state, ui);
         refit(ui);
@@ -338,8 +355,8 @@ fn fit(ui: &Rc<Ui>) {
         }
         level += 1;
     }
-    // Folded timeframes: as many starred ones back as the room left takes.
-    if level >= 3 && fits() {
+    // Folded timeframes: as many starred ones back as the room left takes (never in place of a panel button).
+    if (3..=FOLDED).contains(&level) && fits() {
         ui.tf.grow(fits);
     }
 }
@@ -350,4 +367,19 @@ fn apply(ui: &Ui, level: u32) {
         l.set_visible(level < *at);
     }
     ui.tf.set_compact(level >= 3);
+    apply_panels(&ui.bar.panel_buttons, ui.bar.has_curve.get(), level);
+}
+
+/// Shows the panel buttons the level leaves: past `FOLDED`, one fewer per level from the end (their entries stay in
+/// the main menu).
+fn apply_panels(buttons: &[gtk::Button], has_curve: bool, level: u32) {
+    let gone = level.saturating_sub(FOLDED) as usize;
+    let mut shown: Vec<&gtk::Button> = buttons.iter().filter(|b| has_curve || b.action_name().as_deref() != Some("win.curve")).collect();
+    for b in buttons {
+        b.set_visible(false);
+    }
+    shown.truncate(shown.len().saturating_sub(gone));
+    for b in shown {
+        b.set_visible(true);
+    }
 }
