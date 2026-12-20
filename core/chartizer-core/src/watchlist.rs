@@ -115,10 +115,13 @@ impl WatchlistFile {
 // MARK: - Editing (WatchlistEdit.swift and Store's list editing). Sections are "###NAME" rows; a section holds every
 // ticker below its header until the next header.
 
-/// The continuous future two names of one instrument share (USOIL and CL1! are both "CL=F"; GOLD and GC1!), or None
-/// for a symbol that isn't a name of one. Such names read the same contract from the same sources, so a list shows
+/// The continuous future two names of one instrument share (USOIL and CL1! are both "CL=F"; GOLD and GC1!), or the
+/// stock index (SPX, SPX500 and US500 are all the S&P 500), or None for a symbol that isn't a name of one. Such names read the same contract from the same sources, so a list shows
 /// the instrument once.
 pub fn instrument_key(symbol: &str) -> Option<String> {
+    if let Some(n) = crate::symbols::index_row_name(symbol) {
+        return Some(format!("index:{n}"));
+    }
     let u = symbol.to_uppercase();
     let u = u.rsplit(':').next().unwrap_or("");
     if let Some(y) = crate::symbols::yahoo_alias(u).filter(|y| y.ends_with("=F")) {
@@ -127,7 +130,8 @@ pub fn instrument_key(symbol: &str) -> Option<String> {
     u.strip_suffix("1!").filter(|r| !r.is_empty()).map(|r| format!("{r}=F"))
 }
 
-/// A list's rows with one row per instrument, each future under its contract symbol (USOIL shows as CL1!): a later
+/// A list's rows with one row per instrument, each future under its contract symbol (USOIL shows as CL1!), each stock
+/// index under its one name (SPX and US500 show as SPX500): a later
 /// name of a future already in the list is dropped (the first stays where it is).
 pub fn one_row_each(symbols: Vec<String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();

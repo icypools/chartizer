@@ -130,5 +130,9 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-20 | Linux, Windows | Dialogs ignored a click outside them | 3ee1cbb |
 | 2026-12-20 | Linux, Windows | Chart menu lacked "Anchor VWAP here" and "Move price chart up / down"; the legend stayed over a pane moved above the price chart | 3ee1cbb |
 | 2026-12-20 | Linux | Crypto and index source picker in the toolbar, not the chart's source pill | 3ee1cbb |
-| 2026-12-20 | Windows | First window two thirds of the intended size at 150 % scaling (sized in pixels), not centred | this commit |
-| 2026-12-20 | Windows | Saved zoom creeps in after a window resize followed by a chart change (candle width saved at the larger size) | open |
+| 2026-12-20 | Windows | First window two thirds of the intended size at 150 % scaling (sized in pixels), not centred | 2351c78 |
+| 2026-12-20 | Windows | Saved zoom creeps in after a window resize followed by a chart change (the window always reopened at the default size, the candle width at the larger one): the main window's size and place are kept | this commit |
+| 2026-12-20 | Linux | Settings, Indicators / Moving averages and flag colors ignored a click beside them (only the panels closed) | this commit |
+| 2026-12-20 | Linux | Screener button cut off at the toolbar's end (Ubuntu's window buttons wider than the room kept for them) | this commit |
+| 2026-12-20 | Windows, Android | Futures curve offered on every symbol, Financials and Options on symbols without them | this commit |
+| 2026-12-20 | All | SPX and SPX500 (NDX and NAS100 …) as two rows of one index; search never offered the index names | this commit |

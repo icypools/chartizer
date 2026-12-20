@@ -99,28 +99,31 @@ pub(crate) fn panel_dialog(ui: &Ui, title: &str, w: i32, h: i32) -> adw::Dialog 
     let (ww, wh) = (ui.window.width(), ui.window.height());
     let fit = |want: i32, room: i32| if room > 0 { want.min(room - 64).max(360) } else { want };
     let dialog = adw::Dialog::builder().title(title).content_width(fit(w, ww)).content_height(fit(h, wh)).follows_content_size(false).build();
-    // A press on the dimmed window around it closes it, as a click outside the Mac's sheets and popovers does (Esc
-    // closes it too, libadwaita's own).
-    let outside = gtk::GestureClick::new();
-    outside.set_propagation_phase(gtk::PropagationPhase::Capture);
-    {
-        let (window, weak) = (ui.window.clone(), dialog.downgrade());
-        outside.connect_pressed(move |g, _, x, y| {
-            let Some(d) = weak.upgrade() else { return };
-            if window.visible_dialog().as_ref() != Some(&d) {
-                return;
-            }
-            let inside = d.child().and_then(|c| c.compute_bounds(&window)).is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
-            if !inside {
-                g.set_state(gtk::EventSequenceState::Claimed);
-                d.close();
-            }
-        });
-    }
-    ui.window.add_controller(outside.clone());
-    let window = ui.window.clone();
-    dialog.connect_closed(move |_| window.remove_controller(&outside));
     dialog
+}
+
+/// Every dialog shown over this window (panels, settings, chart settings, flag colors) closes on a press on the dimmed
+/// window around it, as a click outside the Mac's sheets and popovers does; Esc closes it too (libadwaita's own). A
+/// question (AlertDialog: delete, name, save) stays until it is answered.
+pub(crate) fn close_dialogs_outside(window: &adw::ApplicationWindow) {
+    let outside = gtk::GestureClick::new();
+    outside.set_button(0);
+    outside.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let w = window.downgrade();
+    outside.connect_pressed(move |g, _, x, y| {
+        let Some(window) = w.upgrade() else { return };
+        let Some(d) = window.visible_dialog() else { return };
+        if d.is::<adw::AlertDialog>() {
+            return;
+        }
+        // The dialog widget fills the window (its backdrop); the card is its child.
+        let inside = d.child().and_then(|c| c.compute_bounds(&window)).is_none_or(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+        if !inside {
+            g.set_state(gtk::EventSequenceState::Claimed);
+            d.close();
+        }
+    });
+    window.add_controller(outside);
 }
 
 pub(crate) fn toast(text: &str) -> adw::Toast {
@@ -679,6 +682,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             // Never narrower than the fully folded toolbar needs (800 px with a crypto feed's button): a narrower
             // window clipped it and libadwaita warned "AdwToolbarView exceeds AdwBreakpointBin width" on every layout.
             let window = adw::ApplicationWindow::builder().application(app).title("Chartizer").default_width(1360).default_height(860).width_request(800).height_request(400).content(&body).build();
+            close_dialogs_outside(&window);
             // Debug hook CHARTIZER_WINDOW_SIZE=WxH: the window's size at start (checks of a narrow window).
             if let Some((w, h)) = env("CHARTIZER_WINDOW_SIZE").and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))) {
                 window.set_default_size(w, h);

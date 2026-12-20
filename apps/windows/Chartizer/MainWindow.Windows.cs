@@ -11,14 +11,41 @@ public sealed partial class MainWindow
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-    /// <summary>The first window: 1440 × 900 at 100 % (AppWindow takes pixels, so scaled by the display's scaling),
-    /// within the screen's work area and centred on it.</summary>
-    private void PlaceDefaultWindow()
+    /// <summary>The main window where it was last time, else 1440 × 900 at 100 % (AppWindow takes pixels, so scaled by
+    /// the display's scaling) centred on the screen; kept within a screen's work area. Its place is saved as it moves
+    /// or resizes (FrameJson in grid.json), as the Mac keeps its windows'.</summary>
+    private void PlaceWindow()
     {
+        if (IsMainWindow && SavedWindow()?["frame"] is JsonArray f && f.Count == 4 && (int?)f[2] is >= 600 && (int?)f[3] is >= 400)
+        {
+            var r = new Windows.Graphics.RectInt32((int?)f[0] ?? 0, (int?)f[1] ?? 0, (int?)f[2] ?? 0, (int?)f[3] ?? 0);
+            var on = Microsoft.UI.Windowing.DisplayArea.GetFromRect(r, Microsoft.UI.Windowing.DisplayAreaFallback.None)?.WorkArea;
+            if (on is { } a && r.X < a.X + a.Width - 100 && r.Y < a.Y + a.Height - 60 && r.X + r.Width > a.X + 100 && r.Y >= a.Y - 20)
+            {
+                AppWindow.MoveAndResize(r);
+                return;
+            }
+        }
         var scale = Math.Max(1.0, GetDpiForWindow(WindowHandle) / 96.0);
         var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
         var (w, h) = ((int)Math.Min(1440 * scale, area.Width * 0.92), (int)Math.Min(900 * scale, area.Height * 0.92));
         AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+    }
+
+    private DispatcherTimer? frameSave;
+
+    /// <summary>A move or resize: the window's place saved a second after it stops.</summary>
+    private void NoteFrame()
+    {
+        // Not before the saved grid is back (the first placement, the start's own resizes): that would save over it.
+        if (!drawDemoDone) return;
+        if (frameSave == null)
+        {
+            frameSave = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            frameSave.Tick += (_, _) => { frameSave.Stop(); SaveGrid(); };
+        }
+        frameSave.Stop();
+        frameSave.Start();
     }
 
     private const string MainWindowId = "main";

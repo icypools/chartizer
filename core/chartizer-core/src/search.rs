@@ -368,12 +368,29 @@ pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
     let lq = raw.to_lowercase();
     let mut out = vec![];
     for (sym, name, kind, words) in BUILT_IN {
+        // A stock index's own row comes from its family below.
+        if symbols::index_row_name(sym).is_some() {
+            continue;
+        }
         let disp = symbols::display(sym).to_lowercase();
         if disp.starts_with(&lq)
             || sym.to_lowercase().starts_with(&lq)
             || (lq.chars().count() >= 2 && (name.to_lowercase().contains(&lq) || words.contains(lq.as_str())))
         {
             add_hit(&mut out, SearchHit { symbol: sym.to_string(), name: name.to_string(), exchange: exchange_name(sym, None, None, now), kind: kind.to_string() });
+        }
+    }
+    // The stock indices under their one name (SPX500 · S&P 500), found by any of their names (US500, SPX, NDX …) or
+    // by name; commodities by their contract (UKOIL finds BZ1!).
+    if lq.chars().count() >= 2 {
+        for f in symbols::INDEX_FAMILIES.iter() {
+            let names = f.aliases.iter().copied().chain([f.cash].into_iter().filter(|c| !c.is_empty()));
+            if f.name.to_lowercase().contains(&lq) || names.into_iter().any(|a| a.to_lowercase().trim_start_matches('^').starts_with(&lq)) {
+                let sym = symbols::contract_symbol(f.aliases[0]);
+                if !out.iter().any(|h: &SearchHit| h.symbol == sym) {
+                    add_hit(&mut out, SearchHit { symbol: sym.clone(), name: f.name.to_string(), exchange: exchange_name(&sym, None, None, now), kind: instrument_kind(&sym, now).into() });
+                }
+            }
         }
     }
     for h in fred_hits(raw, &lq, |s, p| s.starts_with(p), lq.chars().count() >= 2) {
@@ -548,6 +565,10 @@ pub fn matches(q: &str, watchlist: &[String], now: Now) -> Matches {
     let lq = raw.to_lowercase();
     let mut builtin: Vec<SearchHit> = vec![];
     for (sym, name, kind, words) in BUILT_IN {
+        // A stock index's own row comes from its family below.
+        if symbols::index_row_name(sym).is_some() {
+            continue;
+        }
         if builtin_matches(sym, name, words, &lq) && !builtin.iter().any(|h| h.symbol == *sym) {
             builtin.push(SearchHit { symbol: sym.to_string(), name: name.to_string(), exchange: exchange_name(sym, None, None, now), kind: kind.to_string() });
         }

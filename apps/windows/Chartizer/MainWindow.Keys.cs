@@ -24,8 +24,8 @@ public sealed partial class MainWindow
                 case VirtualKey.K when shift: CompareButton.Flyout?.ShowAt(CompareButton); return true;
                 case VirtualKey.K: SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
                 case VirtualKey.R: Load(null, null); return true;
-                case VirtualKey.E: _ = OpenFinancials(); return true;
-                case VirtualKey.O: _ = OpenOptions(); return true;
+                case VirtualKey.E: if (FinancialsButton.IsEnabled) _ = OpenFinancials(); return true;
+                case VirtualKey.O: if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
                 case (VirtualKey)191: StudiesButton.Flyout?.ShowAt(StudiesButton); return true; // the / key
                 case VirtualKey.S: SaveLayoutShortcut(); return true;
                 case VirtualKey.N: OpenNewWindow(); return true;

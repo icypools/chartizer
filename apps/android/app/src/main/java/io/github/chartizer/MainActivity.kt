@@ -599,9 +599,15 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         DropdownMenuItem(text = { Text("Layouts") }, leadingIcon = { Icon(Icons.Filled.Dashboard, null) }, onClick = { moreMenu = false; layoutMenu = true })
                         DropdownMenuItem(text = { Text("Portfolios") }, leadingIcon = { Icon(Icons.Filled.Work, null) }, onClick = { moreMenu = false; portfolios = true })
                         DropdownMenuItem(text = { Text("Screener") }, leadingIcon = { Icon(Icons.Filled.FilterList, null) }, onClick = { moreMenu = false; screener = true })
-                        DropdownMenuItem(text = { Text("Options") }, leadingIcon = { Icon(Icons.Filled.Functions, null) }, onClick = { moreMenu = false; options = true })
-                        DropdownMenuItem(text = { Text("Futures curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
-                        DropdownMenuItem(text = { Text("Financials") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, onClick = { moreMenu = false; financials = true })
+                        // As on the Mac: Options and Financials greyed out where they don't apply, the curve only for a
+                        // future with one (the core's panelsFor).
+                        val panelSym = panelSymbol(model)
+                        val applies = remember(panelSym) { call(JSONObject().put("fn", "panelsFor").put("symbol", panelSym))?.let { runCatching { JSONObject(it) }.getOrNull() } }
+                        DropdownMenuItem(text = { Text("Options") }, leadingIcon = { Icon(Icons.Filled.Functions, null) }, enabled = applies?.optBoolean("options", true) ?: true, onClick = { moreMenu = false; options = true })
+                        if (applies?.optBoolean("curve") == true) {
+                            DropdownMenuItem(text = { Text("Futures curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
+                        }
+                        DropdownMenuItem(text = { Text("Financials") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, enabled = applies?.optBoolean("financials", true) ?: true, onClick = { moreMenu = false; financials = true })
                         DropdownMenuItem(text = { Text("Arrange all, front to back") }, leadingIcon = { Icon(Icons.Filled.Layers, null) }, onClick = { moreMenu = false; arrange = true })
                         // The Mac's chart-menu items, touch-adapted: anchor at the crosshair's bar (long-press shows it).
                         model.cmd("hoverTime")?.let { JSONObject(it).optDouble("time") }?.takeIf { !it.isNaN() }?.let { t ->

@@ -111,8 +111,8 @@ public sealed partial class MainWindow : Window
         // Keep the header's controls clear of the caption buttons (minimize, maximize, close).
         void Inset() => TitleBar.Padding = new Thickness(0, 0, AppWindow.TitleBar.RightInset / (Root.XamlRoot?.RasterizationScale ?? 1.0), 0);
         Root.Loaded += (_, _) => Inset();
-        AppWindow.Changed += (_, e) => { if (e.DidSizeChange) Inset(); };
-        PlaceDefaultWindow();
+        AppWindow.Changed += (_, e) => { if (e.DidSizeChange) Inset(); if (e.DidSizeChange || e.DidPositionChange) NoteFrame(); };
+        PlaceWindow();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "chartizer.ico"));
 
         OpenWindows.Add(this);
@@ -351,6 +351,7 @@ public sealed partial class MainWindow : Window
         SelectChartRow();
         // The chart's symbol with its logo over the search box (the Mac's symbol button).
         ShowSymbolChip();
+        SyncPanelButtons();
         if (tabGroup != null) RefreshTabStrips();
         Canvas.Invalidate();
         // The chart's symbol is kept live whether or not the watchlist has it.

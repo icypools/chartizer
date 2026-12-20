@@ -68,12 +68,28 @@ public sealed partial class MainWindow
     {
         (ChartSettingsButton, "Indicator settings", "\uE9E9", () => OpenChartSettings(0)),
         (FinancialsButton, "Financials", "\uE9D2", () => _ = OpenFinancials()),
-        (CurveButton, "Futures curve", "\uE9D9", () => _ = OpenCurve()),
         (OptionsButton, "Options", "\uE8FD", () => _ = OpenOptions()),
         (PortfoliosButton, "Portfolios", "\uE821", () => _ = OpenPortfolios()),
         (ScreenerButton, "Screener", "\uE71C", () => _ = OpenScreener()),
+        (CurveButton, "Futures curve", "\uE9D9", () => _ = OpenCurve()),
         (PrefsButton, "Settings", "\uE713", () => _ = OpenPrefs()),
-    };
+    }.Where(i => i.Item1 != CurveButton || hasCurve).ToArray();
+
+    private bool hasCurve;
+
+    /// <summary>The symbol's panels, as on the Mac: Financials and Options greyed out where they don't apply, the
+    /// futures curve's button only for a future with a curve (the core's panelsFor).</summary>
+    private void SyncPanelButtons()
+    {
+        var p = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "panelsFor", ["symbol"] = Native.Symbol(chart) }.ToJsonString()));
+        FinancialsButton.IsEnabled = (bool?)p?["financials"] ?? true;
+        OptionsButton.IsEnabled = (bool?)p?["options"] ?? true;
+        var curve = (bool?)p?["curve"] ?? false;
+        if (curve == hasCurve && (curve || CurveButton.Visibility == Visibility.Collapsed)) return;
+        hasCurve = curve;
+        CurveButton.Visibility = Visibility.Collapsed;
+        QueueFit();
+    }
 
     private bool fitQueued;
 
@@ -138,7 +154,7 @@ public sealed partial class MainWindow
         OverflowMenu.Items.Clear();
         foreach (var it in items.Where(i => i.Button.Visibility == Visibility.Collapsed))
         {
-            var mi = new MenuFlyoutItem { Text = it.Text, Icon = new FontIcon { Glyph = it.Glyph } };
+            var mi = new MenuFlyoutItem { Text = it.Text, Icon = new FontIcon { Glyph = it.Glyph }, IsEnabled = it.Button.IsEnabled };
             var open = it.Open;
             mi.Click += (_, _) => open();
             OverflowMenu.Items.Add(mi);

@@ -21,8 +21,10 @@ const CSS: &str = "
 headerbar .bar-group { margin-left: 6px; }
 ";
 
-/// The main menu, the window's buttons and the header's spacing and padding.
+/// The main menu, the window's buttons and the header's spacing and padding, before the header is built.
 const END_ROOM: i32 = 120;
+/// The header's padding and spacing around its two ends.
+const END_PADDING: i32 = 24;
 /// The level where everything has folded but the panel buttons, which then leave one level at a time.
 const FOLDED: u32 = 4;
 /// The chart type picker goes after the panels (Style has the same picker).
@@ -42,8 +44,6 @@ pub struct Toolbar {
     pub reload: gtk::Button,
     pub watch: gtk::ToggleButton,
     pub panels: gtk::Box,
-    financials: gtk::Button,
-    options: gtk::Button,
     /// The panel buttons in order (Financials, Options, Portfolio, Screener, Curve).
     panel_buttons: Vec<gtk::Button>,
     /// Whether the chart's symbol has a futures curve (the Curve button shows only then).
@@ -203,7 +203,7 @@ impl Toolbar {
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Reload the chart (Ctrl+R)").build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text("Show or hide the watchlist").active(true).build();
         let panel_buttons = vec![financials.clone(), options.clone(), portfolio, screener, curve];
-        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, quote, reload, watch, panels, financials, options, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
+        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, quote, reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
     /// A button's label that goes at `level` (Indicators, Layout).
@@ -253,9 +253,17 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
             None => bar.badge.set_visible(false),
         }
         let at = now();
-        bar.financials.set_sensitive(chartizer_core::symbols::has_financials(&symbol, at));
-        bar.options.set_sensitive(!matches!(chartizer_core::option_chain::OptionVenue::of(&symbol, at), chartizer_core::option_chain::OptionVenue::None));
+        // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
+        // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).
+        let enable = |name: &str, on: bool| {
+            if let Some(a) = ui.window.lookup_action(name).and_downcast::<gtk::gio::SimpleAction>() {
+                a.set_enabled(on);
+            }
+        };
+        enable("financials", chartizer_core::symbols::has_financials(&symbol, at));
+        enable("options", !matches!(chartizer_core::option_chain::OptionVenue::of(&symbol, at), chartizer_core::option_chain::OptionVenue::None));
         bar.has_curve.set(crate::curve::spec_of(&symbol).is_some());
+        enable("curve", bar.has_curve.get());
         apply_panels(&bar.panel_buttons, bar.has_curve.get(), bar.level.get());
         *bar.shown.borrow_mut() = symbol;
         lists::select_current(state, ui);
@@ -343,7 +351,16 @@ fn fit(ui: &Rc<Ui>) {
     let state = crate::windows::all().into_iter().find(|(_, u)| Rc::ptr_eq(u, ui)).map(|(s, _)| s);
     // The header's own natural width is no guide: it keeps its two sides equal around the (empty) title.
     let nat = |w: &gtk::Widget| if w.is_visible() { w.measure(gtk::Orientation::Horizontal, -1).1 } else { 0 };
-    let fits = || nat(ui.bar.start.upcast_ref()) + nat(ui.bar.quote.upcast_ref()) + nat(ui.bar.reload.upcast_ref()) + END_ROOM <= width;
+    // The header's end as it is (the quote, reload, the main menu and the window's own buttons, which the desktop's
+    // theme sizes: Ubuntu's are wider than Adwaita's), plus the header's padding and spacing.
+    let end = ui.bar.reload.parent();
+    let fits = || {
+        let end = match &end {
+            Some(e) => nat(e) + END_PADDING,
+            None => nat(ui.bar.quote.upcast_ref()) + nat(ui.bar.reload.upcast_ref()) + END_ROOM,
+        };
+        nat(ui.bar.start.upcast_ref()) + end <= width
+    };
     let mut level = 0;
     loop {
         apply(ui, level);

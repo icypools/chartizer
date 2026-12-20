@@ -96,6 +96,9 @@ pub(crate) fn is_currency(s: &str) -> bool {
 /// A commodity's other name as its continuous contract (USOIL → CL1!, SILVER → SI1!, WHEAT → ZW1!; an exchange prefix
 /// dropped): the one name every list, flag and search shows for that future. Anything else unchanged.
 pub fn contract_symbol(sym: &str) -> String {
+    if let Some(n) = index_row_name(sym) {
+        return n.to_string();
+    }
     let u = sym.to_uppercase();
     let body = u.rsplit(':').next().unwrap_or("");
     match yahoo_alias(body).and_then(|y| y.strip_suffix("=F")) {
@@ -538,7 +541,7 @@ pub const INDEX_FAMILIES: [IndexFamily; 15] = [
     },
     IndexFamily {
         name: "S&P 500",
-        aliases: &["US500", "SPX500", "SP500", "USA500", "SPX500USD", "US500USD"],
+        aliases: &["SPX500", "US500", "SP500", "USA500", "SPX500USD", "US500USD"],
         cash: "SPX",
         futures: Some("ES1!"),
         perp: Some("HYPERLIQUID:SP500USD.P"),
@@ -707,6 +710,22 @@ pub fn feed_family(raw: &str) -> Option<&'static IndexFamily> {
         return None;
     }
     INDEX_FAMILIES.iter().find(|f| f.aliases.contains(&sym))
+}
+
+/// The one name a stock index goes by in lists and search (its first alias: SPX500, NAS100, US30, US2000, JP225,
+/// KR200), for any of its broker names or its cash index (SPX, ^GSPC, NDX …): the source pill picks perpetual, futures
+/// or cash. None for anything else: a symbol pinned to an exchange stays its own row, commodities go by their contract
+/// (`contract_symbol`).
+pub fn index_row_name(raw: &str) -> Option<&'static str> {
+    let f = feed_family(raw).or_else(|| {
+        // A cash index pinned to an exchange (TVC:SPX) stays a row of its own.
+        let b = raw.trim().to_uppercase();
+        if b.contains(':') {
+            return None;
+        }
+        INDEX_FAMILIES.iter().find(|f| !f.is_commodity() && (f.cash == b || f.aliases.iter().any(|a| yahoo_alias(a) == Some(b.as_str()))))
+    })?;
+    (!f.is_commodity()).then(|| f.aliases[0])
 }
 
 /// "Hyperliquid perp (trade.xyz XYZ100)", "CME NQ futures", "Nasdaq 100 cash index".

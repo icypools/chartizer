@@ -121,3 +121,27 @@ fn results_rank_exact_then_stocks_then_futures_then_crypto() {
     let order: Vec<&str> = v.iter().map(|h| h.symbol.as_str()).collect();
     assert_eq!(order, ["MU", "MUB", "MUFG", "AMUB", "MU1!", "^MUX", "COINBASE:MUUSD", "HYPERLIQUID:MUUSD.P"]);
 }
+
+#[test]
+fn one_hit_per_index() {
+    let syms = |q: &str| search_local(q, &[], now()).into_iter().map(|h| h.symbol).collect::<Vec<_>>();
+    // Any name of a stock index, its cash index too, finds it under its one name.
+    for (q, sym) in [("nas1", "NAS100"), ("us10", "NAS100"), ("ndx", "NAS100"), ("spx", "SPX500"), ("us50", "SPX500"), ("jp2", "JP225"), ("kr2", "KR200"), ("dji", "US30")] {
+        let s = syms(q);
+        assert!(s.contains(&sym.to_string()), "{q}: {s:?}");
+        assert!(!s.iter().any(|x| ["SPX", "NDX", "DJI", "US100", "US500"].contains(&x.as_str())), "{q}: {s:?}");
+    }
+    assert_eq!(search_local("spx500", &[], now())[0].name, "S&P 500");
+    // A commodity's broker name finds its contract.
+    assert!(syms("ukoi").contains(&"BZ1!".to_string()));
+}
+
+#[test]
+fn index_rows_merge() {
+    use chartizer_core::watchlist::one_row_each;
+    let rows = |v: &[&str]| one_row_each(v.iter().map(|s| s.to_string()).collect());
+    assert_eq!(rows(&["###INDICES", "SPX", "NDX", "SPX500", "NAS100", "US500", "^GSPC", "SPY"]), ["###INDICES", "SPX500", "NAS100", "SPY"]);
+    assert_eq!(rows(&["US100", "DJI", "RUT", "JP225", "USOIL", "CL1!"]), ["NAS100", "US30", "US2000", "JP225", "CL1!"]);
+    // Pinned to a source: its own row, as the user added it.
+    assert_eq!(rows(&["NAS100", "TVC:NDX", "NQ1!", "HYPERLIQUID:XYZ100USD.P"]), ["NAS100", "TVC:NDX", "NQ1!", "HYPERLIQUID:XYZ100USD.P"]);
+}
