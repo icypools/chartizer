@@ -38,10 +38,28 @@ fn map_of(text: &str) -> Map<String, Value> {
     serde_json::from_str::<Value>(text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
+/// The entry in the flags that says which names they were set by: "2" since GOLD and CORN are the listed stock and
+/// ETF (2026-12-20). Flags without it were set when GOLD and CORN meant the futures, and are read as GC1! and ZC1!,
+/// as a version 1 watchlist file is (watchlist.rs). It sits in the map itself, so it syncs with the flags.
+pub const VERSION_ENTRY: &str = "#version";
+
 /// The flags in a prefs.json text: symbol → color (string entries only).
 pub fn flags(prefs: &Map<String, Value>) -> Map<String, Value> {
-    // A flag set on a commodity's other name (USOIL) is the contract's (CL1!), as its row shows.
-    prefs.get(FLAGS_KEY).and_then(Value::as_object).map(|o| o.iter().filter(|(_, c)| c.is_string()).map(|(k, c)| (crate::symbols::contract_symbol(k), c.clone())).collect()).unwrap_or_default()
+    let Some(o) = prefs.get(FLAGS_KEY).and_then(Value::as_object) else { return Map::new() };
+    let old = !o.contains_key(VERSION_ENTRY);
+    o.iter()
+        .filter(|(k, c)| c.is_string() && k.as_str() != VERSION_ENTRY)
+        .map(|(k, c)| {
+            // A flag set on a commodity's other name (USOIL) is the contract's (CL1!), as its row shows.
+            let s = crate::symbols::contract_symbol(k);
+            let s = match s.as_str() {
+                "GOLD" if old => "GC1!".to_string(),
+                "CORN" if old => "ZC1!".to_string(),
+                _ => s,
+            };
+            (s, c.clone())
+        })
+        .collect()
 }
 
 /// The colors the person added, as "#RRGGBB".
@@ -119,6 +137,7 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
     if f.is_empty() {
         m.remove(FLAGS_KEY);
     } else {
+        f.insert(VERSION_ENTRY.into(), json!("2"));
         m.insert(FLAGS_KEY.into(), Value::Object(f));
     }
     if c.is_empty() {

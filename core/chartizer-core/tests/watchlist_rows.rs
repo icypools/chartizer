@@ -41,4 +41,11 @@ fn names_of_one_future_share_a_row() {
     assert!(prefs.contains("\"CL1!\""), "{prefs}");
     let old: serde_json::Map<String, serde_json::Value> = serde_json::from_str(r#"{"watchlist.flags": {"SILVER": "blue"}}"#).unwrap();
     assert_eq!(chartizer_core::flags::flags(&old).get("SI1!").and_then(|v| v.as_str()), Some("blue"));
+    // Flags set before GOLD and CORN were the stock and the ETF meant the futures; an edit writes them as such.
+    let before = r#"{"watchlist.flags": {"GOLD": "red", "CORN": "blue"}}"#;
+    let f = chartizer_core::flags::flags(&serde_json::from_str(before).unwrap());
+    assert_eq!((f.get("GC1!"), f.get("ZC1!"), f.get("GOLD")), (Some(&serde_json::json!("red")), Some(&serde_json::json!("blue")), None));
+    let after = chartizer_core::flags::edit(before, &serde_json::json!({"op": "set", "symbol": "GOLD", "color": "green"})).unwrap();
+    let v = chartizer_core::flags::view(&after);
+    assert_eq!((v["flags"]["GC1!"]["color"].as_str(), v["flags"]["ZC1!"]["color"].as_str(), v["flags"]["GOLD"]["color"].as_str(), v["count"].as_u64()), (Some("red"), Some("blue"), Some("green"), Some(3)));
 }

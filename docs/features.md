@@ -91,8 +91,8 @@ Where each platform stands: [parity.md](parity.md).
 - Watchlists with sections, drag-to-reorder lists and rows, resizable columns, ticker logos, delayed-feed badges
 - A future is one row under its contract symbol: USOIL, UKOIL, SILVER or WHEAT, typed or in a saved list, shows as
   CL1!, BZ1!, SI1! or ZW1! (its flag too); the old names still find it in search. A name that is also a listed
-  ticker is the ticker: GOLD is Gold.com's stock and CORN Teucrium's corn ETF (a list saved before 2026-12-20 reads
-  its GOLD and CORN as GC1! and ZC1!, the futures they meant then)
+  ticker is the ticker: GOLD is Gold.com's stock and CORN Teucrium's corn ETF (a list or flag saved before
+  2026-12-20 reads its GOLD and CORN as GC1! and ZC1!, the futures they meant then)
 - Watchlist: the chart's symbol has the app's soft capsule highlight; clicking a row never scrolls the list, and a
   symbol picked elsewhere (typed, searched, from MCP) is scrolled into view only when it's off-screen; ↑ / ↓ step
   through the symbols. Removing a row from the keyboard takes ⌘⌫ (a plain Delete no longer does).
