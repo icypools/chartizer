@@ -112,7 +112,7 @@ public sealed partial class MainWindow : Window
         void Inset() => TitleBar.Padding = new Thickness(0, 0, AppWindow.TitleBar.RightInset / (Root.XamlRoot?.RasterizationScale ?? 1.0), 0);
         Root.Loaded += (_, _) => Inset();
         AppWindow.Changed += (_, e) => { if (e.DidSizeChange) Inset(); };
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 900));
+        PlaceDefaultWindow();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "chartizer.ico"));
 
         OpenWindows.Add(this);

@@ -9,6 +9,18 @@ namespace Chartizer;
 /// the order they were opened in, the main window 1.</summary>
 public sealed partial class MainWindow
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    /// <summary>The first window: 1440 × 900 at 100 % (AppWindow takes pixels, so scaled by the display's scaling),
+    /// within the screen's work area and centred on it.</summary>
+    private void PlaceDefaultWindow()
+    {
+        var scale = Math.Max(1.0, GetDpiForWindow(WindowHandle) / 96.0);
+        var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
+        var (w, h) = ((int)Math.Min(1440 * scale, area.Width * 0.92), (int)Math.Min(900 * scale, area.Height * 0.92));
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+    }
+
     private const string MainWindowId = "main";
     /// <summary>The open windows, in window-number order.</summary>
     private static readonly List<MainWindow> OpenWindows = new();

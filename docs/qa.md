@@ -109,7 +109,7 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | Tick flash: the price only, in a pill (watchlist and the top quote) | – | – | – | – | – |
 | Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | – | – | – | – |
 | Error states: offline, a broker's sign-in ended, an unknown symbol | – | – | – | – | – |
-| HiDPI / Retina scale: text sharp, nothing overlaps | – | – | – | – | – |
+| HiDPI / Retina scale: text sharp, nothing overlaps, the first window a sensible size | – | – | 2026-12-20 | 2026-12-20 | – |
 
 ## Log
 
@@ -127,6 +127,8 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-20 | Linux | Toolbar cut off in a narrow window | 0d96673 |
 | 2026-12-20 | Linux | Scale pill and zone corner at the old cell's place after 16 charts → one | 7340144 |
 | 2026-12-20 | Windows | Data source took the toolbar; timeframes folded before panel buttons; Chg% cut off | c001880 |
-| 2026-12-20 | Linux, Windows | Dialogs ignored a click outside them | this commit |
-| 2026-12-20 | Linux, Windows | Chart menu lacked "Anchor VWAP here" and "Move price chart up / down"; the legend stayed over a pane moved above the price chart | this commit |
-| 2026-12-20 | Linux | Crypto and index source picker in the toolbar, not the chart's source pill | this commit |
+| 2026-12-20 | Linux, Windows | Dialogs ignored a click outside them | 3ee1cbb |
+| 2026-12-20 | Linux, Windows | Chart menu lacked "Anchor VWAP here" and "Move price chart up / down"; the legend stayed over a pane moved above the price chart | 3ee1cbb |
+| 2026-12-20 | Linux | Crypto and index source picker in the toolbar, not the chart's source pill | 3ee1cbb |
+| 2026-12-20 | Windows | First window two thirds of the intended size at 150 % scaling (sized in pixels), not centred | this commit |
+| 2026-12-20 | Windows | Saved zoom creeps in after a window resize followed by a chart change (candle width saved at the larger size) | open |
