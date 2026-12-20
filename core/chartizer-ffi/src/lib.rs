@@ -50,6 +50,11 @@ fn out(v: String) -> *mut c_char {
 /// handle twice does nothing too. The shells still serialize the calls on one handle (and free it under that lock).
 static LIVE: std::sync::Mutex<std::collections::BTreeSet<usize>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
 
+/// Tests run in parallel, and the allocator hands a freed chart's address to the next one: a test that checks a
+/// freed handle stays dead holds this for writing so no other test's chart lands on that address meanwhile.
+#[cfg(test)]
+pub(crate) static NEW_CHARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 pub(crate) fn live(h: *mut Session) -> bool {
     !h.is_null() && LIVE.lock().map(|l| l.contains(&(h as usize))).unwrap_or(false)
 }
@@ -75,6 +80,8 @@ pub extern "C" fn cz_version() -> *mut c_char {
 
 #[no_mangle]
 pub extern "C" fn cz_chart_new(dark: i32) -> *mut Session {
+    #[cfg(test)]
+    let _no_new_chart_at_a_freed_address = NEW_CHARTS.read();
     let h = Box::into_raw(Box::new(Session::new(dark != 0)));
     if let Ok(mut l) = LIVE.lock() {
         l.insert(h as usize);

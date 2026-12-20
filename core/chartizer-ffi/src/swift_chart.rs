@@ -471,6 +471,7 @@ mod tests {
     #[test]
     fn a_freed_chart_is_left_alone() {
         let h = crate::cz_chart_new(0);
+        let _alone = crate::NEW_CHARTS.write();
         assert!(crate::live(h));
         let state = std::ffi::CString::new(r#"{"symbol":"AAPL","interval":"D"}"#).unwrap();
         crate::cz_chart_free(h);
