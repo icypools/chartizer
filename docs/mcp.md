@@ -51,13 +51,14 @@ The agent gets one tool for each feature:
   e.g. "Yahoo · pre-market", "E*TRADE · after hours · Yahoo history", "Coinbase · BTC/USD · spot · live"), `set_data_sources` (order, on / off: only a connected broker can be switched on),
   `disconnect_broker`. Connecting and reconnecting need your keys and sign-in, in the app only.
 - **Portfolios:** `list_portfolios`, `create_portfolio` (`from_watchlist` holds a watchlist's symbols, equally
-  weighted), `update_portfolio`, `delete_portfolio`,
+  weighted; `from_basket` a sector fund's members, `xlk`, `xlf` …, weighted by market cap), `update_portfolio`, `delete_portfolio`,
   `get_portfolio_series` (value, drifted weights, P&L, rebalances, the geometric index, optionally net dollar volume);
   `get_net_volume` for any symbol or portfolio (venues counted and filtered); `add_indicator` / `update_indicator` take
   the Net Dollar Volume options (`mode`, `all_venues`, `perps`, `filter_outliers`, `exclude_venues`); `open_panel` with `portfolio`.
 - **Screener:** `list_screens` (yours and the built-in ones), `list_screen_fields` (what a filter can be on, with
   units and choices), `run_screen` (a saved or built-in screen by `name`, or one described in the call: `universe`
-  `us_stocks` / `us_etfs` / `watchlist:<name>`, `filters` such as `{"field": "market_cap", "min": "10B"}`, `sort`,
+  `us_stocks` / `us_etfs` / `sp500` / `nasdaq100` / a sector fund such as `xlk` / `watchlist:<name>`, `timeframe`
+  `1h` / `1d` / `1w` for the technical filters, `filters` such as `{"field": "market_cap", "min": "10B"}`, `sort`,
   `desc`, `limit`; the answer has the matching symbols, ready for `watchlist_add` or `set_symbol`), `save_screen`,
   `rename_screen`, `delete_screen`; `open_panel` with `screener` (`query`: the screen to open).
 - **Price axis:** `get_price_scale`, `set_price_scale` (auto-fit, or a stretch and shift of the fitted range; also per indicator pane).

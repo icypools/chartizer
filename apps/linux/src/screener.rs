@@ -48,7 +48,7 @@ fn catalog(state: &Shared) -> Value {
 /// A screen of the catalog as the editor holds it: the bounds as text.
 fn draft_of(v: &Value) -> Value {
     let filters: Vec<Value> = v["filters"].as_array().into_iter().flatten().map(|f| json!({"field": f["field"], "min": f["minText"], "max": f["maxText"], "values": f["values"]})).collect();
-    json!({"id": v["id"], "name": v["name"], "builtin": v["builtin"], "universe": v["universe"], "sort": v["sort"], "desc": v["desc"], "filters": filters})
+    json!({"id": v["id"], "name": v["name"], "builtin": v["builtin"], "universe": v["universe"], "timeframe": v["timeframe"], "sort": v["sort"], "desc": v["desc"], "filters": filters})
 }
 
 /// The draft as the core reads it (a built-in screen's copy gets its own id).
@@ -400,7 +400,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let universes: Vec<(String, String)> = cat["universes"].as_array().into_iter().flatten().map(|u| (u["id"].as_str().unwrap_or("").to_string(), u["label"].as_str().unwrap_or("").to_string())).collect();
     let uni = gtk::DropDown::from_strings(&universes.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
-    uni.set_tooltip_text(Some("What to screen: US stocks, US ETFs or one of your watchlists"));
+    uni.set_tooltip_text(Some("What to screen: US stocks, US ETFs, an index or sector basket, or one of your watchlists"));
     uni.set_selected(universes.iter().position(|u| draft["universe"] == u.0.as_str()).unwrap_or(0) as u32);
     {
         let (ed, render) = (ed.clone(), render.clone());
@@ -412,6 +412,20 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
         });
     }
     top.append(&uni);
+    // The bars the technical filters are worked out on.
+    const TIMEFRAMES: [(&str, &str); 3] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly")];
+    let tf = gtk::DropDown::from_strings(&TIMEFRAMES.map(|t| t.1));
+    tf.set_tooltip_text(Some("The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"));
+    tf.set_selected(TIMEFRAMES.iter().position(|t| draft["timeframe"] == t.0).unwrap_or(1) as u32);
+    {
+        let ed = ed.clone();
+        tf.connect_selected_notify(move |d| {
+            if let Some(t) = TIMEFRAMES.get(d.selected() as usize) {
+                ed.borrow_mut().draft["timeframe"] = json!(t.0);
+            }
+        });
+    }
+    top.append(&tf);
     top.append(&gtk::Label::builder().label("Sort by").hexpand(true).xalign(1.0).css_classes(["dim-label"]).build());
     let sortable: Vec<(String, String)> = fields.iter().filter(|f| f["sortable"] == true).map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["label"].as_str().unwrap_or("").to_string())).collect();
     let sort = gtk::DropDown::from_strings(&sortable.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());

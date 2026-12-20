@@ -17,7 +17,7 @@ pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
 /// The screen an ad hoc call describes (`universe`, `filters`, `sort`, `desc`).
 fn described(a: &Args, name: Option<String>) -> Value {
     let mut v = json!({"filters": a.0.get("filters").cloned().unwrap_or(json!([]))});
-    for k in ["universe", "sort", "desc"] {
+    for k in ["universe", "timeframe", "sort", "desc"] {
         if let Some(x) = a.0.get(k).filter(|x| !x.is_null()) {
             v[k] = x.clone();
         }

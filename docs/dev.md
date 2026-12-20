@@ -55,7 +55,11 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   prefs.json "screener.screens"; core/chartizer-data/src/screener.rs: the run). A market screen posts the filters
   Yahoo's screener knows to it (250 rows a page, up to 2,000), then checks the rest on the quote rows and, for the
   filters on price history, on a year of daily bars for the first 300 candidates (cached 10 minutes); a watchlist
-  screen quotes the list's symbols. The shells call `screener` (the catalog), `screenerEdit` and `screenerRun`.
+  or basket screen quotes the list's symbols (baskets.rs: the S&P 500 with each stock's sector fund and the
+  Nasdaq-100, in baskets.txt, rewritten from Wikipedia's tables by `scripts/update-baskets.py`). A screen's
+  `timeframe` (1h, 1d, 1w) picks the bars for the fields in `TIMEFRAMED`: three months of hours or five years of
+  weeks instead of the year of days, which performance always uses. `basketHoldings` gives a sector basket as
+  holdings weighted by market cap, for portfolioEdit's "new" (`holdings`). The shells call `screener` (the catalog), `screenerEdit` and `screenerRun`.
   Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with
   `CHARTIZER_POPUP=screener`; iPhone `CHARTIZER_SHEET=screener`; Android extras `popup=screener`, `screener=<name>`);
   with `CHARTIZER_DEMO` the run answers twelve made-up rows. `CHARTIZER_PRESS_QUIT=<seconds>` (Mac) presses ⌘Q that

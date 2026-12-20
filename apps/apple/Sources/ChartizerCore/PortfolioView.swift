@@ -101,7 +101,7 @@ struct PortfolioView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Text("Click a portfolio to chart it; \(Image(systemName: "pencil")) edits it. \(Image(systemName: "list.bullet.rectangle")) starts one from a watchlist: its symbols, equally weighted. Saved portfolios are also in the Portfolios watchlist.")
+                Text("Click a portfolio to chart it; \(Image(systemName: "pencil")) edits it. \(Image(systemName: "list.bullet.rectangle")) starts one from a watchlist or a sector basket. Saved portfolios are also in the Portfolios watchlist.")
                     .font(.caption).foregroundStyle(.secondary).padding(10)
             }
             .listStyle(.sidebar)
@@ -116,7 +116,7 @@ struct PortfolioView: View {
             HStack(spacing: 4) {
                 Button { newPortfolio() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help("New portfolio")
                 Menu { fromWatchlistItems } label: { Image(systemName: "list.bullet.rectangle").frame(width: 22, height: 20) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("New portfolio from a watchlist: its symbols, equally weighted")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("New portfolio from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap)")
                 Button { if let s = saved { duplicate(s) } } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
                     .help("Duplicate").disabled(saved == nil)
                 Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help("Delete").disabled(saved == nil)
@@ -340,11 +340,31 @@ struct PortfolioView: View {
         draft = Portfolio(name: store.newPortfolioName(list.name), holdings: hs)
     }
 
-    /// "From watchlist": the lists that hold symbols (not the Portfolios list itself).
+    /// A sector fund's members (the S&P 500's stocks of that sector), weighted by market cap from their quotes.
+    private func newPortfolio(fromBasket id: String) {
+        Task {
+            guard let r: [String: Any] = try? await RustData.call("basketHoldings", ["basket": id]) else { return }
+            let hs = ((r["holdings"] as? [[String: Any]]) ?? [])
+                .compactMap { h in (h["symbol"] as? String).map { Holding(symbol: $0, weight: (h["weight"] as? NSNumber)?.doubleValue ?? 0) } }
+            guard !hs.isEmpty else { return }
+            selected = nil
+            draft = Portfolio(name: store.newPortfolioName(r["name"] as? String ?? id.uppercased()), holdings: hs)
+        }
+    }
+
+    /// "From watchlist": the lists that hold symbols (not the Portfolios list itself), then the sector baskets.
     @ViewBuilder private var fromWatchlistItems: some View {
         ForEach(store.watchlists.filter { l in l.symbols.contains { !$0.hasPrefix("PF:") && !$0.hasPrefix("PFGEO:") && !$0.hasPrefix("###") } }) { l in
             Button(l.name) { newPortfolio(from: l) }
         }
+        Menu("Sector baskets") {
+            ForEach(sectorBaskets, id: \.id) { b in Button(b.label) { newPortfolio(fromBasket: b.id) } }
+        }
+    }
+
+    private var sectorBaskets: [(id: String, label: String)] {
+        let v: [String: Any] = RustCore.call("baskets", [:]) ?? [:]
+        return ((v["baskets"] as? [[String: Any]]) ?? []).filter { $0["sector"] as? Bool == true }.map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
     }
 
     private func newPortfolio() {

@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         // New from a watchlist: its symbols, equally weighted (the core resolves the list).
         var fromBtn = new Button { Content = new FontIcon { Glyph = "\uE8FD", FontSize = 12 } };
-        ToolTipService.SetToolTip(fromBtn, "New portfolio from a watchlist: its symbols, equally weighted");
+        ToolTipService.SetToolTip(fromBtn, "New portfolio from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap)");
         tools.Children.Add(newBtn); tools.Children.Add(fromBtn); tools.Children.Add(dupBtn); tools.Children.Add(delBtn);
         left.Children.Add(tools);
         Grid.SetRow(list, 1);
@@ -212,7 +212,26 @@ public sealed partial class MainWindow
                 }
             }
             catch (System.Text.Json.JsonException) { }
-            if (menu.Items.Count > 0) menu.ShowAt(fromBtn);
+            // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
+            var sectors = new MenuFlyoutSubItem { Text = "Sector baskets" };
+            foreach (var b in (Call(new JsonObject { ["fn"] = "baskets" })?["baskets"] as JsonArray ?? new JsonArray()).Where(b => (bool?)b?["sector"] == true))
+            {
+                var bid = (string?)b!["id"] ?? "";
+                var item = new MenuFlyoutItem { Text = (string?)b["label"] ?? bid };
+                item.Click += (_, _) =>
+                {
+                    var req = new JsonObject { ["fn"] = "basketHoldings", ["basket"] = bid, ["demo"] = demo }.ToJsonString();
+                    _ = Ci.Run(() => Native.Call(req)).ContinueWith(t => DispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (!t.IsCompletedSuccessfully || JsonNode.Parse(t.Result) is not JsonObject h || h["holdings"] is not JsonArray hs) return;
+                        Edit(new JsonObject { ["op"] = "new", ["name"] = (string?)h["name"], ["holdings"] = hs.DeepClone() });
+                        Render();
+                    }));
+                };
+                sectors.Items.Add(item);
+            }
+            menu.Items.Add(sectors);
+            menu.ShowAt(fromBtn);
         };
         dupBtn.Click += (_, _) => { Edit(new JsonObject { ["op"] = "duplicate", ["id"] = id }); Render(); };
         delBtn.Click += (_, _) =>

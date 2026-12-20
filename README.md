@@ -93,12 +93,13 @@ A line not yet seen working on every platform says where it was seen.
 
 **Portfolios**
 - Portfolios charted as symbols (`PF:NAME`): weights, long and short, rebalancing, dividends, other currencies
-- A new portfolio from a watchlist: its symbols, equally weighted, then edited like any other
+- A new portfolio from a watchlist (equally weighted) or a sector basket such as XLK (weighted by market cap)
 - A portfolio list with returns and each holding's P&L *(seen on: Mac, Linux, Windows, Android)*
 
 **Screener**
-- A stock screener over US stocks, US ETFs or one of your watchlists: filters on price, volume, fundamentals and
-  technicals, ten built-in screens, your own saved ones, and the matches sent to the chart or a watchlist
+- A stock screener over US stocks, US ETFs, the S&P 500, the Nasdaq 100, a sector basket (XLK, XLF …) or one of your
+  watchlists: filters on price, volume, fundamentals and technicals (on hourly, daily or weekly bars), ten built-in
+  screens, your own saved ones, and the matches sent to the chart or a watchlist
 
 **Settings and sync**
 - Themes in light and dark, following the system; custom themes with an editor, export and import *(seen on: Mac,

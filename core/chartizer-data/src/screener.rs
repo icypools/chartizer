@@ -117,15 +117,22 @@ fn list_rows(symbols_in: &[String]) -> Result<Vec<Row>, DataError> {
         .collect())
 }
 
-fn metrics_for(symbol: &str) -> Option<Metrics> {
+/// The technical numbers of one symbol on a timeframe's bars: a year of days, three months of hours, five years of weeks.
+fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
     let now = net::now();
-    if let Some((t, m)) = bars_mem().lock().ok().and_then(|g| g.get(symbol).cloned()) {
+    let key = format!("{symbol}|{timeframe}");
+    if let Some((t, m)) = bars_mem().lock().ok().and_then(|g| g.get(&key).cloned()) {
         if now - t < BARS_TTL {
             return Some(m);
         }
     }
-    let r = crate::chart(symbol, "1y", "1d", false).ok()?;
-    let m = bar_metrics(&crate::parse_yahoo_bars(&r));
+    let (range, interval) = match timeframe {
+        "1h" => ("3mo", "60m"),
+        "1w" => ("5y", "1wk"),
+        _ => ("1y", "1d"),
+    };
+    let r = crate::chart(symbol, range, interval, false).ok()?;
+    let m = bar_metrics(&crate::parse_yahoo_bars(&r), timeframe);
     if m.is_empty() {
         return None;
     }
@@ -133,13 +140,20 @@ fn metrics_for(symbol: &str) -> Option<Metrics> {
         if g.len() > 4000 {
             g.retain(|_, v| now - v.0 < BARS_TTL);
         }
-        g.insert(symbol.to_string(), (now, m.clone()));
+        g.insert(key, (now, m.clone()));
     }
     Some(m)
 }
 
-/// Adds the numbers from daily bars to each row, twelve symbols at a time.
-fn add_bars(rows: &mut [Row]) {
+/// Adds the numbers from bars to each row, twelve symbols at a time: the screen's timeframe for the technical ones
+/// (the quote's daily averages go first, so a symbol without bars doesn't pass on them), daily bars for performance.
+fn add_bars(screen: &Screen, rows: &mut [Row]) {
+    let (tf, daily) = (screen.timeframe, screen.needs_daily());
+    if tf != "1d" {
+        for r in rows.iter_mut() {
+            r.v.retain(|k, _| !chartizer_core::screener::TIMEFRAMED.contains(k));
+        }
+    }
     let next = std::sync::atomic::AtomicUsize::new(0);
     let syms: Vec<String> = rows.iter().map(|r| r.symbol.clone()).collect();
     let found: Vec<(usize, Metrics)> = std::thread::scope(|s| {
@@ -150,7 +164,11 @@ fn add_bars(rows: &mut [Row]) {
                     loop {
                         let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let Some(sym) = syms.get(i) else { break };
-                        if let Some(m) = metrics_for(sym) {
+                        let mut m = if tf != "1d" { metrics_for(sym, tf).unwrap_or_default() } else { vec![] };
+                        if daily {
+                            m.extend(metrics_for(sym, "1d").unwrap_or_default().into_iter().filter(|x| tf == "1d" || x.0.starts_with("perf_")));
+                        }
+                        if !m.is_empty() {
                             out.push((i, m));
                         }
                     }
@@ -163,6 +181,17 @@ fn add_bars(rows: &mut [Row]) {
     for (i, m) in found {
         rows[i].add_bars(&m);
     }
+}
+
+/// A sector basket as a portfolio's holdings, `{"name", "holdings": [{symbol, weight}]}`: weighted by market cap from
+/// the members' quotes, equally when there are none (offline, demo).
+pub fn basket_holdings(id: &str, demo: bool) -> Result<Value, String> {
+    use chartizer_core::baskets;
+    let id = baskets::find(id).filter(|b| baskets::BASKETS.iter().any(|x| x.0 == *b && x.2)).ok_or("from_basket: a sector fund (xlc, xly, xlp, xle, xlf, xlv, xli, xlb, xlre, xlk, xlu)")?;
+    let syms = baskets::symbols(id);
+    let caps: HashMap<String, f64> = if demo { HashMap::new() } else { list_rows(&syms).unwrap_or_default().into_iter().filter_map(|r| r.v.get("market_cap").map(|c| (r.symbol, *c))).collect() };
+    let hs = chartizer_core::portfolios::cap_holdings(&syms, &caps);
+    Ok(json!({"name": baskets::label(id), "holdings": hs.into_iter().map(|(s, w)| json!({"symbol": s, "weight": w})).collect::<Vec<_>>()}))
 }
 
 fn count(n: usize) -> String {
@@ -183,12 +212,16 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
     let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
     let mut notes: Vec<String> = vec![];
     let mut server_total = None;
-    let mut rows = match screen.watchlist() {
-        Some(name) => {
-            let syms = watchlist.ok_or_else(|| DataError::BadResponse(format!("No watchlist named {name}")))?;
+    let basket = screen.basket();
+    let list = match screen.watchlist() {
+        Some(name) => Some(watchlist.ok_or_else(|| DataError::BadResponse(format!("No watchlist named {name}")))?),
+        None => basket.as_deref(),
+    };
+    let mut rows = match list {
+        Some(syms) => {
             let rows = list_rows(syms)?;
             if rows.is_empty() {
-                notes.push(format!("{name} has no symbols with quotes to screen"));
+                notes.push(format!("{} has no symbols with quotes to screen", screen.universe_label()));
             }
             rows
         }
@@ -209,20 +242,20 @@ pub fn run(screen: &Screen, watchlist: Option<&[String]>, limit: usize) -> Resul
                 notes.push(format!("The technical filters were checked on the first {} of {} candidates; add filters to narrow them", count(MAX_BARS), count(rows.len())));
                 rows.truncate(MAX_BARS);
             }
-            add_bars(&mut rows);
+            add_bars(screen, &mut rows);
             rows.retain(|r| screen.passes_bars(r));
             screen.sort_rows(&mut rows);
-        } else if screen.sort.src == chartizer_core::screener::Src::Bars {
+        } else if screen.from_bars(screen.sort) {
             if rows.len() > MAX_BARS {
                 notes.push(format!("Sorted the first {} of {} matches; add filters to narrow them", count(MAX_BARS), count(rows.len())));
                 rows.truncate(MAX_BARS);
             }
-            add_bars(&mut rows);
+            add_bars(screen, &mut rows);
             screen.sort_rows(&mut rows);
         } else {
             screen.sort_rows(&mut rows);
             rows.truncate(limit);
-            add_bars(&mut rows);
+            add_bars(screen, &mut rows);
         }
     } else {
         screen.sort_rows(&mut rows);

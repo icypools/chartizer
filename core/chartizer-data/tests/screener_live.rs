@@ -26,4 +26,20 @@ fn screens_live() {
     let wl = Screen::parse(&json!({"name": "List", "universe": "watchlist:Main", "filters": [{"field": "price", "min": 1}, {"field": "rsi", "min": 0}], "sort": "rsi"})).unwrap();
     let t = show(&wl, Some(&list));
     assert!(t["symbols"].as_array().unwrap().iter().any(|s| s == "AAPL"));
+    // Baskets: every member quoted (BRK.B among them), the technical filters on weekly and hourly bars.
+    let sp = Screen::parse(&json!({"name": "S&P", "universe": "sp500", "filters": [{"field": "market_cap", "min": "1B"}], "sort": "market_cap"})).unwrap();
+    let t = show(&sp, None);
+    assert!(t["matched"].as_u64().unwrap() > 480, "{}", t["matched"]);
+    let fin = Screen::parse(&json!({"name": "Financials", "universe": "XLF", "filters": [{"field": "price", "min": 1}], "sort": "market_cap"})).unwrap();
+    assert!(show(&fin, None)["symbols"].as_array().unwrap().iter().any(|s| s == "BRK.B"));
+    for tf in ["1w", "1h"] {
+        let s = Screen::parse(&json!({"name": tf, "universe": "nasdaq100", "timeframe": tf, "filters": [{"field": "vs_sma50", "min": 0}, {"field": "rsi", "min": 50}, {"field": "perf_1m", "min": -50}], "sort": "rsi"})).unwrap();
+        let t = show(&s, None);
+        assert!(t["count"].as_u64().unwrap() > 0);
+    }
+    let h = chartizer_data::screener::basket_holdings("xle", false).unwrap();
+    let hs = h["holdings"].as_array().unwrap();
+    println!("\n== {} {:?}", h["name"], hs.iter().take(5).collect::<Vec<_>>());
+    let total: f64 = hs.iter().map(|x| x["weight"].as_f64().unwrap()).sum();
+    assert!(hs.len() > 15 && total > 99.0 && total <= 100.0 && hs[0]["symbol"] == "XOM", "{total}");
 }

@@ -95,7 +95,12 @@ Where each platform stands: [parity.md](parity.md).
   units included), with a per-holding override. Saved portfolios also appear in an automatic, read-only
   **Portfolios** watchlist (right-click → Edit portfolio…)
 - Screener (the funnel button; in the chart menu on the phones): finds stocks by what you ask of them. A screen is a
-  universe (US stocks, US ETFs, or one of your watchlists), up to 20 filters and a sort. Filters, each a minimum, a
+  universe (US stocks, US ETFs, the S&P 500, the Nasdaq 100, the members of a sector fund such as XLK or XLF, or one
+  of your watchlists), a timeframe, up to 20 filters and a sort. The timeframe (hourly, daily or weekly; daily unless
+  you change it) is the bars the moving-average, RSI, ADR and ATR filters are worked out on: on a weekly screen
+  "above the 50-day average" means the 50-week one. Today's change, gap and volume are always the session's, and
+  performance over a week to a year keeps its calendar meaning. The index and sector members are a list that ships
+  with the app (`scripts/update-baskets.py` renews it). Filters, each a minimum, a
   maximum or both (amounts as 1.5B, 500M, 20K): price, change, gap, volume, average and relative volume, dollar
   volume, market cap, P/E, forward P/E, price to book, EPS, dividend yield, EPS and revenue growth, revenue, return on
   equity, margins, debt to equity, short interest, beta, shares, analyst rating, days to earnings, distance from the

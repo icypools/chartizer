@@ -31,18 +31,18 @@ public sealed partial class MainWindow
         JsonObject Draft(JsonObject s) => new()
         {
             ["id"] = (string?)s["id"], ["name"] = (string?)s["name"] ?? "", ["builtin"] = (bool?)s["builtin"] ?? false,
-            ["universe"] = (string?)s["universe"] ?? "us_stocks", ["sort"] = (string?)s["sort"], ["desc"] = (bool?)s["desc"] ?? true,
+            ["universe"] = (string?)s["universe"] ?? "us_stocks", ["timeframe"] = (string?)s["timeframe"] ?? "1d", ["sort"] = (string?)s["sort"], ["desc"] = (bool?)s["desc"] ?? true,
             ["filters"] = new JsonArray(Arr(s["filters"]).Select(f => (JsonNode?)new JsonObject
             {
                 ["field"] = (string?)f!["field"], ["min"] = (string?)f["minText"] ?? "", ["max"] = (string?)f["maxText"] ?? "",
                 ["values"] = f["values"]?.DeepClone() ?? new JsonArray(),
             }).ToArray()),
         };
-        JsonObject NewDraft() => new() { ["name"] = "New screen", ["builtin"] = false, ["universe"] = "us_stocks", ["desc"] = true, ["filters"] = new JsonArray() };
+        JsonObject NewDraft() => new() { ["name"] = "New screen", ["builtin"] = false, ["universe"] = "us_stocks", ["timeframe"] = "1d", ["desc"] = true, ["filters"] = new JsonArray() };
         // What the core takes: empty bounds left out.
         JsonObject ScreenJson(JsonObject d)
         {
-            var o = new JsonObject { ["name"] = (string?)d["name"], ["universe"] = (string?)d["universe"], ["desc"] = (bool?)d["desc"] ?? true };
+            var o = new JsonObject { ["name"] = (string?)d["name"], ["universe"] = (string?)d["universe"], ["timeframe"] = (string?)d["timeframe"] ?? "1d", ["desc"] = (bool?)d["desc"] ?? true };
             if ((string?)d["id"] is { Length: > 0 } id && (bool?)d["builtin"] != true) o["id"] = id;
             if ((string?)d["sort"] is { Length: > 0 } sort) o["sort"] = sort;
             var fs = new JsonArray();
@@ -285,6 +285,14 @@ public sealed partial class MainWindow
             uni.SelectedIndex = Math.Max(0, universes.FindIndex(u => string.Equals(u.Item1, (string?)draft["universe"], StringComparison.OrdinalIgnoreCase)));
             uni.SelectionChanged += (_, _) => { if (uni.SelectedIndex >= 0) draft["universe"] = universes[uni.SelectedIndex].Item1; };
             top.Children.Add(uni);
+            // The bars the moving-average, RSI, ADR and ATR filters are worked out on.
+            var frames = new[] { ("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly") };
+            var frame = new ComboBox { Header = "Technicals on", MinWidth = 110 };
+            foreach (var t in frames) frame.Items.Add(t.Item2);
+            frame.SelectedIndex = Math.Max(0, Array.FindIndex(frames, t => t.Item1 == ((string?)draft["timeframe"] ?? "1d")));
+            frame.SelectionChanged += (_, _) => { if (frame.SelectedIndex >= 0) draft["timeframe"] = frames[frame.SelectedIndex].Item1; };
+            ToolTipService.SetToolTip(frame, "On Weekly, the 50-day average is the 50-week one");
+            top.Children.Add(frame);
             var sortable = fields.Where(f => (bool?)f["sortable"] == true).ToList();
             var sort = new ComboBox { Header = "Sort by", MinWidth = 180 };
             foreach (var f in sortable) sort.Items.Add((string?)f["label"]);

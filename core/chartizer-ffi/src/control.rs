@@ -705,6 +705,17 @@ fn apply_default(s: &mut Session, id: &str, d: &chartizer_core::records::StudyRe
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
+    // create_portfolio from_basket: the sector's members, weighted by market cap, stand in for `holdings`.
+    let with_basket;
+    let a = match a.str("from_basket").filter(|_| name == "create_portfolio" && !a.0["holdings"].is_array()) {
+        Some(b) => {
+            let mut v = a.0.clone();
+            v["holdings"] = chartizer_data::screener::basket_holdings(&b, ctx.demo)?["holdings"].take();
+            with_basket = v;
+            &Args(&with_basket)
+        }
+        None => a,
+    };
     if let Some(r) = cells::run(ctx, name, a) {
         return r;
     }

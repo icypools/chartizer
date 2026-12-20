@@ -59,6 +59,19 @@ pub fn equal_holdings(symbols: &[String]) -> Vec<(String, f64)> {
     syms.into_iter().map(|s| (s, w)).collect()
 }
 
+/// A basket's members as holdings weighted by market cap, as an index fund holds them (percent, two decimals,
+/// rounded down). Members without a cap are left out; with no caps at all (offline), equal weights.
+pub fn cap_holdings(symbols: &[String], caps: &std::collections::HashMap<String, f64>) -> Vec<(String, f64)> {
+    let with: Vec<(&String, f64)> = symbols.iter().filter_map(|s| caps.get(s).filter(|c| **c > 0.0).map(|c| (s, *c))).collect();
+    let total: f64 = with.iter().map(|x| x.1).sum();
+    if with.is_empty() {
+        return equal_holdings(symbols);
+    }
+    let mut out: Vec<(String, f64)> = with.into_iter().map(|(s, c)| (s.clone(), (c / total * 10_000.0).floor() / 100.0)).filter(|x| x.1 > 0.0).collect();
+    out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+    out
+}
+
 impl SavedPortfolio {
     /// A new portfolio as the editor starts one: SPY 60 % and TLT 40 %, bought a year ago.
     pub fn new(id: String, name: &str, now: f64) -> SavedPortfolio {
@@ -380,6 +393,17 @@ impl PortfoliosFile {
                         return Err("That watchlist has no symbols to hold.".into());
                     }
                     p.holdings = hs.into_iter().map(|(symbol, weight)| SavedHolding { id: watchlist::new_id(), holding: Holding { symbol, weight, short: false, currency: None } }).collect();
+                }
+                // "holdings" ([{symbol, weight}]: a sector basket's, from `basketHoldings`): held as given.
+                if let Some(list) = op.get("holdings").and_then(Value::as_array) {
+                    let hs: Vec<SavedHolding> = list
+                        .iter()
+                        .filter_map(|h| Some(SavedHolding { id: watchlist::new_id(), holding: Holding { symbol: h["symbol"].as_str()?.to_uppercase(), weight: h["weight"].as_f64()?, short: false, currency: None } }))
+                        .collect();
+                    if hs.is_empty() {
+                        return Err("That basket has no symbols to hold.".into());
+                    }
+                    p.holdings = hs;
                 }
                 self.portfolios.push(p);
                 Ok(Some(pid))

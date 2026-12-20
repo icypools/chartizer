@@ -36,10 +36,12 @@ private data class DraftFilter(val field: String, val min: String = "", val max:
 private data class Draft(
     val id: String? = null, val name: String = "New screen", val builtin: Boolean = false, val universe: String = "us_stocks",
     val sort: String? = null, val desc: Boolean = true, val filters: List<DraftFilter> = emptyList(),
+    /** The bars the technical filters are worked out on: "1h", "1d" or "1w". */
+    val timeframe: String = "1d",
 ) {
     /** What the core takes: empty bounds left out. */
     fun json(): JSONObject {
-        val o = JSONObject().put("name", name.trim()).put("universe", universe).put("desc", desc)
+        val o = JSONObject().put("name", name.trim()).put("universe", universe).put("timeframe", timeframe).put("desc", desc)
         if (id != null && !builtin) o.put("id", id)
         if (sort != null) o.put("sort", sort)
         val fs = JSONArray()
@@ -57,6 +59,7 @@ private data class Draft(
         fun of(s: JSONObject) = Draft(
             id = s.optString("id").takeIf { it.isNotEmpty() }, name = s.optString("name"), builtin = s.optBoolean("builtin"),
             universe = s.optString("universe", "us_stocks"), sort = s.optString("sort").takeIf { it.isNotEmpty() }, desc = s.optBoolean("desc", true),
+            timeframe = s.optString("timeframe", "1d"),
             filters = s.optJSONArray("filters").objects().map { DraftFilter(it.optString("field"), it.optString("minText"), it.optString("maxText"), it.optJSONArray("values").strings()) },
         )
     }
@@ -195,6 +198,13 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                     OutlinedButton(onClick = { uniMenu = true }) { Text("Universe: ${universes.firstOrNull { it.optString("id").equals(d.universe, true) }?.optString("label") ?: d.universe}") }
                     DropdownMenu(uniMenu, { uniMenu = false }) {
                         for (u in universes) DropdownMenuItem(text = { Text(u.optString("label")) }, leadingIcon = { CheckMark(u.optString("id").equals(d.universe, true)) }, onClick = { uniMenu = false; draft = d.copy(universe = u.optString("id")) })
+                    }
+                }
+                // The bars the moving-average, RSI, ADR and ATR filters are worked out on (the 50-day average is the 50-week one on Weekly).
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val frames = listOf("1h" to "Hourly", "1d" to "Daily", "1w" to "Weekly")
+                    frames.forEachIndexed { i, (id, title) ->
+                        SegmentedButton(selected = d.timeframe == id, onClick = { draft = d.copy(timeframe = id) }, shape = SegmentedButtonDefaults.itemShape(i, frames.size)) { Text(title, fontSize = 12.sp) }
                     }
                 }
                 Text("Filters", style = MaterialTheme.typography.titleMedium)

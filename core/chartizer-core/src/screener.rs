@@ -116,6 +116,10 @@ pub const US_STOCKS: &str = "us_stocks";
 pub const US_ETFS: &str = "us_etfs";
 const WATCHLIST: &str = "watchlist:";
 
+/// The technical numbers that follow a screen's timeframe: on an hourly screen the "50-day average" is the 50-hour
+/// one. Performance and the 52-week numbers keep their calendar meaning.
+pub const TIMEFRAMED: [&str; 9] = ["rsi", "vs_ema10", "vs_sma20", "vs_ema21", "vs_sma50", "vs_sma200", "sma50_vs_200", "adr", "atr_pct"];
+
 pub fn field(id: &str) -> Option<&'static Field> {
     let l = id.trim().to_lowercase();
     FIELDS.iter().find(|f| f.id == l || f.label.to_lowercase() == l || f.short.to_lowercase() == l)
@@ -161,8 +165,10 @@ impl std::fmt::Debug for Field {
 pub struct Screen {
     pub id: String,
     pub name: String,
-    /// "us_stocks", "us_etfs" or "watchlist:<name>".
+    /// "us_stocks", "us_etfs", a basket's id (baskets.rs: "sp500", "xlk" …) or "watchlist:<name>".
     pub universe: String,
+    /// The bars the technical filters are worked out on (`TIMEFRAMED`): "1h", "1d" or "1w".
+    pub timeframe: &'static str,
     pub filters: Vec<Filter>,
     pub sort: &'static Field,
     pub desc: bool,
@@ -297,7 +303,10 @@ impl Screen {
                     "us_stocks" | "stocks" | "us" => US_STOCKS.to_string(),
                     "us_etfs" | "etfs" => US_ETFS.to_string(),
                     _ if l.starts_with(WATCHLIST) && u.len() > WATCHLIST.len() => format!("{WATCHLIST}{}", u[WATCHLIST.len()..].trim()),
-                    _ => return Err("universe: us_stocks, us_etfs or watchlist:<name>".into()),
+                    _ => match crate::baskets::find(u) {
+                        Some(b) => b.to_string(),
+                        None => return Err("universe: us_stocks, us_etfs, sp500, nasdaq100, a sector fund (xlk, xlf …) or watchlist:<name>".into()),
+                    },
                 }
             }
         };
@@ -323,14 +332,20 @@ impl Screen {
             id: st("id").unwrap_or("").to_string(),
             name: st("name").unwrap_or("").chars().take(60).collect(),
             universe,
+            timeframe: match st("timeframe").map(|t| t.to_lowercase()).as_deref() {
+                None | Some("1d" | "d" | "daily" | "day") => "1d",
+                Some("1h" | "h" | "60m" | "hourly" | "hour") => "1h",
+                Some("1w" | "w" | "1wk" | "weekly" | "week") => "1w",
+                Some(_) => return Err("timeframe: 1h, 1d or 1w".into()),
+            },
             filters,
             sort,
             desc: v["desc"].as_bool().unwrap_or(true),
             builtin: false,
         };
-        if s.watchlist().is_some() {
+        if s.is_list() {
             if let Some(x) = s.filters.iter().find(|x| x.field.src == Src::Server) {
-                return Err(format!("{} can only filter US stocks, not a watchlist", x.field.label));
+                return Err(format!("{} can only filter the US stocks universe, not a list of symbols", x.field.label));
             }
         }
         if s.universe == US_ETFS {
@@ -342,7 +357,46 @@ impl Screen {
     }
 
     pub fn to_json(&self) -> Value {
-        json!({"id": self.id, "name": self.name, "universe": self.universe, "filters": self.filters.iter().map(Filter::to_json).collect::<Vec<_>>(), "sort": self.sort.id, "desc": self.desc})
+        let mut v = json!({"id": self.id, "name": self.name, "universe": self.universe, "filters": self.filters.iter().map(Filter::to_json).collect::<Vec<_>>(), "sort": self.sort.id, "desc": self.desc});
+        if self.timeframe != "1d" {
+            v["timeframe"] = json!(self.timeframe);
+        }
+        v
+    }
+
+    /// The basket's members, for a screen on one (baskets.rs).
+    pub fn basket(&self) -> Option<Vec<String>> {
+        Some(crate::baskets::symbols(&self.universe)).filter(|s| !s.is_empty())
+    }
+
+    /// Whether the screen runs on a list of symbols (a watchlist or a basket) rather than the whole market.
+    pub fn is_list(&self) -> bool {
+        self.watchlist().is_some() || self.basket().is_some()
+    }
+
+    /// Whether the field's number comes from bars for this screen: always for `Src::Bars`, and for the averages the
+    /// quote has (50 and 200 days) when the screen's timeframe isn't daily.
+    pub fn from_bars(&self, f: &Field) -> bool {
+        f.src == Src::Bars || self.timeframe != "1d" && TIMEFRAMED.contains(&f.id)
+    }
+
+    /// A field's name on this screen: "Price vs 50-day average %" reads "50-week" on a weekly screen.
+    pub fn title(&self, f: &Field) -> String {
+        let unit = match self.timeframe {
+            "1h" if TIMEFRAMED.contains(&f.id) => ("hour", "hourly"),
+            "1w" if TIMEFRAMED.contains(&f.id) => ("week", "weekly"),
+            _ => return f.label.to_string(),
+        };
+        f.label.replace("-day", &format!("-{}", unit.0)).replace("days)", &format!("{}s)", unit.0)).replace("daily", unit.1)
+    }
+
+    fn filter_text(&self, x: &Filter) -> String {
+        x.text().replacen(x.field.label, &self.title(x.field), 1)
+    }
+
+    /// Whether the calendar performance numbers (always from daily bars) are needed.
+    pub fn needs_daily(&self) -> bool {
+        self.timeframe == "1d" || self.columns().iter().any(|x| x.id.starts_with("perf_") && x.src == Src::Bars)
     }
 
     /// The watchlist a screen runs on, when it does.
@@ -354,13 +408,19 @@ impl Screen {
         match self.watchlist() {
             Some(w) => format!("Watchlist: {w}"),
             None if self.universe == US_ETFS => "US ETFs".into(),
+            None if self.basket().is_some() => crate::baskets::label(&self.universe).into(),
             None => "US stocks".into(),
         }
     }
 
     /// "US stocks · Price ≥ 10 · Change % ≥ 4%".
     pub fn summary(&self) -> String {
-        std::iter::once(self.universe_label()).chain(self.filters.iter().map(Filter::text)).collect::<Vec<_>>().join(" · ")
+        let tf = match self.timeframe {
+            "1h" => Some("Hourly bars".to_string()),
+            "1w" => Some("Weekly bars".to_string()),
+            _ => None,
+        };
+        std::iter::once(self.universe_label()).chain(tf).chain(self.filters.iter().map(|x| self.filter_text(x))).collect::<Vec<_>>().join(" · ")
     }
 
     /// The table's value columns: the usual four, then every field filtered or sorted on that has a value to show.
@@ -379,7 +439,7 @@ impl Screen {
 
     /// Whether daily bars are needed (a filter, the sort or a column on a number worked out from them).
     pub fn needs_bars(&self) -> bool {
-        self.columns().iter().any(|x| x.src == Src::Bars)
+        self.columns().iter().any(|x| self.from_bars(x))
     }
 
     /// Whether some check can only be made here, on the rows Yahoo answered (so more rows than shown are needed).
@@ -389,22 +449,22 @@ impl Screen {
 
     /// The filters on the quote row's numbers.
     pub fn passes_row(&self, row: &Row) -> bool {
-        self.filters.iter().filter(|x| x.field.src == Src::Row).all(|x| x.holds(row))
+        self.filters.iter().filter(|x| x.field.src == Src::Row && !self.from_bars(x.field)).all(|x| x.holds(row))
     }
 
     /// The filters on numbers from bars (after `Row::add_bars`).
     pub fn passes_bars(&self, row: &Row) -> bool {
-        self.filters.iter().filter(|x| x.field.src == Src::Bars).all(|x| x.holds(row))
+        self.filters.iter().filter(|x| self.from_bars(x.field)).all(|x| x.holds(row))
     }
 
     pub fn has_bar_filters(&self) -> bool {
-        self.filters.iter().any(|x| x.field.src == Src::Bars)
+        self.filters.iter().any(|x| self.from_bars(x.field))
     }
 
     /// The body for Yahoo's screener: US listed stocks (or ETFs) with every filter it can apply itself, sorted by
     /// the screen's field when it knows it (else the most traded first). None for a watchlist screen.
     pub fn server_query(&self, offset: usize, size: usize) -> Option<Value> {
-        if self.watchlist().is_some() {
+        if self.is_list() {
             return None;
         }
         let etf = self.universe == US_ETFS;
@@ -476,7 +536,7 @@ impl Screen {
             .collect();
         json!({
             "name": self.name, "summary": self.summary(),
-            "columns": cols.iter().map(|c| json!({"id": c.id, "label": c.short, "title": c.label})).collect::<Vec<_>>(),
+            "columns": cols.iter().map(|c| json!({"id": c.id, "label": c.short, "title": self.title(c)})).collect::<Vec<_>>(),
             "rows": rows_json,
             "symbols": rows.iter().map(|r| r.symbol.clone()).collect::<Vec<_>>(),
             "count": rows.len(), "sort": self.sort.id, "desc": self.desc,
@@ -488,9 +548,9 @@ impl Screen {
     pub fn view(&self) -> Value {
         json!({
             "id": self.id, "name": self.name, "builtin": self.builtin, "universe": self.universe, "universeLabel": self.universe_label(),
-            "sort": self.sort.id, "desc": self.desc, "summary": self.summary(),
+            "sort": self.sort.id, "desc": self.desc, "summary": self.summary(), "timeframe": self.timeframe,
             "filters": self.filters.iter().map(|x| json!({
-                "field": x.field.id, "label": x.field.label, "text": x.text(), "values": x.values,
+                "field": x.field.id, "label": self.title(x.field), "text": self.filter_text(x), "values": x.values,
                 "min": x.min, "max": x.max,
                 "minText": x.min.map(amount_text).unwrap_or_default(), "maxText": x.max.map(amount_text).unwrap_or_default(),
             })).collect::<Vec<_>>(),
@@ -552,7 +612,7 @@ impl Row {
         Some(r)
     }
 
-    /// Adds the numbers worked out from daily bars (`bar_metrics`).
+    /// Adds the numbers worked out from bars (`bar_metrics`).
     pub fn add_bars(&mut self, m: &[(&'static str, f64)]) {
         for (k, x) in m {
             if x.is_finite() {
@@ -565,7 +625,7 @@ impl Row {
 /// The technical numbers from daily bars (oldest first, a year of them): RSI, distance from the 10 / 21-day EMA and
 /// the 20-day average, average daily range, ATR as a percent of price, and the change over a week (5 bars), a month
 /// (21), three (63) and six months (126) and since the last close of the year before.
-pub fn bar_metrics(bars: &[Bar]) -> Vec<(&'static str, f64)> {
+pub fn bar_metrics(bars: &[Bar], timeframe: &str) -> Vec<(&'static str, f64)> {
     let n = bars.len();
     let mut out = vec![];
     if n < 2 {
@@ -586,6 +646,13 @@ pub fn bar_metrics(bars: &[Bar]) -> Vec<(&'static str, f64)> {
     if n >= 20 {
         let w = &bars[n - 20..];
         out.push(("adr", w.iter().filter(|b| b.low > 0.0).map(|b| b.high / b.low - 1.0).sum::<f64>() / 20.0 * 100.0));
+    }
+    if timeframe != "1d" {
+        // The quote has these for days only.
+        let (a, b) = (end(ta::sma(&c, 50)), end(ta::sma(&c, 200)));
+        out.extend([("vs_sma50", vs(a)), ("vs_sma200", vs(b)), ("sma50_vs_200", (a / b - 1.0) * 100.0)]);
+        out.retain(|x| x.1.is_finite());
+        return out;
     }
     for (k, back) in [("perf_1w", 5), ("perf_1m", 21), ("perf_3m", 63), ("perf_6m", 126)] {
         if n > back && c[n - 1 - back] > 0.0 {
@@ -673,11 +740,13 @@ pub fn fields_json() -> Value {
 /// (`watchlists`: the names of the person's lists, each a universe).
 pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
     let mut universes = vec![json!({"id": US_STOCKS, "label": "US stocks"}), json!({"id": US_ETFS, "label": "US ETFs"})];
+    universes.extend(crate::baskets::BASKETS.iter().map(|b| json!({"id": b.0, "label": b.1})));
     universes.extend(watchlists.iter().map(|w| json!({"id": format!("{WATCHLIST}{w}"), "label": format!("Watchlist: {w}")})));
     json!({
         "saved": saved(&map_of(prefs_text)).iter().map(Screen::view).collect::<Vec<_>>(),
         "builtin": builtin().iter().map(Screen::view).collect::<Vec<_>>(),
         "fields": fields_json(), "groups": GROUPS, "universes": universes,
+        "timeframes": [{"id": "1h", "label": "Hourly"}, {"id": "1d", "label": "Daily"}, {"id": "1w", "label": "Weekly"}],
     })
 }
 

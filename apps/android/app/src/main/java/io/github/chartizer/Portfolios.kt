@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +49,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
     var editing by remember { mutableStateOf(startEditing) }
     var error by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     fun edit(op: JSONObject) {
         val r = call(JSONObject().put("fn", "portfolioEdit").put("file", text).put("op", op).put("watchlists", model.watchlistJson))?.let { JSONObject(it) } ?: return
         error = r.optString("error").takeIf { r.has("error") && it.isNotEmpty() }
@@ -71,7 +73,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                     // New from a watchlist: its symbols, equally weighted (the core resolves the list).
                     var fromMenu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { fromMenu = true }) { Icon(Icons.AutoMirrored.Filled.List, "New portfolio from a watchlist: its symbols, equally weighted") }
+                        IconButton(onClick = { fromMenu = true }) { Icon(Icons.AutoMirrored.Filled.List, "New portfolio from a watchlist (equally weighted) or a sector basket (weighted by market cap)") }
                         DropdownMenu(fromMenu, { fromMenu = false }) {
                             val lists = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull() ?: JSONArray()
                             for (k in 0 until lists.length()) {
@@ -79,6 +81,19 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                                 val syms = l.optJSONArray("symbols") ?: JSONArray()
                                 val any = (0 until syms.length()).any { val t = syms.optString(it); !t.startsWith("###") && !t.startsWith("PF:") && !t.startsWith("PFGEO:") }
                                 if (any) DropdownMenuItem(text = { Text(l.optString("name")) }, onClick = { fromMenu = false; edit(JSONObject().put("op", "new").put("watchlist", l.optString("name"))); editing = true })
+                            }
+                            // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
+                            HorizontalDivider()
+                            val baskets = remember { call(JSONObject().put("fn", "baskets"))?.let { runCatching { JSONObject(it).optJSONArray("baskets") }.getOrNull() } ?: JSONArray() }
+                            for (k in 0 until baskets.length()) {
+                                val b = baskets.getJSONObject(k)
+                                if (b.optBoolean("sector")) DropdownMenuItem(text = { Text(b.optString("label")) }, onClick = {
+                                    fromMenu = false
+                                    scope.launch {
+                                        val h = Ci.io { call(JSONObject().put("fn", "basketHoldings").put("basket", b.optString("id"))) }?.let { runCatching { JSONObject(it) }.getOrNull() }
+                                        if (h?.optJSONArray("holdings") != null) { edit(JSONObject().put("op", "new").put("name", h.optString("name")).put("holdings", h.getJSONArray("holdings"))); editing = true }
+                                    }
+                                })
                             }
                         }
                     }

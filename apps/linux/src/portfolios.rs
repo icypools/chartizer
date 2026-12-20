@@ -47,7 +47,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New portfolio").build();
     header.pack_start(&new_btn);
     // New from a watchlist: its symbols, equally weighted.
-    let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text("New portfolio from a watchlist: its symbols, equally weighted").build();
+    let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text("New portfolio from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap)").build();
     header.pack_start(&from_btn);
     let chart_btn = gtk::Button::builder().label("Chart").css_classes(["suggested-action"]).tooltip_text("Chart this portfolio").build();
     header.pack_end(&chart_btn);
@@ -146,7 +146,26 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
             });
             b.append(&item);
         }
-        pop.set_child(Some(&b));
+        // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
+        b.append(&gtk::Label::builder().label("Sector baskets").xalign(0.0).css_classes(["dim-label", "caption"]).margin_top(6).margin_start(8).build());
+        for basket in chartizer_core::baskets::BASKETS.iter().filter(|x| x.2) {
+            let item = gtk::Button::builder().label(basket.1).css_classes(["flat"]).build();
+            let (state, ui, ed, r, pop2, id) = (state.clone(), ui.clone(), ed.clone(), r.clone(), pop.clone(), basket.0);
+            item.connect_clicked(move |_| {
+                pop2.popdown();
+                let (state, ui, ed, r) = (state.clone(), ui.clone(), ed.clone(), r.clone());
+                glib::spawn_future_local(async move {
+                    let demo = std::env::var("CHARTIZER_DEMO").is_ok();
+                    let h = crate::ci::blocking(move || chartizer_ffi::call(&json!({"fn": "basketHoldings", "basket": id, "demo": demo}))).await.unwrap_or(Value::Null);
+                    if h["holdings"].is_array() {
+                        edit(&state, &ui, &ed, json!({"op": "new", "name": h["name"], "holdings": h["holdings"]}));
+                        r();
+                    }
+                });
+            });
+            b.append(&item);
+        }
+        pop.set_child(Some(&gtk::ScrolledWindow::builder().child(&b).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(460).build()));
         from_btn.set_popover(Some(&pop));
     }
     {

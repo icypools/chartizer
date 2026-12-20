@@ -26,6 +26,8 @@ struct ScreenDraft: Identifiable {
     var name = ""
     var builtin = false
     var universe = "us_stocks"
+    /// The bars the technical filters are worked out on: "1h", "1d" or "1w".
+    var timeframe = "1d"
     var filters: [ScreenFilter] = []
     var sort = "volume"
     var desc = true
@@ -39,6 +41,7 @@ struct ScreenDraft: Identifiable {
         name = v["name"] as? String ?? ""
         builtin = v["builtin"] as? Bool ?? false
         universe = v["universe"] as? String ?? "us_stocks"
+        timeframe = v["timeframe"] as? String ?? "1d"
         sort = v["sort"] as? String ?? "volume"
         desc = v["desc"] as? Bool ?? true
         summary = v["summary"] as? String ?? ""
@@ -50,7 +53,7 @@ struct ScreenDraft: Identifiable {
 
     /// The screen as the core reads it (bounds as typed: "1.5B").
     var json: [String: Any] {
-        ["id": builtin ? "" : id, "name": name, "universe": universe, "sort": sort, "desc": desc,
+        ["id": builtin ? "" : id, "name": name, "universe": universe, "timeframe": timeframe, "sort": sort, "desc": desc,
          "filters": filters.map { f -> [String: Any] in
              f.values.isEmpty ? ["field": f.field, "min": f.min, "max": f.max] : ["field": f.field, "values": f.values]
          }]
@@ -206,6 +209,7 @@ struct ScreenerView: View {
             List {
                 Section {
                     universePicker
+                    timeframePicker
                     ForEach($draft.filters) { $f in filterRow($f) }
                         .onDelete { draft.filters.remove(atOffsets: $0) }
                     addFilterMenu
@@ -250,6 +254,7 @@ struct ScreenerView: View {
                     if draft.builtin { Text("Built in").font(.caption).foregroundStyle(.secondary) }
                     else if dirty { Text(saved == nil ? "New" : "Edited").font(.caption).foregroundStyle(.secondary) }
                     Spacer()
+                    timeframePicker.fixedSize()
                     universePicker.fixedSize()
                 }
                 .padding([.horizontal, .top], 14).padding(.bottom, 8)
@@ -435,6 +440,16 @@ struct ScreenerView: View {
         }
         #if os(macOS)
         .labelsHidden()
+        #endif
+    }
+
+    /// Which bars the moving-average, RSI, ADR and ATR filters are worked out on.
+    private var timeframePicker: some View {
+        Picker("Technicals on", selection: $draft.timeframe) {
+            Text("Hourly").tag("1h"); Text("Daily").tag("1d"); Text("Weekly").tag("1w")
+        }
+        #if os(macOS)
+        .labelsHidden().help("The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one")
         #endif
     }
 
