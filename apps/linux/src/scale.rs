@@ -19,10 +19,13 @@ pub struct Capsule {
     inverted: gtk::ToggleButton,
     eth: gtk::ToggleButton,
     auto: gtk::ToggleButton,
+    /// The chart's time zone in the corner under the price axis (TimeZoneCornerButton); a click opens the picker.
+    pub zone: gtk::Button,
 }
 
 const CSS: &str = "
 .scale-capsule { border-radius: 999px; padding: 2px; background-color: alpha(@window_bg_color, 0.94); box-shadow: 0 1px 3px alpha(black, 0.18); }
+.zone-corner { padding: 0; min-height: 0; min-width: 0; font-size: 0.72em; font-weight: 500; border-radius: 4px; }
 .source-label { padding: 3px 10px; color: alpha(@window_fg_color, 0.65); }
 .scale-capsule button { min-height: 20px; min-width: 22px; padding: 0 7px; border-radius: 999px; font-size: 0.82em; }
 ";
@@ -48,6 +51,13 @@ pub fn capsule() -> Capsule {
         eth: t("ETH", "Extended trading hours"),
         auto: t("auto", "Auto-fit the price scale"),
         widget,
+        zone: gtk::Button::builder()
+            .halign(gtk::Align::End)
+            .valign(gtk::Align::End)
+            .width_request(AXIS_WIDTH as i32 - 4)
+            .height_request(TIME_AXIS_HEIGHT as i32 - 4)
+            .css_classes(["flat", "zone-corner"])
+            .build(),
     };
     for b in [&c.percent, &c.log, &c.inverted, &c.eth, &c.auto] {
         c.widget.append(b);
@@ -60,6 +70,8 @@ pub fn capsule() -> Capsule {
 fn place(c: &Capsule, right: f64, bottom: f64) {
     c.widget.set_margin_end((right + AXIS_WIDTH + 6.0) as i32);
     c.widget.set_margin_bottom((bottom + TIME_AXIS_HEIGHT + 6.0) as i32);
+    c.zone.set_margin_end(right as i32 + 2);
+    c.zone.set_margin_bottom(bottom as i32 + 2);
 }
 
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
@@ -74,6 +86,10 @@ pub fn install(state: &Shared, ui: &Rc<Ui>) {
             v[key] = json!(b.is_active());
             set(&state, &ui, v);
         });
+    }
+    {
+        let (state, ui) = (state.clone(), ui.clone());
+        c.zone.connect_clicked(move |_| crate::prefs::open_zone(&state, &ui));
     }
     refresh(state, ui);
 }
@@ -101,17 +117,27 @@ fn after(state: &Shared, ui: &Rc<Ui>, r: &Value) {
 
 /// The toggles from the active chart, and the capsule over it.
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
-    let (r, right, bottom) = {
+    let (r, right, bottom, zone, zone_title) = {
         let mut st = state.borrow_mut();
         let r = st.s.command(&json!({"cmd":"scale"}));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let mut zone = chartizer_core::timezones::abbr(st.s.chart.tz, now);
+        if let Some(second) = st.s.own_second_zone() {
+            zone = format!("{zone}\n{}", chartizer_core::timezones::abbr(second, now));
+        }
+        let zone_title = chartizer_core::timezones::title(&st.s.prefs.time_zone, &st.s.symbol);
         let (w, h) = st.grid.size;
         let (right, bottom) = match st.grid.frames.get(st.grid.active) {
             Some(f) if st.grid.frames.len() > 1 => ((w - f.0 - f.2).max(0.0), (h - f.1 - f.3).max(0.0)),
             _ => (0.0, 0.0),
         };
-        (r, right, bottom)
+        (r, right, bottom, zone, zone_title)
     };
     let c = &ui.scale;
+    if c.zone.label().as_deref() != Some(zone.as_str()) {
+        c.zone.set_label(&zone);
+    }
+    c.zone.set_tooltip_text(Some(&format!("Time zone: {zone_title}")));
     let was = ui.syncing.replace(true);
     c.percent.set_active(r["percent"] == true);
     c.log.set_active(r["log"] == true);

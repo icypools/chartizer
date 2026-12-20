@@ -584,6 +584,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let ind_btn = gtk::MenuButton::builder().label("Indicators").popover(&ind_pop).tooltip_text("Indicators (Ctrl+/)").build();
     let scale_capsule = scale::capsule();
     overlay.add_overlay(&scale_capsule.widget);
+    overlay.add_overlay(&scale_capsule.zone);
 
     let header = adw::HeaderBar::new();
     let bar = toolbar::Toolbar::new(&search);

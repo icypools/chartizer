@@ -90,6 +90,7 @@ against the code of each shell on 2026-12-14.
 | Appearance, 8 theme families (light and dark), custom themes with editor, export / import | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |
 | Extended-hours shading color and opacity | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Time zone of the time axis, plus your own zone; right margin | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |
+| The chart's time zone named in the corner under the price axis (ET, CET, UTC+9; your own zone under it when shown); a click opens the zone picker | ✓ | ✓ | ✓ | open | open | 2026-12-20 Linux in the Ubuntu VM (the label; the click not driven there) | Linux: scale.rs, the core's `timezones::abbr`. Open: 1 (Windows), Open: 2 (Android) |
 | Settings: every setting, Reset to defaults | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | Grouped as each platform does it (Mac tabs, iPhone pages, libadwaita pages, one Windows dialog, the Android Settings tab) |
 | Sync (iCloud Drive on Apple, a picked folder elsewhere; same files) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | Core `chartizer_core::sync` |
 | Settings export / import to a file | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
@@ -127,6 +128,9 @@ A gap found later goes here as a numbered item in the owner's words, and its row
 1. Windows window layout and toolbar (2026-12-20): "treat the Mac OS app as sort of the canonical reference point, and
    then make sure that both Linux and Windows have everything in the toolbar, all the same features", each in its
    own OS's design language. Linux is done; Windows is audited once its VM is ready.
+2. Android chart corner (2026-12-20): found while bringing Linux to the Mac's chart; the owner's standing rule is that
+   "every user-facing feature or behaviour change lands on all five platforms". Android's time axis corner is empty;
+   the zone is picked in its settings only.
 
 ## Platform notes
 

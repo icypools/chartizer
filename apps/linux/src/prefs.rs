@@ -125,6 +125,13 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     open_dialog(state, ui);
 }
 
+/// Settings at the chart's time zone picker (the corner button under the price axis).
+pub fn open_zone(state: &Shared, ui: &Rc<Ui>) {
+    let dialog = open_dialog(state, ui);
+    dialog.set_visible_page_name("chart");
+    zone_page(&dialog, state, ui);
+}
+
 pub(crate) fn open_dialog(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesDialog {
     let dialog = adw::PreferencesDialog::new();
     dialog.set_title("Settings");
