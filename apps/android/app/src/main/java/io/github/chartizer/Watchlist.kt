@@ -3,10 +3,12 @@ package io.github.chartizer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -19,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -171,7 +172,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
     val badge = remember(model, sym) { derivedStateOf { model.delays[sym] } }.value
     val sub = remember(model, sym) { derivedStateOf { model.subtitles[sym] } }.value
     val why = remember(model, sym) { derivedStateOf { model.missingQuotes[sym] } }.value
-    // Tick flash (Stream.kt): the row tinted up / down at full strength for one step, at `half` for the next, then fading.
+    // Tick flash (Stream.kt): a rounded patch behind the price, tinted up / down at full strength for one step, at `half` for the next, then fading.
     val style = model.flashStyle
     val flash = remember(model, sym) { derivedStateOf { model.flashes[sym] } }.value
     val level = remember { Animatable(0f) }
@@ -185,8 +186,6 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         level.animateTo(0f, tween(step.toInt()))
     }
     val tint = hexColor(if (flash?.first == false) style.optString("down", "#F23645") else style.optString("up", "#089981"))
-    val surface = MaterialTheme.colorScheme.surface
-    val lit = level.value > 0f
     ListItem(
         leadingContent = {
             // A flagged symbol's marker at the row's left edge (Flags.kt).
@@ -209,13 +208,15 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         supportingContent = if (sub != null) {
             { Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
         } else null,
-        colors = ListItemDefaults.colors(containerColor = lerp(surface, tint, (style.optDouble("strength", 0.35).toFloat() * level.value).coerceIn(0f, 1f))),
         trailingContent = {
             if (q != null) {
                 val pc = if (q.second != 0.0) (q.first - q.second) / q.second * 100 else 0.0
                 val price = remember(q.first) { Core.take(Core.lib.cz_format_price(q.first)) ?: "" }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(price, fontFamily = FontFamily.Monospace, color = if (lit) tint else Color.Unspecified)
+                    Text(price, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier
+                            .background(tint.copy(alpha = (style.optDouble("strength", 0.35).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp))
                     ext?.let { (e, l) ->
                         // "post 814.25 +0.63%": the move against the day's close, colored.
                         val xc = if (q.first != 0.0) (e - q.first) / q.first * 100 else 0.0

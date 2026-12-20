@@ -4,8 +4,8 @@
 //!
 //! Live quotes (CryptoStream.swift, Store's quote polling): the core's stream (`cz_call stream*`) keeps the list's
 //! symbols live (venue websockets for crypto, polling for the rest, faster while the window is in front); a 250 ms
-//! timer reads it, updates each row's price and change in place, and flashes a row whose price ticked (its background
-//! tinted green or red, then half as much, then fading out) unless Settings > "Flash price changes" is off.
+//! timer reads it, updates each row's price and change in place, and flashes the price that ticked (a rounded patch behind it,
+//! tinted green or red, then half as much, then fading out: the Mac's tickFlash) unless Settings > "Flash price changes" is off.
 //! Debug hooks: CHARTIZER_FLASH=SYMBOL (keeps that row lit for screenshots), CHARTIZER_LIST_SYMBOLS=A,B,C (the current
 //! list shows these symbols, not saved).
 
@@ -595,7 +595,6 @@ pub fn clear_rows() {
 }
 
 pub fn register_row(symbol: &str, w: RowWidgets) {
-    w.row.add_css_class("tick-row");
     w.price.add_css_class("tick-price");
     ROWS.with(|r| r.borrow_mut().entry(symbol.to_string()).or_default().push(w));
 }
@@ -670,13 +669,11 @@ fn install_css(style: &Value) {
     let half = strength * style["half"].as_f64().unwrap_or(0.45);
     let ms = style["stepMs"].as_u64().unwrap_or(180);
     let css = format!(
-        "row.tick-row {{ transition: background-color {ms}ms ease-out; }}
-row.tick-row.flash-up-1 {{ background-color: alpha({up}, {strength}); transition: none; }}
-row.tick-row.flash-up-2 {{ background-color: alpha({up}, {half}); }}
-row.tick-row.flash-down-1 {{ background-color: alpha({down}, {strength}); transition: none; }}
-row.tick-row.flash-down-2 {{ background-color: alpha({down}, {half}); }}
-row.tick-row.flash-up-1 .tick-price, row.tick-row.flash-up-2 .tick-price {{ color: {up}; }}
-row.tick-row.flash-down-1 .tick-price, row.tick-row.flash-down-2 .tick-price {{ color: {down}; }}"
+        ".tick-price {{ padding: 1px 6px; margin: 0 -6px; border-radius: 7px; transition: background-color {ms}ms ease-out; }}
+row.flash-up-1 .tick-price {{ background-color: alpha({up}, {strength}); transition: none; }}
+row.flash-up-2 .tick-price {{ background-color: alpha({up}, {half}); }}
+row.flash-down-1 .tick-price {{ background-color: alpha({down}, {strength}); transition: none; }}
+row.flash-down-2 .tick-price {{ background-color: alpha({down}, {half}); }}"
     );
     let provider = gtk::CssProvider::new();
     provider.load_from_string(&css);

@@ -437,7 +437,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         names.append(&top);
         names.append(&sub);
         hb.append(&names);
-        let price = gtk::Label::builder().xalign(1.0).css_classes(["numeric"]).build();
+        let price = gtk::Label::builder().xalign(1.0).halign(gtk::Align::End).css_classes(["numeric"]).build();
         let ext = gtk::Label::builder().xalign(1.0).visible(false).css_classes(["caption", "dim-label", "numeric"]).build();
         let last = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).build();
         last.append(&price);
