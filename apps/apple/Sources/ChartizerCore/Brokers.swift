@@ -441,6 +441,12 @@ extension BrokerHub {
         core("brokerHubPrompt", ["mobile": Self.mobile])?["prompt"] as? [String: Any]
     }
 
+    /// "E*TRADE not connected" once the prompt for a sign-in the broker ended was closed, else nil: the red mark
+    /// on the chart's source label (BrokerWarning).
+    func disconnectedWarning() -> String? {
+        core("brokerHubPrompt", ["mobile": Self.mobile])?["warning"] as? String
+    }
+
     /// Closed until the broker ends a later sign-in (kept in the Keychain item by the core).
     func dismissPrompt(_ b: BrokerID) {
         core("brokerHubDismissPrompt", ["broker": b.rawValue, "mobile": Self.mobile])

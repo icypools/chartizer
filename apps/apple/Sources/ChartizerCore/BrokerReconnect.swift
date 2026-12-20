@@ -2,7 +2,8 @@ import SwiftUI
 
 // Sign-ins that end (the core's broker/reconnect.rs decides everything: when a broker has ended a sign-in, which one
 // prompt to show, whether it was dismissed, how a reconnect finishes). This file only renders it: a bar at the top of
-// the window, and the Reconnect controls that Settings → Data Sources shows too. The broker's page opens in the system
+// the window, the red mark on the chart's source label once the bar was closed, and the Reconnect controls that
+// Settings → Data Sources shows too. The broker's page opens in the system
 // browser; nothing here sees or types a password.
 
 /// "Reconnect <broker>": the bar over the top of the window while a broker's sign-in has ended (once per end: closed,
@@ -66,16 +67,43 @@ struct BrokerReconnectPrompt: ViewModifier {
         .padding(.top, 8)
     }
 
-    /// Debug hook for captures, in a test copy only (CHARTIZER_DATA_DIR set): CHARTIZER_FAKE_ENDED=<broker id> hands the
+    /// Debug hook for captures, in a test copy only (CHARTIZER_DATA_DIR set): CHARTIZER_FAKE_ENDED=<broker id>[:dismissed] hands the
     /// core a dummy credential (dummy values, never saved) whose sign-in the broker ended, so the prompt shows.
     private static func fakeEndedIfAsked() {
         let env = ProcessInfo.processInfo.environment
-        guard env["CHARTIZER_DATA_DIR"] != nil, let id = env["CHARTIZER_FAKE_ENDED"], let b = BrokerID(rawValue: id) else { return }
+        guard env["CHARTIZER_DATA_DIR"] != nil, let ask = env["CHARTIZER_FAKE_ENDED"],
+              let b = BrokerID(rawValue: ask.replacingOccurrences(of: ":dismissed", with: "")) else { return }
         BrokerHub.shared.prepare()
-        let dummy: [String: String] = ["consumerKey": "dummy", "consumerSecret": "dummy", "token": "dummy", "tokenSecret": "dummy",
+        var dummy: [String: String] = ["consumerKey": "dummy", "consumerSecret": "dummy", "token": "dummy", "tokenSecret": "dummy",
                                        "appKey": "dummy", "appSecret": "dummy", "refreshToken": "dummy", "clientSecret": "dummy",
                                        "keyID": "dummy", "secret": "dummy", "gateway": "https://localhost:5000", "signInEnded": "1"]
+        // "<broker id>:dismissed": the prompt already closed, so the source label's red mark shows instead.
+        if ask.hasSuffix(":dismissed") { dummy["reconnectDismissed"] = "1" }
         _ = RustCore.call("brokerHubCredential", ["broker": b.rawValue, "credential": dummy])
+        NotificationCenter.default.post(name: BrokerHub.changed, object: nil)
+    }
+}
+
+/// The red mark beside the chart's source label once the prompt was closed: "E*TRADE not connected". A click opens
+/// Settings → Data Sources, which has Reconnect.
+struct BrokerWarning: View {
+    @Environment(Store.self) private var store
+    @StateVar private var text: String?
+
+    var body: some View {
+        Group {
+            if let text {
+                Button { store.settingsSection = .data; store.settingsOpenRequest += 1 } label: {
+                    Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.red)
+                .tip("Open Settings → Data Sources to reconnect")
+                .accessibilityIdentifier("brokerWarning")
+            }
+        }
+        .onAppear { text = BrokerHub.shared.disconnectedWarning() }
+        .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in text = BrokerHub.shared.disconnectedWarning() }
     }
 }
 

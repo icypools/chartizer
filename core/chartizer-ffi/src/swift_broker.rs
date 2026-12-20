@@ -271,12 +271,16 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
             // Sign-ins that end (broker/reconnect.rs). Tick and Reconnect may wait for the network (the broker queue).
             "brokerHubTick" => {
                 let next = broker::tick();
-                hub_state(json!({"nextTick": next, "prompt": broker::reconnect_prompt(v["mobile"].as_bool().unwrap_or(false))}))
+                {
+                    let mut s = prompt_state(v);
+                    s["nextTick"] = json!(next);
+                    hub_state(s)
+                }
             }
-            "brokerHubPrompt" => hub_state(json!({"prompt": broker::reconnect_prompt(v["mobile"].as_bool().unwrap_or(false))})),
+            "brokerHubPrompt" => hub_state(prompt_state(v)),
             "brokerHubDismissPrompt" => {
                 broker::dismiss_prompt(b()?);
-                hub_state(json!({"prompt": broker::reconnect_prompt(v["mobile"].as_bool().unwrap_or(false))}))
+                hub_state(prompt_state(v))
             }
             "brokerHubReconnect" => hub_state(broker::begin_reconnect(b()?).unwrap_or_else(|e| json!({"error": e.to_string()}))),
             // The pasted code: the new credential for the Keychain ("credential"), connected and switched on.
@@ -680,4 +684,10 @@ mod tests {
         assert!(diffs.is_empty(), "{} differences: {:?}", diffs.len(), diffs.iter().take(8).collect::<Vec<_>>());
     }
 
+}
+
+/// The reconnect prompt to show and the source label's warning once it was dismissed (broker/reconnect.rs).
+fn prompt_state(v: &Value) -> Value {
+    let mobile = v["mobile"].as_bool().unwrap_or(false);
+    json!({"prompt": broker::reconnect_prompt(mobile), "warning": broker::disconnected_warning(mobile)})
 }

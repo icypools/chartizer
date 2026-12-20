@@ -214,6 +214,10 @@ public sealed partial class MainWindow
         {
             var r = BrokerCall(new JsonObject { ["fn"] = "brokerPrompt" });
             if (r?["saves"]?.AsArray().Count > 0) { var copy = r; _ = Ci.Run(() => StoreSavesHere(copy)); }
+            var warning = (string?)r?["warning"];
+            sourceWarning.Content = "\u26A0 " + warning;
+            sourceWarning.Visibility = warning is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+            if (sourceBadge != null) sourceBadge.IsHitTestVisible = sourceWarning.Visibility == Visibility.Visible;
             var p = r?["prompt"];
             var id = (string?)p?["broker"] ?? "";
             if (id.Length == 0) { bar.IsOpen = false; reconnectBroker = ""; return; }

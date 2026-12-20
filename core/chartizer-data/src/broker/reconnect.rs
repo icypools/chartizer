@@ -134,6 +134,31 @@ pub fn reconnect_prompt(mobile: bool) -> Option<Value> {
     })
 }
 
+/// "E*TRADE not connected", for the chart's source label once the prompt is closed: the brokers whose sign-in has
+/// ended and whose prompt the person dismissed (the prompt itself says it for the others), that are switched on and
+/// usable on this device. A click on it opens Settings → Data Sources.
+pub fn disconnected_warning(mobile: bool) -> Option<String> {
+    let now = now_t();
+    let names: Vec<&str> = with_hub(|h| {
+        h.order
+            .iter()
+            .copied()
+            .filter(|b| {
+                !(mobile && b.desktop_only().is_some())
+                    && !h.off.contains(b)
+                    && matches!(status_in(h, *b, now), Status::NeedsSignIn(_))
+                    && h.creds.get(b).is_some_and(|c| usable(*b, c) && c.get(DISMISSED).is_some())
+            })
+            .map(|b| b.title())
+            .collect()
+    });
+    match names.as_slice() {
+        [] => None,
+        [one] => Some(format!("{one} not connected")),
+        [first, rest @ ..] => Some(format!("{first} and {} more not connected", rest.len())),
+    }
+}
+
 fn prompt_json(b: BrokerId, waiting: bool) -> Value {
     let then = match finish_kind(b) {
         "paste" => format!("Reconnect opens {}'s page in your browser; approve there and paste what it gives back.", b.title()),

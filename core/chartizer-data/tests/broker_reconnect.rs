@@ -188,6 +188,7 @@ fn one_prompt_per_end_and_dismissal() {
     net(Fake::new().on("/oauth/renew_access_token", 401, "").on("/v1/market/quote/", 401, ""));
     route_quotes(&["AAPL".into()]);
     let p = reconnect_prompt(false).unwrap();
+    assert_eq!(disconnected_warning(false), None, "the prompt says it until it is closed");
     assert_eq!(p["broker"], "etrade");
     assert_eq!(p["button"], "Reconnect E*TRADE");
     assert_eq!(p["finish"], "paste");
@@ -202,6 +203,7 @@ fn one_prompt_per_end_and_dismissal() {
     assert_eq!((saved.get(reconnect::ENDED), saved.get(reconnect::DISMISSED)), (Some("1"), Some("1")));
     set_credential(BrokerId::Etrade, Some(saved.clone()));
     assert!(reconnect_prompt(false).is_none(), "still dismissed after a restart");
+    assert_eq!(disconnected_warning(false).as_deref(), Some("E*TRADE not connected"), "the source label's mark takes over");
     assert_eq!(sign_in_state(BrokerId::Etrade), SignIn::NeedsReconnect, "Settings still offers Reconnect");
     // The same end seen again (another refused answer) doesn't bring it back.
     route_quotes(&["AAPL".into()]);

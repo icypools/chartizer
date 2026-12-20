@@ -102,7 +102,8 @@ fn refresh_perp(key: usize, label: gtk::Label, perp: Option<String>) {
 /// axis and right of the drawing strip; refreshed with no network (the core keeps what served the last poll) when
 /// the chart changes (symbol, bars, size, grid: `source_label_check` from its draw) and when the stream brings the
 /// chart's symbol a quote (`source_label_quoted`), never on a timer.
-pub fn chart_source_label(state: &Shared) -> gtk::Label {
+/// `warning` (sources::reconnect_bar shows it: a broker not connected) sits left of the text.
+pub fn chart_source_label(state: &Shared, warning: &gtk::Button) -> gtk::Box {
     let l = gtk::Label::builder()
         .xalign(0.0)
         .halign(gtk::Align::Start)
@@ -115,8 +116,11 @@ pub fn chart_source_label(state: &Shared) -> gtk::Label {
     l.set_can_target(false);
     let key = crate::windows::key(state);
     SOURCE.with(|m| m.borrow_mut().insert(key, Source { label: l.downgrade(), state: Rc::downgrade(state), seen: None, pending: false, quoted: None }));
+    let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).halign(gtk::Align::Start).valign(gtk::Align::End).build();
+    row.append(warning);
+    row.append(&l);
     show_source(&l, &state.borrow());
-    l
+    row
 }
 
 thread_local! {
@@ -168,9 +172,11 @@ fn show_source(l: &gtk::Label, s: &crate::State) {
         Some(f) if s.grid.frames.len() > 1 => (f.0.max(0.0), (h - f.1 - f.3).max(0.0), f.2, f.3),
         _ => (0.0, 0.0, w, h),
     };
-    l.set_margin_start(if left < 1.0 { 60 } else { left as i32 + 10 });
+    // The row holding the label (and the broker warning) carries the place.
+    let row = l.parent().unwrap_or_else(|| l.clone().upcast());
+    row.set_margin_start(if left < 1.0 { 60 } else { left as i32 + 10 });
     // On the price chart (above any indicator pane and the time axis), clear of the lowest row of event bubbles.
-    l.set_margin_bottom((bottom + s.s.chart.source_label_bottom(cw, ch)) as i32);
+    row.set_margin_bottom((bottom + s.s.chart.source_label_bottom(cw, ch)) as i32);
     if l.label().as_str() != text.as_deref().unwrap_or("") {
         l.set_label(text.as_deref().unwrap_or(""));
     }

@@ -22,6 +22,11 @@ public sealed partial class MainWindow
     /// refreshed with no network when the chart loads and when the stream brings quotes (SyncSourceLabel).</summary>
     private readonly TextBlock sourceText = new() { FontSize = 12, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 };
     private Border? sourceBadge;
+    private readonly HyperlinkButton sourceWarning = new()
+    {
+        Visibility = Visibility.Collapsed, Padding = new Thickness(0), FontSize = 12,
+        Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Red),
+    };
     /// <summary>When the source label was last asked for (Environment.TickCount64).</summary>
     private long sourceShownAt;
     private DispatcherTimer? perpTimer;
@@ -42,11 +47,17 @@ public sealed partial class MainWindow
             p.Children.Insert(p.Children.IndexOf(feedButton) + 1, perpText);
         }
         // Bottom left of the chart, above the time axis and right of the drawing strip (the scale capsule is bottom right).
+        // The red mark once a broker's reconnect prompt was closed (InitDataSources' poll shows it): to Data sources.
+        sourceWarning.Click += (_, _) => _ = OpenDataSources();
+        ToolTipService.SetToolTip(sourceWarning, "Open Settings > Data sources to reconnect");
+        var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        sourceRow.Children.Add(sourceWarning);
+        sourceRow.Children.Add(sourceText);
         sourceBadge = new Border
         {
-            Child = sourceText, Padding = new Thickness(10, 2, 10, 3), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
+            Child = sourceRow, Padding = new Thickness(10, 2, 10, 3), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(56, 0, 0, 46), // the 24 px axis + events.rs LABEL_CLEARANCE (clear of the dividend / earnings bubbles)
-            IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+            Visibility = Visibility.Collapsed,
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
             BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
         };
@@ -101,7 +112,10 @@ public sealed partial class MainWindow
         sourceShownAt = Environment.TickCount64;
         var label = (string?)Call(new { fn = "sourceLabel", symbol = Native.Symbol(chart) })?["label"];
         sourceText.Text = label ?? "";
-        if (sourceBadge != null) sourceBadge.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
+        if (sourceBadge == null) return;
+        sourceBadge.Visibility = string.IsNullOrEmpty(label) ? Visibility.Collapsed : Visibility.Visible;
+        // Clicks go through to the chart unless the warning is there to take one.
+        sourceBadge.IsHitTestVisible = sourceWarning.Visibility == Visibility.Visible;
     }
 
     /// <summary>New quotes from the stream: the source label again (the quote's source and session), at most once a

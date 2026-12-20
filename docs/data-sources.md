@@ -86,7 +86,8 @@ tickled every minute, Schwab's and tastytrade's short access tokens are refreshe
 sign-in anyway (it says so in its answer: a refused token), that broker stops being asked, Yahoo fills in and the
 chart's label says so, and a single **Reconnect <broker>** bar appears at the top of the window (at start, or when it
 happens while the app runs). Close it and it stays closed until that broker ends a later sign-in; Settings → Data
-Sources still has **Reconnect**. Reconnecting switches the broker back on by itself. AI control can see that a broker
+Sources still has **Reconnect**, and the chart's source label (bottom left) shows a red "E*TRADE not connected"
+that opens it. Reconnecting switches the broker back on by itself. AI control can see that a broker
 needs reconnecting (`list_data_sources`, `sign_in`) but can't reconnect it.
 
 | Broker | What ends | How often | Renewed silently | What you do |

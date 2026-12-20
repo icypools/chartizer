@@ -36,6 +36,8 @@
 //!   ("paste"|"auto"|"form"),"codeLabel","waiting"},"saves":[…]}`: the one "Reconnect <broker>" prompt to show now
 //!   (a sign-in the broker ended, not dismissed). No network.
 //! - `{"fn":"brokerDismissPrompt","broker","mobile"?}` → like brokerPrompt: closed until the broker ends a later sign-in.
+//!   From then on brokerPrompt's `"warning"` ("E*TRADE not connected", else null) is for the chart's source label: a
+//!   red mark that opens Settings → Data Sources.
 //! - `{"fn":"brokerReconnect","broker"}` → `{"finish","authorizeUrl"?,"prompt","codeLabel"?}` or `{"error"}`: open
 //!   `authorizeUrl` in the system browser; "paste": then brokerFinishOAuth with what the page gave back; "auto": the
 //!   keep-alive finishes it (call brokerTick after `nextTick`); "form": open Settings → Data Sources. E*TRADE blocks.
@@ -100,7 +102,8 @@ fn saves() -> Value {
 }
 
 fn prompt(v: &Value) -> Value {
-    json!({"prompt": broker::reconnect_prompt(v["mobile"].as_bool().unwrap_or(false)), "saves": saves(), "version": broker::version()})
+    let mobile = v["mobile"].as_bool().unwrap_or(false);
+    json!({"prompt": broker::reconnect_prompt(mobile), "warning": broker::disconnected_warning(mobile), "saves": saves(), "version": broker::version()})
 }
 
 pub fn call(v: &Value) -> Value {

@@ -144,7 +144,7 @@ fun DataSourcesEffect(model: ChartModel, demo: Boolean, openNow: Boolean, fakeEn
             while (true) {
                 val r = model.brokerCall(JSONObject().put("fn", "brokerTick"))
                 storeSaves(ctx, r)
-                withContext(Dispatchers.Main) { reconnectPrompt.value = r.optJSONObject("prompt") }
+                withContext(Dispatchers.Main) { reconnectPrompt.value = r.optJSONObject("prompt"); brokerWarning.value = warningOf(r) }
                 kotlinx.coroutines.delay((r.optDouble("nextTick", 60.0).coerceIn(1.0, 600.0) * 1000).toLong())
             }
         }
@@ -155,6 +155,11 @@ fun DataSourcesEffect(model: ChartModel, demo: Boolean, openNow: Boolean, fakeEn
 
 /** The one "Reconnect <broker>" prompt (the core's; null when none), refreshed by the keep-alive and the bar. */
 private val reconnectPrompt = mutableStateOf<JSONObject?>(null)
+
+/** "E*TRADE not connected" once the prompt was closed (the core's "warning"), else null: the red mark beside the
+ *  chart's source label (SourceLabel), which opens the Data sources dialog. */
+val brokerWarning = mutableStateOf<String?>(null)
+private fun warningOf(r: JSONObject): String? = if (r.isNull("warning")) null else r.optString("warning").ifEmpty { null }
 
 /** The credentials the core changed ("saves"), into the store. */
 private fun storeSaves(ctx: Context, r: JSONObject) {
@@ -181,6 +186,7 @@ fun ReconnectBar(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier
         val r = model.brokerCall(JSONObject().put("fn", "brokerPrompt"))
         if (!demo) scope.launch(Dispatchers.IO) { storeSaves(ctx, r) }
         val np = r.optJSONObject("prompt")
+        brokerWarning.value = warningOf(r)
         if (np?.optString("broker") != p?.optString("broker")) { step = null; code = ""; message = "" }
         p = np
     }

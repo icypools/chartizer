@@ -375,8 +375,11 @@ struct ChartTab: View {
                             // A grid's charts each show their own (GridCellView.sourceTag).
                             if let sym = store.selectedSymbol, SourceLabel.text(sym) != nil,
                                (store.chartWindows.first { $0.id == Store.mainWindowID }?.cells.count ?? 1) <= 1 {
-                                SourceLabel(symbol: sym).font(.caption2).foregroundStyle(.secondary)
-                                    .padding(.horizontal, 8).padding(.vertical, 3).glassCapsule()
+                                HStack(spacing: 6) {
+                                    BrokerWarning()
+                                    SourceLabel(symbol: sym).foregroundStyle(.secondary)
+                                }
+                                    .font(.caption2).padding(.horizontal, 8).padding(.vertical, 3).glassCapsule()
                                     .accessibilityIdentifier("sourceLabel")
                             }
                             Spacer(minLength: 0)

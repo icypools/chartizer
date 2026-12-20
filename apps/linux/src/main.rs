@@ -534,7 +534,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             grid::place_legend(&st, &legend_box);
         });
     }
-    overlay.add_overlay(&feeds::chart_source_label(&state));
+    let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text("Open Settings → Data Sources to reconnect").build();
+    overlay.add_overlay(&feeds::chart_source_label(&state, &broker_warning));
 
     // Sidebar: the watchlist.
     let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
@@ -637,7 +638,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
                 prefs::open_dialog(&state, &ui).set_visible_page_name("data-sources");
             }
         });
-        content.add_top_bar(&sources::reconnect_bar(open));
+        content.add_top_bar(&sources::reconnect_bar(open, &broker_warning));
     }
     timeframes::install(&state, &ui);
     scale::install(&state, &ui);

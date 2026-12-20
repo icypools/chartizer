@@ -118,7 +118,15 @@ fn store_saves(r: &Value) {
 /// The "Reconnect <broker>" bar for the top of a window: shown while the core has a prompt (a broker ended a sign-in
 /// and the person hasn't closed it for that end), with Reconnect (the broker's page in the browser, then one paste
 /// field, a wait for the IBKR gateway, or Settings for a new key) and Close.
-pub fn reconnect_bar(open_settings: Rc<dyn Fn()>) -> gtk::Revealer {
+///
+/// `warning` is the red mark beside the chart's source label (feeds::chart_source_label) once the bar was closed:
+/// "E*TRADE not connected", opening Settings → Data Sources.
+pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk::Revealer {
+    {
+        let open = open_settings.clone();
+        warning.connect_clicked(move |_| open());
+    }
+    let warning = warning.clone();
     let rev = gtk::Revealer::builder().transition_type(gtk::RevealerTransitionType::SlideDown).build();
     let bar = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).margin_start(12).margin_end(12).margin_top(6).margin_bottom(6).css_classes(["toolbar"]).build();
     let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
@@ -161,6 +169,8 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>) -> gtk::Revealer {
                 return;
             }
             show(&r["prompt"]);
+            warning.set_label(r["warning"].as_str().unwrap_or(""));
+            warning.set_visible(r["warning"].is_string());
         }
     };
     poll();

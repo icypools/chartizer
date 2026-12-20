@@ -79,7 +79,8 @@ A line not yet seen working on every platform says where it was seen.
   on: Mac, Linux, Windows, Android)*
 - Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Interactive
   Brokers, Public, Webull, TradeStation, moomoo; the ones you have connected are listed first
-- The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends *(seen on: iPhone, Linux,
+- The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends, then a red
+  "not connected" mark on the chart's source label that opens Settings → Data Sources *(seen on: iPhone, Linux,
   Windows, Android)*
 - A cache that shows the last copy at once, capped at 200 MB *(seen on: iPhone, Linux, Windows, Android)*
 - Quiet when idle: nothing is fetched or drawn while no chart can be seen

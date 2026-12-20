@@ -1209,6 +1209,7 @@ struct DetailView: View {
             let source = !grid && sym.flatMap(SourceLabel.text) != nil
             if source || (store.error != nil && !store.bars.isEmpty) {
                 HStack(spacing: 6) {
+                    if source { BrokerWarning() }
                     if source, let sym { SourceLabel(symbol: sym).foregroundStyle(.secondary) }
                     if let e = store.error, !store.bars.isEmpty { Text(e).foregroundStyle(.red).lineLimit(1) }
                 }

@@ -52,7 +52,7 @@ use chartizer_core::option_chain::OptionChain;
 use chartizer_core::search::SearchHit;
 use chartizer_core::{Bar, Interval};
 use http::Transport;
-pub use reconnect::{begin_reconnect, dismiss_prompt, reconnect_prompt, sign_in_state, tick, SignIn};
+pub use reconnect::{begin_reconnect, disconnected_warning, dismiss_prompt, reconnect_prompt, sign_in_state, tick, SignIn};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
