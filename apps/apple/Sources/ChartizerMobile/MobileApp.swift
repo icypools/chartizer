@@ -312,12 +312,12 @@ struct MobileWatchRow: View {
                         .font(.caption2.monospacedDigit())
                 }
             }
+            // As on the Mac: the change as plain green / red text (only the price flashes, in its pill).
             Text(q.map { String(format: "%+.2f%%", $0.changePercent) } ?? "")
-                .font(.callout.weight(.semibold).monospacedDigit()).foregroundStyle(.white)
+                .font(.body.monospacedDigit())
+                .foregroundStyle((q?.change ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
                 .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 76, height: 28)
-                .background(RoundedRectangle(cornerRadius: 6).fill(q == nil ? Color.secondary.opacity(0.3)
-                                                                   : (q!.change >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))))
+                .frame(width: 76, alignment: .trailing)
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())

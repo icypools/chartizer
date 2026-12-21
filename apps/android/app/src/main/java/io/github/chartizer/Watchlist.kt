@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -224,6 +225,8 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
             if (q != null) {
                 val pc = if (q.second != 0.0) (q.first - q.second) / q.second * 100 else 0.0
                 val price = remember(q.first) { Core.take(Core.lib.cz_format_price(q.first)) ?: "" }
+                // As on the Mac: the price (which flashes, in its pill) and beside it the change as plain green / red text.
+                Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(price, fontFamily = FontFamily.Monospace,
                         modifier = Modifier
@@ -237,9 +240,9 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                             Text("%+.2f%%".format(xc), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (xc >= 0) Color(0xFF089981) else Color(0xFFF23645))
                         }
                     }
-                    Surface(color = if (pc >= 0) Color(0xFF089981) else Color(0xFFF23645), shape = MaterialTheme.shapes.small) {
-                        Text("%+.2f%%".format(pc), color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-                    }
+                }
+                Text("%+.2f%%".format(pc), fontFamily = FontFamily.Monospace, maxLines = 1, textAlign = TextAlign.End,
+                    color = if (pc >= 0) Color(0xFF089981) else Color(0xFFF23645), modifier = Modifier.width(76.dp))
                 }
             } else if (why != null) {
                 // No quote, and the core says why (a FRED series without the key FRED needs here).
