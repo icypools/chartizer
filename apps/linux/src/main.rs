@@ -675,6 +675,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     // The Mac's order: symbol and compare | timeframes | chart type, style, layout, grid, watchlist, indicators |
     // panels; the quote and reload at the right.
     start.append(&bar.stack);
+    start.append(&bar.contract);
     let tf_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
     tf_box.append(&tf.chips);
     tf_box.append(&tf.picker);

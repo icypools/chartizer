@@ -61,6 +61,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var flagColors by remember { mutableStateOf(false) }
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.toIntOrNull() ?: -1) }
+    // A future's row: its "Contract…" item opens the contracts in the menu's place (debug hook popup=contract-row:<i>).
+    var contractMenu by remember { mutableStateOf(popup?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
     fun edit(o: JSONObject) { model.editList(o) }
 
     Column {
@@ -143,7 +145,17 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
                     }
                     DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) }, flagColors = { flagColors = true })
+                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) }, flagColors = { flagColors = true }, contracts = { contractMenu = i })
+                    }
+                    DropdownMenu(expanded = contractMenu == i, onDismissRequest = { contractMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
+                        ContractMenuItems(remember(r.symbol) { contractChoices(r.symbol) }) { s ->
+                            contractMenu = -1
+                            if (s != r.symbol) {
+                                val charted = Core.take(Core.lib.cz_chart_symbol(model.handle)) == r.symbol
+                                edit(op("replace", "symbol" to r.symbol, "with" to s))
+                                if (charted) undoScope.launch { model.load(s, null, model.demoMode) }
+                            }
+                        }
                     }
                 }
             }
@@ -242,7 +254,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
 }
 
 @Composable
-private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit) {
+private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit, contracts: () -> Unit) {
     if (r.section) {
         DropdownMenuItem(text = { Text("Rename section…") }, onClick = { close(); ask("Rename section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) } })
         DropdownMenuItem(text = { Text("Remove header (keep tickers)") }, onClick = { close(); edit(op("removeSection", "name" to r.name)) })
@@ -256,6 +268,10 @@ private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JS
         HorizontalDivider()
         secs.forEach { s -> DropdownMenuItem(text = { Text("Move to ${titlecase(s)}") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to s)) }) }
         DropdownMenuItem(text = { Text("Move to end of list") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to null)) })
+    }
+    if (remember(r.symbol) { contractChoices(r.symbol) }.isNotEmpty()) {
+        HorizontalDivider()
+        DropdownMenuItem(text = { Text("Contract…") }, onClick = { close(); contracts() })
     }
     HorizontalDivider()
     FlagMenuItems(model, r.symbol, close, flagColors)

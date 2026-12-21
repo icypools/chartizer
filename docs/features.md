@@ -148,6 +148,14 @@ Where each platform stands: [parity.md](parity.md).
   drag an axis to scale it, double-click to reset; the zoom is saved with the strategy. Strategies are saved in strategies.json. Stocks, ETFs and indices from a connected broker that serves chains, else Yahoo; BTC and
   ETH from Deribit; futures have no free chain, so their legs are priced with Black-76 from a volatility you set.
 - Futures curve with historical overlays
+- Futures contract switch: beside a future's symbol on the chart (the up-down chevron; on the iPhone a tap on the
+  symbol, on Android the top bar's contract button), a menu lists Front month (GC1!), Next month (GC2!) and 3rd month,
+  then the dated contracts with their months (GCG27, Feb 2027), the chart's own checked; picking one charts it. A
+  watchlist row's menu has the same under Contract and changes that row in place (the chart too when it shows that
+  row); undo brings the row back. For the roots with a curve whose contracts Yahoo carries (energy, metals, grains,
+  livestock, softs, index, rate and currency futures, micros included); a commodity's other name (USOIL, SILVER) gets
+  the menu too. The next and third month say which month they chart today. Up to eight dated contracts, four for the
+  quarterly index, rate and currency futures.
 
 ## Portfolios
 

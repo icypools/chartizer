@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -494,6 +495,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     // The first search hit, which the keyboard's search key opens (else the text as typed).
     var firstHit by remember { mutableStateOf<String?>(null) }
     var typeMenu by remember { mutableStateOf(popup == "type-menu") }
+    var contractMenu by remember { mutableStateOf(popup == "contracts") }
     var studySheet by remember { mutableStateOf(false) }
     // Debug hook: popup=style opens the chart style settings.
     var styleSheet by remember { mutableStateOf(popup == "style") }
@@ -573,6 +575,17 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 )
             },
             actions = {
+                // A future: its other contracts (front, next, third month and the dated ones).
+                val chartSym = panelSymbol(model)
+                val contracts = remember(chartSym) { contractChoices(chartSym) }
+                if (contracts.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, "Switch contract") }
+                        DropdownMenu(expanded = contractMenu, onDismissRequest = { contractMenu = false }) {
+                            ContractMenuItems(contracts) { s -> contractMenu = false; scope.launch { model.load(s, null, demo) } }
+                        }
+                    }
+                }
                 Box {
                     IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, "Chart type") }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {

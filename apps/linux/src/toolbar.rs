@@ -40,6 +40,8 @@ pub struct Toolbar {
     logo: gtk::Box,
     name: gtk::Label,
     badge: gtk::Label,
+    /// A future's other contracts (front, next, third month and the dated ones); hidden for anything else.
+    pub contract: gtk::MenuButton,
     pub quote: gtk::Label,
     pub reload: gtk::Button,
     pub watch: gtk::ToggleButton,
@@ -185,6 +187,14 @@ impl Toolbar {
                 search.grab_focus();
             });
         }
+        let contract = gtk::MenuButton::builder()
+            .icon_name("pan-down-symbolic")
+            .tooltip_text("Switch contract: front month, next month or a dated contract")
+            .css_classes(["flat"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
+        contract.update_property(&[gtk::accessible::Property::Label("Switch contract")]);
         let labels: RefCell<Vec<(gtk::Widget, u32)>> = RefCell::default();
         let panels = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(2).css_classes(["bar-group"]).build();
         let panel = |kind: &'static str, text: &str, tip: &str, action: &str| {
@@ -203,7 +213,7 @@ impl Toolbar {
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Reload the chart (Ctrl+R)").build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text("Show or hide the watchlist").active(true).build();
         let panel_buttons = vec![financials.clone(), options.clone(), portfolio, screener, curve];
-        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, quote, reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
+        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
     /// A button's label that goes at `level` (Indicators, Layout).
@@ -253,6 +263,15 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
             None => bar.badge.set_visible(false),
         }
         let at = now();
+        // A future: its contract menu beside the symbol, the chart's own contract marked.
+        let contracts = lists::contract_menu(&symbol, "win.chart-contract", |c| c.to_string());
+        bar.contract.set_visible(contracts.is_some());
+        if let Some((menu, current)) = contracts {
+            if let Some(a) = ui.actions.lookup_action("chart-contract") {
+                a.change_state(&current.to_variant());
+            }
+            bar.contract.set_menu_model(Some(&menu));
+        }
         // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
         // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).
         let enable = |name: &str, on: bool| {

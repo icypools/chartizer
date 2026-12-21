@@ -92,6 +92,7 @@ A line not yet seen working on every platform says where it was seen.
 - Options strategy builder: 35 presets, payoff at expiry and on any date, saved strategies *(seen on: Mac, Linux,
   Windows, Android)*
 - Futures curves with historical overlays
+- Futures contract switch: front month, next, third or a dated contract, from the chart's symbol or a watchlist row
 
 **Portfolios**
 - Portfolios charted as symbols (`PF:NAME`): weights, long and short, rebalancing, dividends, other currencies

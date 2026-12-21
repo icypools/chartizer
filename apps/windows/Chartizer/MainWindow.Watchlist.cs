@@ -252,6 +252,7 @@ public sealed partial class MainWindow
             Add(sub.Items, "End of list", () => Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", null))));
             m.Items.Add(sub);
         }
+        AddContractMenu(m, r);
         m.Items.Add(new MenuFlyoutSeparator());
         AddFlagItems(m, r);
         m.Items.Add(new MenuFlyoutSeparator());

@@ -481,6 +481,9 @@ struct WatchlistView: View {
                                     // The Portfolios list follows the saved portfolios: they're edited in their panel.
                                     Button("Edit portfolio…") { store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio") }
                                 } else {
+                                if FuturesInfo.of(sym) != nil, !ContractChoices.of(sym).isEmpty {
+                                    Menu("Contract") { ContractMenuItems(symbol: sym) { store.switchContract(row: sym, to: $0) } }
+                                }
                                 let sections = store.currentList?.sections ?? []
                                 if !sections.isEmpty {
                                     Menu("Move to section") {
@@ -1162,6 +1165,16 @@ struct DetailView: View {
                     if let sel = store.selectedSymbol { DelayBadge(symbol: sel) }
                 }
             }.buttonStyle(.borderless).tip("Symbol search (or just start typing)").fixedSize()
+            // A future: its other contracts (front, next, third month and the dated ones).
+            if let sel = store.selectedSymbol, !ContractChoices.of(sel).isEmpty {
+                Menu {
+                    ContractMenuItems(symbol: sel) { store.selectedSymbol = $0 }
+                } label: { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .padding(.leading, -4)
+                    .tip("Switch contract: front month, next month or a dated contract")
+                    .accessibilityLabel("Switch contract").accessibilityIdentifier("contractMenu")
+            }
             Button { store.searchForCompare = true; store.searchText = ""; store.showSearch = true } label: {
                 Image(systemName: "plus.circle")
             }.buttonStyle(.borderless).tip("Compare or add symbol")

@@ -225,7 +225,13 @@ struct WatchlistsTab: View {
             Button { store.selectedSymbol = sym; openChart(); store.panelRequest = PanelRequest(name: "portfolio") } label: {
                 Label("Edit portfolio…", systemImage: "briefcase")
             }
-        } else if let l = store.currentList, !l.sections.isEmpty {
+        } else if let l = store.currentList {
+            if !ContractChoices.of(sym).isEmpty {
+                Menu { ContractMenuItems(symbol: sym) { store.switchContract(row: sym, to: $0) } } label: {
+                    Label("Contract", systemImage: "calendar")
+                }
+            }
+            if !l.sections.isEmpty {
             let here = l.section(of: sym)
             Menu {
                 if here != nil { Button("No section (top)") { store.editCurrentList { $0.move(sym, toSection: nil) } } }
@@ -233,6 +239,7 @@ struct WatchlistsTab: View {
                     Button(sec) { store.editCurrentList { $0.move(sym, toSection: sec) } }
                 }
             } label: { Label("Move to section", systemImage: "arrow.right.square") }
+            }
         }
         if store.currentList?.isPortfolios != true {
             Button(role: .destructive) { store.removeSymbol(sym) } label: { Label("Remove", systemImage: "trash") }
@@ -465,7 +472,22 @@ struct ChartTab: View {
         return HStack(spacing: 10) {
             TickerLogo(symbol: sym, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(SymbolMap.display(sym)).font(.headline).lineLimit(1)
+                if ContractChoices.of(sym).isEmpty {
+                    Text(SymbolMap.display(sym)).font(.headline).lineLimit(1)
+                } else {
+                    // A future: a tap on its symbol lists the other contracts.
+                    Menu {
+                        ContractMenuItems(symbol: sym) { store.selectedSymbol = $0 }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(SymbolMap.display(sym)).font(.headline).lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.primary)
+                    .accessibilityLabel("\(SymbolMap.display(sym)), switch contract").accessibilityIdentifier("contractMenu")
+                }
                 TopQuote(cell: store.cell(sym)).font(.caption)
             }
             Spacer()

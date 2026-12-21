@@ -45,6 +45,10 @@
                     <Button x:Name="SymbolChip" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,0"
                             Click="SymbolChip_Click" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" AutomationProperties.Name="Symbol search" />
                 </Grid>
+                <!-- A future: its other contracts (front, next, third month and the dated ones; MainWindow.Contracts.cs). -->
+                <Button x:Name="ContractButton" Visibility="Collapsed" Padding="6,4" MinWidth="0" ToolTipService.ToolTip="Switch contract: front month, next month or a dated contract" AutomationProperties.Name="Switch contract">
+                    <FontIcon Glyph="&#xE70D;" FontSize="12" />
+                </Button>
                 <Button x:Name="CompareButton" ToolTipService.ToolTip="Compare with other symbols or formulas (Ctrl+Shift+K)" AutomationProperties.Name="Compare">
                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                 </Button>

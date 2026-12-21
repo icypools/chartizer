@@ -323,6 +323,34 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
         let (st, ui2) = (st.clone(), ui.clone());
         ask_name(ui, "New section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n})));
     }));
+    {
+        // A future's contract menus (toolbar and row): stateful, so the menu marks the contract shown.
+        let a = gio::SimpleAction::new_stateful("chart-contract", str_ty, &"".to_variant());
+        let f = with!(|st: &Shared, ui: &Rc<Ui>, v| {
+            st.borrow_mut().s.symbol = s(v);
+            crate::load(st, ui);
+        });
+        a.connect_activate(move |_, v| f(v));
+        win.add_action(&a);
+        // "ROW\nCONTRACT": the row's symbol replaced in place; the chart follows when it shows that row.
+        let a = gio::SimpleAction::new_stateful("row-contract", str_ty, &"".to_variant());
+        let f = with!(|st: &Shared, ui: &Rc<Ui>, v| {
+            let raw = s(v);
+            let Some((row, to)) = raw.split_once('\n') else { return };
+            if row == to {
+                return;
+            }
+            edit(st, ui, json!({"op":"replace","symbol":row,"with":to}));
+            refresh_quotes(st, ui);
+            if st.borrow().s.symbol == row {
+                st.borrow_mut().s.symbol = to.to_string();
+                crate::load(st, ui);
+            }
+        });
+        a.connect_activate(move |_, v| f(v));
+        win.add_action(&a);
+        ROW_CONTRACT.with(|r| r.borrow_mut().push(a));
+    }
     add("remove-symbol", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"remove","symbol":s(v)}))));
     // "from:to" (row indices, `to` counted before removal).
     add("move-row", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
@@ -396,12 +424,46 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
     }
     let sym = sym.clone();
     drop(st);
+    if let Some((contracts, current)) = contract_menu(&sym, "win.row-contract", |c| format!("{sym}\n{c}")) {
+        ROW_CONTRACT.with(|a| a.borrow().iter().for_each(|a| a.change_state(&current.to_variant())));
+        let sub = gio::Menu::new();
+        sub.append_submenu(Some("Contract"), &contracts);
+        menu.append_section(None, &sub);
+    }
     menu.append_section(None, &crate::flags::menu_section(&sym));
     let rest = gio::Menu::new();
     rest.append_item(&item("New section above…", "win.section-above", sym.clone()));
     rest.append_item(&item("Remove from watchlist", "win.remove-symbol", sym.clone()));
     menu.append_section(None, &rest);
     menu
+}
+
+thread_local! {
+    /// Each window's "row-contract" action: a row's menu sets their state to the row's own contract, which it marks.
+    static ROW_CONTRACT: RefCell<Vec<gio::SimpleAction>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A future's contract menu (the core's `contract_choices`): the front, next and third month, then the dated
+/// contracts, each activating `action` with `target(symbol)`; with it, the target of the symbol's own contract (the
+/// action's state, so the menu marks it). None for anything that isn't a future with other contracts.
+pub fn contract_menu(symbol: &str, action: &str, target: impl Fn(&str) -> String) -> Option<(gio::Menu, String)> {
+    let choices = chartizer_core::futures::contract_choices(symbol, chartizer_core::names::now());
+    if choices.is_empty() {
+        return None;
+    }
+    let menu = gio::Menu::new();
+    for continuous in [true, false] {
+        let sec = gio::Menu::new();
+        for c in choices.iter().filter(|c| c.continuous == continuous) {
+            let detail = c.detail.as_ref().map(|d| format!(" · {d}")).unwrap_or_default();
+            let i = gio::MenuItem::new(Some(&format!("{}{detail} ({})", c.label, c.symbol)), None);
+            i.set_action_and_target_value(Some(action), Some(&target(&c.symbol).to_variant()));
+            sec.append_item(&i);
+        }
+        menu.append_section(None, &sec);
+    }
+    let current = choices.iter().find(|c| c.current).map(|c| target(&c.symbol)).unwrap_or_default();
+    Some((menu, current))
 }
 
 pub fn titlecase(s: &str) -> String {

@@ -178,6 +178,7 @@ public sealed partial class MainWindow
             row.Children.Add(mark);
         }
         SymbolChip.Content = row;
+        ShowContractButton(sym);
         // As wide as the symbol needs (never narrower than the search box).
         SymbolChip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         SymbolBox.Width = Math.Max(128, SymbolChip.DesiredSize.Width);
