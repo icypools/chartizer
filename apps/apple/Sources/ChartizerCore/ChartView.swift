@@ -1315,10 +1315,16 @@ struct ChartView: View {
         return s == key || (key == "ma" && s.hasPrefix("ma:"))
     }
 
+    /// A menu's items from the core, told first what the chart shows now: the iPhone builds a row's menu with the row,
+    /// before the frame that would tell it (a compare just hidden still offered "Hide"). Costs nothing when nothing changed.
+    private func menuItems(_ request: [String: Any]) -> [[String: Any]] {
+        core.mirror(coreInput)
+        return core.command(request)["items"] as? [[String: Any]] ?? []
+    }
+
     /// A legend line's right-click (long-press) menu (menus.rs `legend`).
     private func legendMenu(_ key: String) -> [MenuEntry] {
-        let items = core.command(["cmd": "legendMenu", "key": key, "editable": paneEditable])["items"] as? [[String: Any]] ?? []
-        return CoreMenuItems.entries(items) { id in
+        return CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key, "editable": paneEditable])) { id in
             let st = studies.first { "st:\($0.id)" == key }
             switch id {
             case "paneUp", "paneDown":
@@ -1336,7 +1342,7 @@ struct ChartView: View {
         if let k = legendHover { let lm = legendMenu(k); if !lm.isEmpty { return lm } }
         var req: [String: Any] = ["cmd": "chartMenu", "editable": paneEditable]
         if let h = hover { req["x"] = Double(h.x); req["y"] = Double(h.y) }
-        return CoreMenuItems.entries(core.command(req)["items"] as? [[String: Any]] ?? []) { runChartMenu($0) }
+        return CoreMenuItems.entries(menuItems(req)) { runChartMenu($0) }
     }
 
     /// Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument).

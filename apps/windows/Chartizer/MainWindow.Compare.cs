@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>Compare symbols and formulas drawn against the chart (in % by default, as on the Mac): the Compare flyout
-/// to add them, and chips under the legend with each one's color, change over the visible bars and a remove button.</summary>
+/// to add them; each has a line in the legend (MainWindow.Legend.cs).</summary>
 public sealed partial class MainWindow
 {
     private readonly StackPanel compareList = new() { Spacing = 2 };
@@ -63,13 +63,13 @@ public sealed partial class MainWindow
             .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { RefreshCompares(); Canvas.Invalidate(); }));
     }
 
-    /// <summary>Rebuilds the chips and the flyout's list from the core, and syncs the scale switches (a compare turns % on).</summary>
+    /// <summary>Rebuilds the flyout's list from the core, with the legend's compare lines, and syncs the scale switches (a compare turns % on).</summary>
     private void RefreshCompares()
     {
         var v = Cmd(new { cmd = "compares" });
         if (v == null) return;
         SyncScaleButtons();
-        CompareChips.Children.Clear();
+        ShowLegend();
         compareList.Children.Clear();
         foreach (var c in v["compares"]?.AsArray() ?? new JsonArray())
         {
@@ -78,25 +78,20 @@ public sealed partial class MainWindow
             // The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable".
             var change = (string?)c["changeText"] ?? "";
             var brush = new SolidColorBrush(ParseColor((string?)c["color"] ?? "#888888"));
-            foreach (var chip in new[] { true, false })
+            var remove = new Button
             {
-                var remove = new Button
-                {
-                    Content = new FontIcon { Glyph = "", FontSize = 10 }, Padding = new Thickness(4), MinWidth = 0, MinHeight = 0,
-                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
-                };
-                ToolTipService.SetToolTip(remove, $"Remove {name}");
-                remove.Click += (_, _) => { Cmd(new { cmd = "removeCompare", symbol = sym }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
-                var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                if ((string?)c["error"] is { Length: > 0 } why) ToolTipService.SetToolTip(panel, why);
-                panel.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
-                var title = new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-                if (chip) title.Foreground = brush;
-                panel.Children.Add(title);
-                panel.Children.Add(new TextBlock { Text = change, VerticalAlignment = VerticalAlignment.Center, Width = chip ? double.NaN : 80 });
-                panel.Children.Add(remove);
-                (chip ? CompareChips : compareList).Children.Add(panel);
-            }
+                Content = new FontIcon { Glyph = "\uE711", FontSize = 10 }, Padding = new Thickness(4), MinWidth = 0, MinHeight = 0,
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
+            };
+            ToolTipService.SetToolTip(remove, $"Remove {name}");
+            remove.Click += (_, _) => { Cmd(new { cmd = "removeCompare", symbol = sym }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            if ((string?)c["error"] is { Length: > 0 } why) ToolTipService.SetToolTip(panel, why);
+            panel.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
+            panel.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            panel.Children.Add(new TextBlock { Text = change, VerticalAlignment = VerticalAlignment.Center, Width = 80 });
+            panel.Children.Add(remove);
+            compareList.Children.Add(panel);
         }
         compareList.Visibility = compareList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

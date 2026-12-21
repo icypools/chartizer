@@ -26,7 +26,7 @@ fun ZoneCorner(model: ChartModel, modifier: Modifier = Modifier, onZone: () -> U
     val second = if (z.isNull("zone2")) "" else z.optString("zone2")
     val text = z.optString("zone") + if (second.isNotEmpty()) " · $second" else ""
     if (text.isEmpty()) return
-    Box(modifier.size(width = 76.dp, height = 24.dp).clickable(onClickLabel = "Time zone: ${z.optString("zoneTitle")}", onClick = onZone), contentAlignment = Alignment.Center) {
+    Box(modifier.size(width = 76.dp, height = 24.dp).clickable(onClickLabel = z.optString("zoneTip"), onClick = onZone), contentAlignment = Alignment.Center) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }

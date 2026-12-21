@@ -466,9 +466,7 @@ pub fn legend(v: &Value) -> Value {
     if key.starts_with("st:") || key == "ma" {
         out.push(item("settings", "Settings…"));
     }
-    if !key.starts_with("cmp:") {
-        out.push(item("toggleHidden", if v["hidden"] == true { "Show" } else { "Hide" }));
-    }
+    out.push(item("toggleHidden", if v["hidden"] == true { "Show" } else { "Hide" }));
     if editable {
         out.extend(order_items(key, &v["layers"]));
         let what = match key {
@@ -478,6 +476,29 @@ pub fn legend(v: &Value) -> Value {
             _ => v["short"].as_str().unwrap_or("").to_string(),
         };
         out.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {what}"), "icon": "trash", "destructive": true}));
+    }
+    Value::Array(out)
+}
+
+/// The buttons a legend line shows under the pointer (the desktops), with the legend menu's ids: hide or show, a pane's
+/// moves, settings, remove. `v`: `key`, `editable`, `hidden` and `pane` as `legend` takes them. `icon`: eye, eye.slash,
+/// up, down, gear, remove; each shell draws its own system's.
+pub fn legend_buttons(v: &Value) -> Value {
+    let key = v["key"].as_str().unwrap_or("");
+    let editable = v["editable"].as_bool() != Some(false);
+    let b = |id: &str, icon: &str, tip: &str| json!({"id": id, "icon": icon, "tip": tip});
+    let mut out = vec![if v["hidden"] == true { b("toggleHidden", "eye.slash", "Show") } else { b("toggleHidden", "eye", "Hide") }];
+    if editable && v["pane"]["up"] == true {
+        out.push(b("paneUp", "up", "Move Pane Up"));
+    }
+    if editable && v["pane"]["down"] == true {
+        out.push(b("paneDown", "down", "Move Pane Down"));
+    }
+    if key.starts_with("st:") || key == "ma" {
+        out.push(b("settings", "gear", "Settings"));
+    }
+    if editable {
+        out.push(b(&format!("remove:{key}"), "remove", "Remove"));
     }
     Value::Array(out)
 }
@@ -710,7 +731,7 @@ mod tests {
         assert_eq!(ids(&rsi), ["paneUp", "paneDown", "-", "settings", "toggleHidden", "remove:st:r"]);
         assert_eq!(rsi[4]["label"], "Show");
         assert_eq!(rsi[1]["enabled"], false);
-        assert_eq!(ids(&legend(&json!({"key": "cmp:MSFT"}))), ["remove:cmp:MSFT"]);
+        assert_eq!(ids(&legend(&json!({"key": "cmp:MSFT"}))), ["toggleHidden", "remove:cmp:MSFT"]);
         assert_eq!(ids(&legend(&json!({"key": "volume", "editable": false}))), ["toggleHidden"]);
         assert_eq!(legend(&json!({"key": "ma"}))[2]["label"], "Remove Moving Averages");
     }

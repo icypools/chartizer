@@ -5,6 +5,16 @@
 use crate::chart::Frame;
 use crate::Bar;
 
+/// How far into its chart a legend line starts: `base`, or clear of the floating drawing tools when the line
+/// (`top`..`top + height`) sits beside them. `tools` is their box, and `x` the chart's left edge, in the window's or
+/// the grid's coordinates (the line's too).
+pub fn inset(tools: Option<crate::chart::Rect>, x: f64, base: f64, top: f64, height: f64) -> f64 {
+    match tools {
+        Some(r) if top + height > r.y - 2.0 && top < r.max_y() + 2.0 => base.max(r.max_x() + 6.0 - x),
+        _ => base,
+    }
+}
+
 /// The bar the legend reads: the one under the pointer at (hx, hy) while it is left of the price axis (and, with
 /// `need_y`, not above the chart), else the latest. None without bars.
 pub fn index(f: &Frame, hover: Option<(f64, f64)>, n: usize, need_y: bool) -> Option<usize> {
@@ -40,6 +50,16 @@ pub fn compare_value(f: &Frame, line: &[f64], i: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_clear_the_drawing_tools() {
+        let tools = Some(crate::chart::Rect { x: 6.0, y: 100.0, w: 40.0, h: 300.0 });
+        assert_eq!(inset(tools, 0.0, 10.0, 8.0, 40.0), 10.0, "above them");
+        assert_eq!(inset(tools, 0.0, 10.0, 80.0, 40.0), 52.0, "beside them");
+        assert_eq!(inset(tools, 0.0, 10.0, 420.0, 20.0), 10.0, "below them");
+        assert_eq!(inset(tools, 500.0, 10.0, 200.0, 20.0), 10.0, "a chart further right");
+        assert_eq!(inset(None, 0.0, 10.0, 200.0, 20.0), 10.0);
+    }
     use crate::chart::{ChartOptions, Rect};
 
     #[test]

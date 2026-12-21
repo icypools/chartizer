@@ -46,16 +46,28 @@ pub(crate) fn color_button(hex_value: &str, changed: impl Fn(String) + 'static) 
     b
 }
 
-/// The dialog, opened on `page` ("studies" or "averages").
+/// The dialog, opened on `page` ("studies" or "averages"), or for one legend line only ("st:<id>", "ma").
 pub fn open(state: &Shared, ui: &Rc<Ui>, page: &str) {
     let dialog = adw::PreferencesDialog::builder().title("Chart Settings").search_enabled(false).build();
     let studies = adw::PreferencesPage::builder().title("Indicators").icon_name("emblem-system-symbolic").name("studies").build();
     let averages = adw::PreferencesPage::builder().title("Moving Averages").icon_name("view-list-symbolic").name("averages").build();
-    dialog.add(&studies);
-    dialog.add(&averages);
-    fill_studies(state, ui, &studies);
-    fill_averages(state, ui, &averages);
-    dialog.set_visible_page_name(page);
+    let only = page.strip_prefix("st:");
+    if let Some(id) = only {
+        dialog.set_title(state.borrow().s.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.name()).unwrap_or("Indicators"));
+    } else if page == "ma" {
+        dialog.set_title("Moving Averages");
+    }
+    if page != "ma" {
+        dialog.add(&studies);
+        fill_studies_into(state, ui, &studies, &Rc::new(Default::default()), only);
+    }
+    if only.is_none() {
+        dialog.add(&averages);
+        fill_averages(state, ui, &averages);
+    }
+    if only.is_none() && page != "ma" {
+        dialog.set_visible_page_name(page);
+    }
     dialog.present(Some(&ui.window));
 }
 
@@ -67,17 +79,15 @@ fn clear(page: &adw::PreferencesPage, groups: &mut Vec<adw::PreferencesGroup>) {
     }
 }
 
-fn fill_studies(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage) {
-    fill_studies_into(state, ui, page, &Rc::new(Default::default()));
-}
-
-fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups) {
+/// The indicators' groups; with `only` (an id), that indicator's alone, and the dialog closes once it's removed.
+fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups, only: Option<&str>) {
     let (page, groups) = (page.clone(), groups.clone());
+    let only = only.map(str::to_string);
         clear(&page, &mut groups.borrow_mut());
         let list = state.borrow_mut().s.command(&json!({"cmd":"studies"}));
-        let items = list.as_array().cloned().unwrap_or_default();
+        let items: Vec<Value> = list.as_array().into_iter().flatten().filter(|s| only.as_deref().is_none_or(|id| s["id"] == id)).cloned().collect();
         // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-        let builtins: Vec<Value> = state.borrow().s.builtins_json().as_array().cloned().unwrap_or_default().into_iter().filter(|b| b["on"] == true).collect();
+        let builtins: Vec<Value> = state.borrow().s.builtins_json().as_array().cloned().unwrap_or_default().into_iter().filter(|b| b["on"] == true && only.is_none()).collect();
         for b in &builtins {
             let key = b["key"].as_str().unwrap_or_default().to_string();
             let g = adw::PreferencesGroup::builder()
@@ -101,6 +111,7 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
             }
             g.add(&shown);
             {
+                let only = only.clone();
                 let (state, ui, key, page2, groups2) = (state.clone(), ui.clone(), key.clone(), page.clone(), groups.clone());
                 remove.connect_clicked(move |_| {
                     let prefs = {
@@ -114,14 +125,18 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
                     }
                     save(&state);
                     crate::grid::sync_ui(&state, &ui);
-                    let (state, ui, page, groups) = (state.clone(), ui.clone(), page2.clone(), groups2.clone());
-                    glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups));
+                    let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
+                    glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
                 });
             }
             page.add(&g);
             groups.borrow_mut().push(g);
         }
-        if items.is_empty() && builtins.is_empty() {
+        if items.is_empty() && only.is_some() {
+            if let Some(d) = page.ancestor(adw::PreferencesDialog::static_type()).and_downcast::<adw::PreferencesDialog>() {
+                d.close();
+            }
+        } else if items.is_empty() && builtins.is_empty() {
             let g = adw::PreferencesGroup::builder().title("No indicators").description("Add indicators from the Indicators menu; their inputs, colors and sources are set here.").build();
             page.add(&g);
             groups.borrow_mut().push(g);
@@ -180,22 +195,24 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
                 });
             }
             for (button, to) in [(&to_mine, "mine"), (&to_shipped, "shipped")] {
+                let only = only.clone();
                 let (state, ui, id, page2, groups2, popover) = (state.clone(), ui.clone(), id.clone(), page.clone(), groups.clone(), popover.clone());
                 button.connect_clicked(move |_| {
                     popover.popdown();
                     let r = cmd(&state, &ui, json!({"cmd":"resetStudy","id":id,"to":to}));
                     crate::prefs::set_study_defaults(&state, &r["defaults"]);
-                    let (state, ui, page, groups) = (state.clone(), ui.clone(), page2.clone(), groups2.clone());
-                    glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups));
+                    let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
+                    glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
                 });
             }
             {
+                let only = only.clone();
                 let (state, ui, id, page2, groups2) = (state.clone(), ui.clone(), id.clone(), page.clone(), groups.clone());
                 remove.connect_clicked(move |_| {
                     cmd(&state, &ui, json!({"cmd":"removeStudy","id":id}));
                     {
-                        let (state, ui, page, groups) = (state.clone(), ui.clone(), page2.clone(), groups2.clone());
-                        glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups));
+                        let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
+                        glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
                     }
                 });
             }

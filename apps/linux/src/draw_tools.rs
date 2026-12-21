@@ -269,5 +269,6 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     }
     *lock_refresh.borrow_mut() = Some(refresh.clone());
     refresh();
+    outer.set_widget_name("drawing-tools");
     Tools { widget: outer, refresh }
 }

@@ -7,15 +7,14 @@ use gtk::glib;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// Rebuilds the chips and the popover's list from the core, and syncs the % button.
+/// Rebuilds the popover's list from the core, and syncs the legend's compare lines and the % button.
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let v = state.borrow_mut().s.command(&json!({"cmd":"compares"}));
     // Adding a compare turns the % scale on: the scale toggles follow.
     crate::scale::refresh(state, ui);
-    for target in [&ui.compare_chips, &ui.compare_list] {
-        while let Some(c) = target.first_child() {
-            target.remove(&c);
-        }
+    crate::legend::refresh(state, ui);
+    while let Some(c) = ui.compare_list.first_child() {
+        ui.compare_list.remove(&c);
     }
     for c in v["compares"].as_array().cloned().unwrap_or_default() {
         let sym = c["symbol"].as_str().unwrap_or_default().to_string();
@@ -23,30 +22,24 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         // The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable".
         let change = c["changeText"].as_str().unwrap_or("").to_string();
         let name = c["display"].as_str().unwrap_or(&sym).to_string();
-        for (target, chip) in [(&ui.compare_chips, true), (&ui.compare_list, false)] {
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            let dot = gtk::Label::new(None);
-            dot.set_markup(&format!("<span foreground=\"{color}\">●</span>"));
-            let label = gtk::Label::builder().label(format!("{name}  {change}")).css_classes(["numeric"]).hexpand(!chip).xalign(0.0).build();
-            let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(format!("Remove {name}")).css_classes(["flat", "circular"]).build();
-            if chip {
-                remove.set_valign(gtk::Align::Center);
-                row.add_css_class("compare-chip");
-            }
-            {
-                let (state, ui, sym) = (state.clone(), ui.clone(), sym.clone());
-                remove.connect_clicked(move |_| {
-                    state.borrow_mut().s.command(&json!({"cmd":"removeCompare","symbol":sym}));
-                    settings::save(&state);
-                    refresh(&state, &ui);
-                    ui.area.queue_draw();
-                });
-            }
-            row.append(&dot);
-            row.append(&label);
-            row.append(&remove);
-            target.append(&row);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let dot = gtk::Label::new(None);
+        dot.set_markup(&format!("<span foreground=\"{color}\">●</span>"));
+        let label = gtk::Label::builder().label(format!("{name}  {change}")).css_classes(["numeric"]).hexpand(true).xalign(0.0).build();
+        let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(format!("Remove {name}")).css_classes(["flat", "circular"]).build();
+        {
+            let (state, ui) = (state.clone(), ui.clone());
+            remove.connect_clicked(move |_| {
+                state.borrow_mut().s.command(&json!({"cmd":"removeCompare","symbol":sym}));
+                settings::save(&state);
+                refresh(&state, &ui);
+                ui.area.queue_draw();
+            });
         }
+        row.append(&dot);
+        row.append(&label);
+        row.append(&remove);
+        ui.compare_list.append(&row);
     }
     ui.compare_list.set_visible(ui.compare_list.first_child().is_some());
 }

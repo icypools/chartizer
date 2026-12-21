@@ -68,25 +68,28 @@ private fun NumberField(label: String, value: Double, integer: Boolean, modifier
 /** Indicator settings and the moving-average editor; edits are core commands, saved to chart.json. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChartSettingsSheet(model: ChartModel, initialPage: Int, onDismiss: () -> Unit) {
+fun ChartSettingsSheet(model: ChartModel, initialPage: Int, only: String? = null, onDismiss: () -> Unit) {
     var page by remember { mutableIntStateOf(initialPage) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        PrimaryTabRow(selectedTabIndex = page) {
+        // One legend row's settings alone ("st:<id>", "ma"), as the Mac's popover.
+        if (only == null) PrimaryTabRow(selectedTabIndex = page) {
             Tab(selected = page == 0, onClick = { page = 0 }, text = { Text("Indicators") })
             Tab(selected = page == 1, onClick = { page = 1 }, text = { Text("Moving Averages") })
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 420.dp)) {
-            if (page == 0) StudiesPage(model) else AveragesPage(model)
+            if (page == 0) StudiesPage(model, only?.removePrefix("st:"), onDismiss) else AveragesPage(model)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StudiesPage(model: ChartModel) {
-    val list = model.studyInfo
+private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -> Unit = {}) {
+    val list = if (only == null) model.studyInfo else JSONArray((0 until model.studyInfo.length()).map { model.studyInfo.getJSONObject(it) }.filter { it.optString("id") == only })
+    // Its indicator removed, the sheet has nothing left to show.
+    if (only != null && list.length() == 0) { LaunchedEffect(Unit) { onDismiss() }; return }
     // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-    val builtins = (0 until model.builtins.length()).map { model.builtins.getJSONObject(it) }.filter { it.optBoolean("on") }
+    val builtins = (0 until model.builtins.length()).map { model.builtins.getJSONObject(it) }.filter { only == null && it.optBoolean("on") }
     if (list.length() == 0 && builtins.isEmpty()) {
         Text("No indicators on the chart. Add them with the ƒ button; their inputs, colors and sources are set here.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
@@ -105,7 +108,7 @@ private fun StudiesPage(model: ChartModel) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Shown", modifier = Modifier.weight(1f))
-                        Switch(checked = !b.optBoolean("hidden"), onCheckedChange = { model.setBuiltinShown(key, it) })
+                        Switch(checked = !b.optBoolean("hidden"), onCheckedChange = { model.setShown(key, it) })
                     }
                 }
             }

@@ -197,6 +197,10 @@ pub(crate) struct Ui {
     legend_box: gtk::Box,
     /// The legend's indicator rows and the button that folds them (legend.rs).
     legend_rows: gtk::Box,
+    /// The indicator panes' own legend lines (legend.rs).
+    pane_rows: legend::PaneRows,
+    /// The earnings and dividends of the bar the legend reads.
+    legend_events: gtk::Box,
     legend_fold: gtk::Button,
     /// The starred timeframes' chips and the full picker.
     tf: timeframes::Widgets,
@@ -593,27 +597,32 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     legend.add_css_class("numeric");
     legend.set_can_target(false);
     let overlay = gtk::Overlay::builder().child(&area).build();
-    let compare_chips = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).margin_start(10).build();
+    let compare_chips = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(6).halign(gtk::Align::Start).build();
     let legend_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Start).build();
     legend_box.append(&legend);
     let (legend_rows, legend_fold) = legend::widgets();
     legend_box.append(&legend_rows);
     legend_box.append(&legend_fold);
     legend_box.append(&compare_chips);
+    let legend_events = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_start(6).halign(gtk::Align::Start).can_target(false).build();
+    legend_box.append(&legend_events);
     legend_box.append(&feeds::perp_label(&state));
     overlay.add_overlay(&legend_box);
+    let pane_rows: legend::PaneRows = Default::default();
     let scale_capsule = scale::capsule();
     overlay.add_overlay(&scale_capsule.widget);
     overlay.add_overlay(&scale_capsule.zone);
     {
-        let (state, key, legend_box, capsule) = (state.clone(), windows::key(&state), legend_box.clone(), scale_capsule.clone());
+        let (state, key, legend_box, pane_rows, capsule) = (state.clone(), windows::key(&state), legend_box.clone(), pane_rows.clone(), scale_capsule.clone());
         area.set_draw_func(move |_, cr, w, h| {
             let mut st = state.borrow_mut();
+            legend::measure(&mut st, &legend_box);
             grid::paint(&mut st, cr, w as f64, h as f64);
             feeds::source_label_check(&st, key);
             // The legend, the scale capsule and the zone corner follow the active chart's frame as the draw laid it
             // out (a layout change, a resize, a divider drag), not as it was when they were last refreshed.
             grid::place_legend(&st, &legend_box);
+            legend::place_panes(&st, &pane_rows);
             scale::place_for(&st, &capsule);
         });
     }
@@ -732,7 +741,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     };
     page.set_title("Chartizer");
 
-    let ui = Rc::new(Ui { area: area.clone(), empty, legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), legend_rows, legend_fold, tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
+    let ui = Rc::new(Ui { area: area.clone(), empty, legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), legend_rows, pane_rows, legend_events, legend_fold, tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
     // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs; the core decides when and which).
     {
         let (state, weak) = (state.clone(), Rc::downgrade(&ui));

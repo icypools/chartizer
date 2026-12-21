@@ -68,22 +68,19 @@ public sealed partial class MainWindow
     private readonly Dictionary<IntPtr, double> cellSourceBottom = new();
     private double sourceBottom = 46, plotTop;
 
-    /// <summary>The drawing strip's band (top, bottom) in the chart area, vertically centred at its left edge.</summary>
-    private (double Top, double Bottom) RailBand()
+    /// <summary>How far into its chart a legend line at `top` starts: `inset`, or clear of the drawing tools beside it
+    /// (the core's rule).</summary>
+    private double LegendLeft(Windows.Foundation.Rect f, double top, double height, double inset = 12)
     {
-        var h = toolRailHost?.ActualHeight ?? 0;
-        var top = (ChartGrid.ActualHeight - h) / 2;
-        return (top, top + h);
+        // The tools sit vertically centred at the area's left edge.
+        var (w, h) = (toolRailHost?.ActualWidth ?? 0, toolRailHost?.ActualHeight ?? 0);
+        object? tools = w > 0 ? new { x = toolRailHost!.Margin.Left, y = (ChartGrid.ActualHeight - h) / 2, w, h } : null;
+        return (double?)Cmd(new { cmd = "legendInset", tools, x = f.X, @base = inset, top, height })?["left"] ?? inset;
     }
 
-    /// <summary>Where a chart's legend starts in its frame: 12 in, or right of the drawing strip when a chart in the
-    /// left column has its legend line (the top 30 px) beside the strip.</summary>
-    private double LegendLeft(Windows.Foundation.Rect f)
-    {
-        if (f.X >= 1) return 12;
-        var (top, bottom) = RailBand();
-        return f.Y + 8 < bottom && f.Y + 30 > top ? 56 : 12;
-    }
+    /// <summary>The active chart's place in the chart area.</summary>
+    private Windows.Foundation.Rect ActiveFrame() =>
+        cells.Count > 1 && active < frames.Count ? frames[active] : new Windows.Foundation.Rect(0, 0, ChartGrid.ActualWidth, ChartGrid.ActualHeight);
 
     /// <summary>Draws every chart at its frame; the active one is outlined when there are several.</summary>
     private void PaintGrid(CanvasControl sender, CanvasDrawingSession ds)
@@ -121,7 +118,7 @@ public sealed partial class MainWindow
                     string legend;
                     lock (chartLock) legend = Native.Legend(cells[i]);
                     // Within its own chart: left of the price axis (ellipsized), clear of the drawing strip.
-                    var lx = LegendLeft(f);
+                    var lx = LegendLeft(f, f.Y + 8, 20);
                     var lw = Math.Max(0, f.Width - lx - AxisWidth);
                     if (lw > 20) ds.DrawText(legend, (float)lx, 8, (float)lw, 20, IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray, CellLegendFormat);
                     string sym;
@@ -299,9 +296,12 @@ public sealed partial class MainWindow
     private void PlaceLegend()
     {
         var grid = cells.Count > 1 && active < frames.Count;
-        var f = grid ? frames[active] : new Windows.Foundation.Rect(0, 0, ChartGrid.ActualWidth, ChartGrid.ActualHeight);
+        var f = ActiveFrame();
         // Within the active chart, left of its price axis (the legend line ellipsizes), clear of the drawing strip.
-        var left = f.X + LegendLeft(f);
+        var left = f.X + LegendLeft(f, 8 + f.Y + Math.Max(0, plotTop), Math.Max(20, LegendPanel.ActualHeight));
+        // The panes moved with the frame or the price chart.
+        ShowLegend();
+        PlacePaneLines();
         // At the price chart's top, below any indicator pane moved above it (as on the Mac).
         LegendPanel.Margin = new Thickness(left, 8 + f.Y + Math.Max(0, plotTop), 0, 0);
         LegendPanel.MaxWidth = f.Width > 0 ? Math.Max(0, f.Width - (left - f.X) - AxisWidth) : double.PositiveInfinity;

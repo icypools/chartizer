@@ -165,24 +165,27 @@ public sealed partial class MainWindow
 
     private ContentDialog? settingsDialog;
 
-    private async void OpenChartSettings(int page)
+    /// <summary>`only`: one legend line's settings alone ("st:&lt;id&gt;", "ma"), as the Mac's popover.</summary>
+    private async void OpenChartSettings(int page, string? only = null)
     {
         if (settingsDialog != null) return;
+        var study = only is { } key && key.StartsWith("st:") ? key[3..] : null;
         var bar = new SelectorBar();
-        bar.Items.Add(new SelectorBarItem { Text = "Indicators", Icon = new FontIcon { Glyph = "" } });
-        bar.Items.Add(new SelectorBarItem { Text = "Moving Averages", Icon = new FontIcon { Glyph = "" } });
+        bar.Items.Add(new SelectorBarItem { Text = "Indicators", Icon = new FontIcon { Glyph = "\uE9D9" } });
+        bar.Items.Add(new SelectorBarItem { Text = "Moving Averages", Icon = new FontIcon { Glyph = "\uE8FD" } });
         var body = new ScrollViewer { Height = 520, Padding = new Thickness(0, 0, 12, 0) };
         void Show()
         {
-            body.Content = bar.SelectedItem == bar.Items[1] ? AveragesPanel(Show) : StudiesPanel(Show);
+            body.Content = bar.SelectedItem == bar.Items[1] ? AveragesPanel(Show) : StudiesPanel(Show, study);
         }
         bar.SelectionChanged += (_, _) => Show();
         bar.SelectedItem = bar.Items[page];
         Show();
         var root = new StackPanel { Spacing = 8, Width = 600 };
-        root.Children.Add(bar);
+        if (only == null) root.Children.Add(bar);
         root.Children.Add(body);
-        settingsDialog = new ContentDialog { Title = "Chart Settings", Content = root, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
+        var title = study != null ? (string?)Cmd(new { cmd = "studyPage", id = study })?["title"] ?? "" : only != null ? "Moving Averages" : "Chart Settings";
+        settingsDialog = new ContentDialog { Title = title, Content = root, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
         settingsDialog.Resources["ContentDialogMaxWidth"] = 720.0;
         await settingsDialog.ShowAsync();
         settingsDialog = null;
@@ -213,12 +216,14 @@ public sealed partial class MainWindow
         if (Cmd(new { cmd = "prefs" })?["chart.hidden"] is JsonNode hidden) SetPref(new JsonObject { ["chart.hidden"] = hidden.DeepClone() });
     }
 
-    private StackPanel StudiesPanel(Action rebuild)
+    /// <summary>The indicators' cards; with `only` (an id) that indicator's alone, and the dialog closes once it's removed.</summary>
+    private StackPanel StudiesPanel(Action rebuild, string? only = null)
     {
         var panel = new StackPanel { Spacing = 10 };
-        var list = Cmd(new { cmd = "studies" })?.AsArray() ?? new JsonArray();
+        var list = (Cmd(new { cmd = "studies" })?.AsArray() ?? new JsonArray()).Where(s => only == null || (string?)s?["id"] == only).ToList();
+        if (only != null && list.Count == 0) settingsDialog?.Hide();
         // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-        var builtins = (Cmd(new { cmd = "builtins" })?.AsArray() ?? new JsonArray()).Where(b => (bool?)b?["on"] == true).ToList();
+        var builtins = (Cmd(new { cmd = "builtins" })?.AsArray() ?? new JsonArray()).Where(b => only == null && (bool?)b?["on"] == true).ToList();
         foreach (var b in builtins)
         {
             var key = (string?)b!["key"] ?? "";
@@ -237,9 +242,8 @@ public sealed partial class MainWindow
             var shown = new ToggleSwitch { IsOn = (bool?)b["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
             shown.Toggled += (_, _) =>
             {
-                var hidden = (Cmd(new { cmd = "prefs" })?["chart.hidden"]?.AsArray() ?? new JsonArray()).Select(x => (string?)x).Where(x => x != null && x != key).ToList();
-                if (!shown.IsOn) hidden.Add(key);
-                SetPref(new JsonObject { ["chart.hidden"] = new JsonArray(hidden.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()) });
+                if (Cmd(new { cmd = "setHidden", key, hidden = !shown.IsOn })?["prefs"] is JsonObject prefs) SetPref((JsonObject)prefs.DeepClone());
+                ShowLegend();
                 Canvas.Invalidate();
             };
             card.Children.Add(LabeledRow("Shown", shown));

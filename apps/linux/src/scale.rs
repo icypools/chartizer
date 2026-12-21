@@ -138,23 +138,23 @@ fn after(state: &Shared, ui: &Rc<Ui>, r: &Value) {
 
 /// The toggles from the active chart, and the capsule over it.
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
-    let (r, right, bottom, zone, zone_title) = {
+    let (r, right, bottom, zone, zone_tip) = {
         let mut st = state.borrow_mut();
         let r = st.s.command(&json!({"cmd":"scale"}));
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-        let mut zone = chartizer_core::timezones::abbr(st.s.chart.tz, now);
-        if let Some(second) = st.s.own_second_zone() {
-            zone = format!("{zone}\n{}", chartizer_core::timezones::abbr(second, now));
+        let z = st.s.zone_corner();
+        let mut zone = z["zone"].as_str().unwrap_or("").to_string();
+        if let Some(second) = z["zone2"].as_str() {
+            zone = format!("{zone}\n{second}");
         }
-        let zone_title = chartizer_core::timezones::title(&st.s.prefs.time_zone, &st.s.symbol);
+        let zone_tip = z["zoneTip"].as_str().unwrap_or("").to_string();
         let (right, bottom) = inset(&st);
-        (r, right, bottom, zone, zone_title)
+        (r, right, bottom, zone, zone_tip)
     };
     let c = &ui.scale;
     if c.zone.label().as_deref() != Some(zone.as_str()) {
         c.zone.set_label(&zone);
     }
-    c.zone.set_tooltip_text(Some(&format!("Time zone: {zone_title}")));
+    c.zone.set_tooltip_text(Some(&zone_tip));
     let was = ui.syncing.replace(true);
     c.percent.set_active(r["percent"] == true);
     c.log.set_active(r["log"] == true);

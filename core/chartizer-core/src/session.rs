@@ -100,6 +100,8 @@ pub struct Session {
     /// Each study's output as computed in the last recompute (before styling), by study id: what a shell's legend reads
     /// (hidden studies and net volume aren't computed here).
     pub study_outputs: Vec<(String, crate::indicators::StudyOutput)>,
+    /// The hidden indicators' lines as they'd be drawn, by key ("st:<id>"), for their legend rows.
+    pub(crate) hidden_outputs: Vec<(String, crate::indicators::StudyOutput)>,
     /// The shell's own rule for 24-hour VWAP sessions, when it mirrors one (the Mac's counts perpetual-backed index
     /// names too); else `utc_sessions`.
     pub utc_override: Option<bool>,
@@ -139,7 +141,7 @@ pub struct Session {
     pub compare_bars: std::collections::HashMap<String, Vec<Bar>>,
     compare_interval: Option<Interval>,
     /// Compares whose bars failed to load at `compare_interval`, with the error (the chip says so, not "loading…").
-    compare_errors: std::collections::HashMap<String, String>,
+    pub(crate) compare_errors: std::collections::HashMap<String, String>,
     /// The % scale was switched on by the first compare (and goes off with the last).
     /// Comparing switched the scale to % (it goes back when the last compare goes).
     pub percent_from_compare: bool,
@@ -218,6 +220,7 @@ impl Session {
             events_symbol: String::new(),
             prefs: Default::default(),
             study_outputs: vec![],
+            hidden_outputs: vec![],
             utc_override: None,
             view_gesture: (None, None),
             price_gesture: (None, None),
@@ -405,7 +408,7 @@ impl Session {
         }
     }
 
-    fn frame(&self) -> Option<crate::chart::Frame> {
+    pub(crate) fn frame(&self) -> Option<crate::chart::Frame> {
         self.chart.frame(self.chart.plot_rect(self.size.0, self.size.1))
     }
 
@@ -772,6 +775,25 @@ impl Session {
         }
         self.recompute();
         true
+    }
+
+    /// Where each indicator pane starts in the chart, top to bottom, by its key: for its legend line.
+    pub fn pane_tops(&self) -> Vec<(String, f64)> {
+        let (w, h) = self.size;
+        let plot = self.chart.plot_rect(w, h);
+        let hs = self.chart.pane_heights(h - self.chart.time_axis_height());
+        self.chart.pane_keys.iter().enumerate().take(hs.len()).map(|(k, key)| (key.clone(), crate::panes::top(plot, &hs, self.chart.panes_above, k))).collect()
+    }
+
+    /// Whether an indicator in a pane of its own can move up or down among the panes and the price chart:
+    /// {"up", "down"}, or None for anything on the price chart.
+    pub(crate) fn pane_moves(&self, key: &str) -> Option<Value> {
+        let id = key.strip_prefix("st:")?;
+        let above = |r: &crate::records::StudyRecord| r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
+        let panes: Vec<&crate::records::StudyRecord> = self.studies.iter().filter(|r| !r.study.kind.overlay()).collect();
+        let order: Vec<&str> = panes.iter().filter(|r| above(r)).map(|r| r.id.as_str()).chain([""]).chain(panes.iter().filter(|r| !above(r)).map(|r| r.id.as_str())).collect();
+        let k = order.iter().position(|x| *x == id)?;
+        Some(json!({"up": k > 0, "down": k + 1 < order.len()}))
     }
 
     /// The built-in indicators for a shell's picker and indicator list: key (= id), short name, name, whether each
@@ -1325,6 +1347,23 @@ impl Session {
             "timeframes" => self.timeframes_json(),
             // The legend's indicator rows at the crosshair (legend_rows.rs).
             "legendRows" => self.legend_rows(),
+            // How far in a legend line starts, clear of the drawing tools (legend::inset): {"tools": {x, y, w, h} | null,
+            // "x", "base", "top", "height"} → {"left"}.
+            "legendInset" => {
+                let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+                let t = &v["tools"];
+                let tools = t.is_object().then(|| crate::chart::Rect { x: n(&t["x"]), y: n(&t["y"]), w: n(&t["w"]), h: n(&t["h"]) });
+                json!({"left": crate::legend::inset(tools, n(&v["x"]), n(&v["base"]), n(&v["top"]), n(&v["height"]))})
+            }
+            // Hides or shows something on the chart: {key, hidden} ("ma:<id>" is one average; no "hidden": the other
+            // way) → {"hidden", "prefs": {"chart.hidden": [keys]}} to save.
+            "setHidden" => {
+                let key = v["key"].as_str().unwrap_or("").to_string();
+                let hidden = v["hidden"].as_bool().unwrap_or(!self.prefs.is_hidden(&key));
+                self.prefs.set_hidden(&key, hidden);
+                self.recompute();
+                json!({"hidden": hidden, "prefs": {"chart.hidden": self.prefs.hidden}})
+            }
             "toggleFavorite" => {
                 let ok = self.prefs.toggle_favorite(v["interval"].as_str().unwrap_or(""));
                 let mut r = self.timeframes_json();
@@ -1459,14 +1498,7 @@ impl Session {
                 let key = v["key"].as_str().unwrap_or("");
                 let key = if key.starts_with("ma:") { "ma" } else { key }.to_string();
                 let study = key.strip_prefix("st:").and_then(|id| self.studies.iter().find(|r| r.id == id));
-                // An indicator in a pane of its own: its place among the panes and the price chart, top to bottom.
-                let pane = study.filter(|r| !r.study.kind.overlay()).map(|r| {
-                    let above = |r: &&crate::records::StudyRecord| r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
-                    let panes: Vec<&crate::records::StudyRecord> = self.studies.iter().filter(|r| !r.study.kind.overlay()).collect();
-                    let order: Vec<&str> = panes.iter().filter(|r| above(r)).map(|r| r.id.as_str()).chain([""]).chain(panes.iter().filter(|r| !above(r)).map(|r| r.id.as_str())).collect();
-                    let k = order.iter().position(|id| *id == r.id).unwrap_or(0);
-                    json!({"up": k > 0, "down": k + 1 < order.len()})
-                });
+                let pane = self.pane_moves(&key);
                 json!({"items": crate::menus::legend(&json!({
                     "key": key, "editable": v["editable"].as_bool() != Some(false), "hidden": self.prefs.is_hidden(&key),
                     "short": study.map(|r| r.study.kind.short()), "pane": pane, "layers": self.command(&json!({"cmd": "layers"})),
@@ -1834,6 +1866,7 @@ impl Session {
         // 24-hour markets start VWAP sessions at 00:00 UTC (as ChartView asks for them).
         let utc = self.utc_override.unwrap_or_else(|| self.utc_sessions());
         let mut study_outputs = vec![];
+        let mut hidden_outputs = vec![];
         let mut overlays = vec![];
         let mut overlay_keys = vec![];
         let mut panes = vec![];
@@ -1849,7 +1882,20 @@ impl Session {
                 level_fill,
             };
             let is_above = r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
-            if is_hidden(format!("st:{}", r.id)) {
+            let hidden_now = is_hidden(format!("st:{}", r.id));
+            let raw = if s.kind == StudyKind::NetVolume {
+                let o = r.net_volume_options();
+                let data = self.net_volume.get(&o.data_key(&self.symbol, self.interval));
+                crate::net_volume::output(&o, &s.color, data, bars, self.interval, chrono_tz::America::New_York, &display(&self.symbol))
+            } else {
+                let o = s.compute_sessions(bars, intraday, utc);
+                if !hidden_now {
+                    study_outputs.push((r.id.clone(), o.clone()));
+                }
+                o
+            };
+            if hidden_now {
+                hidden_outputs.push((format!("st:{}", r.id), s.styled(raw).0));
                 // A hidden pane keeps its place, empty.
                 if !s.kind.overlay() {
                     let p = pane_of(crate::indicators::StudyOutput::default(), None, None);
@@ -1863,15 +1909,6 @@ impl Session {
                 }
                 continue;
             }
-            let raw = if s.kind == StudyKind::NetVolume {
-                let o = r.net_volume_options();
-                let data = self.net_volume.get(&o.data_key(&self.symbol, self.interval));
-                crate::net_volume::output(&o, &s.color, data, bars, self.interval, chrono_tz::America::New_York, &display(&self.symbol))
-            } else {
-                let o = s.compute_sessions(bars, intraday, utc);
-                study_outputs.push((r.id.clone(), o.clone()));
-                o
-            };
             let (out, precision, level_fill) = s.styled(raw);
             if s.kind.overlay() {
                 overlays.push(out);
@@ -1897,6 +1934,7 @@ impl Session {
         self.chart.overlay_keys = overlay_keys;
         self.chart.panes = panes;
         self.study_outputs = study_outputs;
+        self.hidden_outputs = hidden_outputs;
         self.chart.profiles = self.profile_layers();
         self.chart.layers = self.resolved_layers();
     }

@@ -33,7 +33,9 @@ Where each platform stands: [parity.md](parity.md).
   the same names in their type pickers
 - The Layouts menu is the core's (menus.rs `layouts`) on every platform: the layouts, Save Layout (on the built-in
   Default it names a new one), Save As…, Rename…, Revert Changes, Delete (asks first), Include Symbol and Compares
-- A legend line's menu (right-click on the desktops, long-press on the iPhone, ⋮ on Android's selection bar) is the
+- A legend line under the pointer shows its buttons: hide, move its pane, settings, remove. On the phones a tap opens
+  its settings and a long press its menu. Every indicator, the volume and each compared symbol has a line
+- A legend line's menu (right-click on the desktops, long-press on the phones, also ⋮ on Android's selection bar) is the
   core's (menus.rs `legend`): Move Pane Up / Down, Settings…, Hide / Show, Visual Order, Arrange All, Remove
 - The chart's menu is the core's (menus.rs `chart`) on every platform: Delete Drawing, Visual Order, Arrange All
   (Front to Back), Remove <what's under the pointer>, then Reset Chart View, Anchor VWAP Here, Move Price Chart Up /

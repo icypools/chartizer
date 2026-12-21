@@ -25,7 +25,7 @@ import java.io.File
 // The Settings tab (SettingsView): appearance and chart themes, time zone, right margin, extended hours and the SEC
 // contact, with Reset to defaults. Values live in the core (Session prefs), saved to prefs.json under the Mac's keys.
 
-private val ChartModel.prefsFile get() = File(filesDir, "prefs.json")
+val ChartModel.prefsFile get() = File(filesDir, "prefs.json")
 
 /** Every chart (the grid's too) takes the same prefs. */
 fun ChartModel.applyPrefsAll(p: JSONObject) {

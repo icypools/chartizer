@@ -547,6 +547,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var drawing by remember { mutableStateOf(drawDemo || popup == "draw-tools") }
     LaunchedEffect(Unit) { if (popup == "draw-tools") { model.cmd("magnet", "on" to true); model.afterSettingsChange() } }
     var settingsPage by remember { mutableIntStateOf(when (popup) { "studies" -> 0; "averages" -> 1; else -> -1 }) }
+    var settingsOnly by remember { mutableStateOf<String?>(null) }
     // Debug hook: popup=timeframes opens the timeframe picker.
     var tfPicker by remember { mutableStateOf(popup == "timeframes") }
     var compareDialog by remember { mutableStateOf(popup == "compare") }
@@ -686,7 +687,6 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         }
         Text(model.legend, style = MaterialTheme.typography.bodySmall, maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
-        CompareChips(model)
         // In a grid each chart draws its source (drawCellSource): the active one's, with its menu, under the legend.
         if (model.cells.size > 1) SourceLabel(model, demo, Modifier.padding(horizontal = 12.dp))
         if (compareDialog) CompareDialog(model, demo) { compareDialog = false }
@@ -784,7 +784,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             }
             if (model.version >= 0 && model.cells.size <= 1) SourceLabel(model, demo, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp), popup == "index-feed", indexFeedHook)
             if (model.cells.size <= 1) ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)
-            SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { ma -> settingsPage = if (ma) 1 else 0 }
+            if (model.version >= 0) LegendRows(model) { key -> settingsOnly = key; settingsPage = if (key == "ma") 1 else 0 }
+            SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { key -> settingsOnly = key; settingsPage = if (key == "ma") 1 else 0 }
             if (drawing) DrawingTools(model, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), moreOpen = popup == "draw-tools")
             if (query.isNotBlank()) SearchResults(model, query, demo, Modifier.align(Alignment.TopCenter), onFirst = { firstHit = it }) { sym ->
                 query = ""
@@ -801,7 +802,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     }
     if (arrange) ArrangeAllSheet(model) { arrange = false }
     if (styleSheet) ChartStyleSheet(model) { styleSheet = false }
-    if (settingsPage >= 0) ChartSettingsSheet(model, settingsPage) { settingsPage = -1 }
+    if (settingsPage >= 0) ChartSettingsSheet(model, settingsPage, settingsOnly) { settingsPage = -1; settingsOnly = null }
     if (tfPicker) TimeframeSheet(model, onPick = { iv -> tfPicker = false; scope.launch { model.load(null, iv, demo) } }) { tfPicker = false }
     // Debug hook: popup=financials, financials-overview | -estimates | -dividends | -statements, financials-annual.
     // Debug hook: popup=options, or options:<preset name>.

@@ -205,6 +205,35 @@ final class GestureTests: XCTestCase {
                           "\(Int(bars)) bars at \(w) pt each should leave empty room in a \(Int(chart.frame.width)) pt chart")
     }
 
+    // MARK: Row 79: a legend line's menu (hide, settings, remove: the buttons the desktops show under the pointer)
+
+    func testLegendLines() {
+        launch(["CHARTIZER_TAB": "chart", "CHARTIZER_SYMBOL": "AAPL", "CHARTIZER_STUDIES": "RSI", "CHARTIZER_COMPARE": "QQQ"])
+        wait("bars") { ($0["bars"] as? Int ?? 0) > 50 }
+        for (line, remove) in [("RSI 14", "Remove RSI"), ("QQQ", "Remove Compare QQQ")] {
+            let row = app.staticTexts[line].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 10), "No legend line \(line)")
+            row.press(forDuration: 1)
+            tapMenuItem("Hide")
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            shot("\(line) hidden")
+            row.press(forDuration: 1)
+            tapMenuItem("Show")
+            RunLoop.current.run(until: Date().addingTimeInterval(1))
+            if line == "RSI 14" {
+                row.tap()
+                XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5), "A tap should open the settings")
+                shot("\(line) settings")
+                app.buttons["Done"].firstMatch.tap()
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+            }
+            row.press(forDuration: 1)
+            tapMenuItem(remove)
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "\(line) should be gone")
+        }
+        shot("both removed")
+    }
+
     // MARK: Row 46: stretch the price axis by dragging it, double-tap to fit
 
     func testPriceAxisStretch() {

@@ -39,6 +39,7 @@ public sealed partial class MainWindow
         if (key == null && selectedSeries == null) return;
         Cmd(new JsonObject { ["cmd"] = "selectSeries", ["key"] = key });
         selectedSeries = key;
+        ShowLegend();
         Canvas.Invalidate();
     }
 
@@ -139,13 +140,12 @@ public sealed partial class MainWindow
         }
         else if (Environment.GetEnvironmentVariable("CHARTIZER_SELECT_SERIES") is { Length: > 0 } key) SelectSeries(key);
         // =scanpane: the menu over the first indicator pane found up from the bottom of the chart.
-        // CHARTIZER_LEGEND_MENU=<n>: the menu of the legend's n-th line (counted from 1).
-        if (int.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_LEGEND_MENU"), out var line)
-            && LegendRows.Children.OfType<TextBlock>().Where(t => t.Tag is string { Length: > 0 }).ElementAtOrDefault(line - 1) is { } row)
-        {
-            SelectSeries((string)row.Tag);
-            LegendMenu((string)row.Tag).ShowAt(row, new Windows.Foundation.Point(20, 8));
-        }
+        // CHARTIZER_LEGEND_MENU=<n>: the menu of the legend's n-th line (from 1: the rows, the compares, the panes);
+        // CHARTIZER_LEGEND_HOVER=<n>: that line as under the pointer.
+        var legendLines = LegendRows.Children.Concat(CompareChips.Children).Concat(paneLines).OfType<LegendLine>().Where(l => l.Key != "").ToList();
+        if (int.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_LEGEND_MENU"), out var line) && legendLines.ElementAtOrDefault(line - 1) is { } row)
+            row.OpenMenu(new Windows.Foundation.Point(20, 8));
+        if (int.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_LEGEND_HOVER"), out var over)) legendLines.ElementAtOrDefault(over - 1)?.Hover(true);
         if (Environment.GetEnvironmentVariable("CHARTIZER_CHART_MENU") == "scanpane")
         {
             lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);

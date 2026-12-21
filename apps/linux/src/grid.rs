@@ -27,6 +27,9 @@ pub struct Grid {
     pub shares: GridShares,
     /// The area's size at the last paint, for finding the dividers.
     pub size: (f64, f64),
+    /// The drawing tools' box over the area, and the legend's height, at the last paint: legends start clear of the tools.
+    pub tools: Option<chartizer_core::chart::Rect>,
+    pub legend_h: f64,
     /// The divider being dragged, and how far the drag had gone at the last update.
     pub dragging: Option<(GridDivider, f64)>,
     /// The timeframe every chart follows unless it has its own (Grid.swift's sharedInterval; None: the first chart's),
@@ -41,7 +44,7 @@ impl Default for Grid {
     fn default() -> Self {
         let preset = GridPreset::single();
         let shares = GridShares::even(&preset);
-        Grid { preset, cells: vec![Session::new(false)], active: 0, sync: GridSync::default(), frames: vec![], layouts: load_layouts(), pointer: None, shares, size: (0.0, 0.0), dragging: None, shared: None, own: vec![], show_watchlist: true }
+        Grid { preset, cells: vec![Session::new(false)], active: 0, sync: GridSync::default(), frames: vec![], layouts: load_layouts(), pointer: None, shares, size: (0.0, 0.0), tools: None, legend_h: 30.0, dragging: None, shared: None, own: vec![], show_watchlist: true }
     }
 }
 
@@ -151,6 +154,7 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
     st.grid.shares = st.grid.shares.fit(&st.grid.preset);
     st.grid.frames = st.grid.preset.frames(w, h, if n > 1 { GAP } else { 0.0 }, &st.grid.shares.outer, &st.grid.shares.inner);
     let active = st.grid.active;
+    let tools = st.grid.tools;
     let dark = adw::StyleManager::default().is_dark();
     {
         let src = (0..n).find(|&i| if i == active { st.s.chart.hover.is_some() } else { st.grid.cells[i].chart.hover.is_some() });
@@ -190,9 +194,8 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
             cr.set_font_size(12.0);
             let c = if dark { 0.85 } else { 0.15 };
             cr.set_source_rgba(c, c, c, 1.0);
-            // Within its own chart, left of the price axis (ellipsized), and right of the drawing strip in the
-            // area's left column below the top row.
-            let x = legend_left(f);
+            // Within its own chart, left of the price axis (ellipsized), and clear of the drawing tools.
+            let x = chartizer_core::legend::inset(tools, f.0, 10.0, f.1 + 8.0, 16.0);
             cr.move_to(x, 20.0);
             let _ = cr.show_text(&fit_text(cr, &s.legend(), f.2 - x - chartizer_core::chart::AXIS_WIDTH));
             source_tag(cr, s, f, dark);
@@ -259,12 +262,6 @@ fn source_tag(cr: &cairo::Context, s: &Session, f: (f64, f64, f64, f64), dark: b
     let _ = cr.restore();
 }
 
-/// Where a chart's legend starts in its cell: 10 in, or clear of the drawing strip (vertically centred at the area's
-/// left edge) for a chart in the left column below the top row.
-pub fn legend_left(f: (f64, f64, f64, f64)) -> f64 {
-    if f.0 < 1.0 && f.1 > 1.0 { 60.0 } else { 10.0 }
-}
-
 /// `text` cut to `max` points wide with an ellipsis (a grid cell's legend stays within its chart).
 pub fn fit_text(cr: &cairo::Context, text: &str, max: f64) -> String {
     let width = |t: &str| cr.text_extents(t).map(|e| e.x_advance()).unwrap_or(0.0);
@@ -289,10 +286,9 @@ pub fn fit_text(cr: &cairo::Context, text: &str, max: f64) -> String {
 pub fn legend_margins(st: &crate::State) -> (i32, i32, i32) {
     let (w, h) = st.grid.size;
     let f = st.grid.frames.get(st.grid.active).copied().filter(|_| st.grid.frames.len() > 1).unwrap_or((0.0, 0.0, w, h));
-    // At the price chart's top, below any indicator pane moved above it (as on the Mac), and then clear of the
-    // drawing strip as a lower cell's legend is.
+    // At the price chart's top, below any indicator pane moved above it (as on the Mac), clear of the drawing tools.
     let top = f.1 + st.s.chart.plot_rect(f.2, f.3).y.max(0.0);
-    let start = (f.0 + legend_left((f.0, top, f.2, f.3)) - 10.0).max(0.0) as i32;
+    let start = (f.0 + chartizer_core::legend::inset(st.grid.tools, f.0, 10.0, top, st.grid.legend_h) - 10.0).max(0.0) as i32;
     let end = ((w - (f.0 + f.2)).max(0.0) + chartizer_core::chart::AXIS_WIDTH) as i32;
     (start, end, top as i32)
 }
@@ -961,7 +957,8 @@ mod tests {
     use super::*;
 
     /// Validation 2026-12-16: a grid cell's legend ran into the next cell (grid-2x2.png) and the lower left cell's sat
-    /// under the drawing strip. Each legend fits its own chart, left of the price axis, and clears the strip.
+    /// under the drawing strip. Each legend fits its own chart, left of the
+    /// price axis (clearing the strip is the core's legend::inset).
     #[test]
     fn cell_legend_fits_its_chart() {
         let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 10, 10).unwrap();
@@ -969,16 +966,12 @@ mod tests {
         cr.set_font_size(12.0);
         let long = "SPY  ·  State Street SPDR S&P 500 ETF Trust · NYSEArca  ·  D    O 736.05  H 742.45  L 734.59  C 741.69  +12.23 (+1.68%)";
         let f = (0.0, 405.0, 500.0, 400.0);
-        let x = legend_left(f);
+        let x = 60.0;
         let max = f.2 - x - chartizer_core::chart::AXIS_WIDTH;
         let t = fit_text(&cr, long, max);
         assert!(t.ends_with('…') && t.starts_with("SPY"), "{t}");
         assert!(cr.text_extents(&t).unwrap().x_advance() <= max);
         assert_eq!(fit_text(&cr, "SPY · D", max), "SPY · D", "a short legend is kept whole");
         assert_eq!(fit_text(&cr, long, 0.0), "");
-        // Left column below the top row: clear of the strip; elsewhere 10 in.
-        assert_eq!(legend_left((0.0, 405.0, 500.0, 400.0)), 60.0);
-        assert_eq!(legend_left((0.0, 0.0, 500.0, 400.0)), 10.0);
-        assert_eq!(legend_left((505.0, 405.0, 500.0, 400.0)), 10.0);
     }
 }

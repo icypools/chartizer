@@ -114,13 +114,13 @@ fn run(state: &Shared, ui: &Rc<Ui>, id: &str) {
     crate::grid::sync_ui(state, ui);
 }
 
-/// A legend line's menu (menus.rs `legend`) for `key`, pointing at (x, y) in the legend rows' box.
+/// A legend line's menu (menus.rs `legend`) for `key`, pointing at (x, y) in the chart's area.
 pub fn legend_menu(state: &Shared, ui: &Rc<Ui>, key: &str, x: f64, y: f64) {
     let items = state.borrow_mut().s.command(&json!({"cmd":"legendMenu","key":key}))["items"].clone();
     let k = key.to_string();
     let menu = crate::lists::core_menu(&items, &|id| Some(("win.legend-menu", format!("{k}|{id}"))));
     let pop = gtk::PopoverMenu::from_model(Some(&menu));
-    pop.set_parent(&ui.legend_rows);
+    pop.set_parent(&ui.area);
     pop.set_has_arrow(false);
     pop.set_halign(gtk::Align::Start);
     pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -140,14 +140,12 @@ fn run_legend(state: &Shared, ui: &Rc<Ui>, arg: &str) {
             let dir = if id == "paneUp" { "up" } else { "down" };
             crate::control::run_own(state, ui, json!({"command":"move_pane","args":{"id":key.trim_start_matches("st:"),"direction":dir}}));
         }
-        "settings" => crate::settings::open(state, ui, if key == "ma" { "averages" } else { "studies" }),
+        // The one indicator's (or the averages') settings, as the Mac's popover.
+        "settings" => crate::settings::open(state, ui, key),
         "toggleHidden" => {
-            {
-                let mut st = state.borrow_mut();
-                let hide = !st.s.prefs.is_hidden(key);
-                st.s.prefs.set_hidden(key, hide);
-                st.s.recompute();
-            }
+            // One setting for every chart of the grid.
+            let r = state.borrow_mut().s.command(&json!({"cmd": "setHidden", "key": key}));
+            crate::prefs::apply_all(state, &r["prefs"]);
             crate::prefs::save(state);
             crate::legend::refresh(state, ui);
             ui.area.queue_draw();

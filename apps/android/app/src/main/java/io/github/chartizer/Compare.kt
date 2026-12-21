@@ -1,9 +1,7 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,30 +36,6 @@ fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.
         afterSettingsChange()
     }
     return true
-}
-
-/** Chips under the legend: each compare's color, change over the visible bars, and remove. */
-@Composable
-fun CompareChips(model: ChartModel) {
-    val list = model.compares.optJSONArray("compares") ?: return
-    if (list.length() == 0) return
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (i in 0 until list.length()) {
-            val c = list.getJSONObject(i)
-            val color = hexColor(c.optString("color"))
-            InputChip(
-                selected = false, onClick = {},
-                label = { Text(c.optString("display"), color = color, fontWeight = FontWeight.SemiBold); Spacer(Modifier.width(6.dp)); Text(changeText(c)) },
-                leadingIcon = { Box(Modifier.size(8.dp).background(color, CircleShape)) },
-                trailingIcon = {
-                    IconButton(onClick = { model.cmd("removeCompare", "symbol" to c.getString("symbol")); model.afterSettingsChange() }, modifier = Modifier.size(20.dp)) {
-                        Icon(Icons.Filled.Close, "Remove ${c.optString("display")}", Modifier.size(16.dp))
-                    }
-                },
-                modifier = Modifier.height(30.dp),
-            )
-        }
-    }
 }
 
 /** The Compare dialog: a symbol or formula field, and the compares with remove buttons. */

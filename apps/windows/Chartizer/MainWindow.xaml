@@ -214,7 +214,9 @@
                     <StackPanel x:Name="LegendRows" Spacing="1" HorizontalAlignment="Left" />
                     <Button x:Name="LegendFold" Click="LegendFold_Click" Visibility="Collapsed" Padding="4,1" MinWidth="0" MinHeight="0"
                             Background="Transparent" BorderThickness="0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <StackPanel x:Name="CompareChips" Orientation="Horizontal" Spacing="12" />
+                    <StackPanel x:Name="CompareChips" Spacing="1" HorizontalAlignment="Left" />
+                    <!-- Last, so that they come and go with the crosshair without moving the rows. -->
+                    <StackPanel x:Name="LegendEvents" HorizontalAlignment="Left" IsHitTestVisible="False" />
                 </StackPanel>
                 <!-- Scale toggles at the plot's bottom right, clear of the price and time axes (as on the Mac); the axis corner
                      has the time zone (MainWindow.Legend.cs). -->

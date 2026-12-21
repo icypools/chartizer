@@ -70,13 +70,18 @@ private fun ChartModel.hiddenNow(): JSONArray =
 /** prefs.json "chart.hidden" from the chart's (after a built-in indicator was removed). */
 fun ChartModel.syncHiddenPref() = setPref(JSONObject().put("chart.hidden", hiddenNow()))
 
-/** Shows or hides what's on the chart ("ma", "volume", "st:<id>"), saved in prefs.json "chart.hidden". */
-fun ChartModel.setBuiltinShown(key: String, shown: Boolean) {
-    val now = hiddenNow()
-    val next = JSONArray((0 until now.length()).map { now.getString(it) }.filter { it != key } + if (shown) emptyList() else listOf(key))
-    setPref(JSONObject().put("chart.hidden", next))
+/** Shows or hides what's on the chart ("ma", "volume", "st:<id>", "cmp:<symbol>"; null: the other way), saved in
+ *  prefs.json "chart.hidden". */
+fun ChartModel.setShown(key: String, shown: Boolean? = null) {
+    val o = JSONObject().put("cmd", "setHidden").put("key", key)
+    if (shown != null) o.put("hidden", !shown)
+    commandOn(handle, o)?.optJSONObject("prefs")?.let { setPref(it) }
     afterSettingsChange()
 }
+
+/** A legend line's menu (menus.rs `legend`). */
+fun ChartModel.legendMenu(key: String): JSONArray =
+    cmd("legendMenu", "key" to key)?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
 
 /** A move ("front", "forward", "backward", "back"), or Reset order; saved in prefs.json chart.layers. */
 fun ChartModel.moveLayer(key: String?, move: String?) {
@@ -110,9 +115,9 @@ fun ChartModel.runChartMenu(id: String) {
 }
 
 /** The selection's bar over the chart: its name, its legend menu (menus.rs `legend`: Settings…, Hide, Visual Order,
- *  Arrange All, Remove), Remove and Deselect. `onSettings(ma)` opens the indicator (or moving-average) settings. */
+ *  Arrange All, Remove), Remove and Deselect. `onSettings(key)` opens its settings. */
 @Composable
-fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (Boolean) -> Unit) {
+fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (String) -> Unit) {
     val key = model.selectedSeries ?: return
     val title = remember(key, model.version) { model.seriesTitle(key) }
     var more by remember { mutableStateOf(false) }
@@ -127,9 +132,7 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
             Box {
                 IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More") }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    val items = remember(key, model.version, more) {
-                        model.cmd("legendMenu", "key" to key)?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
-                    }
+                    val items = remember(key, model.version, more) { model.legendMenu(key) }
                     CoreMenuItems(items, close = { more = false }, run = { id -> model.runLegendMenu(key, id, onSettings) })
                 }
             }
@@ -139,15 +142,12 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
 }
 
 /** Runs a legend menu's item for `key`: its own items, else the chart menu's (visual order, remove). */
-fun ChartModel.runLegendMenu(key: String, id: String, onSettings: (Boolean) -> Unit) {
+fun ChartModel.runLegendMenu(key: String, id: String, onSettings: (String) -> Unit) {
     val k = if (key.startsWith("ma:")) "ma" else key
     when (id) {
         "paneUp", "paneDown" -> menuTool("move_pane", JSONObject().put("id", k.removePrefix("st:")).put("direction", if (id == "paneUp") "up" else "down"))
-        "settings" -> onSettings(k == "ma")
-        "toggleHidden" -> {
-            val now = commandOn(handle, JSONObject().put("cmd", "prefs"))?.optJSONArray("chart.hidden") ?: JSONArray()
-            setBuiltinShown(k, (0 until now.length()).any { now.getString(it) == k })
-        }
+        "settings" -> onSettings(k)
+        "toggleHidden" -> setShown(k)
         else -> runChartMenu(id)
     }
 }
