@@ -48,6 +48,11 @@ workflows in step.
 
 ## Rules
 
+- Everything goes in the core unless it is specific to one platform's look or native UI (the owner's rule,
+  2026-12-21), new features and small fixes alike: text and labels, menus and their items, order and visibility,
+  defaults, formatting, behaviour rules and state live in `core/` (menus.rs, settings_ui.rs, session.rs, …), and each
+  shell only draws what the core gives it with its own controls. A fix that would otherwise be made in several shells
+  is a core change.
 - Every setting gets one shipped default in `apps/apple/Sources/ChartizerCore/Defaults.swift`, whose values come from the Rust core
   (`core/chartizer-core/src/prefs.rs`: `shipped`, and `KEYS` / `default_of` for prefs.json keys: add a new key there). What the user changes is saved locally in
   `~/Library/Application Support/Chartizer/` (settings.json, prefs.json, layouts.json, watchlists.json). Nothing
