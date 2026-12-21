@@ -29,16 +29,14 @@ exceptions, all on the phones: no several windows or window tabs, no keyboard sh
 Brokers (its gateway runs on a computer), up to 4 charts per window on the iPhone (6 on the iPad), and on the iPhone
 the drawing tools don't fold to one button. Each app uses its platform's own design.
 
-A line not yet seen working on every platform says where it was seen.
 [docs/parity.md](docs/parity.md) has the full table; [docs/features.md](docs/features.md) has the details.
 
 **Charts**
 - 13 chart types: candles, bars, line, area, baseline, Heikin-Ashi and more
 - 24 timeframes from 1 minute to 12 months, plus your own (any whole number of minutes, hours, days, weeks or months,
-  such as 7m, 90m, 4D), with starred favorites and foldable groups in the picker *(seen on: Mac, Linux, Windows,
-  Android)*
+  such as 7m, 90m, 4D), with starred favorites and foldable groups in the picker
 - Log, percent, inverted and auto scale; stretch the price axis
-- Pan, zoom, crosshair and OHLC legend; zoom kept per chart *(seen on: Mac, Linux, Android)*
+- Pan, zoom, crosshair and OHLC legend; zoom kept per chart
 - Several charts per window (up to 16), each with its own timeframe if you like; saved layouts
 - Several windows and window tabs
 - Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row
@@ -47,17 +45,16 @@ A line not yet seen working on every platform says where it was seen.
 - Extended-hours price line on daily and longer charts
 - A source label on the chart: where the data comes from and which session it shows
 - Earnings and dividend markers with details
-- Click a line, the volume or a pane to select it; delete it or change its visual order *(seen on: iPhone, Linux,
-  Windows, Android)*
+- Click a line, the volume or a pane to select it; delete it or change its visual order
 
 **Indicators**
 - Indicators in their own panes or on the price chart, with every input, line style and level editable
 - A new chart shows candles and volume. Moving averages (8 types) and volume are indicators too: remove them or
-  add them (one 50 SMA to start, more lines from its settings) *(seen on: Mac, Linux, Windows, Android)*
+  add them (one 50 SMA to start, more lines from its settings)
 - Anchored VWAP with standard-deviation bands
-- Volume profiles: visible range and fixed period *(seen on: Mac, Linux, Windows, Android)*
+- Volume profiles: visible range and fixed period
 - Net dollar volume, summed across crypto exchanges with a wash-trading filter
-- Save any indicator's settings as your default *(seen on: Mac, Linux, Windows, Android)*
+- Save any indicator's settings as your default
 
 **Drawings, compares and formulas**
 - 11 drawing tools with magnet mode
@@ -71,34 +68,31 @@ A line not yet seen working on every platform says where it was seen.
 
 **Data**
 - Free sources: Yahoo, Coinbase, Kraken, Binance, OKX, Hyperliquid, CNBC, Deribit, FRED (a free key on Linux, Windows
-  and Android) *(seen on: Mac, Linux, Windows, Android)*
-- Live crypto, spot and perpetuals, with funding and open interest; pick the exchange per coin *(seen on: Mac, Linux,
-  Windows, Android)*
+  and Android)
+- Live crypto, spot and perpetuals, with funding and open interest; pick the exchange per coin
 - Index names (US 100, US 500, US 30, US 2000): pick the futures or the cash index, or the perpetual for US 100 and US
-  500 *(seen on: Mac, Linux, Windows, Android)*
+  500
 - Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index *(seen
   on: Mac, Linux, Windows, Android)*
 - Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Interactive
   Brokers, Public, Webull, TradeStation, moomoo; the ones you have set up sit in a "Connected" section you rank, the rest
   below it
 - The freshest quote wins between a broker and Yahoo; a prompt when a broker sign-in ends, then a red
-  "not connected" mark on the chart's source label that opens Settings → Data Sources *(seen on: iPhone, Linux,
-  Windows, Android)*
-- A cache that shows the last copy at once, capped at 200 MB *(seen on: iPhone, Linux, Windows, Android)*
+  "not connected" mark on the chart's source label that opens Settings → Data Sources
+- A cache that shows the last copy at once, capped at 200 MB
 - Quiet when idle: nothing is fetched or drawn while no chart can be seen
 
 **Financials, options and futures**
-- Financials: overview, earnings, estimates, dividends, income statement *(seen on: Mac, Linux, Windows, Android)*
+- Financials: overview, earnings, estimates, dividends, income statement
 - Options chain with IV and greeks
-- Options strategy builder: 35 presets, payoff at expiry and on any date, saved strategies *(seen on: Mac, Linux,
-  Windows, Android)*
+- Options strategy builder: 35 presets, payoff at expiry and on any date, saved strategies
 - Futures curves with historical overlays
 - Futures contract switch: front month, next, third or a dated contract, from the chart's symbol or a watchlist row
 
 **Portfolios**
 - Portfolios charted as symbols (`PF:NAME`): weights, long and short, rebalancing, dividends, other currencies
 - A new portfolio from a watchlist (equally weighted) or a sector basket such as XLK (weighted by market cap)
-- A portfolio list with returns and each holding's P&L *(seen on: Mac, Linux, Windows, Android)*
+- A portfolio list with returns and each holding's P&L
 
 **Screener**
 - A stock screener over US stocks, US ETFs, the S&P 500, the Nasdaq 100, a sector basket (XLK, XLF …) or one of your
@@ -106,12 +100,10 @@ A line not yet seen working on every platform says where it was seen.
   screens, your own saved ones, and the matches sent to the chart or a watchlist
 
 **Settings and sync**
-- Themes in light and dark, following the system; custom themes with an editor, export and import *(seen on: Mac,
-  Linux, Windows, Android)*
-- Every setting with Reset to Defaults (it asks first); settings export and import *(seen on: Mac, Linux, Windows, Android)*
+- Themes in light and dark, following the system; custom themes with an editor, export and import
+- Every setting with Reset to Defaults (it asks first); settings export and import
 - Undo and redo of your own changes
-- Sync between devices: iCloud Drive on the Mac and iPhone, a folder you pick on Linux, Windows and Android *(seen on:
-  Mac, Linux, Windows, Android)*
+- Sync between devices: iCloud Drive on the Mac and iPhone, a folder you pick on Linux, Windows and Android
 - Damaged files kept aside, never written over
 
 **AI control**
