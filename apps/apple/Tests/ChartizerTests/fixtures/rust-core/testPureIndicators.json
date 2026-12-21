@@ -1,4 +1,18 @@
 {
+  "changed" : {
+    "kind.params" : {
+      "commit" : "dev 2026-12-21",
+      "h" : "9ea9ada504d6148e",
+      "n" : 39,
+      "why" : "Indicator input names in Title Case (\"ATR Length\", \"Value Area %\", \"%K Smoothing\"): indicators.rs params, shown as the settings' labels"
+    },
+    "ma.title" : {
+      "commit" : "dev 2026-12-21",
+      "h" : "99dcc03113ccaba8",
+      "n" : 8,
+      "why" : "\"Volume-Weighted (VWMA)\" in Title Case: indicators.rs MaKind::title"
+    }
+  },
   "areas" : {
     "kind.color" : {
       "h" : "3685e97b9b1e6e9c",

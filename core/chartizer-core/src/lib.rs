@@ -45,6 +45,7 @@ pub mod screener;
 pub mod search;
 pub mod session;
 pub mod settings_ui;
+pub mod study_ui;
 pub mod symbols;
 pub mod timezones;
 pub mod ui_state;

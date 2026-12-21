@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.UI;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
 
 namespace Chartizer;
@@ -231,7 +233,7 @@ public sealed partial class MainWindow
             Grid.SetColumn(remove, 1);
             head.Children.Add(remove);
             card.Children.Add(head);
-            card.Children.Add(SettingsCaption(key == "ma" ? "Each average is set on the Moving averages page." : "Volume bars at the bottom of the price chart (removed, the price uses the space)."));
+            card.Children.Add(SettingsCaption(key == "ma" ? "Each average is set on the Moving Averages page." : "Volume bars at the bottom of the price chart (removed, the price uses the space)."));
             var shown = new ToggleSwitch { IsOn = (bool?)b["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
             shown.Toggled += (_, _) =>
             {
@@ -248,33 +250,37 @@ public sealed partial class MainWindow
         foreach (var st in list)
         {
             var id = (string?)st!["id"] ?? "";
+            // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
+            var pg = Cmd(new { cmd = "studyPage", id }) ?? new JsonObject();
+            var d = pg["defaults"];
             var card = new StackPanel { Spacing = 4 };
             var head = new Grid();
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.Children.Add(new TextBlock { Text = (string?)st["kind"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
+            head.Children.Add(new TextBlock { Text = (string?)pg["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             // "Save as My Default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
-            var hasSaved = (bool?)Cmd(new { cmd = "studyDefault", id })?["saved"] == true;
-            var saveDefault = new Button { Content = "Save as My Default" };
-            ToolTipService.SetToolTip(saveDefault, "New indicators of this kind start with these settings");
+            var saveDefault = new Button { Content = (string?)d?["save"] };
+            ToolTipService.SetToolTip(saveDefault, (string?)d?["saveHelp"]);
             var resetMenu = new MenuFlyout();
-            var toMine = new MenuFlyoutItem { Text = "To My Default", Visibility = hasSaved ? Visibility.Visible : Visibility.Collapsed };
-            var toShipped = new MenuFlyoutItem { Text = "To Shipped Default" };
+            var toMine = new MenuFlyoutItem { Text = (string?)d?["mineTitle"], Visibility = d?["mine"] is JsonValue ? Visibility.Visible : Visibility.Collapsed };
+            var toShipped = new MenuFlyoutItem { Text = (string?)d?["shipped"] };
             resetMenu.Items.Add(toMine);
             resetMenu.Items.Add(toShipped);
-            var reset = new DropDownButton { Content = "Reset", Flyout = resetMenu };
+            var reset = new DropDownButton { Content = (string?)d?["reset"], Flyout = resetMenu };
+            ToolTipService.SetToolTip(reset, (string?)d?["resetHelp"]);
             saveDefault.Click += (_, _) =>
             {
                 SetStudyDefaults(Cmd(new { cmd = "saveStudyDefault", id })?["defaults"]);
-                saveDefault.Content = "Saved";
+                saveDefault.Content = (string?)d?["saved"];
                 toMine.Visibility = Visibility.Visible;
             };
             void ResetTo(string to) { SetStudyDefaults(Cmd(new { cmd = "resetStudy", id, to })?["defaults"]); Changed(); rebuild(); }
             toMine.Click += (_, _) => ResetTo("mine");
             toShipped.Click += (_, _) => ResetTo("shipped");
-            var remove = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 } };
-            ToolTipService.SetToolTip(remove, "Remove Indicator");
+            var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
+            ToolTipService.SetToolTip(remove, (string?)pg["remove"]);
+            AutomationProperties.SetName(remove, (string?)pg["remove"]);
             remove.Click += (_, _) => { Cmd(new { cmd = "removeStudy", id }); Changed(true); rebuild(); };
             actions.Children.Add(saveDefault);
             actions.Children.Add(reset);
@@ -282,117 +288,120 @@ public sealed partial class MainWindow
             Grid.SetColumn(actions, 1);
             head.Children.Add(actions);
             card.Children.Add(head);
-            var ps = st["params"]?.AsArray() ?? new JsonArray();
-            var values = ps.Select(p => (double)p!["value"]!).ToArray();
-            for (var i = 0; i < ps.Count; i++)
+            var firstLine = true;
+            foreach (var sec in pg["sections"]?.AsArray() ?? new JsonArray())
             {
-                var idx = i;
-                var isInt = values[i] % 1 == 0 && (double)ps[i]!["default"]! % 1 == 0;
-                var nb = new NumberBox { Value = values[i], Minimum = isInt ? 1 : 0.01, Maximum = 5000, SmallChange = isInt ? 1 : 0.1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-                nb.ValueChanged += (_, e) =>
+                card.Children.Add(new TextBlock { Text = ((string?)sec?["title"] ?? "").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
+                switch ((string?)sec?["panel"])
                 {
-                    if (double.IsNaN(e.NewValue)) return;
-                    values[idx] = isInt ? Math.Round(e.NewValue) : e.NewValue;
-                    Cmd(new { cmd = "updateStudy", id, @params = values });
-                    Changed();
-                };
-                card.Children.Add(LabeledRow((string?)ps[i]!["name"] ?? "", nb));
+                    case "vwap": VwapRows(card, st, id, rebuild); break;
+                    case "profile": ProfileRows(card, st, id); break;
+                    case "netVolume": NetVolumeRows(card, st, id); break;
+                }
+                foreach (var r in sec?["rows"]?.AsArray() ?? new JsonArray())
+                    if (r != null) PageRow(card, id, r, ref firstLine);
             }
-            card.Children.Add(LabeledRow("Color", ColorButton((string?)st["color"], c => { Cmd(new { cmd = "updateStudy", id, color = c }); Changed(); })));
-            if (st["sources"] is JsonArray sources)
-            {
-                var names = sources.Select(x => (string?)x ?? "").ToList();
-                var box = new ComboBox { ItemsSource = names, SelectedItem = (string?)st["source"], Width = 150 };
-                box.SelectionChanged += (_, _) => { if (box.SelectedItem is string src) { Cmd(new { cmd = "updateStudy", id, source = src }); Changed(); } };
-                card.Children.Add(LabeledRow("Source", box));
-            }
-            // VWAP's anchor and bands come first (VWAPSettings on the Mac), before the lines' looks.
-            VwapRows(card, st, id, rebuild);
-            StyleRows(card, st, id);
-            ProfileRows(card, st, id);
-            NetVolumeRows(card, st, id);
+            card.Children.Add(SettingsCaption((string?)pg["footer"] ?? ""));
             panel.Children.Add(Card(card));
         }
         return panel;
     }
 
-    /// MA type, offset, precision, each output line (visible, color, width, dashed) and the guide levels.
-    private void StyleRows(StackPanel card, JsonNode st, string id)
+    /// <summary>One row of the core's page with WinUI's controls; an edit goes back as the core's studyEdit.</summary>
+    private void PageRow(StackPanel card, string id, JsonNode r, ref bool firstLine)
     {
-        void Send(JsonObject v) { v["cmd"] = "updateStudy"; v["id"] = id; Cmd(v); Changed(); }
-        if (st["maTypes"] is JsonArray mas)
+        var row = (string?)r["id"] ?? "";
+        var label = (string?)r["label"] ?? "";
+        void Send(JsonNode? value, string? field = null) { Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = row, ["value"] = value, ["field"] = field }); Changed(); }
+        double N(string k, double d = 0) => (double?)r[k] ?? d;
+        switch ((string?)r["kind"])
         {
-            var box = new ComboBox { ItemsSource = mas.Select(x => (string?)x ?? "").ToList(), SelectedItem = (string?)st["maType"], Width = 150 };
-            box.SelectionChanged += (_, _) => { if (box.SelectedItem is string m) Send(new JsonObject { ["maType"] = m }); };
-            card.Children.Add(LabeledRow("Moving average", box));
-        }
-        if (st["offset"] is JsonValue ov && ov.TryGetValue<int>(out var off))
-        {
-            var nb = new NumberBox { Value = off, Minimum = -500, Maximum = 500, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-            nb.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(new JsonObject { ["offset"] = (int)Math.Round(e.NewValue) }); };
-            card.Children.Add(LabeledRow("Offset", nb));
-        }
-        if ((bool?)st["overlay"] == false)
-        {
-            var names = new List<string> { "Automatic" };
-            names.AddRange(Enumerable.Range(0, 9).Select(p => $"{p} decimals"));
-            var cur = st["precision"] is JsonValue pv && pv.TryGetValue<int>(out var p0) ? $"{p0} decimals" : "Automatic";
-            var box = new ComboBox { ItemsSource = names, SelectedItem = cur, Width = 150 };
-            box.SelectionChanged += (_, _) =>
+            case "number":
+            case "percent":
+            case "stepper":
             {
-                var sel = box.SelectedItem as string ?? "Automatic";
-                Send(new JsonObject { ["precision"] = sel == "Automatic" ? null : JsonValue.Create(int.Parse(sel.Split(' ')[0])) });
-            };
-            card.Children.Add(LabeledRow("Precision", box));
-        }
-        var first = true;
-        foreach (var l in st["lines"]?.AsArray() ?? new JsonArray())
-        {
-            var name = (string?)l!["name"] ?? "";
-            JsonObject Line(string k, JsonNode? v) => new() { ["lines"] = new JsonObject { [name] = new JsonObject { [k] = v } } };
-            var body = new StackPanel { Spacing = 4 };
-            body.Children.Add(LabeledRow("Color", ColorButton((string?)l["color"], c => Send(Line("color", c)))));
-            var w = new NumberBox { Value = (double?)l["width"] ?? 1.2, Minimum = 0.5, Maximum = 6, SmallChange = 0.5, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-            w.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(Line("width", e.NewValue)); };
-            body.Children.Add(LabeledRow("Width", w));
-            if ((bool?)l["dashable"] == true)
-            {
-                var d = new ToggleSwitch { IsOn = (bool?)l["dashed"] == true, OnContent = "Dashed", OffContent = "Solid", MinWidth = 0 };
-                d.Toggled += (_, _) => Send(Line("dashed", d.IsOn));
-                body.Children.Add(LabeledRow("Style", d));
+                var nb = new NumberBox { Value = N("value"), Minimum = N("min"), Maximum = N("max"), SmallChange = N("step", 1), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
+                AutomationProperties.SetName(nb, label);
+                nb.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(e.NewValue); };
+                if ((string?)r["hint"] is string hint)
+                {
+                    var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                    sp.Children.Add(new TextBlock { Text = hint, FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+                    sp.Children.Add(nb);
+                    card.Children.Add(LabeledRow(label, sp));
+                }
+                else card.Children.Add(LabeledRow(label, nb));
+                break;
             }
-            var visible = new ToggleSwitch { IsOn = (bool?)l["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
-            visible.Toggled += (_, _) => Send(Line("hidden", !visible.IsOn));
-            var head = new Grid();
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            head.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
-            Grid.SetColumn(visible, 1);
-            head.Children.Add(visible);
-            card.Children.Add(new Expander
+            case "choice":
             {
-                Header = head, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                IsExpanded = first && Environment.GetEnvironmentVariable("CHARTIZER_POPUP") is { Length: > 0 },
-            });
-            first = false;
-        }
-        if (st["levels"] is JsonArray levels)
-        {
-            var text = new TextBox { Text = string.Join(", ", levels.Select(x => ((double?)x ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))), Width = 150 };
-            text.LostFocus += (_, _) =>
+                var opts = r["options"]?.AsArray() ?? new JsonArray();
+                var titles = opts.Select(o => (string?)o?["title"] ?? "").ToList();
+                var values = opts.Select(o => o?["value"]?.ToJsonString()).ToList();
+                var box = new ComboBox { ItemsSource = titles, SelectedIndex = Math.Max(0, values.IndexOf(r["value"]?.ToJsonString())), Width = 190 };
+                AutomationProperties.SetName(box, label);
+                box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Send(opts[box.SelectedIndex]?["value"]?.DeepClone()); };
+                card.Children.Add(LabeledRow(label, box));
+                break;
+            }
+            case "line":
             {
-                var lv = new JsonArray();
-                foreach (var part in text.Text.Split(','))
-                    if (double.TryParse(part.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) lv.Add(v);
-                Send(new JsonObject { ["levels"] = lv });
-            };
-            card.Children.Add(LabeledRow("Levels", text));
-            var show = new ToggleSwitch { IsOn = (bool?)st["showLevels"] != false, MinWidth = 0 };
-            show.Toggled += (_, _) => Send(new JsonObject { ["showLevels"] = show.IsOn });
-            card.Children.Add(LabeledRow("Show Levels", show));
-            var fill = new ToggleSwitch { IsOn = (bool?)st["levelFill"] == true, MinWidth = 0 };
-            fill.Toggled += (_, _) => Send(new JsonObject { ["levelFill"] = fill.IsOn });
-            card.Children.Add(LabeledRow("Shade Between Levels", fill));
+                var body = new StackPanel { Spacing = 4 };
+                body.Children.Add(LabeledRow("Color", ColorButton((string?)r["color"], c => Send(c, "color"))));
+                if ((bool?)r["sized"] != false)
+                {
+                    var w = new NumberBox { Value = N("width", 1.2), Minimum = N("minWidth", 0.5), Maximum = N("maxWidth", 6), SmallChange = N("widthStep", 0.5), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
+                    w.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(e.NewValue, "width"); };
+                    body.Children.Add(LabeledRow("Width", w));
+                }
+                if ((bool?)r["dashable"] == true)
+                {
+                    var dashed = new CheckBox { Content = "Dashed", IsChecked = (bool?)r["dashed"] == true };
+                    dashed.Click += (_, _) => Send(dashed.IsChecked == true, "dashed");
+                    body.Children.Add(dashed);
+                }
+                var visible = new ToggleSwitch { IsOn = (bool?)r["shown"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
+                AutomationProperties.SetName(visible, label);
+                visible.Toggled += (_, _) => Send(visible.IsOn, "shown");
+                var head = new Grid();
+                head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                head.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+                Grid.SetColumn(visible, 1);
+                head.Children.Add(visible);
+                card.Children.Add(new Expander
+                {
+                    Header = head, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    IsExpanded = firstLine && Environment.GetEnvironmentVariable("CHARTIZER_POPUP") is { Length: > 0 },
+                });
+                firstLine = false;
+                break;
+            }
+            case "levels":
+            {
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                var show = new CheckBox { IsChecked = (bool?)r["shown"] != false, MinWidth = 0 };
+                AutomationProperties.SetName(show, label);
+                show.Click += (_, _) => Send(show.IsChecked == true);
+                var text = new TextBox { Text = (string?)r["text"] ?? "", Width = 150 };
+                ToolTipService.SetToolTip(text, (string?)r["help"]);
+                text.LostFocus += (_, _) => Send(text.Text);
+                sp.Children.Add(show);
+                sp.Children.Add(text);
+                card.Children.Add(LabeledRow(label, sp));
+                break;
+            }
+            case "toggle":
+            {
+                var t = new CheckBox { Content = (string?)r["detail"], IsChecked = (bool?)r["value"] == true };
+                AutomationProperties.SetName(t, label);
+                t.Click += (_, _) => Send(t.IsChecked == true);
+                card.Children.Add(LabeledRow(label, t));
+                break;
+            }
+            case "note":
+                card.Children.Add(new TextBlock { Text = label, Opacity = 0.7 });
+                break;
         }
     }
 

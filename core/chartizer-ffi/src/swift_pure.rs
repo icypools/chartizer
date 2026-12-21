@@ -82,6 +82,11 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "exprEval" => expr_eval(v),
         "strategyEval" => strategy_eval(v),
         "studyKinds" => Ok(study_kinds()),
+        // One indicator's settings page (study_ui.rs) for a saved Study, and a row's edit on it (the Study again).
+        "studyDefaultButtons" => Ok(chartizer_core::study_ui::default_buttons(true)),
+        "studyUi" => chartizer_core::study_ui::page_for_saved(&v["study"], flag(&v["saved"])).ok_or_else(|| "study".into()),
+        "studyUiEdit" => chartizer_core::study_ui::edit_saved(&v["study"], st(&v["row"]), &v["value"], v["field"].as_str())
+            .map(|s| json!({"study": s})).ok_or_else(|| "study".into()),
         "maTitle" => {
             let kinds: Vec<MaKind> = v["kinds"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().and_then(MaKind::from_name)).collect()).unwrap_or_default();
             Ok(json!({ "r": ind::ma_set_title(&kinds, flag(&v["narrow"])) }))

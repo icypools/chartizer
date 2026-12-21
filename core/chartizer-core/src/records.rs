@@ -137,7 +137,8 @@ impl StudyRecord {
             .iter()
             .map(|l| {
                 json!({"name": l.name, "color": l.color, "width": l.width, "dashed": l.style == crate::indicators::LineStyle::Dashed,
-                       "dashable": matches!(l.style, crate::indicators::LineStyle::Line | crate::indicators::LineStyle::Dashed), "hidden": l.hidden})
+                       "dashable": matches!(l.style, crate::indicators::LineStyle::Line | crate::indicators::LineStyle::Dashed),
+                       "sized": !matches!(l.style, crate::indicators::LineStyle::Histogram | crate::indicators::LineStyle::Dots), "hidden": l.hidden})
             })
             .collect();
         json!({
@@ -155,6 +156,7 @@ impl StudyRecord {
             "precision": st.precision,
             "lines": lines,
             "levels": if k.overlay() { Value::Null } else { json!(st.levels.clone().unwrap_or(shipped.levels.clone())) },
+            "shippedLevels": if k.overlay() { Value::Null } else { json!(shipped.levels.clone()) },
             "showLevels": st.show_levels.unwrap_or(true),
             "levelFill": st.level_fill.unwrap_or(shipped.range.is_some()),
             "period": if k == StudyKind::VpFixed { self.extra.get("period").cloned().unwrap_or(Value::Null) } else { Value::Null },
@@ -298,11 +300,20 @@ impl StudyRecord {
         if let Some(p) = v.get("precision") {
             st.precision = p.as_u64().map(|p| p as usize);
         }
+        // The output lines' names in order: the first line's color is the indicator's own (legend, tags).
+        let first = self.study.compute(&[], false).lines.first().map(|l| l.name.clone());
         if let Some(ls) = v.get("lines").and_then(Value::as_object) {
             for (name, l) in ls {
                 let e = st.lines.entry(name.clone()).or_default();
                 if let Some(c) = l.get("color").and_then(Value::as_str) {
-                    e.color = Some(c.to_string());
+                    if first.as_deref() == Some(name.as_str()) {
+                        if c.starts_with('#') && (c.len() == 7 || c.len() == 9) {
+                            self.study.color = c.to_string();
+                        }
+                        e.color = None;
+                    } else {
+                        e.color = Some(c.to_string());
+                    }
                 }
                 if let Some(w) = l.get("width").and_then(Value::as_f64) {
                     e.width = Some(w.clamp(0.5, 6.0));
@@ -313,16 +324,23 @@ impl StudyRecord {
                 if let Some(h) = l.get("hidden").and_then(Value::as_bool) {
                     e.hidden = if h { Some(true) } else { None };
                 }
+                if *e == Default::default() {
+                    st.lines.remove(name);
+                }
             }
         }
+        let shipped = self.study.compute(&[], false);
         if let Some(lv) = v.get("levels").and_then(Value::as_array) {
-            st.levels = Some(lv.iter().filter_map(Value::as_f64).collect());
+            let mut vals: Vec<f64> = lv.iter().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect();
+            vals.sort_by(f64::total_cmp);
+            // None, or the shipped levels again: back to following the shipped ones.
+            st.levels = if vals.is_empty() || vals == shipped.levels { None } else { Some(vals) };
         }
         if let Some(b) = v.get("showLevels").and_then(Value::as_bool) {
             st.show_levels = if b { None } else { Some(false) };
         }
         if let Some(b) = v.get("levelFill").and_then(Value::as_bool) {
-            st.level_fill = Some(b);
+            st.level_fill = if b == shipped.range.is_some() { None } else { Some(b) };
         }
         self.study.style = Some(st);
         self.study.validate();

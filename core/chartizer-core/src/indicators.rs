@@ -74,21 +74,21 @@ impl StudyKind {
     pub fn params(self) -> &'static [(&'static str, f64)] {
         match self {
             Bb | BbPct | BbWidth => &[("Length", 20.0), ("StdDev", 2.0)],
-            Keltner => &[("Length", 20.0), ("ATR mult", 2.0), ("ATR length", 10.0)],
+            Keltner => &[("Length", 20.0), ("ATR Mult", 2.0), ("ATR Length", 10.0)],
             Donchian => &[("Length", 20.0)],
             Envelope => &[("Length", 20.0), ("Percent", 2.5)],
-            Vwap => &[("Band 1 ×", 1.0), ("Band 2 ×", 2.0), ("Band 3 ×", 3.0), ("Line width", 1.5)],
-            Supertrend => &[("ATR length", 10.0), ("Factor", 3.0)],
+            Vwap => &[("Band 1 ×", 1.0), ("Band 2 ×", 2.0), ("Band 3 ×", 3.0), ("Line Width", 1.5)],
+            Supertrend => &[("ATR Length", 10.0), ("Factor", 3.0)],
             Psar => &[("Start", 0.02), ("Increment", 0.02), ("Max", 0.2)],
             Ichimoku => &[("Conversion", 9.0), ("Base", 26.0), ("Span B", 52.0)],
             Wma | Hma | Vwma | Dema | Tema => &[("Length", 20.0)],
             Linreg => &[("Length", 100.0), ("Deviations", 2.0)],
-            VpVisible => &[("Rows", 24.0), ("Value area %", 70.0), ("Width %", 30.0), ("Opacity %", 80.0)],
-            VpFixed => &[("Rows", 24.0), ("Value area %", 70.0), ("Width %", 80.0), ("Opacity %", 80.0)],
+            VpVisible => &[("Rows", 24.0), ("Value Area %", 70.0), ("Width %", 30.0), ("Opacity %", 80.0)],
+            VpFixed => &[("Rows", 24.0), ("Value Area %", 70.0), ("Width %", 80.0), ("Opacity %", 80.0)],
             Rsi => &[("Length", 14.0)],
             Macd => &[("Fast", 12.0), ("Slow", 26.0), ("Signal", 9.0)],
-            Stoch => &[("%K length", 14.0), ("%K smoothing", 3.0), ("%D smoothing", 3.0)],
-            StochRsi => &[("RSI length", 14.0), ("Stoch length", 14.0), ("%K", 3.0), ("%D", 3.0)],
+            Stoch => &[("%K Length", 14.0), ("%K Smoothing", 3.0), ("%D Smoothing", 3.0)],
+            StochRsi => &[("RSI Length", 14.0), ("Stoch Length", 14.0), ("%K", 3.0), ("%D", 3.0)],
             Atr | Adx | Willr | Mfi => &[("Length", 14.0)],
             Cci | Cmf | Hv | RelVol => &[("Length", 20.0)],
             Obv | Ao | NetVolume => &[],
@@ -253,7 +253,7 @@ impl MaKind {
             MaKind::Ema => "Exponential (EMA)",
             MaKind::Wma => "Weighted (WMA)",
             MaKind::Hma => "Hull (HMA)",
-            MaKind::Vwma => "Volume-weighted (VWMA)",
+            MaKind::Vwma => "Volume-Weighted (VWMA)",
             MaKind::Smma => "Smoothed / RMA (SMMA)",
             MaKind::Dema => "Double EMA (DEMA)",
             MaKind::Tema => "Triple EMA (TEMA)",
@@ -483,6 +483,10 @@ impl Study {
                 *v = kind.params().get(k).map(|p| p.1).unwrap_or(1.0);
             }
             *v = if kind.is_integer(k) { v.round().clamp(1.0, 5000.0) } else { v.max(0.0001) };
+            // A percentage ("Value Area %", "Width %"): 1 to 100.
+            if kind.params().get(k).is_some_and(|p| p.0.ends_with('%')) {
+                *v = v.clamp(1.0, 100.0);
+            }
         }
         if let Some(st) = &mut self.style {
             if let Some(o) = st.offset {

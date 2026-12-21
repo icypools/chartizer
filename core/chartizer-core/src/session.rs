@@ -875,13 +875,15 @@ impl Session {
 
     /// One command from a shell, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
     /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, updateStudy {id, params?, color?, source?, reset?},
+    /// studyPage {id}, studyEdit {id, row, value, field?},
     /// studyDefault {id}, saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
     /// builtins, averages, setAverages {averages}, resetAverages, maKinds, settings, applySettings {settings},
     /// hoverTime, syncTime {time}. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
         let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
-        match v.get("cmd").and_then(Value::as_str).unwrap_or_default() {
+        let c = v.get("cmd").and_then(Value::as_str).unwrap_or_default();
+        match c {
             "studies" => self.studies_json(),
             "builtins" => self.builtins_json(),
             // The indicator picker's rows for this chart (menus.rs `indicator_picker`), {query, phone}.
@@ -916,6 +918,21 @@ impl Session {
             "updateStudy" => {
                 self.update_study(id, v);
                 self.studies_json()
+            }
+            // One indicator's settings page (study_ui.rs), and a row's edit on it ({id, row, value, field?}): the
+            // edit goes through updateStudy; the answer is the page again.
+            "studyPage" | "studyEdit" => {
+                if c == "studyEdit" {
+                    let params = self.studies.iter().find(|s| s.id == id).map(|s| s.study.params.clone()).unwrap_or_default();
+                    let e = crate::study_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"], v["field"].as_str(), &params);
+                    self.update_study(id, &e);
+                }
+                let kind = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind);
+                let saved = kind.is_some_and(|k| self.study_default(k).is_some());
+                match self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()) {
+                    Some(d) => crate::study_ui::page(&d, saved),
+                    None => json!({"error": "no such indicator"}),
+                }
             }
             // The three actions of every indicator's settings (DefaultButtons on the Mac and iPhone): whether its kind has
             // a saved default, save this one as it, reset to it ("mine") or to the shipped settings ("shipped").
