@@ -644,7 +644,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     // Header bar: symbol, timeframe, chart type, indicators.
     let search = gtk::SearchEntry::builder().placeholder_text("Symbol, name or formula").width_chars(14).search_delay(150).build();
     let tf = timeframes::widgets();
-    let type_names: Vec<&str> = ChartType::ALL.iter().map(|t| t.name()).collect();
+    let type_names: Vec<&str> = ChartType::ALL.iter().map(|t| t.label()).collect();
     let type_drop = gtk::DropDown::from_strings(&type_names);
     type_drop.set_selected(1);
     type_drop.set_tooltip_text(Some("Chart type"));

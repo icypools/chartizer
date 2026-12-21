@@ -18,6 +18,13 @@ enum ChartType: String, Codable, CaseIterable, Identifiable {
         }
     }
     var usesLine: Bool { [.line, .lineMarkers, .step, .area, .hlcArea, .baseline].contains(self) }
+    /// The name shown ("Hollow Candles", the core's `ChartType::label`); `rawValue` is the saved one.
+    var label: String { Self.labels[rawValue] ?? rawValue }
+    private static let labels = (RustCore.call("chartTypeLabels", [:]) as? [String: String]) ?? [:]
+    /// The chart type menu's items (menus.rs `chart_type`): the types, then Style Settings….
+    static func menuItems(current: ChartType) -> [[String: Any]] {
+        RustCore.call("chartTypeMenu", ["type": current.rawValue])?["items"] as? [[String: Any]] ?? []
+    }
 }
 
 struct ChartStyle: Codable, Equatable {
@@ -111,17 +118,15 @@ struct ChartTypeMenu: View {
     var body: some View {
         HStack(spacing: 2) {
             Menu {
-                ForEach(ChartType.allCases) { t in
-                    MenuChoice(t.rawValue, icon: t.icon, selected: store.chartStyle.type == t) { store.chartStyle.type = t }
+                CoreMenuItems(items: ChartType.menuItems(current: store.chartStyle.type)) { id in
+                    if id == "style" { showStyle = true } else if let t = ChartType(rawValue: String(id.dropFirst(5))) { store.chartStyle.type = t }
                 }
-                Divider()
-                Button("Style Settings…") { showStyle = true }
             } label: {
                 Image(systemName: store.chartStyle.type.icon)
             }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
             .opacity(forcedLine ? 0.45 : 1)
-            .tip("Chart type: \(store.chartStyle.type.rawValue)")
+            .tip("Chart type: \(store.chartStyle.type.label)")
             if forcedLine {
                 Text("Line (close-only data)").font(.caption2).foregroundStyle(.secondary).fixedSize()
                     .tip("This series only has closing prices, so it's drawn as a line. Your chart type is unchanged.")
@@ -163,7 +168,7 @@ struct ChartStyleSettings: View {
             ThemePicker(columns: 3)
             Divider()
             Picker("Type", selection: Binding(get: { store.chartStyle.type }, set: { store.chartStyle.type = $0 })) {
-                ForEach(ChartType.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(ChartType.allCases) { Text($0.label).tag($0) }
             }
             .frame(width: 260)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {

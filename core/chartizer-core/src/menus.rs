@@ -4,7 +4,7 @@
 //!
 //! An item is `{"id","label"}` with optional `"enabled": false`, `"checked": true`, `"swatch": "#RRGGBB"` (a color
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
-//! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
+//! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert, and a chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
 //! and `"items": [...]` (a submenu); `{"separator": true}` divides. Ids carry their argument after a colon
 //! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
@@ -190,6 +190,19 @@ pub fn layouts(v: &Value) -> Value {
     Value::Array(out)
 }
 
+/// The chart type menu (the Mac's toolbar control, the desktops' and phones' type menus): every type, the current
+/// one checked, then Style Settings…. `v`: `{"type": saved name}`.
+pub fn chart_type(v: &Value) -> Value {
+    let cur = v["type"].as_str().unwrap_or("Candles");
+    let mut out: Vec<Value> = crate::theme::ChartType::ALL
+        .iter()
+        .map(|t| json!({"id": format!("type:{}", t.name()), "label": t.label(), "icon": format!("chartType:{}", t.name()), "checked": t.name() == cur}))
+        .collect();
+    out.push(sep());
+    out.push(item("style", "Style Settings…"));
+    Value::Array(out)
+}
+
 /// The four visual-order moves with their labels, front first.
 const LAYER_MOVES: [(&str, &str); 4] = [("front", "Bring to Front"), ("forward", "Bring Forward"), ("backward", "Send Backward"), ("back", "Send to Back")];
 
@@ -364,6 +377,18 @@ mod tests {
         assert_eq!(ids(&d)[..3], ["deleteDrawing", "visualOrder", "arrange"]);
         let p = chart(&json!({"editable": false, "layers": layers, "anchor": {"time": 1.0}, "compares": true}));
         assert_eq!(ids(&p), ["resetView", "clearCompares"]);
+    }
+
+    #[test]
+    fn chart_type_menu() {
+        let m = chart_type(&json!({"type": "Hollow candles"}));
+        let a = m.as_array().unwrap();
+        assert_eq!(a.len(), crate::theme::ChartType::ALL.len() + 2);
+        let hollow = a.iter().find(|i| i["id"] == "type:Hollow candles").unwrap();
+        assert_eq!(hollow["label"], "Hollow Candles");
+        assert_eq!(hollow["checked"], true);
+        assert_eq!(a.iter().filter(|i| i["checked"] == true).count(), 1);
+        assert_eq!(a.last().unwrap()["id"], "style");
     }
 
     #[test]

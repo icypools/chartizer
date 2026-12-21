@@ -75,10 +75,10 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Type", modifier = Modifier.weight(1f))
                 Box {
-                    OutlinedButton(onClick = { typeMenu = true }) { Text(st.optString("type", "Candles")) }
+                    OutlinedButton(onClick = { typeMenu = true }) { Text(model.typeLabels.getOrNull(model.types.indexOf(st.optString("type", "Candles"))) ?: st.optString("type")) }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                        model.types.forEach { t ->
-                            DropdownMenuItem(text = { Text(t) }, trailingIcon = { if (t == st.optString("type")) Icon(androidx.compose.material.icons.Icons.Filled.Check, null) },
+                        model.types.forEachIndexed { i, t ->
+                            DropdownMenuItem(text = { Text(model.typeLabels[i]) }, trailingIcon = { if (t == st.optString("type")) Icon(androidx.compose.material.icons.Icons.Filled.Check, null) },
                                 onClick = { typeMenu = false; set(JSONObject().put("type", t)) })
                         }
                     }

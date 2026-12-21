@@ -159,7 +159,7 @@ fn style_section(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     };
     // Type.
     let ty = row("Type");
-    let names: Vec<&str> = ChartType::ALL.iter().map(|t| t.name()).collect();
+    let names: Vec<&str> = ChartType::ALL.iter().map(|t| t.label()).collect();
     let drop = gtk::DropDown::from_strings(&names);
     let cur = state.borrow().s.chart.style.kind;
     drop.set_selected(ChartType::ALL.iter().position(|t| *t == cur).unwrap_or(0) as u32);

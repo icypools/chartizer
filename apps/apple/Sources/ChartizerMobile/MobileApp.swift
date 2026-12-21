@@ -517,16 +517,14 @@ struct ChartTab: View {
             Menu {
                 UndoRedoItems()
                 Button { sheet = .indicators } label: { Label("Indicators", systemImage: "function") }
-                // The types by name (the Mac's toolbar control is an icon and a popover button, which a menu shows
-                // without text); their settings are "Chart Style".
+                // The core's chart type menu (the types by name, then Style Settings…), as on the Mac's toolbar.
                 Menu {
-                    ForEach(ChartType.allCases) { t in
-                        MenuChoice(t.rawValue, icon: t.icon, selected: store.chartStyle.type == t) { store.chartStyle.type = t }
+                    CoreMenuItems(items: ChartType.menuItems(current: store.chartStyle.type)) { id in
+                        if id == "style" { sheet = .style } else if let t = ChartType(rawValue: String(id.dropFirst(5))) { store.chartStyle.type = t }
                     }
-                } label: { Label("Chart Type: \(store.chartStyle.type.rawValue)", systemImage: store.chartStyle.type.icon) }
+                } label: { Label("Chart Type: \(store.chartStyle.type.label)", systemImage: store.chartStyle.type.icon) }
                 gridMenu
                 layoutMenu
-                Button { sheet = .style } label: { Label("Chart Style", systemImage: "paintpalette") }
                 if SymbolMap.cryptoProduct(sym) != nil {
                     Menu { CryptoFeedItems(symbol: sym) } label: { Label("Data Source", systemImage: "antenna.radiowaves.left.and.right") }
                 }

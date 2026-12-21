@@ -22,6 +22,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "watchlistsMenu" => Ok(json!({"items": chartizer_core::menus::watchlists(v)})),
         "listTabMenu" => Ok(json!({"items": chartizer_core::menus::list_tab(v)})),
         "layoutMenu" => Ok(json!({"items": chartizer_core::menus::layouts(v)})),
+        "chartTypeMenu" => Ok(json!({"items": chartizer_core::menus::chart_type(v)})),
+        "chartTypeLabels" => Ok(json!(chartizer_core::theme::ChartType::ALL.iter().map(|t| (t.name(), t.label())).collect::<std::collections::BTreeMap<_, _>>())),
         // The price for the chart's newest bar between reloads (symbols.rs `live_close`):
         // {"time","barSecs","price","priceTime"?,"ext"?,"extTime"?}.
         "liveClose" => (|| {

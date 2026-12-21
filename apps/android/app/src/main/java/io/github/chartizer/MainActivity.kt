@@ -102,6 +102,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var demoMode = false
     val intervals: List<String>
     val types: List<String>
+    /** The types' names as shown ("Hollow Candles"), in `types`' order. */
+    val typeLabels: List<String>
     val studyList: List<Pair<String, String>>
     var rows by mutableStateOf(listOf<Row>())
     var lists by mutableStateOf(listOf<Pair<String, String>>())
@@ -125,6 +127,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         val cat = JSONObject(Core.take(Core.lib.cz_catalog()) ?: "{}")
         intervals = cat.getJSONArray("intervals").let { a -> List(a.length()) { a.getString(it) } }
         types = cat.getJSONArray("types").let { a -> List(a.length()) { a.getString(it) } }
+        typeLabels = cat.getJSONArray("typeLabels").let { a -> List(a.length()) { a.getString(it) } }
         studyList = cat.getJSONArray("studies").let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } }
         val stored = readUser(watchlistFile) ?: ""
         watchlistJson = Core.take(Core.lib.cz_watchlists(stored, UUID.randomUUID().toString().replace("-", ""))) ?: ""
@@ -595,12 +598,15 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 Box {
                     IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, "Chart type") }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                        val currentType = remember(model.version) { model.cmd("chartStyle")?.let { JSONObject(it).optJSONObject("style")?.optString("type") } }
-                        model.types.forEachIndexed { i, t ->
-                            DropdownMenuItem(text = { Text(t) }, leadingIcon = { CheckMark(t == currentType) }, onClick = { typeMenu = false; model.edit { Core.lib.cz_chart_set_type(it, i) }; model.afterSettingsChange() })
+                        // The core's chart type menu (menus.rs `chart_type`): the types, then Style Settings….
+                        val items = remember(model.version, typeMenu) {
+                            val cur = model.cmd("chartStyle")?.let { JSONObject(it).optJSONObject("style")?.optString("type") } ?: ""
+                            call(JSONObject().put("fn", "chartTypeMenu").put("type", cur))?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: org.json.JSONArray()
                         }
-                        HorizontalDivider()
-                        DropdownMenuItem(text = { Text("Style Settings…") }, onClick = { typeMenu = false; styleSheet = true })
+                        CoreMenuItems(items, close = { typeMenu = false }, run = { id ->
+                            if (id == "style") styleSheet = true
+                            else model.types.indexOf(id.removePrefix("type:")).takeIf { it >= 0 }?.let { i -> model.edit { Core.lib.cz_chart_set_type(it, i) }; model.afterSettingsChange() }
+                        })
                     }
                 }
                 IconButton(onClick = { studySheet = true }) { Icon(Icons.Filled.Functions, "Indicators") }

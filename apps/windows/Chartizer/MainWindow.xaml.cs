@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -69,6 +70,8 @@ public sealed class Row : INotifyPropertyChanged
     public Brush? FlashBrush { get => flashBrush; set { flashBrush = value; Changed(nameof(FlashBrush)); } }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Changed(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+    /// <summary>What a screen reader says for the row (the list's automation name): the name, then the quote.</summary>
+    public override string ToString() => IsSection ? Name : string.Join(" ", new[] { Name, Subtitle, Price, Change }.Where(t => t.Length > 0));
 }
 
 public sealed partial class MainWindow : Window
@@ -78,6 +81,8 @@ public sealed partial class MainWindow : Window
     private readonly object chartLock = new();
     private readonly ObservableCollection<Row> rows = new();
     private readonly List<string> intervals = new();
+    /// <summary>The chart types' saved names, in the type picker's order (it shows their labels).</summary>
+    private readonly List<string> typeNames = new();
     private readonly List<(string Short, string Name)> studies = new();
     private string lastOps = "[]";
     private int loadToken;
@@ -125,7 +130,9 @@ public sealed partial class MainWindow : Window
         using (var cat = JsonDocument.Parse(Native.Catalog()))
         {
             foreach (var i in cat.RootElement.GetProperty("intervals").EnumerateArray()) intervals.Add(i.GetString()!);
-            foreach (var t in cat.RootElement.GetProperty("types").EnumerateArray()) TypeBox.Items.Add(t.GetString());
+            // Shown by their labels ("Hollow Candles"); `typeNames` keeps the saved names in the same order.
+            foreach (var t in cat.RootElement.GetProperty("types").EnumerateArray()) typeNames.Add(t.GetString()!);
+            foreach (var t in cat.RootElement.GetProperty("typeLabels").EnumerateArray()) TypeBox.Items.Add(t.GetString());
             foreach (var s in cat.RootElement.GetProperty("studies").EnumerateArray()) studies.Add((s[0].GetString()!, s[1].GetString()!));
         }
         if (IsMainWindow) LoadChartSettings();
@@ -157,7 +164,7 @@ public sealed partial class MainWindow : Window
         SyncStudiesMenu();
         // The saved chart type (settings' chartStyle), without saving it again.
         syncingHeader = true;
-        TypeBox.SelectedIndex = Math.Max(0, TypeBox.Items.IndexOf((string?)Cmd(new { cmd = "chartStyle" })?["style"]?["type"]));
+        TypeBox.SelectedIndex = Math.Max(0, typeNames.IndexOf((string?)Cmd(new { cmd = "chartStyle" })?["style"]?["type"] ?? ""));
         syncingHeader = false;
 
         // The header's controls fit beside the caption buttons at every width (the watchlist stays 300 wide: narrower,

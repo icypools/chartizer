@@ -37,9 +37,10 @@ struct CoreMenuItems: View {
         if let i = (it["icon"] as? String).flatMap(Self.symbol) { Label(t, systemImage: i) } else { Text(t) }
     }
 
-    /// The core's icon names as SF Symbols. The Mac's menus show only the flag ones (its menus are text, as in
-    /// Finder's); the iPhone's show them all.
+    /// The core's icon names as SF Symbols. The Mac's menus show only the flag and chart type ones (its menus are
+    /// text, as in Finder's); the iPhone's show them all.
     static func symbol(_ name: String) -> String? {
+        if name.hasPrefix("chartType:") { return ChartType(rawValue: String(name.dropFirst(10)))?.icon }
         #if os(macOS)
         guard name.hasPrefix("flag") else { return nil }
         #endif

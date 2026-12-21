@@ -24,6 +24,9 @@ Where each platform stands: [parity.md](parity.md).
   (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
 - The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
   can sit above the chart; drag a divider to resize
+- The chart type menu is the core's (menus.rs `chart_type`): the types by their Title Case names ("Hollow Candles",
+  "Line with Markers"; `ChartType::label`, the saved names unchanged), then Style Settings…; Linux and Windows show
+  the same names in their type pickers
 - The Layouts menu is the core's (menus.rs `layouts`) on every platform: the layouts, Save Layout (on the built-in
   Default it names a new one), Save As…, Rename…, Revert Changes, Delete (asks first), Include Symbol and Compares
 - A legend line's menu (right-click on the desktops, long-press on the iPhone, ⋮ on Android's selection bar) is the

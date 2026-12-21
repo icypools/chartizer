@@ -447,6 +447,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // Grid dividers and the crypto Feed menu: see `grid_call` and `crypto_call`.
         "gridDivider" | "gridDrag" | "gridEven" | "gridShares" => grid_call::call(v),
         f if f.starts_with("cryptoFeed") => crypto_call::call(v),
+        "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
         "layoutsMenu" => file().menu(),
         // The Layouts menu's items (menus.rs `layouts`) for layouts.json and whether the chart differs from the layout.
         "layoutMenuItems" => {
@@ -960,13 +961,14 @@ pub fn live_quote(c: &mut Session) {
     c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now));
 }
 
-/// Picker contents as JSON: `{"intervals":[…],"types":[…],"studies":[[short,name],…]}` (the built-in moving averages
+/// Picker contents as JSON: `{"intervals":[…],"types":[…] (saved names),"typeLabels":[…] (shown, Title Case),"studies":[[short,name],…]}` (the built-in moving averages
 /// and volume first).
 #[no_mangle]
 pub extern "C" fn cz_catalog() -> *mut c_char {
     let v = serde_json::json!({
         "intervals": session::PICKER_INTERVALS.iter().map(|i| i.name()).collect::<Vec<_>>(),
         "types": ChartType::ALL.iter().map(|t| t.name()).collect::<Vec<_>>(),
+        "typeLabels": ChartType::ALL.iter().map(|t| t.label()).collect::<Vec<_>>(),
         "studies": session::BUILTIN_STUDIES.iter().map(|(_, short, name)| [*short, *name]).chain(session::pickable_studies().map(|k| [k.short(), k.name()])).collect::<Vec<_>>(),
     });
     out(v.to_string())

@@ -260,6 +260,18 @@ impl ChartType {
             ChartType::HighLow => "High-low",
         }
     }
+    /// The name the pickers and menus show, in Title Case ("Hollow Candles"); `name` stays the saved one.
+    pub fn label(self) -> &'static str {
+        match self {
+            ChartType::Hollow => "Hollow Candles",
+            ChartType::VolumeCandles => "Volume Candles",
+            ChartType::LineMarkers => "Line with Markers",
+            ChartType::Step => "Step Line",
+            ChartType::HlcArea => "HLC Area",
+            ChartType::HighLow => "High-Low",
+            t => t.name(),
+        }
+    }
     pub fn from_name(s: &str) -> Option<ChartType> {
         Self::ALL.into_iter().find(|t| t.name() == s)
     }

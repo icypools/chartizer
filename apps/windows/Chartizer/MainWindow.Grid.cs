@@ -270,7 +270,7 @@ public sealed partial class MainWindow
         syncingHeader = true;
         BuildIntervalChips();
         var type = (string?)CommandOn(chart, new { cmd = "layout" })?["chartStyle"]?["type"];
-        var ti = TypeBox.Items.IndexOf(type);
+        var ti = typeNames.IndexOf(type ?? "");
         if (ti >= 0) TypeBox.SelectedIndex = ti;
         syncingHeader = false;
         ShowLegend();

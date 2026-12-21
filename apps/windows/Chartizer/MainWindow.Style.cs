@@ -36,7 +36,7 @@ public sealed partial class MainWindow
     private void SyncTypeBox()
     {
         var type = (string?)Cmd(new { cmd = "chartStyle" })?["style"]?["type"];
-        var i = TypeBox.Items.IndexOf(type);
+        var i = typeNames.IndexOf(type ?? "");
         if (i < 0 || i == TypeBox.SelectedIndex) return;
         syncingHeader = true;
         TypeBox.SelectedIndex = i;
@@ -80,8 +80,8 @@ public sealed partial class MainWindow
 
         var type = new ComboBox { Header = "Type", Width = 260 };
         foreach (var t in TypeBox.Items) type.Items.Add(t);
-        type.SelectedIndex = type.Items.IndexOf((string?)style["type"]);
-        type.SelectionChanged += (_, _) => { if (type.SelectedItem is string t) SetChartStyle(new JsonObject { ["type"] = t }); };
+        type.SelectedIndex = typeNames.IndexOf((string?)style["type"] ?? "");
+        type.SelectionChanged += (_, _) => { if (type.SelectedIndex >= 0) SetChartStyle(new JsonObject { ["type"] = typeNames[type.SelectedIndex] }); };
         panel.Children.Add(type);
 
         // Up / Down columns: Body, Border, Wick (each with its switch), the bars' and baseline's colors, the line.
