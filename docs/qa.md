@@ -139,5 +139,6 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-20 | All | Stock indices shown by broker codes (SPX500, NAS100) instead of their names; ^VIX and VIX (DX-Y.NYB and DXY …) as two rows | 5b617aa |
 | 2026-12-20 | All | One coin on several exchanges as identical "BTCUSD" rows; an index perpetual added as its own row showed only "XYZ100USD.P" | ade2044, 70613c7 |
 | 2026-12-20 | All | "Add one source as its own watchlist row" for the cash index added plain SPX, which folded into the index's own row | b541522 |
+| 2026-12-21 | All | "Add one source as its own watchlist row" was in index names' source menus only, not a coin's | this commit |
 | 2026-12-20 | Android | Drawing strip taller than an upright phone's chart: remove-all out of reach | fe62f16 |
 | 2026-12-20 | Windows | Esc in symbol search only closed the suggestions, leaving the typed text; toolbar icon buttons had no name for screen readers | this commit |

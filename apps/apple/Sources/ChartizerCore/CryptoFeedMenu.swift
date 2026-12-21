@@ -32,10 +32,30 @@ struct CryptoFeedItems: View {
         if !perp.isEmpty {
             Section("Perpetual futures") { ForEach(perp, id: \.self) { item($0, current) } }
         }
+        SourceRowsMenu(rows: (spot + perp).map { ($0.label, $0.symbol) })
     }
 
     private func item(_ p: CryptoPair, _ current: String?) -> some View {
         MenuChoice(p.label, selected: current == p.symbol) { store.setCryptoFeed(p.symbol, for: symbol) }
+    }
+}
+
+/// "Add one source as its own watchlist row", in every source menu (a crypto symbol's exchanges, an index name's
+/// markets): shown whenever the symbol has more than one source; each adds that source's own symbol to the open list.
+struct SourceRowsMenu: View {
+    @Environment(Store.self) private var store
+    let rows: [(label: String, symbol: String)]
+
+    var body: some View {
+        if rows.count > 1 {
+            Divider()
+            Menu("Add one source as its own watchlist row") {
+                ForEach(rows.indices, id: \.self) { i in
+                    Button(rows[i].label) { store.addSymbol(rows[i].symbol) }
+                        .disabled(store.currentList?.symbols.contains(rows[i].symbol) ?? true || store.currentList?.isPortfolios == true)
+                }
+            }
+        }
     }
 }
 

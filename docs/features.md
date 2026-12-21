@@ -106,13 +106,15 @@ Where each platform stands: [parity.md](parity.md).
 - Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
   e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
   menu under the chart (iPhone: ⋯ → Data source). The default joins older daily history from the exchange that goes
-  back furthest, only where the two agree within 1%.
+  back furthest, only where the two agree within 1%. Every source menu, a coin's or an index name's, also adds one
+  source as its own watchlist row ("Add one source as its own watchlist row", whenever the symbol has more than one
+  source).
 - CFD-style index names (NAS100 / US100 / USTEC, US500 / SPX500, US30, US2000, with or without a broker prefix such as
   `CAPITALCOM:`) pick their source like a crypto coin, from the label at the chart's bottom left: the Hyperliquid
   perpetual (trade.xyz XYZ100 and SP500: free, live around the clock, history from late 2025), the CME front-month
   future (live from a connected broker that carries it, otherwise Yahoo, 10 minutes late) or the cash index. They're
   different series (funding, basis), so a chart shows one and the label says which; automatic is futures with such a
-  broker, else the perpetual, else the cash index. The same menu adds one source as its own watchlist row. Rows, the
+  broker, else the perpetual, else the cash index. Rows, the
   chart and search show the index by its own name ("Nasdaq 100", "S&P 500", "Nikkei 225"), the source under it; a list
   shows each index once: its other names and its plain cash index (SPX, NDX, DJI, RUT, ^N225, ^KS200) fold into one row
   when a list loads, and search offers one hit per index found by any of those names; a row pinned to a source

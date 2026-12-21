@@ -344,14 +344,26 @@ fn index_menu(body: &gtk::Box, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>, 
         });
         body.append(&c);
     }
-    body.append(&gtk::Label::builder().label("Add one source as its own watchlist row").xalign(0.0).css_classes(["heading"]).margin_top(8).build());
+    let rows = feeds.iter().filter_map(|f| Some((f["source"].as_str().unwrap_or("").to_string(), f["row"].as_str()?.to_string()))).collect();
+    if let Some(e) = row_adder(pop, state, ui, rows) {
+        body.append(&e);
+    }
+}
+
+/// "Add one source as its own watchlist row" (the Mac's submenu): folded, each source a button that adds its own
+/// symbol to the open list; one already there, or a portfolios list, can't take it. In every source menu, whenever the
+/// symbol has more than one source.
+fn row_adder(pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>, rows: Vec<(String, String)>) -> Option<gtk::Expander> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_start(12).build();
     let (listed, portfolios) = {
         let st = state.borrow();
         (st.lists.current().symbols.clone(), st.lists.current().is_portfolios())
     };
-    for f in &feeds {
-        let s = f["row"].as_str().unwrap_or("").to_string();
-        let b = gtk::Button::builder().label(f["source"].as_str().unwrap_or("")).css_classes(["flat"]).sensitive(!portfolios && !listed.contains(&s)).build();
+    for (label, s) in rows {
+        let b = gtk::Button::builder().label(label).css_classes(["flat"]).sensitive(!portfolios && !listed.contains(&s)).build();
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
         }
@@ -360,8 +372,9 @@ fn index_menu(body: &gtk::Box, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>, 
             pop.popdown();
             crate::lists::edit(&state, &ui, serde_json::json!({"op": "add", "symbol": s}));
         });
-        body.append(&b);
+        inner.append(&b);
     }
+    Some(gtk::Expander::builder().label("Add one source as its own watchlist row").child(&inner).margin_top(8).build())
 }
 
 fn choose(state: &Shared, ui: &Rc<Ui>, symbol: &str, feed: Option<&str>) {
@@ -436,6 +449,11 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
                     });
                     body.append(&c);
                 }
+            }
+            let rows = ["spot", "perp"].iter().flat_map(|k| m[*k].as_array().cloned().unwrap_or_default())
+                .filter_map(|it| Some((it["label"].as_str()?.to_string(), it["symbol"].as_str()?.to_string()))).collect::<Vec<_>>();
+            if let Some(e) = row_adder(&pop, &state, &ui, rows) {
+                body.append(&e);
             }
         });
     });

@@ -52,6 +52,7 @@ fun FeedChip(model: ChartModel, demo: Boolean) {
     val sym = remember(version, model.active) { Core.take(Core.lib.cz_chart_symbol(model.handle)) ?: "" }
     if (!isCryptoSymbol(sym)) return
     var open by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     var menu by remember(sym) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(open, sym) {
         if (open && menu == null) menu = Ci.io { call(JSONObject().put("fn", "cryptoFeeds").put("symbol", sym))?.let { runCatching { JSONObject(it) }.getOrNull() } }
@@ -73,10 +74,21 @@ fun FeedChip(model: ChartModel, demo: Boolean) {
                 if (perpLine != null) Text(perpLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false; adding = false }) {
             val m = menu
             if (m == null) {
                 DropdownMenuItem(text = { Text("Loading the exchanges' markets…") }, onClick = {}, enabled = false)
+            } else if (adding) {
+                // One exchange's market as a row of its own (the index chip's step, the Mac's submenu).
+                for (key in listOf("spot", "perp")) {
+                    val items = m.optJSONArray(key) ?: continue
+                    for (i in 0 until items.length()) {
+                        val item = items.getJSONObject(i)
+                        val s = item.getString("symbol")
+                        DropdownMenuItem(text = { Text(item.getString("label")) },
+                            onClick = { model.editList(JSONObject().put("op", "add").put("symbol", s)); open = false; adding = false })
+                    }
+                }
             } else {
                 val current = if (m.isNull("current")) null else m.getString("current")
                 val def = if (m.isNull("default")) "first exchange that lists it" else m.getString("default")
@@ -91,6 +103,11 @@ fun FeedChip(model: ChartModel, demo: Boolean) {
                         val feed = item.getString("symbol")
                         DropdownMenuItem(text = { Text(item.getString("label")) }, leadingIcon = { CheckMark(current == feed) }, onClick = { choose(feed) })
                     }
+                }
+                // In every source menu, whenever the symbol has more than one source (the index chip too).
+                if ((m.optJSONArray("spot")?.length() ?: 0) + (m.optJSONArray("perp")?.length() ?: 0) > 1) {
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("Add one source as its own watchlist row…") }, onClick = { adding = true })
                 }
             }
         }
@@ -162,8 +179,10 @@ fun IndexFeedChip(model: ChartModel, demo: Boolean, openAtStart: Boolean = false
                     DropdownMenuItem(text = { Text("${f.optString("source")} · ${f.optString("freshness")}") },
                         leadingIcon = { CheckMark(choice == f.optString("feed")) }, onClick = { choose(f.optString("feed")) })
                 }
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text("Add one source as its own watchlist row…") }, onClick = { adding = true })
+                if ((0 until feeds.length()).count { feeds.getJSONObject(it).optString("row").isNotEmpty() } > 1) {
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text("Add one source as its own watchlist row…") }, onClick = { adding = true })
+                }
             } else {
                 for (i in 0 until feeds.length()) {
                     val f = feeds.getJSONObject(i)

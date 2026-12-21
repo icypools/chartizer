@@ -164,15 +164,7 @@ struct IndexFeedLabel: View {
                         store.setIndexFeed(kind, for: symbol)
                     }
                 }
-                Divider()
-                Menu("Add one source as its own watchlist row") {
-                    ForEach(f.kinds, id: \.self) { kind in
-                        if let s = f.rowSymbol(kind) {
-                            Button(IndexCFD.sourceTitle(f, kind)) { store.addSymbol(s) }
-                                .disabled(store.currentList?.symbols.contains(s) ?? true || store.currentList?.isPortfolios == true)
-                        }
-                    }
-                }
+                SourceRowsMenu(rows: f.kinds.compactMap { k in f.rowSymbol(k).map { (IndexCFD.sourceTitle(f, k), $0) } })
             } label: {
                 #if os(iOS)
                 VStack(alignment: .leading, spacing: 1) {
