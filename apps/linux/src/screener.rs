@@ -28,6 +28,16 @@ struct Ed {
 
 type Render = Rc<RefCell<Option<Rc<dyn Fn(u8)>>>>;
 
+/// The screener's words from the core (screener.rs `WORDS`).
+fn w(k: &str) -> String {
+    chartizer_core::screener::word(k).to_string()
+}
+
+/// A word with `{name}`, `{n}` and `{m}` filled in.
+fn wf(k: &str, name: &str, n: u64, m: u64) -> String {
+    w(k).replace("{name}", name).replace("{n}", &n.to_string()).replace("{m}", &m.to_string())
+}
+
 fn rerender(r: &Render, what: u8) {
     let f = r.borrow().clone();
     if let Some(f) = f {
@@ -72,7 +82,7 @@ fn edit(op: Value) -> Result<(), String> {
 fn ask_name(parent: &adw::Dialog, title: &str, initial: &str, done: impl Fn(String) + 'static) {
     let entry = gtk::Entry::builder().text(initial).activates_default(true).build();
     let d = adw::AlertDialog::builder().heading(title).extra_child(&entry).build();
-    d.add_responses(&[("cancel", "Cancel"), ("save", "Save")]);
+    d.add_responses(&[("cancel", &w("cancel")), ("save", &w("save"))]);
     d.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     d.set_default_response(Some("save"));
     d.set_close_response("cancel");
@@ -87,7 +97,7 @@ fn ask_name(parent: &adw::Dialog, title: &str, initial: &str, done: impl Fn(Stri
 
 fn confirm(parent: &adw::Dialog, heading: &str, body: &str, action: &str, done: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(heading).body(body).build();
-    d.add_responses(&[("cancel", "Cancel"), ("go", action)]);
+    d.add_responses(&[("cancel", &w("cancel")), ("go", action)]);
     d.set_response_appearance("go", adw::ResponseAppearance::Destructive);
     d.set_close_response("cancel");
     d.connect_response(None, move |_, r| {
@@ -144,23 +154,23 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     let first = want.and_then(|w| all.iter().find(|s| s["name"].as_str().is_some_and(|n| n.to_lowercase() == w))).or(all.first()).map(|s| draft_of(s)).unwrap_or(json!({}));
     let ed = Rc::new(RefCell::new(Ed { draft: first, results: None, running: false, message: String::new(), note: String::new(), run_id: 0 }));
 
-    let win = crate::panel_dialog(ui, "Screener", 1080, 740);
+    let win = crate::panel_dialog(ui, &w("screener"), 1080, 740);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new("Screener", "");
+    let title = adw::WindowTitle::new(&w("screener"), "");
     header.set_title_widget(Some(&title));
-    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New Screen").build();
+    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(w("newScreen")).build();
     header.pack_start(&new_btn);
-    let run_btn = gtk::Button::builder().label("Run").css_classes(["suggested-action"]).tooltip_text("Run this screen").build();
+    let run_btn = gtk::Button::builder().label(w("runShort")).css_classes(["suggested-action"]).tooltip_text(w("run")).build();
     header.pack_end(&run_btn);
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("Save, rename, delete, reset").build();
     let menu = gio::Menu::new();
-    menu.append(Some("Save"), Some("sc.save"));
-    menu.append(Some("Save As…"), Some("sc.save-as"));
-    menu.append(Some("Rename…"), Some("sc.rename"));
-    menu.append(Some("Delete…"), Some("sc.delete"));
+    menu.append(Some(&w("save")), Some("sc.save"));
+    menu.append(Some(&w("saveAs")), Some("sc.save-as"));
+    menu.append(Some(&w("rename")), Some("sc.rename"));
+    menu.append(Some(&w("delete")), Some("sc.delete"));
     let reset = gio::Menu::new();
-    reset.append(Some("Reset to Defaults…"), Some("sc.reset"));
+    reset.append(Some(&w("reset")), Some("sc.reset"));
     menu.append_section(None, &reset);
     more.set_menu_model(Some(&menu));
     header.pack_end(&more);
@@ -208,8 +218,8 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
             if what & SIDE != 0 {
                 fill_side(&list, &cat, &ed.borrow().draft);
                 let d = ed.borrow().draft.clone();
-                title.set_title(d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("New Screen"));
-                title.set_subtitle(if d["builtin"] == true { "Built In" } else { "" });
+                title.set_title(&d["name"].as_str().filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| w("newScreen")));
+                title.set_subtitle(&if d["builtin"] == true { w("builtIn") } else { String::new() });
             }
             if what & FORM != 0 {
                 fill_form(&state, &form, &cat, &ed, &render2);
@@ -266,12 +276,12 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         Rc::new(move || {
             let d = ed.borrow().draft.clone();
             let initial = match d["name"].as_str().unwrap_or("") {
-                "" => "My screen".to_string(),
+                "" => w("listName"),
                 n if d["builtin"] == true => format!("{n} copy"),
                 n => n.to_string(),
             };
             let (ed, saved) = (ed.clone(), saved.clone());
-            ask_name(&win, "Save screen as", &initial, move |name| {
+            ask_name(&win, &w("saveTitle"), &initial, move |name| {
                 let mut s = screen_json(&ed.borrow().draft);
                 s["id"] = json!("");
                 s["name"] = json!(name);
@@ -302,7 +312,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
                 return;
             }
             let saved = saved.clone();
-            ask_name(&win, "Rename screen", d["name"].as_str().unwrap_or(""), move |name| saved(edit(json!({"op": "rename", "id": id, "to": name})), name));
+            ask_name(&win, &w("renameTitle"), d["name"].as_str().unwrap_or(""), move |name| saved(edit(json!({"op": "rename", "id": id, "to": name})), name));
         }));
     }
     {
@@ -316,7 +326,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
                 return;
             }
             let (state, ed, render) = (state.clone(), ed.clone(), render.clone());
-            confirm(&win, &format!("Delete the screen {}?", d["name"].as_str().unwrap_or("")), "", "Delete", move || {
+            confirm(&win, &wf("deleteTitle", d["name"].as_str().unwrap_or(""), 0, 0), "", &w("deleteButton"), move || {
                 if let Err(e) = edit(json!({"op": "delete", "id": id})) {
                     ed.borrow_mut().message = e;
                 } else {
@@ -334,7 +344,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         let (state, ed, win, render) = (state.clone(), ed.clone(), win.clone(), render.clone());
         add("reset", Box::new(move || {
             let (state, ed, render) = (state.clone(), ed.clone(), render.clone());
-            confirm(&win, "Reset to defaults?", "Every saved screen is deleted; the built-in ones stay.", "Reset", move || {
+            confirm(&win, &w("resetTitle"), &w("resetBody"), &w("resetButton"), move || {
                 let was_saved = ed.borrow().draft["builtin"] != true;
                 if let Err(e) = edit(json!({"op": "reset"})) {
                     ed.borrow_mut().message = e;
@@ -367,12 +377,12 @@ fn fill_side(list: &gtk::ListBox, cat: &Value, draft: &Value) {
         let l = gtk::Label::builder().label(t).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(8).margin_start(6).build();
         gtk::ListBoxRow::builder().child(&l).activatable(false).selectable(false).build()
     };
-    for (group, title, prefix) in [("saved", "My Screens", "s:"), ("builtin", "Built In", "b:")] {
+    for (group, title, prefix) in [("saved", w("myScreens"), "s:"), ("builtin", w("builtIn"), "b:")] {
         let screens: Vec<&Value> = cat[group].as_array().into_iter().flatten().collect();
         if screens.is_empty() {
             continue;
         }
-        list.append(&head(title));
+        list.append(&head(&title));
         for s in screens {
             let b = gtk::Box::new(gtk::Orientation::Vertical, 1);
             b.append(&gtk::Label::builder().label(s["name"].as_str().unwrap_or("")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).build());
@@ -398,10 +408,13 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     // The fields' names follow the screen's timeframe ("50-week average" on a weekly screen).
     let tf_id = draft["timeframe"].as_str().unwrap_or("1d");
     // Universe and sort.
-    let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    // Two groups side by side, one under the other in a narrow window.
+    let top = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(2).column_spacing(8).row_spacing(6).build();
+    let what = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let order = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).halign(gtk::Align::End).build();
     let universes: Vec<(String, String)> = cat["universes"].as_array().into_iter().flatten().map(|u| (u["id"].as_str().unwrap_or("").to_string(), u["label"].as_str().unwrap_or("").to_string())).collect();
     let uni = gtk::DropDown::from_strings(&universes.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
-    uni.set_tooltip_text(Some("What to screen: US stocks, US ETFs, an index or sector basket, or one of your watchlists"));
+    uni.set_tooltip_text(Some(&w("universeHelp")));
     uni.set_selected(universes.iter().position(|u| draft["universe"] == u.0.as_str()).unwrap_or(0) as u32);
     {
         let (ed, render) = (ed.clone(), render.clone());
@@ -412,11 +425,11 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
             }
         });
     }
-    top.append(&uni);
+    what.append(&uni);
     // The bars the technical filters are worked out on.
-    const TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
+    use chartizer_core::screener::BAR_TIMEFRAMES as TIMEFRAMES;
     let tf = gtk::DropDown::from_strings(&TIMEFRAMES.map(|t| t.1));
-    tf.set_tooltip_text(Some("The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"));
+    tf.set_tooltip_text(Some(&w("technicalsHelp")));
     tf.set_selected(TIMEFRAMES.iter().position(|t| draft["timeframe"] == t.0).unwrap_or(1) as u32);
     {
         let (ed, render) = (ed.clone(), render.clone());
@@ -427,8 +440,8 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
             }
         });
     }
-    top.append(&tf);
-    top.append(&gtk::Label::builder().label("Sort By").hexpand(true).xalign(1.0).css_classes(["dim-label"]).build());
+    what.append(&tf);
+    order.append(&gtk::Label::builder().label(w("sortBy")).css_classes(["dim-label"]).build());
     let sortable: Vec<(String, String)> = fields.iter().filter(|f| f["sortable"] == true).map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["labels"][tf_id].as_str().unwrap_or("").to_string())).collect();
     let sort = gtk::DropDown::from_strings(&sortable.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
     sort.set_selected(sortable.iter().position(|u| draft["sort"] == u.0.as_str()).unwrap_or(0) as u32);
@@ -440,26 +453,30 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
             }
         });
     }
-    top.append(&sort);
-    let dir = gtk::DropDown::from_strings(&["Highest First", "Lowest first"]);
+    order.append(&sort);
+    let dir = gtk::DropDown::from_strings(&[w("highest").as_str(), w("lowest").as_str()]);
     dir.set_selected(if draft["desc"] == false { 1 } else { 0 });
     {
         let ed = ed.clone();
         dir.connect_selected_notify(move |d| ed.borrow_mut().draft["desc"] = json!(d.selected() == 0));
     }
-    top.append(&dir);
+    order.append(&dir);
+    for group in [&what, &order] {
+        top.append(&gtk::FlowBoxChild::builder().child(group).focusable(false).build());
+    }
     form.append(&top);
 
     // The filters.
-    let rows = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    // A grid, so the boxes line up under each other and the names give way first when the window is narrow.
+    let rows = gtk::Grid::builder().row_spacing(4).column_spacing(8).build();
     for (i, f) in draft["filters"].as_array().into_iter().flatten().enumerate() {
         let fd = field(f["field"].as_str().unwrap_or(""));
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let at = i as i32;
         let label = fd["labels"][tf_id].as_str().unwrap_or(f["field"].as_str().unwrap_or(""));
-        row.append(&gtk::Label::builder().label(label).xalign(0.0).width_request(330).ellipsize(pango::EllipsizeMode::End).tooltip_text(label).build());
+        rows.attach(&gtk::Label::builder().label(label).xalign(0.0).width_request(90).ellipsize(pango::EllipsizeMode::End).tooltip_text(label).build(), 0, at, 1, 1);
         if fd["unit"] == "choice" {
             let picked: Vec<String> = f["values"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).collect();
-            let mb = gtk::MenuButton::builder().label(picked.join(", ")).tooltip_text("Pick one or more").build();
+            let mb = gtk::MenuButton::builder().label(picked.join(", ")).tooltip_text(w("choose")).build();
             let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
             for c in fd["choices"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 let cb = gtk::CheckButton::builder().label(c).active(picked.iter().any(|p| p == c)).build();
@@ -477,10 +494,12 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
                 pb.append(&cb);
             }
             mb.set_popover(Some(&gtk::Popover::builder().child(&pb).build()));
-            row.append(&mb);
+            mb.set_halign(gtk::Align::Start);
+            rows.attach(&mb, 1, at, 2, 1);
         } else {
-            for (key, hint) in [("min", "Min"), ("max", "Max")] {
-                let e = gtk::Entry::builder().text(f[key].as_str().unwrap_or("")).placeholder_text(hint).width_chars(9).max_width_chars(9).tooltip_text(format!("{hint}imum (leave empty for none)")).build();
+            let bounds = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            for key in ["min", "max"] {
+                let e = gtk::Entry::builder().text(f[key].as_str().unwrap_or("")).placeholder_text(w(key)).width_chars(7).max_width_chars(9).tooltip_text(w(&format!("{key}Help"))).build();
                 {
                     let ed = ed.clone();
                     e.connect_changed(move |e| ed.borrow_mut().draft["filters"][i][key] = json!(e.text().to_string()));
@@ -489,19 +508,20 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
                     let (state, ed, render) = (state.clone(), ed.clone(), render.clone());
                     e.connect_activate(move |_| run(&state, &ed, &render));
                 }
-                row.append(&e);
+                bounds.append(&e);
                 if key == "min" {
-                    row.append(&gtk::Label::builder().label("to").css_classes(["dim-label"]).build());
+                    bounds.append(&gtk::Label::builder().label(w("to")).css_classes(["dim-label"]).build());
                 }
             }
+            rows.attach(&bounds, 1, at, 1, 1);
             let hint = match fd["unit"].as_str() {
                 Some("percent") => "%",
                 Some("amount") => "1.5B, 500M, 20K",
                 _ => "",
             };
-            row.append(&gtk::Label::builder().label(hint).css_classes(["caption", "dim-label"]).build());
+            rows.attach(&gtk::Label::builder().label(hint).xalign(0.0).ellipsize(pango::EllipsizeMode::End).tooltip_text(hint).css_classes(["caption", "dim-label"]).build(), 2, at, 1, 1);
         }
-        let rm = gtk::Button::builder().icon_name("list-remove-symbolic").css_classes(["flat"]).tooltip_text("Remove this filter").hexpand(true).halign(gtk::Align::End).build();
+        let rm = gtk::Button::builder().icon_name("list-remove-symbolic").css_classes(["flat"]).tooltip_text(w("removeFilter")).hexpand(true).halign(gtk::Align::End).build();
         {
             let (ed, render) = (ed.clone(), render.clone());
             rm.connect_clicked(move |_| {
@@ -511,14 +531,13 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
                 rerender(&render, FORM);
             });
         }
-        row.append(&rm);
-        rows.append(&row);
+        rows.attach(&rm, 3, at, 1, 1);
     }
     let n = draft["filters"].as_array().map_or(0, Vec::len) as i32;
     form.append(&gtk::ScrolledWindow::builder().child(&rows).hscrollbar_policy(gtk::PolicyType::Never).min_content_height((n * 38).clamp(0, 230)).propagate_natural_height(true).max_content_height(230).build());
 
     // Add a filter: the fields not used yet, by group.
-    let add = gtk::MenuButton::builder().label("Add Filter").halign(gtk::Align::Start).tooltip_text("Filter on another field").build();
+    let add = gtk::MenuButton::builder().label(w("addFilter")).halign(gtk::Align::Start).tooltip_text(w("addFilterHelp")).build();
     let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&pb).hscrollbar_policy(gtk::PolicyType::Never).min_content_height(380).min_content_width(360).build()).build();
     let used: Vec<String> = draft["filters"].as_array().into_iter().flatten().filter_map(|f| f["field"].as_str().map(String::from)).collect();
@@ -553,24 +572,24 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
     let status = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(10).margin_start(14).margin_end(14).margin_bottom(6).build();
     let count = res.as_ref().map(|r| {
         let (n, m) = (r["count"].as_u64().unwrap_or(0), r["matched"].as_u64().unwrap_or(0));
-        if m > n { format!("{n} of {m} matches") } else if n == 1 { "1 match".to_string() } else { format!("{n} matches") }
+        if m > n { wf("matchesOf", "", n, m) } else if n == 1 { w("match") } else { wf("matches", "", n, 0) }
     });
-    status.append(&gtk::Label::builder().label(count.as_deref().unwrap_or(if running { "Screening…" } else { "Set filters and run the screen" })).css_classes(["heading"]).build());
+    status.append(&gtk::Label::builder().label(count.unwrap_or_else(|| w(if running { "screening" } else { "idle" }))).css_classes(["heading"]).build());
     if running {
         status.append(&gtk::Spinner::builder().spinning(true).build());
     }
     if !message.is_empty() {
         status.append(&gtk::Label::builder().label(&message).xalign(0.0).wrap(true).css_classes(["error"]).build());
     } else if !note.is_empty() {
-        status.append(&gtk::Label::builder().label(&note).xalign(0.0).css_classes(["dim-label"]).build());
+        status.append(&gtk::Label::builder().label(&note).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
     }
     let symbols: Vec<String> = res.as_ref().and_then(|r| r["symbols"].as_array()).into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-    let to_list = gtk::MenuButton::builder().label("Add to Watchlist").hexpand(true).halign(gtk::Align::End).sensitive(!symbols.is_empty()).tooltip_text("Put these matches in a watchlist").build();
+    let to_list = gtk::MenuButton::builder().label(w("addToWatchlist")).hexpand(true).halign(gtk::Align::End).sensitive(!symbols.is_empty()).tooltip_text(w("addToHelp")).build();
     {
         let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
         let pop = gtk::Popover::builder().child(&pb).build();
-        let name = draft["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Screen").to_string();
-        let lists: Vec<(Option<String>, String)> = std::iter::once((None, format!("New watchlist “{name}”")))
+        let name = draft["name"].as_str().filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| w("listName"));
+        let lists: Vec<(Option<String>, String)> = std::iter::once((None, wf("newWatchlist", &name, 0, 0)))
             .chain(state.borrow().lists.watchlists.iter().filter(|w| !w.is_portfolios()).map(|w| (Some(w.id.clone()), w.name.clone())))
             .collect();
         for (id, label) in lists {
@@ -579,7 +598,7 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
             b.connect_clicked(move |_| {
                 pop.popdown();
                 let (n, list) = add_to_list(&state, &ui, &symbols, id.clone(), &name);
-                ed.borrow_mut().note = if n == 0 { format!("All of them are in {list} already") } else { format!("Added {n} to {list}") };
+                ed.borrow_mut().note = if n == 0 { wf("allThere", &list, 0, 0) } else { wf("added", &list, n as u64, 0) };
                 rerender(&render, RESULTS);
             });
             pb.append(&b);
@@ -593,7 +612,7 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
     // The column headers: a click sorts by that column and runs the screen again.
     let cell = |text: &str, w: i32, x: f32| gtk::Label::builder().label(text).xalign(x).width_request(w).ellipsize(pango::EllipsizeMode::End).build();
     let head = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_start(14).margin_end(14).build();
-    let sym_head = cell("Symbol", SYMBOL_W, 0.0);
+    let sym_head = cell(&w("symbol"), SYMBOL_W, 0.0);
     sym_head.add_css_class("caption-heading");
     sym_head.add_css_class("dim-label");
     head.append(&sym_head);
@@ -603,7 +622,7 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
         let arrow = if !on { "" } else if draft["desc"] == false { " ▲" } else { " ▼" };
         let l = cell(&format!("{}{arrow}", c["label"].as_str().unwrap_or("")), CELL_W - 8, 1.0);
         l.add_css_class("caption-heading");
-        let b = gtk::Button::builder().child(&l).css_classes(["flat"]).width_request(CELL_W).tooltip_text(format!("{}: click to sort", c["title"].as_str().unwrap_or(""))).build();
+        let b = gtk::Button::builder().child(&l).css_classes(["flat"]).width_request(CELL_W).tooltip_text(wf("sortHelp", c["title"].as_str().unwrap_or(""), 0, 0)).build();
         let (state, ed, render) = (state.clone(), ed.clone(), render.clone());
         b.connect_clicked(move |_| {
             {
@@ -617,7 +636,9 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
         });
         head.append(&b);
     }
-    root.append(&head);
+    // The headers and rows scroll sideways together when the columns need more than the window has.
+    let table = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    table.append(&head);
 
     let dark = adw::StyleManager::default().is_dark();
     let (up, down) = if dark { ("#26A69A", "#EF5350") } else { ("#089981", "#F23645") };
@@ -640,13 +661,13 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
             }
             row.append(&l);
         }
-        let plus = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).hexpand(true).halign(gtk::Align::End).tooltip_text(format!("Add {sym} to the current watchlist")).build();
+        let plus = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).hexpand(true).halign(gtk::Align::End).tooltip_text(wf("addOneHelp", &sym, 0, 0)).build();
         {
             let (state, ui, sym) = (state.clone(), ui.clone(), sym.clone());
             plus.connect_clicked(move |_| crate::lists::edit(&state, &ui, json!({"op": "add", "symbol": sym})));
         }
         row.append(&plus);
-        let lr = gtk::ListBoxRow::builder().child(&row).tooltip_text(format!("Chart {sym}")).build();
+        let lr = gtk::ListBoxRow::builder().child(&row).tooltip_text(wf("chartHelp", &sym, 0, 0)).build();
         lr.set_widget_name(&sym);
         list.append(&lr);
     }
@@ -658,9 +679,10 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
         });
     }
     if res["count"].as_u64() == Some(0) {
-        root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title("Nothing matches").description("Loosen a filter and run it again.").vexpand(true).build());
+        root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title(w("empty")).description(w("emptyBody")).vexpand(true).build());
     } else {
-        root.append(&gtk::ScrolledWindow::builder().child(&list).vexpand(true).build());
+        table.append(&gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());
+        root.append(&gtk::ScrolledWindow::builder().child(&table).vscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());
     }
     let notes: Vec<&str> = res["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if !notes.is_empty() {

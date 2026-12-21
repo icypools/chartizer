@@ -21,6 +21,9 @@ public sealed partial class MainWindow
         JsonObject Catalog() => Call(new JsonObject { ["fn"] = "screener", ["prefs"] = FlagPrefsText(), ["watchlists"] = new JsonArray(ListNames.Select(l => (JsonNode?)JsonValue.Create(l.Name)).ToArray()) }) ?? new JsonObject();
 
         var cat = Catalog();
+        // The screener's words from the core (screener.rs WORDS), {name}, {n} and {m} filled in.
+        string W(string k, string name = "", int n = 0, int m = 0) =>
+            ((string?)cat["words"]?[k] ?? k).Replace("{name}", name).Replace("{n}", n.ToString()).Replace("{m}", m.ToString());
         JsonArray Arr(JsonNode? n) => n as JsonArray ?? new JsonArray();
         var fields = Arr(cat["fields"]).Select(f => f!.AsObject()).ToList();
         JsonObject? Field(string? id) => fields.FirstOrDefault(f => (string?)f["id"] == id);
@@ -38,7 +41,7 @@ public sealed partial class MainWindow
                 ["values"] = f["values"]?.DeepClone() ?? new JsonArray(),
             }).ToArray()),
         };
-        JsonObject NewDraft() => new() { ["name"] = "New Screen", ["builtin"] = false, ["universe"] = "us_stocks", ["timeframe"] = "1d", ["desc"] = true, ["filters"] = new JsonArray() };
+        JsonObject NewDraft() => new() { ["name"] = W("newScreen"), ["builtin"] = false, ["universe"] = "us_stocks", ["timeframe"] = "1d", ["desc"] = true, ["filters"] = new JsonArray() };
         // What the core takes: empty bounds left out.
         JsonObject ScreenJson(JsonObject d)
         {
@@ -78,7 +81,7 @@ public sealed partial class MainWindow
         var left = new Grid { RowSpacing = 8 };
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.RowDefinitions.Add(new RowDefinition());
-        var newBtn = new Button { Content = "New Screen", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var newBtn = new Button { Content = W("newScreen"), HorizontalAlignment = HorizontalAlignment.Stretch };
         left.Children.Add(newBtn);
         Grid.SetRow(list, 1);
         left.Children.Add(list);
@@ -95,7 +98,7 @@ public sealed partial class MainWindow
         Grid.SetRow(table, 3); right.Children.Add(table);
         Grid.SetColumn(right, 1);
         host.Children.Add(right);
-        var dlg = new ContentDialog { Title = "Screener", Content = host, CloseButtonText = "Close", XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = W("screener"), Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
         dlg.Resources["ContentDialogMaxWidth"] = 1180.0;
         dlg.Resources["ContentDialogMaxHeight"] = 860.0;
 
@@ -116,8 +119,8 @@ public sealed partial class MainWindow
                     if ((string?)s["id"] is { } sid && sid == (string?)draft["id"]) list.SelectedItem = row;
                 }
             }
-            Group("My Screens", Arr(cat["saved"]));
-            Group("Built In", Arr(cat["builtin"]));
+            Group(W("myScreens"), Arr(cat["saved"]));
+            Group(W("builtIn"), Arr(cat["builtin"]));
             syncing = false;
         }
 
@@ -126,14 +129,14 @@ public sealed partial class MainWindow
             header.Children.Clear();
             header.ColumnDefinitions.Clear();
             table.Items.Clear();
-            if (running) { status.Text = "Running…"; return; }
+            if (running) { status.Text = W("screening"); return; }
             if (message.Length > 0) { status.Text = message; return; }
-            if (results == null) { status.Text = "Run the screen to see its matches."; return; }
+            if (results == null) { status.Text = W("idle"); return; }
             var cols = Arr(results["columns"]);
             var rows = Arr(results["rows"]);
             var notes = string.Join("  ", Arr(results["notes"]).Select(n => (string?)n));
             var matched = (int?)results["matched"] ?? rows.Count;
-            status.Text = (rows.Count == 0 ? "No matches." : matched > rows.Count ? $"{rows.Count} of {matched} matches." : $"{rows.Count} matches.") + (notes.Length > 0 ? "  " + notes : "");
+            status.Text = (rows.Count == 0 ? W("empty") + ". " + W("emptyBody") : matched > rows.Count ? W("matchesOf", n: rows.Count, m: matched) : rows.Count == 1 ? W("match") : W("matches", n: rows.Count)) + (notes.Length > 0 ? "  " + notes : "");
             ColumnDefinition[] Defs()
             {
                 var d = new List<ColumnDefinition> { new() { Width = new GridLength(2.2, GridUnitType.Star) } };
@@ -141,7 +144,7 @@ public sealed partial class MainWindow
                 return d.ToArray();
             }
             foreach (var d in Defs()) header.ColumnDefinitions.Add(d);
-            header.Children.Add(new TextBlock { Text = "Symbol", FontSize = 11, Foreground = Secondary });
+            header.Children.Add(new TextBlock { Text = W("symbol"), FontSize = 11, Foreground = Secondary });
             for (int c = 0; c < cols.Count; c++)
             {
                 var id = (string?)cols[c]!["id"];
@@ -245,7 +248,7 @@ public sealed partial class MainWindow
             if (id == null)
             {
                 var taken = ListNames.Select(l => l.Name.ToLowerInvariant()).ToHashSet();
-                var baseName = ((string?)draft["name"])?.Trim() is { Length: > 0 } n ? n : "Screen";
+                var baseName = ((string?)draft["name"])?.Trim() is { Length: > 0 } n ? n : W("listName");
                 var name = baseName;
                 for (int k = 2; taken.Contains(name.ToLowerInvariant()); k++) name = $"{baseName} {k}";
                 id = Native.NewId();
@@ -266,7 +269,7 @@ public sealed partial class MainWindow
             }
             Edit(Op("select", ("id", id)));
             var listName = ListNames.FirstOrDefault(l => l.Id == id).Name ?? "";
-            status.Text = added == 0 ? $"Already in {listName}." : $"Added {added} to {listName}.";
+            status.Text = added == 0 ? W("allThere", listName) : W("added", listName, added);
         }
 
         void RenderForm()
@@ -276,39 +279,39 @@ public sealed partial class MainWindow
             var isSaved = !builtin && (string?)draft["id"] is { Length: > 0 };
 
             var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            var nameBox = new TextBox { Header = "Name", Text = (string?)draft["name"] ?? "", Width = 200 };
+            var nameBox = new TextBox { Header = W("name"), Text = (string?)draft["name"] ?? "", Width = 200 };
             nameBox.TextChanged += (_, _) => draft["name"] = nameBox.Text;
             top.Children.Add(nameBox);
             // The fields' names follow the screen's timeframe ("50-week average" on a weekly screen).
             var tfId = (string?)draft["timeframe"] ?? "1d";
             string Label(JsonNode? f) => (string?)f?["labels"]?[tfId] ?? (string?)f?["label"] ?? "";
             var universes = Arr(cat["universes"]).Select(u => ((string)u!["id"]!, (string)u["label"]!)).ToList();
-            var uni = new ComboBox { Header = "Universe", MinWidth = 180 };
+            var uni = new ComboBox { Header = W("universe"), MinWidth = 180 };
             foreach (var u in universes) uni.Items.Add(u.Item2);
             uni.SelectedIndex = Math.Max(0, universes.FindIndex(u => string.Equals(u.Item1, (string?)draft["universe"], StringComparison.OrdinalIgnoreCase)));
             uni.SelectionChanged += (_, _) => { if (uni.SelectedIndex >= 0) draft["universe"] = universes[uni.SelectedIndex].Item1; };
             top.Children.Add(uni);
             // The bars the moving-average, RSI, ADR and ATR filters are worked out on.
-            var frames = new[] { ("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly") };
-            var frame = new ComboBox { Header = "Technicals On", MinWidth = 110 };
+            var frames = Arr(cat["timeframes"]).Select(t => ((string)t!["id"]!, (string)t["label"]!)).ToArray();
+            var frame = new ComboBox { Header = W("technicalsOn"), MinWidth = 110 };
             foreach (var t in frames) frame.Items.Add(t.Item2);
             frame.SelectedIndex = Math.Max(0, Array.FindIndex(frames, t => t.Item1 == ((string?)draft["timeframe"] ?? "1d")));
             frame.SelectionChanged += (_, _) => { if (frame.SelectedIndex >= 0) { draft["timeframe"] = frames[frame.SelectedIndex].Item1; RenderForm(); } };
-            ToolTipService.SetToolTip(frame, "On Weekly, the 50-day average is the 50-week one");
+            ToolTipService.SetToolTip(frame, W("technicalsHelp"));
             top.Children.Add(frame);
             var sortable = fields.Where(f => (bool?)f["sortable"] == true).ToList();
-            var sort = new ComboBox { Header = "Sort By", MinWidth = 180 };
+            var sort = new ComboBox { Header = W("sortBy"), MinWidth = 180 };
             foreach (var f in sortable) sort.Items.Add(Label(f));
             sort.SelectedIndex = sortable.FindIndex(f => (string?)f["id"] == (string?)draft["sort"]);
             sort.SelectionChanged += (_, _) => { if (sort.SelectedIndex >= 0) draft["sort"] = (string?)sortable[sort.SelectedIndex]["id"]; };
             top.Children.Add(sort);
-            var dir = new ComboBox { Header = "Order", Items = { "Highest First", "Lowest first" }, SelectedIndex = (bool?)draft["desc"] == false ? 1 : 0 };
+            var dir = new ComboBox { Header = W("order"), Items = { W("highest"), W("lowest") }, SelectedIndex = (bool?)draft["desc"] == false ? 1 : 0 };
             dir.SelectionChanged += (_, _) => draft["desc"] = dir.SelectedIndex == 0;
             top.Children.Add(dir);
             form.Children.Add(top);
 
             var filters = Arr(draft["filters"]);
-            if (filters.Count == 0) form.Children.Add(new TextBlock { Text = "No filters: every symbol of the universe matches. Add one below.", FontSize = 12, Foreground = Secondary });
+            if (filters.Count == 0) form.Children.Add(new TextBlock { Text = W("noFilters"), FontSize = 12, Foreground = Secondary });
             for (int i = 0; i < filters.Count; i++)
             {
                 var f = filters[i]!.AsObject();
@@ -321,7 +324,7 @@ public sealed partial class MainWindow
                 if ((string?)fd?["unit"] == "choice")
                 {
                     var pick = new DropDownButton { HorizontalAlignment = HorizontalAlignment.Stretch };
-                    void SetPickLabel() => pick.Content = Arr(f["values"]).Count == 0 ? "Choose…" : string.Join(", ", Arr(f["values"]).Select(v => (string?)v));
+                    void SetPickLabel() => pick.Content = Arr(f["values"]).Count == 0 ? W("choose") : string.Join(", ", Arr(f["values"]).Select(v => (string?)v));
                     SetPickLabel();
                     var menu = new MenuFlyout();
                     foreach (var c in Arr(fd?["choices"]))
@@ -344,22 +347,22 @@ public sealed partial class MainWindow
                 {
                     var unit = (string?)fd?["unit"] switch { "percent" => "%", "amount" => "e.g. 1.5B", "price" => "price", _ => "" };
                     var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                    var mn = new TextBox { Text = (string?)f["min"] ?? "", PlaceholderText = unit.Length > 0 ? $"Min ({unit})" : "Min", Width = 150 };
-                    var mx = new TextBox { Text = (string?)f["max"] ?? "", PlaceholderText = unit.Length > 0 ? $"Max ({unit})" : "Max", Width = 150 };
+                    var mn = new TextBox { Text = (string?)f["min"] ?? "", PlaceholderText = unit.Length > 0 ? $"{W("min")} ({unit})" : W("min"), Width = 150 };
+                    var mx = new TextBox { Text = (string?)f["max"] ?? "", PlaceholderText = unit.Length > 0 ? $"{W("max")} ({unit})" : W("max"), Width = 150 };
                     mn.TextChanged += (_, _) => f["min"] = mn.Text;
                     mx.TextChanged += (_, _) => f["max"] = mx.Text;
                     void OnKey(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Run(); } }
                     mn.KeyDown += OnKey;
                     mx.KeyDown += OnKey;
                     sp.Children.Add(mn);
-                    sp.Children.Add(new TextBlock { Text = "to", VerticalAlignment = VerticalAlignment.Center, Foreground = Secondary });
+                    sp.Children.Add(new TextBlock { Text = W("to"), VerticalAlignment = VerticalAlignment.Center, Foreground = Secondary });
                     sp.Children.Add(mx);
                     value = sp;
                 }
                 Grid.SetColumn(value, 1);
                 row.Children.Add(value);
                 var rm = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 } };
-                ToolTipService.SetToolTip(rm, "Remove this filter");
+                ToolTipService.SetToolTip(rm, W("removeFilter"));
                 int idx = i;
                 rm.Click += (_, _) => { Arr(draft["filters"]).RemoveAt(idx); RenderForm(); };
                 Grid.SetColumn(rm, 2);
@@ -386,29 +389,29 @@ public sealed partial class MainWindow
                 }
                 if (sub.Items.Count > 0) addMenu.Items.Add(sub);
             }
-            actions.Children.Add(new DropDownButton { Content = "Add Filter", Flyout = addMenu });
-            var run = new Button { Content = "Run", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            actions.Children.Add(new DropDownButton { Content = W("addFilter"), Flyout = addMenu });
+            var run = new Button { Content = W("runShort"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             run.Click += (_, _) => Run();
             actions.Children.Add(run);
-            var save = new Button { Content = isSaved ? "Save" : "Save as new" };
-            ToolTipService.SetToolTip(save, isSaved ? "Saves the filters, and the name when you changed it" : "Saves this as one of your screens under the name above");
+            var save = new Button { Content = isSaved ? W("save") : W("saveNew") };
+            ToolTipService.SetToolTip(save, isSaved ? W("saveHelp") : W("saveAsHelp"));
             save.Click += (_, _) =>
             {
                 var screen = ScreenJson(draft);
                 var name = ((string?)draft["name"] ?? "").Trim();
                 // A built-in screen saved as yours keeps the built-in one apart.
-                if (builtin && Arr(cat["builtin"]).Any(x => string.Equals((string?)x!["name"], name, StringComparison.OrdinalIgnoreCase))) name += " copy";
+                if (builtin && Arr(cat["builtin"]).Any(x => string.Equals((string?)x!["name"], name, StringComparison.OrdinalIgnoreCase))) name = W("copyName", name);
                 screen["name"] = name;
                 Saved(EditScreens(new JsonObject { ["op"] = "save", ["screen"] = screen }), name);
             };
             actions.Children.Add(save);
             if (isSaved)
             {
-                var del = new Button { Content = "Delete" };
+                var del = new Button { Content = W("delete") };
                 var delFly = new Flyout();
                 var delPanel = new StackPanel { Spacing = 8 };
-                delPanel.Children.Add(new TextBlock { Text = $"Delete the screen “{(string?)draft["name"]}”?", TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
-                var delYes = new Button { Content = "Delete", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                delPanel.Children.Add(new TextBlock { Text = W("deleteTitle", (string?)draft["name"] ?? ""), TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
+                var delYes = new Button { Content = W("deleteButton"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
                 delYes.Click += (_, _) =>
                 {
                     delFly.Hide();
@@ -424,7 +427,7 @@ public sealed partial class MainWindow
                 actions.Children.Add(del);
             }
             var toList = new MenuFlyout();
-            var fresh = new MenuFlyoutItem { Text = "New Watchlist from the Matches" };
+            var fresh = new MenuFlyoutItem { Text = W("newWatchlist", ((string?)draft["name"])?.Trim() is { Length: > 0 } dn ? dn : W("listName")) };
             fresh.Click += (_, _) => AddMatches(null);
             toList.Items.Add(fresh);
             toList.Items.Add(new MenuFlyoutSeparator());
@@ -435,15 +438,15 @@ public sealed partial class MainWindow
                 item.Click += (_, _) => AddMatches(lid);
                 toList.Items.Add(item);
             }
-            actions.Children.Add(new DropDownButton { Content = "Add Matches to Watchlist", Flyout = toList });
+            actions.Children.Add(new DropDownButton { Content = W("addToWatchlist"), Flyout = toList });
             if (Arr(cat["saved"]).Count > 0)
             {
-                var reset = new Button { Content = "Reset to Defaults" };
-                ToolTipService.SetToolTip(reset, "Forgets your saved screens; the built-in ones stay");
+                var reset = new Button { Content = W("reset") };
+                ToolTipService.SetToolTip(reset, W("resetHelp"));
                 var fly = new Flyout();
                 var p = new StackPanel { Spacing = 8 };
-                p.Children.Add(new TextBlock { Text = "Delete every saved screen? The built-in screens stay.", TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
-                var yes = new Button { Content = "Delete Them", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                p.Children.Add(new TextBlock { Text = W("resetTitle") + " " + W("resetBody"), TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
+                var yes = new Button { Content = W("resetButton"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
                 yes.Click += (_, _) =>
                 {
                     fly.Hide();

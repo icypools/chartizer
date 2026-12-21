@@ -48,7 +48,7 @@ pub struct Field {
     pub server: Option<&'static str>,
 }
 
-const PV: &str = "Price & volume";
+const PV: &str = "Price & Volume";
 const FU: &str = "Fundamentals";
 const TE: &str = "Technicals";
 const DE: &str = "Descriptive";
@@ -61,48 +61,48 @@ const fn f(id: &'static str, label: &'static str, short: &'static str, group: &'
 pub const FIELDS: &[Field] = &[
     f("price", "Price", "Price", PV, Unit::Price, Src::Row, Some("intradayprice")),
     f("change", "Change %", "Chg %", PV, Unit::Percent(true), Src::Row, Some("percentchange")),
-    f("gap", "Gap % (open vs previous close)", "Gap %", PV, Unit::Percent(true), Src::Row, None),
+    f("gap", "Gap % (Open vs Previous Close)", "Gap %", PV, Unit::Percent(true), Src::Row, None),
     f("volume", "Volume", "Volume", PV, Unit::Big, Src::Row, Some("dayvolume")),
-    f("avg_volume", "Average volume (3 months)", "Avg vol", PV, Unit::Big, Src::Row, Some("avgdailyvol3m")),
-    f("rel_volume", "Relative volume (vs 3-month average)", "Rel vol", PV, Unit::Ratio, Src::Row, None),
-    f("dollar_volume", "Dollar volume", "$ vol", PV, Unit::Big, Src::Row, None),
-    f("avg_dollar_volume", "Average dollar volume (3 months)", "Avg $ vol", PV, Unit::Big, Src::Row, None),
-    f("market_cap", "Market cap", "Mkt cap", FU, Unit::Big, Src::Row, Some("intradaymarketcap")),
-    f("pe", "P/E (trailing 12 months)", "P/E", FU, Unit::Ratio, Src::Row, Some("peratio.lasttwelvemonths")),
+    f("avg_volume", "Average Volume (3 Months)", "Avg Vol", PV, Unit::Big, Src::Row, Some("avgdailyvol3m")),
+    f("rel_volume", "Relative Volume (vs 3-Month Average)", "Rel Vol", PV, Unit::Ratio, Src::Row, None),
+    f("dollar_volume", "Dollar Volume", "$ Vol", PV, Unit::Big, Src::Row, None),
+    f("avg_dollar_volume", "Average Dollar Volume (3 Months)", "Avg $ Vol", PV, Unit::Big, Src::Row, None),
+    f("market_cap", "Market Cap", "Mkt Cap", FU, Unit::Big, Src::Row, Some("intradaymarketcap")),
+    f("pe", "P/E (Trailing 12 Months)", "P/E", FU, Unit::Ratio, Src::Row, Some("peratio.lasttwelvemonths")),
     f("forward_pe", "Forward P/E", "Fwd P/E", FU, Unit::Ratio, Src::Row, None),
-    f("pb", "Price / book", "P/B", FU, Unit::Ratio, Src::Row, Some("pricebookratio.quarterly")),
-    f("eps", "EPS (trailing 12 months)", "EPS", FU, Unit::Price, Src::Row, None),
-    f("eps_forward", "EPS (forward)", "Fwd EPS", FU, Unit::Price, Src::Row, None),
-    f("dividend_yield", "Dividend yield %", "Yield", FU, Unit::Percent(false), Src::Row, Some("forward_dividend_yield")),
-    f("eps_growth", "EPS growth % (trailing 12 months)", "EPS gr", FU, Unit::Percent(true), Src::Server, Some("epsgrowth.lasttwelvemonths")),
-    f("revenue_growth", "Revenue growth % (latest quarter, year over year)", "Rev gr", FU, Unit::Percent(true), Src::Server, Some("quarterlyrevenuegrowth.quarterly")),
-    f("revenue", "Revenue (trailing 12 months)", "Revenue", FU, Unit::Big, Src::Server, Some("totalrevenues.lasttwelvemonths")),
-    f("roe", "Return on equity %", "ROE", FU, Unit::Percent(false), Src::Server, Some("returnonequity.lasttwelvemonths")),
-    f("net_margin", "Net margin %", "Net mgn", FU, Unit::Percent(false), Src::Server, Some("netincomemargin.lasttwelvemonths")),
-    f("gross_margin", "Gross margin %", "Gross mgn", FU, Unit::Percent(false), Src::Server, Some("grossprofitmargin.lasttwelvemonths")),
-    f("debt_equity", "Debt / equity %", "D/E", FU, Unit::Percent(false), Src::Server, Some("totaldebtequity.lasttwelvemonths")),
-    f("short_float", "Short interest, % of float", "Short %", FU, Unit::Percent(false), Src::Server, Some("short_percentage_of_float.value")),
+    f("pb", "Price / Book", "P/B", FU, Unit::Ratio, Src::Row, Some("pricebookratio.quarterly")),
+    f("eps", "EPS (Trailing 12 Months)", "EPS", FU, Unit::Price, Src::Row, None),
+    f("eps_forward", "EPS (Forward)", "Fwd EPS", FU, Unit::Price, Src::Row, None),
+    f("dividend_yield", "Dividend Yield %", "Yield", FU, Unit::Percent(false), Src::Row, Some("forward_dividend_yield")),
+    f("eps_growth", "EPS Growth % (Trailing 12 Months)", "EPS Gr", FU, Unit::Percent(true), Src::Server, Some("epsgrowth.lasttwelvemonths")),
+    f("revenue_growth", "Revenue Growth % (Latest Quarter, Year over Year)", "Rev Gr", FU, Unit::Percent(true), Src::Server, Some("quarterlyrevenuegrowth.quarterly")),
+    f("revenue", "Revenue (Trailing 12 Months)", "Revenue", FU, Unit::Big, Src::Server, Some("totalrevenues.lasttwelvemonths")),
+    f("roe", "Return on Equity %", "ROE", FU, Unit::Percent(false), Src::Server, Some("returnonequity.lasttwelvemonths")),
+    f("net_margin", "Net Margin %", "Net Mgn", FU, Unit::Percent(false), Src::Server, Some("netincomemargin.lasttwelvemonths")),
+    f("gross_margin", "Gross Margin %", "Gross Mgn", FU, Unit::Percent(false), Src::Server, Some("grossprofitmargin.lasttwelvemonths")),
+    f("debt_equity", "Debt / Equity %", "D/E", FU, Unit::Percent(false), Src::Server, Some("totaldebtequity.lasttwelvemonths")),
+    f("short_float", "Short Interest, % of Float", "Short %", FU, Unit::Percent(false), Src::Server, Some("short_percentage_of_float.value")),
     f("beta", "Beta", "Beta", FU, Unit::Ratio, Src::Server, Some("beta")),
-    f("shares", "Shares outstanding", "Shares", FU, Unit::Big, Src::Row, Some("totalsharesoutstanding")),
-    f("analyst_rating", "Analyst rating (1 strong buy to 5 sell)", "Rating", FU, Unit::Ratio, Src::Row, None),
-    f("days_to_earnings", "Days until earnings", "Earnings in", FU, Unit::Ratio, Src::Row, None),
-    f("from_high", "From 52-week high %", "52w high", TE, Unit::Percent(true), Src::Row, None),
-    f("from_low", "Above 52-week low %", "52w low", TE, Unit::Percent(true), Src::Row, None),
-    f("perf_1w", "1-week change %", "1W", TE, Unit::Percent(true), Src::Bars, None),
-    f("perf_1m", "1-month change %", "1M", TE, Unit::Percent(true), Src::Bars, None),
-    f("perf_3m", "3-month change %", "3M", TE, Unit::Percent(true), Src::Bars, None),
-    f("perf_6m", "6-month change %", "6M", TE, Unit::Percent(true), Src::Bars, None),
-    f("perf_ytd", "Year-to-date change %", "YTD", TE, Unit::Percent(true), Src::Bars, None),
-    f("perf_1y", "1-year change %", "1Y", TE, Unit::Percent(true), Src::Row, Some("fiftytwowkpercentchange")),
-    f("vs_ema10", "Price vs 10-day EMA %", "vs EMA10", TE, Unit::Percent(true), Src::Bars, None),
-    f("vs_sma20", "Price vs 20-day average %", "vs SMA20", TE, Unit::Percent(true), Src::Bars, None),
-    f("vs_ema21", "Price vs 21-day EMA %", "vs EMA21", TE, Unit::Percent(true), Src::Bars, None),
-    f("vs_sma50", "Price vs 50-day average %", "vs SMA50", TE, Unit::Percent(true), Src::Row, None),
-    f("vs_sma200", "Price vs 200-day average %", "vs SMA200", TE, Unit::Percent(true), Src::Row, None),
-    f("sma50_vs_200", "50-day vs 200-day average %", "50 vs 200", TE, Unit::Percent(true), Src::Row, None),
+    f("shares", "Shares Outstanding", "Shares", FU, Unit::Big, Src::Row, Some("totalsharesoutstanding")),
+    f("analyst_rating", "Analyst Rating (1 Strong Buy to 5 Sell)", "Rating", FU, Unit::Ratio, Src::Row, None),
+    f("days_to_earnings", "Days Until Earnings", "Earnings In", FU, Unit::Ratio, Src::Row, None),
+    f("from_high", "From 52-Week High %", "52W High", TE, Unit::Percent(true), Src::Row, None),
+    f("from_low", "Above 52-Week Low %", "52W Low", TE, Unit::Percent(true), Src::Row, None),
+    f("perf_1w", "1-Week Change %", "1W", TE, Unit::Percent(true), Src::Bars, None),
+    f("perf_1m", "1-Month Change %", "1M", TE, Unit::Percent(true), Src::Bars, None),
+    f("perf_3m", "3-Month Change %", "3M", TE, Unit::Percent(true), Src::Bars, None),
+    f("perf_6m", "6-Month Change %", "6M", TE, Unit::Percent(true), Src::Bars, None),
+    f("perf_ytd", "Year-to-Date Change %", "YTD", TE, Unit::Percent(true), Src::Bars, None),
+    f("perf_1y", "1-Year Change %", "1Y", TE, Unit::Percent(true), Src::Row, Some("fiftytwowkpercentchange")),
+    f("vs_ema10", "Price vs 10-Day EMA %", "vs EMA10", TE, Unit::Percent(true), Src::Bars, None),
+    f("vs_sma20", "Price vs 20-Day Average %", "vs SMA20", TE, Unit::Percent(true), Src::Bars, None),
+    f("vs_ema21", "Price vs 21-Day EMA %", "vs EMA21", TE, Unit::Percent(true), Src::Bars, None),
+    f("vs_sma50", "Price vs 50-Day Average %", "vs SMA50", TE, Unit::Percent(true), Src::Row, None),
+    f("vs_sma200", "Price vs 200-Day Average %", "vs SMA200", TE, Unit::Percent(true), Src::Row, None),
+    f("sma50_vs_200", "50-Day vs 200-Day Average %", "50 vs 200", TE, Unit::Percent(true), Src::Row, None),
     f("rsi", "RSI (14)", "RSI", TE, Unit::Ratio, Src::Bars, None),
-    f("adr", "Average daily range % (20 days)", "ADR %", TE, Unit::Percent(false), Src::Bars, None),
-    f("atr_pct", "ATR % of price (14 days)", "ATR %", TE, Unit::Percent(false), Src::Bars, None),
+    f("adr", "Average Daily Range % (20 Days)", "ADR %", TE, Unit::Percent(false), Src::Bars, None),
+    f("atr_pct", "ATR % of Price (14 Days)", "ATR %", TE, Unit::Percent(false), Src::Bars, None),
     f("sector", "Sector", "Sector", DE, Unit::Choice, Src::Server, Some("sector")),
     f("exchange", "Exchange", "Exchange", DE, Unit::Choice, Src::Row, Some("exchange")),
 ];
@@ -121,16 +121,16 @@ const WATCHLIST: &str = "watchlist:";
 pub const TIMEFRAMED: [&str; 9] = ["rsi", "vs_ema10", "vs_sma20", "vs_ema21", "vs_sma50", "vs_sma200", "sma50_vs_200", "adr", "atr_pct"];
 
 impl Field {
-    /// The field's name on a timeframe's bars: "Price vs 50-day average %" reads "50-week" on weekly ones.
+    /// The field's name on a timeframe's bars: "Price vs 50-Day Average %" reads "50-Week" on weekly ones.
     pub fn title(&self, timeframe: &str) -> String {
         let unit = match timeframe {
-            "1h" if TIMEFRAMED.contains(&self.id) => ("hour", "hourly"),
-            "1w" if TIMEFRAMED.contains(&self.id) => ("week", "weekly"),
-            "1q" if TIMEFRAMED.contains(&self.id) => ("quarter", "quarterly"),
-            "1y" if TIMEFRAMED.contains(&self.id) => ("year", "yearly"),
+            "1h" if TIMEFRAMED.contains(&self.id) => ("Hour", "Hourly"),
+            "1w" if TIMEFRAMED.contains(&self.id) => ("Week", "Weekly"),
+            "1q" if TIMEFRAMED.contains(&self.id) => ("Quarter", "Quarterly"),
+            "1y" if TIMEFRAMED.contains(&self.id) => ("Year", "Yearly"),
             _ => return self.label.to_string(),
         };
-        self.label.replace("-day", &format!("-{}", unit.0)).replace("days)", &format!("{}s)", unit.0)).replace("daily", unit.1)
+        self.label.replace("-Day", &format!("-{}", unit.0)).replace("Days)", &format!("{}s)", unit.0)).replace("Daily", unit.1)
     }
 }
 
@@ -396,7 +396,7 @@ impl Screen {
         f.src == Src::Bars || self.timeframe != "1d" && TIMEFRAMED.contains(&f.id)
     }
 
-    /// A field's name on this screen: "Price vs 50-day average %" reads "50-week" on a weekly screen.
+    /// A field's name on this screen: "Price vs 50-Day Average %" reads "50-Week" on a weekly screen.
     pub fn title(&self, f: &Field) -> String {
         f.title(self.timeframe)
     }
@@ -760,9 +760,54 @@ pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
     json!({
         "saved": saved(&map_of(prefs_text)).iter().map(Screen::view).collect::<Vec<_>>(),
         "builtin": builtin().iter().map(Screen::view).collect::<Vec<_>>(),
-        "fields": fields_json(), "groups": GROUPS, "universes": universes,
-        "timeframes": [{"id": "1h", "label": "Hourly"}, {"id": "1d", "label": "Daily"}, {"id": "1w", "label": "Weekly"}, {"id": "1q", "label": "Quarterly"}, {"id": "1y", "label": "Yearly"}],
+        "fields": fields_json(), "groups": GROUPS, "universes": universes, "words": ui_words(),
+        "timeframes": BAR_TIMEFRAMES.iter().map(|t| json!({"id": t.0, "label": t.1})).collect::<Vec<_>>(),
     })
+}
+
+/// The bars the technical filters are worked out on (the "Technicals On" choices).
+pub const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
+
+/// The screener window's words on every platform (Title Case for labels, sentence case for messages); `{name}`, `{n}`
+/// and `{m}` are filled in by the shell.
+const WORDS: [(&str, &str); 78] = [
+    ("screener", "Screener"), ("newScreen", "New Screen"), ("builtIn", "Built In"), ("myScreens", "My Screens"),
+    ("screens", "Screens"), ("edited", "Edited"), ("new", "New"), ("more", "More"), ("universe", "Universe"),
+    ("technicalsOn", "Technicals On"),
+    ("technicalsHelp", "The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"),
+    ("sortBy", "Sort By"), ("order", "Order"), ("highest", "Highest First"), ("lowest", "Lowest First"), ("filters", "Filters"),
+    ("addFilter", "Add Filter"), ("addFilterHelp", "Filter on another field"), ("removeFilter", "Remove this filter"),
+    ("choose", "Choose…"), ("min", "Min"), ("max", "Max"), ("to", "to"), ("run", "Run Screen"), ("runShort", "Run"),
+    ("running", "Running…"), ("screening", "Screening…"), ("save", "Save"), ("saveAs", "Save As…"),
+    ("saveHelp", "Saves the filters, and the name when you changed it"),
+    ("saveAsHelp", "Saves this as one of your screens under its name"), ("rename", "Rename…"), ("duplicate", "Duplicate…"),
+    ("delete", "Delete…"), ("deleteButton", "Delete"), ("revert", "Revert"), ("renameTitle", "Rename Screen"),
+    ("saveTitle", "Save Screen As"), ("screenName", "Screen Name"), ("name", "Name"), ("copyName", "{name} Copy"),
+    ("deleteTitle", "Delete “{name}”?"), ("reset", "Reset to Defaults…"), ("resetTitle", "Reset to Defaults?"),
+    ("resetBody", "Every saved screen is deleted; the built-in ones stay."), ("resetButton", "Delete Them"),
+    ("cancel", "Cancel"), ("close", "Close"), ("symbol", "Symbol"), ("empty", "Nothing matches"),
+    ("emptyBody", "Loosen a filter and run it again."), ("idle", "Pick a screen, or set filters and run it."),
+    ("runFailed", "The screen couldn't be run. Check the connection and try again."), ("listName", "Screen"),
+    ("addToWatchlist", "Add to Watchlist"), ("addToHelp", "Put these matches in a watchlist"), ("addTo", "Add To"),
+    ("newWatchlist", "New Watchlist “{name}”"), ("portfolios", "Portfolios"), ("openChart", "Open Chart"),
+    ("compare", "Compare with Current Chart"), ("alreadyIn", "Already in that list."),
+    ("allThere", "All of them are in {name} already"), ("added", "Added {n} to {name}"),
+    ("match", "1 match"), ("matches", "{n} matches"), ("matchesOf", "{n} of {m} matches"), ("saveNew", "Save as New"),
+    ("noFilters", "No filters: every symbol of the universe matches. Add one below."),
+    ("resetHelp", "Forgets your saved screens; the built-in ones stay"), ("back", "Back"), ("edit", "Edit Filters"),
+    ("universeHelp", "What to screen: US stocks, US ETFs, an index or sector basket, or one of your watchlists"),
+    ("minHelp", "Minimum (leave empty for none)"), ("maxHelp", "Maximum (leave empty for none)"),
+    ("sortHelp", "{name}: click to sort"), ("chartHelp", "Chart {name}"), ("addOneHelp", "Add {name} to the current watchlist"),
+];
+
+/// One of the screener's words; the key itself when there is none.
+pub fn word(key: &str) -> &str {
+    WORDS.iter().find(|w| w.0 == key).map_or(key, |w| w.1)
+}
+
+/// The screener's words, by key (`WORDS`).
+pub fn ui_words() -> Value {
+    Value::Object(WORDS.iter().map(|(k, v)| (k.to_string(), json!(v))).collect())
 }
 
 /// One edit on a prefs.json text; the new text (the key is removed when no screen is left).
@@ -973,12 +1018,12 @@ mod tests {
     fn field_names_follow_the_timeframe() {
         let f = fields_json();
         let of = |id: &str| f.as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["labels"].clone();
-        assert_eq!(of("vs_sma50")["1w"], "Price vs 50-week average %");
-        assert_eq!(of("vs_sma50")["1h"], "Price vs 50-hour average %");
-        assert_eq!(of("vs_sma50")["1d"], "Price vs 50-day average %");
-        assert_eq!(of("adr")["1w"], "Average weekly range % (20 weeks)");
-        assert_eq!(of("vs_sma50")["1q"], "Price vs 50-quarter average %");
-        assert_eq!(of("adr")["1y"], "Average yearly range % (20 years)");
+        assert_eq!(of("vs_sma50")["1w"], "Price vs 50-Week Average %");
+        assert_eq!(of("vs_sma50")["1h"], "Price vs 50-Hour Average %");
+        assert_eq!(of("vs_sma50")["1d"], "Price vs 50-Day Average %");
+        assert_eq!(of("adr")["1w"], "Average Weekly Range % (20 Weeks)");
+        assert_eq!(of("vs_sma50")["1q"], "Price vs 50-Quarter Average %");
+        assert_eq!(of("adr")["1y"], "Average Yearly Range % (20 Years)");
         assert_eq!(Screen::parse(&json!({"timeframe": "Quarterly"})).unwrap().timeframe, "1q");
         assert_eq!(Screen::parse(&json!({"timeframe": "annual"})).unwrap().summary(), "US Stocks · Yearly bars");
         // Calendar numbers keep their names.
