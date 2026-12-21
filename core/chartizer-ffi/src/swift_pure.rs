@@ -26,6 +26,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "cryptoFeedMenu" => Ok(json!({"items": chartizer_core::menus::crypto_feed(v)})),
         "indexFeedMenu" => Ok(json!({"items": chartizer_core::menus::index_feed(v)})),
         "indicatorPicker" => Ok(json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)})),
+        // The iCloud sync's status line (CloudSync.swift's state): {"state","synced","changes","error"}.
+        "syncStatusText" => {
+            let changes: Vec<String> = v["changes"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            let text = chartizer_core::settings_ui::sync_status(v["state"].as_str().unwrap_or("off"), v["synced"] == true, &changes, v["error"].as_str());
+            Ok(json!({"text": text}))
+        }
         "settingsUi" => Ok(chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"])),
         "gridSyncItems" => Ok(json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])})),
         "phoneChartMenu" => Ok(json!({"items": chartizer_core::menus::phone_chart(v)})),

@@ -83,10 +83,11 @@ pub fn set_enabled(on: bool) {
 
 /// The settings group with the switch, for the Settings window.
 pub fn settings_group() -> adw::PreferencesGroup {
+    let words = chartizer_core::settings_ui::ai_words("linux");
     let group = adw::PreferencesGroup::builder()
-        .description("Lets AI assistants on this computer use Chartizer through the chartizer-mcp bridge. Only this user account can connect; each change can be undone.")
+        .description(crate::esc(words["footer"].as_str().unwrap_or("")))
         .build();
-    let row = adw::SwitchRow::builder().use_markup(false).title("Allow AI Control (MCP)").active(running()).build();
+    let row = adw::SwitchRow::builder().use_markup(false).title(words["on"].as_str().unwrap_or("")).active(running()).build();
     row.connect_active_notify(|r| set_enabled(r.is_active()));
     group.add(&row);
     group

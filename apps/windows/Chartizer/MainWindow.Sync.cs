@@ -127,41 +127,31 @@ public sealed partial class MainWindow
     /// <summary>Reset to defaults: sync back to off (the picked folder is kept).</summary>
     private void ResetSync() => SyncCall(new JsonObject { ["fn"] = "syncSet", ["reset"] = true });
 
-    /// <summary>"Synced 14:02 · last: watchlists.json ← folder", the error, or what's missing.</summary>
+    private static string SyncWord(string key) => SettingsWord("sync", key);
+
+    /// <summary>The core's status line with the time as this device writes it.</summary>
     private static string DescribeSync(JsonNode? s)
     {
-        switch ((string?)s?["state"])
-        {
-            case "needsFolder": return "Choose the folder to sync with.";
-            case "error": return "Sync error: " + ((string?)s?["error"] ?? "unknown");
-            case "idle":
-                if (s?["lastSync"] is JsonValue v && v.TryGetValue<double>(out var t))
-                {
-                    var when = DateTimeOffset.FromUnixTimeMilliseconds((long)(t * 1000)).ToLocalTime().ToString("t");
-                    var changes = s["lastChanges"]?.AsArray().Select(c => (string?)c ?? "").Where(c => c.Length > 0).ToList() ?? new List<string>();
-                    return changes.Count == 0 ? $"Synced {when}" : $"Synced {when} · last: {string.Join(", ", changes)}";
-                }
-                return "Not synced yet";
-            default: return "Off";
-        }
+        var when = s?["lastSync"] is JsonValue v && v.TryGetValue<double>(out var t) ? DateTimeOffset.FromUnixTimeMilliseconds((long)(t * 1000)).ToLocalTime().ToString("t") : "";
+        return ((string?)s?["text"] ?? "").Replace("{time}", when);
     }
 
     private void AddSyncSection(StackPanel panel)
     {
         var s = SyncCall(new JsonObject { ["fn"] = "syncStatus" });
-        var header = new TextBlock { Text = "Sync", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
+        var header = new TextBlock { Text = SyncWord("title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
         panel.Children.Add(header);
         panel.Children.Add(new TextBlock
         {
-            Text = "Keeps watchlists, layouts, portfolios, option strategies, themes and settings the same on your devices through a folder they share (OneDrive, Dropbox, a network drive…). A Mac uses the same files in iCloud Drive/Chartizer. What each screen shows (symbol, timeframe, panel sizes) stays on each device.",
+            Text = SyncWord("footer"),
             TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });
-        var on = new ToggleSwitch { Header = "Sync Through a Folder", IsOn = (bool?)s?["enabled"] == true };
+        var on = new ToggleSwitch { Header = SyncWord("on"), IsOn = (bool?)s?["enabled"] == true };
         panel.Children.Add(on);
         var folder = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
-        var choose = new Button { Content = "Choose Folder…" };
-        if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, "Set by CHARTIZER_SYNC_DIR"); }
+        var choose = new Button { Content = SyncWord("choose") };
+        if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, SyncWord("envFolder")); }
         var folderRow = new Grid { ColumnSpacing = 12 };
         folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -174,7 +164,7 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         };
-        var now = new Button { Content = "Sync Now" };
+        var now = new Button { Content = SyncWord("now") };
         var statusRow = new Grid { ColumnSpacing = 12 };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -187,7 +177,7 @@ public sealed partial class MainWindow
         void Show(JsonNode? st)
         {
             if (st == null) return;
-            folder.Text = "Folder: " + ((string?)st["folder"] ?? "none chosen");
+            folder.Text = SyncWord("folder") + ": " + ((string?)st["folder"] ?? SyncWord("noFolder"));
             status.Text = DescribeSync(st);
             now.IsEnabled = (bool?)st["enabled"] == true && st["folder"] != null;
             updating = true;
@@ -232,8 +222,8 @@ public sealed partial class MainWindow
     /// merged item by item, nothing here is dropped.</summary>
     private void AddExportImport(StackPanel panel)
     {
-        var export = new Button { Content = "Export Settings…" };
-        var import = new Button { Content = "Import…" };
+        var export = new Button { Content = SyncWord("export") };
+        var import = new Button { Content = SyncWord("import") };
         var status = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
@@ -246,13 +236,13 @@ public sealed partial class MainWindow
         panel.Children.Add(row);
         export.Click += async (_, _) =>
         {
-            var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = "Chartizer settings" };
+            var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = SyncWord("fileName") };
             WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-            p.FileTypeChoices.Add("Chartizer Settings (JSON)", new List<string> { ".json" });
+            p.FileTypeChoices.Add(SyncWord("file"), new List<string> { ".json" });
             var f = await p.PickSaveFileAsync();
             if (f == null) return;
             var r = SettingsBundle("export_settings", f.Path);
-            status.Text = (bool?)r?["ok"] == true ? "Exported" : (string?)r?["error"] ?? "Export failed";
+            status.Text = (bool?)r?["ok"] == true ? SyncWord("exported") : (string?)r?["error"] ?? SyncWord("exportFailed");
         };
         import.Click += async (_, _) =>
         {
@@ -278,9 +268,9 @@ public sealed partial class MainWindow
     private string ImportSettings(string path)
     {
         var r = SettingsBundle("import_settings", path);
-        if ((bool?)r?["ok"] != true) return (string?)r?["error"] ?? "Import failed";
+        if ((bool?)r?["ok"] != true) return (string?)r?["error"] ?? SyncWord("importFailed");
         var changed = r!["result"]?["changed"]?.AsArray().Select(x => (string?)x ?? "").ToList() ?? new();
-        return changed.Count == 0 ? "Nothing new to import" : "Imported: " + string.Join(", ", changed);
+        return changed.Count == 0 ? SyncWord("nothingNew") : SyncWord("imported") + string.Join(", ", changed);
     }
 
     /// <summary>Debug hooks (CI): CHARTIZER_EXPORT=&lt;file&gt; exports the settings at start, CHARTIZER_IMPORT=&lt;file&gt;

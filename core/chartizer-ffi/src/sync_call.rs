@@ -3,7 +3,7 @@
 //!
 //! - `{"fn":"syncStatus","localDir"}` → status: `{"enabled","folder","pickedFolder","envFolder","state","lastSync",
 //!   "lastChanges","error","files"}`. `state` is "off", "needsFolder", "error" or "idle"; `lastSync` seconds since 1970
-//!   or null; `folder` the one in use (CHARTIZER_SYNC_DIR first, then the picked one).
+//!   or null; `text` the page's status line, "{time}" in it to be filled in with `lastSync`; `folder` the one in use (CHARTIZER_SYNC_DIR first, then the picked one).
 //! - `{"fn":"syncSet","localDir","enabled"?,"folder"?,"reset"?}` → status. `reset` puts the switch back to the shipped
 //!   default (off); the picked folder is kept.
 //! - `{"fn":"syncNow","localDir","dir"?,"remote"?}` → status + `{"changes","reload","stamp"}`: one pass, when on.
@@ -36,12 +36,14 @@ fn env_dir() -> Option<String> {
 
 fn status(dir: &Path, st: &SyncState) -> Value {
     let folder = st.folder_with(env_dir().as_deref());
+    let state = st.state(folder.as_deref());
     json!({
         "enabled": st.enabled,
+        "text": chartizer_core::settings_ui::sync_status(state, st.last_sync.is_some(), &st.last_changes, st.error.as_deref()),
         "folder": folder,
         "pickedFolder": st.folder,
         "envFolder": env_dir().is_some(),
-        "state": st.state(folder.as_deref()),
+        "state": state,
         "lastSync": st.last_sync,
         "lastChanges": st.last_changes,
         "error": st.error,
@@ -56,6 +58,7 @@ fn save(dir: &Path, st: &SyncState) -> Value {
         Err(e) => {
             let mut s = status(dir, st);
             s["error"] = json!(e.to_string());
+            s["text"] = json!(chartizer_core::settings_ui::sync_status("error", true, &[], Some(&e.to_string())));
             s["state"] = json!("error");
             s
         }
@@ -82,7 +85,7 @@ pub fn call(v: &Value) -> Value {
         "syncStatus" => status(&dir, &st),
         "syncExport" => json!({"text": sync::export_dir(&dir)}),
         "syncImport" => match sync::import_dir(&dir, v["text"].as_str().unwrap_or("")) {
-            Ok(changed) => json!({"changed": changed, "reload": changed.iter().map(|n| sync::local_name(n)).collect::<Vec<_>>()}),
+            Ok(changed) => json!({"changed": changed, "text": chartizer_core::settings_ui::import_status(&changed), "reload": changed.iter().map(|n| sync::local_name(n)).collect::<Vec<_>>()}),
             Err(e) => json!({"error": e}),
         },
         "syncStamp" => json!({"stamp": sync::local_stamp(&dir)}),

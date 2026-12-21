@@ -87,12 +87,21 @@ public sealed partial class MainWindow
         if (key.Length > 0) new PasswordVault().Add(new PasswordCredential(VaultResource, FredUser, key));
     }
 
+    private static JsonNode? settingsWords;
+    /// <summary>One of the core's words for a Settings page ("data", "sync" or "ai", settings_ui.rs).</summary>
+    private static string SettingsWord(string page, string key)
+    {
+        settingsWords ??= JsonNode.Parse(Native.Call("{\"fn\":\"settingsUi\",\"platform\":\"windows\",\"prefs\":{}}"));
+        return (string?)settingsWords?[page]?[key] ?? key;
+    }
+    private static string DataWord(string key) => SettingsWord("data", key);
+
     /// <summary>FRED: the API key (masked, never shown again once saved), Remove, and FRED's page for a free key.</summary>
     private static StackPanel FredPanel()
     {
         var st = BrokerCall(new JsonObject { ["fn"] = "fredStatus" });
         var p = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
-        p.Children.Add(new TextBlock { Text = "FRED", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        p.Children.Add(new TextBlock { Text = DataWord("fred"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         p.Children.Add(new TextBlock
         {
             Text = (string?)st?["blurb"] ?? "", TextWrapping = TextWrapping.Wrap,
@@ -100,12 +109,12 @@ public sealed partial class MainWindow
         });
         var box = new PasswordBox { Header = (string?)st?["title"] ?? "FRED API Key", PlaceholderText = (string?)st?["placeholder"] ?? "" };
         var note = new TextBlock { Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
-        var save = new Button { Content = "Save" };
-        var remove = new Button { Content = "Remove" };
+        var save = new Button { Content = DataWord("save") };
+        var remove = new Button { Content = DataWord("remove") };
         void Show(JsonNode? s)
         {
             var has = (bool?)s?["hasKey"] ?? false;
-            note.Text = has ? "A key is saved in the Credential Manager." : "No key saved.";
+            note.Text = DataWord(has ? "fredSaved" : "fredNone");
             remove.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
         }
         void Set(string key)
@@ -119,7 +128,7 @@ public sealed partial class MainWindow
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(save);
         buttons.Children.Add(remove);
-        buttons.Children.Add(new HyperlinkButton { Content = "Get a Free Key", NavigateUri = new Uri((string?)st?["keyPage"] ?? "https://fredaccount.stlouisfed.org/apikeys") });
+        buttons.Children.Add(new HyperlinkButton { Content = DataWord("fredGet"), NavigateUri = new Uri((string?)st?["keyPage"] ?? "https://fredaccount.stlouisfed.org/apikeys") });
         p.Children.Add(box);
         p.Children.Add(buttons);
         p.Children.Add(note);
@@ -197,7 +206,7 @@ public sealed partial class MainWindow
     private void InitReconnectBar()
     {
         var code = new TextBox { MinWidth = 220, Visibility = Visibility.Collapsed };
-        var finish = new Button { Content = "Finish", Visibility = Visibility.Collapsed };
+        var finish = new Button { Content = DataWord("finish"), Visibility = Visibility.Collapsed };
         var go = new Button { Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(code); row.Children.Add(finish);
@@ -273,7 +282,7 @@ public sealed partial class MainWindow
                 JsonNode? v = null;
                 try { v = JsonNode.Parse(t.Result); } catch (Exception) { }
                 if ((string?)v?["error"] is { } e) { bar.Message = e; return; }
-                if ((string?)v?["credential"] is { } c && !demo) { try { VaultSet(id, c); } catch (Exception ex) { bar.Message = "Couldn't save to the Credential Manager: " + ex.Message; return; } }
+                if ((string?)v?["credential"] is { } c && !demo) { try { VaultSet(id, c); } catch (Exception ex) { bar.Message = DataWord("saveFailed") + ": " + ex.Message; return; } }
                 code.Text = "";
                 Poll();
             }));
@@ -302,13 +311,15 @@ public sealed partial class MainWindow
         var size = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
         void Show() => size.Text = (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "cacheStatus" }.ToJsonString()))?["text"] ?? "";
         Show();
-        var clear = new Button { Content = "Clear Cache" };
+        var clear = new Button { Content = DataWord("clearCache") };
+        ToolTipService.SetToolTip(clear, DataWord("clearCacheTip"));
         clear.Click += (_, _) => { Native.Call(new JsonObject { ["fn"] = "cacheClear" }.ToJsonString()); Show(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        row.Children.Add(new TextBlock { Text = "Cache", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = DataWord("cache"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(size);
         row.Children.Add(clear);
         panel.Children.Add(row);
+        panel.Children.Add(SettingsCaption(DataWord("cacheFooter")));
         AddDamagedFilesRow(panel);
     }
 
@@ -319,7 +330,7 @@ public sealed partial class MainWindow
     {
         string Ask(string fn) => (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = fn, ["dir"] = ConfigDir }.ToJsonString()))?["text"] ?? "";
         var text = new TextBlock { Text = Ask("swift.userFilesAside"), Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
-        var confirm = new Button { Content = "Remove" };
+        var confirm = new Button { Content = DataWord("remove") };
         var flyout = new Flyout
         {
             Content = new StackPanel
@@ -328,12 +339,13 @@ public sealed partial class MainWindow
                 MaxWidth = 320,
                 Children =
                 {
-                    new TextBlock { Text = "Remove the damaged files kept aside? They are copies of files that couldn't be read. This can't be undone.", TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = DataWord("asideAsk") + " " + DataWord("asideDetail"), TextWrapping = TextWrapping.Wrap },
                     confirm,
                 },
             },
         };
-        var remove = new Button { Content = "Remove…", Flyout = flyout };
+        var remove = new Button { Content = DataWord("asideRemove"), Flyout = flyout };
+        ToolTipService.SetToolTip(remove, DataWord("asideTip"));
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         row.Children.Add(text);
         row.Children.Add(remove);
@@ -362,10 +374,10 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 8, MinWidth = 480 };
         var dlg = new ContentDialog
         {
-            Title = "Data Sources",
+            Title = DataWord("title"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = "Done",
-            SecondaryButtonText = "Reset Order",
+            PrimaryButtonText = DataWord("done"),
+            SecondaryButtonText = DataWord("resetOrder"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };
@@ -376,7 +388,7 @@ public sealed partial class MainWindow
             if (list == null) return;
             panel.Children.Add(new TextBlock
             {
-                Text = (string?)list["footer"] ?? "", TextWrapping = TextWrapping.Wrap,
+                Text = DataWord("footer"), TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
             });
             var rows = list["sources"]?.AsArray() ?? new JsonArray();
@@ -389,6 +401,8 @@ public sealed partial class MainWindow
                     panel.Children.Add(new TextBlock { Text = heading, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
                 panel.Children.Add(BrokerRow(r, list, ranked, Fill));
             }
+            panel.Children.Add(new TextBlock { Text = DataWord("freeTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 16, 0, 0) });
+            panel.Children.Add(SettingsCaption(DataWord("free")));
             panel.Children.Add(FredPanel());
         }
         Fill(BrokerCall(new JsonObject { ["fn"] = "brokerList" }));
@@ -409,6 +423,7 @@ public sealed partial class MainWindow
         var id = (string?)r["id"] ?? "";
         var title = (string?)r["title"] ?? "";
         // Its rank in "Connected"; 0 in "Not connected" (no number, no arrows).
+        string Text(string k) => (string?)r["texts"]?[k] ?? "";
         var pos = (int?)r["position"] ?? 0;
         var st = r["status"];
 
@@ -418,33 +433,33 @@ public sealed partial class MainWindow
         // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
         var switchable = (bool?)r["switchable"] == true;
         var on = new ToggleSwitch { IsOn = (bool?)r["enabled"] == true, IsEnabled = switchable, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        ToolTipService.SetToolTip(on, switchable ? $"Use {title}" : $"Connect {title} to switch it on");
+        ToolTipService.SetToolTip(on, Text(switchable ? "use" : "connectFirst"));
         on.Toggled += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerSetEnabled", ["broker"] = id, ["enabled"] = on.IsOn }));
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(new TextBlock { Text = pos > 0 ? $"{pos}. {title}" : title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var statusText = new TextBlock { Text = (string?)st?["label"] ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = StatusBrush((string?)st?["state"]) };
         names.Children.Add(statusText);
         var help = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Flyout = HelpFlyout(r, list) };
-        ToolTipService.SetToolTip(help, $"How to get {title} API access");
-        AutomationNameOf(help, $"{title} setup help");
+        ToolTipService.SetToolTip(help, Text("helpTip"));
+        AutomationNameOf(help, Text("helpLabel"));
         var up = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = pos > 1 };
-        ToolTipService.SetToolTip(up, "Use before the one above");
+        ToolTipService.SetToolTip(up, DataWord("up"));
         up.Click += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerMove", ["broker"] = id, ["delta"] = -1 }));
         var down = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = pos < count };
         if (pos == 0) up.Visibility = down.Visibility = Visibility.Collapsed;
-        ToolTipService.SetToolTip(down, "Use after the one below");
+        ToolTipService.SetToolTip(down, DataWord("down"));
         down.Click += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerMove", ["broker"] = id, ["delta"] = 1 }));
         Grid.SetColumn(names, 1); Grid.SetColumn(help, 2); Grid.SetColumn(up, 3); Grid.SetColumn(down, 4);
         header.Children.Add(on); header.Children.Add(names); header.Children.Add(help); header.Children.Add(up); header.Children.Add(down);
 
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(new TextBlock { Text = (string?)r["blurb"] ?? "", TextWrapping = TextWrapping.Wrap, Foreground = Res("TextFillColorSecondaryBrush") });
-        body.Children.Add(new TextBlock { Text = "Serves: " + ((string?)r["capabilityText"] ?? ""), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+        body.Children.Add(new TextBlock { Text = Text("serves"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if ((bool?)r["testedLive"] != true)
         {
             var warn = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            warn.Children.Add(new TextBlock { Text = (string?)list["untested"] ?? "", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Orange) });
-            warn.Children.Add(new HyperlinkButton { Content = "Report Issues on GitHub", NavigateUri = new Uri((string?)list["issuesUrl"] ?? "https://github.com") });
+            warn.Children.Add(new TextBlock { Text = DataWord("untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Orange) });
+            warn.Children.Add(new HyperlinkButton { Content = DataWord("reportIssues"), NavigateUri = new Uri((string?)list["issuesUrl"] ?? "https://github.com") });
             body.Children.Add(warn);
         }
 
@@ -481,11 +496,11 @@ public sealed partial class MainWindow
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         void Say(string s) { message.Text = s; message.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
         var code = new TextBox { Header = (string?)r["codeLabel"] ?? "Code", Visibility = (bool?)r["signingIn"] == true ? Visibility.Visible : Visibility.Collapsed };
-        var finish = new Button { Content = "Finish", Visibility = code.Visibility, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var finish = new Button { Content = DataWord("finish"), Visibility = code.Visibility, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var connect = new Button { Content = (string?)r["connectLabel"] ?? "Connect", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var connected = (string?)st?["state"] != "notSetUp";
-        var test = new Button { Content = "Test Connection", Visibility = connected ? Visibility.Visible : Visibility.Collapsed };
-        var disconnect = new Button { Content = $"Disconnect {title}", Visibility = test.Visibility };
+        var test = new Button { Content = DataWord("test"), Visibility = connected ? Visibility.Visible : Visibility.Collapsed };
+        var disconnect = new Button { Content = Text("disconnect"), Visibility = test.Visibility };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(connect); buttons.Children.Add(test); buttons.Children.Add(disconnect);
         // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
@@ -514,7 +529,7 @@ public sealed partial class MainWindow
             if ((string?)v?["credential"] is { } c)
             {
                 try { VaultSet(id, c); }
-                catch (Exception e) { Say("Couldn't save to the Credential Manager: " + e.Message); return; }
+                catch (Exception e) { Say(DataWord("saveFailed") + ": " + e.Message); return; }
             }
             Say((string?)v?["message"] ?? "Connected.");
             openBroker = id;
@@ -523,7 +538,7 @@ public sealed partial class MainWindow
         connect.Click += (_, _) =>
         {
             connect.IsEnabled = false;
-            Say("Working…");
+            Say(DataWord("working"));
             Run(new JsonObject { ["fn"] = oauth ? "brokerBeginOAuth" : "brokerConnect", ["broker"] = id, ["values"] = Values() }, async v =>
             {
                 connect.IsEnabled = true;
@@ -538,7 +553,7 @@ public sealed partial class MainWindow
         again.Click += (_, _) =>
         {
             again.IsEnabled = false;
-            Say("Working…");
+            Say(DataWord("working"));
             Run(new JsonObject { ["fn"] = "brokerReconnect", ["broker"] = id }, async v =>
             {
                 again.IsEnabled = true;
@@ -561,7 +576,7 @@ public sealed partial class MainWindow
         };
         test.Click += (_, _) =>
         {
-            Say("Testing…");
+            Say(DataWord("testing"));
             Run(new JsonObject { ["fn"] = "brokerTest", ["broker"] = id }, v =>
             {
                 Say((string?)v?["message"] ?? (string?)v?["error"] ?? "");
@@ -596,19 +611,18 @@ public sealed partial class MainWindow
     /// <summary>The help flyout: how to get API access, step by step.</summary>
     private static Flyout HelpFlyout(JsonNode r, JsonNode list)
     {
-        var title = (string?)r["title"] ?? "";
         var p = new StackPanel { Spacing = 8, MaxWidth = 360 };
-        p.Children.Add(new TextBlock { Text = $"Connect {title}", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        p.Children.Add(new TextBlock { Text = (string?)r["texts"]?["helpTitle"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var k = 1;
         foreach (var s in r["steps"]?.AsArray() ?? new JsonArray())
             p.Children.Add(new TextBlock { Text = $"{k++}. {(string?)s}", TextWrapping = TextWrapping.Wrap });
         var url = (string?)r["setupUrl"] ?? "";
-        var go = new Button { Content = $"Open {title}'s developer page" };
+        var go = new Button { Content = (string?)r["texts"]?["devPage"] ?? "" };
         go.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(new Uri(url));
         p.Children.Add(go);
         p.Children.Add(new TextBlock
         {
-            Text = (string?)list["helpFooter"] ?? "", TextWrapping = TextWrapping.Wrap,
+            Text = DataWord("helpFooter"), TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
         });
         return new Flyout { Content = p };

@@ -40,9 +40,11 @@ enum BrokerID: String, CaseIterable, Codable, Sendable, Identifiable {
     var setupURL: URL { URL(string: info["url"] as? String ?? "https://example.invalid")! }
 
     /// The setup form's fields (key, label, kind "text" | "secret", placeholder), sign-in flow and button texts, for
-    /// the brokers whose form is drawn from the core's description (Public, Webull, TradeStation, moomoo).
+    /// the form BrokerSetup draws.
     var fields: [[String: String]] { info["fields"] as? [[String: String]] ?? [] }
     var signsInInBrowser: Bool { info["flow"] as? String == "oauth2" }
+    /// Settings' texts that name the broker ("use", "helpTip", "disconnect"…; the core's `BrokerId::texts`).
+    func text(_ key: String) -> String { (info["texts"] as? [String: String])?[key] ?? "" }
     var connectLabel: String { info["connectLabel"] as? String ?? "Connect" }
     var codeLabel: String { info["codeLabel"] as? String ?? "Address the browser ended on" }
 
@@ -709,6 +711,9 @@ struct RustBrokerClient: BrokerAdapter {
     func quotes(_ symbols: [String]) async throws -> [String: Quote] {
         Self.quotes(try await run("brokerQuotes", ["symbols": symbols]))
     }
+
+    /// Settings' Test Connection: "Connected: SPY 512.30".
+    func test() async throws -> String { try await run("brokerTest", [:])["message"] as? String ?? "" }
 
     /// The quotes in a broker call's answer.
     static func quotes(_ r: [String: Any]?) -> [String: Quote] {

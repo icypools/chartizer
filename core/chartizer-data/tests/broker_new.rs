@@ -302,9 +302,9 @@ fn connected_brokers_are_listed_first() {
     let rows = broker::sources_json(false);
     assert_eq!(rows["sources"][0]["position"], json!(1));
     assert_eq!(broker::ranked(), [BrokerId::Public, BrokerId::Tradestation]);
-    // Two sections: the set-up ones ranked under "Connected", the rest unranked under "Not connected".
+    // Two sections: the set-up ones ranked under "Connected", the rest unranked under "Not Connected".
     assert_eq!((rows["ranked"].clone(), rows["sources"][0]["heading"].clone(), rows["sources"][1]["heading"].clone()), (json!(2), json!("Connected"), json!(null)));
-    assert_eq!((rows["sources"][2]["heading"].clone(), rows["sources"][2]["position"].clone()), (json!("Not connected"), json!(null)));
+    assert_eq!((rows["sources"][2]["heading"].clone(), rows["sources"][2]["position"].clone()), (json!("Not Connected"), json!(null)));
     // A sign-in the broker ended keeps its place in "Connected" (it was set up; it needs signing in again).
     broker::set_status(BrokerId::Tradestation, broker::Status::NeedsSignIn("ended".into()));
     assert!(!broker::is_connected(BrokerId::Tradestation));

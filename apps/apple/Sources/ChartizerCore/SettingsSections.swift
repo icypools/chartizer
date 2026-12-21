@@ -60,9 +60,9 @@ struct SettingsSectionContent: View {
     @ViewBuilder private var dataSections: some View {
         DataSourcesSettings()
         Section {
-            Text("Stocks: your connected brokers first (above), then Yahoo, which is free and usually within a few seconds of live. Crypto streams live from the first exchange that lists the pair: Coinbase, Kraken, Binance (public data), then OKX; USD markets before USDT. An exchange prefix such as KRAKEN:BTCUSD picks one. Earnings dates come from Nasdaq and SEC filings. Economic series come from FRED, DVOL from Deribit.").font(.callout).foregroundStyle(.secondary)
+            Text(CoreSettings.data("free")).font(.callout).foregroundStyle(.secondary)
         } header: {
-            Text("Free sources")
+            Text(CoreSettings.data("freeTitle"))
         }
         FREDKeySettings()
         CacheSettings()
@@ -79,19 +79,19 @@ struct SettingsSectionContent: View {
             Section {
                 SyncSettingsSection()
             } footer: {
-                Text("Turn it on on the Mac and the iPhone. Watchlists, layouts, option strategies and settings then stay the same on both; what each screen shows (symbol, timeframe, window sizes) stays per device.")
+                Text(CoreSettings.sync("footer"))
             }
         case .ai:
             #if os(macOS)
             Section {
-                Toggle("Allow AI Control (MCP)", isOn: $aiControl)
+                Toggle(CoreSettings.ai("on"), isOn: $aiControl)
                     .onChange(of: aiControl) { _, v in
                         guard v != ControlServer.shared.isRunning else { return }
                         LocalPrefs.shared.set(v, forKey: "aiControl"); ControlServer.shared.setEnabled(v)
                     }
                     .onAppear { aiControl = ControlServer.shared.isRunning }
             } footer: {
-                Text("Lets an AI agent on this Mac (Claude Code, Claude Desktop…) use every Chartizer feature through the chartizer-mcp tool. Local only: a socket in Application Support/Chartizer that only your user can open.")
+                Text(CoreSettings.ai("footer"))
             }
             #else
             EmptyView()
@@ -107,6 +107,11 @@ enum CoreSettings {
     static func ui(appearance: String) -> [String: Any] {
         RustCore.call("settingsUi", ["platform": platform, "prefs": ["appearance": appearance]]) ?? [:]
     }
+    /// The words of the Data Sources, Sync and AI Control pages, which don't change while the app runs.
+    private static let words: [String: [String: String]] = ["data", "sync", "ai"].reduce(into: [:]) { $0[$1] = ui[$1] as? [String: String] }
+    static func data(_ key: String) -> String { words["data"]?[key] ?? key }
+    static func sync(_ key: String) -> String { words["sync"]?[key] ?? key }
+    static func ai(_ key: String) -> String { words["ai"]?[key] ?? key }
     static var reset: [String: Any] { ui["reset"] as? [String: Any] ?? [:] }
 }
 

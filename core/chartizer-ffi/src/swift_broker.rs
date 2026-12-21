@@ -11,7 +11,7 @@
 //! nothing here writes it anywhere, puts it in an answer or an error, or logs it. Short-lived access tokens (Schwab,
 //! tastytrade) and IBKR's conids live in memory (`TOKENS`), as `AccessTokens` did.
 //!
-//! Functions (through `cz_swift_call`, "swift." prefix): `brokerQuotes`, `brokerBars`, `brokerChain`, `brokerSearch`
+//! Functions (through `cz_swift_call`, "swift." prefix): `brokerQuotes`, `brokerTest`, `brokerBars`, `brokerChain`, `brokerSearch`
 //! (`{"broker","credential","call","now", …}` → the result, or `{"brokerError":{"kind","text"}}`), `brokerDxlinkPlan`
 //! (tastytrade's quote token → the websocket address and the messages to send), `brokerDxlinkBars` (the FEED_DATA
 //! messages received → bars), `brokerForget` (drop a broker's in-memory tokens), `brokerUsable`, `brokerSymbol`,
@@ -361,7 +361,7 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
                     let cr = Creds::default().with("secret", t("secret")).with("accountId", t("accountId"));
                     c.tokens.clear_prefix("public:");
                     broker::public::access_token(&with(cr.clone()))?;
-                    json!({"credential": cred_json(&cr), "message": "Connected."})
+                    json!({"credential": cred_json(&cr), "message": b.connected_message()})
                 }
                 (BrokerId::Webull, "connect") => {
                     if t("appKey").is_empty() || t("appSecret").is_empty() {
@@ -371,7 +371,7 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
                     c.tokens.clear_prefix("webull:");
                     match broker::webull::create_token(&with(cr.clone())) {
                         Ok(Some(tok)) => json!({"credential": cred_json(&cr.with("accessToken", tok)),
-                            "message": "Saved. If the key has two-step verification on, approve it within 5 minutes in the Webull app (Menu → Messages → OpenAPI Notifications)."}),
+                            "message": broker::WEBULL_TWO_STEP}),
                         Err(e @ BrokerError::Auth(_)) => return Err(e),
                         _ => json!({"credential": cred_json(&cr), "message": "Saved."}),
                     }
@@ -381,7 +381,7 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
                     broker::moomoo::address(&g)?;
                     let cr = Creds::default().with("gateway", g);
                     broker::moomoo::check_sign_in(&with(cr.clone()))?;
-                    json!({"credential": cred_json(&cr), "message": "Connected to OpenD. Keep it running while you use Chartizer."})
+                    json!({"credential": cred_json(&cr), "message": b.connected_message()})
                 }
                 (BrokerId::Tradestation, "start") => {
                     if t("appKey").is_empty() || t("appSecret").is_empty() {
@@ -389,7 +389,7 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
                     }
                     let state = broker::oauth::new_state();
                     json!({"authorizeUrl": broker::tradestation::authorize_url(&t("appKey"), &state), "state": state,
-                        "message": "Approve on TradeStation's page, then paste the address the browser ends on (it fails to load; that's expected)."})
+                        "message": b.sign_in_prompt()})
                 }
                 (BrokerId::Tradestation, "finish") => {
                     let state = s("state");
@@ -397,7 +397,7 @@ fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
                     let p = broker::tradestation::exchange_code(http, &t("appKey"), &t("appSecret"), &code)?;
                     c.tokens.set_token(broker::tradestation::ACCESS_KEY, &p.access, p.expires_in, c.now);
                     let cr = Creds::default().with("appKey", t("appKey")).with("appSecret", t("appSecret")).with("refreshToken", p.refresh);
-                    json!({"credential": cred_json(&cr), "message": "Connected."})
+                    json!({"credential": cred_json(&cr), "message": b.connected_message()})
                 }
                 _ => return Err(BrokerError::Bad(format!("Use {}", b.connect_label()))),
             }
@@ -424,6 +424,18 @@ pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, 
             match broker::quotes(b()?, &c, &syms) {
                 Ok(q) => with_saved(&c, json!({"quotes": q.iter().map(|(k, q)| (k.clone(), json!({"p": hex(q.price), "c": hex(q.previous_close),
                     "x": opt_hex(q.ext), "xl": q.ext_label, "t": q.time.map(hex), "xt": q.ext_time.map(hex), "s": q.session}))).collect::<serde_json::Map<_, _>>()})),
+                Err(e) => with_saved(&c, err(&e)),
+            }
+        }
+        // Settings' Test Connection: {"broker","credential"} → {"message"}.
+        "brokerTest" => {
+            let c = ctx(v);
+            let b = b()?;
+            if !broker::usable(b, &c.creds) {
+                return Ok(err(&BrokerError::NotConnected));
+            }
+            match broker::test_with(b, &c) {
+                Ok(m) => with_saved(&c, json!({"message": m})),
                 Err(e) => with_saved(&c, err(&e)),
             }
         }
@@ -478,8 +490,8 @@ pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, 
         "brokerInfo" => json!({"brokers": BrokerId::ALL.iter().map(|b| json!({
             "id": b.id(), "title": b.title(), "blurb": b.blurb_apple(), "steps": b.setup_steps_apple(), "url": b.setup_url(),
             "capabilities": b.capabilities().iter().map(|c| c.id()).collect::<Vec<_>>(), "testedLive": b.tested_live(),
-            "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder})).collect::<Vec<_>>(), "flow": b.flow().id(), "connectLabel": b.connect_label(), "codeLabel": b.code_label(),
-            "desktopOnly": b.desktop_only().is_some()})).collect::<Vec<_>>()}),
+            "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder, "required": if f.required() { "1" } else { "" }})).collect::<Vec<_>>(), "flow": b.flow().id(), "connectLabel": b.connect_label(), "codeLabel": b.code_label(),
+            "desktopOnly": b.desktop_only().is_some(), "texts": b.texts()})).collect::<Vec<_>>()}),
         _ => return Err(format!("unknown fn {f}")),
     })
 }

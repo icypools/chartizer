@@ -194,7 +194,7 @@ fun SyncEffect(model: ChartModel, demoFolder: Boolean) {
 }
 
 private fun folderLabel(s: JSONObject): String {
-    if (s.isNull("folder") || s.optString("folder").isEmpty()) return "None chosen"
+    if (s.isNull("folder") || s.optString("folder").isEmpty()) return syncWord("noFolder")
     val f = s.optString("folder")
     if (!f.startsWith("content://")) return f
     // "primary:Documents/Chartizer" → "Documents/Chartizer"
@@ -202,17 +202,12 @@ private fun folderLabel(s: JSONObject): String {
     return id.substringAfter(':').ifEmpty { id }
 }
 
-/** "Synced 14:02 · last: watchlists.json ← folder", the error, or what's missing. */
-private fun describeFolderSync(s: JSONObject): String = when (s.optString("state")) {
-    "needsFolder" -> "Choose the folder to sync with."
-    "error" -> "Sync error: " + s.optString("error", "unknown")
-    "idle" -> if (s.isNull("lastSync") || !s.has("lastSync")) "Not synced yet" else {
-        val t = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date((s.optDouble("lastSync") * 1000).toLong()))
-        val c = s.optJSONArray("lastChanges")
-        val changes = (0 until (c?.length() ?: 0)).map { c!!.getString(it) }
-        if (changes.isEmpty()) "Synced $t" else "Synced $t · last: ${changes.joinToString(", ")}"
-    }
-    else -> "Off"
+private fun syncWord(key: String) = settingsWord("sync", key)
+
+/** The core's status line with the time as this device writes it. */
+private fun describeFolderSync(s: JSONObject): String {
+    val t = if (s.isNull("lastSync")) "" else java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date((s.optDouble("lastSync") * 1000).toLong()))
+    return s.optString("text").replace("{time}", t)
 }
 
 /** What the last settings export / import did (the Sync section shows it). */
@@ -229,8 +224,7 @@ fun ChartModel.settingsFileDemo(cacheDir: File) {
     val r = syncCall(JSONObject().put("fn", "syncImport").put("text", doc.toString()))
     val reload = r.optJSONArray("reload")
     reloadSynced((0 until (reload?.length() ?: 0)).map { reload!!.getString(it) }.toSet())
-    val c = r.optJSONArray("changed")
-    settingsFileStatus.value = "Exported ${files.length()} files · " + if (r.has("error")) r.optString("error") else "Imported: " + (0 until (c?.length() ?: 0)).joinToString(", ") { c!!.getString(it) }
+    settingsFileStatus.value = "Exported ${files.length()} files · " + if (r.has("error")) r.optString("error") else r.optString("text")
 }
 
 /** The Sync section of the Settings tab. */
@@ -248,14 +242,14 @@ fun SyncSection(model: ChartModel) {
         }
     }
     Column {
-        Text("Sync", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+        Text(syncWord("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
         Text(
-            "Keeps watchlists, layouts, portfolios, option strategies, themes and settings the same on your devices through a folder they share (Drive, Dropbox, Syncthing…). A Mac uses the same files in iCloud Drive/Chartizer. What each screen shows (symbol, timeframe) stays on each device.",
+            syncWord("footer"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         ListItem(
-            headlineContent = { Text("Sync Through a Folder") },
+            headlineContent = { Text(syncWord("on")) },
             trailingContent = {
                 Switch(on, { v ->
                     val st = model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", v))
@@ -267,9 +261,9 @@ fun SyncSection(model: ChartModel) {
             },
         )
         ListItem(
-            headlineContent = { Text("Folder") },
+            headlineContent = { Text(syncWord("folder")) },
             supportingContent = { Text(folderLabel(s)) },
-            trailingContent = { TextButton(onClick = { picker.launch(null) }, enabled = !s.optBoolean("envFolder")) { Text("Choose…") } },
+            trailingContent = { TextButton(onClick = { picker.launch(null) }, enabled = !s.optBoolean("envFolder")) { Text(syncWord("choose")) } },
         )
         // Export / import to a file (SyncSettings.swift): the Mac's document, merged in on import (cz_call syncExport /
         // syncImport).
@@ -278,7 +272,7 @@ fun SyncSection(model: ChartModel) {
             if (uri != null) fileStatus = runCatching {
                 val text = model.syncCall(JSONObject().put("fn", "syncExport")).optString("text")
                 ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException("Can't write the file")
-                "Exported"
+                syncWord("exported")
             }.getOrElse { it.message ?: it.toString() }
         }
         val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -288,28 +282,26 @@ fun SyncSection(model: ChartModel) {
                 if (r.has("error")) r.optString("error") else {
                     val reload = r.optJSONArray("reload")
                     model.reloadSynced((0 until (reload?.length() ?: 0)).map { reload!!.getString(it) }.toSet())
-                    val c = r.optJSONArray("changed")
-                    val changed = (0 until (c?.length() ?: 0)).map { c!!.getString(it) }
-                    if (changed.isEmpty()) "Nothing new to import" else "Imported: " + changed.joinToString(", ")
+                    r.optString("text")
                 }
             }.getOrElse { it.message ?: it.toString() }
         }
         ListItem(
-            headlineContent = { Text("Settings File") },
+            headlineContent = { Text(syncWord("file")) },
             supportingContent = {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { exporter.launch("Chartizer settings.json") }) { Text("Export Settings…") }
-                        OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Import…") }
+                        OutlinedButton(onClick = { exporter.launch(syncWord("fileName") + ".json") }) { Text(syncWord("export")) }
+                        OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(syncWord("import")) }
                     }
                     if (fileStatus.isNotEmpty()) Text(fileStatus)
                 }
             },
         )
         ListItem(
-            headlineContent = { Text("Status") },
+            headlineContent = { Text(syncWord("status")) },
             supportingContent = { Text(describeFolderSync(s)) },
-            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = on && !s.isNull("folder")) { Text("Sync Now") } },
+            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = on && !s.isNull("folder")) { Text(syncWord("now")) } },
         )
     }
 }

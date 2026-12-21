@@ -11,7 +11,7 @@ struct SyncSettingsSection: View {
     @StateVar private var exportDoc: SettingsDocument?
 
     var body: some View {
-        Toggle("Sync via iCloud Drive", isOn: $on)
+        Toggle(CoreSettings.sync("on"), isOn: $on)
             .onChange(of: on) { _, v in
                 CloudSync.shared.setEnabled(v)
                 #if os(iOS)
@@ -19,25 +19,25 @@ struct SyncSettingsSection: View {
                 #endif
                 refresh()
             }
-            .help("Keeps watchlists, layouts, option strategies and settings the same on your Mac and iPhone through iCloud Drive/Chartizer. What each screen shows (symbol, timeframe, window sizes) stays per device.")
+            .help(CoreSettings.sync("footer"))
         #if os(iOS)
         if on {
-            Button(CloudSync.shared.folder == nil ? "Choose the iCloud Drive/Chartizer folder…" : "Change folder…") { pickFolder = true }
+            Button(CoreSettings.sync(CloudSync.shared.folder == nil ? "chooseCloud" : "changeFolder")) { pickFolder = true }
         }
         #endif
         if on { Text(status).font(.caption).foregroundStyle(.secondary) }
         HStack {
-            Button("Export Settings…") {
+            Button(CoreSettings.sync("export")) {
                 if let d = try? CloudSync.shared.exportBundle() { exportDoc = SettingsDocument(data: d); exporting = true }
             }
-            Button("Import…") { importing = true }
+            Button(CoreSettings.sync("import")) { importing = true }
         }
-        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: "Chartizer settings") { _ in }
+        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: CoreSettings.sync("fileName")) { _ in }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
             if let d = try? Data(contentsOf: u) {
-                do { let c = try CloudSync.shared.importBundle(d); status = c.isEmpty ? "Nothing new to import" : "Imported: " + c.joined(separator: ", ") }
+                do { let c = try CloudSync.shared.importBundle(d); status = c.isEmpty ? CoreSettings.sync("nothingNew") : CoreSettings.sync("imported") + c.joined(separator: ", ") }
                 catch { status = error.localizedDescription }
             }
         }
@@ -52,13 +52,9 @@ struct SyncSettingsSection: View {
 
     private func refresh() {
         let s = CloudSync.shared
-        switch s.state {
-        case .off: status = ""
-        case .needsFolder: status = "Choose the iCloud Drive folder to sync with."
-        case .error: status = "Sync error: \(s.lastError ?? "unknown")"
-        case .syncing, .idle:
-            status = s.lastSync.map { "Synced \($0.formatted(date: .omitted, time: .shortened))" + (s.lastChanges.isEmpty ? "" : " · last: " + s.lastChanges.joined(separator: ", ")) } ?? "Syncing…"
-        }
+        let state = switch s.state { case .off: "off"; case .needsFolder: "needsFolder"; case .error: "error"; case .syncing, .idle: "syncing" }
+        let t = RustCore.call("syncStatusText", ["state": state, "synced": s.lastSync != nil, "changes": s.lastChanges, "error": s.lastError ?? "unknown"])?["text"] as? String ?? ""
+        status = t.replacingOccurrences(of: "{time}", with: s.lastSync?.formatted(date: .omitted, time: .shortened) ?? "")
     }
 }
 

@@ -59,13 +59,13 @@ public sealed partial class MainWindow
     /// <summary>The switch in the Settings dialog.</summary>
     private void AddAIControlSection(StackPanel panel)
     {
-        panel.Children.Add(new TextBlock { Text = "AI Control", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-        var t = new ToggleSwitch { Header = "Allow AI Control (MCP)", IsOn = controlCts != null };
+        panel.Children.Add(new TextBlock { Text = SettingsWord("ai", "title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+        var t = new ToggleSwitch { Header = SettingsWord("ai", "on"), IsOn = controlCts != null };
         t.Toggled += (_, _) => SetAIControl(t.IsOn);
         panel.Children.Add(t);
         panel.Children.Add(new TextBlock
         {
-            Text = "Lets AI assistants on this computer use Chartizer through the chartizer-mcp bridge. Only this user account can connect; each change can be undone.",
+            Text = SettingsWord("ai", "footer"),
             TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });

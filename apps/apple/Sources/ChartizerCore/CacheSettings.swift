@@ -12,33 +12,33 @@ struct CacheSettings: View {
         Section {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Cached Data")
+                    Text(CoreSettings.data("cached"))
                     Text(text).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Clear Cache", role: .destructive) {
+                Button(CoreSettings.data("clearCache"), role: .destructive) {
                     Task { await AppCache.clear(); text = await AppCache.status() }
                 }
-                .help("Removes downloaded financials, chart events, SEC filings, logos and market lists; they load again when needed")
+                .help(CoreSettings.data("clearCacheTip"))
             }
             // Damaged files kept aside (userfile.rs): shown while any is left; "Clear Cache" doesn't touch them.
             if !aside.isEmpty {
                 HStack {
                     Text(aside).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Remove…", role: .destructive) { confirm = true }
-                        .help("Deletes the damaged copies of your files that Chartizer kept aside")
+                    Button(CoreSettings.data("asideRemove"), role: .destructive) { confirm = true }
+                        .help(CoreSettings.data("asideTip"))
                 }
-                .confirmationDialog("Remove the damaged files kept aside?", isPresented: $confirm, titleVisibility: .visible) {
-                    Button("Remove", role: .destructive) { aside = DamagedFiles.remove() }
+                .confirmationDialog(CoreSettings.data("asideAsk"), isPresented: $confirm, titleVisibility: .visible) {
+                    Button(CoreSettings.data("remove"), role: .destructive) { aside = DamagedFiles.remove() }
                 } message: {
-                    Text("They are copies of files that couldn't be read. This can't be undone.")
+                    Text(CoreSettings.data("asideDetail"))
                 }
             }
         } header: {
-            Text("Cache")
+            Text(CoreSettings.data("cache"))
         } footer: {
-            Text("Financials, chart events, SEC filings, logos and market lists are kept to load faster. The cache is capped in size; the least recently used go first.")
+            Text(CoreSettings.data("cacheFooter"))
         }
         .task { text = await AppCache.status(); aside = DamagedFiles.line() }
     }

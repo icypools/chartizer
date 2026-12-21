@@ -170,51 +170,42 @@ pub fn reset() {
     call(json!({"fn": "syncSet", "reset": true}));
 }
 
-/// "Synced 14:02 · last: watchlists.json ← folder", the error, or what's missing.
+/// The page's words, the core's (settings_ui.rs `sync_words`).
+fn w(k: &str) -> String {
+    thread_local!(static WORDS: Value = chartizer_core::settings_ui::sync_words("linux"));
+    WORDS.with(|v| v[k].as_str().unwrap_or(k).to_string())
+}
+
+/// The core's status line with the time as this device writes it.
 fn describe(s: &Value) -> String {
-    match s["state"].as_str().unwrap_or("off") {
-        "off" => "Off".into(),
-        "needsFolder" => "Choose the folder to sync with.".into(),
-        "error" => format!("Sync error: {}", s["error"].as_str().unwrap_or("unknown")),
-        _ => match s["lastSync"].as_f64().and_then(|t| glib::DateTime::from_unix_local(t as i64).ok()) {
-            Some(t) => {
-                let changes: Vec<&str> = s["lastChanges"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect();
-                let when = t.format("%H:%M").map(|x| x.to_string()).unwrap_or_default();
-                if changes.is_empty() { format!("Synced {when}") } else { format!("Synced {when} · last: {}", changes.join(", ")) }
-            }
-            None => "Not synced yet".into(),
-        },
-    }
+    let t = s["lastSync"].as_f64().and_then(|t| glib::DateTime::from_unix_local(t as i64).ok()).and_then(|t| t.format("%H:%M").ok());
+    s["text"].as_str().unwrap_or("").replace("{time}", t.as_deref().unwrap_or(""))
 }
 
 /// The Sync page of the Settings window.
 pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesPage {
     let s = status();
-    let page = adw::PreferencesPage::builder().title("Sync").name("sync").icon_name("emblem-synchronizing-symbolic").build();
+    let page = adw::PreferencesPage::builder().title(w("title")).name("sync").icon_name("emblem-synchronizing-symbolic").build();
     let group = adw::PreferencesGroup::builder()
-        .title("Sync")
-        .description(
-            "Keeps watchlists, layouts, portfolios, option strategies, themes and settings the same on your devices through a folder they \
-             share (Dropbox, Syncthing, OneDrive, a network drive…). A Mac uses the same files in iCloud Drive/Chartizer. What each \
-             screen shows (symbol, timeframe, panel sizes) stays on each device.",
-        )
+        .title(w("title"))
+        .description(crate::esc(&w("footer")))
         .build();
-    let on = adw::SwitchRow::builder().use_markup(false).title("Sync Through a Folder").active(s["enabled"] == true).build();
-    let folder = adw::ActionRow::builder().use_markup(false).title("Folder").subtitle(s["folder"].as_str().unwrap_or("None chosen")).subtitle_selectable(true).build();
-    let choose = gtk::Button::builder().label("Choose…").valign(gtk::Align::Center).build();
+    let on = adw::SwitchRow::builder().use_markup(false).title(w("on")).active(s["enabled"] == true).build();
+    let folder = adw::ActionRow::builder().use_markup(false).title(w("folder")).subtitle(s["folder"].as_str().map_or_else(|| w("noFolder"), String::from)).subtitle_selectable(true).build();
+    let choose = gtk::Button::builder().label(w("choose")).valign(gtk::Align::Center).build();
     folder.add_suffix(&choose);
     if s["envFolder"] == true {
         choose.set_sensitive(false);
-        choose.set_tooltip_text(Some("Set by CHARTIZER_SYNC_DIR"));
+        choose.set_tooltip_text(Some(&w("envFolder")));
     }
-    let line = adw::ActionRow::builder().use_markup(false).title("Status").subtitle(describe(&s)).build();
-    let now = gtk::Button::builder().label("Sync Now").valign(gtk::Align::Center).build();
+    let line = adw::ActionRow::builder().use_markup(false).title(w("status")).subtitle(describe(&s)).build();
+    let now = gtk::Button::builder().label(w("now")).valign(gtk::Align::Center).build();
     line.add_suffix(&now);
     let show: Rc<dyn Fn(&Value)> = {
         let (line, folder, now, on) = (line.clone(), folder.clone(), now.clone(), on.clone());
         Rc::new(move |s: &Value| {
             line.set_subtitle(&describe(s));
-            folder.set_subtitle(s["folder"].as_str().unwrap_or("None chosen"));
+            folder.set_subtitle(&s["folder"].as_str().map_or_else(|| w("noFolder"), String::from));
             now.set_sensitive(s["enabled"] == true && !s["folder"].is_null());
             if on.is_active() != (s["enabled"] == true) {
                 on.set_active(s["enabled"] == true);
@@ -230,7 +221,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
     let pick: Rc<dyn Fn()> = {
         let (ui, state, show) = (ui.clone(), state.clone(), show.clone());
         Rc::new(move || {
-            let fd = gtk::FileDialog::builder().title("Folder to Sync With").modal(true).build();
+            let fd = gtk::FileDialog::builder().title(w("pickTitle")).modal(true).build();
             let (ui2, state, show) = (ui.clone(), state.clone(), show.clone());
             fd.select_folder(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 let Ok(f) = res else { return };
@@ -279,25 +270,25 @@ fn bundle(command: &str, path: &str) -> Value {
 /// Exports the synced files to one file, or merges one in (nothing here is dropped). Returns the status line.
 pub(crate) fn export_to(path: &str) -> String {
     let r = bundle("export_settings", path);
-    if r["ok"] == true { format!("Exported to {path}") } else { r["error"].as_str().unwrap_or("Export failed").to_string() }
+    if r["ok"] == true { w("exported") } else { r["error"].as_str().map_or_else(|| w("exportFailed"), String::from) }
 }
 
 pub(crate) fn import_from(state: &Shared, ui: &Rc<Ui>, path: &str) -> String {
     let r = bundle("import_settings", path);
     if r["ok"] != true {
-        return r["error"].as_str().unwrap_or("Import failed").to_string();
+        return r["error"].as_str().map_or_else(|| w("importFailed"), String::from);
     }
     let names: Vec<String> = r["result"]["changed"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
     reload(state, ui, &names);
-    if names.is_empty() { "Nothing new to import".into() } else { format!("Imported: {}", names.join(", ")) }
+    chartizer_core::settings_ui::import_status(&names)
 }
 
 /// "Export Settings…" / "Import…": the sync fallback, one JSON file the Mac and iPhone read too.
 fn file_group(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder().title("Export and Import").description("Watchlists, layouts, portfolios, option strategies, themes and settings in one file. Importing merges it in item by item; nothing here is dropped.").build();
-    let row = adw::ActionRow::builder().use_markup(false).title("Settings File").build();
-    let export = gtk::Button::builder().label("Export Settings…").valign(gtk::Align::Center).build();
-    let import = gtk::Button::builder().label("Import…").valign(gtk::Align::Center).build();
+    let group = adw::PreferencesGroup::builder().title(w("fileTitle")).description(w("fileFooter")).build();
+    let row = adw::ActionRow::builder().use_markup(false).title(w("file")).build();
+    let export = gtk::Button::builder().label(w("export")).valign(gtk::Align::Center).build();
+    let import = gtk::Button::builder().label(w("import")).valign(gtk::Align::Center).build();
     row.add_suffix(&export);
     row.add_suffix(&import);
     let json_filter = || {
@@ -311,7 +302,7 @@ fn file_group(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
     {
         let (ui, row) = (ui.clone(), row.clone());
         export.connect_clicked(move |_| {
-            let fd = gtk::FileDialog::builder().title("Export Settings").initial_name("Chartizer settings.json").filters(&json_filter()).modal(true).build();
+            let fd = gtk::FileDialog::builder().title(w("exportTitle")).initial_name(format!("{}.json", w("fileName"))).filters(&json_filter()).modal(true).build();
             let row = row.clone();
             fd.save(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 if let Some(p) = res.ok().and_then(|f| f.path()) {
@@ -323,7 +314,7 @@ fn file_group(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
     {
         let (state, ui, row) = (state.clone(), ui.clone(), row.clone());
         import.connect_clicked(move |_| {
-            let fd = gtk::FileDialog::builder().title("Import Settings").filters(&json_filter()).modal(true).build();
+            let fd = gtk::FileDialog::builder().title(w("importTitle")).filters(&json_filter()).modal(true).build();
             let (state, ui2, row) = (state.clone(), ui.clone(), row.clone());
             fd.open(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 if let Some(p) = res.ok().and_then(|f| f.path()) {

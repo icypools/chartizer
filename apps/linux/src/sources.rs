@@ -133,7 +133,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
     let text = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
     let reconnect = gtk::Button::builder().css_classes(["suggested-action"]).valign(gtk::Align::Center).build();
     let code = gtk::Entry::builder().visible(false).width_chars(24).valign(gtk::Align::Center).build();
-    let finish = gtk::Button::builder().label("Finish").visible(false).valign(gtk::Align::Center).build();
+    let finish = gtk::Button::builder().label(w("finish")).visible(false).valign(gtk::Align::Center).build();
     let close = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text("Close until this broker ends a later sign-in (Settings → Data sources still has Reconnect)").build();
     for w in [icon.upcast_ref::<gtk::Widget>(), text.upcast_ref(), code.upcast_ref(), finish.upcast_ref(), reconnect.upcast_ref(), close.upcast_ref()] {
         bar.append(w);
@@ -259,12 +259,18 @@ fn run(req: Value, done: impl FnOnce(Value) + 'static) {
     });
 }
 
+/// The page's words, the core's (settings_ui.rs `data_words`).
+fn w(k: &str) -> String {
+    thread_local!(static WORDS: Value = chartizer_core::settings_ui::data_words("linux"));
+    WORDS.with(|v| v[k].as_str().unwrap_or(k).to_string())
+}
+
 /// The Data sources page of the Settings window.
 pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().title("Data Sources").name("data-sources").icon_name("network-server-symbolic").build();
+    let page = adw::PreferencesPage::builder().title(w("title")).name("data-sources").icon_name("network-server-symbolic").build();
     let list = call(json!({"fn": "brokerList"}));
-    let group = adw::PreferencesGroup::builder().title("Brokers").description(crate::esc(list["footer"].as_str().unwrap_or(""))).build();
-    let reset_btn = gtk::Button::builder().label("Reset Order").valign(gtk::Align::Center).css_classes(["flat"]).build();
+    let group = adw::PreferencesGroup::builder().title(w("brokers")).description(crate::esc(&w("footer"))).build();
+    let reset_btn = gtk::Button::builder().label(w("resetOrder")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&reset_btn));
     page.add(&group);
     let rows: Rc<RefCell<Vec<gtk::Widget>>> = Rc::default();
@@ -293,6 +299,7 @@ pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> a
     *refill.borrow_mut() = Some(f.clone());
     f(&list);
     reset_btn.connect_clicked(move |_| f(&call(json!({"fn": "brokerResetOrder"}))));
+    page.add(&adw::PreferencesGroup::builder().title(w("freeTitle")).description(crate::esc(&w("free"))).build());
     page.add(&fred_group(ui));
     page.add(&cache_group());
     page
@@ -301,9 +308,9 @@ pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> a
 /// The cache folder (financials, events, SEC series, logos, market lists): its size and "Clear Cache". Settings,
 /// layouts and watchlists aren't in it.
 fn cache_group() -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder().title("Cache").description("Downloaded financials, chart events, SEC filings and market lists, kept to load faster. Capped in size; the least recently used go first.").build();
-    let row = adw::ActionRow::builder().use_markup(false).title("Cached Data").build();
-    let clear = gtk::Button::builder().label("Clear Cache").valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
+    let group = adw::PreferencesGroup::builder().title(w("cache")).description(crate::esc(&w("cacheFooter"))).build();
+    let row = adw::ActionRow::builder().use_markup(false).title(w("cached")).build();
+    let clear = gtk::Button::builder().label(w("clearCache")).tooltip_text(w("clearCacheTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     row.add_suffix(&clear);
     let show = {
         let row = row.clone();
@@ -327,12 +334,12 @@ fn damaged_row() -> adw::ActionRow {
     let ask = |f: &str| chartizer_ffi::call(&json!({"fn": f, "dir": config_dir().display().to_string()}))["text"].as_str().unwrap_or("").to_string();
     let text = ask("swift.userFilesAside");
     let row = adw::ActionRow::builder().use_markup(false).title(&text).visible(!text.is_empty()).build();
-    let remove = gtk::Button::builder().label("Remove…").valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
+    let remove = gtk::Button::builder().label(w("asideRemove")).tooltip_text(w("asideTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     row.add_suffix(&remove);
     let weak = row.downgrade();
     remove.connect_clicked(move |b| {
-        let d = adw::AlertDialog::new(Some("Remove the damaged files kept aside?"), Some("They are copies of files that couldn't be read. This can't be undone."));
-        d.add_responses(&[("cancel", "Cancel"), ("remove", "Remove")]);
+        let d = adw::AlertDialog::new(Some(&w("asideAsk")), Some(&w("asideDetail")));
+        d.add_responses(&[("cancel", w("cancel").as_str()), ("remove", w("remove").as_str())]);
         d.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
         d.set_default_response(Some("cancel"));
         d.set_close_response("cancel");
@@ -354,17 +361,17 @@ fn damaged_row() -> adw::ActionRow {
 /// FRED: the API key (masked, never shown again once saved), Remove, and FRED's page for a free key.
 fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let st = chartizer_ffi::call(&json!({"fn": "fredStatus"}));
-    let group = adw::PreferencesGroup::builder().title("FRED").description(crate::esc(st["blurb"].as_str().unwrap_or(""))).build();
+    let group = adw::PreferencesGroup::builder().title(w("fred")).description(crate::esc(st["blurb"].as_str().unwrap_or(""))).build();
     let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or("FRED API Key")).show_apply_button(true).build();
-    let remove = gtk::Button::builder().label("Remove").valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
-    let get = gtk::Button::builder().label("Get a Free Key").valign(gtk::Align::Center).css_classes(["flat"]).build();
+    let remove = gtk::Button::builder().label(w("remove")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
+    let get = gtk::Button::builder().label(w("fredGet")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&get));
     row.add_suffix(&remove);
     let note = gtk::Label::builder().xalign(0.0).css_classes(["caption", "dim-label"]).margin_top(6).build();
     let show = {
         let (note, remove) = (note.clone(), remove.clone());
         move |has: bool| {
-            note.set_label(if has { "A key is saved in the keyring." } else { "No key saved." });
+            note.set_label(&w(if has { "fredSaved" } else { "fredNone" }));
             remove.set_visible(has);
         }
     };
@@ -455,7 +462,8 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
 
     // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
     let switchable = r["switchable"] == true;
-    let tip = if switchable { format!("Use {title}") } else { format!("Connect {title} to switch it on") };
+    let text = |k: &str| r["texts"][k].as_str().unwrap_or("").to_string();
+    let tip = text(if switchable { "use" } else { "connectFirst" });
     let on = gtk::Switch::builder().active(r["enabled"] == true).sensitive(switchable).valign(gtk::Align::Center).tooltip_text(tip).build();
     {
         let (id, reload) = (id.clone(), reload.clone());
@@ -466,12 +474,12 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     }
     row.add_prefix(&on);
 
-    let help = gtk::MenuButton::builder().icon_name("help-about-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(format!("How to get {title} API access")).build();
-    help.set_popover(Some(&help_popover(r, l, ui)));
+    let help = gtk::MenuButton::builder().icon_name("help-about-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(text("helpTip")).build();
+    help.set_popover(Some(&help_popover(r, ui)));
     row.add_suffix(&help);
     // Only the "Connected" section is ranked: the others have no arrows.
     let (pos, count) = (r["position"].as_u64(), l["ranked"].as_u64().unwrap_or(0));
-    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, "Use before the one above", pos > Some(1)), ("go-down-symbolic", 1, "Use after the one below", pos < Some(count))] {
+    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, w("up"), pos > Some(1)), ("go-down-symbolic", 1, w("down"), pos < Some(count))] {
         if pos.is_none() {
             break;
         }
@@ -483,14 +491,14 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
 
     // The setup, inside the expander.
     let blurb = gtk::Label::builder().label(r["blurb"].as_str().unwrap_or("")).wrap(true).xalign(0.0).css_classes(["dim-label"]).build();
-    let caps = gtk::Label::builder().label(format!("Serves: {}", r["capabilityText"].as_str().unwrap_or(""))).wrap(true).xalign(0.0).css_classes(["caption"]).build();
+    let caps = gtk::Label::builder().label(text("serves")).wrap(true).xalign(0.0).css_classes(["caption"]).build();
     let intro = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
     intro.append(&blurb);
     intro.append(&caps);
     if r["testedLive"] != true {
         let warn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        warn.append(&gtk::Label::builder().label(l["untested"].as_str().unwrap_or("")).css_classes(["warning", "caption"]).build());
-        warn.append(&gtk::LinkButton::with_label(l["issuesUrl"].as_str().unwrap_or(""), "Report Issues on GitHub"));
+        warn.append(&gtk::Label::builder().label(w("untested")).css_classes(["warning", "caption"]).build());
+        warn.append(&gtk::LinkButton::with_label(l["issuesUrl"].as_str().unwrap_or(""), &w("reportIssues")));
         intro.append(&warn);
     }
     row.add_row(&intro);
@@ -538,15 +546,15 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         }
     };
     let code = adw::EntryRow::builder().use_markup(false).title(r["codeLabel"].as_str().unwrap_or("Code")).visible(r["signingIn"] == true).build();
-    let finish = gtk::Button::builder().label("Finish").valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
+    let finish = gtk::Button::builder().label(w("finish")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     code.add_suffix(&finish);
     let buttons = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
     let connect = gtk::Button::builder().label(r["connectLabel"].as_str().unwrap_or("Connect")).css_classes(["suggested-action"]).build();
     buttons.append(&connect);
     let connected = st["state"] != "notSetUp";
-    let test = gtk::Button::builder().label("Test Connection").visible(connected).build();
+    let test = gtk::Button::builder().label(w("test")).visible(connected).build();
     buttons.append(&test);
-    let disconnect = gtk::Button::builder().label(format!("Disconnect {title}")).css_classes(["destructive-action"]).visible(connected).build();
+    let disconnect = gtk::Button::builder().label(text("disconnect")).css_classes(["destructive-action"]).visible(connected).build();
     buttons.append(&disconnect);
 
     // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
@@ -556,7 +564,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         let (id, ui, say, code) = (id.clone(), ui.clone(), say.clone(), code.clone());
         again.connect_clicked(move |b| {
             b.set_sensitive(false);
-            say("Working…");
+            say(&w("working"));
             let (b, ui, say, code) = (b.clone(), ui.clone(), say.clone(), code.clone());
             run(json!({"fn": "brokerReconnect", "broker": id}), move |v| {
                 b.set_sensitive(true);
@@ -581,7 +589,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         let (id, ui, say, code, reload, values, connect2) = (id.clone(), ui.clone(), say.clone(), code.clone(), reload.clone(), values.clone(), connect.clone());
         connect.connect_clicked(move |_| {
             connect2.set_sensitive(false);
-            say("Working…");
+            say(&w("working"));
             let (id, ui, say, code, reload, connect2) = (id.clone(), ui.clone(), say.clone(), code.clone(), reload.clone(), connect2.clone());
             let f = if oauth { "brokerBeginOAuth" } else { "brokerConnect" };
             run(json!({"fn": f, "broker": id, "values": values()}), move |v| {
@@ -620,7 +628,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
         // The answer and the new status, without rebuilding the rows (the message stays).
         let (id, say, weak) = (id.clone(), say.clone(), row.downgrade());
         test.connect_clicked(move |_| {
-            say("Testing…");
+            say(&w("testing"));
             let (say, weak) = (say.clone(), weak.clone());
             run(json!({"fn": "brokerTest", "broker": id}), move |v| {
                 say(v["message"].as_str().or(v["error"].as_str()).unwrap_or(""));
@@ -665,19 +673,19 @@ fn saved(id: &str, v: &Value, say: &impl Fn(&str)) {
 }
 
 /// The help popover: how to get API access, step by step.
-fn help_popover(r: &Value, l: &Value, ui: &Rc<Ui>) -> gtk::Popover {
-    let title = r["title"].as_str().unwrap_or("");
+fn help_popover(r: &Value, ui: &Rc<Ui>) -> gtk::Popover {
+    let text = |k: &str| r["texts"][k].as_str().unwrap_or("").to_string();
     let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_start(12).margin_end(12).margin_top(12).margin_bottom(12).width_request(340).build();
-    b.append(&gtk::Label::builder().label(format!("Connect {title}")).xalign(0.0).css_classes(["heading"]).build());
+    b.append(&gtk::Label::builder().label(text("helpTitle")).xalign(0.0).css_classes(["heading"]).build());
     for (k, s) in r["steps"].as_array().into_iter().flatten().enumerate() {
         b.append(&gtk::Label::builder().label(format!("{}. {}", k + 1, s.as_str().unwrap_or(""))).wrap(true).max_width_chars(48).xalign(0.0).build());
     }
-    let go = gtk::Button::builder().label(format!("Open {title}'s developer page")).build();
+    let go = gtk::Button::builder().label(text("devPage")).build();
     {
         let (ui, url) = (ui.clone(), r["setupUrl"].as_str().unwrap_or("").to_string());
         go.connect_clicked(move |_| open_url(&ui, &url));
     }
     b.append(&go);
-    b.append(&gtk::Label::builder().label(l["helpFooter"].as_str().unwrap_or("")).wrap(true).max_width_chars(48).xalign(0.0).css_classes(["dim-label", "caption"]).build());
+    b.append(&gtk::Label::builder().label(w("helpFooter")).wrap(true).max_width_chars(48).xalign(0.0).css_classes(["dim-label", "caption"]).build());
     gtk::Popover::builder().child(&b).build()
 }

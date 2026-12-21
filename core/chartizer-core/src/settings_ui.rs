@@ -88,6 +88,103 @@ pub fn stepper_label(row: &Value, value: i64) -> String {
     format!("{}: {} {}", row["label"].as_str().unwrap_or(""), value, row["unit"].as_str().unwrap_or("")).trim_end().to_string()
 }
 
+/// Where this platform keeps keys and sign-ins.
+fn secure_store(platform: &str) -> &'static str {
+    match platform {
+        "mac" | "ios" => "this device's Keychain",
+        "linux" => "this computer's keyring",
+        "windows" => "Windows' Credential Manager",
+        _ => "this device's encrypted store",
+    }
+}
+
+/// The Data Sources page's words: the brokers (each broker's own are in `brokerList`), the free sources, the FRED key,
+/// the cache and the damaged files kept aside.
+pub fn data_words(platform: &str) -> Value {
+    let store = secure_store(platform);
+    let phone = matches!(platform, "ios" | "android");
+    json!({
+        "title": "Data Sources",
+        "entry": "Brokerage accounts for real-time quotes, charts and option chains (read-only), and the FRED API key",
+        "brokers": "Brokers", "connected": "Connected", "notConnected": "Not Connected", "resetOrder": "Reset Order",
+        "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in {store}.{}",
+            if phone { " Interactive Brokers and moomoo are desktop only: their gateway programs run on a computer." } else { "" }),
+        "helpFooter": format!("Market data only: Chartizer never places orders. Keys stay in {store}."),
+        "untested": "Not yet tested with a live account.", "reportIssues": "Report Issues on GitHub",
+        "up": "Use before the one above", "down": "Use after the one below",
+        "finish": "Finish", "test": "Test Connection", "working": "Working…", "testing": "Testing…", "close": "Close", "done": "Done",
+        "saveFailed": format!("Couldn't save to {store}"),
+        "freeTitle": "Free Sources",
+        "free": "Stocks: your connected brokers first (above), then Yahoo, which is free and usually within a few seconds of live. Crypto streams live from the first exchange that lists the pair: Coinbase, Kraken, Binance (public data), then OKX; USD markets before USDT. An exchange prefix such as KRAKEN:BTCUSD picks one. Earnings dates come from Nasdaq and SEC filings. Economic series come from FRED, DVOL from Deribit.",
+        "fred": "FRED", "fredKey": "FRED API Key", "fredSaved": format!("A key is saved in {store}."), "fredNone": "No key saved.",
+        "fredHave": "Key saved", "fredGet": "Get a Free Key from FRED", "save": "Save", "remove": "Remove",
+        "cache": "Cache", "cached": "Cached Data", "clearCache": "Clear Cache",
+        "clearCacheTip": "Removes downloaded financials, chart events, SEC filings, logos and market lists; they load again when needed",
+        "cacheFooter": "Financials, chart events, SEC filings, logos and market lists are kept to load faster. The cache is capped in size; the least recently used go first.",
+        "asideRemove": "Remove…", "asideTip": "Deletes the damaged copies of your files that Chartizer kept aside",
+        "asideAsk": "Remove the damaged files kept aside?", "asideDetail": "They are copies of files that couldn't be read. This can't be undone.",
+        "cancel": "Cancel", "noPage": "The sign-in page couldn't be opened.", "nothingSaved": "Nothing was saved.",
+    })
+}
+
+/// The Sync page's words. Apple syncs through iCloud Drive, the others through a folder the person picks.
+pub fn sync_words(platform: &str) -> Value {
+    let apple = matches!(platform, "mac" | "ios");
+    let synced = "watchlists, layouts, portfolios, option strategies, themes and settings";
+    let stays = "What each screen shows (symbol, timeframe, window sizes) stays on each device.";
+    json!({
+        "title": "Sync",
+        "on": if apple { "Sync via iCloud Drive" } else { "Sync Through a Folder" },
+        "footer": if apple {
+            format!("Keeps {synced} the same on your Mac and iPhone through iCloud Drive/Chartizer. Turn it on on both. {stays}")
+        } else {
+            format!("Keeps {synced} the same on your devices through a folder they share (Dropbox, OneDrive, Syncthing, a network drive…). A Mac uses the same files in iCloud Drive/Chartizer. {stays}")
+        },
+        "folder": "Folder", "noFolder": "None chosen", "choose": "Choose…", "pickTitle": "Folder to Sync With",
+        "chooseCloud": "Choose the iCloud Drive/Chartizer Folder…", "changeFolder": "Change Folder…",
+        "envFolder": "Set by CHARTIZER_SYNC_DIR", "status": "Status", "now": "Sync Now",
+        "fileTitle": "Export and Import", "file": "Settings File",
+        "fileFooter": format!("{}{} in one file. Importing merges it in item by item; nothing here is dropped.", synced[..1].to_uppercase(), &synced[1..]),
+        "export": "Export Settings…", "import": "Import…", "exportTitle": "Export Settings", "importTitle": "Import Settings",
+        "fileName": "Chartizer settings", "exported": "Exported", "exportFailed": "Export failed", "importFailed": "Import failed",
+        "nothingNew": NOTHING_NEW, "imported": IMPORTED,
+    })
+}
+
+/// The Sync page's status line. `state` is the engine's ("off", "needsFolder", "error", "syncing", "idle"); "{time}" in
+/// the answer is for the shell to fill in with `lastSync` as this device writes a time.
+pub fn sync_status(state: &str, last_sync: bool, changes: &[String], error: Option<&str>) -> String {
+    match state {
+        "off" => "Off".into(),
+        "needsFolder" => "Choose the folder to sync with.".into(),
+        "error" => format!("Sync error: {}", error.unwrap_or("unknown")),
+        _ if !last_sync => if state == "syncing" { "Syncing…" } else { "Not synced yet" }.into(),
+        _ if changes.is_empty() => "Synced {time}".into(),
+        _ => format!("Synced {{time}} · last: {}", changes.join(", ")),
+    }
+}
+
+const NOTHING_NEW: &str = "Nothing new to import";
+const IMPORTED: &str = "Imported: ";
+
+/// What an import brought in, as the status line says it.
+pub fn import_status(changed: &[String]) -> String {
+    if changed.is_empty() { NOTHING_NEW.into() } else { format!("{IMPORTED}{}", changed.join(", ")) }
+}
+
+/// The AI Control page's words (the desktops).
+pub fn ai_words(platform: &str) -> Value {
+    let (place, local) = match platform {
+        "mac" => ("on this Mac", "Local only: a socket in Application Support/Chartizer that only your user can open."),
+        "windows" => ("on this computer", "Local only: a named pipe that only your user can open."),
+        _ => ("on this computer", "Local only: a socket in your runtime folder that only your user can open."),
+    };
+    json!({
+        "title": "AI Control", "on": "Allow AI Control (MCP)",
+        "footer": format!("Lets an AI agent {place} (Claude Code, Claude Desktop…) use every Chartizer feature through the chartizer-mcp tool. {local}"),
+    })
+}
+
 /// The question Reset to Defaults asks first.
 pub fn reset_confirm() -> Value {
     json!({
@@ -97,7 +194,8 @@ pub fn reset_confirm() -> Value {
     })
 }
 
-/// Everything Settings shows from the core in one answer: {sections, pages: {general, appearance, chart}, reset}.
+/// Everything Settings shows from the core in one answer: {sections, pages: {general, appearance, chart}, data, sync,
+/// ai (each a map of words), reset}.
 pub fn all(platform: &str, prefs: &Value) -> Value {
     json!({
         "sections": sections(platform),
@@ -106,6 +204,9 @@ pub fn all(platform: &str, prefs: &Value) -> Value {
             "appearance": page("appearance", platform, prefs),
             "chart": page("chart", platform, prefs),
         },
+        "data": data_words(platform),
+        "sync": sync_words(platform),
+        "ai": ai_words(platform),
         "reset": reset_confirm(),
     })
 }
@@ -113,6 +214,19 @@ pub fn all(platform: &str, prefs: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_sync_and_ai_words() {
+        assert!(data_words("mac")["footer"].as_str().unwrap().ends_with("this device's Keychain."));
+        assert!(data_words("android")["footer"].as_str().unwrap().contains("desktop only"));
+        assert!(sync_words("linux")["fileFooter"].as_str().unwrap().starts_with("Watchlists, layouts"));
+        let c = ["watchlists.json ← folder".to_string()];
+        assert_eq!(sync_status("idle", true, &c, None), "Synced {time} · last: watchlists.json ← folder");
+        assert_eq!(sync_status("idle", false, &[], None), "Not synced yet");
+        assert_eq!(sync_status("error", true, &c, Some("full")), "Sync error: full");
+        assert_eq!(import_status(&[]), "Nothing new to import");
+        assert!(ai_words("windows")["footer"].as_str().unwrap().contains("pipe"));
+    }
 
     #[test]
     fn pages() {

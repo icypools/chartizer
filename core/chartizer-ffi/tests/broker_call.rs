@@ -15,7 +15,7 @@ fn data_sources_page() {
     assert_eq!(rows.len(), 10);
     assert_eq!(rows[0]["id"], "ibkr");
     assert!(rows.iter().all(|r| r["status"]["state"] == "notSetUp"));
-    assert!(l["footer"].as_str().unwrap().contains("never places orders"));
+    assert_eq!(l["sources"][0]["texts"]["use"], format!("Use {}", l["sources"][0]["title"].as_str().unwrap()));
     let schwab = rows.iter().find(|r| r["id"] == "schwab").unwrap();
     assert_eq!(schwab["flow"], "oauth2");
     assert_eq!(schwab["fields"][1]["kind"], "secret");
@@ -23,7 +23,7 @@ fn data_sources_page() {
     // Not connected: no rank, so nothing to move.
     let m = call(&json!({"fn": "brokerMove", "localDir": d, "broker": "schwab", "delta": -1}));
     assert_eq!((m["sources"][0]["id"].clone(), m["sources"][0]["position"].clone(), m["ranked"].clone()), (json!("ibkr"), json!(null), json!(0)));
-    assert_eq!(m["sources"][0]["heading"], "Not connected");
+    assert_eq!(m["sources"][0]["heading"], "Not Connected");
     let e = call(&json!({"fn": "brokerSetEnabled", "localDir": d, "broker": "alpaca", "enabled": false}));
     assert_eq!(e["sources"][5]["enabled"], false);
     let prefs = std::fs::read_to_string(dir.join("prefs.json")).unwrap();
@@ -50,9 +50,9 @@ fn data_sources_page() {
     assert_eq!(call(&json!({"fn": "brokerConnect", "localDir": d, "broker": "alpaca", "values": values}))["ok"], true);
     let l = call(&json!({"fn": "brokerList", "localDir": d}));
     let top = |l: &serde_json::Value| (l["sources"][0]["id"].clone(), l["sources"][1]["id"].clone(), l["sources"][2]["heading"].clone(), l["ranked"].clone());
-    assert_eq!(top(&l), (json!("tradier"), json!("alpaca"), json!("Not connected"), json!(2)));
+    assert_eq!(top(&l), (json!("tradier"), json!("alpaca"), json!("Not Connected"), json!(2)));
     let m = call(&json!({"fn": "brokerMove", "localDir": d, "broker": "alpaca", "delta": -1}));
-    assert_eq!(top(&m), (json!("alpaca"), json!("tradier"), json!("Not connected"), json!(2)));
+    assert_eq!(top(&m), (json!("alpaca"), json!("tradier"), json!("Not Connected"), json!(2)));
     assert!(std::fs::read_to_string(dir.join("prefs.json")).unwrap().contains("\"data.sources\""), "the order is saved");
     assert_eq!(call(&json!({"fn": "brokerMove", "localDir": d, "broker": "tradier", "delta": 1}))["sources"][1]["id"], "tradier", "the last of the section stays");
     call(&json!({"fn": "brokerDisconnect", "broker": "alpaca"}));

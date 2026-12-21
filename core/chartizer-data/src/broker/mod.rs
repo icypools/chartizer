@@ -131,6 +131,13 @@ pub struct Field {
     pub placeholder: &'static str,
 }
 
+impl Field {
+    /// Connect needs it filled in: a switch, a field with a default and the optional account ID don't have to be.
+    pub fn required(&self) -> bool {
+        self.kind != "toggle" && self.placeholder.is_empty() && self.key != "accountId"
+    }
+}
+
 const fn field(key: &'static str, label: &'static str, kind: &'static str, placeholder: &'static str) -> Field {
     Field { key, label, kind, placeholder }
 }
@@ -238,35 +245,35 @@ impl BrokerId {
     pub fn fields(self) -> Vec<Field> {
         match self {
             BrokerId::Etrade => vec![
-                field("consumerKey", "Consumer key", "text", ""),
-                field("consumerSecret", "Consumer secret", "secret", ""),
-                field("sandbox", "Sandbox keys (test data)", "toggle", ""),
+                field("consumerKey", "Consumer Key", "text", ""),
+                field("consumerSecret", "Consumer Secret", "secret", ""),
+                field("sandbox", "Sandbox Keys (Test Data)", "toggle", ""),
             ],
-            BrokerId::Schwab => vec![field("appKey", "App key", "text", ""), field("appSecret", "App secret", "secret", "")],
+            BrokerId::Schwab => vec![field("appKey", "App Key", "text", ""), field("appSecret", "App Secret", "secret", "")],
             BrokerId::Tastytrade => vec![
-                field("clientSecret", "OAuth client secret", "secret", ""),
-                field("refreshToken", "Refresh token (from Create Grant)", "secret", ""),
+                field("clientSecret", "OAuth Client Secret", "secret", ""),
+                field("refreshToken", "Refresh Token (from Create Grant)", "secret", ""),
             ],
-            BrokerId::Tradier => vec![field("token", "API access token", "secret", "")],
+            BrokerId::Tradier => vec![field("token", "API Access Token", "secret", "")],
             BrokerId::Alpaca => vec![
                 field("keyID", "API key ID", "text", ""),
-                field("secret", "Secret key", "secret", ""),
-                field("feed", "Paid plan with full market data (SIP)", "toggle", ""),
+                field("secret", "Secret Key", "secret", ""),
+                field("feed", "Paid Plan with Full Market Data (SIP)", "toggle", ""),
             ],
-            BrokerId::Ibkr => vec![field("gateway", "Gateway address", "text", ibkr::DEFAULT_GATEWAY)],
-            BrokerId::Public => vec![field("secret", "Secret key", "secret", ""), field("accountId", "Account ID (optional)", "text", "")],
-            BrokerId::Webull => vec![field("appKey", "App key", "text", ""), field("appSecret", "App secret", "secret", "")],
-            BrokerId::Tradestation => vec![field("appKey", "API key", "text", ""), field("appSecret", "API secret", "secret", "")],
-            BrokerId::Moomoo => vec![field("gateway", "OpenD address", "text", moomoo::DEFAULT_GATEWAY)],
+            BrokerId::Ibkr => vec![field("gateway", "Gateway Address", "text", ibkr::DEFAULT_GATEWAY)],
+            BrokerId::Public => vec![field("secret", "Secret Key", "secret", ""), field("accountId", "Account ID (Optional)", "text", "")],
+            BrokerId::Webull => vec![field("appKey", "App Key", "text", ""), field("appSecret", "App Secret", "secret", "")],
+            BrokerId::Tradestation => vec![field("appKey", "API Key", "text", ""), field("appSecret", "API Secret", "secret", "")],
+            BrokerId::Moomoo => vec![field("gateway", "OpenD Address", "text", moomoo::DEFAULT_GATEWAY)],
         }
     }
 
     /// The button that starts a connection, and (sign-in flows) the box for what the broker's page gives back.
     pub fn connect_label(self) -> &'static str {
         match self {
-            BrokerId::Etrade => "Sign in at E*TRADE…",
-            BrokerId::Schwab => "Sign in at Schwab…",
-            BrokerId::Tradestation => "Sign in at TradeStation…",
+            BrokerId::Etrade => "Sign In at E*TRADE…",
+            BrokerId::Schwab => "Sign In at Schwab…",
+            BrokerId::Tradestation => "Sign In at TradeStation…",
             _ => "Connect",
         }
     }
@@ -277,6 +284,42 @@ impl BrokerId {
             BrokerId::Tradestation => Some("Address the browser ended on (http://localhost:3000/?code=…)"),
             _ => None,
         }
+    }
+
+    /// What the sign-in waits for, once the broker's page is open.
+    pub fn sign_in_prompt(self) -> &'static str {
+        match self {
+            BrokerId::Etrade => "Sign in on E*TRADE's page in your browser, accept, and paste the code it shows.",
+            BrokerId::Tradestation => "Approve on TradeStation's page in your browser, then paste the address the browser ends on (it fails to load; that's expected).",
+            BrokerId::Schwab => "Approve on Schwab's page in your browser, then paste the address the browser ends on (it fails to load; that's expected).",
+            _ => "",
+        }
+    }
+
+    /// What Settings says once it is connected.
+    pub fn connected_message(self) -> &'static str {
+        match self {
+            BrokerId::Etrade => "Connected. E*TRADE ends sign-ins at midnight Eastern; Chartizer asks you to reconnect when it has.",
+            BrokerId::Schwab => "Connected for about 7 days; Chartizer asks you to reconnect when Schwab ends the sign-in.",
+            BrokerId::Tradestation => "Connected. Chartizer asks you to reconnect if TradeStation ends the sign-in.",
+            BrokerId::Ibkr => "Connected to the gateway. Keep it running while you use Chartizer.",
+            BrokerId::Moomoo => "Connected to OpenD. Keep it running while you use Chartizer.",
+            BrokerId::Tradier | BrokerId::Alpaca => "Saved.",
+            _ => "Connected.",
+        }
+    }
+
+    /// Settings' texts that name the broker: its switch, help, setup and Disconnect.
+    pub fn texts(self) -> Value {
+        let t = self.title();
+        json!({
+            "use": format!("Use {t}"), "connectFirst": format!("Connect {t} to switch it on"),
+            "helpTip": format!("How to get {t} API access"), "helpLabel": format!("{t} setup help"), "helpTitle": format!("Connect {t}"),
+            "devPage": format!("Open {t}'s Developer Page"), "setUp": format!("Set up {t}"), "hideSetUp": format!("Hide {t} setup"),
+            "disconnect": format!("Disconnect {t}"), "reconnect": format!("Reconnect {t}"),
+            "prompt": self.sign_in_prompt(), "connected": self.connected_message(),
+            "serves": format!("Serves: {}", self.capabilities().iter().map(|c| c.title()).collect::<Vec<_>>().join(", ")),
+        })
     }
 
     /// One line for Settings: what the person needs and what they get.
@@ -1486,6 +1529,9 @@ fn values_flag(values: &Map<String, Value>, k: &str) -> bool {
     }
 }
 
+/// Webull's answer when the key has to be approved in its app first.
+pub const WEBULL_TWO_STEP: &str = "Saved. If the key has two-step verification on, approve it within 5 minutes in the Webull app (Menu → Messages → OpenAPI Notifications), then choose Test Connection.";
+
 /// Key and gateway brokers: checks what can be checked, then keeps the credential in memory.
 pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, BrokerError> {
     let now = now_t();
@@ -1496,7 +1542,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             if tok.is_empty() {
                 return Err(BrokerError::Bad("Enter the API access token".into()));
             }
-            (Creds::default().with("token", tok), "Saved.".to_string())
+            (Creds::default().with("token", tok), b.connected_message().to_string())
         }
         BrokerId::Alpaca => {
             let (k, s) = (t("keyID"), t("secret"));
@@ -1504,7 +1550,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
                 return Err(BrokerError::Bad("Enter the key ID and the secret".into()));
             }
             let feed = if values_flag(values, "feed") { "sip" } else { "iex" };
-            (Creds::default().with("keyID", k).with("secret", s).with("feed", feed), "Saved.".to_string())
+            (Creds::default().with("keyID", k).with("secret", s).with("feed", feed), b.connected_message().to_string())
         }
         BrokerId::Tastytrade => {
             let (cs, rt) = (t("clientSecret"), t("refreshToken"));
@@ -1524,7 +1570,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             }
             let c = Creds::default().with("gateway", g);
             ibkr::check_sign_in(&ctx_for(b, c.clone(), now))?;
-            (c, "Connected to the gateway. Keep it running while you use Chartizer.".to_string())
+            (c, b.connected_message().to_string())
         }
         BrokerId::Public => {
             let sec = t("secret");
@@ -1547,7 +1593,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             match webull::create_token(&ctx_for(b, c.clone(), now)) {
                 Ok(Some(tok)) => (
                     c.with("accessToken", tok),
-                    "Saved. If the key has two-step verification on, approve it within 5 minutes in the Webull app (Menu → Messages → OpenAPI Notifications), then click Test.".to_string(),
+                    WEBULL_TWO_STEP.to_string(),
                 ),
                 Err(e @ BrokerError::Auth(_)) => return Err(e),
                 _ => (c, "Saved.".to_string()),
@@ -1559,7 +1605,7 @@ pub fn connect(b: BrokerId, values: &Map<String, Value>) -> Result<Connected, Br
             moomoo::address(&g)?;
             let c = Creds::default().with("gateway", g);
             moomoo::check_sign_in(&ctx_for(b, c.clone(), now))?;
-            (c, "Connected to OpenD. Keep it running while you use Chartizer.".to_string())
+            (c, b.connected_message().to_string())
         }
         BrokerId::Etrade | BrokerId::Schwab | BrokerId::Tradestation => return Err(BrokerError::Bad(format!("Use {}", b.connect_label()))),
     };
@@ -1615,12 +1661,7 @@ pub fn begin_oauth(b: BrokerId, values: &Map<String, Value>) -> Result<Value, Br
     with_hub(|h| {
         h.pending.insert(b, Pending { values, state: state.clone(), verifier, started: now });
     });
-    let prompt = match b {
-        BrokerId::Etrade => "Sign in on E*TRADE's page in your browser, accept, and paste the code it shows.",
-        BrokerId::Tradestation => "Approve on TradeStation's page in your browser, then paste the address the browser ends on (it fails to load; that's expected).",
-        _ => "Approve on Schwab's page in your browser, then paste the address the browser ends on (it fails to load; that's expected).",
-    };
-    Ok(json!({"authorizeUrl": url, "state": state, "pkce": pkce, "prompt": prompt, "codeLabel": b.code_label()}))
+    Ok(json!({"authorizeUrl": url, "state": state, "pkce": pkce, "prompt": b.sign_in_prompt(), "codeLabel": b.code_label()}))
 }
 
 /// Sign-in, step 2: the pasted code (or redirect address) → the credential, returned for the secure store.
@@ -1654,7 +1695,7 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
                 .with("tokenSecret", sec)
                 .with("tokenDay", etrade::et_day(now))
                 .with("lastUse", (now as i64).to_string());
-            (c, "Connected. E*TRADE ends sign-ins at midnight Eastern; Chartizer asks you to reconnect when it has.".to_string())
+            (c, b.connected_message().to_string())
         }
         BrokerId::Schwab => {
             let code = schwab::code_from(code, Some(&p.state))?;
@@ -1666,7 +1707,7 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
                 .with("refreshToken", tok.refresh)
                 .with("refreshIssued", (now as i64).to_string());
             access = Some((tok.access, tok.expires_in));
-            (c, "Connected for about 7 days; Chartizer asks you to reconnect when Schwab ends the sign-in.".to_string())
+            (c, b.connected_message().to_string())
         }
         BrokerId::Tradestation => {
             let code = tradestation::code_from(code, Some(&p.state))?;
@@ -1674,7 +1715,7 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
             let tok = tradestation::exchange_code(http.as_ref(), k, s, &code)?;
             let c = Creds::default().with("appKey", k).with("appSecret", s).with("refreshToken", tok.refresh);
             access = Some((tok.access, tok.expires_in));
-            (c, "Connected. Chartizer asks you to reconnect if TradeStation ends the sign-in.".to_string())
+            (c, b.connected_message().to_string())
         }
         _ => return Err(BrokerError::Bad(format!("{} connects with a key, not a browser sign-in", b.title()))),
     };
@@ -1695,6 +1736,21 @@ pub fn finish_oauth(b: BrokerId, code: &str) -> Result<Connected, BrokerError> {
     Ok(Connected { creds, message })
 }
 
+/// The requests of `test` and what they say, for a credential the caller holds (the Mac and iPhone keep theirs).
+pub fn test_with(b: BrokerId, ctx: &Ctx) -> Result<String, BrokerError> {
+    let now = crate::now();
+    match b {
+        BrokerId::Ibkr => ibkr::check_sign_in(ctx)?,
+        BrokerId::Moomoo => moomoo::check_sign_in(ctx)?,
+        _ => {}
+    }
+    let sym = broker_symbol("SPY", b, now).unwrap_or_else(|| "SPY".into());
+    Ok(match quotes(b, ctx, std::slice::from_ref(&sym))?.get(&sym.to_uppercase()) {
+        Some(q) => format!("Connected: SPY {}", chartizer_core::format::fmt(q.price)),
+        None => "Connected, but no quote for SPY came back (check your market-data subscriptions).".into(),
+    })
+}
+
 /// One quote through the broker (or the gateway's sign-in check): "Connected: SPY 512.30".
 pub fn test(b: BrokerId) -> Result<String, BrokerError> {
     let now = crate::now();
@@ -1704,21 +1760,11 @@ pub fn test(b: BrokerId) -> Result<String, BrokerError> {
         return Err(BrokerError::Auth(format!("{}: reconnect {} first", reconnect::ended_text(b), b.title())));
     }
     let ctx = ctx_for(b, creds, now.t);
-    if b == BrokerId::Ibkr {
-        ibkr::check_sign_in(&ctx).inspect_err(|e| failed(b, e))?;
-    }
-    if b == BrokerId::Moomoo {
-        moomoo::check_sign_in(&ctx).inspect_err(|e| failed(b, e))?;
-    }
-    let sym = broker_symbol("SPY", b, now).unwrap_or_else(|| "SPY".into());
-    match quotes(b, &ctx, std::slice::from_ref(&sym)) {
-        Ok(q) => {
+    match test_with(b, &ctx) {
+        Ok(said) => {
             let implied = implied_status(b, Some(&ctx.creds), now.t);
             set_status(b, implied);
-            match q.get(&sym.to_uppercase()) {
-                Some(q) => Ok(format!("Connected: SPY {}", chartizer_core::format::fmt(q.price))),
-                None => Ok("Connected, but no quote for SPY came back (check your market-data subscriptions).".into()),
-            }
+            Ok(said)
         }
         Err(e) => {
             failed(b, &e);
@@ -1760,7 +1806,7 @@ pub fn sources_json(mobile: bool) -> Value {
     for (i, r) in rows.iter_mut().enumerate() {
         r["heading"] = match i {
             0 if ranked > 0 => json!("Connected"),
-            _ if i == ranked => json!("Not connected"),
+            _ if i == ranked => json!("Not Connected"),
             _ => Value::Null,
         };
     }
@@ -1768,9 +1814,6 @@ pub fn sources_json(mobile: bool) -> Value {
         "sources": rows,
         // How many of them are ranked: the rows with a `position` (1 … ranked), the "Connected" section.
         "ranked": ranked,
-        "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's secure store.{}", if mobile { " Interactive Brokers and moomoo are desktop only: their gateway programs run on a computer." } else { "" }),
-        "helpFooter": "Market data only: Chartizer never places orders. Keys stay in this device's secure store.",
-        "untested": "Not yet tested with a live account.",
         "issuesUrl": ISSUES_URL,
         "version": version(),
     })
@@ -1788,7 +1831,6 @@ fn row(b: BrokerId, st: &Status, now: f64, position: Option<usize>, enabled: boo
         "steps": b.setup_steps(),
         "setupUrl": b.setup_url(),
         "capabilities": b.capabilities().iter().map(|c| c.id()).collect::<Vec<_>>(),
-        "capabilityText": b.capabilities().iter().map(|c| c.title()).collect::<Vec<_>>().join(", "),
         "flow": b.flow().id(),
         "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder})).collect::<Vec<_>>(),
         "connectLabel": b.connect_label(),
@@ -1798,6 +1840,7 @@ fn row(b: BrokerId, st: &Status, now: f64, position: Option<usize>, enabled: boo
         // "connected", "needsReconnect" (connected before, the broker ended the sign-in) or "neverConnected".
         "signIn": SignIn::of(st).id(),
         "reconnectLabel": format!("Reconnect {}", b.title()),
+        "texts": b.texts(),
         "reconnectFinish": reconnect::finish_kind(b),
         "enabled": enabled,
         "switchable": switchable,

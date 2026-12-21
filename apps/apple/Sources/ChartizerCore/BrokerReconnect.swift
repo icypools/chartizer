@@ -131,13 +131,13 @@ struct ReconnectControls: View {
                         #if os(iOS)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         #endif
-                    Button("Finish") { finishPaste() }.disabled(code.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+                    Button(CoreSettings.data("finish")) { finishPaste() }.disabled(code.trimmingCharacters(in: .whitespaces).isEmpty || busy)
                 }
             case "form":
                 // In Settings already: the broker's gear has the form (the message says so).
                 if compact { Button("Open Settings → Data Sources") { store.settingsSection = .data; store.settingsOpenRequest += 1 } }
             default:
-                Button("Reconnect \(broker.title)") { start() }.disabled(busy)
+                Button(broker.text("reconnect")) { start() }.disabled(busy)
             }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
@@ -146,7 +146,7 @@ struct ReconnectControls: View {
     }
 
     private func start() {
-        busy = true; message = "Working…"
+        busy = true; message = CoreSettings.data("working")
         Task {
             let r = await BrokerHub.shared.beginReconnect(broker)
             busy = false
@@ -159,11 +159,11 @@ struct ReconnectControls: View {
     }
 
     private func finishPaste() {
-        busy = true; message = "Working…"
+        busy = true; message = CoreSettings.data("working")
         Task {
             let e = await BrokerHub.shared.finishReconnect(broker, code: code)
             busy = false
-            message = e ?? "Connected."
+            message = e ?? broker.text("connected")
             if e == nil { code = "" }
         }
     }

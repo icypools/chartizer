@@ -18,7 +18,7 @@ struct DataSourcesSettings: View {
                     BrokerRow(broker: b, index: i, count: ranked.count, expanded: open == b) { open = open == b ? nil : b }
                 }
             } header: {
-                header("Connected", reset: true)
+                header(CoreSettings.data("connected"), reset: true)
             }
         }
         Section {
@@ -26,9 +26,9 @@ struct DataSourcesSettings: View {
                 BrokerRow(broker: b, index: nil, count: 0, expanded: open == b) { open = open == b ? nil : b }
             }
         } header: {
-            header(ranked.isEmpty ? "Brokers" : "Not connected", reset: ranked.isEmpty)
+            header(CoreSettings.data(ranked.isEmpty ? "brokers" : "notConnected"), reset: ranked.isEmpty)
         } footer: {
-            Text("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in this device's Keychain.\(Platform.isMac ? "" : " Interactive Brokers and moomoo are on the Mac only: their gateway programs run on a computer.")")
+            Text(CoreSettings.data("footer"))
         }
         .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in version += 1 }
     }
@@ -41,7 +41,7 @@ private extension DataSourcesSettings {
             Text(title)
             Spacer()
             if reset {
-                Button("Reset Order") { BrokerHub.shared.resetSwitches() }
+                Button(CoreSettings.data("resetOrder")) { BrokerHub.shared.resetSwitches() }
                     .buttonStyle(.borderless).font(.caption).textCase(nil)
             }
         }
@@ -67,26 +67,27 @@ private struct BrokerRow: View {
                 let connected = hub.isConnected(broker)
                 Toggle("", isOn: Binding(get: { hub.isOn(broker) }, set: { on in hub.setOn(broker, on) })).labelsHidden()
                     .disabled(!connected)
-                    .tip(connected ? "Use \(broker.title)" : "Connect \(broker.title) to switch it on")
+                    .tip(broker.text(connected ? "use" : "connectFirst"))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(index.map { "\($0 + 1). \(broker.title)" } ?? broker.title).fontWeight(.medium)
                     Text(status.label).font(.caption)
                         .foregroundStyle(status.isConnected ? Color(hex: "#089981") : (status == .notSetUp ? .secondary : Color(hex: "#F23645")))
                 }
                 Button { showHelp = true } label: { Image(systemName: "info.circle") }
-                    .accessibilityLabel("\(broker.title) setup help")
-                    .tip("How to get \(broker.title) API access")
+                    .accessibilityLabel(broker.text("helpLabel"))
+                    .tip(broker.text("helpTip"))
                     .popover(isPresented: $showHelp, arrowEdge: .trailing) { help }
                 Spacer()
                 if let index {
-                    Button { move(index, -1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0).tip("Use before the one above")
-                    Button { move(index, 1) } label: { Image(systemName: "chevron.down") }.disabled(index == count - 1).tip("Use after the one below")
+                    Button { move(index, -1) } label: { Image(systemName: "chevron.up") }.disabled(index == 0).tip(CoreSettings.data("up")).accessibilityLabel(CoreSettings.data("up"))
+                    Button { move(index, 1) } label: { Image(systemName: "chevron.down") }.disabled(index == count - 1).tip(CoreSettings.data("down")).accessibilityLabel(CoreSettings.data("down"))
                 }
                 // Always the gear; while the setup is open it sits in a highlighted pill.
                 Button(action: toggle) {
                     Image(systemName: "gearshape").frame(width: 24, height: 22).selectedHighlight(expanded)
                 }
-                .tip(expanded ? "Hide \(broker.title) setup" : "Set up \(broker.title)")
+                .tip(broker.text(expanded ? "hideSetUp" : "setUp"))
+                .accessibilityLabel(broker.text(expanded ? "hideSetUp" : "setUp"))
                 .accessibilityAddTraits(expanded ? .isSelected : [])
             }
             .buttonStyle(.borderless)
@@ -98,16 +99,17 @@ private struct BrokerRow: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(broker.blurb).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(broker.text("serves")).font(.caption).foregroundStyle(.secondary)
                     if !broker.testedLive {
                         HStack(spacing: 4) {
-                            Text("Not yet tested with a live account.")
-                            Link("Report Issues on GitHub", destination: URL(string: "https://github.com/icypools/chartizer/issues")!)
+                            Text(CoreSettings.data("untested"))
+                            Link(CoreSettings.data("reportIssues"), destination: URL(string: "https://github.com/icypools/chartizer/issues")!)
                         }
                         .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
-                    BrokerSetup(broker: broker)
+                    BrokerSetup(broker: broker, isSetUp: status != .notSetUp)
                     if status != .notSetUp {
-                        Button("Disconnect \(broker.title)", role: .destructive) { hub.disconnect(broker) }.font(.caption)
+                        Button(broker.text("disconnect"), role: .destructive) { hub.disconnect(broker) }.font(.caption)
                     }
                 }
                 .padding(.leading, 30)
@@ -119,15 +121,15 @@ private struct BrokerRow: View {
     /// The ⓘ popover: how to get API access, step by step.
     private var help: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Connect \(broker.title)").font(.headline)
+            Text(broker.text("helpTitle")).font(.headline)
             ForEach(Array(broker.setupSteps.enumerated()), id: \.offset) { k, step in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(k + 1).").monospacedDigit().foregroundStyle(.secondary)
                     Text(step).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Button("Open \(broker.title)'s developer page") { openURL(broker.setupURL) }
-            Text("Market data only: Chartizer never places orders. Keys stay in this device's Keychain.")
+            Button(broker.text("devPage")) { openURL(broker.setupURL) }
+            Text(CoreSettings.data("helpFooter"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .font(.callout)
@@ -154,82 +156,35 @@ private struct BrokerRow: View {
     }
 }
 
-/// The fields and buttons to connect one broker.
+/// The fields and buttons to connect one broker, drawn from the core's description of it (its fields, button and
+/// texts): Connect, or a sign-in in the browser finished by pasting what the broker's page gives.
 private struct BrokerSetup: View {
     let broker: BrokerID
+    let isSetUp: Bool
     @Environment(\.openURL) private var openURL
-    @StateVar private var a = ""
-    @StateVar private var b = ""
     @StateVar private var code = ""
-    @StateVar private var flag = false
     @StateVar private var waitingForCode = false
     @StateVar private var busy = false
     @StateVar private var message: String?
     @StateVar private var values: [String: String] = [:]
     @StateVar private var oauthState = ""
 
+    private func value(_ k: String) -> String { (values[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// A field that has to be filled in is empty.
+    private var incomplete: Bool { broker.fields.contains { $0["required"] == "1" && value($0["key"] ?? "").isEmpty } }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            switch broker {
-            case .etrade:
-                TextField("Consumer key", text: $a)
-                SecureField("Consumer secret", text: $b)
-                Toggle("Sandbox Keys (Test Data)", isOn: $flag)
-                Button("Sign in at E*TRADE…") {
-                    run { let url = try await ETradeClient.startSignIn(consumerKey: a, consumerSecret: b, sandbox: flag)
-                          openURL(url); waitingForCode = true
-                          return "Sign in on E*TRADE's page, accept, and paste the code it shows." }
-                }.disabled(a.isEmpty || b.isEmpty || busy)
-                if waitingForCode {
-                    TextField("Code from E*TRADE", text: $code)
-                    Button("Finish") { run { try await ETradeClient.finishSignIn(verifier: code); waitingForCode = false; return "Connected until midnight Eastern." } }
-                        .disabled(code.isEmpty || busy)
+            ForEach(broker.fields, id: \.self) { f in field(f) }
+            HStack {
+                Button(broker.connectLabel) { run(connect) }.disabled(incomplete || busy)
+                if isSetUp {
+                    Button(CoreSettings.data("test")) { run(test, saying: CoreSettings.data("testing")) }.disabled(busy)
                 }
-            case .schwab:
-                TextField("App key", text: $a)
-                SecureField("App secret", text: $b)
-                Button("Sign in at Schwab…") { openURL(SchwabClient.authorizeURL(appKey: a)); waitingForCode = true }
-                    .disabled(a.isEmpty || b.isEmpty)
-                if waitingForCode {
-                    TextField("Address the browser ended on (https://127.0.0.1/?code=…)", text: $code)
-                    Button("Finish") { run { try await SchwabClient.finishSignIn(appKey: a, appSecret: b, pasted: code); waitingForCode = false; return "Connected for 7 days." } }
-                        .disabled(code.isEmpty || busy)
-                }
-            case .tastytrade:
-                SecureField("OAuth client secret", text: $a)
-                SecureField("Refresh token (from Create Grant)", text: $b)
-                Button("Connect") { run { try await TastytradeClient.connect(clientSecret: a, refreshToken: b); return "Connected." } }
-                    .disabled(a.isEmpty || b.isEmpty || busy)
-            case .tradier:
-                SecureField("API access token", text: $a)
-                Button("Connect") {
-                    var c = BrokerCredentials(); c["token"] = a.trimmingCharacters(in: .whitespacesAndNewlines); c.save(.tradier)
-                    BrokerHub.shared.setStatus(.tradier, .connected(until: nil)); message = "Saved."
-                }.disabled(a.isEmpty)
-            case .ibkr:
-                TextField("Gateway address", text: $a, prompt: Text(IBKRClient.defaultGateway))
-                Button("Connect") {
-                    run {
-                        var c = BrokerCredentials(); c["gateway"] = a.isEmpty ? IBKRClient.defaultGateway : a.trimmingCharacters(in: .whitespaces)
-                        #if os(macOS)
-                        guard let g = c["gateway"] else { return "Enter the gateway's address." }
-                        try await IBKRClient.checkSignIn(gateway: g)
-                        #endif
-                        c.save(.ibkr); BrokerHub.shared.setStatus(.ibkr, .connected(until: nil))
-                        return "Connected to the gateway. Keep it running while you use Chartizer."
-                    }
-                }.disabled(busy)
-            case .alpaca:
-                TextField("API key ID", text: $a)
-                SecureField("Secret key", text: $b)
-                Toggle("Paid Plan with Full Market Data (SIP)", isOn: $flag)
-                Button("Connect") {
-                    var c = BrokerCredentials(); c["keyID"] = a.trimmingCharacters(in: .whitespaces); c["secret"] = b.trimmingCharacters(in: .whitespaces)
-                    c["feed"] = flag ? "sip" : "iex"; c.save(.alpaca)
-                    BrokerHub.shared.setStatus(.alpaca, .connected(until: nil)); message = "Saved."
-                }.disabled(a.isEmpty || b.isEmpty)
-            case .public, .webull, .tradestation, .moomoo:
-                described
+            }
+            if waitingForCode {
+                TextField(broker.codeLabel, text: $code)
+                Button(CoreSettings.data("finish")) { run(finish) }.disabled(code.isEmpty || busy)
             }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
@@ -237,64 +192,97 @@ private struct BrokerSetup: View {
         .frame(maxWidth: 360, alignment: .leading)
     }
 
-    /// A form drawn from the core's description of the broker: its fields, then Connect, or a sign-in in the browser
-    /// finished by pasting the address it ends on. The core checks the values and answers the credential to save.
-    @ViewBuilder private var described: some View {
-        let fields = broker.fields
-        ForEach(fields, id: \.self) { f in
-            let key = f["key"] ?? ""
-            let text = Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
-            let field = Group {
-                if f["kind"] == "secret" { SecureField(f["label"] ?? key, text: text) }
-                else { TextField(f["label"] ?? key, text: text, prompt: (f["placeholder"] ?? "").isEmpty ? nil : Text(f["placeholder"] ?? "")) }
+    @ViewBuilder private func field(_ f: [String: String]) -> some View {
+        let key = f["key"] ?? "", label = f["label"] ?? key, hint = f["placeholder"] ?? ""
+        let text = Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
+        let input = Group {
+            switch f["kind"] {
+            case "toggle": Toggle(label, isOn: Binding(get: { values[key] == "1" }, set: { values[key] = $0 ? "1" : "" }))
+            case "secret": SecureField(label, text: text)
+            default: TextField(label, text: text, prompt: hint.isEmpty ? nil : Text(hint))
             }
-            #if os(iOS)
-            field.textInputAutocapitalization(.never).autocorrectionDisabled()
-            #else
-            field
+        }
+        #if os(iOS)
+        input.textInputAutocapitalization(.never).autocorrectionDisabled()
+        #else
+        input
+        #endif
+    }
+
+    /// Connect, or the first half of a browser sign-in. The answer is the line shown under the form.
+    private func connect() async throws -> String {
+        switch broker {
+        case .etrade:
+            openURL(try await ETradeClient.startSignIn(consumerKey: value("consumerKey"), consumerSecret: value("consumerSecret"), sandbox: values["sandbox"] == "1"))
+            waitingForCode = true
+            return broker.text("prompt")
+        case .schwab:
+            openURL(SchwabClient.authorizeURL(appKey: value("appKey"))); waitingForCode = true
+            return broker.text("prompt")
+        case .tastytrade:
+            try await TastytradeClient.connect(clientSecret: value("clientSecret"), refreshToken: value("refreshToken"))
+        case .tradier:
+            save(["token": value("token")])
+        case .alpaca:
+            save(["keyID": value("keyID"), "secret": value("secret"), "feed": values["feed"] == "1" ? "sip" : "iex"])
+        case .ibkr:
+            let g = value("gateway").isEmpty ? IBKRClient.defaultGateway : value("gateway")
+            #if os(macOS)
+            try await IBKRClient.checkSignIn(gateway: g)
             #endif
+            save(["gateway": g])
+        case .public, .webull, .tradestation, .moomoo:
+            // The core checks the values and answers the credential to save, or the page to sign in on.
+            guard broker.signsInInBrowser else { return connected(try await signIn("connect")) }
+            let r = try await signIn("start")
+            guard let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) else { return CoreSettings.data("noPage") }
+            oauthState = r["state"] as? String ?? ""
+            openURL(u); waitingForCode = true
+            return r["message"] as? String ?? ""
         }
-        if broker.signsInInBrowser {
-            Button(broker.connectLabel) {
-                run {
-                    let r = try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": "start", "values": values], transport: URLSessionTransport())
-                    guard let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) else { return "The sign-in page couldn't be opened." }
-                    oauthState = r["state"] as? String ?? ""
-                    openURL(u); waitingForCode = true
-                    return r["message"] as? String ?? ""
-                }
-            }.disabled(busy)
-            if waitingForCode {
-                TextField(broker.codeLabel, text: $code)
-                Button("Finish") {
-                    run {
-                        let r = try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": "finish", "values": values, "state": oauthState, "pasted": code],
-                                                         transport: URLSessionTransport())
-                        waitingForCode = false; code = ""
-                        return connected(r)
-                    }
-                }.disabled(code.isEmpty || busy)
-            }
-        } else {
-            Button(broker.connectLabel) {
-                run { connected(try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": "connect", "values": values], transport: URLSessionTransport())) }
-            }.disabled(busy)
+        return broker.text("connected")
+    }
+
+    /// One quote through the broker, and what the core says about it.
+    private func test() async throws -> String {
+        guard let c = RustBrokerClient(broker, credentials: .load(broker), transport: URLSessionTransport()) else { throw BrokerError.notConnected }
+        return try await c.test()
+    }
+
+    /// The second half of a browser sign-in: the pasted code or address.
+    private func finish() async throws -> String {
+        var said = broker.text("connected")
+        switch broker {
+        case .etrade: try await ETradeClient.finishSignIn(verifier: code)
+        case .schwab: try await SchwabClient.finishSignIn(appKey: value("appKey"), appSecret: value("appSecret"), pasted: code)
+        default: said = connected(try await signIn("finish"))
         }
+        waitingForCode = false; code = ""
+        return said
+    }
+
+    private func signIn(_ step: String) async throws -> [String: Any] {
+        try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": step, "values": values, "state": oauthState, "pasted": code],
+                                 transport: URLSessionTransport())
+    }
+
+    private func save(_ v: [String: String]) {
+        var c = BrokerCredentials()
+        for (k, x) in v { c[k] = x }
+        c.save(broker)
+        BrokerHub.shared.setStatus(broker, .connected(until: nil))
     }
 
     /// Saves the credential the core answered (Keychain) and marks the broker connected.
     private func connected(_ r: [String: Any]) -> String {
-        var c = BrokerCredentials()
-        for (k, v) in (r["credential"] as? [String: String]) ?? [:] { c[k] = v }
-        guard !c.values.isEmpty else { return "Nothing was saved." }
-        c.save(broker)
-        BrokerHub.shared.setStatus(broker, .connected(until: nil))
+        guard let c = r["credential"] as? [String: String], !c.isEmpty else { return CoreSettings.data("nothingSaved") }
+        save(c)
         values = [:]
-        return r["message"] as? String ?? "Connected."
+        return r["message"] as? String ?? broker.text("connected")
     }
 
-    private func run(_ f: @escaping () async throws -> String) {
-        busy = true; message = nil
+    private func run(_ f: @escaping () async throws -> String, saying: String? = nil) {
+        busy = true; message = saying
         Task {
             do { message = try await f() } catch { message = error.localizedDescription }
             busy = false
@@ -343,22 +331,22 @@ struct FREDKeySettings: View {
         let page: String = st["keyPage"] as? String ?? "https://fredaccount.stlouisfed.org/apikeys"
         Section {
             HStack {
-                SecureField(hasKey ? "Key saved" : "FRED API Key", text: $draft)
+                SecureField(CoreSettings.data(hasKey ? "fredHave" : "fredKey"), text: $draft)
                     #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     #endif
-                Button("Save") { FREDKey.set(draft); draft = ""; hasKey = FREDKey.isSet }
+                Button(CoreSettings.data("save")) { FREDKey.set(draft); draft = ""; hasKey = FREDKey.isSet }
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 if hasKey {
-                    Button("Remove", role: .destructive) { FREDKey.set(""); draft = ""; hasKey = FREDKey.isSet }
+                    Button(CoreSettings.data("remove"), role: .destructive) { FREDKey.set(""); draft = ""; hasKey = FREDKey.isSet }
                 }
             }
-            Button("Get a Free Key from FRED") { if let u = URL(string: page) { openURL(u) } }
+            Button(CoreSettings.data("fredGet")) { if let u = URL(string: page) { openURL(u) } }
                 .buttonStyle(.borderless)
         } header: {
-            Text("FRED")
+            Text(CoreSettings.data("fred"))
         } footer: {
-            Text((st["blurb"] as? String ?? "") + " The key stays in this device's Keychain.")
+            Text(st["blurb"] as? String ?? "")
         }
     }
 }
