@@ -43,12 +43,15 @@ open dist/Chartizer.app
 ```
 
 A local build is signed ad hoc, so to the Keychain every build is a new app and macOS asks again before it hands over
-the saved broker keys. With a self-signed code-signing certificate named "Chartizer Local Signing" in your login
-keychain (Keychain Access → Certificate Assistant → Create a Certificate: Self-Signed Root, Code Signing; another
-name with `CHARTIZER_SIGN_IDENTITY`), `--install` signs the installed copy with it and one "Always Allow" lasts. A key
-saved by an ad hoc build still trusts only that build's hash, however often it was allowed: the first certificate-signed
-copy that reads it saves it again (Keychain.remake, once per key and signature), so it trusts the certificate from then
-on. The certificate and its key stay in the keychain, never in the repository.
+the saved broker keys. `--install` signs the installed copy with an "Apple Development" certificate when the Mac has
+one (Xcode → Settings → Accounts: add an Apple ID, a free one does, then Manage Certificates → + → Apple Development),
+and one "Always Allow" lasts: the Keychain trusts the certificate's Team ID, which every build keeps. Without a Team ID
+it still asks after each update: an item's partition list names the code hash of the build that saved it and of each
+build allowed since, so a self-signed certificate ("Chartizer Local Signing", Keychain Access → Certificate Assistant →
+Create a Certificate: Self-Signed Root, Code Signing) only keeps the access list's trust, not the partition's. Another
+identity with `CHARTIZER_SIGN_IDENTITY`. A key saved under another signature is saved again once by the first build
+that reads it (Keychain.remake), so it takes the new one. The certificate and its key stay in the keychain, never in
+the repository.
 
 `swift build --package-path apps/apple` / `swift test --package-path apps/apple` need
 `apps/apple/build/rust/ChartizerFFI.xcframework` (made by `scripts/build-rust-core.sh macos` or `./build.sh mac`) and stop

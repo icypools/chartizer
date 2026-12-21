@@ -1174,9 +1174,9 @@ enum Keychain {
         return value
     }
 
-    /// An item made or approved by an ad hoc build trusts that build's cdhash, which every rebuild changes, so macOS
-    /// asked for the password after each update even after "Always Allow". Made again by a certificate-signed build
-    /// (apps/apple/build.sh), it trusts the certificate and the identifier, which stay: once per item and signature.
+    /// An item trusts the signature of the build that saved it. Saved again by the first build with a new signature
+    /// (apps/apple/build.sh: an Apple Development certificate, whose Team ID every build keeps, else a self-signed one),
+    /// it trusts that one: once per item and signature (docs/build.md).
     private static func remake(_ key: String, _ value: String) {
         #if os(macOS)
         guard let req = ownRequirement, req.contains("certificate leaf") else { return }
