@@ -192,7 +192,7 @@ public sealed partial class MainWindow
             fly.Items.Add(item);
             if ((string?)f["row"] is { Length: > 0 } s)
             {
-                var row = new MenuFlyoutItem { Text = $"{Native.Display(s)} · {(string?)f["source"]}", IsEnabled = !inList.Contains(s) };
+                var row = new MenuFlyoutItem { Text = (string?)f["source"] ?? s, IsEnabled = !inList.Contains(s) };
                 row.Click += (_, _) => Edit(Op("add", ("symbol", s)));
                 add.Items.Add(row);
             }

@@ -169,8 +169,7 @@ fun IndexFeedChip(model: ChartModel, demo: Boolean, openAtStart: Boolean = false
                     val f = feeds.getJSONObject(i)
                     val s = f.optString("row")
                     if (s.isEmpty()) continue
-                    val shown = Core.take(Core.lib.cz_display(s)) ?: s
-                    DropdownMenuItem(text = { Text("$shown · ${f.optString("source")}") },
+                    DropdownMenuItem(text = { Text(f.optString("source", s)) },
                         onClick = { model.editList(JSONObject().put("op", "add").put("symbol", s)); open = false; adding = false })
                 }
             }

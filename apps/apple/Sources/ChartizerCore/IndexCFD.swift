@@ -168,7 +168,7 @@ struct IndexFeedLabel: View {
                 Menu("Add one source as its own watchlist row") {
                     ForEach(f.kinds, id: \.self) { kind in
                         if let s = f.rowSymbol(kind) {
-                            Button("\(SymbolMap.display(s)) · \(IndexCFD.sourceTitle(f, kind))") { store.addSymbol(s) }
+                            Button(IndexCFD.sourceTitle(f, kind)) { store.addSymbol(s) }
                                 .disabled(store.currentList?.symbols.contains(s) ?? true || store.currentList?.isPortfolios == true)
                         }
                     }

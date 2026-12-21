@@ -351,7 +351,7 @@ fn index_menu(body: &gtk::Box, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>, 
     };
     for f in &feeds {
         let s = f["row"].as_str().unwrap_or("").to_string();
-        let b = gtk::Button::builder().label(format!("{} · {}", chartizer_core::symbols::display(&s), f["source"].as_str().unwrap_or(""))).css_classes(["flat"]).sensitive(!portfolios && !listed.contains(&s)).build();
+        let b = gtk::Button::builder().label(f["source"].as_str().unwrap_or("")).css_classes(["flat"]).sensitive(!portfolios && !listed.contains(&s)).build();
         if let Some(l) = b.child().and_downcast::<gtk::Label>() {
             l.set_xalign(0.0);
         }
