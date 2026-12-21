@@ -131,7 +131,7 @@ Where each platform stands: [parity.md](parity.md).
   symbol picked elsewhere (typed, searched, from MCP) is scrolled into view only when it's off-screen; ↑ / ↓ step
   through the symbols. Removing a row from the keyboard takes ⌘⌫ (a plain Delete doesn't).
 - Symbol search: each result has + (add to the watchlist, into a section, or to another list; a check when it's
-  already there) and the compare button (the toolbar's ⊕). Return opens, ⌘Return compares, ⌥Return adds. Symbols
+  already there) and the compare button (the toolbar's ⊕). Return opens the top result (or the row you moved to with ↑↓), ⌘Return compares, ⌥Return adds. Symbols
   already in a watchlist show their name and a list icon. `open_panel` with `search` takes a `query`.
 
 ## Data

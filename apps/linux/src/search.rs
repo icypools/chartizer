@@ -87,8 +87,10 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
             e.set_position(at);
         }
     });
+    // The symbol the arrow keys moved the pick to for the query being typed (None: Enter opens the top row).
+    let moved: Rc<std::cell::RefCell<Option<String>>> = Rc::new(std::cell::RefCell::new(None));
     let show: Rc<dyn Fn(Vec<SearchHit>, bool)> = {
-        let (state, ui, results, pop, entry, hits, status) = (state.clone(), ui.clone(), results.clone(), pop.clone(), entry.clone(), hits.clone(), status.clone());
+        let (state, ui, results, pop, entry, hits, status, moved) = (state.clone(), ui.clone(), results.clone(), pop.clone(), entry.clone(), hits.clone(), status.clone(), moved.clone());
         Rc::new(move |list: Vec<SearchHit>, done: bool| {
             while let Some(c) = results.first_child() {
                 results.remove(&c);
@@ -96,8 +98,11 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
             for h in &list {
                 results.append(&row(&state, &ui, h, &pop, &entry));
             }
-            if let Some(first) = results.row_at_index(0) {
-                results.select_row(Some(&first));
+            // The top row, unless the arrows moved the pick for this query (search.rs `pick_after_update`).
+            let syms: Vec<&str> = list.iter().map(|h| h.symbol.as_str()).collect();
+            let at = chartizer_core::search::pick_after_update(moved.borrow().as_deref(), &syms);
+            if let Some(r) = results.row_at_index(at as i32) {
+                results.select_row(Some(&r));
             }
             status.set_text(match (list.is_empty(), done) {
                 (_, false) => "Searching…",
@@ -120,9 +125,10 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         })
     };
     {
-        let (state, show, token, pop) = (state.clone(), show.clone(), token.clone(), pop.clone());
+        let (state, show, token, pop, moved) = (state.clone(), show.clone(), token.clone(), pop.clone(), moved.clone());
         entry.connect_search_changed(move |e| {
             let q = e.text().trim().to_string();
+            *moved.borrow_mut() = None;
             if crate::env("CHARTIZER_SEARCH").is_some() {
                 eprintln!("search: changed to {q:?}");
             }
@@ -175,7 +181,7 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
     // ↑ / ↓ move the selection without leaving the field.
     let keys = gtk::EventControllerKey::new();
     {
-        let results = results.clone();
+        let (results, moved) = (results.clone(), moved.clone());
         keys.connect_key_pressed(move |_, key, _, _| {
             let step = match key {
                 gtk::gdk::Key::Down => 1,
@@ -185,6 +191,7 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
             let i = results.selected_row().map(|r| r.index()).unwrap_or(-1) + step;
             if let Some(r) = results.row_at_index(i.max(0)) {
                 results.select_row(Some(&r));
+                *moved.borrow_mut() = Some(r.widget_name().to_string()).filter(|n| !n.is_empty());
             }
             glib::Propagation::Stop
         });

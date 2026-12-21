@@ -756,6 +756,8 @@ struct SearchPanel: View {
     private func dismiss() { store.showSearch = false }
     @StateVar private var hits: [SearchHit] = []
     @StateVar private var pick = 0
+    /// The symbol the arrow keys moved the pick to for this query (nil: Return opens the top row).
+    @StateVar private var moved: String?
     @StateVar private var hovered: String?
     /// The query `hits` answer: a Return faster than the list takes the query's own first match, not a stale row.
     @StateVar private var hitsFor = ""
@@ -776,14 +778,14 @@ struct SearchPanel: View {
                 .textFieldStyle(.roundedBorder).font(.title3)
                 .focused($focused)
                 .onSubmit { choose(currentChoice) }
-                .onKeyPress(.downArrow) { pick = min(pick + 1, max(hits.count - 1, 0)); return .handled }
+                .onKeyPress(.downArrow) { move(1); return .handled }
                 // ⌘Return compares, ⌥Return adds to the watchlist (at the end), whatever the panel was opened for.
                 .onKeyPress(.return, phases: .down) { k in
                     if k.modifiers.contains(.command) { compare(currentChoice); return .handled }
                     if k.modifiers.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss(); return .handled }
                     return .ignored
                 }
-                .onKeyPress(.upArrow) { pick = max(pick - 1, 0); return .handled }
+                .onKeyPress(.upArrow) { move(-1); return .handled }
             if Expr.parse(store.searchText) != nil {
                 Text("Formula: press Return to chart it. Any tickers with + − × ÷ and parentheses work.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -838,8 +840,8 @@ struct SearchPanel: View {
             SearchKeys.handler = { code, mods in
                 switch code {
                 case 53: dismiss()
-                case 125: pick = min(pick + 1, max(hits.count - 1, 0))
-                case 126: pick = max(pick - 1, 0)
+                case 125: move(1)
+                case 126: move(-1)
                 default:
                     if mods.contains(.command) { compare(currentChoice) }
                     else if mods.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss() }
@@ -861,17 +863,22 @@ struct SearchPanel: View {
             let q = store.searchText
             let wl = store.watchlists.flatMap(\.symbols)
             let local = searchSymbolsLocal(q, watchlistSymbols: wl)
+            moved = nil
             if !local.isEmpty || q.isEmpty { hits = local; hitsFor = q; pick = 0 }
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             let r = await searchSymbols(q, watchlistSymbols: wl)
             if !Task.isCancelled, q == store.searchText {
-                let p = hits.indices.contains(pick) ? hits[pick].symbol : nil
                 hits = r
                 hitsFor = q
-                pick = p.flatMap { s in r.firstIndex { $0.symbol == s } } ?? 0
+                pick = RustCore.call("searchPick", ["moved": moved as Any, "symbols": r.map(\.symbol)])?["r"] as? Int ?? 0
             }
         }
+    }
+
+    private func move(_ step: Int) {
+        pick = min(max(pick + step, 0), max(hits.count - 1, 0))
+        moved = hits.indices.contains(pick) ? hits[pick].symbol : nil
     }
 
     private var currentChoice: String {

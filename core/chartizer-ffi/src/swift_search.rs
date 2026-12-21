@@ -18,6 +18,10 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "searchMatches" => search_matches(v),
         "searchLocal" => Ok(json!({ "r": hits_json(&sr::local(hits(&v["builtin"]), hits(&v["watchlist"]))) })),
         "searchAssemble" => search_assemble(v),
+        "searchPick" => {
+            let syms: Vec<&str> = v["symbols"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            Ok(json!({ "r": chartizer_core::search::pick_after_update(v["moved"].as_str(), &syms) }))
+        }
         _ => return None,
     })
 }

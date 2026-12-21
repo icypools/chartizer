@@ -359,6 +359,24 @@ pub fn add_hit(out: &mut Vec<SearchHit>, h: SearchHit) {
     }
 }
 
+/// Which result row Return opens after the list changes (the online answers coming in after the instant ones): the top
+/// one, unless the person moved the pick with the arrow keys for this query, then the row with the symbol they moved
+/// to (the top one when it is gone). A match the instant list had first must not keep the pick when better ones come.
+pub fn pick_after_update(moved_to: Option<&str>, symbols: &[&str]) -> usize {
+    moved_to.and_then(|m| symbols.iter().position(|s| *s == m)).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod pick_tests {
+    #[test]
+    fn top_unless_moved() {
+        // Typed "ANT": the instant list had a watchlist match (name "…Constant Maturity") first; Yahoo's answer puts ANT on top.
+        assert_eq!(super::pick_after_update(None, &["ANT", "ANTD", "DGS3MO"]), 0);
+        assert_eq!(super::pick_after_update(Some("DGS3MO"), &["ANT", "ANTD", "DGS3MO"]), 2);
+        assert_eq!(super::pick_after_update(Some("GONE"), &["ANT"]), 0);
+    }
+}
+
 /// The instant part of a search: built-in instruments and the watchlists' symbols, with no network.
 pub fn search_local(q: &str, watchlist: &[String], now: Now) -> Vec<SearchHit> {
     let raw = q.trim();
