@@ -36,7 +36,8 @@ private fun op(name: String, vararg kv: Pair<String, Any?>) = JSONObject().apply
     kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
 }
 
-private fun titlecase(s: String) = s.split(' ').joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+/** A section's name as every platform shows it ("STOCKS" → "Stocks", menus.rs `section_title`). */
+private fun titlecase(s: String) = call(JSONObject().put("fn", "sectionTitle").put("name", s))?.let { JSONObject(it).optString("title") } ?: s
 
 /** A name prompt for lists and sections. */
 @Composable
@@ -62,9 +63,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     var naming by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var flagColors by remember { mutableStateOf(false) }
-    var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.toIntOrNull() ?: -1) }
-    // A future's row: its "Contract…" item opens the contracts in the menu's place (debug hook popup=contract-row:<i>).
-    var contractMenu by remember { mutableStateOf(popup?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
+    // Debug hooks popup=row:<i> (a row's menu) and contract-row:<i> (that menu's Contract submenu).
+    var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
     fun edit(o: JSONObject) { model.editList(o) }
 
     Column {
@@ -147,17 +147,42 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
                     }
                     DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) }, flagColors = { flagColors = true }, contracts = { contractMenu = i }, compare = { model.addCompare(r.symbol, model.demoMode, undoScope) })
-                    }
-                    DropdownMenu(expanded = contractMenu == i, onDismissRequest = { contractMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        ContractMenuItems(remember(r.symbol) { contractChoices(r.symbol) }) { s ->
-                            contractMenu = -1
-                            if (s != r.symbol) {
-                                val charted = Core.take(Core.lib.cz_chart_symbol(model.handle)) == r.symbol
-                                edit(op("replace", "symbol" to r.symbol, "with" to s))
-                                if (charted) undoScope.launch { model.load(s, null, model.demoMode) }
+                        if (r.section) CoreMenuItems(remember(r.name, model.isCollapsed(r.name)) {
+                            call(JSONObject().put("fn", "sectionMenu").put("name", r.name).put("collapsed", model.isCollapsed(r.name)))?.let { JSONArray(it) } ?: JSONArray()
+                        }, run = { id ->
+                            rowMenu = -1
+                            when (id) {
+                                "toggle" -> model.toggleCollapsed(r.name)
+                                "rename" -> naming = Triple("Rename Section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) }
+                                "addSection" -> naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n)) }
+                                "removeSection" -> edit(op("removeSection", "name" to r.name))
+                                "deleteSection" -> edit(op("deleteSection", "name" to r.name))
                             }
-                        }
+                        })
+                        else CoreMenuItems(remember(r.symbol, model.rows, model.flagView) { model.rowMenu(r.symbol) }, startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null, run = { id ->
+                            rowMenu = -1
+                            val head = id.substringBefore(':'); val arg = id.substringAfter(':', "")
+                            when (head) {
+                                "open" -> open(r.symbol)
+                                "compare" -> model.addCompare(r.symbol, model.demoMode, undoScope)
+                                "flag" -> model.flagEdit(JSONObject().put("op", "set").put("symbol", r.symbol).put("color", arg))
+                                "flagColors" -> flagColors = true
+                                "unflag" -> model.flagEdit(JSONObject().put("op", "clear").put("symbol", r.symbol))
+                                "unflagAll" -> model.flagEdit(JSONObject().put("op", "clearAll"))
+                                "editPortfolio" -> { model.portfoliosRequested = true; open(r.symbol) }
+                                "contract" -> if (arg != r.symbol) {
+                                    val charted = Core.take(Core.lib.cz_chart_symbol(model.handle)) == r.symbol
+                                    edit(op("replace", "symbol" to r.symbol, "with" to arg))
+                                    if (charted) undoScope.launch { model.load(arg, null, model.demoMode) }
+                                }
+                                // One step past the next ticker up or down (section headers aren't steps).
+                                "moveUp" -> model.rows.lastOrNull { !it.section && it.index < r.index }?.let { edit(op("move", "from" to r.index, "to" to it.index)) }
+                                "moveDown" -> model.rows.firstOrNull { !it.section && it.index > r.index }?.let { edit(op("move", "from" to r.index, "to" to it.index + 1)) }
+                                "section" -> edit(op("moveToSection", "symbol" to r.symbol, "section" to arg.ifEmpty { null }))
+                                "addSectionAbove" -> naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) }
+                                "remove" -> edit(op("remove", "symbol" to r.symbol))
+                            }
+                        })
                     }
                 }
             }
@@ -268,35 +293,6 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         },
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     )
-}
-
-@Composable
-private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit, contracts: () -> Unit, compare: () -> Unit) {
-    if (r.section) {
-        DropdownMenuItem(text = { Text("Rename Section…") }, onClick = { close(); ask("Rename Section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) } })
-        DropdownMenuItem(text = { Text("Remove Header (Keep Tickers)") }, onClick = { close(); edit(op("removeSection", "name" to r.name)) })
-        DropdownMenuItem(text = { Text("Delete Section and Its Tickers") }, onClick = { close(); edit(op("deleteSection", "name" to r.name)) })
-        return
-    }
-    // First, as on the Mac: the row's symbol as a compare line on the chart.
-    DropdownMenuItem(text = { Text("Compare with Current Chart") }, onClick = { close(); compare() })
-    HorizontalDivider()
-    if (r.index > 0) DropdownMenuItem(text = { Text("Move Up") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index - 1)) })
-    if (r.index + 1 < model.rows.size) DropdownMenuItem(text = { Text("Move Down") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index + 2)) })
-    val secs = model.sections
-    if (secs.isNotEmpty()) {
-        HorizontalDivider()
-        secs.forEach { s -> DropdownMenuItem(text = { Text("Move to ${titlecase(s)}") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to s)) }) }
-        DropdownMenuItem(text = { Text("Move to End of List") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to null)) })
-    }
-    if (remember(r.symbol) { contractChoices(r.symbol) }.isNotEmpty()) {
-        HorizontalDivider()
-        DropdownMenuItem(text = { Text("Contract…") }, onClick = { close(); contracts() })
-    }
-    HorizontalDivider()
-    FlagMenuItems(model, r.symbol, close, flagColors)
-    DropdownMenuItem(text = { Text("New Section Above…") }, onClick = { close(); ask("New Section", "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) } })
-    DropdownMenuItem(text = { Text("Remove from Watchlist", color = MaterialTheme.colorScheme.error) }, onClick = { close(); edit(op("remove", "symbol" to r.symbol)) })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

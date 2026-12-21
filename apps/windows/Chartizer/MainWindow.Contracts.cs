@@ -45,20 +45,13 @@ public sealed partial class MainWindow
         ContractButton.Flyout = m;
     }
 
-    /// <summary>A row's "Contract" submenu; nothing for a row that isn't a future.</summary>
-    private void AddContractMenu(MenuFlyout m, Row r)
+    /// <summary>A watchlist row switched to another contract, in place; the chart follows when it shows that row.</summary>
+    private void SwitchRowContract(Row r, string to)
     {
-        var choices = ContractChoices(r.Symbol);
-        if (choices.Count == 0) return;
-        var sub = new MenuFlyoutSubItem { Text = "Contract" };
-        AddContractItems(sub.Items, choices, "row-contract", to =>
-        {
-            if (to == r.Symbol) return;
-            var charted = Native.Symbol(chart) == r.Symbol;
-            Edit(Op("replace", ("symbol", r.Symbol), ("with", to)));
-            RefreshQuotes();
-            if (charted) Load(to, null);
-        });
-        m.Items.Add(sub);
+        if (to == r.Symbol) return;
+        var charted = Native.Symbol(chart) == r.Symbol;
+        Edit(Op("replace", ("symbol", r.Symbol), ("with", to)));
+        RefreshQuotes();
+        if (charted) Load(to, null);
     }
 }

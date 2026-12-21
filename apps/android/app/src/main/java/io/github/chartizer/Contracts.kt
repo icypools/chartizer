@@ -7,11 +7,11 @@ import androidx.compose.runtime.Composable
 import org.json.JSONObject
 
 // A future's contract menu (the core's "contractChoices"): the front, next and third month, then the dated contracts,
-// the symbol's own marked. The chart's top bar switches the chart; a watchlist row's "Contract…" changes that row in
+// the symbol's own marked. The chart's top bar switches the chart; a watchlist row menu's Contract changes that row in
 // place (and the chart when it shows that row).
 
 data class ContractChoice(val symbol: String, val label: String, val detail: String?, val continuous: Boolean, val current: Boolean) {
-    /** "Next month · Apr 2027 (GC2!)", "Feb 2027 (GCG27)". */
+    /** "Next Month · Apr 2027 (GC2!)", "Feb 2027 (GCG27)". */
     val title: String get() = label + (detail?.let { " · $it" } ?: "") + " ($symbol)"
 }
 

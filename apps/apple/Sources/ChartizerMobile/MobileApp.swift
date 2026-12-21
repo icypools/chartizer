@@ -193,11 +193,15 @@ struct WatchlistsTab: View {
             .foregroundStyle(.secondary)
         }
         .listRowBackground(Color.secondary.opacity(0.06))
+        // The core's section menu (menus.rs), the same items on every platform.
         .contextMenu {
-            Button { name = sec; renamingSection = sec } label: { Label("Rename Section", systemImage: "pencil") }
-            Button { store.editCurrentList { $0.removeSection(sec) } } label: { Label("Remove Section, Keep Tickers", systemImage: "rectangle.badge.minus") }
-            Button(role: .destructive) { store.editCurrentList { $0.deleteSectionAndTickers(sec) } } label: {
-                Label("Delete Section and Tickers", systemImage: "trash")
+            CoreMenuItems(items: store.sectionMenu(sec)) { id in
+                if store.runSectionMenu(id, sec) { return }
+                switch id {
+                case "rename": name = sec.capitalized; renamingSection = sec
+                case "addSection": name = ""; sectionBefore = nil; newSection = true
+                default: break
+                }
             }
         }
     }
@@ -218,34 +222,17 @@ struct WatchlistsTab: View {
             .contextMenu { rowMenu(sym) }
     }
 
-    @ViewBuilder private func rowMenu(_ sym: String) -> some View {
-        Button { store.selectedSymbol = sym; openChart() } label: { Label("Open Chart", systemImage: "chart.xyaxis.line") }
-        Button { store.addCompare(sym) } label: { Label("Compare with Current Chart", systemImage: "plus.forwardslash.minus") }
-        FlagMenuItems(symbol: sym)
-        if store.currentList?.isPortfolios == true {
-            // The Portfolios list follows the saved portfolios: they're edited in their panel.
-            Button { store.selectedSymbol = sym; openChart(); store.panelRequest = PanelRequest(name: "portfolio") } label: {
-                Label("Edit Portfolio…", systemImage: "briefcase")
+    /// The core's row menu (menus.rs), the same items as every platform's, with "Open Chart" first on the phone.
+    private func rowMenu(_ sym: String) -> some View {
+        CoreMenuItems(items: store.rowMenu(sym, drag: true, open: true)) { id in
+            if store.runRowMenu(id, sym) { return }
+            switch id {
+            case "open": store.selectedSymbol = sym; openChart()
+            case "flagColors": store.flagColorsShown = true
+            case "editPortfolio": store.selectedSymbol = sym; openChart(); store.panelRequest = PanelRequest(name: "portfolio")
+            case "addSectionAbove": name = ""; sectionBefore = sym; newSection = true
+            default: break
             }
-        } else if let l = store.currentList {
-            if !ContractChoices.of(sym).isEmpty {
-                Menu { ContractMenuItems(symbol: sym) { store.switchContract(row: sym, to: $0) } } label: {
-                    Label("Contract", systemImage: "calendar")
-                }
-            }
-            if !l.sections.isEmpty {
-            let here = l.section(of: sym)
-            Menu {
-                if here != nil { Button("No section (top)") { store.editCurrentList { $0.move(sym, toSection: nil) } } }
-                ForEach(l.sections.filter { $0 != here }, id: \.self) { sec in
-                    Button(sec) { store.editCurrentList { $0.move(sym, toSection: sec) } }
-                }
-            } label: { Label("Move to Section", systemImage: "arrow.right.square") }
-            }
-            Button { name = ""; sectionBefore = sym; newSection = true } label: { Label("Add Section Above…", systemImage: "rectangle.split.1x2") }
-        }
-        if store.currentList?.isPortfolios != true {
-            Button(role: .destructive) { store.removeSymbol(sym) } label: { Label("Remove", systemImage: "trash") }
         }
     }
 }

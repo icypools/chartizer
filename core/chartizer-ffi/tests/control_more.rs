@@ -433,11 +433,11 @@ fn futures_contracts() {
     let r = run(None, &json!({"command": "list_contracts", "args": {}, "state": state}));
     let c = r["result"]["choices"].as_array().unwrap_or_else(|| panic!("{r}"));
     assert_eq!((r["result"]["root"].as_str(), c[0]["symbol"].as_str(), c[0]["current"].as_bool()), (Some("GC"), Some("GC1!"), Some(true)));
-    assert_eq!((c[1]["symbol"].as_str(), c[1]["label"].as_str()), (Some("GC2!"), Some("Next month")));
+    assert_eq!((c[1]["symbol"].as_str(), c[1]["label"].as_str()), (Some("GC2!"), Some("Next Month")));
     let dated = c[3]["symbol"].as_str().unwrap().to_string();
     assert!(dated.starts_with("GC") && dated.len() == 5 && c[3]["continuous"] == false, "{r}");
     let r = run(None, &json!({"command": "list_contracts", "args": {"symbol": "usoil"}, "state": state}));
-    assert_eq!(r["result"]["choices"][0], json!({"symbol": "CL1!", "label": "Front month", "detail": null, "continuous": true, "current": true}), "{r}");
+    assert_eq!(r["result"]["choices"][0], json!({"symbol": "CL1!", "label": "Front Month", "detail": null, "continuous": true, "current": true}), "{r}");
     assert!(run(None, &json!({"command": "list_contracts", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't a future"));
 
     let r = run(None, &json!({"command": "create_watchlist", "args": {"name": "Fut", "symbols": ["AAPL", "GC1!", "CL1!"]}, "state": state}));

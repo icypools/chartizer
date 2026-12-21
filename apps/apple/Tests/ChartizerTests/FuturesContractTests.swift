@@ -9,7 +9,7 @@ final class FuturesContractTests: XCTestCase {
     func testChoices() {
         let c = ContractChoices.of("GC1!", now: now)
         XCTAssertEqual(c.prefix(5).map(\.symbol), ["GC1!", "GC2!", "GC3!", "GCG27", "GCJ27"])
-        XCTAssertEqual(c.prefix(4).map(\.title), ["Front month (GC1!)", "Next month · Apr 2027 (GC2!)", "3rd month · Jun 2027 (GC3!)", "Feb 2027 (GCG27)"])
+        XCTAssertEqual(c.prefix(4).map(\.title), ["Front Month (GC1!)", "Next Month · Apr 2027 (GC2!)", "3rd Month · Jun 2027 (GC3!)", "Feb 2027 (GCG27)"])
         XCTAssertEqual(c.filter(\.current).map(\.symbol), ["GC1!"])
         XCTAssertEqual(c.filter(\.continuous).count, 3)
         XCTAssertEqual(ContractChoices.of("GCJ27", now: now).filter(\.current).map(\.symbol), ["GCJ27"])

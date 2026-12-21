@@ -68,41 +68,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The row menu's entries: Flag (the colors, the current one ticked, Flag colors…), Unflag, Unflag all.</summary>
-    private void AddFlagItems(MenuFlyout m, Row r)
-    {
-        var v = FlagsView();
-        var cur = (string?)v?["flags"]?[r.Symbol.ToUpperInvariant()]?["color"];
-        var sub = new MenuFlyoutSubItem { Text = "Flag", Icon = new FontIcon { Glyph = "\uE7C1" } };
-        foreach (var c in v?["colors"] as JsonArray ?? new JsonArray())
-        {
-            var id = (string?)c?["id"] ?? "";
-            var item = new ToggleMenuFlyoutItem
-            {
-                Text = (string?)c?["name"] ?? id, IsChecked = id == cur,
-                Icon = new FontIcon { Glyph = "\uE91F", Foreground = new SolidColorBrush(Hex((string?)c?["hex"])) },
-            };
-            item.Click += (_, _) => { lastFlagColor = id; FlagEdit(new JsonObject { ["op"] = "set", ["symbol"] = r.Symbol, ["color"] = id }); };
-            sub.Items.Add(item);
-        }
-        sub.Items.Add(new MenuFlyoutSeparator());
-        var colors = new MenuFlyoutItem { Text = "Flag Colors…" };
-        colors.Click += (_, _) => FlagColorsDialog();
-        sub.Items.Add(colors);
-        m.Items.Add(sub);
-        if (cur is not null)
-        {
-            var un = new MenuFlyoutItem { Text = "Unflag" };
-            un.Click += (_, _) => FlagEdit(new JsonObject { ["op"] = "clear", ["symbol"] = r.Symbol });
-            m.Items.Add(un);
-        }
-        if (((int?)v?["count"] ?? 0) > 0)
-        {
-            var all = new MenuFlyoutItem { Text = "Unflag All" };
-            all.Click += (_, _) => FlagEdit(new JsonObject { ["op"] = "clearAll" });
-            m.Items.Add(all);
-        }
-    }
-
     /// <summary>The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.</summary>
     private async void FlagColorsDialog()
     {

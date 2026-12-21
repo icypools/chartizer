@@ -58,35 +58,6 @@ pub fn marker(hex: &str) -> gtk::DrawingArea {
     a
 }
 
-/// The row menu's entries: Flag (the colors, the current one ticked, Flag colors…), Unflag, Unflag all.
-pub fn menu_section(symbol: &str) -> gio::Menu {
-    let v = view();
-    let cur = v["flags"][symbol.to_uppercase()]["color"].as_str().map(String::from);
-    let item = |label: &str, action: &str, target: String| {
-        let i = gio::MenuItem::new(Some(label), None);
-        i.set_action_and_target_value(Some(action), Some(&target.to_variant()));
-        i
-    };
-    let colors = gio::Menu::new();
-    for c in v["colors"].as_array().into_iter().flatten() {
-        let (id, name) = (c["id"].as_str().unwrap_or(""), c["name"].as_str().unwrap_or(""));
-        let label = if cur.as_deref() == Some(id) { format!("✓ {name}") } else { name.to_string() };
-        colors.append_item(&item(&label, "win.flag", format!("{symbol}\n{id}")));
-    }
-    let more = gio::Menu::new();
-    more.append(Some("Flag Colors…"), Some("win.flag-colors"));
-    colors.append_section(None, &more);
-    let sec = gio::Menu::new();
-    sec.append_submenu(Some("Flag"), &colors);
-    if cur.is_some() {
-        sec.append_item(&item("Unflag", "win.unflag", symbol.to_string()));
-    }
-    if v["count"].as_u64().unwrap_or(0) > 0 {
-        sec.append(Some("Unflag All"), Some("win.unflag-all"));
-    }
-    sec
-}
-
 pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     let str_ty = Some(glib::VariantTy::STRING);
     let add = |name: &str, ty: Option<&glib::VariantTy>, f: Box<dyn Fn(&Shared, &Rc<Ui>, Option<&glib::Variant>)>| {

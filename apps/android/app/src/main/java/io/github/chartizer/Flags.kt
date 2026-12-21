@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,29 +27,6 @@ fun ChartModel.flagColor(symbol: String): Color? =
 @Composable
 fun FlagMarker(color: Color) {
     Box(Modifier.width(3.dp).height(22.dp).background(color, RoundedCornerShape(1.5.dp)))
-}
-
-/** The row menu's entries: one per color (the current one ticked), Flag colors…, Unflag, Unflag all. */
-@Composable
-fun FlagMenuItems(model: ChartModel, symbol: String, close: () -> Unit, manage: () -> Unit) {
-    val view = model.flagView
-    val cur = view.optJSONObject("flags")?.optJSONObject(symbol.uppercase())?.optString("color")
-    var open by remember { mutableStateOf(false) }
-    DropdownMenuItem(text = { Text(if (open) "Flag" else "Flag…") }, onClick = { open = !open })
-    if (open) {
-        colorsOf(view).forEach { c ->
-            val id = c.optString("id")
-            DropdownMenuItem(
-                text = { Text(c.optString("name")) },
-                leadingIcon = { Box(Modifier.size(14.dp).background(hexColor(c.optString("hex")), CircleShape)) },
-                trailingIcon = { if (id == cur) Icon(Icons.Filled.Check, contentDescription = "Current flag") },
-                onClick = { close(); model.flagEdit(JSONObject().put("op", "set").put("symbol", symbol).put("color", id)) },
-            )
-        }
-        DropdownMenuItem(text = { Text("Flag Colors…") }, onClick = { close(); manage() })
-    }
-    if (cur != null) DropdownMenuItem(text = { Text("Unflag") }, onClick = { close(); model.flagEdit(JSONObject().put("op", "clear").put("symbol", symbol)) })
-    if (view.optInt("count") > 0) DropdownMenuItem(text = { Text("Unflag All") }, onClick = { close(); model.flagEdit(JSONObject().put("op", "clearAll")) })
 }
 
 /** The flag colors: the seven built in, the ones added (with Remove), a new one by its hex value, Reset to defaults. */

@@ -16,6 +16,9 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "intervalBase" => interval_base(v),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
         "quoteText" => Ok(crate::quote_text_of(&v["q"])),
+        // A watchlist row's menu (menus.rs `row`).
+        "rowMenu" => Ok(json!({"items": chartizer_core::menus::row(v)})),
+        "sectionMenu" => Ok(json!({"items": chartizer_core::menus::section_header(v)})),
         // The price for the chart's newest bar between reloads (symbols.rs `live_close`):
         // {"time","barSecs","price","priceTime"?,"ext"?,"extTime"?}.
         "liveClose" => (|| {

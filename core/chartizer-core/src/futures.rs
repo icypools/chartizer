@@ -438,7 +438,7 @@ impl CurveStructure {
 pub struct ContractChoice {
     /// What to chart: GC1!, GC2!, GCG27 (a micro's own root: MGCG27).
     pub symbol: String,
-    /// "Front month", "Next month", "3rd month"; a dated contract's month, "Feb 2027".
+    /// "Front Month", "Next Month", "3rd Month"; a dated contract's month, "Feb 2027".
     pub label: String,
     /// The month the next and later continuous contracts chart today ("Apr 2027"). None for dated contracts and for
     /// the front month, which is the data feed's own (it rolls on its own days).
@@ -489,9 +489,9 @@ pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
     for n in nths {
         let Some(c) = live.get(n as usize - 1) else { continue };
         let label = match n {
-            1 => "Front month".to_string(),
-            2 => "Next month".to_string(),
-            _ => format!("{} month", ordinal(n)),
+            1 => "Front Month".to_string(),
+            2 => "Next Month".to_string(),
+            _ => format!("{} Month", ordinal(n)),
         };
         let detail = (n > 1).then(|| month(*c));
         out.push(ContractChoice { symbol: format!("{}{n}!", f.root), label, detail, continuous: true, current: f.nth == Some(n) });

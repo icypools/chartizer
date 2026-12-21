@@ -1,0 +1,84 @@
+package io.github.chartizer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
+
+// Menus the core defines (menus.rs): the items, their order, labels, checks and when they show are the same on every
+// platform. Material menus have no side submenus, so a submenu opens in the menu's place with a way back at its top.
+
+/** A menu from the core: `run(id)` for the item picked. `startIn` opens that submenu first (a debug hook's). */
+@Composable
+fun CoreMenuItems(items: JSONArray, run: (String) -> Unit, startIn: String? = null) {
+    var path by remember(items.toString()) { mutableStateOf(listOfNotNull(startIn)) }
+    var level = items
+    var title: String? = null
+    for (id in path) {
+        val sub = (0 until level.length()).map { level.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: break
+        title = sub.optString("label")
+        level = sub.optJSONArray("items") ?: JSONArray()
+    }
+    title?.let { t ->
+        DropdownMenuItem(text = { Text(t, style = MaterialTheme.typography.titleSmall) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back") }, onClick = { path = path.dropLast(1) })
+        HorizontalDivider()
+    }
+    for (i in 0 until level.length()) {
+        val it = level.getJSONObject(i)
+        if (it.optBoolean("separator")) { HorizontalDivider(); continue }
+        val id = it.optString("id")
+        val sub = it.optJSONArray("items")
+        val swatch = it.optString("swatch").takeIf { s -> s.isNotEmpty() }
+        val icon = coreIcon(it.optString("icon"))
+        DropdownMenuItem(
+            text = {
+                Text(it.optString("label"), color = if (it.optBoolean("destructive")) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
+            },
+            enabled = it.optBoolean("enabled", true),
+            leadingIcon = when {
+                swatch != null -> { { Box(Modifier.size(14.dp).background(hexColor(swatch), CircleShape)) } }
+                it.has("checked") -> { { CheckMark(it.optBoolean("checked")) } }
+                icon != null -> { { Icon(icon, null) } }
+                else -> null
+            },
+            trailingIcon = if (sub != null) { { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) } } else if (swatch != null && it.optBoolean("checked")) { { CheckMark(true) } } else null,
+            onClick = { if (sub != null) path = path + id else run(id) },
+        )
+    }
+}
+
+/** The core's icon names as Material icons; the ones a Material menu shows no icon for are left out. */
+private fun coreIcon(name: String) = when (name) {
+    "chart" -> Icons.AutoMirrored.Filled.ShowChart
+    "flag" -> Icons.Filled.Flag
+    "portfolio" -> Icons.Filled.Work
+    "trash" -> Icons.Filled.Delete
+    else -> null
+}
+
+/** A watchlist row's menu (menus.rs `row`): rows move with Move Up / Move Down here, and the menu opens the chart. */
+fun ChartModel.rowMenu(symbol: String): JSONArray {
+    val list = JSONObject(watchlistJson).getJSONArray("watchlists").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        .firstOrNull { it.getString("id") == listId }
+    val req = JSONObject().put("fn", "rowMenu").put("symbol", symbol).put("drag", false).put("open", true).put("flags", flagView)
+        .put("list", JSONObject().put("id", listId).put("symbols", list?.optJSONArray("symbols") ?: JSONArray()))
+    return call(req)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+}

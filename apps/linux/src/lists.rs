@@ -352,11 +352,6 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
         ROW_CONTRACT.with(|r| r.borrow_mut().push(a));
     }
     add("remove-symbol", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"remove","symbol":s(v)}))));
-    // "from:to" (row indices, `to` counted before removal).
-    add("move-row", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
-        let p: Vec<u64> = s(v).split(':').filter_map(|x| x.parse().ok()).collect();
-        if p.len() == 2 { edit(st, ui, json!({"op":"move","from":p[0],"to":p[1]})) }
-    }));
     // "SYMBOL\nSECTION" (empty section: end of the list).
     add("to-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
         let raw = s(v);
@@ -383,65 +378,89 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     add("delete-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"deleteSection","name":s(v)}))));
 }
 
-/// The row's menu: for a ticker, move up / down, move to a section, add a section above, remove; for a section
-/// header, rename, remove the header, delete with its tickers.
+/// The row's menu, the core's (menus.rs): a ticker's or a section header's.
 fn row_menu(state: &Shared, index: usize) -> gio::Menu {
     let st = state.borrow();
     let w = st.lists.current();
     let sym = &w.symbols[index];
-    let menu = gio::Menu::new();
-    let item = |label: &str, action: &str, target: String| {
-        let i = gio::MenuItem::new(Some(label), None);
-        i.set_action_and_target_value(Some(action), Some(&target.to_variant()));
-        i
-    };
     if let Some(sec) = watchlist::section(sym) {
+        // The core's section menu (menus.rs), the same items on every platform.
         let folded = collapsed().contains(&format!("{}|{}", w.id, sec.to_uppercase()));
-        let top = gio::Menu::new();
-        top.append_item(&item(if folded { "Expand" } else { "Collapse" }, "win.toggle-section", sec.into()));
-        menu.append_section(None, &top);
-        menu.append_item(&item("Rename Section…", "win.rename-section", sec.into()));
-        menu.append_item(&item("Remove Header (Keep Tickers)", "win.remove-section", sec.into()));
-        menu.append_item(&item("Delete Section and Its Tickers", "win.delete-section", sec.into()));
-        return menu;
+        let items = chartizer_core::menus::section_header(&json!({"name": sec, "collapsed": folded}));
+        let sec = sec.to_string();
+        let target = |id: &str| -> Option<(&'static str, String)> {
+            Some(match id {
+                "toggle" => ("win.toggle-section", sec.clone()),
+                "rename" => ("win.rename-section", sec.clone()),
+                "addSection" => ("win.add-section", String::new()),
+                "removeSection" => ("win.remove-section", sec.clone()),
+                "deleteSection" => ("win.delete-section", sec.clone()),
+                _ => return None,
+            })
+        };
+        return core_menu(&items, &target);
     }
-    // First, as on the Mac: the row's symbol as a compare line on the chart.
-    let compare = gio::Menu::new();
-    compare.append_item(&item("Compare with Current Chart", "win.compare-row", sym.clone()));
-    menu.append_section(None, &compare);
-    let moves = gio::Menu::new();
-    if index > 0 {
-        moves.append_item(&item("Move Up", "win.move-row", format!("{index}:{}", index - 1)));
-    }
-    if index + 1 < w.symbols.len() {
-        moves.append_item(&item("Move Down", "win.move-row", format!("{index}:{}", index + 2)));
-    }
-    menu.append_section(None, &moves);
-    let secs = w.sections();
-    if !secs.is_empty() {
-        let to = gio::Menu::new();
-        let here = w.section_of(sym);
-        for s in &secs {
-            if Some(s) != here.as_ref() {
-                to.append_item(&item(&titlecase(s), "win.to-section", format!("{sym}\n{s}")));
-            }
-        }
-        to.append_item(&item("End of List", "win.to-section", format!("{sym}\n")));
-        menu.append_submenu(Some("Move to Section"), &to);
-    }
+    // A ticker: the core's row menu (menus.rs), the same items as every platform's. Rows are dragged to reorder.
+    let flags = crate::flags::view();
+    let list = json!({"id": w.id, "symbols": w.symbols});
+    let items = chartizer_core::menus::row(&json!({"symbol": sym, "list": list, "drag": true, "flags": flags}));
     let sym = sym.clone();
     drop(st);
-    if let Some((contracts, current)) = contract_menu(&sym, "win.row-contract", |c| format!("{sym}\n{c}")) {
-        ROW_CONTRACT.with(|a| a.borrow().iter().for_each(|a| a.change_state(&current.to_variant())));
-        let sub = gio::Menu::new();
-        sub.append_submenu(Some("Contract"), &contracts);
-        menu.append_section(None, &sub);
+    let target = |id: &str| -> Option<(&'static str, String)> {
+        let (head, arg) = id.split_once(':').unwrap_or((id, ""));
+        Some(match head {
+            "compare" => ("win.compare-row", sym.clone()),
+            "flag" => ("win.flag", format!("{sym}\n{arg}")),
+            "flagColors" => ("win.flag-colors", String::new()),
+            "unflag" => ("win.unflag", sym.clone()),
+            "unflagAll" => ("win.unflag-all", String::new()),
+            "editPortfolio" => ("win.portfolios", String::new()),
+            "contract" => ("win.row-contract", format!("{sym}\n{arg}")),
+            "section" => ("win.to-section", format!("{sym}\n{arg}")),
+            "addSectionAbove" => ("win.section-above", sym.clone()),
+            "remove" => ("win.remove-symbol", sym.clone()),
+            _ => return None,
+        })
+    };
+    // The row's own contract is the stateful action's state, which the menu marks.
+    let current = items.as_array().into_iter().flatten().filter(|i| i["id"] == "contract").flat_map(|i| i["items"].as_array().cloned().unwrap_or_default())
+        .find(|c| c["checked"] == true).and_then(|c| c["id"].as_str().and_then(|id| target(id)).map(|t| t.1));
+    if let Some(cur) = current {
+        ROW_CONTRACT.with(|a| a.borrow().iter().for_each(|a| a.change_state(&cur.to_variant())));
     }
-    menu.append_section(None, &crate::flags::menu_section(&sym));
-    let rest = gio::Menu::new();
-    rest.append_item(&item("New Section Above…", "win.section-above", sym.clone()));
-    rest.append_item(&item("Remove from Watchlist", "win.remove-symbol", sym.clone()));
-    menu.append_section(None, &rest);
+    core_menu(&items, &target)
+}
+
+/// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a disabled item is left
+/// out (GTK greys out a whole action, not one item), a checked one is marked (stateful actions mark their own).
+pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, String)>) -> gio::Menu {
+    let menu = gio::Menu::new();
+    let mut sec = gio::Menu::new();
+    for it in items.as_array().into_iter().flatten() {
+        if it["separator"] == true {
+            menu.append_section(None, &sec);
+            sec = gio::Menu::new();
+            continue;
+        }
+        if it["enabled"] == false {
+            continue;
+        }
+        let label = it["label"].as_str().unwrap_or("");
+        if it.get("items").is_some() {
+            sec.append_submenu(Some(label), &core_menu(&it["items"], target));
+            continue;
+        }
+        let Some((action, arg)) = target(it["id"].as_str().unwrap_or("")) else { continue };
+        let label = if it["checked"] == true && action != "win.row-contract" { format!("✓ {label}") } else { label.to_string() };
+        let i = gio::MenuItem::new(Some(&label), None);
+        if arg.is_empty() {
+            i.set_detailed_action(action);
+        } else {
+            i.set_action_and_target_value(Some(action), Some(&arg.to_variant()));
+        }
+        sec.append_item(&i);
+    }
+    menu.append_section(None, &sec);
     menu
 }
 
@@ -473,15 +492,6 @@ pub fn contract_menu(symbol: &str, action: &str, target: impl Fn(&str) -> String
     Some((menu, current))
 }
 
-pub fn titlecase(s: &str) -> String {
-    s.split(' ')
-        .map(|w| {
-            let mut c = w.chars();
-            c.next().map(|f| f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase()).unwrap_or_default()
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
 
 pub fn open_row_menu(state: &Shared, row: &gtk::ListBoxRow, index: usize, x: f64, y: f64) {
     let pop = gtk::PopoverMenu::from_model(Some(&row_menu(state, index)));
@@ -497,10 +507,6 @@ pub fn open_row_menu(state: &Shared, row: &gtk::ListBoxRow, index: usize, x: f64
 
 /// Right-click / long-press menu and drag-to-reorder for one row.
 pub fn decorate_row(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: usize) {
-    let editable = !state.borrow().lists.current().is_portfolios();
-    if !editable {
-        return;
-    }
     let open = {
         let (state, row2) = (state.clone(), row.clone());
         move |x: f64, y: f64| open_row_menu(&state, &row2, index, x, y)
@@ -514,6 +520,10 @@ pub fn decorate_row(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: u
     let long = gtk::GestureLongPress::new();
     long.connect_pressed(move |_, x, y| open(x, y));
     row.add_controller(long);
+    // The Portfolios list follows the saved portfolios: its rows have a menu (Edit Portfolio…) but don't move.
+    if state.borrow().lists.current().is_portfolios() {
+        return;
+    }
 
     let drag = gtk::DragSource::builder().actions(gtk::gdk::DragAction::MOVE).build();
     drag.connect_prepare(move |_, _, _| Some(gtk::gdk::ContentProvider::for_value(&(index as u32).to_value())));
@@ -554,7 +564,7 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
         let (state, sections) = (state.clone(), sections.clone());
         pop.connect_show(move |_| {
             let secs = state.borrow().lists.current().sections();
-            let mut items: Vec<String> = secs.iter().map(|s| format!("In {}", titlecase(s))).collect();
+            let mut items: Vec<String> = secs.iter().map(|s| format!("In {}", chartizer_core::menus::section_title(s))).collect();
             items.push("At the End".into());
             let refs: Vec<&str> = items.iter().map(String::as_str).collect();
             sections.set_model(Some(&gtk::StringList::new(&refs)));

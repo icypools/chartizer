@@ -94,7 +94,7 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 10))
         header.press(forDuration: 1.2)
         shot("section menu")
-        tapMenuItem("Rename Section")
+        tapMenuItem("Rename…")
         replaceAlertText("Benchmarks")
         shot("rename section alert")
         app.alerts.buttons["Rename"].tap()
@@ -106,7 +106,7 @@ final class GestureTests: XCTestCase {
         shot("ticker menu")
         tapMenuItem("Move to Section")
         shot("move to section submenu")
-        tapMenuItem("STOCKS")
+        tapMenuItem("Stocks")
         wait("SPY in STOCKS") { _ in self.sections()["STOCKS"]?.contains("SPY") == true }
 
         let more = app.navigationBars.buttons["Watchlist actions"].firstMatch

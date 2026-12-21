@@ -26,6 +26,7 @@ pub mod legend_rows;
 pub mod live;
 pub mod date_presets;
 pub mod logo;
+pub mod menus;
 pub mod instrument;
 pub mod model;
 pub mod names;

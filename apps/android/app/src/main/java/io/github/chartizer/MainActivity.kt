@@ -107,6 +107,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var lists by mutableStateOf(listOf<Pair<String, String>>())
     var listId by mutableStateOf("")
     var listName by mutableStateOf("")
+    /** Set by a Portfolios-list row's "Edit Portfolio…": the chart screen opens its portfolios sheet. */
+    var portfoliosRequested by mutableStateOf(false)
     var watchlistJson = ""
 
     /** Every watchlist's symbols, for search (a JSON array). */
@@ -557,6 +559,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var financials by remember { mutableStateOf(popup?.startsWith("financials") == true) }
     var curve by remember { mutableStateOf(popup == "curve") }
     var portfolios by remember { mutableStateOf(popup == "portfolios" || popup == "portfolio-edit") }
+    // A Portfolios-list row's "Edit Portfolio…" opens the chart with the portfolios sheet.
+    LaunchedEffect(model.portfoliosRequested) { if (model.portfoliosRequested) { portfolios = true; model.portfoliosRequested = false } }
     var screener by remember { mutableStateOf(popup == "screener") }
     var options by remember { mutableStateOf(popup?.startsWith("options") == true) }
     val accent = MaterialTheme.colorScheme.primary

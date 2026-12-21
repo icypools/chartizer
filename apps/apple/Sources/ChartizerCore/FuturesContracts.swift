@@ -4,7 +4,7 @@ import SwiftUI
 struct ContractChoice: Equatable, Identifiable {
     /// GC1!, GC2!, GCG27.
     let symbol: String
-    /// "Front month", "Next month", "3rd month"; a dated contract's month, "Feb 2027".
+    /// "Front Month", "Next Month", "3rd Month"; a dated contract's month, "Feb 2027".
     let label: String
     /// The month a later continuous contract charts today.
     let detail: String?
@@ -12,7 +12,7 @@ struct ContractChoice: Equatable, Identifiable {
     let current: Bool
     var id: String { symbol }
 
-    /// "Next month · Apr 2027 (GC2!)", "Feb 2027 (GCG27)".
+    /// "Next Month · Apr 2027 (GC2!)", "Feb 2027 (GCG27)".
     var title: String { "\(label)\(detail.map { " · \($0)" } ?? "") (\(symbol))" }
 }
 

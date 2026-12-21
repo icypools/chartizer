@@ -40,7 +40,7 @@ public sealed partial class MainWindow
 
     private List<string> Sections() => rows.Where(r => r.IsSection).Select(r => r.Name).ToList();
 
-    private static string Title(string s) => string.Join(' ', s.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpper(w[0]) + w[1..].ToLower()));
+    private static string Title(string s) => Call(new JsonObject { ["fn"] = "sectionTitle", ["name"] = s })?["title"]?.GetValue<string>() ?? s;
 
     private async Task<string?> AskName(string title, string initial = "")
     {
@@ -227,41 +227,49 @@ public sealed partial class MainWindow
 
     private MenuFlyout RowMenu(Row r)
     {
-        var m = new MenuFlyout();
-        void Add(IList<MenuFlyoutItemBase> to, string text, Action a)
-        {
-            var i = new MenuFlyoutItem { Text = text };
-            i.Click += (_, _) => a();
-            to.Add(i);
-        }
         if (r.IsSection)
         {
-            Add(m.Items, CollapsedSections().Contains($"{CurrentListId}|{r.Name}") ? "Expand" : "Collapse", () => ToggleCollapsed(r.Name));
-            Add(m.Items, "Rename Section…", async () => { if (await AskName("Rename Section", Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); });
-            Add(m.Items, "Remove Header (Keep Tickers)", () => Edit(Op("removeSection", ("name", r.Name))));
-            Add(m.Items, "Delete Section and Its Tickers", () => Edit(Op("deleteSection", ("name", r.Name))));
-            return m;
+            // The core's section menu (menus.rs), the same items on every platform.
+            var sec = Call(new JsonObject { ["fn"] = "sectionMenu", ["name"] = r.Name, ["collapsed"] = CollapsedSections().Contains($"{CurrentListId}|{r.Name}") });
+            return CoreMenu(sec, async id =>
+            {
+                switch (id)
+                {
+                    case "toggle": ToggleCollapsed(r.Name); break;
+                    case "rename": if (await AskName("Rename Section", Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); break;
+                    case "addSection": if (await AskName("New Section") is { } a) Edit(Op("addSection", ("name", a))); break;
+                    case "removeSection": Edit(Op("removeSection", ("name", r.Name))); break;
+                    case "deleteSection": Edit(Op("deleteSection", ("name", r.Name))); break;
+                }
+            });
         }
-        // First, as on the Mac: the row's symbol as a compare line on the chart.
-        Add(m.Items, "Compare with Current Chart", () => AddCompare(r.Symbol));
-        m.Items.Add(new MenuFlyoutSeparator());
-        if (r.Index > 0) Add(m.Items, "Move Up", () => Edit(Op("move", ("from", r.Index), ("to", r.Index - 1))));
-        if (r.Index + 1 < rows.Count) Add(m.Items, "Move Down", () => Edit(Op("move", ("from", r.Index), ("to", r.Index + 2))));
-        var secs = Sections();
-        if (secs.Count > 0)
+        // A ticker: the core's row menu (menus.rs), the same items as every platform's. Rows are dragged to reorder.
+        var list = JsonNode.Parse(watchlistJson)?["watchlists"]?.AsArray().FirstOrDefault(w => (string?)w?["id"] == CurrentListId);
+        var items = Call(new JsonObject
         {
-            var sub = new MenuFlyoutSubItem { Text = "Move to Section" };
-            foreach (var s in secs) Add(sub.Items, Title(s), () => Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", s))));
-            Add(sub.Items, "End of List", () => Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", null))));
-            m.Items.Add(sub);
+            ["fn"] = "rowMenu", ["symbol"] = r.Symbol, ["drag"] = true, ["flags"] = FlagsView(),
+            ["list"] = new JsonObject { ["id"] = CurrentListId, ["symbols"] = list?["symbols"]?.DeepClone() ?? new JsonArray() },
+        });
+        return CoreMenu(items, id => RunRowMenu(id, r));
+    }
+
+    private async void RunRowMenu(string id, Row r)
+    {
+        var colon = id.IndexOf(':');
+        var (head, arg) = colon < 0 ? (id, "") : (id[..colon], id[(colon + 1)..]);
+        switch (head)
+        {
+            case "compare": AddCompare(r.Symbol); break;
+            case "flag": lastFlagColor = arg; FlagEdit(new JsonObject { ["op"] = "set", ["symbol"] = r.Symbol, ["color"] = arg }); break;
+            case "flagColors": FlagColorsDialog(); break;
+            case "unflag": FlagEdit(new JsonObject { ["op"] = "clear", ["symbol"] = r.Symbol }); break;
+            case "unflagAll": FlagEdit(new JsonObject { ["op"] = "clearAll" }); break;
+            case "editPortfolio": _ = OpenPortfolios(); break;
+            case "contract": SwitchRowContract(r, arg); break;
+            case "section": Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", arg.Length == 0 ? null : arg))); break;
+            case "addSectionAbove": if (await AskName("New Section") is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); break;
+            case "remove": Edit(Op("remove", ("symbol", r.Symbol))); break;
         }
-        AddContractMenu(m, r);
-        m.Items.Add(new MenuFlyoutSeparator());
-        AddFlagItems(m, r);
-        m.Items.Add(new MenuFlyoutSeparator());
-        Add(m.Items, "New Section Above…", async () => { if (await AskName("New Section") is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); });
-        Add(m.Items, "Remove from Watchlist", () => Edit(Op("remove", ("symbol", r.Symbol))));
-        return m;
     }
 
     // MARK: Drag to reorder

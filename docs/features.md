@@ -91,6 +91,11 @@ Where each platform stands: [parity.md](parity.md).
 ## Watchlists and search
 
 - Watchlists with sections, drag-to-reorder lists and rows, resizable columns, ticker logos, delayed-feed badges
+- A row's menu (right-click, long-press on the phones) and a section header's are the core's (menus.rs), the same
+  items in the same order everywhere: Compare with Current Chart, Flag, Contract (futures), Move to Section, Add
+  Section Above…, Remove; a header's Collapse, Rename…, Add Section…, Remove Section (Keep Tickers), Delete Section
+  and Its Tickers. The phones add Open Chart; Android, where rows aren't dragged, Move Up / Move Down. A Portfolios
+  row has Compare, Flag and Edit Portfolio…
 - A future is one row under its contract symbol: USOIL, UKOIL, SILVER or WHEAT, typed or in a saved list, shows as
   CL1!, BZ1!, SI1! or ZW1! (its flag too); the old names still find it in search. A name that is also a listed
   ticker is the ticker: GOLD is Gold.com's stock and CORN Teucrium's corn ETF (a list or flag saved before
@@ -159,7 +164,7 @@ Where each platform stands: [parity.md](parity.md).
   ETH from Deribit; futures have no free chain, so their legs are priced with Black-76 from a volatility you set.
 - Futures curve with historical overlays
 - Futures contract switch: beside a future's symbol on the chart (the up-down chevron; on the iPhone a tap on the
-  symbol, on Android the top bar's contract button), a menu lists Front month (GC1!), Next month (GC2!) and 3rd month,
+  symbol, on Android the top bar's contract button), a menu lists Front Month (GC1!), Next Month (GC2!) and 3rd Month,
   then the dated contracts with their months (GCG27, Feb 2027), the chart's own checked; picking one charts it. A
   watchlist row's menu has the same under Contract and changes that row in place (the chart too when it shows that
   row); undo brings the row back. For the roots with a curve whose contracts Yahoo carries (energy, metals, grains,

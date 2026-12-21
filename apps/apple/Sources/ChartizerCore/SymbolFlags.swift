@@ -12,7 +12,7 @@ struct FlagColor: Identifiable, Equatable {
 
 extension Store {
     /// The two keys as the core reads them.
-    private var flagPrefsText: String {
+    var flagPrefsText: String {
         var m: [String: Any] = [:]
         if !flags.isEmpty { m["watchlist.flags"] = flags }
         if !flagColors.isEmpty { m["watchlist.flagColors"] = flagColors }

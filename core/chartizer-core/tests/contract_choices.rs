@@ -25,7 +25,7 @@ fn gold_front_month() {
         c.iter().map(|c| c.symbol.as_str()).collect::<Vec<_>>(),
         ["GC1!", "GC2!", "GC3!", "GCG27", "GCJ27", "GCM27", "GCQ27", "GCV27", "GCZ27", "GCG28", "GCJ28"]
     );
-    assert_eq!(c.iter().take(4).map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Front month", "Next month", "3rd month", "Feb 2027"]);
+    assert_eq!(c.iter().take(4).map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Front Month", "Next Month", "3rd Month", "Feb 2027"]);
     assert_eq!(c.iter().take(4).map(|c| c.detail.as_deref()).collect::<Vec<_>>(), [None, Some("Apr 2027"), Some("Jun 2027"), None]);
     assert_eq!(c.iter().map(|c| c.continuous).take(4).collect::<Vec<_>>(), [true, true, true, false]);
     assert_eq!(current("GC1!", now), ["GC1!"]);
@@ -46,7 +46,7 @@ fn dated_and_far_contracts() {
     // A continuous contract past the third gets its own entry.
     let c = contract_choices("CL5!", now);
     assert_eq!(c.iter().take(5).map(|c| c.symbol.as_str()).collect::<Vec<_>>(), ["CL1!", "CL2!", "CL3!", "CL5!", "CLG27"]);
-    assert_eq!((c[3].label.as_str(), c[3].detail.as_deref(), c[3].current), ("5th month", Some("Jun 2027"), true));
+    assert_eq!((c[3].label.as_str(), c[3].detail.as_deref(), c[3].current), ("5th Month", Some("Jun 2027"), true));
     assert_eq!(c.len(), 4 + 8, "crude's 24 months are cut to 8");
     assert_eq!(syms("ES1!", now), ["ES1!", "ES2!", "ES3!", "ESH27", "ESM27", "ESU27", "ESZ27"], "quarterly: four");
 }
@@ -110,7 +110,7 @@ fn nothing_where_it_does_not_apply() {
 fn json() {
     let j = contract_choices_json(" GC2! ", at(2026, 12, 21));
     assert_eq!((j["symbol"].as_str(), j["root"].as_str(), j["name"].as_str()), (Some("GC2!"), Some("GC"), Some("Gold")));
-    assert_eq!(j["choices"][1], serde_json::json!({"symbol": "GC2!", "label": "Next month", "detail": "Apr 2027", "continuous": true, "current": true}));
+    assert_eq!(j["choices"][1], serde_json::json!({"symbol": "GC2!", "label": "Next Month", "detail": "Apr 2027", "continuous": true, "current": true}));
     assert_eq!(j["choices"][3], serde_json::json!({"symbol": "GCG27", "label": "Feb 2027", "detail": null, "continuous": false, "current": false}));
     let none = contract_choices_json("AAPL", at(2026, 12, 21));
     assert_eq!(none["choices"], serde_json::json!([]));

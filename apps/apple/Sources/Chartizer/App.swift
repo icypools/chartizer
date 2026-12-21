@@ -475,29 +475,15 @@ struct WatchlistView: View {
                             .listRowBackground(Capsule().fill(sym == store.selectedSymbol ? Color.accentColor.opacity(0.22) : .clear)
                                 .padding(.horizontal, 4).padding(.vertical, 1))
                             .contextMenu {
-                                Button("Compare with Current Chart") { store.addCompare(sym) }
-                                FlagMenuItems(symbol: sym)
-                                if store.currentList?.isPortfolios == true {
-                                    // The Portfolios list follows the saved portfolios: they're edited in their panel.
-                                    Button("Edit Portfolio…") { store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio") }
-                                } else {
-                                if FuturesInfo.of(sym) != nil, !ContractChoices.of(sym).isEmpty {
-                                    Menu("Contract") { ContractMenuItems(symbol: sym) { store.switchContract(row: sym, to: $0) } }
-                                }
-                                let sections = store.currentList?.sections ?? []
-                                if !sections.isEmpty {
-                                    Menu("Move to Section") {
-                                        ForEach(sections, id: \.self) { sec in
-                                            Button(sec.capitalized) { store.editCurrentList { $0.move(sym, toSection: sec) } }
-                                                .disabled(store.currentList?.section(of: sym) == sec)
-                                        }
-                                        Divider()
-                                        Button("End of List") { store.editCurrentList { $0.move(sym, toSection: nil) } }
+                                // The core's row menu (menus.rs), the same items on every platform.
+                                CoreMenuItems(items: store.rowMenu(sym, drag: true)) { id in
+                                    if store.runRowMenu(id, sym) { return }
+                                    switch id {
+                                    case "flagColors": store.flagColorsShown = true
+                                    case "editPortfolio": store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio")
+                                    case "addSectionAbove": sectionEdit = SectionEdit(old: nil, before: sym)
+                                    default: break
                                     }
-                                }
-                                Button("Add Section Above…") { sectionEdit = SectionEdit(old: nil, before: sym) }
-                                Divider()
-                                Button("Remove \(SymbolMap.display(sym))") { store.removeSymbol(sym) }
                                 }
                             }
                     }
@@ -734,13 +720,16 @@ struct SectionHeader: View {
         .contextMenu { menuItems }
     }
 
-    @ViewBuilder private var menuItems: some View {
-        Button(store.isCollapsed(name) ? "Expand" : "Collapse") { store.toggleCollapsed(name) }
-        Button("Rename…") { draft = name.capitalized; renaming = true; focused = true }
-        Button("Add Section…") { onEdit(.init(old: nil)) }
-        Divider()
-        Button("Remove Section (Keep Tickers)") { store.editCurrentList { $0.removeSection(name) } }
-        Button("Delete Section and Its Tickers", role: .destructive) { store.editCurrentList { $0.deleteSectionAndTickers(name) } }
+    /// The core's section menu (menus.rs), the same items on every platform.
+    private var menuItems: some View {
+        CoreMenuItems(items: store.sectionMenu(name)) { id in
+            if store.runSectionMenu(id, name) { return }
+            switch id {
+            case "rename": draft = name.capitalized; renaming = true; focused = true
+            case "addSection": onEdit(.init(old: nil))
+            default: break
+            }
+        }
     }
 
     private func commit() {
