@@ -60,11 +60,16 @@ fn save_layers(state: &Shared, layers: &Value) {
     crate::prefs::apply_all(state, &json!({"chart.layers": layers}));
 }
 
-/// The action the chart menu's items run (installed once on the window): "win.chart-menu" with the core's item id.
+/// The actions the chart's and the legend's menu items run (installed once on the window): "win.chart-menu" with
+/// the core's item id, "win.legend-menu" with "<key>|<id>".
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
     let a = gio::SimpleAction::new("chart-menu", Some(glib::VariantTy::STRING));
     let (st, u) = (state.clone(), ui.clone());
     a.connect_activate(move |_, v| run(&st, &u, &v.and_then(|v| v.get::<String>()).unwrap_or_default()));
+    ui.actions.add_action(&a);
+    let a = gio::SimpleAction::new("legend-menu", Some(glib::VariantTy::STRING));
+    let (st, u) = (state.clone(), ui.clone());
+    a.connect_activate(move |_, v| run_legend(&st, &u, &v.and_then(|v| v.get::<String>()).unwrap_or_default()));
     ui.actions.add_action(&a);
 }
 
@@ -107,6 +112,48 @@ fn run(state: &Shared, ui: &Rc<Ui>, id: &str) {
     state.borrow_mut().s.command(&cmd);
     settings::save(state);
     crate::grid::sync_ui(state, ui);
+}
+
+/// A legend line's menu (menus.rs `legend`) for `key`, pointing at (x, y) in the legend rows' box.
+pub fn legend_menu(state: &Shared, ui: &Rc<Ui>, key: &str, x: f64, y: f64) {
+    let items = state.borrow_mut().s.command(&json!({"cmd":"legendMenu","key":key}))["items"].clone();
+    let k = key.to_string();
+    let menu = crate::lists::core_menu(&items, &|id| Some(("win.legend-menu", format!("{k}|{id}"))));
+    let pop = gtk::PopoverMenu::from_model(Some(&menu));
+    pop.set_parent(&ui.legend_rows);
+    pop.set_has_arrow(false);
+    pop.set_halign(gtk::Align::Start);
+    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    pop.connect_closed(|p| {
+        let p = p.clone();
+        glib::idle_add_local_once(move || p.unparent());
+    });
+    pop.popup();
+}
+
+/// Runs a legend menu's item ("<key>|<id>"): its own items, else the chart menu's (visual order, remove).
+fn run_legend(state: &Shared, ui: &Rc<Ui>, arg: &str) {
+    let Some((key, id)) = arg.split_once('|') else { return };
+    let key = if key.starts_with("ma:") { "ma" } else { key };
+    match id {
+        "paneUp" | "paneDown" => {
+            let dir = if id == "paneUp" { "up" } else { "down" };
+            crate::control::run_own(state, ui, json!({"command":"move_pane","args":{"id":key.trim_start_matches("st:"),"direction":dir}}));
+        }
+        "settings" => crate::settings::open(state, ui, if key == "ma" { "averages" } else { "studies" }),
+        "toggleHidden" => {
+            {
+                let mut st = state.borrow_mut();
+                let hide = !st.s.prefs.is_hidden(key);
+                st.s.prefs.set_hidden(key, hide);
+                st.s.recompute();
+            }
+            crate::prefs::save(state);
+            crate::legend::refresh(state, ui);
+            ui.area.queue_draw();
+        }
+        _ => run(state, ui, id),
+    }
 }
 
 /// The chart's menu at (x, y) (the drawing area's coordinates; `lx`, `ly` the active chart's own).

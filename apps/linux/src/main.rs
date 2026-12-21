@@ -1190,6 +1190,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     area.add_controller(click);
     // Right-click: the chart's menu (visual order, remove, reset view).
     series::install(&state, &ui);
+    legend::install(&state, &ui);
     let right = gtk::GestureClick::builder().button(3).build();
     {
         let (state, ui) = (state.clone(), ui.clone());

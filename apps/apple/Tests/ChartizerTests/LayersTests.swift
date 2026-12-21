@@ -36,6 +36,5 @@ final class LayersTests: XCTestCase {
         let p = ["volume", "price", "drawings"]
         XCTAssertEqual(Layers.resolve(["price", "volume"], present: p, studies: []), ["price", "volume", "drawings"])
         XCTAssertEqual(Layers.resolve([], present: p, studies: []), p)
-        XCTAssertEqual(Layers.title("st:\(vp.id)", studies: [vp]), "Bollinger Bands")
     }
 }

@@ -56,8 +56,7 @@ pub fn set_folded(on: bool) {
 
 /// The rows' box and the fold button under it, for the legend box.
 pub fn widgets() -> (gtk::Box, gtk::Button) {
-    let rows = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(10).build();
-    rows.set_can_target(false);
+    let rows = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(10).halign(gtk::Align::Start).build();
     let fold = gtk::Button::builder().css_classes(["flat", "caption", "dim-label", "legend-fold"]).halign(gtk::Align::Start).margin_start(6).visible(false).build();
     fold.connect_clicked(|_| set_folded(!folded()));
     (rows, fold)
@@ -88,22 +87,27 @@ pub fn show(ui: &Ui, s: &Session) {
     let v = s.legend_rows();
     let rows = v["rows"].as_array().cloned().unwrap_or_default();
     let fold = folded() && !rows.is_empty();
-    let mut lines: Vec<String> = if fold { vec![] } else { rows.iter().map(markup).collect() };
-    lines.extend(v["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).map(esc));
+    // Each line with the key of what it shows (the events' lines have none).
+    let mut lines: Vec<(String, &str)> = if fold { vec![] } else { rows.iter().map(|r| (markup(r), r["key"].as_str().unwrap_or(""))).collect() };
+    lines.extend(v["events"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).map(|e| (esc(e), "")));
     // One label a line, kept between updates (the crosshair moves them many times a second).
     let mut child = ui.legend_rows.first_child();
-    for line in &lines {
+    for (line, key) in &lines {
         let label = match child.clone().and_downcast::<gtk::Label>() {
             Some(l) => l,
             None => {
                 let l = gtk::Label::builder().xalign(0.0).halign(gtk::Align::Start).use_markup(true).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["numeric", "caption"]).build();
-                l.set_can_target(false);
                 ui.legend_rows.append(&l);
                 l
             }
         };
         if label.label() != line.as_str() {
             label.set_markup(line);
+        }
+        // A line of something on the chart takes clicks (install); an event's lets them through to the chart.
+        if label.widget_name() != *key {
+            label.set_widget_name(key);
+            label.set_can_target(!key.is_empty());
         }
         child = label.next_sibling();
     }
@@ -125,6 +129,42 @@ pub fn show(ui: &Ui, s: &Session) {
         }
         ui.legend_fold.set_child(Some(&b));
         ui.legend_fold.set_tooltip_text(Some(tip));
+    }
+}
+
+/// A click on a legend line selects what it shows (drawn stronger), as on the Mac; a right-click opens its menu
+/// (menus.rs `legend`, series.rs runs it). The line's widget name is its key.
+pub fn install(state: &crate::Shared, ui: &Rc<Ui>) {
+    let g = gtk::GestureClick::builder().button(0).build();
+    let (st, u) = (state.clone(), ui.clone());
+    g.connect_pressed(move |g, _, x, y| {
+        let Some(label) = u.legend_rows.pick(x, y, gtk::PickFlags::DEFAULT).and_then(|w| w.ancestor(gtk::Label::static_type()).or(Some(w))) else { return };
+        let key = label.widget_name().to_string();
+        if key.is_empty() || !label.is::<gtk::Label>() {
+            return;
+        }
+        g.set_state(gtk::EventSequenceState::Claimed);
+        st.borrow_mut().s.command(&json!({"cmd": "selectSeries", "key": key}));
+        u.area.queue_draw();
+        if g.current_button() == 3 {
+            crate::series::legend_menu(&st, &u, &key, x, y);
+        }
+    });
+    ui.legend_rows.add_controller(g);
+    // Debug hook CHARTIZER_LEGEND_MENU=<n>: the menu of the legend's n-th line (from 1), once the chart shows.
+    if let Some(n) = crate::env("CHARTIZER_LEGEND_MENU").and_then(|n| n.parse::<usize>().ok()) {
+        let (st, u) = (state.clone(), ui.clone());
+        crate::ci::after(std::time::Duration::from_millis(2500), move || {
+            let mut w = u.legend_rows.first_child();
+            for _ in 1..n {
+                w = w.and_then(|w| w.next_sibling());
+            }
+            if let Some(w) = w.filter(|w| !w.widget_name().is_empty()) {
+                let key = w.widget_name().to_string();
+                st.borrow_mut().s.command(&json!({"cmd": "selectSeries", "key": key}));
+                crate::series::legend_menu(&st, &u, &key, 40.0, w.compute_bounds(&u.legend_rows).map(|b| b.y() as f64 + 8.0).unwrap_or(8.0));
+            }
+        });
     }
 }
 

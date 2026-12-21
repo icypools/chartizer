@@ -24,6 +24,8 @@ Where each platform stands: [parity.md](parity.md).
   (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
 - The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
   can sit above the chart; drag a divider to resize
+- A legend line's menu (right-click on the desktops, long-press on the iPhone, ⋮ on Android's selection bar) is the
+  core's (menus.rs `legend`): Move Pane Up / Down, Settings…, Hide / Show, Visual Order, Arrange All, Remove
 - The chart's menu is the core's (menus.rs `chart`) on every platform: Delete Drawing, Visual Order, Arrange All
   (Front to Back), Remove <what's under the pointer>, then Reset Chart View, Anchor VWAP Here, Move Price Chart Up /
   Down and Remove All Compares, each only where it applies

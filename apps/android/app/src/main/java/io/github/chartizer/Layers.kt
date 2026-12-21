@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -69,7 +70,7 @@ private fun ChartModel.hiddenNow(): JSONArray =
 /** prefs.json "chart.hidden" from the chart's (after a built-in indicator was removed). */
 fun ChartModel.syncHiddenPref() = setPref(JSONObject().put("chart.hidden", hiddenNow()))
 
-/** Shows or hides a built-in indicator ("ma", "volume"), saved in prefs.json "chart.hidden". */
+/** Shows or hides what's on the chart ("ma", "volume", "st:<id>"), saved in prefs.json "chart.hidden". */
 fun ChartModel.setBuiltinShown(key: String, shown: Boolean) {
     val now = hiddenNow()
     val next = JSONArray((0 until now.length()).map { now.getString(it) }.filter { it != key } + if (shown) emptyList() else listOf(key))
@@ -108,47 +109,46 @@ fun ChartModel.runChartMenu(id: String) {
     }
 }
 
-/** The selection's bar over the chart: its name, Visual order, Remove and Deselect. */
+/** The selection's bar over the chart: its name, its legend menu (menus.rs `legend`: Settings…, Hide, Visual Order,
+ *  Arrange All, Remove), Remove and Deselect. `onSettings(ma)` opens the indicator (or moving-average) settings. */
 @Composable
-fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier) {
+fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (Boolean) -> Unit) {
     val key = model.selectedSeries ?: return
     val title = remember(key, model.version) { model.seriesTitle(key) }
-    var order by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, tonalElevation = 4.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
-            val inOrder = remember(key, model.version) { model.layers().optJSONArray("items")?.let { a -> (0 until a.length()).any { a.getJSONObject(it).optString("key") == key || (key.startsWith("ma:") && a.getJSONObject(it).optString("key") == "ma") } } == true }
-            if (inOrder) Box {
-                IconButton(onClick = { order = true }) { Icon(Icons.Filled.Layers, "Visual order") }
-                VisualOrderMenu(model, if (key.startsWith("ma:")) "ma" else key, order) { order = false }
-            }
             TextButton(onClick = { model.removeSeries(key) }) {
                 Icon(Icons.Filled.Delete, null)
                 Spacer(Modifier.width(4.dp))
                 Text("Remove")
+            }
+            Box {
+                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    val items = remember(key, model.version, more) {
+                        model.cmd("legendMenu", "key" to key)?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
+                    }
+                    CoreMenuItems(items, close = { more = false }, run = { id -> model.runLegendMenu(key, id, onSettings) })
+                }
             }
             IconButton(onClick = { model.selectSeries(null) }) { Icon(Icons.Filled.Close, "Deselect") }
         }
     }
 }
 
-/** "Visual order: <item>": the four moves (those it can make), and Reset order when the order was changed. */
-@Composable
-fun VisualOrderMenu(model: ChartModel, key: String, open: Boolean, onDismiss: () -> Unit) {
-    if (!open) return
-    val l = model.layers()
-    val items = l.optJSONArray("items") ?: JSONArray()
-    val item = (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { it.optString("key") == key } ?: return
-    DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
-        Text("Visual order: ${item.optString("title")}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-        for ((mv, name) in layerMoves) {
-            DropdownMenuItem(text = { Text(name) }, leadingIcon = { Icon(moveIcon(mv), null) }, enabled = item.optJSONObject("moves")?.optBoolean(mv) == true,
-                onClick = { onDismiss(); model.moveLayer(key, mv) })
+/** Runs a legend menu's item for `key`: its own items, else the chart menu's (visual order, remove). */
+fun ChartModel.runLegendMenu(key: String, id: String, onSettings: (Boolean) -> Unit) {
+    val k = if (key.startsWith("ma:")) "ma" else key
+    when (id) {
+        "paneUp", "paneDown" -> menuTool("move_pane", JSONObject().put("id", k.removePrefix("st:")).put("direction", if (id == "paneUp") "up" else "down"))
+        "settings" -> onSettings(k == "ma")
+        "toggleHidden" -> {
+            val now = commandOn(handle, JSONObject().put("cmd", "prefs"))?.optJSONArray("chart.hidden") ?: JSONArray()
+            setBuiltinShown(k, (0 until now.length()).any { now.getString(it) == k })
         }
-        if (l.optBoolean("custom")) {
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Reset Order") }, onClick = { onDismiss(); model.moveLayer(null, null) })
-        }
+        else -> runChartMenu(id)
     }
 }
 

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -53,7 +54,11 @@ public sealed partial class MainWindow
         {
             foreach (var r in rows)
             {
-                var t = new TextBlock { FontSize = 12, IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = (bool?)r?["hidden"] == true ? 0.4 : 1 };
+                // A click selects what the line shows (drawn stronger); a right-click opens its menu.
+                var key = (string?)r?["key"] ?? "";
+                var t = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = (bool?)r?["hidden"] == true ? 0.4 : 1, Tag = key };
+                t.Tapped += (_, e) => { SelectSeries(key); e.Handled = true; };
+                t.RightTapped += (_, e) => { SelectSeries(key); LegendMenu(key).ShowAt(t, e.GetPosition(t)); e.Handled = true; };
                 t.Inlines.Add(new Run { Text = (string?)r?["title"] ?? "", Foreground = Secondary });
                 foreach (var x in r?["values"] as JsonArray ?? new JsonArray())
                 {
@@ -84,6 +89,31 @@ public sealed partial class MainWindow
     }
 
     private void LegendFold_Click(object sender, RoutedEventArgs e) => SetLegendFolded(!LegendFolded);
+
+    /// <summary>A legend line's menu (menus.rs `legend`): its own items here, the rest as the chart menu's.</summary>
+    private MenuFlyout LegendMenu(string key)
+    {
+        var items = Cmd(new { cmd = "legendMenu", key })?["items"];
+        var k = key.StartsWith("ma:") ? "ma" : key;
+        return CoreMenu(items, id =>
+        {
+            switch (id)
+            {
+                case "paneUp": MenuTool("move_pane", new JsonObject { ["id"] = k[3..], ["direction"] = "up" }); break;
+                case "paneDown": MenuTool("move_pane", new JsonObject { ["id"] = k[3..], ["direction"] = "down" }); break;
+                case "settings": OpenChartSettings(k == "ma" ? 1 : 0); break;
+                case "toggleHidden":
+                    var hidden = (Cmd(new { cmd = "prefs" })?["chart.hidden"]?.AsArray() ?? new JsonArray()).Select(x => (string?)x).Where(x => x != null).ToList();
+                    if (!hidden.Remove(k)) hidden.Add(k);
+                    SetPref(new JsonObject { ["chart.hidden"] = new JsonArray(hidden.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()) });
+                    shownLegendRows = null;
+                    ShowLegend();
+                    Canvas.Invalidate();
+                    break;
+                default: RunChartMenu(id); break;
+            }
+        });
+    }
 
     /// <summary>The zone's short name under the price axis ("ET"; your own zone under it when the axis shows both).</summary>
     private void ShowZoneCorner(JsonNode? v)

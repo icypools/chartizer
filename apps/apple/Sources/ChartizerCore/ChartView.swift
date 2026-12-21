@@ -1317,35 +1317,19 @@ struct ChartView: View {
         return s == key || (key == "ma" && s.hasPrefix("ma:"))
     }
 
-    /// "Visual order" submenu: bring a price-chart layer forward or send it back.
-    /// A legend line's right-click (long-press) menu.
+    /// A legend line's right-click (long-press) menu (menus.rs `legend`).
     private func legendMenu(_ key: String) -> [MenuEntry] {
-        var m: [MenuEntry] = []
-        if key.hasPrefix("st:"), let st = studies.first(where: { "st:\($0.id)" == key }) {
-            if !st.kind.overlay, paneEditable, let k = paneStudies.firstIndex(where: { $0.id == st.id }) {
-                let pos = k < panesAbove ? k : k + 1, n = paneStudies.count + 1
-                m += [.action("Move Pane Up", enabled: pos > 0) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: -1) } },
-                      .action("Move Pane Down", enabled: pos < n - 1) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: 1) } },
-                      .divider]
+        let items = core.command(["cmd": "legendMenu", "key": key, "editable": paneEditable])["items"] as? [[String: Any]] ?? []
+        return CoreMenuItems.entries(items) { id in
+            let st = studies.first { "st:\($0.id)" == key }
+            switch id {
+            case "paneUp", "paneDown":
+                if let st { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: id == "paneUp" ? -1 : 1) } }
+            case "settings": if let st { studySettings = st.id } else { showMASettings = true }
+            case "toggleHidden": onToggleHidden(key.hasPrefix("ma:") ? "ma" : key)
+            default: runChartMenu(id)
             }
-            m += [.action("Settings…") { studySettings = st.id },
-                  .action(studyVisible(st) ? "Hide" : "Show") { onToggleHidden(key) }]
-            if paneEditable, layerKeys.contains(key) { m += [visualOrderEntry(key), arrangeEntry(marking: key)] }
-            m.append(.action("Remove \(st.kind.short)", icon: "trash", destructive: true) { removeStudySafely(st.id) })
-            return m
         }
-        // Right-click (long-press on the phone): visual order, for what's drawn on the price chart.
-        if paneEditable, layerKeys.contains(key) { m += [visualOrderEntry(key), arrangeEntry(marking: key)] }
-        if key == "ma" {
-            m += [.action("Settings…") { showMASettings = true },
-                  .action(hidden.contains("ma") ? "Show" : "Hide") { onToggleHidden("ma") }]
-        } else if key == "volume" {
-            m.append(.action(hidden.contains("volume") ? "Show" : "Hide") { onToggleHidden("volume") })
-        }
-        if paneEditable, key.hasPrefix("cmp:") || key == "volume" || key == "ma" {
-            m.append(.action(key == "ma" ? "Remove Moving Averages" : key == "volume" ? "Remove Volume" : "Remove", icon: "trash", destructive: true) { removeSeries(key) })
-        }
-        return m
     }
 
     /// The chart's right-click menu (menus.rs `chart`, from the session: what's under the pointer), built when it
@@ -1375,44 +1359,6 @@ struct ChartView: View {
         case "clearCompares": onRemoveAllCompares()
         default: break
         }
-    }
-
-    /// Everything on the price chart, front to back, grouped like the legend (the averages as one row, each indicator
-    /// its own row), each with its moves; the item that was right-clicked is marked.
-    private func arrangeEntry(marking target: String) -> MenuEntry {
-        let order = Array(store.resolvedLayers.reversed())
-        var rows: [MenuEntry] = order.map { key in
-            let title = (key == target ? "✓ " : "") + layerTitle(key)
-            return .submenu(title, moves(key))
-        }
-        if !store.layerOrder.isEmpty { rows += [.divider, .action("Reset Order") { store.layerOrder = [] }] }
-        return .submenu("Arrange All (Front to Back)", rows)
-    }
-
-    /// A layer's name as the legend shows it: "8 MAs", "VWAP Session", "Compare MSFT".
-    private func layerTitle(_ key: String) -> String {
-        if key == "ma" { return "\(averages.count) MAs" }
-        if key.hasPrefix("st:"), let st = studies.first(where: { "st:\($0.id)" == key }) { return st.title }
-        return Layers.title(key, studies: store.studies)
-    }
-
-    private func moves(_ key: String) -> [MenuEntry] {
-        LayerMove.allCases.map { mv in
-            .action(mv.title, icon: mv.icon, enabled: Layers.canMove(store.layerOrder, key: key, mv, present: store.presentLayers, studies: store.studies)) {
-                store.moveLayer(key, mv)
-            }
-        }
-    }
-
-    /// "Visual order: <item>" with the four moves (and Reset order).
-    private func visualOrderEntry(_ key: String) -> MenuEntry {
-        var items: [MenuEntry] = LayerMove.allCases.map { mv in
-            .action(mv.title, icon: mv.icon, enabled: Layers.canMove(store.layerOrder, key: key, mv, present: store.presentLayers, studies: store.studies)) {
-                store.moveLayer(key, mv)
-            }
-        }
-        if !store.layerOrder.isEmpty { items += [.divider, .action("Reset Order") { store.layerOrder = [] }] }
-        return .submenu("Visual Order: \(layerTitle(key))", items)
     }
 
     /// Mac: notes when a menu opens and closes (see ChartRef.menuOpen).

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -138,6 +139,13 @@ public sealed partial class MainWindow
         }
         else if (Environment.GetEnvironmentVariable("CHARTIZER_SELECT_SERIES") is { Length: > 0 } key) SelectSeries(key);
         // =scanpane: the menu over the first indicator pane found up from the bottom of the chart.
+        // CHARTIZER_LEGEND_MENU=<n>: the menu of the legend's n-th line (counted from 1).
+        if (int.TryParse(Environment.GetEnvironmentVariable("CHARTIZER_LEGEND_MENU"), out var line)
+            && LegendRows.Children.OfType<TextBlock>().Where(t => t.Tag is string { Length: > 0 }).ElementAtOrDefault(line - 1) is { } row)
+        {
+            SelectSeries((string)row.Tag);
+            LegendMenu((string)row.Tag).ShowAt(row, new Windows.Foundation.Point(20, 8));
+        }
         if (Environment.GetEnvironmentVariable("CHARTIZER_CHART_MENU") == "scanpane")
         {
             lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);

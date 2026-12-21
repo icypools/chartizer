@@ -211,7 +211,7 @@
                 <StackPanel x:Name="LegendPanel" Margin="12,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Spacing="2">
                     <TextBlock x:Name="Legend" FontFamily="Segoe UI Variable Text" FontSize="13" IsHitTestVisible="False" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                     <!-- The indicator rows and the chevron that folds them (MainWindow.Legend.cs). -->
-                    <StackPanel x:Name="LegendRows" Spacing="1" IsHitTestVisible="False" />
+                    <StackPanel x:Name="LegendRows" Spacing="1" HorizontalAlignment="Left" />
                     <Button x:Name="LegendFold" Click="LegendFold_Click" Visibility="Collapsed" Padding="4,1" MinWidth="0" MinHeight="0"
                             Background="Transparent" BorderThickness="0" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel x:Name="CompareChips" Orientation="Horizontal" Spacing="12" />

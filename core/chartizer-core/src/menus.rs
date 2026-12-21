@@ -192,27 +192,9 @@ pub fn chart(v: &Value) -> Value {
     if v["drawing"] == true {
         top.push(json!({"id": "deleteDrawing", "label": "Delete Drawing", "icon": "trash", "destructive": true}));
     }
-    let items: Vec<&Value> = v["layers"]["items"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
-    let custom = v["layers"]["custom"] == true;
     let target = v["target"].as_str().unwrap_or("price");
     if editable {
-        if let Some(t) = items.iter().find(|i| i["key"] == target) {
-            let title = t["title"].as_str().unwrap_or("");
-            top.push(json!({"id": "visualOrder", "label": format!("Visual Order: {title}"), "icon": "layers", "items": layer_moves(target, &t["moves"], custom)}));
-            let mut all: Vec<Value> = items
-                .iter()
-                .map(|i| {
-                    let key = i["key"].as_str().unwrap_or("");
-                    let mark = if key == target { "✓ " } else { "" };
-                    json!({"id": format!("arrange:{key}"), "label": format!("{mark}{}", i["title"].as_str().unwrap_or(key)), "items": layer_moves(key, &i["moves"], false)})
-                })
-                .collect();
-            if custom {
-                all.push(sep());
-                all.push(item("layerReset", "Reset Order"));
-            }
-            top.push(json!({"id": "arrange", "label": "Arrange All (Front to Back)", "items": all}));
-        }
+        top.extend(order_items(target, &v["layers"]));
         if let Some(key) = v["remove"]["key"].as_str() {
             top.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {}", v["remove"]["title"].as_str().unwrap_or(key)), "icon": "trash", "destructive": true}));
         }
@@ -236,6 +218,63 @@ pub fn chart(v: &Value) -> Value {
     }
     top.extend(rest);
     Value::Array(top)
+}
+
+/// The visual-order submenus for `key` (Visual Order: <it>, Arrange All with `key` marked), when it is drawn on the
+/// price chart (in `layers`, the session's "layers" answer).
+fn order_items(key: &str, layers: &Value) -> Vec<Value> {
+    let items: Vec<&Value> = layers["items"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let custom = layers["custom"] == true;
+    let Some(t) = items.iter().find(|i| i["key"] == key) else { return vec![] };
+    let title = t["title"].as_str().unwrap_or("");
+    let mut all: Vec<Value> = items
+        .iter()
+        .map(|i| {
+            let k = i["key"].as_str().unwrap_or("");
+            let mark = if k == key { "✓ " } else { "" };
+            json!({"id": format!("arrange:{k}"), "label": format!("{mark}{}", i["title"].as_str().unwrap_or(k)), "items": layer_moves(k, &i["moves"], false)})
+        })
+        .collect();
+    if custom {
+        all.push(sep());
+        all.push(item("layerReset", "Reset Order"));
+    }
+    vec![
+        json!({"id": "visualOrder", "label": format!("Visual Order: {title}"), "icon": "layers", "items": layer_moves(key, &t["moves"], custom)}),
+        json!({"id": "arrange", "label": "Arrange All (Front to Back)", "items": all}),
+    ]
+}
+
+/// A legend line's menu (right-click on the desktops, long-press on the iPhone; Android's selection bar).
+/// `v`: `{"key": "st:<id>" | "ma" | "volume" | "cmp:<symbol>", "editable": bool, "hidden": bool, "short": the
+/// indicator's short name, "pane": {"up","down"} | null (an indicator in a pane of its own), "layers": the session's
+/// "layers" answer}`.
+pub fn legend(v: &Value) -> Value {
+    let key = v["key"].as_str().unwrap_or("");
+    let editable = v["editable"].as_bool() != Some(false);
+    let mut out = vec![];
+    if editable && v["pane"].is_object() {
+        out.push(json!({"id": "paneUp", "label": "Move Pane Up", "enabled": v["pane"]["up"] == true}));
+        out.push(json!({"id": "paneDown", "label": "Move Pane Down", "enabled": v["pane"]["down"] == true}));
+        out.push(sep());
+    }
+    if key.starts_with("st:") || key == "ma" {
+        out.push(item("settings", "Settings…"));
+    }
+    if !key.starts_with("cmp:") {
+        out.push(item("toggleHidden", if v["hidden"] == true { "Show" } else { "Hide" }));
+    }
+    if editable {
+        out.extend(order_items(key, &v["layers"]));
+        let what = match key {
+            "ma" => "Moving Averages".to_string(),
+            "volume" => "Volume".to_string(),
+            k if k.starts_with("cmp:") => format!("Compare {}", &k[4..]),
+            _ => v["short"].as_str().unwrap_or("").to_string(),
+        };
+        out.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {what}"), "icon": "trash", "destructive": true}));
+    }
+    Value::Array(out)
 }
 
 #[cfg(test)]
@@ -299,6 +338,21 @@ mod tests {
         assert_eq!(ids(&d)[..3], ["deleteDrawing", "visualOrder", "arrange"]);
         let p = chart(&json!({"editable": false, "layers": layers, "anchor": {"time": 1.0}, "compares": true}));
         assert_eq!(ids(&p), ["resetView", "clearCompares"]);
+    }
+
+    #[test]
+    fn legend_menu() {
+        let layers = json!({"items": [{"key": "st:b", "title": "Bollinger Bands", "moves": {"front": false, "forward": false, "backward": true, "back": true}}], "custom": false});
+        let bb = legend(&json!({"key": "st:b", "short": "BB", "layers": layers}));
+        assert_eq!(ids(&bb), ["settings", "toggleHidden", "visualOrder", "arrange", "remove:st:b"]);
+        assert_eq!(bb[4]["label"], "Remove BB");
+        let rsi = legend(&json!({"key": "st:r", "short": "RSI", "hidden": true, "pane": {"up": true, "down": false}, "layers": layers}));
+        assert_eq!(ids(&rsi), ["paneUp", "paneDown", "-", "settings", "toggleHidden", "remove:st:r"]);
+        assert_eq!(rsi[4]["label"], "Show");
+        assert_eq!(rsi[1]["enabled"], false);
+        assert_eq!(ids(&legend(&json!({"key": "cmp:MSFT"}))), ["remove:cmp:MSFT"]);
+        assert_eq!(ids(&legend(&json!({"key": "volume", "editable": false}))), ["toggleHidden"]);
+        assert_eq!(legend(&json!({"key": "ma"}))[2]["label"], "Remove Moving Averages");
     }
 
     #[test]

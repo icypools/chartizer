@@ -743,7 +743,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             }
             if (model.version >= 0 && model.cells.size <= 1) SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp))
             if (model.cells.size <= 1) ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)
-            SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
+            SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { ma -> settingsPage = if (ma) 1 else 0 }
             if (drawing) DrawingTools(model, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), moreOpen = popup == "draw-tools")
             if (query.isNotBlank()) SearchResults(model, query, demo, Modifier.align(Alignment.TopCenter), onFirst = { firstHit = it }) { sym ->
                 query = ""

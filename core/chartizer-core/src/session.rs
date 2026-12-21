@@ -287,8 +287,10 @@ impl Session {
         let margin = self.prefs.right_margin;
         let shading = self.chart.ext_session;
         let bubbles = self.prefs.events;
+        let hidden = self.prefs.hidden.clone();
         self.prefs.apply(v);
-        if bubbles != self.prefs.events {
+        // What's drawn follows the event bubbles and what's hidden (worked out in recompute).
+        if bubbles != self.prefs.events || hidden != self.prefs.hidden {
             self.recompute();
         }
         self.apply_theme();
@@ -1359,6 +1361,25 @@ impl Session {
                 json!({"items": crate::menus::chart(&json!({
                     "editable": v["editable"].as_bool() != Some(false), "drawing": drawing, "target": target, "layers": layers,
                     "remove": remove, "anchor": anchor, "panes": {"above": above, "below": below}, "compares": !self.compare_symbols.is_empty(),
+                }))})
+            }
+            // A legend line's menu (menus::legend) for {key} ("ma:<id>" counts as "ma"); "editable": false for a
+            // preview cell.
+            "legendMenu" => {
+                let key = v["key"].as_str().unwrap_or("");
+                let key = if key.starts_with("ma:") { "ma" } else { key }.to_string();
+                let study = key.strip_prefix("st:").and_then(|id| self.studies.iter().find(|r| r.id == id));
+                // An indicator in a pane of its own: its place among the panes and the price chart, top to bottom.
+                let pane = study.filter(|r| !r.study.kind.overlay()).map(|r| {
+                    let above = |r: &&crate::records::StudyRecord| r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
+                    let panes: Vec<&crate::records::StudyRecord> = self.studies.iter().filter(|r| !r.study.kind.overlay()).collect();
+                    let order: Vec<&str> = panes.iter().filter(|r| above(r)).map(|r| r.id.as_str()).chain([""]).chain(panes.iter().filter(|r| !above(r)).map(|r| r.id.as_str())).collect();
+                    let k = order.iter().position(|id| *id == r.id).unwrap_or(0);
+                    json!({"up": k > 0, "down": k + 1 < order.len()})
+                });
+                json!({"items": crate::menus::legend(&json!({
+                    "key": key, "editable": v["editable"].as_bool() != Some(false), "hidden": self.prefs.is_hidden(&key),
+                    "short": study.map(|r| r.study.kind.short()), "pane": pane, "layers": self.command(&json!({"cmd": "layers"})),
                 }))})
             }
             "layers" => {

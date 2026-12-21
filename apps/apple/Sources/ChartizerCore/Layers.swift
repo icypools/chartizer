@@ -8,22 +8,6 @@ import Foundation
 enum LayerMove: String, CaseIterable, Identifiable {
     case front, forward, backward, back
     var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .front: "Bring to Front"
-        case .forward: "Bring Forward"
-        case .backward: "Send Backward"
-        case .back: "Send to Back"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .front: "square.3.layers.3d.top.filled"
-        case .forward: "square.2.layers.3d.top.filled"
-        case .backward: "square.2.layers.3d.bottom.filled"
-        case .back: "square.3.layers.3d.bottom.filled"
-        }
-    }
 }
 
 enum Layers {
@@ -64,15 +48,5 @@ enum Layers {
     /// The order after moving `key`, or nil when it can't move that way.
     static func moved(_ order: [String], key: String, _ move: LayerMove, present: [String], studies: [Study]) -> [String]? {
         RustCore.layersMoved(order, key: key, move.rawValue, present: present, studies: studies) ?? nil
-    }
-
-    /// Whether `key` can move that way (for disabling menu items).
-    static func canMove(_ order: [String], key: String, _ move: LayerMove, present: [String], studies: [Study]) -> Bool {
-        moved(order, key: key, move, present: present, studies: studies) != nil
-    }
-
-    /// A key's name for people and agents.
-    static func title(_ key: String, studies: [Study]) -> String {
-        RustCore.layerTitle(key, studies: studies) ?? key
     }
 }
