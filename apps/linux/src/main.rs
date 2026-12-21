@@ -1332,6 +1332,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             "prefs" => prefs::open(&state, &ui),
             "shortcuts" => shortcuts::window(&ui.window).present(),
             "sync" => prefs::open_dialog(&state, &ui).set_visible_page_name("sync"),
+            "prefs-appearance" => prefs::open_dialog(&state, &ui).set_visible_page_name("appearance"),
+            "prefs-chart" => prefs::open_dialog(&state, &ui).set_visible_page_name("chart"),
             "data-sources" => prefs::open_dialog(&state, &ui).set_visible_page_name("data-sources"),
             "theme-edit" => themes::open_editor_hook(&state, &ui),
             "financials" => financials::open(&state, &ui),

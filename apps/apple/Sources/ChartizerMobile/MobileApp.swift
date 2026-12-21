@@ -761,14 +761,14 @@ struct MobileSettings: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .onAppear { store.settingsSection = s }
             }
-            .confirmationDialog("Reset all settings to defaults?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Reset", role: .destructive) {
+            .confirmationDialog(CoreSettings.reset["title"] as? String ?? "", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button(CoreSettings.reset["button"] as? String ?? "", role: .destructive) {
                     store.resetToDefaults()
                     store.showFuturesNames = Defaults.showFuturesNames
                     resets += 1
                 }
             } message: {
-                Text("Chart options, indicators, moving averages, timeframe and preferences go back to their defaults. Watchlists, drawings and saved layouts are kept.")
+                Text(CoreSettings.reset["message"] as? String ?? "")
             }
         }
     }

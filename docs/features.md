@@ -63,8 +63,10 @@ Where each platform stands: [parity.md](parity.md).
   share a theme as a JSON file. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
   (`create_theme`, `get_theme`, `update_theme`, `delete_theme`, `export_theme`, `import_theme`)
 - Light and dark mode: by default the app matches the system's light / dark mode (including Auto at sunset), showing
-  the theme's light or dark version, window included; or keep it always light or always dark. Settings → Appearance
-  can also mix themes (one's light version with another's dark) (`get_appearance`, `set_appearance`)
+  the theme's light or dark version, window included; or keep it always light or always dark (Settings → Appearance:
+  Match System, Always Light, Always Dark). It can also mix themes (one's light version with another's dark)
+  (`get_appearance`, `set_appearance`). Settings' General, Appearance and Chart pages are the core's rows
+  (settings_ui.rs) on all five, with the Mac's labels and help, and Reset to Defaults asks first everywhere
 
 ## Indicators
 

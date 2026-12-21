@@ -220,25 +220,24 @@ struct TimeZoneCornerButton: View {
 /// Settings row: the time zone, opening the picker.
 struct TimeZoneSettingRow: View {
     @Environment(Store.self) private var store
+    /// The core's label (settings_ui.rs); the "Also Show My Time Zone" switch is a row of its own there.
+    var label = "Time Zone"
     @StateVar private var show = false
     var body: some View {
         let sym = store.selectedSymbol ?? ""
         #if os(iOS)
         NavigationLink {
-            TimeZonePicker(symbol: sym).padding(.horizontal).navigationTitle("Time Zone")
+            TimeZonePicker(symbol: sym).padding(.horizontal).navigationTitle(label)
         } label: {
-            LabeledContent("Time Zone", value: ChartTimeZone.title(store.chartTimeZone, symbol: sym))
+            LabeledContent(label, value: ChartTimeZone.title(store.chartTimeZone, symbol: sym))
         }
-        Toggle("Also Show My Time Zone", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
         #else
-        LabeledContent("Time Zone") {
+        LabeledContent(label) {
             Button(ChartTimeZone.title(store.chartTimeZone, symbol: sym)) { show = true }
                 .popover(isPresented: $show) {
                     TimeZonePicker(symbol: sym, onDone: { show = false }).frame(width: 340, height: 440).environment(store)
                 }
         }
-        Toggle("Also Show My Time Zone", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
-            .help("A second row on the time axis and crosshair with the same times in this device's zone (intraday)")
         #endif
     }
 }

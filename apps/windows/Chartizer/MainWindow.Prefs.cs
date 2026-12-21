@@ -170,33 +170,11 @@ public sealed partial class MainWindow
 
     private void MoreSettings_Click(object sender, RoutedEventArgs e) => _ = OpenPrefs();
 
-    private async Task OpenPrefs()
+    /// <summary>The chart's time zone: search every zone, pick one.</summary>
+    private AutoSuggestBox ZoneBox(JsonNode r, JsonObject prefs)
     {
-        var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
-        var choices = Cmd(new { cmd = "choices" })!.AsObject();
-        var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
-        TextBlock Header(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
-
-        panel.Children.Add(Header("Appearance"));
-        ComboBox Combo(string header, List<(string id, string name)> items, string current, Action<string> set)
-        {
-            var c = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
-            foreach (var (_, n) in items) c.Items.Add(n);
-            c.SelectedIndex = Math.Max(0, items.FindIndex(i => i.id == current));
-            c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) set(items[c.SelectedIndex].id); };
-            return c;
-        }
-        var modes = choices["appearances"]!.AsArray().Select(a => ((string)a![0]!, (string)a[1]!)).ToList();
-        panel.Children.Add(Combo("Appearance", modes, (string?)prefs["appearance"] ?? "system", id => SetPref(new JsonObject { ["appearance"] = id })));
-        foreach (var (key, dark, title) in new[] { ("lightTheme", false, "Light Theme"), ("darkTheme", true, "Dark Theme") })
-        {
-            var items = choices["themes"]!.AsArray().Where(t => (bool?)t!["dark"] == dark).Select(t => ((string)t!["id"]!, (string)t["name"]!)).ToList();
-            panel.Children.Add(Combo(title, items, (string?)prefs[key] ?? "", id => SetPref(new JsonObject { [key] = id })));
-        }
-        AddThemesSection(panel, choices);
-
-        panel.Children.Add(Header("Time"));
-        var zone = new AutoSuggestBox { Header = "Time Zone", PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
+        var zone = new AutoSuggestBox { Header = (string?)r["label"], PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
+        ToolTipService.SetToolTip(zone, (string?)r["help"]);
         List<(string id, string title)> Zones(string q) =>
             Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray().Take(200).Select(z => ((string)z!["id"]!, (string)z["title"]!)).ToList();
         var shown = Zones("");
@@ -212,28 +190,87 @@ public sealed partial class MainWindow
         {
             var i = shown.FindIndex(z => z.title == (string)a.SelectedItem);
             if (i < 0) return;
-            SetPref(new JsonObject { ["chart.timeZone"] = shown[i].id });
+            SetPref(new JsonObject { [(string)r["key"]!] = shown[i].id });
             s.Text = "";
             s.PlaceholderText = (string?)Cmd(new { cmd = "prefs" })?["timeZoneTitle"];
         };
-        panel.Children.Add(zone);
-        ToggleSwitch Toggle(string header, string key, bool on, Action? after = null)
-        {
-            var t = new ToggleSwitch { Header = header, IsOn = on };
-            t.Toggled += (_, _) => { SetPref(new JsonObject { [key] = t.IsOn }); after?.Invoke(); };
-            return t;
-        }
-        panel.Children.Add(Toggle("Also Show My Time Zone (intraday, when it differs)", "chart.showLocalTime", (bool?)prefs["chart.showLocalTime"] ?? true));
-        panel.Children.Add(Toggle("Extended Hours (Pre- and Post-Market Bars)", "chart.eth", (bool?)prefs["chart.eth"] ?? true, () => Load(null, null)));
-        panel.Children.Add(Toggle("Earnings and dividend bubbles (the E and D bubbles along the bottom of the chart)", "chart.events", (bool?)prefs["chart.events"] ?? true, () => Canvas.Invalidate()));
-        panel.Children.Add(Toggle("Extended-hours price line (daily and longer charts: a dotted line with its own tag)", "chart.extPriceLine", (bool?)prefs["chart.extPriceLine"] ?? true, () => Canvas.Invalidate()));
-        var margin = new NumberBox { Header = "Right Margin (empty bars after the last one)", Minimum = 0, Maximum = 50, Value = (double?)prefs["chart.rightMargin"] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
-        margin.ValueChanged += (_, a) => { if (!double.IsNaN(a.NewValue)) SetPref(new JsonObject { ["chart.rightMargin"] = a.NewValue }); };
-        panel.Children.Add(margin);
+        return zone;
+    }
 
-        panel.Children.Add(Header("Watchlist"));
-        panel.Children.Add(Toggle("Show Futures Names", "watchlist.futuresNames", (bool?)prefs["watchlist.futuresNames"] ?? true));
-        panel.Children.Add(Toggle("Flash Price Changes", "flashTicks", (bool?)prefs["flashTicks"] ?? true));
+    private async Task OpenPrefs()
+    {
+        var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
+        var choices = Cmd(new { cmd = "choices" })!.AsObject();
+        var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
+        TextBlock Header(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
+
+        // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs), as headed groups.
+        var ui = Call(new JsonObject { ["fn"] = "settingsUi", ["platform"] = "windows", ["prefs"] = new JsonObject { ["appearance"] = (string?)prefs["appearance"] ?? "system" } })!;
+        // A label with the core's help under it, as Windows' Settings rows read.
+        object Label(JsonNode r)
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = (string?)r["label"] });
+            if ((string?)r["help"] is { } h)
+                sp.Children.Add(new TextBlock { Text = h, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap, MaxWidth = 480 });
+            return sp;
+        }
+        ComboBox Combo(JsonNode r, List<(string id, string name)> items, string current, Action<string> set)
+        {
+            var c = new ComboBox { Header = Label(r), HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = (bool?)r["enabled"] != false };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(c, (string?)r["label"]);
+            foreach (var (_, n) in items) c.Items.Add(n);
+            c.SelectedIndex = Math.Max(0, items.FindIndex(i => i.id == current));
+            c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) set(items[c.SelectedIndex].id); };
+            return c;
+        }
+        var themeRows = new List<(ComboBox box, string key)>();
+        foreach (var id in new[] { "general", "appearance", "chart" })
+        {
+            var page = ui["pages"]![id]!;
+            panel.Children.Add(Header((string?)page["title"] ?? id));
+            foreach (var r in page["rows"]!.AsArray())
+            {
+                var key = (string)r!["key"]!;
+                switch ((string?)r["kind"])
+                {
+                    case "toggle":
+                        var t = new ToggleSwitch { Header = Label(r), IsOn = (bool?)prefs[key] ?? true };
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, (string?)r["label"]);
+                        t.Toggled += (_, _) => { SetPref(new JsonObject { [key] = t.IsOn }); Canvas.Invalidate(); };
+                        panel.Children.Add(t);
+                        break;
+                    case "choice":
+                        var opts = r["choices"]!.AsArray().Select(a => ((string)a![0]!, (string)a[1]!)).ToList();
+                        panel.Children.Add(Combo(r, opts, (string?)prefs[key] ?? "", v =>
+                        {
+                            SetPref(new JsonObject { [key] = v });
+                            // The appearance rules out one theme row or the other.
+                            foreach (var (box, k) in themeRows) box.IsEnabled = !(v == "dark" && k == "lightTheme" || v == "light" && k == "darkTheme");
+                        }));
+                        break;
+                    case "theme":
+                        var dark = (bool?)r["dark"] == true;
+                        var items = choices["themes"]!.AsArray().Where(x => (bool?)x!["dark"] == dark).Select(x => ((string)x!["id"]!, (string)x["name"]!)).ToList();
+                        var cb = Combo(r, items, (string?)prefs[key] ?? "", v => SetPref(new JsonObject { [key] = v }));
+                        themeRows.Add((cb, key));
+                        panel.Children.Add(cb);
+                        break;
+                    case "stepper":
+                        var margin = new NumberBox { Header = Label(r), Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 50, Value = (double?)prefs[key] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(margin, (string?)r["label"]);
+                        margin.ValueChanged += (_, a) => { if (!double.IsNaN(a.NewValue)) SetPref(new JsonObject { [key] = a.NewValue }); };
+                        panel.Children.Add(margin);
+                        break;
+                    case "timeZone":
+                        panel.Children.Add(ZoneBox(r, prefs));
+                        break;
+                }
+            }
+            if ((string?)page["footer"] is { } f)
+                panel.Children.Add(new TextBlock { Text = f, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
+            if (id == "appearance") AddThemesSection(panel, choices);
+        }
 
         AddAIControlSection(panel);
         AddSyncSection(panel);
@@ -245,7 +282,7 @@ public sealed partial class MainWindow
             Title = "Settings",
             Content = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 16, 0) },
             PrimaryButtonText = "Done",
-            SecondaryButtonText = "Reset to Defaults",
+            SecondaryButtonText = "Reset to Defaults…",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };
@@ -257,6 +294,14 @@ public sealed partial class MainWindow
         if (await RunPendingDataSources()) return;
         if (result == ContentDialogResult.Secondary)
         {
+            // The core's question first, as on the Mac.
+            var confirm = ui["reset"]!;
+            var ask = new ContentDialog
+            {
+                Title = (string?)confirm["title"], Content = new TextBlock { Text = (string?)confirm["message"], TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
+            };
+            if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
             var reset = Cmd(new { cmd = "resetPrefs" })!;
             SetAIControl(false);
             ResetSync();

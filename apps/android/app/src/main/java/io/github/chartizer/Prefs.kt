@@ -1,5 +1,9 @@
 package io.github.chartizer
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -103,7 +107,12 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
     val p = model.prefs
     var editTheme by remember { mutableStateOf(if (startOnThemeEditor) model.themeForEditorHook() else null) }
     val choices = remember(p.toString(), customThemesRevision.intValue) { model.cmd("choices")?.let { JSONObject(it) } ?: JSONObject() }
-    var picker by remember { mutableStateOf<String?>(if (startOnZones) "zone" else null) }
+    var picker by remember { mutableStateOf<String?>(if (startOnZones) "chart.timeZone" else null) }
+    val ui = remember(p.optString("appearance")) {
+        call(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject().put("appearance", p.optString("appearance"))))
+            ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    }
+    var confirmReset by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     // Debug hook: popup=sync shows the Sync section (the end of the list).
     LaunchedEffect(startOnSync) {
@@ -111,86 +120,17 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
-        item { SectionTitle("Appearance") }
-        item {
-            val modes = choices.optJSONArray("appearances") ?: JSONArray()
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                for (i in 0 until modes.length()) {
-                    val m = modes.getJSONArray(i)
-                    SegmentedButton(
-                        selected = p.optString("appearance") == m.getString(0),
-                        onClick = { model.setPref(JSONObject().put("appearance", m.getString(0))) },
-                        shape = SegmentedButtonDefaults.itemShape(i, modes.length()),
-                    ) { Text(m.getString(1).replace("Always ", "").replace("Match ", "").replaceFirstChar { it.uppercase() }) }
-                }
+        // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs): its labels, order and help.
+        for (id in listOf("general", "appearance", "chart")) {
+            val page = ui.optJSONObject("pages")?.optJSONObject(id) ?: continue
+            item { SectionTitle(page.optString("title")) }
+            val rows = page.optJSONArray("rows") ?: JSONArray()
+            for (i in 0 until rows.length()) item { SettingsRow(model, rows.getJSONObject(i), choices) { picker = it } }
+            if (!page.isNull("footer")) item {
+                Text(page.optString("footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
-        }
-        for ((key, title) in listOf("lightTheme" to "Light Theme", "darkTheme" to "Dark Theme")) {
-            item {
-                val themes = choices.optJSONArray("themes") ?: JSONArray()
-                val name = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == p.optString(key) }?.optString("name") ?: ""
-                ListItem(headlineContent = { Text(title) }, supportingContent = { Text(name) }, modifier = Modifier.clickable { picker = key })
-            }
-        }
-        item { CustomThemesSection(model) { editTheme = it } }
-        item { SectionTitle("Time") }
-        item { ListItem(headlineContent = { Text("Time Zone") }, supportingContent = { Text(p.optString("timeZoneTitle")) }, modifier = Modifier.clickable { picker = "zone" }) }
-        item {
-            ListItem(
-                headlineContent = { Text("Also Show My Time Zone") },
-                supportingContent = { Text("Intraday charts, when it differs from the chart's") },
-                trailingContent = { Switch(p.optBoolean("chart.showLocalTime", true), { model.setPref(JSONObject().put("chart.showLocalTime", it)) }) },
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("Extended Hours") },
-                supportingContent = { Text("Pre- and post-market bars on intraday stock charts") },
-                trailingContent = {
-                    Switch(p.optBoolean("chart.eth", true), {
-                        model.setPref(JSONObject().put("chart.eth", it))
-                        scope.launch { model.load(null, null, demo) }
-                    })
-                },
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("Earnings and Dividend Bubbles") },
-                supportingContent = { Text("The E and D bubbles along the bottom of the chart (also in Indicators)") },
-                trailingContent = { Switch(p.optBoolean("chart.events", true), { model.setPref(JSONObject().put("chart.events", it)) }) },
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("Extended-Hours Price Line") },
-                supportingContent = { Text("Daily and longer charts: the pre-market / after-hours price as a dotted line with its own tag") },
-                trailingContent = { Switch(p.optBoolean("chart.extPriceLine", true), { model.setPref(JSONObject().put("chart.extPriceLine", it)) }) },
-            )
-        }
-        item {
-            val m = p.optInt("chart.rightMargin", 6)
-            ListItem(
-                headlineContent = { Text("Right Margin: $m bars") },
-                supportingContent = {
-                    Slider(m.toFloat(), { model.setPref(JSONObject().put("chart.rightMargin", Math.round(it))) }, valueRange = 0f..50f)
-                },
-            )
-        }
-        item { SectionTitle("Watchlist") }
-        item {
-            ListItem(
-                headlineContent = { Text("Show Futures Names") },
-                supportingContent = { Text("Contract and month under futures tickers, e.g. Corn · Dec 2026") },
-                trailingContent = { Switch(p.optBoolean("watchlist.futuresNames", true), { model.setPref(JSONObject().put("watchlist.futuresNames", it)) }) },
-            )
-        }
-        item {
-            ListItem(
-                headlineContent = { Text("Flash Price Changes") },
-                supportingContent = { Text("Tint a row green or red when its price ticks up or down") },
-                trailingContent = { Switch(p.optBoolean("flashTicks", true), { model.setPref(JSONObject().put("flashTicks", it)) }) },
-            )
+            if (id == "appearance") item { CustomThemesSection(model) { editTheme = it } }
         }
         item { SyncSection(model) }
         item { DataSourcesEntry(model) }
@@ -198,7 +138,20 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         item { DamagedFilesEntry(model) }
         item {
             Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                OutlinedButton(onClick = {
+                OutlinedButton(onClick = { confirmReset = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Reset to Defaults…") }
+            }
+        }
+    }
+    // The core's question first, as on the Mac.
+    if (confirmReset) {
+        val q = ui.optJSONObject("reset") ?: JSONObject()
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(q.optString("title")) },
+            text = { Text(q.optString("message")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
                     model.cmd("resetPrefs")?.let { model.applyPrefsAll(JSONObject(it)) }
                     // The saved indicator defaults go too (IndicatorDefaults.clearAll).
                     model.setStudyDefaults(null)
@@ -208,22 +161,74 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                     model.resetDataSources()
                     model.setPref(JSONObject())
                     scope.launch { model.load(null, null, demo) }
-                }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Reset to Defaults") }
-            }
-        }
+                }) { Text(q.optString("button"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+        )
     }
     when (val k = picker) {
-        "lightTheme", "darkTheme" -> {
-            val themes = choices.optJSONArray("themes") ?: JSONArray()
-            val list = (0 until themes.length()).map { themes.getJSONObject(it) }.filter { it.optBoolean("dark") == (k == "darkTheme") }
-            ChoiceSheet(if (k == "lightTheme") "Light Theme" else "Dark Theme", list.map { it.optString("id") to it.optString("name") }, p.optString(k), onDismiss = { picker = null }) {
+        "appearance" -> {
+            val row = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows")?.optJSONObject(0) ?: JSONObject()
+            val cs = row.optJSONArray("choices") ?: JSONArray()
+            ChoiceSheet(row.optString("label"), (0 until cs.length()).map { cs.getJSONArray(it).getString(0) to cs.getJSONArray(it).getString(1) }, p.optString(k), onDismiss = { picker = null }) {
                 model.setPref(JSONObject().put(k, it)); picker = null
             }
         }
-        "zone" -> ZoneSheet(model, onDismiss = { picker = null }) { model.setPref(JSONObject().put("chart.timeZone", it)); picker = null }
+        "lightTheme", "darkTheme" -> {
+            val themes = choices.optJSONArray("themes") ?: JSONArray()
+            val list = (0 until themes.length()).map { themes.getJSONObject(it) }.filter { it.optBoolean("dark") == (k == "darkTheme") }
+            val rows = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows") ?: JSONArray()
+            val title = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("key") == k }?.optString("label") ?: ""
+            ChoiceSheet(title, list.map { it.optString("id") to it.optString("name") }, p.optString(k), onDismiss = { picker = null }) {
+                model.setPref(JSONObject().put(k, it)); picker = null
+            }
+        }
+        "chart.timeZone" -> ZoneSheet(model, onDismiss = { picker = null }) { model.setPref(JSONObject().put("chart.timeZone", it)); picker = null }
         else -> {}
     }
     editTheme?.let { id -> key(id) { ThemeEditorSheet(model, id) { editTheme = null } } }
+}
+
+/** One of the core's rows (settings_ui.rs) as a Material list item bound to its prefs key; the help is the supporting text. */
+@Composable
+private fun SettingsRow(model: ChartModel, r: JSONObject, choices: JSONObject, pick: (String) -> Unit) {
+    val p = model.prefs
+    val key = r.optString("key")
+    val help: (@Composable () -> Unit)? = if (r.has("help")) ({ Text(r.optString("help")) }) else null
+    val enabled = r.optBoolean("enabled", true)
+    when (r.optString("kind")) {
+        "toggle" -> ListItem(
+            headlineContent = { Text(r.optString("label")) }, supportingContent = help,
+            trailingContent = { Switch(p.optBoolean(key, true), { model.setPref(JSONObject().put(key, it)) }) },
+        )
+        "choice" -> {
+            val cs = r.optJSONArray("choices") ?: JSONArray()
+            val name = (0 until cs.length()).map { cs.getJSONArray(it) }.firstOrNull { it.getString(0) == p.optString(key) }?.getString(1) ?: ""
+            ListItem(headlineContent = { Text(r.optString("label")) }, supportingContent = { Text(name) }, modifier = Modifier.clickable { pick(key) })
+        }
+        "theme" -> {
+            val themes = choices.optJSONArray("themes") ?: JSONArray()
+            val name = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == p.optString(key) }?.optString("name") ?: ""
+            val dim = if (enabled) 1f else 0.38f
+            ListItem(headlineContent = { Text(r.optString("label"), Modifier.alpha(dim)) }, supportingContent = { Text(name, Modifier.alpha(dim)) },
+                modifier = if (enabled) Modifier.clickable { pick(key) } else Modifier)
+        }
+        "stepper" -> {
+            val m = p.optInt(key, 6)
+            ListItem(
+                headlineContent = { Text("${r.optString("label")}: $m ${r.optString("unit")}".trimEnd()) },
+                supportingContent = {
+                    Column {
+                        help?.invoke()
+                        Slider(m.toFloat(), { model.setPref(JSONObject().put(key, Math.round(it))) },
+                            valueRange = r.optDouble("min", 0.0).toFloat()..r.optDouble("max", 50.0).toFloat())
+                    }
+                },
+            )
+        }
+        "timeZone" -> ListItem(headlineContent = { Text(r.optString("label")) }, supportingContent = { Text(p.optString("timeZoneTitle")) },
+            modifier = Modifier.clickable { pick(key) })
+    }
 }
 
 @Composable

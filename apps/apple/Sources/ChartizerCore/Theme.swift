@@ -300,12 +300,10 @@ private extension Array {
 enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
+    /// The core's label (settings_ui.rs): Match System, Always Light, Always Dark.
     var title: String {
-        switch self {
-        case .system: "Match System"
-        case .light: "Always Light"
-        case .dark: "Always Dark"
-        }
+        let rows = ((CoreSettings.ui["pages"] as? [String: Any])?["appearance"] as? [String: Any])?["rows"] as? [[String: Any]]
+        return (rows?.first?["choices"] as? [[String]])?.first { $0.first == rawValue }?.last ?? rawValue
     }
 }
 
@@ -501,20 +499,3 @@ struct ThemePicker: View {
     }
 }
 
-/// Settings rows: appearance, and the theme for light and for dark mode.
-struct AppearanceSettings: View {
-    @Environment(Store.self) private var store
-    var body: some View {
-        Picker("Appearance", selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
-            ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
-        }
-        Picker("Light Theme", selection: Binding(get: { store.lightTheme }, set: { store.lightTheme = $0 })) {
-            ForEach(ChartTheme.all.filter { !$0.dark }) { Text($0.name).tag($0.id) }
-        }
-        .disabled(store.appearance == .dark)
-        Picker("Dark Theme", selection: Binding(get: { store.darkTheme }, set: { store.darkTheme = $0 })) {
-            ForEach(ChartTheme.all.filter(\.dark)) { Text($0.name).tag($0.id) }
-        }
-        .disabled(store.appearance == .light)
-    }
-}

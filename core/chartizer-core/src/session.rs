@@ -330,7 +330,7 @@ impl Session {
         for id in tz::search(q) {
             zones.push(json!({"id": id, "title": tz::title(&id, &self.symbol)}));
         }
-        json!({"families": fams, "themes": themes, "timeZones": zones, "appearances": [["system", "Match System"], ["light", "Always Light"], ["dark", "Always Dark"]]})
+        json!({"families": fams, "themes": themes, "timeZones": zones, "appearances": crate::settings_ui::appearance_choices()})
     }
 
     pub fn set_type(&mut self, t: ChartType) {

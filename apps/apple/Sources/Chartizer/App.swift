@@ -1286,8 +1286,8 @@ struct SettingsView: View {
             // Esc closes the window, like ⌘W.
             Button("") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.cancelAction).hidden()
         }
-        .confirmationDialog("Reset all settings to defaults?", isPresented: $confirmReset) {
-            Button("Reset", role: .destructive) {
+        .confirmationDialog(CoreSettings.reset["title"] as? String ?? "", isPresented: $confirmReset) {
+            Button(CoreSettings.reset["button"] as? String ?? "", role: .destructive) {
                 store.resetToDefaults()
                 // The person's own Reset: AI control goes back to its default too (off), the switch and the server.
                 LocalPrefs.shared.set(nil, forKey: "aiControl")
@@ -1297,7 +1297,7 @@ struct SettingsView: View {
                 resets += 1
             }
         } message: {
-            Text("Chart options, indicators, moving averages, timeframe and app preferences go back to their defaults. Watchlists, drawings and saved layouts are kept.")
+            Text(CoreSettings.reset["message"] as? String ?? "")
         }
     }
 

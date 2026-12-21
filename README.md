@@ -108,7 +108,7 @@ A line not yet seen working on every platform says where it was seen.
 **Settings and sync**
 - Themes in light and dark, following the system; custom themes with an editor, export and import *(seen on: Mac,
   Linux, Windows, Android)*
-- Every setting with Reset to defaults; settings export and import *(seen on: Mac, Linux, Windows, Android)*
+- Every setting with Reset to Defaults (it asks first); settings export and import *(seen on: Mac, Linux, Windows, Android)*
 - Undo and redo of your own changes
 - Sync between devices: iCloud Drive on the Mac and iPhone, a folder you pick on Linux, Windows and Android *(seen on:
   Mac, Linux, Windows, Android)*

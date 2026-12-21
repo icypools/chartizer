@@ -6,15 +6,9 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     case general, appearance, chart, data, sync, ai
     var id: String { rawValue }
 
+    /// The core's title (settings_ui.rs `sections`).
     var title: String {
-        switch self {
-        case .general: "General"
-        case .appearance: "Appearance"
-        case .chart: "Chart"
-        case .data: "Data Sources"
-        case .sync: "Sync"
-        case .ai: "AI Control"
-        }
+        (CoreSettings.ui["sections"] as? [[String: Any]])?.first { $0["id"] as? String == rawValue }?["title"] as? String ?? rawValue
     }
     var icon: String {
         switch self {
@@ -77,34 +71,8 @@ struct SettingsSectionContent: View {
     var body: some View {
         @Bindable var store = store
         switch section {
-        case .general:
-            Section {
-                Toggle("Flash Price Changes", isOn: $flashTicks)
-                    .help("Briefly flash prices green or red when they tick up or down")
-                    .onChange(of: flashTicks) { _, v in LocalPrefs.shared.set(v, forKey: "flashTicks") }
-                Toggle("Show Futures Names in the Watchlist", isOn: $store.showFuturesNames)
-                    .help("A line under futures symbols with what the contract is, e.g. Corn · Dec 2026")
-            } footer: {
-                Text(Platform.isMac ? "Settings are saved on this Mac in Application Support/Chartizer." : "Settings, watchlists and layouts are saved on this device.")
-            }
-        case .appearance:
-            Section {
-                AppearanceSettings()
-            } footer: {
-                Text("Each light theme has a matching dark one. Automatic follows the system's appearance.")
-            }
-        case .chart:
-            Section {
-                TimeZoneSettingRow()
-                Stepper("Right Margin: \(store.rightMargin) bars", value: $store.rightMargin, in: 0...50)
-                    .help("Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar")
-                Toggle("Earnings and Dividend Bubbles", isOn: $store.showEvents)
-                    .help("The E and D bubbles along the bottom of the chart; also in the indicator picker as Earnings & dividends")
-                Toggle("Extended-Hours Price Line", isOn: $store.extPriceLine)
-                    .help("On daily and longer charts, the pre-market, after-hours or overnight price as a dotted line with its own tag")
-            } footer: {
-                Text("Extended-hours price line: on daily and longer charts, the latest pre-market, after-hours or overnight price as a dotted line with its own tag. The candle keeps the regular close.")
-            }
+        case .general, .appearance, .chart:
+            CoreSettingsPage(section: section, flashTicks: $flashTicks)
         case .data:
             dataSections
         case .sync:
@@ -128,6 +96,90 @@ struct SettingsSectionContent: View {
             #else
             EmptyView()
             #endif
+        }
+    }
+}
+
+/// Settings' text from the core (settings_ui.rs): the sections, the General / Appearance / Chart rows, the reset question.
+enum CoreSettings {
+    static var platform: String { Platform.isMac ? "mac" : "ios" }
+    static var ui: [String: Any] { ui(appearance: "system") }
+    static func ui(appearance: String) -> [String: Any] {
+        RustCore.call("settingsUi", ["platform": platform, "prefs": ["appearance": appearance]]) ?? [:]
+    }
+    static var reset: [String: Any] { ui["reset"] as? [String: Any] ?? [:] }
+}
+
+/// One of the core's pages, its rows bound to the Store's settings (the prefs key names which).
+struct CoreSettingsPage: View {
+    @Environment(Store.self) private var store
+    let section: SettingsSection
+    @Binding var flashTicks: Bool
+
+    var body: some View {
+        let page = (CoreSettings.ui(appearance: store.appearance.rawValue)["pages"] as? [String: Any])?[section.rawValue] as? [String: Any] ?? [:]
+        let rows = page["rows"] as? [[String: Any]] ?? []
+        Section {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r) }
+        } footer: {
+            if let f = page["footer"] as? String { Text(f) }
+        }
+        .onChange(of: flashTicks) { _, v in LocalPrefs.shared.set(v, forKey: "flashTicks") }
+    }
+
+    /// The label, with its help under it on the iPhone (no pointer to hover) and as a tooltip on the Mac.
+    @ViewBuilder private func label(_ r: [String: Any], _ text: String? = nil) -> some View {
+        let t = text ?? r["label"] as? String ?? ""
+        #if os(iOS)
+        if let h = r["help"] as? String {
+            VStack(alignment: .leading, spacing: 2) { Text(t); Text(h).font(.caption).foregroundStyle(.secondary) }
+        } else { Text(t) }
+        #else
+        Text(t)
+        #endif
+    }
+
+    @ViewBuilder private func row(_ r: [String: Any]) -> some View {
+        @Bindable var store = store
+        let key = r["key"] as? String ?? ""
+        let help = r["help"] as? String ?? ""
+        switch r["kind"] as? String {
+        case "toggle":
+            Toggle(isOn: toggle(key)) { label(r) }
+                .help(help)
+        case "choice":
+            Picker(r["label"] as? String ?? "", selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
+                ForEach((r["choices"] as? [[String]]) ?? [], id: \.self) { c in
+                    if let m = AppearanceMode(rawValue: c[0]) { Text(c[1]).tag(m) }
+                }
+            }
+        case "theme":
+            let dark = r["dark"] as? Bool == true
+            Picker(r["label"] as? String ?? "", selection: dark ? $store.darkTheme : $store.lightTheme) {
+                ForEach(ChartTheme.all.filter { $0.dark == dark }) { Text($0.name).tag($0.id) }
+            }
+            .disabled(r["enabled"] as? Bool == false)
+        case "stepper":
+            Stepper(value: $store.rightMargin, in: (r["min"] as? Int ?? 0)...(r["max"] as? Int ?? 50)) {
+                label(r, "\(r["label"] as? String ?? ""): \(store.rightMargin) \(r["unit"] as? String ?? "")")
+            }
+            .help(help)
+        case "timeZone":
+            TimeZoneSettingRow(label: r["label"] as? String ?? "")
+        default:
+            EmptyView()
+        }
+    }
+
+    private func toggle(_ key: String) -> Binding<Bool> {
+        @Bindable var store = store
+        switch key {
+        case "flashTicks": return $flashTicks
+        case "watchlist.futuresNames": return $store.showFuturesNames
+        case "chart.showLocalTime": return $store.showLocalTime
+        case "chart.events": return $store.showEvents
+        case "chart.extPriceLine": return $store.extPriceLine
+        default: return .constant(false)
         }
     }
 }

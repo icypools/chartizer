@@ -125,7 +125,9 @@ fun ThemePicker(model: ChartModel) {
                     selected = p.optString("appearance") == m.getString(0),
                     onClick = { model.setPref(JSONObject().put("appearance", m.getString(0))) },
                     shape = SegmentedButtonDefaults.itemShape(i, modes.length()),
-                ) { Text(m.getString(1).replace("Always ", "").replace("Match ", "").replaceFirstChar { it.uppercase() }) }
+                    // The core's full labels, as on the Mac; no check mark, so they fit a phone's width.
+                    icon = {},
+                ) { Text(m.getString(1), maxLines = 1, softWrap = false) }
             }
         }
         for (row in families.chunked(3)) {

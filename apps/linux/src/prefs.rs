@@ -150,128 +150,58 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     };
     let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
 
-    // The Mac's sections, in its order: General, Appearance, Chart, Data sources, Sync, AI control.
-    let general = adw::PreferencesPage::builder().title("General").name("general").icon_name("emblem-system-symbolic").build();
-    let appearance = adw::PreferencesPage::builder().title("Appearance").name("appearance").icon_name("applications-graphics-symbolic").build();
-    let chart = adw::PreferencesPage::builder().title("Chart").name("chart").icon_name("x-office-presentation-symbolic").build();
-    let ai = adw::PreferencesPage::builder().title("AI Control").name("ai").icon_name("system-run-symbolic").build();
-    let look = adw::PreferencesGroup::builder().description("Each light theme has a matching dark one. Match System follows the desktop's appearance.").build();
-    let appearances: Vec<(String, String)> = choices["appearances"].as_array().into_iter().flatten().map(|a| (a[0].as_str().unwrap_or("").into(), a[1].as_str().unwrap_or("").into())).collect();
-    let mode = combo("Appearance", &appearances, &s("appearance"));
-    {
-        let (state, ui, items) = (state.clone(), ui.clone(), appearances.clone());
-        mode.connect_selected_notify(move |r| {
-            if let Some((id, _)) = items.get(r.selected() as usize) {
-                set(&state, &ui, json!({"appearance": id}));
-            }
-        });
+    // The Mac's sections and the rows of its General, Appearance and Chart pages, from the core (settings_ui.rs).
+    let core = chartizer_ffi::call(&json!({"fn": "settingsUi", "platform": "linux", "prefs": {"appearance": s("appearance")}}));
+    let title = |id: &str| {
+        core["sections"].as_array().into_iter().flatten().find(|x| x["id"] == id).and_then(|x| x["title"].as_str()).unwrap_or(id).to_string()
+    };
+    let page_of = |id: &str, icon: &str| adw::PreferencesPage::builder().title(title(id)).name(id).icon_name(icon).build();
+    let general = page_of("general", "emblem-system-symbolic");
+    let appearance = page_of("appearance", "applications-graphics-symbolic");
+    let chart = page_of("chart", "x-office-presentation-symbolic");
+    let ai = page_of("ai", "system-run-symbolic");
+    for (id, page) in [("general", &general), ("appearance", &appearance), ("chart", &chart)] {
+        let def = &core["pages"][id];
+        let group = adw::PreferencesGroup::new();
+        if let Some(f) = def["footer"].as_str() {
+            group.set_description(Some(f));
+        }
+        for r in def["rows"].as_array().into_iter().flatten() {
+            group.add(&core_row(r, &p, &choices, dialog, state, ui));
+        }
+        page.add(&group);
     }
-    look.add(&mode);
-    for (key, dark, title) in [("lightTheme", false, "Light Theme"), ("darkTheme", true, "Dark Theme")] {
-        let items: Vec<(String, String)> = choices["themes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|t| t["dark"].as_bool() == Some(dark))
-            .map(|t| (t["id"].as_str().unwrap_or("").into(), t["name"].as_str().unwrap_or("").into()))
-            .collect();
-        let row = combo(title, &items, &s(key));
-        let (state, ui) = (state.clone(), ui.clone());
-        row.connect_selected_notify(move |r| {
-            if let Some((id, _)) = items.get(r.selected() as usize) {
-                set(&state, &ui, json!({ key: id }));
-            }
-        });
-        look.add(&row);
-    }
-    appearance.add(&look);
     appearance.add(&crate::themes::group(dialog, state, ui));
-
-    // Time: the chart's zone (search all zones), this device's time under it, empty bars on the right, extended hours
-    // (bars, and the price line on daily and longer charts).
-    let time = adw::PreferencesGroup::new();
-    let zone = adw::ActionRow::builder().use_markup(false).title("Time Zone").subtitle(p["timeZoneTitle"].as_str().unwrap_or("")).activatable(true).build();
-    zone.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    {
-        let (state, ui, d) = (state.clone(), ui.clone(), dialog.clone());
-        zone.connect_activated(move |_| zone_page(&d, &state, &ui));
-    }
-    time.add(&zone);
-    let local = adw::SwitchRow::builder().use_markup(false).title("Also Show My Time Zone").subtitle("Intraday charts, when it differs from the chart's").active(p["chart.showLocalTime"].as_bool().unwrap_or(true)).build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        local.connect_active_notify(move |r| set(&state, &ui, json!({"chart.showLocalTime": r.is_active()})));
-    }
-    time.add(&local);
-    let eth = adw::SwitchRow::builder().use_markup(false).title("Extended Hours").subtitle("Pre- and post-market bars on intraday stock charts").active(p["chart.eth"].as_bool().unwrap_or(true)).build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        eth.connect_active_notify(move |r| {
-            set(&state, &ui, json!({"chart.eth": r.is_active()}));
-            crate::load(&state, &ui);
-        });
-    }
-    time.add(&eth);
-    let events = adw::SwitchRow::builder().use_markup(false)
-        .title("Earnings and Dividend Bubbles")
-        .subtitle("The E and D bubbles along the bottom of the chart (also in the indicator picker)")
-        .active(p["chart.events"].as_bool().unwrap_or(true))
-        .build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        events.connect_active_notify(move |r| set(&state, &ui, json!({"chart.events": r.is_active()})));
-    }
-    time.add(&events);
-    let ext_line = adw::SwitchRow::builder().use_markup(false)
-        .title("Extended-Hours Price Line")
-        .subtitle("Daily and longer charts: the pre-market / after-hours price as a dotted line with its own tag")
-        .active(p["chart.extPriceLine"].as_bool().unwrap_or(true))
-        .build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        ext_line.connect_active_notify(move |r| set(&state, &ui, json!({"chart.extPriceLine": r.is_active()})));
-    }
-    time.add(&ext_line);
-    let margin = adw::SpinRow::with_range(0.0, 50.0, 1.0);
-    margin.set_title("Right Margin");
-    margin.set_subtitle("Empty bars after the last one");
-    margin.set_value(p["chart.rightMargin"].as_f64().unwrap_or(6.0));
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        margin.connect_value_notify(move |r| set(&state, &ui, json!({"chart.rightMargin": r.value()})));
-    }
-    time.add(&margin);
-    chart.add(&time);
-
-    // Watchlist: futures as "Corn · Dec 2026" under the ticker, and the tick flash.
-    let wl = adw::PreferencesGroup::builder().description("Settings are saved on this computer, in the Chartizer folder of your configuration folder.").build();
-    let futures = adw::SwitchRow::builder().use_markup(false)
-        .title("Show Futures Names")
-        .subtitle("The contract under the ticker, as “Corn · Dec 2026”")
-        .active(p["watchlist.futuresNames"].as_bool().unwrap_or(true))
-        .build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        futures.connect_active_notify(move |r| set(&state, &ui, json!({"watchlist.futuresNames": r.is_active()})));
-    }
-    wl.add(&futures);
-    let flash = adw::SwitchRow::builder().use_markup(false)
-        .title("Flash Price Changes")
-        .subtitle("Tint a row green or red for a moment when its price ticks")
-        .active(p["flashTicks"].as_bool().unwrap_or(true))
-        .build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        flash.connect_active_notify(move |r| set(&state, &ui, json!({"flashTicks": r.is_active()})));
-    }
-    wl.add(&flash);
-    general.add(&wl);
     ai.add(&crate::control::settings_group());
     let reset = adw::PreferencesGroup::new();
-    let btn = gtk::Button::builder().label("Reset to Defaults").halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
+    let btn = gtk::Button::builder().label("Reset to Defaults…").halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
     {
         let (state, ui, d) = (state.clone(), ui.clone(), dialog.clone());
+        let confirm = core["reset"].clone();
         btn.connect_clicked(move |_| {
+            let (parent, d, state, ui) = (d.clone(), d.clone(), state.clone(), ui.clone());
+            let q = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
+            q.add_responses(&[("cancel", "Cancel"), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
+            q.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
+            q.set_close_response("cancel");
+            q.connect_response(None, move |_, r| if r == "ok" { reset_all(&d, &state, &ui) });
+            q.present(Some(&parent));
+        });
+    }
+    reset.add(&btn);
+    general.add(&reset);
+    dialog.add(&general);
+    dialog.add(&appearance);
+    dialog.add(&chart);
+    dialog.add(&crate::sources::page(dialog, state, ui));
+    dialog.add(&crate::sync::page(dialog, state, ui));
+    dialog.add(&ai);
+}
+
+/// Reset to Defaults, once the person said yes.
+fn reset_all(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
+    {
+        {
             let v = state.borrow_mut().s.command(&json!({"cmd":"resetPrefs"}));
             apply_all(&state, &v);
             // The saved indicator defaults go too (IndicatorDefaults.clearAll).
@@ -284,16 +214,75 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
             set(&state, &ui, json!({}));
             let (d2, state, ui) = (d.clone(), state.clone(), ui.clone());
             glib::idle_add_local_once(move || fill(&d2, &state, &ui));
-        });
+        }
     }
-    reset.add(&btn);
-    general.add(&reset);
-    dialog.add(&general);
-    dialog.add(&appearance);
-    dialog.add(&chart);
-    dialog.add(&crate::sources::page(dialog, state, ui));
-    dialog.add(&crate::sync::page(dialog, state, ui));
-    dialog.add(&ai);
+}
+
+/// One of the core's rows (settings_ui.rs) as a libadwaita row bound to its prefs key; the help is the subtitle.
+fn core_row(r: &Value, p: &Value, choices: &Value, dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> gtk::Widget {
+    let key = r["key"].as_str().unwrap_or("").to_string();
+    let label = r["label"].as_str().unwrap_or("");
+    let help = r["help"].as_str().unwrap_or("");
+    let (state, ui) = (state.clone(), ui.clone());
+    match r["kind"].as_str().unwrap_or("") {
+        "toggle" => {
+            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(help).active(p[&key].as_bool().unwrap_or(true)).build();
+            row.connect_active_notify(move |w| set(&state, &ui, json!({ key.as_str(): w.is_active() })));
+            row.upcast()
+        }
+        "choice" | "theme" => {
+            let items: Vec<(String, String)> = if r["kind"] == "choice" {
+                r["choices"].as_array().into_iter().flatten().map(|c| (c[0].as_str().unwrap_or("").into(), c[1].as_str().unwrap_or("").into())).collect()
+            } else {
+                choices["themes"].as_array().into_iter().flatten()
+                    .filter(|t| t["dark"] == r["dark"])
+                    .map(|t| (t["id"].as_str().unwrap_or("").into(), t["name"].as_str().unwrap_or("").into()))
+                    .collect()
+            };
+            let row = combo(label, &items, p[&key].as_str().unwrap_or(""));
+            row.set_sensitive(r["enabled"] != false);
+            let d = dialog.clone();
+            row.connect_selected_notify(move |w| {
+                if let Some((id, _)) = items.get(w.selected() as usize) {
+                    if p_str(&state, &key) == *id {
+                        return;
+                    }
+                    set(&state, &ui, json!({ key.as_str(): id }));
+                    // The appearance rules out one theme row or the other: the rows read again.
+                    if key == "appearance" {
+                        let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
+                        glib::idle_add_local_once(move || {
+                            let page = d.visible_page_name();
+                            fill(&d, &state, &ui);
+                            if let Some(n) = page { d.set_visible_page_name(&n); }
+                        });
+                    }
+                }
+            });
+            row.upcast()
+        }
+        "stepper" => {
+            let row = adw::SpinRow::with_range(r["min"].as_f64().unwrap_or(0.0), r["max"].as_f64().unwrap_or(50.0), 1.0);
+            row.set_title(label);
+            row.set_subtitle(help);
+            row.set_value(p[&key].as_f64().unwrap_or(6.0));
+            row.connect_value_notify(move |w| set(&state, &ui, json!({ key.as_str(): w.value() })));
+            row.upcast()
+        }
+        "timeZone" => {
+            let row = adw::ActionRow::builder().use_markup(false).title(label).subtitle(p["timeZoneTitle"].as_str().unwrap_or("")).activatable(true).build();
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let d = dialog.clone();
+            row.connect_activated(move |_| zone_page(&d, &state, &ui));
+            row.upcast()
+        }
+        _ => gtk::Box::new(gtk::Orientation::Vertical, 0).upcast(),
+    }
+}
+
+/// A string pref's current value in the session.
+fn p_str(state: &Shared, key: &str) -> String {
+    state.borrow_mut().s.command(&json!({"cmd":"prefs"}))[key].as_str().unwrap_or("").to_string()
 }
 
 /// Exchange, UTC, Local, recent zones, and every zone with a search field.
