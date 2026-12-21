@@ -142,7 +142,7 @@ pub fn info(raw: &str) -> Option<Value> {
         "automatic": auto.name(), "automatic_source": symbols::index_source_title(f, auto),
         "in_use": k.name(), "in_use_symbol": f.symbol(k),
         "in_use_source": symbols::index_source_title(f, k), "in_use_freshness": fresh(k),
-        "feeds": f.kinds().into_iter().map(|k| json!({"feed": k.name(), "symbol": f.symbol(k).unwrap_or(""),
+        "feeds": f.kinds().into_iter().map(|k| json!({"feed": k.name(), "symbol": f.symbol(k).unwrap_or(""), "row": f.row_symbol(k),
             "source": symbols::index_source_title(f, k), "freshness": fresh(k)})).collect::<Vec<_>>(),
     }))
 }

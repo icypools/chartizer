@@ -27,19 +27,22 @@ enum IndexCFD {
         let cash: String
         let futures: String?
         let perp: String?          // HYPERLIQUID:<base>USD.P, a market listed in hip3Perps
+        let cashRow: String?       // the cash index as a row of its own (TVC:SPX; the core's IndexFamily::row_symbol)
 
         func symbol(_ k: Kind) -> String? {
             // A commodity (USOIL, GOLD, CL1! …) has a future and a perpetual, no cash market.
             switch k { case .perp: perp; case .futures: futures; case .cash: cash.isEmpty ? nil : cash }
         }
         var kinds: [Kind] { Kind.allCases.filter { symbol($0) != nil } }
+        /// What "Add one source as its own watchlist row" adds (the cash index pinned, so it isn't the index's row).
+        func rowSymbol(_ k: Kind) -> String? { k == .cash ? cashRow : symbol(k) }
     }
 
     private static let table: (families: [Family], hip3: [(String, String)], markQuoted: Set<String>) = {
         let r = RustCore.call("indexFamilies", [:]) ?? [:]
         let fams: [Family] = ((r["families"] as? [[String: Any]]) ?? []).map { f in
             Family(name: f["name"] as? String ?? "", aliases: f["aliases"] as? [String] ?? [], cash: f["cash"] as? String ?? "",
-                   futures: f["futures"] as? String, perp: f["perp"] as? String)
+                   futures: f["futures"] as? String, perp: f["perp"] as? String, cashRow: f["cashRow"] as? String)
         }
         let hip3: [(String, String)] = ((r["hip3"] as? [[String]]) ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil }
         return (fams, hip3, Set((r["markQuoted"] as? [String]) ?? []))
@@ -164,7 +167,7 @@ struct IndexFeedLabel: View {
                 Divider()
                 Menu("Add one source as its own watchlist row") {
                     ForEach(f.kinds, id: \.self) { kind in
-                        if let s = f.symbol(kind) {
+                        if let s = f.rowSymbol(kind) {
                             Button("\(SymbolMap.display(s)) · \(IndexCFD.sourceTitle(f, kind))") { store.addSymbol(s) }
                                 .disabled(store.currentList?.symbols.contains(s) ?? true || store.currentList?.isPortfolios == true)
                         }

@@ -26916,7 +26916,7 @@
         "name" : "S&P 500 E-mini",
         "root" : "ES"
       },
-      "display" : "SPX",
+      "display" : "S&P 500",
       "dvol" : null,
       "fred" : null,
       "futures" : null,

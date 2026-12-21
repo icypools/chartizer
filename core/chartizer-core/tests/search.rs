@@ -157,5 +157,13 @@ fn rows_on_one_market_read_apart() {
     assert_eq!(l("BINANCE:BTCUSDT").as_deref(), Some("Binance | BTC/USDT"));
     assert_eq!(l("HYPERLIQUID:XYZ100USD.P").as_deref(), Some("Pinned | Hyperliquid perp (trade.xyz XYZ100)"));
     assert_eq!(chartizer_core::symbols::display("HYPERLIQUID:XYZ100USD.P"), "Nasdaq 100");
-    assert_eq!((l("NAS100"), l("AAPL"), l("NQ1!")), (None, None, None));
+    assert_eq!(l("TVC:NDX").as_deref(), Some("Pinned | Nasdaq 100 cash index"));
+    assert_eq!(chartizer_core::symbols::display("TVC:SPX"), "S&P 500");
+    assert_eq!((l("NAS100"), l("AAPL"), l("NQ1!"), l("TVC:AAPL")), (None, None, None, None));
+    // The source menu's "own row" for the cash index is pinned, so it stays a row of its own.
+    let f = chartizer_core::symbols::feed_family("NAS100").unwrap();
+    use chartizer_core::symbols::IndexKind;
+    assert_eq!(f.row_symbol(IndexKind::Cash).as_deref(), Some("TVC:NDX"));
+    assert_eq!(f.row_symbol(IndexKind::Futures).as_deref(), Some("NQ1!"));
+    assert_eq!(chartizer_core::symbols::contract_symbol("TVC:NDX"), "TVC:NDX");
 }

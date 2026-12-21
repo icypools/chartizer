@@ -4,7 +4,7 @@
 use crate::swift_call::{num, st, zone, R};
 use chartizer_core::feeds::{self, FeedDelay};
 use chartizer_core::futures::Now;
-use chartizer_core::symbols::{self, IndexFamily, HIP3_PERPS, INDEX_FAMILIES};
+use chartizer_core::symbols::{self, IndexFamily, IndexKind, HIP3_PERPS, INDEX_FAMILIES};
 use chartizer_core::validate;
 use serde_json::{json, Value};
 
@@ -12,7 +12,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
         "feedDelay" => now(v).map(|n| delay_json(chartizer_data::fred::badge(st(&v["raw"]), feeds::feed_delay(st(&v["raw"]), v["effective"].as_str(), n)))),
         "indexFamilies" => Ok(json!({
-            "families": INDEX_FAMILIES.iter().map(|f| json!({ "name": f.name, "aliases": f.aliases, "cash": f.cash, "futures": f.futures, "perp": f.perp })).collect::<Vec<_>>(),
+            "families": INDEX_FAMILIES.iter().map(|f| json!({ "name": f.name, "aliases": f.aliases, "cash": f.cash, "futures": f.futures, "perp": f.perp,
+                "cashRow": f.row_symbol(IndexKind::Cash) })).collect::<Vec<_>>(),
             "hip3": HIP3_PERPS.iter().map(|(a, b)| json!([a, b])).collect::<Vec<_>>(),
             "markQuoted": symbols::HIP3_MARK_QUOTED,
         })),

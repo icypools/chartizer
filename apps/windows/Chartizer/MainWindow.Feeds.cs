@@ -190,7 +190,7 @@ public sealed partial class MainWindow
             var item = new RadioMenuFlyoutItem { Text = $"{(string?)f["source"]} · {(string?)f["freshness"]}", IsChecked = choice == feed, GroupName = "index" };
             item.Click += (_, _) => SetIndexFeed(sym, feed);
             fly.Items.Add(item);
-            if ((string?)f["symbol"] is { Length: > 0 } s)
+            if ((string?)f["row"] is { Length: > 0 } s)
             {
                 var row = new MenuFlyoutItem { Text = $"{Native.Display(s)} · {(string?)f["source"]}", IsEnabled = !inList.Contains(s) };
                 row.Click += (_, _) => Edit(Op("add", ("symbol", s)));

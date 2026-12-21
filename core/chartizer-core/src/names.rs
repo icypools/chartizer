@@ -43,12 +43,15 @@ pub fn futures_label(symbol: &str, now: Now) -> Option<String> {
 
 /// The line under a row on one market, short enough for a narrow column so two rows of one instrument read apart,
 /// and the detail after it: a crypto pair on an exchange ("Kraken", "BTC/USD"), a stock index's perpetual
-/// added as its own row (it displays as the index: "Pinned", "Hyperliquid perp (trade.xyz XYZ100)"). None for
+/// or cash index added as its own row (it displays as the index: "Pinned", "Hyperliquid perp (trade.xyz XYZ100)"). None for
 /// anything else.
 pub fn market_label(symbol: &str) -> Option<(String, String)> {
     let u = symbol.trim().to_uppercase();
     if let Some(f) = symbols::INDEX_FAMILIES.iter().find(|f| f.perp == Some(u.as_str())) {
         return Some(("Pinned".to_string(), symbols::index_source_title(f, symbols::IndexKind::Perp)));
+    }
+    if let Some(f) = symbols::IndexFamily::of_pinned_cash(&u) {
+        return Some(("Pinned".to_string(), symbols::index_source_title(f, symbols::IndexKind::Cash)));
     }
     let (exch, base, quote) = symbols::crypto_parts(&u)?;
     let venue = crate::crypto::Venue::from_code(&exch)?;

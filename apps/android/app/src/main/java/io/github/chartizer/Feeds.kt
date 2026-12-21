@@ -167,7 +167,7 @@ fun IndexFeedChip(model: ChartModel, demo: Boolean, openAtStart: Boolean = false
             } else {
                 for (i in 0 until feeds.length()) {
                     val f = feeds.getJSONObject(i)
-                    val s = f.optString("symbol")
+                    val s = f.optString("row")
                     if (s.isEmpty()) continue
                     val shown = Core.take(Core.lib.cz_display(s)) ?: s
                     DropdownMenuItem(text = { Text("$shown · ${f.optString("source")}") },

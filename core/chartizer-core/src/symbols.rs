@@ -285,9 +285,9 @@ pub fn display(raw: &str) -> String {
     if let Some(f) = feed_family(raw).filter(|f| !f.is_commodity()) {
         return f.name.to_string();
     }
-    // Its perpetual added as a row of its own: the index too (the line under it says pinned to the perp).
+    // Its perpetual or cash index added as a row of its own: the index too (the line under it says "Pinned").
     let u = raw.trim().to_uppercase();
-    if let Some(f) = INDEX_FAMILIES.iter().find(|f| !f.is_commodity() && f.perp == Some(u.as_str())) {
+    if let Some(f) = INDEX_FAMILIES.iter().find(|f| !f.is_commodity() && f.perp == Some(u.as_str())).or_else(|| IndexFamily::of_pinned_cash(&u)) {
         return f.name.to_string();
     }
     if !raw.contains(':') {
@@ -523,7 +523,22 @@ impl IndexFamily {
     pub fn kinds(&self) -> Vec<IndexKind> {
         IndexKind::ALL.into_iter().filter(|k| self.symbol(*k).is_some()).collect()
     }
+    /// What "Add one source as its own watchlist row" adds: the source's own symbol, the cash index pinned
+    /// (TVC:SPX), since plain SPX is the index's one row and follows its source pill.
+    pub fn row_symbol(&self, k: IndexKind) -> Option<String> {
+        let s = self.symbol(k)?;
+        Some(if k == IndexKind::Cash && !self.is_commodity() { format!("{}:{s}", PINNED_CASH) } else { s.to_string() })
+    }
+    /// The family whose cash index this pinned row is (TVC:SPX), if any.
+    pub fn of_pinned_cash(raw: &str) -> Option<&'static IndexFamily> {
+        let u = raw.trim().to_uppercase();
+        let cash = u.strip_prefix(PINNED_CASH)?.strip_prefix(':')?;
+        INDEX_FAMILIES.iter().find(|f| !f.is_commodity() && f.cash == cash)
+    }
 }
+
+/// The exchange prefix of a cash index added as a row of its own.
+const PINNED_CASH: &str = "TVC";
 
 /// HIP-3 market -> the base it's listed under (HYPERLIQUID:<base>USD.P).
 pub const HIP3_PERPS: [(&str, &str); 13] = [
