@@ -235,7 +235,8 @@ enum CoreControl {
                 "broker_status": status,
                 "fred_key_set": FREDKey.isSet, "icloud_sync": CloudSync.shared.enabled,
                 "ai_control": ControlServer.shared.isRunning, "favorite_timeframes": favorites,
-                "extended_hours_color": s.extHoursColor, "extended_hours_opacity": s.extHoursOpacity]
+                "extended_hours_color": s.extHoursColor, "extended_hours_opacity": s.extHoursOpacity,
+                "overnight_opacity": s.overnightOpacity]
     }
 
     /// The settings set_setting / set_preferences changed, through the app's own setters.
@@ -246,6 +247,7 @@ enum CoreControl {
         if let v = m["legend_folded"] as? Bool { s.legendFolded = v }
         if let v = m["extended_hours_color"] as? String { s.extHoursColor = v }
         if let v = m["extended_hours_opacity"] as? Double { s.extHoursOpacity = v }
+        if let v = m["overnight_opacity"] as? Double { s.overnightOpacity = v }
         if let v = m["favorite_timeframes"] as? [String] {
             s.favoriteIntervals = Interval.ordered(v.compactMap(Interval.init(rawValue:)))
             LocalPrefs.shared.set(s.favoriteIntervals.map(\.rawValue), forKey: "tf.favorites")

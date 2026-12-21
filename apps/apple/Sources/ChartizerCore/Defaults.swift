@@ -84,10 +84,11 @@ enum Defaults {
     static let toolRailCollapsed = b("toolRailCollapsed")
     /// The chart legend's indicator rows shown (not folded to a count).
     static let legendFolded = b("legendFolded")
-    /// Pre/post-market and overnight shading: "" = the theme's warm gray, else a hex color; opacity in percent
-    /// (overnight is a little stronger).
+    /// Pre/post-market and overnight shading: "" = the theme's warm gray, else a hex color; the pre/post-market
+    /// opacity and the overnight one in percent.
     static let extHoursColor = s("extHoursColor")
     static let extHoursOpacity = n("extHoursOpacity")
+    static let overnightOpacity = n("overnightOpacity")
     /// The extended-hours price as a dotted line with its own tag on daily and longer charts.
     static let extPriceLine = b("extPriceLine")
     static let chartEvents = b("chartEvents")

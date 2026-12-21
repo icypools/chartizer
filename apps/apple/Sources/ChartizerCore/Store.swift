@@ -77,6 +77,10 @@ final class Store {
     var extHoursOpacity = LocalPrefs.shared.double("chart.extHoursOpacity") {
         didSet { LocalPrefs.shared.set(extHoursOpacity, forKey: "chart.extHoursOpacity") }
     }
+    /// The overnight session's shading, in the extended-hours color (0: none).
+    var overnightOpacity = LocalPrefs.shared.double("chart.overnightOpacity") {
+        didSet { LocalPrefs.shared.set(overnightOpacity, forKey: "chart.overnightOpacity") }
+    }
     /// The extended-hours price line on daily and longer charts (the core draws it from prefs.json).
     /// The earnings and dividend bubbles on every chart ("chart.events"): switched like an indicator (the indicator
     /// picker's "Earnings & dividends", Settings → Chart).
@@ -1001,7 +1005,7 @@ final class Store {
         locked = Defaults.locked
         IndicatorDefaults.clearAll()
         appearance = Defaults.appearance; lightTheme = Defaults.lightTheme; darkTheme = Defaults.darkTheme
-        extHoursColor = Defaults.extHoursColor; extHoursOpacity = Defaults.extHoursOpacity
+        extHoursColor = Defaults.extHoursColor; extHoursOpacity = Defaults.extHoursOpacity; overnightOpacity = Defaults.overnightOpacity
         extPriceLine = Defaults.extPriceLine
         showEvents = Defaults.chartEvents
         zoomBars = [:]

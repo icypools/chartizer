@@ -66,6 +66,8 @@ The agent gets one tool for each feature:
   `add_timeframe` / `remove_timeframe` add and remove a timeframe of your own (7m, 90m, 5h, 4D, 3W, 2M; `set_timeframe`
   takes it like any other), `fold_timeframe_group` folds a group of the picker.
 - **Legend:** `set_preferences` `legend_folded` folds the chart legend's indicator rows to a count (the chevron under them; Mac and iPhone).
+- **Extended-hours shading:** `set_preferences` `extended_hours_color` (hex or `theme`), `extended_hours_opacity`
+  (pre/post-market, 0–40 %) and `overnight_opacity` (8 PM–4 AM ET, same color, 0–40 %, 0 turns it off).
 - **Zoom:** `get_zoom`, `set_zoom` (candle width in points per bar, saved per chart, the same on every timeframe).
 - **Scroll:** `pan_chart` (by a number of bars, past the first or last bar into empty space, or back to the latest).
 - **Extended-hours price line:** on daily and longer charts, when the quote's newest price is a pre-market,

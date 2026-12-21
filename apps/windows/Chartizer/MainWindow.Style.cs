@@ -9,7 +9,7 @@ namespace Chartizer;
 /// for up and down bars (each part switchable), the bars' and baseline's colors or black and white, the line's color
 /// and width, bar thickness, area fill, baseline level, and the extended-hours shading's color and opacity, with Reset
 /// to defaults. The style is the core session's (chartStyle / setChartStyle), saved with the chart's settings; the
-/// shading is prefs.json's chart.extHoursColor / chart.extHoursOpacity.</summary>
+/// shading is prefs.json's chart.extHoursColor / chart.extHoursOpacity / chart.overnightOpacity.</summary>
 public sealed partial class MainWindow
 {
     private ContentDialog? styleDialog;
@@ -62,7 +62,8 @@ public sealed partial class MainWindow
             SetChartStyle(null, reset: true);
             // The shading's shipped values (prefs.rs `shipped`, as Defaults.swift reads them).
             var shipped = JsonNode.Parse(Native.Call("""{"fn":"swift.prefsDefaults"}"""));
-            SetPref(new JsonObject { ["chart.extHoursColor"] = shipped?["extHoursColor"]?.DeepClone() ?? "", ["chart.extHoursOpacity"] = shipped?["extHoursOpacity"]?.DeepClone() ?? 0 });
+            SetPref(new JsonObject { ["chart.extHoursColor"] = shipped?["extHoursColor"]?.DeepClone() ?? "", ["chart.extHoursOpacity"] = shipped?["extHoursOpacity"]?.DeepClone() ?? 0,
+                ["chart.overnightOpacity"] = shipped?["overnightOpacity"]?.DeepClone() ?? 12 });
             Build();
         };
         await styleDialog.ShowAsync();
@@ -148,13 +149,14 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>Color and opacity of the pre- / post-market and overnight shading ("Theme color" goes back to the
+    /// <summary>Color of the pre- / post-market and overnight shading, the pre / post-market opacity and the overnight one ("Theme color" goes back to the
     /// theme's warm gray).</summary>
     private StackPanel ExtendedHoursSettings(Action rebuild)
     {
         var prefs = Cmd(new { cmd = "prefs" })!;
         var color = (string?)prefs["chart.extHoursColor"] ?? "";
         var opacity = (double?)prefs["chart.extHoursOpacity"] ?? 0;
+        var night = (double?)prefs["chart.overnightOpacity"] ?? 12;
         var p = new StackPanel { Spacing = 8 };
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         top.Children.Add(new TextBlock { Text = "Extended hours", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
@@ -167,17 +169,24 @@ public sealed partial class MainWindow
             top.Children.Add(theme);
         }
         p.Children.Add(top);
+        p.Children.Add(OpacityRow("Opacity", opacity, "chart.extHoursOpacity"));
+        p.Children.Add(OpacityRow("Overnight", night, "chart.overnightOpacity"));
+        return p;
+    }
+
+    /// <summary>A 0–40 % slider for one of the shading's opacities (prefs.json <paramref name="key"/>).</summary>
+    private Grid OpacityRow(string title, double value, string key)
+    {
         var g = new Grid { ColumnSpacing = 10 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-        var label = new TextBlock { Text = $"{opacity:0}%", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        var s = new Slider { Minimum = 0, Maximum = 40, StepFrequency = 1, Value = opacity, VerticalAlignment = VerticalAlignment.Center };
-        s.ValueChanged += (_, a) => { label.Text = $"{a.NewValue:0}%"; SetPref(new JsonObject { ["chart.extHoursOpacity"] = Math.Round(a.NewValue) }); };
-        var t = new TextBlock { Text = "Opacity", VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock { Text = $"{value:0}%", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+        var s = new Slider { Minimum = 0, Maximum = 40, StepFrequency = 1, Value = value, VerticalAlignment = VerticalAlignment.Center };
+        s.ValueChanged += (_, a) => { label.Text = $"{a.NewValue:0}%"; SetPref(new JsonObject { [key] = Math.Round(a.NewValue) }); };
+        var t = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(s, 1); Grid.SetColumn(label, 2);
         g.Children.Add(t); g.Children.Add(s); g.Children.Add(label);
-        p.Children.Add(g);
-        return p;
+        return g;
     }
 }

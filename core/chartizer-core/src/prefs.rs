@@ -19,6 +19,9 @@ pub mod defaults {
     pub const EXTENDED_HOURS: bool = true;
     pub const EXT_HOURS_COLOR: &str = "";
     pub const EXT_HOURS_OPACITY: f64 = 8.0;
+    /// The overnight session's shading (8 PM–4 AM New York time), in the extended-hours color: half again the
+    /// extended-hours default, as it always was; 0 turns it off.
+    pub const OVERNIGHT_OPACITY: f64 = 12.0;
     /// The extended-hours price as a dotted line with its tag on daily and longer charts.
     pub const EXT_PRICE_LINE: bool = true;
     /// The earnings and dividend bubbles on the chart.
@@ -102,6 +105,7 @@ pub fn shipped() -> Value {
         "legendFolded": LEGEND_FOLDED,
         "extHoursColor": EXT_HOURS_COLOR,
         "extHoursOpacity": EXT_HOURS_OPACITY,
+        "overnightOpacity": OVERNIGHT_OPACITY,
         "extPriceLine": EXT_PRICE_LINE,
         "chartEvents": EVENTS,
         "layerOrder": [],
@@ -162,6 +166,7 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("chart.extHoursColor", Kind::Str),
     ("chart.extHoursOpacity", Kind::Number),
     ("chart.extPriceLine", Kind::Bool),
+    ("chart.overnightOpacity", Kind::Number),
     ("chart.hidden", Kind::Strings),
     ("chart.layers", Kind::Strings),
     ("chart.rightMargin", Kind::Int),
@@ -214,6 +219,7 @@ pub fn default_of(key: &str) -> Value {
         "chart.extHoursColor" => json!(EXT_HOURS_COLOR),
         "chart.extHoursOpacity" => json!(EXT_HOURS_OPACITY),
         "chart.extPriceLine" => json!(EXT_PRICE_LINE),
+        "chart.overnightOpacity" => json!(OVERNIGHT_OPACITY),
         "chart.rightMargin" => json!(RIGHT_MARGIN),
         "chart.showLocalTime" => json!(SHOW_LOCAL_TIME),
         "chart.timeZone" => json!(TIME_ZONE),
@@ -371,6 +377,8 @@ pub struct Prefs {
     /// Shading of extended hours: "" for the theme's tint, and its opacity in percent.
     pub ext_hours_color: String,
     pub ext_hours_opacity: f64,
+    /// "chart.overnightOpacity": the overnight session's shading, in percent, in the same color.
+    pub overnight_opacity: f64,
     /// "chart.extPriceLine": the extended-hours price line on daily and longer charts.
     pub ext_price_line: bool,
     /// "chart.events": the earnings and dividend bubbles, switched like an indicator.
@@ -412,6 +420,7 @@ impl Default for Prefs {
             extended_hours: EXTENDED_HOURS,
             ext_hours_color: EXT_HOURS_COLOR.into(),
             ext_hours_opacity: EXT_HOURS_OPACITY,
+            overnight_opacity: OVERNIGHT_OPACITY,
             ext_price_line: EXT_PRICE_LINE,
             events: EVENTS,
             flash_ticks: FLASH_TICKS,
@@ -462,6 +471,9 @@ impl Prefs {
         }
         if let Some(o) = v.get("chart.extHoursOpacity").and_then(Value::as_f64) {
             self.ext_hours_opacity = o.clamp(0.0, 100.0);
+        }
+        if let Some(o) = v.get("chart.overnightOpacity").and_then(Value::as_f64) {
+            self.overnight_opacity = o.clamp(0.0, 100.0);
         }
         if let Some(x) = b("chart.extPriceLine") {
             self.ext_price_line = x;
@@ -612,6 +624,7 @@ impl Prefs {
             "chart.eth": self.extended_hours,
             "chart.extHoursColor": self.ext_hours_color,
             "chart.extHoursOpacity": self.ext_hours_opacity,
+            "chart.overnightOpacity": self.overnight_opacity,
             "chart.extPriceLine": self.ext_price_line,
             "chart.events": self.events,
             "flashTicks": self.flash_ticks,

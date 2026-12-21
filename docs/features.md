@@ -106,6 +106,9 @@ Where each platform stands: [parity.md](parity.md).
   to Thursday nights): the watchlist row's line reads "night 801.72 -0.58%" (against the day's close), the quote pill
   and the chart's source label say overnight, the daily chart's dotted extended-price line shows it, and the intraday
   charts (extended hours on) build overnight candles from the prices the app sees, from the moment it sees them
+- Extended-hours shading on intraday US stock charts, in every theme: one color (the theme's warm gray, or one you
+  pick), with its own opacity for pre-/post-market (default 8 %) and for overnight (default 12 %, 0 turns it off), in
+  the chart style settings under "Extended hours"; Reset to defaults puts all three back
 - Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
   e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
   menu under the chart (iPhone: ⋯ → Data source). The default joins older daily history from the exchange that goes

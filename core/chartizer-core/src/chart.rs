@@ -264,8 +264,8 @@ pub struct Chart {
     pub pane_stretch: Option<(usize, f64)>,
     /// The platform's accent color (the dots on points placed by touch); `None`: the palette's blue.
     pub accent: Option<Rgba>,
-    /// Extended-hours shading (US stocks, intraday): the tint and its opacity (overnight half again as strong).
-    pub ext_session: Option<(Rgba, f64)>,
+    /// Extended-hours shading (US stocks, intraday): the tint, its opacity for pre- / post-market and for overnight.
+    pub ext_session: Option<(Rgba, f64, f64)>,
     /// The extended-hours price (pre-market, after hours, overnight) on a daily or longer chart: a dotted line with its
     /// own "Extended" tag beside the last close (session.rs `extended_quote`); the bars stay as they are.
     pub ext_price: Option<f64>,
@@ -634,7 +634,7 @@ impl Chart {
 
         ops.push(Op::Clip(plot));
         // Pre-market / after-hours / overnight background (US stocks, intraday only), a faint tint over the theme's.
-        if let Some((tint, a)) = self.ext_session {
+        if let Some((tint, a, n)) = self.ext_session {
             let (mut ext, mut night) = (vec![], vec![]);
             for i in f.start..f.end {
                 let r = Seg::Rect(Rect { x: f.x(i as f64) - f.per_bar / 2.0, y: plot.y, w: f.per_bar + 0.5, h: plot.h });
@@ -645,7 +645,7 @@ impl Chart {
                 }
             }
             ops.push(Op::Fill { path: ext, color: tint.opacity(a) });
-            ops.push(Op::Fill { path: night, color: tint.opacity(min2(1.0, a * 1.5)) });
+            ops.push(Op::Fill { path: night, color: tint.opacity(n) });
         }
         for l in self.layer_items() {
             self.draw_layer(&mut ops, l, &f, plot);

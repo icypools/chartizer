@@ -97,10 +97,12 @@ fn extended_hours_shading_follows_its_prefs() {
     s.symbol = "AAPL".into();
     s.interval = Interval::M15;
     s.set_bars(demo_bars(200, 1, Interval::M15));
-    let (_, o) = s.chart.ext_session.expect("intraday stock chart shades extended hours");
+    let (_, o, n) = s.chart.ext_session.expect("intraday stock chart shades extended hours");
     assert!((o - 0.08).abs() < 1e-12);
-    s.command(&json!({"cmd": "applyPrefs", "prefs": {"chart.extHoursColor": "#2962FF", "chart.extHoursOpacity": 30}}));
-    let (c, o) = s.chart.ext_session.unwrap();
+    assert!((n - 0.12).abs() < 1e-12, "overnight: half again the extended default, as before the setting");
+    s.command(&json!({"cmd": "applyPrefs", "prefs": {"chart.extHoursColor": "#2962FF", "chart.extHoursOpacity": 30, "chart.overnightOpacity": 0}}));
+    let (c, o, n) = s.chart.ext_session.unwrap();
     assert!((o - 0.30).abs() < 1e-12);
+    assert_eq!(n, 0.0, "0 turns the overnight shading off");
     assert_eq!(c, chartizer_core::chart::Rgba::hex("#2962FF"));
 }

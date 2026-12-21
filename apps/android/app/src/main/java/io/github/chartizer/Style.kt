@@ -16,7 +16,7 @@ import org.json.JSONObject
 // theme picker (Themes.kt), the chart type, candle parts and their colors, bars / baseline colors, black and white, line color and width, bar
 // thickness, area fill, baseline level (the core's "chartStyle" / "setChartStyle", saved in chart.json as the Mac's
 // chartStyle), and the extended-hours shading's color and opacity (prefs.json "chart.extHoursColor",
-// "chart.extHoursOpacity"; an empty color is the theme's), with Reset to defaults.
+// "chart.extHoursOpacity", "chart.overnightOpacity"; an empty color is the theme's), with Reset to defaults.
 
 /** A shipped default (Defaults.swift's value, from the core's prefs::shipped), found by its key at any depth. */
 fun shipped(key: String): Any? {
@@ -37,7 +37,7 @@ private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPoin
     }
 }
 
-/** Color and opacity of the pre/post-market and overnight shading (ExtendedHoursSettings). */
+/** Color of the pre/post-market and overnight shading, the pre/post-market opacity and the overnight one (ExtendedHoursSettings). */
 @Composable
 fun ExtendedHoursSettings(model: ChartModel) {
     val p = model.prefs
@@ -50,6 +50,8 @@ fun ExtendedHoursSettings(model: ChartModel) {
     }
     val o = p.optDouble("chart.extHoursOpacity", 8.0).toFloat()
     PercentSlider("Opacity", o, 0f..40f, steps = 39, text = "${o.toInt()}%") { model.setPref(JSONObject().put("chart.extHoursOpacity", Math.round(it))) }
+    val n = p.optDouble("chart.overnightOpacity", (shipped("overnightOpacity") as? Number)?.toDouble() ?: 12.0).toFloat()
+    PercentSlider("Overnight", n, 0f..40f, steps = 39, text = "${n.toInt()}%") { model.setPref(JSONObject().put("chart.overnightOpacity", Math.round(it))) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -126,7 +128,8 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
                 TextButton(onClick = {
                     model.cmd("setChartStyle", "reset" to true)?.let { info = JSONObject(it) }
                     model.afterSettingsChange()
-                    model.setPref(JSONObject().put("chart.extHoursColor", shipped("extHoursColor") ?: "").put("chart.extHoursOpacity", shipped("extHoursOpacity") ?: 8.0))
+                    model.setPref(JSONObject().put("chart.extHoursColor", shipped("extHoursColor") ?: "").put("chart.extHoursOpacity", shipped("extHoursOpacity") ?: 8.0)
+                        .put("chart.overnightOpacity", shipped("overnightOpacity") ?: 12.0))
                 }) { Text("Reset to defaults") }
             }
         }

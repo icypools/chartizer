@@ -1306,6 +1306,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(v) = a.f64("extended_hours_opacity") {
                 p["chart.extHoursOpacity"] = json!(v.clamp(0.0, 40.0));
             }
+            if let Some(v) = a.f64("overnight_opacity") {
+                p["chart.overnightOpacity"] = json!(v.clamp(0.0, 40.0));
+            }
             if let Some(v) = a.bool("show_futures_names") {
                 p["watchlist.futuresNames"] = json!(v);
             }
@@ -1330,7 +1333,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let v = s.prefs.to_json();
             let color = v["chart.extHoursColor"].as_str().unwrap_or("").to_string();
             let out = json!({"flash_ticks": v["flashTicks"], "favorite_timeframes": v["tf.favorites"],
-                "extended_hours_color": if color.is_empty() { "theme".to_string() } else { color }, "extended_hours_opacity": v["chart.extHoursOpacity"]});
+                "extended_hours_color": if color.is_empty() { "theme".to_string() } else { color }, "extended_hours_opacity": v["chart.extHoursOpacity"], "overnight_opacity": v["chart.overnightOpacity"]});
             ctx.prefs_changed();
             ctx.chart_changed();
             Ok(out)

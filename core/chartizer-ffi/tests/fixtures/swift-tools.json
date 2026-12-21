@@ -2866,7 +2866,7 @@
           "type" : "string"
         },
         "extended_hours_opacity" : {
-          "description" : "Extended-hours shading opacity in percent (0–40; overnight is 1.5× this)",
+          "description" : "Pre\/post-market shading opacity in percent (0–40)",
           "type" : "number"
         },
         "favorite_timeframes" : {
@@ -2883,6 +2883,10 @@
         "legend_folded" : {
           "description" : "Fold the chart legend's indicator rows to a count (Mac and iPhone; the other apps' legend is one line)",
           "type" : "boolean"
+        },
+        "overnight_opacity" : {
+          "description" : "Overnight (8 PM–4 AM ET) shading opacity in percent, same color (0–40; 0 turns it off)",
+          "type" : "number"
         },
         "show_futures_names" : {
           "description" : "Name line under futures symbols in the watchlist",

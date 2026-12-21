@@ -194,6 +194,7 @@ struct ChartStyleSettings: View {
                 Button("Reset to defaults") {
                     store.chartStyle = Defaults.chartStyle
                     store.extHoursColor = Defaults.extHoursColor; store.extHoursOpacity = Defaults.extHoursOpacity
+                    store.overnightOpacity = Defaults.overnightOpacity
                 }
             }
         }
@@ -233,7 +234,7 @@ private struct LabeledSlider: View {
     }
 }
 
-/// Color and opacity of the pre/post-market and overnight shading.
+/// Color of the pre/post-market and overnight shading, the pre/post-market opacity and the overnight one (8 PM–4 AM).
 struct ExtendedHoursSettings: View {
     @Environment(Store.self) private var store
     var body: some View {
@@ -252,6 +253,11 @@ struct ExtendedHoursSettings: View {
             Text("Opacity")
             Slider(value: $store.extHoursOpacity, in: 0...40, step: 1)
             Text("\(Int(store.extHoursOpacity))%").monospacedDigit().frame(width: 36, alignment: .trailing)
+        }
+        HStack {
+            Text("Overnight")
+            Slider(value: $store.overnightOpacity, in: 0...40, step: 1)
+            Text("\(Int(store.overnightOpacity))%").monospacedDigit().frame(width: 36, alignment: .trailing)
         }
     }
 }

@@ -1,15 +1,15 @@
 //! The chart style popover beside the chart type (ChartTypes.swift's ChartStyleSettings): the type; candle body,
 //! border and wick (each on or off, up and down colors); the bars' and baseline's colors or black and white; the line's
 //! color and width; bar thickness, area fill and baseline level; the extended-hours shading's color (or the theme's
-//! warm gray) and opacity; "Reset to defaults". The style is the chart's (the core session's `chartStyle` /
+//! warm gray), its pre/post-market opacity and its overnight one; "Reset to defaults". The style is the chart's (the core session's `chartStyle` /
 //! `setChartStyle`, saved in chart.json, AI control's set_chart_style); the shading is prefs (prefs.json,
-//! "chart.extHoursColor" / "chart.extHoursOpacity", AI control's `set_preferences`).
+//! "chart.extHoursColor" / "chart.extHoursOpacity" / "chart.overnightOpacity", AI control's `set_preferences`).
 //! Debug hook: CHARTIZER_POPUP=style opens it.
 
 use crate::settings::color_button;
 use crate::{Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::prefs::defaults::{EXT_HOURS_COLOR, EXT_HOURS_OPACITY};
+use chartizer_core::prefs::defaults::{EXT_HOURS_COLOR, EXT_HOURS_OPACITY, OVERNIGHT_OPACITY};
 use chartizer_core::theme::ChartType;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -48,9 +48,9 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     }
     style_section(body, state, ui);
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let (color, opacity, tint) = {
+    let (color, opacity, night, tint) = {
         let st = state.borrow();
-        (st.s.prefs.ext_hours_color.clone(), st.s.prefs.ext_hours_opacity, st.s.chart.theme.session_tint().to_string())
+        (st.s.prefs.ext_hours_color.clone(), st.s.prefs.ext_hours_opacity, st.s.prefs.overnight_opacity, st.s.chart.theme.session_tint().to_string())
     };
     // Extended hours: the shading's color (the theme's when none is set) and its opacity.
     let eth = row("Extended hours");
@@ -75,33 +75,39 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     eth.append(&theme_btn);
     eth.append(&picker);
     body.append(&eth);
-    let op = row("Opacity");
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 40.0, 1.0);
-    scale.set_value(opacity.min(40.0));
-    scale.set_width_request(150);
-    let pct = gtk::Label::builder().label(format!("{}%", opacity.round() as i64)).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
-    {
-        let (state, ui, pct) = (state.clone(), ui.clone(), pct.clone());
-        scale.connect_value_changed(move |s| {
-            let v = s.value().round();
-            pct.set_label(&format!("{}%", v as i64));
-            crate::prefs::set(&state, &ui, json!({"chart.extHoursOpacity": v}));
-        });
-    }
-    op.append(&scale);
-    op.append(&pct);
-    body.append(&op);
+    body.append(&opacity_row("Opacity", opacity, "chart.extHoursOpacity", state, ui));
+    body.append(&opacity_row("Overnight", night, "chart.overnightOpacity", state, ui));
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let reset = gtk::Button::builder().label("Reset to defaults").halign(gtk::Align::End).build();
     {
         let (state, ui, body) = (state.clone(), ui.clone(), body.clone());
         reset.connect_clicked(move |_| {
             set_style(&state, &ui, json!({"reset": true}));
-            crate::prefs::set(&state, &ui, json!({"chart.extHoursColor": EXT_HOURS_COLOR, "chart.extHoursOpacity": EXT_HOURS_OPACITY}));
+            crate::prefs::set(&state, &ui, json!({"chart.extHoursColor": EXT_HOURS_COLOR, "chart.extHoursOpacity": EXT_HOURS_OPACITY, "chart.overnightOpacity": OVERNIGHT_OPACITY}));
             fill(&body, &state, &ui);
         });
     }
     body.append(&reset);
+}
+
+/// A 0–40 % slider for one of the shading's opacities (prefs.json `key`).
+fn opacity_row(title: &str, value: f64, key: &'static str, state: &Shared, ui: &Rc<Ui>) -> gtk::Box {
+    let op = row(title);
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 40.0, 1.0);
+    scale.set_value(value.min(40.0));
+    scale.set_width_request(150);
+    let pct = gtk::Label::builder().label(format!("{}%", value.round() as i64)).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
+    {
+        let (state, ui, pct) = (state.clone(), ui.clone(), pct.clone());
+        scale.connect_value_changed(move |s| {
+            let v = s.value().round();
+            pct.set_label(&format!("{}%", v as i64));
+            crate::prefs::set(&state, &ui, json!({ key: v }));
+        });
+    }
+    op.append(&scale);
+    op.append(&pct);
+    op
 }
 
 /// Changes the active chart's style (`{"style": {field: value}}` or `{"reset": true}`), saves it and redraws; the

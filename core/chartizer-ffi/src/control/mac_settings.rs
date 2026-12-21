@@ -1,6 +1,6 @@
 //! get_settings, set_setting and set_preferences for a shell that keeps these settings in its own Store (the Mac),
 //! sent as `state.macSettings`: each setting's value as the app reads it (get_settings' keys, plus
-//! `favorite_timeframes`, `extended_hours_color`, `extended_hours_opacity`). The rules (which can be changed, how a
+//! `favorite_timeframes`, `extended_hours_color`, `extended_hours_opacity`, `overnight_opacity`). The rules (which can be changed, how a
 //! value is read and checked) are the core's (more.rs `entries`); a change comes back as `changes.macSettings`
 //! (`{key: value}`) for the Store's setters. Keys, sign-ins, the FRED key and the AI-control switch are never in
 //! here: the shell sends only whether they are set, and they can't be changed. Without `state.macSettings` the
@@ -78,6 +78,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(x) = a.f64("extended_hours_opacity") {
                 ch.insert("extended_hours_opacity".into(), json!(x.clamp(0.0, 40.0)));
             }
+            if let Some(x) = a.f64("overnight_opacity") {
+                ch.insert("overnight_opacity".into(), json!(x.clamp(0.0, 40.0)));
+            }
             for k in ["show_futures_names", "drawing_tools_folded", "legend_folded", "flash_ticks"] {
                 // CommandArgs.bool: a boolean or a number.
                 if let Some(b) = a.0[k].as_bool().or_else(|| a.0[k].as_f64().map(|x| x != 0.0)) {
@@ -93,7 +96,8 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             v.extend(ch.clone());
             let color = v.get("extended_hours_color").and_then(Value::as_str).unwrap_or("");
             json!({"flash_ticks": v.get("flash_ticks"), "favorite_timeframes": v.get("favorite_timeframes"),
-                   "extended_hours_color": if color.is_empty() { "theme" } else { color }, "extended_hours_opacity": v.get("extended_hours_opacity")})
+                   "extended_hours_color": if color.is_empty() { "theme" } else { color }, "extended_hours_opacity": v.get("extended_hours_opacity"),
+                   "overnight_opacity": v.get("overnight_opacity")})
         }
         _ => {
             let sec = more::section_of(&a.need("section")?)?;
@@ -201,8 +205,9 @@ mod tests {
         assert_eq!(r["error"], json!("value: 0 to 50"));
         let r = call("set_setting", json!({"section": "appearance", "key": "light_theme", "value": "paper-dark"}));
         assert_eq!(r["error"], json!("value: a light theme id"));
-        let r = call("set_preferences", json!({"extended_hours_opacity": 90, "favorite_timeframes": ["1d", "60m"]}));
+        let r = call("set_preferences", json!({"extended_hours_opacity": 90, "overnight_opacity": 0, "favorite_timeframes": ["1d", "60m"]}));
         assert_eq!(r["result"]["extended_hours_opacity"], json!(40.0));
+        assert_eq!(r["result"]["overnight_opacity"], json!(0.0));
         assert_eq!(r["result"]["favorite_timeframes"], json!(["D", "1h"]));
     }
 }

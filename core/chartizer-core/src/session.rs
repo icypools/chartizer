@@ -300,7 +300,7 @@ impl Session {
         // The extended-hours shading (its color, opacity or the theme's tint) is worked out in recompute.
         if shading.is_some() {
             let c = if self.prefs.ext_hours_color.is_empty() { self.chart.theme.session_tint() } else { &self.prefs.ext_hours_color };
-            let now = (crate::chart::Rgba::hex(c), self.prefs.ext_hours_opacity.clamp(0.0, 100.0) / 100.0);
+            let now = (crate::chart::Rgba::hex(c), self.prefs.ext_hours_opacity.clamp(0.0, 100.0) / 100.0, self.prefs.overnight_opacity.clamp(0.0, 100.0) / 100.0);
             if shading != Some(now) {
                 self.recompute();
             }
@@ -1643,7 +1643,7 @@ impl Session {
         self.chart.ext_session = (intraday && crate::symbols::has_extended_session(&self.symbol, crate::futures::Now::new(now, chrono_tz::America::New_York)))
             .then(|| {
                 let c = if self.prefs.ext_hours_color.is_empty() { self.chart.theme.session_tint() } else { &self.prefs.ext_hours_color };
-                (crate::chart::Rgba::hex(c), self.prefs.ext_hours_opacity.clamp(0.0, 100.0) / 100.0)
+                (crate::chart::Rgba::hex(c), self.prefs.ext_hours_opacity.clamp(0.0, 100.0) / 100.0, self.prefs.overnight_opacity.clamp(0.0, 100.0) / 100.0)
             });
         self.chart.compares = self
             .compare_symbols

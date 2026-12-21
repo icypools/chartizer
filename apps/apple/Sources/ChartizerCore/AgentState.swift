@@ -38,6 +38,8 @@ struct ShellSnapshot: Codable {
     var darkTheme: String
     var extHoursColor: String
     var extHoursOpacity: Double
+    /// The overnight shading (optional: snapshots from before it decode).
+    var overnightOpacity: Double?
     var portfolios: [Portfolio]
     /// Saved layouts and which one is current (save / rename / delete layout).
     var layouts: [ChartLayout]
@@ -167,7 +169,7 @@ extension Store {
                                   customThemes: CustomThemes.shared.families,
                                   brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.disabled.sorted { $0.rawValue < $1.rawValue },
                                   appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme,
-                                  extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, portfolios: portfolios,
+                                  extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, overnightOpacity: overnightOpacity, portfolios: portfolios,
                                   layouts: layouts, currentLayout: currentLayoutID,
                                   flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled,
                                   flags: flags, flagColors: flagColors,
@@ -313,6 +315,7 @@ extension Store {
         if darkTheme != s.darkTheme { darkTheme = s.darkTheme }
         if appearance != s.appearance { appearance = s.appearance }
         if s.extHoursColor != extHoursColor || s.extHoursOpacity != extHoursOpacity { extHoursColor = s.extHoursColor; extHoursOpacity = s.extHoursOpacity }
+        if let o = s.overnightOpacity, o != overnightOpacity { overnightOpacity = o }
         if options.columns != s.columns { options.columns = s.columns }
         if options.strikeCount != s.strikeCount { options.strikeCount = s.strikeCount }
         if options.allStrikes != s.allStrikes { options.allStrikes = s.allStrikes }
