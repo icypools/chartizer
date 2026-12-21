@@ -56,11 +56,12 @@ Where each platform stands: [parity.md](parity.md).
 - Chart themes, each in a light and a dark version: Paper (black and white, the default), Classic, Midnight, Terminal,
   Solar, Ocean and High contrast (both colorblind-friendly) and Synthwave. A theme colors the whole chart: background,
   axes, candles, volume, moving averages, every indicator, drawings, volume profiles. Colors you pick yourself stay;
-  "Reset colors to theme" drops them. Pick one in the chart style menu (`list_themes`, `set_theme`)
-- Custom themes: "New theme" in the theme grid (or right-click a theme → Customize a copy) starts one from the current
+  "Reset Colors to Theme" drops them. Pick one in the chart style menu (`list_themes`, `set_theme`)
+- Custom themes: "New Theme" in the theme grid (or right-click a theme → Customize a Copy) starts one from the current
   theme; the editor sets every color of its light and dark variants (chart, candles, volume, volume profile, the 8
-  moving averages, the 15 indicator and compare colors) with the chart updating as you go. Export… / Import theme…
-  share a theme as a JSON file. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
+  moving averages, the 15 indicator and compare colors) with the chart updating as you go; Reset Colors… puts back
+  the colors of the theme it was made from. Export… / Import Theme… share a theme as a JSON file. The words and the
+  color groups are the core's (theme.rs `ui_words`, `color_keys_json`) on all five. Saved in themes.json, which syncs like the watchlists; Reset to defaults keeps them.
   (`create_theme`, `get_theme`, `update_theme`, `delete_theme`, `export_theme`, `import_theme`)
 - Light and dark mode: by default the app matches the system's light / dark mode (including Auto at sunset), showing
   the theme's light or dark version, window included; or keep it always light or always dark (Settings → Appearance:

@@ -1166,6 +1166,7 @@ fn themes_call(v: &serde_json::Value) -> serde_json::Value {
             "file": c.to_json(),
             "themes": c.themes.iter().map(|t| t.to_view()).collect::<Vec<_>>(),
             "colorKeys": theme::color_keys_json(),
+            "words": theme::ui_words(),
         });
         if let Some(t) = picked {
             o["theme"] = t.to_view();

@@ -151,6 +151,8 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
     var name: String
     var light: ChartTheme
     var dark: ChartTheme
+    /// The built-in family it was made from, for "Reset Colors…" (kept as other platforms write it).
+    var base: String?
     var family: ThemeFamily { ThemeFamily(id: id, name: name, light: light, dark: dark) }
 
     /// Variant ids follow the family id (<id>-light, <id>-dark) so ChartTheme.family finds the family.
@@ -160,22 +162,21 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
         self = n
     }
 
-    /// Editable colors, by key (also the MCP and export keys).
-    static let colorKeys: [(key: String, title: String, group: String, path: WritableKeyPath<ChartTheme, String>)] = [
-        ("background", "Background", "Chart", \.background), ("text", "Text", "Chart", \.text),
-        ("axis", "Grid lines", "Chart", \.axis), ("separator", "Pane dividers", "Chart", \.separator),
-        ("guide", "Crosshair and guides", "Chart", \.guide), ("tag", "Price tags", "Chart", \.tag), ("hover", "Hover", "Chart", \.hover),
-        ("upBody", "Up candle body", "Candles", \.upBody), ("downBody", "Down candle body", "Candles", \.downBody),
-        ("upBorder", "Up candle border", "Candles", \.upBorder), ("downBorder", "Down candle border", "Candles", \.downBorder),
-        ("upWick", "Up wick", "Candles", \.upWick), ("downWick", "Down wick", "Candles", \.downWick),
-        ("line", "Line chart", "Candles", \.line), ("up", "Up (signals, bars)", "Candles", \.up), ("down", "Down (signals, bars)", "Candles", \.down),
-        ("volUp", "Volume up", "Volume", \.volUp), ("volDown", "Volume down", "Volume", \.volDown),
-        ("histUpSoft", "Histogram up, faded", "Volume", \.histUpSoft), ("histDownSoft", "Histogram down, faded", "Volume", \.histDownSoft),
-        ("changeUp", "Change up (legend)", "Volume", \.changeUp), ("changeDown", "Change down (legend)", "Volume", \.changeDown),
-        ("profileUp", "Profile up", "Volume profile", \.profileUp), ("profileDown", "Profile down", "Volume profile", \.profileDown),
-        ("profileOutline", "Profile outline", "Volume profile", \.profileOutline), ("poc", "Point of Control", "Volume profile", \.poc),
-        ("valueArea", "Value area", "Volume profile", \.valueArea),
-    ]
+    /// The theme list's and editor's words and the editor's color groups (`[{group, keys: [{key, title}]}]`): the core's.
+    static let ui: (words: [String: String], groups: [[String: Any]]) = {
+        let r = RustCore.call("themeUi", [:]) ?? [:]
+        return (r["words"] as? [String: String] ?? [:], r["groups"] as? [[String: Any]] ?? [])
+    }()
+    static func word(_ k: String, name: String = "") -> String {
+        (ui.words[k] ?? "").replacingOccurrences(of: "{name}", with: name)
+    }
+
+    /// "Reset Colors…": both variants back to the family the theme was made from (`base`, Paper when unknown).
+    func resetColors() -> CustomTheme {
+        guard let e = RustCore.encoded(self), let t = RustCore.call("themeReset", ["theme": e])?["theme"] as? String,
+              let n = try? JSONDecoder().decode(CustomTheme.self, from: Data(t.utf8)) else { return self }
+        return n
+    }
 
     /// Sets colors by key ("background", "ma1"…"ma8", "series1"…"series15"); returns the keys it didn't know.
     /// The Rust core applies them in this dictionary's order (the order decides between "ma3" and "MA3").
@@ -228,7 +229,7 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
         return families.first { $0.id == k || $0.name.lowercased() == k || $0.light.id == k || $0.dark.id == k }
     }
 
-    /// A unique name: "My Theme", "My theme 2"…
+    /// A unique name: "My Theme", "My Theme 2"…
     func uniqueName(_ base: String) -> String { Self.uniqueName(base, among: families) }
 
     static func uniqueName(_ base: String, among families: [CustomTheme]) -> String {
@@ -237,7 +238,8 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
 
     /// A new theme copying a family's two variants.
     @discardableResult func create(name: String, from base: ThemeFamily) -> CustomTheme {
-        var t = CustomTheme(id: Self.prefix + UUID().uuidString.prefix(8).lowercased(), name: uniqueName(name), light: base.light, dark: base.dark)
+        var t = CustomTheme(id: Self.prefix + UUID().uuidString.prefix(8).lowercased(), name: uniqueName(name), light: base.light, dark: base.dark,
+                            base: base.isCustom ? theme(base.id)?.base : base.id)
         t.light.monospaced = base.light.monospaced; t.dark.monospaced = base.dark.monospaced
         t.normalize()
         set(families + [t])
@@ -450,16 +452,16 @@ struct ThemePicker: View {
                                 Image(systemName: "pencil.circle.fill").font(.system(size: 16)).symbolRenderingMode(.palette)
                                     .foregroundStyle(.white, Color.accentColor)
                             }
-                            .buttonStyle(.plain).padding(3).help("Edit \(f.name)")
+                            .buttonStyle(.plain).padding(3).help(CustomTheme.word("editHelp", name: f.name))
                         }
                     }
                     .contextMenu {
                         if f.isCustom {
-                            Button("Edit…") { store.pickFamily(f.id); editing = f.id }
-                            Button("Duplicate") { editing = store.createCustomTheme(name: f.name, from: f.id).id }
-                            Button("Delete", role: .destructive) { store.deleteCustomTheme(f.id) }
+                            Button(CustomTheme.word("editItem")) { store.pickFamily(f.id); editing = f.id }
+                            Button(CustomTheme.word("duplicate")) { editing = store.createCustomTheme(name: f.name, from: f.id).id }
+                            Button(CustomTheme.word("deleteButton"), role: .destructive) { store.deleteCustomTheme(f.id) }
                         } else {
-                            Button("Customize a Copy…") { editing = store.createCustomTheme(name: f.name + " custom", from: f.id).id }
+                            Button(CustomTheme.word("customizeCopy")) { editing = store.createCustomTheme(name: f.name + " custom", from: f.id).id }
                         }
                     }
                     .accessibilityLabel("\(f.name) theme")
@@ -471,18 +473,18 @@ struct ThemePicker: View {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                             .frame(height: 56)
                             .overlay(Image(systemName: "plus").font(.title3).foregroundStyle(.secondary))
-                        Text("New Theme").font(.caption).foregroundStyle(.secondary)
+                        Text(CustomTheme.word("newTheme")).font(.caption).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Start a theme of your own from the current one")
+                .help(CustomTheme.word("newHelp"))
             }
             HStack {
-                Button("Reset Colors to Theme") { store.resetColorsToTheme() }
-                    .help("Candle, moving average and indicator colors you picked go back to the theme's")
+                Button(CustomTheme.word("resetToTheme")) { store.resetColorsToTheme() }
+                    .help(CustomTheme.word("resetToThemeHelp"))
                 Spacer()
-                Button("Import Theme…") { importing = true }
+                Button(CustomTheme.word("import")) { importing = true }
             }
             .font(.caption)
             if let importError { Text(importError).font(.caption).foregroundStyle(.red) }

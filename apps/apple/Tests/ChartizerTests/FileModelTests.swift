@@ -542,7 +542,10 @@ enum ThemeCases {
         out["builtIn"] = text(ChartTheme.builtIn)
         out["families"] = ChartTheme.builtInFamilies.map { "\($0.id)|\($0.name)|\(text($0.light))|\(text($0.dark))" }.joined(separator: "\n")
         out["named"] = ["paper", "PAPER", "Classic Dark", "midnight-light", "ocean", "x"].map { ChartTheme.named($0)?.id ?? "-" }.joined(separator: "|")
-        let keys = CustomTheme.colorKeys.map(\.key) + (1...9).map { "ma\($0)" } + (0...16).map { "series\($0)" }
+        let colorKeys = ["background", "text", "axis", "separator", "guide", "tag", "hover", "upBody", "downBody", "upBorder", "downBorder",
+                         "upWick", "downWick", "line", "up", "down", "volUp", "volDown", "histUpSoft", "histDownSoft", "changeUp", "changeDown",
+                         "profileUp", "profileDown", "profileOutline", "poc", "valueArea"]
+        let keys = colorKeys + (1...9).map { "ma\($0)" } + (0...16).map { "series\($0)" }
             + ["MA3", "Series2", "ma+2", "ma02", "ma-1", "series", "ma", "nope", "Background", "UPBODY", "ma１", "séries1", ""]
         let values = ["#123456", "abc", " #a1B2c3 ", "#12345", "red", "", "#GGGGGG", "\t#FfF", "１２３"]
         var r = SeededRNG(20261213)

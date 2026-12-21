@@ -450,31 +450,31 @@ pub struct CustomTheme {
 pub const COLOR_KEYS: [(&str, &str, &str); 27] = [
     ("background", "Background", "Chart"),
     ("text", "Text", "Chart"),
-    ("axis", "Grid lines", "Chart"),
-    ("separator", "Pane dividers", "Chart"),
-    ("guide", "Crosshair and guides", "Chart"),
-    ("tag", "Price tags", "Chart"),
+    ("axis", "Grid Lines", "Chart"),
+    ("separator", "Pane Dividers", "Chart"),
+    ("guide", "Crosshair and Guides", "Chart"),
+    ("tag", "Price Tags", "Chart"),
     ("hover", "Hover", "Chart"),
-    ("upBody", "Up candle body", "Candles"),
-    ("downBody", "Down candle body", "Candles"),
-    ("upBorder", "Up candle border", "Candles"),
-    ("downBorder", "Down candle border", "Candles"),
-    ("upWick", "Up wick", "Candles"),
-    ("downWick", "Down wick", "Candles"),
-    ("line", "Line chart", "Candles"),
-    ("up", "Up (signals, bars)", "Candles"),
-    ("down", "Down (signals, bars)", "Candles"),
-    ("volUp", "Volume up", "Volume"),
-    ("volDown", "Volume down", "Volume"),
-    ("histUpSoft", "Histogram up, faded", "Volume"),
-    ("histDownSoft", "Histogram down, faded", "Volume"),
-    ("changeUp", "Change up (legend)", "Volume"),
-    ("changeDown", "Change down (legend)", "Volume"),
-    ("profileUp", "Profile up", "Volume profile"),
-    ("profileDown", "Profile down", "Volume profile"),
-    ("profileOutline", "Profile outline", "Volume profile"),
-    ("poc", "Point of control", "Volume profile"),
-    ("valueArea", "Value area", "Volume profile"),
+    ("upBody", "Up Candle Body", "Candles"),
+    ("downBody", "Down Candle Body", "Candles"),
+    ("upBorder", "Up Candle Border", "Candles"),
+    ("downBorder", "Down Candle Border", "Candles"),
+    ("upWick", "Up Wick", "Candles"),
+    ("downWick", "Down Wick", "Candles"),
+    ("line", "Line Chart", "Candles"),
+    ("up", "Up (Signals, Bars)", "Candles"),
+    ("down", "Down (Signals, Bars)", "Candles"),
+    ("volUp", "Volume Up", "Volume"),
+    ("volDown", "Volume Down", "Volume"),
+    ("histUpSoft", "Histogram Up, Faded", "Volume"),
+    ("histDownSoft", "Histogram Down, Faded", "Volume"),
+    ("changeUp", "Change Up (Legend)", "Volume"),
+    ("changeDown", "Change Down (Legend)", "Volume"),
+    ("profileUp", "Profile Up", "Volume Profile"),
+    ("profileDown", "Profile Down", "Volume Profile"),
+    ("profileOutline", "Profile Outline", "Volume Profile"),
+    ("poc", "Point of Control", "Volume Profile"),
+    ("valueArea", "Value Area", "Volume Profile"),
 ];
 
 /// "#abc", "abc123", " #AABBCC " → "#AABBCC"; None when it isn't a 3- or 6-digit hex color.
@@ -605,16 +605,73 @@ impl CustomTheme {
 /// The editor's color groups: `[{"group","keys":[{"key","title"}]}]`, then moving averages (ma1…8) and series (series1…15).
 pub fn color_keys_json() -> Value {
     let mut groups: Vec<Value> = vec![];
-    for g in ["Chart", "Candles", "Volume", "Volume profile"] {
+    for g in ["Chart", "Candles", "Volume", "Volume Profile"] {
         let keys: Vec<Value> = COLOR_KEYS.iter().filter(|e| e.2 == g).map(|e| serde_json::json!({"key": e.0, "title": e.1})).collect();
         groups.push(serde_json::json!({"group": g, "keys": keys}));
     }
-    let ma: Vec<Value> = (1..=8).map(|i| serde_json::json!({"key": format!("ma{i}"), "title": format!("Moving average {i}")})).collect();
+    let ma: Vec<Value> = (1..=8).map(|i| serde_json::json!({"key": format!("ma{i}"), "title": format!("Moving Average {i}")})).collect();
     let se: Vec<Value> = (1..=15).map(|i| serde_json::json!({"key": format!("series{i}"), "title": format!("Color {i}")})).collect();
     groups.push(serde_json::json!({"group": "Moving Averages", "keys": ma}));
     groups.push(serde_json::json!({"group": "Indicator and Compare Colors", "keys": se}));
     Value::Array(groups)
 }
+
+/// The words of the theme list and the theme editor, the same in every app ({name} stands for a theme's name).
+pub fn ui_words() -> Value {
+    Value::Object(THEME_WORDS.iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect())
+}
+
+const THEME_WORDS: [(&str, &str); 49] = [
+    ("back", "Themes"),
+    ("customThemes", "Custom Themes"),
+    ("customHelp", "Your own themes, each with a light and a dark variant. Saved with your settings."),
+    ("newTheme", "New Theme"),
+    ("newFrom", "New Theme From"),
+    ("newHelp", "Start a theme of your own from the current one"),
+    ("defaultName", "My Theme"),
+    ("edit", "Edit Theme"),
+    ("editItem", "Edit…"),
+    ("editHelp", "Edit {name}"),
+    ("use", "Use This Theme"),
+    ("inUse", "In Use"),
+    ("duplicate", "Duplicate"),
+    ("customizeCopy", "Customize a Copy…"),
+    ("actions", "Theme Actions"),
+    ("import", "Import Theme…"),
+    ("export", "Export…"),
+    ("exported", "Theme exported."),
+    ("imported", "Imported “{name}”."),
+    ("readFailed", "Couldn't read that file."),
+    ("saveFailed", "Couldn't save the theme."),
+    ("fileType", "Chartizer Theme (JSON)"),
+    ("reset", "Reset Colors…"),
+    ("resetTitle", "Reset Colors?"),
+    ("resetBody", "Every color goes back to the theme it was made from."),
+    ("resetButton", "Reset"),
+    ("delete", "Delete Theme…"),
+    ("deleteTitle", "Delete “{name}”?"),
+    ("deleteBody", "Charts using it go back to Paper."),
+    ("deleteButton", "Delete"),
+    ("name", "Name"),
+    ("editing", "Editing"),
+    ("light", "Light"),
+    ("dark", "Dark"),
+    ("cancel", "Cancel"),
+    ("done", "Done"),
+    ("note", "Changes save as you make them. While this theme is in use, the chart shows the variant you're editing."),
+    ("monospaced", "Monospaced Numbers and Labels"),
+    ("deleted", "This theme was deleted."),
+    ("customTheme", "Custom Theme"),
+    ("create", "Create"),
+    ("importTitle", "Import Theme"),
+    ("exportTitle", "Export Theme"),
+    ("theme", "Theme"),
+    ("useButton", "Use"),
+    ("inUseBoth", "In use, light and dark"),
+    ("useHelp", "As the light and the dark theme"),
+    ("resetToTheme", "Reset Colors to Theme"),
+    ("resetToThemeHelp", "Candle, moving average and indicator colors you picked go back to the theme's."),
+];
 
 /// The person's custom themes: themes.json's contents.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -659,7 +716,7 @@ impl CustomThemes {
         self.themes.iter().flat_map(|t| [&t.light, &t.dark]).find(|t| t.id == id)
     }
 
-    /// A unique name: "My Theme", "My theme 2"… (also unlike the built-in families).
+    /// A unique name: "My Theme", "My Theme 2"… (also unlike the built-in families).
     pub fn unique_name(&self, base: &str, except: Option<&str>) -> String {
         let base = if base.trim().is_empty() { "My Theme" } else { base.trim() };
         let taken = |n: &str| {

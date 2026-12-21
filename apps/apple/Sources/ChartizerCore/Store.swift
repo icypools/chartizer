@@ -402,7 +402,7 @@ final class Store {
         if ChartTheme.named(darkTheme) == nil { darkTheme = ChartTheme.paperDark.id }
     }
     /// New custom theme from a family (default: the current one), picked at once.
-    @discardableResult func createCustomTheme(name: String = "My theme", from base: String? = nil) -> CustomTheme {
+    @discardableResult func createCustomTheme(name: String = CustomTheme.word("defaultName"), from base: String? = nil) -> CustomTheme {
         let fam = base.flatMap(ChartTheme.family) ?? ChartTheme.family(chartTheme) ?? ChartTheme.builtInFamilies[0]
         let t = CustomThemes.shared.create(name: name, from: fam)
         pickFamily(t.id)

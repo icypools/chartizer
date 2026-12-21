@@ -11,6 +11,7 @@ struct ThemeEditor: View {
     @StateVar private var exporting = false
     @StateVar private var exportDoc: SettingsDocument?
     @StateVar private var confirmDelete = false
+    @StateVar private var confirmReset = false
     /// Appearance before editing switched it to show the variant being edited; put back when the editor closes.
     @StateVar private var savedAppearance: AppearanceMode?
 
@@ -20,19 +21,20 @@ struct ThemeEditor: View {
         if let t = theme {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Button { done() } label: { Label("Themes", systemImage: "chevron.left") }
+                    Button { done() } label: { Label(CustomTheme.word("back"), systemImage: "chevron.left") }
                         .buttonStyle(.borderless)
                     Spacer()
                     Menu {
-                        Button("Duplicate") { let c = store.createCustomTheme(name: t.name, from: t.id); _ = c }
-                        Button("Export…") { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t)); exporting = true }
+                        Button(CustomTheme.word("duplicate")) { let c = store.createCustomTheme(name: t.name, from: t.id); _ = c }
+                        Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t)); exporting = true }
+                        Button(CustomTheme.word("reset")) { confirmReset = true }
                         Divider()
-                        Button("Delete Theme", role: .destructive) { confirmDelete = true }
+                        Button(CustomTheme.word("delete"), role: .destructive) { confirmDelete = true }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .tip("Theme actions").accessibilityLabel("Theme actions")
+                        .tip(CustomTheme.word("actions")).accessibilityLabel(CustomTheme.word("actions"))
                 }
-                TextField("Name", text: Binding(get: { t.name }, set: { n in
+                TextField(CustomTheme.word("name"), text: Binding(get: { t.name }, set: { n in
                     var c = t; c.name = n.isEmpty ? t.name : n; CustomThemes.shared.update(c)
                 }))
                 .textFieldStyle(.roundedBorder)
@@ -44,26 +46,29 @@ struct ThemeEditor: View {
                 .frame(height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 Picker("", selection: Binding(get: { variant }, set: { pick($0) })) {
-                    Text("Light").tag(0); Text("Dark").tag(1)
+                    Text(CustomTheme.word("light")).tag(0); Text(CustomTheme.word("dark")).tag(1)
                 }
                 .pickerStyle(.segmented).labelsHidden()
-                Text("The chart shows the variant you're editing. Changes save as you make them.")
+                Text(CustomTheme.word("note"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 colorRows(t)
-                Toggle("Monospaced Numbers and Labels", isOn: Binding(get: { (variant == 0 ? t.light : t.dark).monospaced }, set: { v in
+                Toggle(CustomTheme.word("monospaced"), isOn: Binding(get: { (variant == 0 ? t.light : t.dark).monospaced }, set: { v in
                     var c = t
                     if variant == 0 { c.light.monospaced = v } else { c.dark.monospaced = v }
                     CustomThemes.shared.update(c)
                 }))
             }
             .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.name) { _ in }
-            .confirmationDialog("Delete \(t.name)?", isPresented: $confirmDelete) {
-                Button("Delete", role: .destructive) { store.deleteCustomTheme(t.id); done() }
-            } message: { Text("Charts using it go back to Paper.") }
+            .confirmationDialog(CustomTheme.word("deleteTitle", name: t.name), isPresented: $confirmDelete) {
+                Button(CustomTheme.word("deleteButton"), role: .destructive) { store.deleteCustomTheme(t.id); done() }
+            } message: { Text(CustomTheme.word("deleteBody")) }
+            .confirmationDialog(CustomTheme.word("resetTitle"), isPresented: $confirmReset) {
+                Button(CustomTheme.word("resetButton"), role: .destructive) { CustomThemes.shared.update(t.resetColors()) }
+            } message: { Text(CustomTheme.word("resetBody")) }
             .onAppear { variant = store.showsDark ? 1 : 0; savedAppearance = store.appearance }
             .onDisappear { if let a = savedAppearance, store.appearance != a { store.appearance = a } }
         } else {
-            Text("This theme was deleted.").foregroundStyle(.secondary).onAppear(perform: done)
+            Text(CustomTheme.word("deleted")).foregroundStyle(.secondary).onAppear(perform: done)
         }
     }
 
@@ -78,37 +83,30 @@ struct ThemeEditor: View {
         if store.showsDark != (v == 1) { store.appearance = v == 1 ? .dark : .light }
     }
 
+    /// The core's color groups; the last two (moving averages, indicator and compare colors) as rows of swatches.
     @ViewBuilder private func colorRows(_ t: CustomTheme) -> some View {
-        let th = variant == 0 ? t.light : t.dark
-        let groups = ["Chart", "Candles", "Volume", "Volume profile"]
-        ForEach(groups, id: \.self) { g in
-            Text(g).font(.subheadline.weight(.semibold)).padding(.top, 4)
-            let keys = CustomTheme.colorKeys.filter { $0.group == g }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
-                ForEach(keys, id: \.key) { e in
-                    ColorPicker(e.title, selection: Binding(get: { Color(hex: th[keyPath: e.path]) }, set: { c in
-                        set(t, [e.key: c.hexString])
-                    }), supportsOpacity: false)
-                    .font(.callout)
+        let colors = CustomTheme.colors(of: variant == 0 ? t.light : t.dark)
+        ForEach(Array(CustomTheme.ui.groups.enumerated()), id: \.offset) { _, g in
+            let keys = (g["keys"] as? [[String: String]] ?? []).map { (key: $0["key"] ?? "", title: $0["title"] ?? "") }
+            Text(g["group"] as? String ?? "").font(.subheadline.weight(.semibold)).padding(.top, 4)
+            if keys.first?.key.hasPrefix("ma") == true || keys.first?.key.hasPrefix("series") == true {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 8), alignment: .leading, spacing: 6) {
+                    ForEach(keys, id: \.key) { e in
+                        ColorPicker("", selection: binding(t, e.key, colors), supportsOpacity: false).labelsHidden().help(e.title)
+                    }
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
+                    ForEach(keys, id: \.key) { e in
+                        ColorPicker(e.title, selection: binding(t, e.key, colors), supportsOpacity: false).font(.callout)
+                    }
                 }
             }
         }
-        Text("Moving Averages").font(.subheadline.weight(.semibold)).padding(.top, 4)
-        swatches(t, prefix: "ma", colors: th.movingAverages, count: 8)
-        Text("Indicator and Compare Colors").font(.subheadline.weight(.semibold)).padding(.top, 4)
-        swatches(t, prefix: "series", colors: th.series, count: 15)
     }
 
-    private func swatches(_ t: CustomTheme, prefix: String, colors: [String], count: Int) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 8), alignment: .leading, spacing: 6) {
-            ForEach(0..<count, id: \.self) { i in
-                ColorPicker("", selection: Binding(get: { Color(hex: colors.indices.contains(i) ? colors[i] : "#888888") }, set: { c in
-                    set(t, ["\(prefix)\(i + 1)": c.hexString])
-                }), supportsOpacity: false)
-                .labelsHidden()
-                .help("\(prefix == "ma" ? "Moving average" : "Color") \(i + 1)")
-            }
-        }
+    private func binding(_ t: CustomTheme, _ key: String, _ colors: [String: String]) -> Binding<Color> {
+        Binding(get: { Color(hex: colors[key] ?? "#888888") }, set: { c in set(t, [key: c.hexString]) })
     }
 
     private func set(_ t: CustomTheme, _ colors: [String: String]) {

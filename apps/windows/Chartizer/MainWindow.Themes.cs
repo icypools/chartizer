@@ -17,6 +17,11 @@ public sealed partial class MainWindow
 
     private static JsonNode? ThemeCall(JsonObject req) => JsonNode.Parse(Native.Call(req.ToJsonString()));
 
+    private static JsonNode? themeWords;
+    /// <summary>A word of the theme list and editor, the core's ({name} filled in).</summary>
+    private static string TW(string key, string name = "") =>
+        ((string?)(themeWords ??= ThemeCall(new JsonObject { ["fn"] = "themesList" })?["words"])?[key] ?? "").Replace("{name}", name);
+
     private static void LoadThemes()
     {
         var file = "[]";
@@ -151,9 +156,9 @@ public sealed partial class MainWindow
     {
         var r = ThemeCall(new JsonObject { ["fn"] = "themeExport", ["id"] = id });
         if ((string?)r?["text"] is not { } text) return false;
-        var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = (string?)r["name"] ?? "Theme" };
+        var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = (string?)r["name"] ?? TW("theme") };
         WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-        p.FileTypeChoices.Add("Chartizer Theme (JSON)", new List<string> { ".json" });
+        p.FileTypeChoices.Add(TW("fileType"), new List<string> { ".json" });
         var f = await p.PickSaveFileAsync();
         if (f == null) return false;
         await Windows.Storage.FileIO.WriteTextAsync(f, text);
@@ -181,8 +186,8 @@ public sealed partial class MainWindow
     /// and import.</summary>
     private void AddThemesSection(StackPanel panel, JsonObject choices)
     {
-        panel.Children.Add(new TextBlock { Text = "Custom Themes", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-        panel.Children.Add(Caption("Your own themes, each with a light and a dark variant. Saved with your settings."));
+        panel.Children.Add(new TextBlock { Text = TW("customThemes"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+        panel.Children.Add(Caption(TW("customHelp")));
         var error = new TextBlock { Foreground = new SolidColorBrush(ParseColor("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var list = ThemeCall(new JsonObject { ["fn"] = "themesList" });
         foreach (var t in list?["themes"]?.AsArray() ?? new JsonArray())
@@ -197,14 +202,14 @@ public sealed partial class MainWindow
             var l = Swatch((string?)t["light"]?["background"], (string?)t["light"]?["up"]);
             var d = Swatch((string?)t["dark"]?["background"], (string?)t["dark"]?["up"]);
             var name = new TextBlock { Text = (string?)t["name"] ?? "", VerticalAlignment = VerticalAlignment.Center };
-            var edit = new Button { Content = "Edit" };
+            var edit = new Button { Content = TW("editItem") };
             edit.Click += (_, _) => { pendingThemeEdit = id; prefsDialog?.Hide(); };
             Grid.SetColumn(d, 1); Grid.SetColumn(name, 2); Grid.SetColumn(edit, 3);
             row.Children.Add(l); row.Children.Add(d); row.Children.Add(name); row.Children.Add(edit);
             panel.Children.Add(row);
         }
         var fams = choices["families"]?.AsArray().Select(f => ((string)f!["id"]!, (string)f["name"]!)).ToList() ?? new();
-        var from = new ComboBox { Header = "New Theme From", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var from = new ComboBox { Header = TW("newFrom"), HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var (_, n) in fams) from.Items.Add(n);
         string family;
         lock (chartLock) family = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?[IsDark ? "darkTheme" : "lightTheme"] ?? "paper";
@@ -213,13 +218,13 @@ public sealed partial class MainWindow
         create.Click += (_, _) =>
         {
             var baseId = from.SelectedIndex >= 0 && from.SelectedIndex < fams.Count ? fams[from.SelectedIndex].Item1 : "paper";
-            if (ThemeEdit(new JsonObject { ["fn"] = "themeCreate", ["name"] = "My theme", ["from"] = baseId }, error)?["theme"] is not { } nt) return;
+            if (ThemeEdit(new JsonObject { ["fn"] = "themeCreate", ["name"] = TW("defaultName"), ["from"] = baseId }, error)?["theme"] is not { } nt) return;
             // A new theme is picked at once (as on the Mac).
             SetPref(new JsonObject { ["lightTheme"] = (string?)nt["light"]?["id"], ["darkTheme"] = (string?)nt["dark"]?["id"] });
             pendingThemeEdit = (string?)nt["id"];
             prefsDialog?.Hide();
         };
-        var import = new Button { Content = "Import…", VerticalAlignment = VerticalAlignment.Bottom };
+        var import = new Button { Content = TW("import"), VerticalAlignment = VerticalAlignment.Bottom };
         import.Click += async (_, _) =>
         {
             var text = await PickThemeToImport();
@@ -270,19 +275,21 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 10, MinWidth = 460 };
         var dlg = new ContentDialog
         {
-            Title = "Edit Theme",
+            Title = TW("edit"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = "Done",
+            PrimaryButtonText = TW("done"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };
         dlg.Resources["ContentDialogMaxWidth"] = 620.0;
         var error = new TextBlock { Foreground = new SolidColorBrush(ParseColor("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
 
-        Button Confirm(string label, string question, string action, Action then)
+        Button Confirm(string label, string title, string body, string action, Action then)
         {
             var go = new Button { Content = action, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-            var fly = new Flyout { Content = new StackPanel { Spacing = 10, MaxWidth = 280, Children = { new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap }, go } } };
+            var fly = new Flyout { Content = new StackPanel { Spacing = 10, MaxWidth = 280, Children = {
+                new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap }, go } } };
             go.Click += (_, _) => { fly.Hide(); then(); };
             return new Button { Content = label, Flyout = fly };
         }
@@ -294,9 +301,9 @@ public sealed partial class MainWindow
             var keys = ThemeCall(new JsonObject { ["fn"] = "themesList" })?["colorKeys"]?.AsArray() ?? new JsonArray();
             if (t == null) { dlg.Hide(); return; }
             var v = t[dark ? "dark" : "light"]!;
-            dlg.Title = (string?)t["name"] ?? "Edit Theme";
+            dlg.Title = (string?)t["name"] ?? TW("edit");
 
-            var name = new TextBox { Header = "Name", Text = (string?)t["name"] ?? "" };
+            var name = new TextBox { Header = TW("name"), Text = (string?)t["name"] ?? "" };
             name.LostFocus += (_, _) =>
             {
                 if (ThemeEdit(new JsonObject { ["fn"] = "themeRename", ["id"] = id, ["name"] = name.Text }, error)?["theme"] is { } r)
@@ -306,7 +313,7 @@ public sealed partial class MainWindow
                 }
             };
             panel.Children.Add(name);
-            var which = new ComboBox { Header = "Editing", Items = { "Light variant", "Dark variant" }, SelectedIndex = dark ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var which = new ComboBox { Header = TW("editing"), Items = { TW("light"), TW("dark") }, SelectedIndex = dark ? 1 : 0, HorizontalAlignment = HorizontalAlignment.Stretch };
             which.SelectionChanged += (_, _) =>
             {
                 var want = which.SelectedIndex == 1;
@@ -316,7 +323,7 @@ public sealed partial class MainWindow
                 DispatcherQueue.TryEnqueue(Fill);
             };
             panel.Children.Add(which);
-            panel.Children.Add(Caption("Changes save as you make them. While this theme is in use, the chart shows the variant you're editing."));
+            panel.Children.Add(Caption(TW("note")));
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             string lightId = (string?)t["light"]?["id"] ?? "", darkId = (string?)t["dark"]?["id"] ?? "";
@@ -326,23 +333,23 @@ public sealed partial class MainWindow
                 var p = JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"));
                 inUse = (string?)p?["lightTheme"] == lightId && (string?)p?["darkTheme"] == darkId;
             }
-            var use = new Button { Content = inUse ? "In Use" : "Use This Theme", IsEnabled = !inUse };
-            use.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = lightId, ["darkTheme"] = darkId }); use.Content = "In Use"; use.IsEnabled = false; };
-            var dup = new Button { Content = "Duplicate" };
+            var use = new Button { Content = inUse ? TW("inUse") : TW("use"), IsEnabled = !inUse };
+            use.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = lightId, ["darkTheme"] = darkId }); use.Content = TW("inUse"); use.IsEnabled = false; };
+            var dup = new Button { Content = TW("duplicate") };
             dup.Click += (_, _) =>
             {
                 if (ThemeEdit(new JsonObject { ["fn"] = "themeDuplicate", ["id"] = id }, error)?["theme"] is { } r) { next = (string?)r["id"]; dlg.Hide(); }
             };
-            var export = new Button { Content = "Export…" };
-            export.Click += async (_, _) => { if (await ExportTheme(id)) { error.Text = "Theme exported."; error.Visibility = Visibility.Visible; } };
+            var export = new Button { Content = TW("export") };
+            export.Click += async (_, _) => { if (await ExportTheme(id)) { error.Text = TW("exported"); error.Visibility = Visibility.Visible; } };
             actions.Children.Add(use);
             actions.Children.Add(dup);
             actions.Children.Add(export);
-            actions.Children.Add(Confirm("Reset Colors…", "Every color goes back to the theme it was made from.", "Reset", () =>
+            actions.Children.Add(Confirm(TW("reset"), TW("resetTitle"), TW("resetBody"), TW("resetButton"), () =>
             {
                 if (ThemeEdit(new JsonObject { ["fn"] = "themeReset", ["id"] = id }, error) != null) DispatcherQueue.TryEnqueue(Fill);
             }));
-            actions.Children.Add(Confirm("Delete…", "Delete this theme? Charts using it go back to Paper.", "Delete", () =>
+            actions.Children.Add(Confirm(TW("delete"), TW("deleteTitle", (string?)t["name"] ?? ""), TW("deleteBody"), TW("deleteButton"), () =>
             {
                 if (ThemeEdit(new JsonObject { ["fn"] = "themeDelete", ["id"] = id }, error) == null) return;
                 SetPref(new JsonObject());
@@ -350,7 +357,7 @@ public sealed partial class MainWindow
             }));
             panel.Children.Add(new ScrollViewer { Content = actions, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
             panel.Children.Add(error);
-            var mono = new ToggleSwitch { Header = "Monospaced Numbers and Labels", IsOn = (bool?)v["monospaced"] ?? false };
+            var mono = new ToggleSwitch { Header = TW("monospaced"), IsOn = (bool?)v["monospaced"] ?? false };
             mono.Toggled += (_, _) => ThemeEdit(new JsonObject { ["fn"] = "themeSetMonospaced", ["id"] = id, ["dark"] = dark, ["on"] = mono.IsOn }, error);
             panel.Children.Add(mono);
 

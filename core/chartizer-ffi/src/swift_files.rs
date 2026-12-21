@@ -21,7 +21,7 @@ const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncPlan", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
     "layoutsText", "layoutsApply", "sameSetup", "gridNormalized", "gridMoved", "gridEqual", "gridPresets", "gridName",
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
-    "themesText", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeColors",
+    "themesText", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
     "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
     "flags", "flagEdit", "tfEdit", "tfView",
     "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
@@ -180,6 +180,16 @@ fn run(f: &str, v: &Value) -> R {
             Ok(json!({"theme": t.to_string(), "unknown": unknown}))
         }
         "themeColors" => Ok(json!({"colors": theme_colors(&parsed(&v["theme"])?)})),
+        // "Reset Colors…": both variants back to the family the theme was made from (Paper when unknown).
+        "themeReset" => {
+            let t: chartizer_core::theme::CustomTheme = serde_json::from_value(parsed(&v["theme"])?).map_err(|e| e.to_string())?;
+            let id = t.id.clone();
+            let mut c = chartizer_core::theme::CustomThemes { themes: vec![t] };
+            let r = c.reset(&id).ok_or("theme")?;
+            Ok(json!({"theme": serde_json::to_string(&r).map_err(|e| e.to_string())?}))
+        }
+        // The theme list's and editor's words, and the editor's color groups.
+        "themeUi" => Ok(json!({"words": chartizer_core::theme::ui_words(), "groups": chartizer_core::theme::color_keys_json()})),
         "pfEditor" => {
             let p = editor_portfolio(&v["portfolio"])?;
             let problems: Vec<String> = p.problems().into_iter().map(String::from).collect();
