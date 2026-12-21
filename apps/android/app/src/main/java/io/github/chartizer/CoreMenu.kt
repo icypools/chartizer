@@ -1,5 +1,11 @@
 package io.github.chartizer
 
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Functions
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -117,6 +123,13 @@ private fun coreIcon(name: String) = when (name) {
     "portfolio" -> Icons.Filled.Work
     "trash" -> Icons.Filled.Delete
     "layers" -> Icons.Filled.Layers
+    "compare" -> Icons.AutoMirrored.Filled.CompareArrows
+    "charts" -> Icons.Filled.GridView
+    "layouts" -> Icons.Filled.Dashboard
+    "screener" -> Icons.Filled.FilterList
+    "options", "indicators" -> Icons.Filled.Functions
+    "curve" -> Icons.AutoMirrored.Filled.ShowChart
+    "financials" -> Icons.Filled.BarChart
     else -> null
 }
 

@@ -448,6 +448,15 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "gridDivider" | "gridDrag" | "gridEven" | "gridShares" => grid_call::call(v),
         f if f.starts_with("cryptoFeed") => crypto_call::call(v),
         "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
+        // The phones' chart menu (menus.rs `phone_chart`); "layouts" may be given as layouts.json's text in "file".
+        "phoneChartMenu" => {
+            let mut v = v.clone();
+            if v["layouts"].is_null() {
+                v["layouts"] = file().menu();
+                v["layouts"]["modified"] = v["layout"]["modified"].clone();
+            }
+            serde_json::json!({"items": chartizer_core::menus::phone_chart(&v)})
+        }
         "layoutsMenu" => file().menu(),
         // The Layouts menu's items (menus.rs `layouts`) for layouts.json and whether the chart differs from the layout.
         "layoutMenuItems" => {

@@ -257,100 +257,36 @@ fun ChartModel.applyLayout(l: JSONObject, demo: Boolean, scope: CoroutineScope) 
     }
 }
 
-/** The Layouts menu, the core's (menus.rs `layouts`): switch, save, save as, rename, revert, delete, include the
- *  symbol and compares. */
-@Composable
-fun LayoutMenu(model: ChartModel, demo: Boolean, expanded: Boolean, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var ask by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val menu = remember(expanded) { call(JSONObject().put("fn", "layoutsMenu").put("file", readUser(File(model.filesDir, "layouts.json")) ?: ""))?.let { JSONObject(it) } ?: JSONObject() }
+/** Runs a Layouts menu item (menus.rs `layouts`, inside the phone chart menu): switch, save, revert, delete, include
+ *  the symbol and compares; `ask(what, name)` asks for a name ("saveAs" or "rename"). */
+fun ChartModel.runLayoutMenu(id: String, demo: Boolean, scope: CoroutineScope, ask: (String, String) -> Unit) {
+    val file = readUser(File(filesDir, "layouts.json")) ?: ""
+    val menu = call(JSONObject().put("fn", "layoutsMenu").put("file", file))?.let { JSONObject(it) } ?: JSONObject()
     val current = menu.optString("current", DEFAULT_LAYOUT_ID)
     val include = menu.optBoolean("includeSymbol")
-    val file = readUser(File(model.filesDir, "layouts.json")) ?: ""
-    fun get(id: String): JSONObject? = if (id == DEFAULT_LAYOUT_ID) model.defaultLayout() else call(JSONObject().put("fn", "layoutGet").put("file", file).put("id", id))?.let { runCatching { JSONObject(it) }.getOrNull() }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        if (expanded) {
-            val cur = get(current) ?: model.defaultLayout()
-            val modified = call(JSONObject().put("fn", "sameSetup").put("a", commandOn(model.handle, JSONObject().put("cmd", "layout"))).put("b", cur)) != "true"
-            val items = remember(expanded, modified) {
-                call(JSONObject().put("fn", "layoutMenuItems").put("file", file).put("modified", modified))?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
-            }
-            CoreMenuItems(items, close = onDismiss, run = { id ->
-                when {
-                    id.startsWith("layout:") -> id.removePrefix("layout:").let { lid -> model.editLayouts(JSONObject().put("op", "select").put("id", lid)); get(lid)?.let { model.applyLayout(it, demo, scope) } }
-                    id == "save" -> model.editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", model.capture("", include)))
-                    id == "saveAs" -> ask = "saveAs" to (if (current == DEFAULT_LAYOUT_ID) "" else cur.optString("name") + " copy")
-                    id == "rename" -> ask = "rename" to cur.optString("name")
-                    id == "revert" -> model.applyLayout(cur, demo, scope)
-                    id == "delete" -> model.editLayouts(JSONObject().put("op", "delete").put("id", current))
-                    id == "includeSymbol" -> model.editLayouts(JSONObject().put("op", "includeSymbol").put("on", !include))
-                }
-            })
-        }
-    }
-    ask?.let { (what, initial) ->
-        NameDialog(if (what == "saveAs") "Save Layout As" else "Rename Layout", initial, onDismiss = { ask = null }) { name ->
-            ask = null
-            if (what == "saveAs") model.editLayouts(JSONObject().put("op", "saveAs").put("layout", model.capture(name, include)))
-            else model.editLayouts(JSONObject().put("op", "rename").put("id", current).put("name", name))
-        }
+    fun get(id: String): JSONObject? = if (id == DEFAULT_LAYOUT_ID) defaultLayout() else call(JSONObject().put("fn", "layoutGet").put("file", file).put("id", id))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val cur = get(current) ?: defaultLayout()
+    when {
+        id.startsWith("layout:") -> id.removePrefix("layout:").let { lid -> editLayouts(JSONObject().put("op", "select").put("id", lid)); get(lid)?.let { applyLayout(it, demo, scope) } }
+        id == "save" -> editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", capture("", include)))
+        id == "saveAs" -> ask("saveAs", if (current == DEFAULT_LAYOUT_ID) "" else cur.optString("name") + " copy")
+        id == "rename" -> ask("rename", cur.optString("name"))
+        id == "revert" -> applyLayout(cur, demo, scope)
+        id == "delete" -> editLayouts(JSONObject().put("op", "delete").put("id", current))
+        id == "includeSymbol" -> editLayouts(JSONObject().put("op", "includeSymbol").put("on", !include))
     }
 }
 
-/** The grid sheet: presets by number of charts, and what the charts follow. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** The name a layout is saved as or renamed to; `ask` is ("saveAs" | "rename", the name to start from). */
 @Composable
-fun GridSheet(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val groups = remember { call(JSONObject().put("fn", "gridPresets"))?.let { JSONArray(it) } ?: JSONArray() }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Charts", style = MaterialTheme.typography.titleLarge)
-            for (gi in 0 until groups.length()) {
-                val g = groups.getJSONObject(gi)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.getInt("count").toString(), Modifier.width(28.dp), style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val ps = g.getJSONArray("presets")
-                        for (pi in 0 until ps.length()) {
-                            val p = ps.getJSONObject(pi).getJSONObject("preset")
-                            val on = p.toString() == model.preset.toString()
-                            OutlinedIconToggleButton(checked = on, onCheckedChange = { onDismiss(); model.setPreset(p, demo, scope) }, modifier = Modifier.size(width = 52.dp, height = 40.dp)) {
-                                PresetIcon(p)
-                            }
-                        }
-                    }
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            Text("All Charts Follow", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((key, label) in listOf("symbol" to "Symbol", "interval" to "Timeframe", "crosshair" to "Crosshair")) {
-                    var on by remember { mutableStateOf(model.gridSync.optBoolean(key)) }
-                    FilterChip(selected = on, onClick = {
-                        on = !on
-                        model.gridSync.put(key, on)
-                        model.followActive(demo, scope)
-                        model.saveGrid()
-                    }, label = { Text(label) })
-                }
-            }
-        }
+fun LayoutNameDialog(model: ChartModel, ask: Pair<String, String>?, onDone: () -> Unit) {
+    val (what, initial) = ask ?: return
+    NameDialog(if (what == "saveAs") "Save Layout As" else "Rename Layout", initial, onDismiss = onDone) { name ->
+        onDone()
+        val file = readUser(File(model.filesDir, "layouts.json")) ?: ""
+        val menu = call(JSONObject().put("fn", "layoutsMenu").put("file", file))?.let { JSONObject(it) } ?: JSONObject()
+        if (what == "saveAs") model.editLayouts(JSONObject().put("op", "saveAs").put("layout", model.capture(name, menu.optBoolean("includeSymbol"))))
+        else model.editLayouts(JSONObject().put("op", "rename").put("id", menu.optString("current")).put("name", name))
     }
 }
 
-@Composable
-private fun PresetIcon(p: JSONObject) {
-    val color = LocalContentColor.current
-    val frames = remember(p.toString()) {
-        call(JSONObject().put("fn", "gridFrames").put("preset", p).put("w", 27).put("h", 19).put("gap", 2))?.let { JSONArray(it) } ?: JSONArray()
-    }
-    Canvas(Modifier.size(28.dp, 20.dp)) {
-        val s = size.width / 28f
-        for (i in 0 until frames.length()) {
-            val r = frames.getJSONArray(i)
-            drawRect(color, Offset((r.getDouble(0).toFloat() + 0.5f) * s, (r.getDouble(1).toFloat() + 0.5f) * s),
-                Size((r.getDouble(2).toFloat() - 1f) * s, (r.getDouble(3).toFloat() - 1f) * s), style = Stroke(1.2f * s))
-        }
-    }
-}

@@ -4,7 +4,8 @@
 //!
 //! An item is `{"id","label"}` with optional `"enabled": false`, `"checked": true`, `"swatch": "#RRGGBB"` (a color
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
-//! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert, and a chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
+//! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert, indicators, charts, layouts, dataSource,
+//! screener, options, curve, financials, and a chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
 //! and `"items": [...]` (a submenu); `{"separator": true}` divides. Ids carry their argument after a colon
 //! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
@@ -203,6 +204,91 @@ pub fn chart_type(v: &Value) -> Value {
     Value::Array(out)
 }
 
+/// The phone chart grid presets: name, groups (charts per row), and whether only a wide screen (a tablet) offers it.
+const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
+    ("1 Chart", &[1], false),
+    ("2 Stacked", &[1, 1], false),
+    ("3 Stacked", &[1, 1, 1], false),
+    ("4 (2 × 2)", &[2, 2], false),
+    ("2 Side by Side", &[2], true),
+    ("6 (3 × 2)", &[2, 2, 2], true),
+];
+
+/// The phones' chart menu (the iPhone's chart menu button, Android's overflow): what the Mac's toolbar holds, in one
+/// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "timeSync": bool, "sync": {"symbol","interval",
+/// "crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts` menu's input,
+/// "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
+/// "compares": n, "inverted": bool, "omit": [ids the phone shows elsewhere, as toolbar buttons or chips]}`.
+/// "dataSource" has no items: the phone shows its own source list there.
+pub fn phone_chart(v: &Value) -> Value {
+    let omit: Vec<&str> = v["omit"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+    let mut out = vec![];
+    let mut push = |it: Value| {
+        if it["separator"] == true || !omit.contains(&it["id"].as_str().unwrap_or("")) {
+            out.push(it);
+        }
+    };
+    push(json!({"id": "indicators", "label": "Indicators", "icon": "indicators"}));
+    let ty = v["type"].as_str().unwrap_or("Candles");
+    let label = crate::theme::ChartType::from_name(ty).map(|t| t.label()).unwrap_or(ty);
+    push(json!({"id": "chartType", "label": format!("Chart Type: {label}"), "icon": format!("chartType:{ty}"), "items": chart_type(v)}));
+    let groups: Vec<u64> = v["grid"]["groups"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).collect()).unwrap_or_else(|| vec![1]);
+    let n: u64 = groups.iter().sum();
+    let wide = v["grid"]["wide"].as_bool() == Some(true);
+    let mut grid: Vec<Value> = PHONE_GRIDS
+        .iter()
+        .filter(|(_, _, w)| !w || wide)
+        .map(|(name, g, _)| {
+            let id = g.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+            json!({"id": format!("grid:{id}"), "label": name, "checked": g.iter().map(|x| *x as u64).eq(groups.iter().copied())})
+        })
+        .collect();
+    if n > 1 {
+        grid.push(sep());
+        for (k, l) in [("symbol", "Same Symbol"), ("interval", "Same Timeframe"), ("crosshair", "Crosshair"), ("time", "Time Range")] {
+            // Following the time range is the Apple apps' only, so far ("timeSync": false where it isn't there).
+            if k == "time" && v["grid"]["timeSync"].as_bool() == Some(false) {
+                continue;
+            }
+            grid.push(json!({"id": format!("sync:{k}"), "label": l, "checked": v["grid"]["sync"][k].as_bool() == Some(true)}));
+        }
+    }
+    push(json!({"id": "charts", "label": if n > 1 { format!("Charts: {n}") } else { "Charts".into() }, "icon": "charts", "items": grid}));
+    let lname = v["layout"]["name"].as_str().unwrap_or("Default");
+    let changed = if v["layout"]["modified"].as_bool() == Some(true) { " (Changed)" } else { "" };
+    push(json!({"id": "layouts", "label": format!("Layout: {lname}{changed}"), "icon": "layouts", "items": layouts(&v["layouts"])}));
+    if v["crypto"].as_bool() == Some(true) {
+        push(json!({"id": "dataSource", "label": "Data Source", "icon": "dataSource"}));
+    }
+    push(sep());
+    push(json!({"id": "compare", "label": "Compare With…", "icon": "compare"}));
+    push(json!({"id": "portfolios", "label": "Portfolios", "icon": "portfolio"}));
+    push(json!({"id": "screener", "label": "Screener", "icon": "screener"}));
+    push(sep());
+    push(json!({"id": "options", "label": "Options", "icon": "options", "enabled": v["panels"]["options"].as_bool() != Some(false)}));
+    if v["panels"]["curve"].as_bool() == Some(true) {
+        push(json!({"id": "curve", "label": "Futures Curve", "icon": "curve"}));
+    }
+    push(json!({"id": "financials", "label": "Financials", "icon": "financials", "enabled": v["panels"]["financials"].as_bool() != Some(false)}));
+    push(sep());
+    push(json!({"id": "invert", "label": "Invert", "checked": v["inverted"].as_bool() == Some(true)}));
+    if v["compares"].as_u64().unwrap_or(0) > 0 {
+        push(json!({"id": "clearCompares", "label": "Remove All Compares", "icon": "trash", "destructive": true}));
+    }
+    // No separator first, last or twice in a row (what an omitted group leaves).
+    let mut tidy: Vec<Value> = vec![];
+    for it in out {
+        if it["separator"] == true && tidy.last().is_none_or(|l| l["separator"] == true) {
+            continue;
+        }
+        tidy.push(it);
+    }
+    if tidy.last().is_some_and(|l| l["separator"] == true) {
+        tidy.pop();
+    }
+    Value::Array(tidy)
+}
+
 /// The four visual-order moves with their labels, front first.
 const LAYER_MOVES: [(&str, &str); 4] = [("front", "Bring to Front"), ("forward", "Bring Forward"), ("backward", "Send Backward"), ("back", "Send to Back")];
 
@@ -377,6 +463,30 @@ mod tests {
         assert_eq!(ids(&d)[..3], ["deleteDrawing", "visualOrder", "arrange"]);
         let p = chart(&json!({"editable": false, "layers": layers, "anchor": {"time": 1.0}, "compares": true}));
         assert_eq!(ids(&p), ["resetView", "clearCompares"]);
+    }
+
+    #[test]
+    fn phone_chart_menu() {
+        let d = crate::layouts::DEFAULT_LAYOUT_ID;
+        let v = json!({"type": "Line", "grid": {"groups": [1, 1], "sync": {"symbol": true}}, "layout": {"name": "Default", "modified": true},
+                       "layouts": {"layouts": [{"id": d, "name": "Default"}], "current": d}, "panels": {"options": false, "curve": false, "financials": true},
+                       "compares": 1, "inverted": false, "omit": ["indicators", "chartType", "invert"]});
+        let m = phone_chart(&v);
+        let ids: Vec<&str> = m.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap_or("-")).collect();
+        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials", "-", "clearCompares"]);
+        assert_eq!(m[0]["label"], "Charts: 2");
+        let grid = m[0]["items"].as_array().unwrap();
+        assert_eq!(grid.len(), 4 + 1 + 4);
+        assert_eq!(grid[1]["checked"], true);
+        assert_eq!(grid[5]["id"], "sync:symbol");
+        assert_eq!(grid[5]["checked"], true);
+        assert_eq!(m[1]["label"], "Layout: Default (Changed)");
+        assert_eq!(m[7]["enabled"], false);
+        let all = phone_chart(&json!({"type": "Hollow candles", "crypto": true, "grid": {"wide": true}}));
+        assert_eq!(all[1]["label"], "Chart Type: Hollow Candles");
+        assert_eq!(all[2]["label"], "Charts");
+        assert_eq!(all[2]["items"].as_array().unwrap().len(), 6);
+        assert_eq!(all[4]["id"], "dataSource");
     }
 
     #[test]

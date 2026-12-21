@@ -24,6 +24,11 @@ Where each platform stands: [parity.md](parity.md).
   (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
 - The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
   can sit above the chart; drag a divider to resize
+- The phones' chart menu (the iPhone's chart menu button, Android's overflow) is the core's (menus.rs `phone_chart`):
+  Indicators, Chart Type, Charts (1, 2 or 3 stacked, 2 × 2, and on an iPad 2 side by side and 3 × 2; with several
+  charts what they follow), Layout, Data Source (crypto), Compare With…, Portfolios, Screener, Options, Futures Curve,
+  Financials, Invert, Remove All Compares; each phone leaves out what its toolbar shows as buttons or chips. Following
+  the time range is on the Apple apps only so far
 - The chart type menu is the core's (menus.rs `chart_type`): the types by their Title Case names ("Hollow Candles",
   "Line with Markers"; `ChartType::label`, the saved names unchanged), then Style Settings…; Linux and Windows show
   the same names in their type pickers

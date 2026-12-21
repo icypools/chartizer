@@ -516,26 +516,10 @@ struct ChartTab: View {
             }
             Menu {
                 UndoRedoItems()
-                Button { sheet = .indicators } label: { Label("Indicators", systemImage: "function") }
-                // The core's chart type menu (the types by name, then Style Settings…), as on the Mac's toolbar.
-                Menu {
-                    CoreMenuItems(items: ChartType.menuItems(current: store.chartStyle.type)) { id in
-                        if id == "style" { sheet = .style } else if let t = ChartType(rawValue: String(id.dropFirst(5))) { store.chartStyle.type = t }
-                    }
-                } label: { Label("Chart Type: \(store.chartStyle.type.label)", systemImage: store.chartStyle.type.icon) }
-                gridMenu
-                layoutMenu
-                if SymbolMap.cryptoProduct(sym) != nil {
-                    Menu { CryptoFeedItems(symbol: sym) } label: { Label("Data Source", systemImage: "antenna.radiowaves.left.and.right") }
-                }
-                Button { store.searchForCompare = true; openSearch() } label: { Label("Compare With…", systemImage: "plus.forwardslash.minus") }
-                Button { sheet = .portfolio } label: { Label("Portfolios", systemImage: "briefcase") }
-                Button { sheet = .screener } label: { Label("Screener", systemImage: "line.3.horizontal.decrease.circle") }
-                Divider()
-                Toggle("Invert", isOn: Binding(get: { store.inverted }, set: { store.inverted = $0 }))
-                if !store.compareSymbols.isEmpty {
-                    Button(role: .destructive) { store.compareSymbols = []; store.compareBars = [:] } label: { Label("Remove Compares", systemImage: "xmark") }
-                }
+                // The core's phone chart menu (menus.rs `phone_chart`), as on Android; the panels are the buttons
+                // beside it, the crypto Data Source this phone's own list.
+                CoreMenuItems(items: chartMenuItems(sym), custom: ["dataSource": AnyView(
+                    Menu { CryptoFeedItems(symbol: sym) } label: { Label("Data Source", systemImage: "antenna.radiowaves.left.and.right") })]) { runChartMenu($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel("Chart menu")
             }
@@ -546,35 +530,47 @@ struct ChartTab: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
-    /// Several charts stacked on the phone (side by side too on an iPad); tap a chart to make it the one the controls change.
-    private var gridMenu: some View {
+    /// The chart menu's items: charts stack on the phone (side by side too on an iPad); tap a chart to make it the one
+    /// the controls change.
+    private func chartMenuItems(_ sym: String) -> [[String: Any]] {
         let st = store.chartWindows.first { $0.id == Store.mainWindowID }
-        let n = st?.cells.count ?? 1
-        let pad = UIDevice.current.userInterfaceIdiom == .pad
-        let options: [(String, GridPreset)] = [("1 chart", .single), ("2 stacked", .init(groups: [1, 1])), ("3 stacked", .init(groups: [1, 1, 1])),
-                                               ("4 (2 × 2)", .init(groups: [2, 2]))] + (pad ? [("2 side by side", .init(groups: [2])), ("6 (3 × 2)", .init(groups: [2, 2, 2]))] : [])
-        return Menu {
-            ForEach(options, id: \.0) { name, p in
-                MenuChoice(name, selected: st?.preset == p) { store.setPreset(p, window: Store.mainWindowID) }
-            }
-            if n > 1, let st {
-                Divider()
-                let s = st.sync
-                Toggle("Same Symbol", isOn: Binding(get: { s.symbol }, set: { var x = s; x.symbol = $0; store.setSync(x, window: Store.mainWindowID) }))
-                Toggle("Same Timeframe", isOn: Binding(get: { s.interval }, set: { var x = s; x.interval = $0; store.setSync(x, window: Store.mainWindowID) }))
-                Toggle("Crosshair", isOn: Binding(get: { s.crosshair }, set: { var x = s; x.crosshair = $0; store.setSync(x, window: Store.mainWindowID) }))
-                Toggle("Time Range", isOn: Binding(get: { s.time }, set: { var x = s; x.time = $0; store.setSync(x, window: Store.mainWindowID) }))
-            }
-        } label: { Label(n > 1 ? "Charts: \(n)" : "Charts", systemImage: n > 1 ? "square.grid.2x2.fill" : "square.grid.2x2") }
+        let s = st?.sync ?? GridSync()
+        let layouts = store.allLayouts.map { ["id": $0.id.uuidString, "name": $0.name] }
+        let v: [String: Any] = [
+            "type": store.chartStyle.type.rawValue,
+            "grid": ["groups": st?.preset.groups ?? [1], "wide": UIDevice.current.userInterfaceIdiom == .pad,
+                     "sync": ["symbol": s.symbol, "interval": s.interval, "crosshair": s.crosshair, "time": s.time]],
+            "layout": ["name": store.currentLayout.name, "modified": store.layoutModified],
+            "layouts": ["layouts": layouts, "current": store.currentLayout.id.uuidString, "modified": store.layoutModified,
+                        "includeSymbol": store.layoutIncludesSymbol],
+            "crypto": SymbolMap.cryptoProduct(sym) != nil,
+            "compares": store.compareSymbols.count, "inverted": store.inverted,
+            "omit": ["options", "curve", "financials"],
+        ]
+        return RustCore.call("phoneChartMenu", v)?["items"] as? [[String: Any]] ?? []
     }
 
-    /// Layouts, as on the Mac's top bar: switch, save, save as, rename, revert, delete.
-    private var layoutMenu: some View {
-        let cur = store.currentLayout
-        return Menu {
-            CoreMenuItems(items: store.layoutMenuItems()) { id in store.runLayoutMenu(id) { askName($0, $1) } }
-        } label: {
-            Label("Layout: \(cur.name)\(store.layoutModified ? " (changed)" : "")", systemImage: "rectangle.3.group")
+    private func runChartMenu(_ id: String) {
+        let arg = id.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ""
+        switch id {
+        case "indicators": sheet = .indicators
+        case "style": sheet = .style
+        case "compare": store.searchForCompare = true; openSearch()
+        case "portfolios": sheet = .portfolio
+        case "screener": sheet = .screener
+        case "options": sheet = .options
+        case "curve": sheet = .curve
+        case "financials": sheet = .financials
+        case "invert": store.inverted.toggle()
+        case "clearCompares": store.compareSymbols = []; store.compareBars = [:]
+        case _ where id.hasPrefix("type:"): if let t = ChartType(rawValue: arg) { store.chartStyle.type = t }
+        case _ where id.hasPrefix("grid:"):
+            store.setPreset(GridPreset(groups: arg.split(separator: ",").compactMap { Int($0) }), window: Store.mainWindowID)
+        case _ where id.hasPrefix("sync:"):
+            var x = store.chartWindows.first { $0.id == Store.mainWindowID }?.sync ?? GridSync()
+            switch arg { case "symbol": x.symbol.toggle(); case "interval": x.interval.toggle(); case "crosshair": x.crosshair.toggle(); default: x.time.toggle() }
+            store.setSync(x, window: Store.mainWindowID)
+        default: store.runLayoutMenu(id) { askName($0, $1) }
         }
     }
 

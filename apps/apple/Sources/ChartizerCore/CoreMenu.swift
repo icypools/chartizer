@@ -4,14 +4,18 @@ import SwiftUI
 /// platform; this draws them as SwiftUI menu items and runs an item by its id.
 struct CoreMenuItems: View {
     let items: [[String: Any]]
+    /// The shell's own view for an item id (a list only it has, such as the iPhone's crypto Data Source).
+    var custom: [String: AnyView] = [:]
     let run: (String) -> Void
 
     var body: some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, it in
             if it["separator"] as? Bool == true {
                 Divider()
+            } else if let v = custom[it["id"] as? String ?? ""] {
+                v
             } else if let sub = it["items"] as? [[String: Any]] {
-                Menu { CoreMenuItems(items: sub, run: run) } label: { label(it) }
+                Menu { CoreMenuItems(items: sub, custom: custom, run: run) } label: { label(it) }
                     .disabled(it["enabled"] as? Bool == false)
             } else if let hex = it["swatch"] as? String {
                 Button { run(it["id"] as? String ?? "") } label: {
@@ -49,7 +53,9 @@ struct CoreMenuItems: View {
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
                 "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
                 "trash": "trash", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
-                "revert": "arrow.uturn.backward"][name]
+                "revert": "arrow.uturn.backward", "indicators": "function", "charts": "square.grid.2x2", "layouts": "rectangle.3.group",
+                "dataSource": "antenna.radiowaves.left.and.right", "screener": "line.3.horizontal.decrease.circle",
+                "options": "list.bullet.rectangle", "curve": "chart.line.uptrend.xyaxis", "financials": "doc.text.magnifyingglass"][name]
     }
 
     /// The same items as the chart's AppKit-backed menu entries (StableMenu.swift), which stay put while the chart redraws.

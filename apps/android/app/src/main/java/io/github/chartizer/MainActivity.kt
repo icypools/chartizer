@@ -558,9 +558,9 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             eventCard = (spots.length() - 1 downTo 0).map { spots.getJSONObject(it) }.firstOrNull { it.optString("kind") == kind }
         }
     }
-    var layoutMenu by remember { mutableStateOf(popup == "layouts") }
-    var moreMenu by remember { mutableStateOf(false) }
-    var gridSheet by remember { mutableStateOf(popup == "grid") }
+    // Debug hook: popup=layouts opens the menu at Layouts.
+    var layoutAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var moreMenu by remember { mutableStateOf(popup == "layouts") }
     var financials by remember { mutableStateOf(popup?.startsWith("financials") == true) }
     var curve by remember { mutableStateOf(popup == "curve") }
     var portfolios by remember { mutableStateOf(popup == "portfolios" || popup == "portfolio-edit") }
@@ -619,29 +619,55 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     DropdownMenu(expanded = moreMenu || undoHook, onDismissRequest = { moreMenu = false; undoHook = false }) {
                         // Undo / Redo of your own changes, while there is something to undo or redo (Undo.kt).
                         UndoRedoItems(model, onDone = { moreMenu = false; undoHook = false }) { op -> scope.launch { model.undoRedo(op, demo) } }
-                        DropdownMenuItem(text = { Text("Compare…") }, leadingIcon = { Icon(Icons.Filled.CompareArrows, null) }, onClick = { moreMenu = false; compareDialog = true })
-                        DropdownMenuItem(text = { Text("Charts…") }, leadingIcon = { Icon(Icons.Filled.GridView, null) }, onClick = { moreMenu = false; gridSheet = true })
-                        DropdownMenuItem(text = { Text("Layouts") }, leadingIcon = { Icon(Icons.Filled.Dashboard, null) }, onClick = { moreMenu = false; layoutMenu = true })
-                        DropdownMenuItem(text = { Text("Portfolios") }, leadingIcon = { Icon(Icons.Filled.Work, null) }, onClick = { moreMenu = false; portfolios = true })
-                        DropdownMenuItem(text = { Text("Screener") }, leadingIcon = { Icon(Icons.Filled.FilterList, null) }, onClick = { moreMenu = false; screener = true })
-                        // As on the Mac: Options and Financials greyed out where they don't apply, the curve only for a
-                        // future with one (the core's panelsFor).
+                        // The core's phone chart menu (menus.rs `phone_chart`), as on the iPhone: Indicators, the chart
+                        // type and Invert are this toolbar's buttons and chips, the crypto source its chip.
                         val panelSym = panelSymbol(model)
-                        val applies = remember(panelSym) { call(JSONObject().put("fn", "panelsFor").put("symbol", panelSym))?.let { runCatching { JSONObject(it) }.getOrNull() } }
-                        DropdownMenuItem(text = { Text("Options") }, leadingIcon = { Icon(Icons.Filled.Functions, null) }, enabled = applies?.optBoolean("options", true) ?: true, onClick = { moreMenu = false; options = true })
-                        if (applies?.optBoolean("curve") == true) {
-                            DropdownMenuItem(text = { Text("Futures Curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
+                        val phoneItems = remember(moreMenu, undoHook, model.version) {
+                            val applies = call(JSONObject().put("fn", "panelsFor").put("symbol", panelSym))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+                            val layoutFile = readUser(java.io.File(model.filesDir, "layouts.json")) ?: ""
+                            val cur = call(JSONObject().put("fn", "layoutsMenu").put("file", layoutFile))?.let { JSONObject(it) }
+                            val curId = cur?.optString("current") ?: DEFAULT_LAYOUT_ID
+                            val curLayout = if (curId == DEFAULT_LAYOUT_ID) model.defaultLayout() else call(JSONObject().put("fn", "layoutGet").put("file", layoutFile).put("id", curId))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: model.defaultLayout()
+                            val modified = call(JSONObject().put("fn", "sameSetup").put("a", commandOn(model.handle, JSONObject().put("cmd", "layout"))).put("b", curLayout)) != "true"
+                            val v = JSONObject()
+                                .put("file", layoutFile)
+                                .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("sync", model.gridSync).put("timeSync", false))
+                                .put("layout", JSONObject().put("name", curLayout.optString("name", "Default")).put("modified", modified))
+                                .put("panels", applies)
+                                .put("compares", model.compares.optJSONArray("compares")?.length() ?: 0)
+                                .put("omit", org.json.JSONArray(listOf("indicators", "chartType", "invert", "dataSource", "clearCompares")))
+                            val items = call(v.put("fn", "phoneChartMenu"))?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: org.json.JSONArray()
+                            // Then the chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
+                            val chart = model.chartMenu()
+                            if (chart.length() > 0) items.put(JSONObject().put("separator", true))
+                            for (i in 0 until chart.length()) items.put(chart.get(i))
+                            items
                         }
-                        DropdownMenuItem(text = { Text("Financials") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, enabled = applies?.optBoolean("financials", true) ?: true, onClick = { moreMenu = false; financials = true })
-                        DropdownMenuItem(text = { Text("Indicator and Average Settings") }, leadingIcon = { Icon(Icons.Filled.Tune, null) }, onClick = { moreMenu = false; settingsPage = 1 })
-                        // The chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
-                        HorizontalDivider()
-                        val chartItems = remember(moreMenu, undoHook, model.version) { model.chartMenu() }
-                        CoreMenuItems(chartItems, close = { moreMenu = false; undoHook = false }, run = { id ->
-                            if (id == "arrange") arrange = true else model.runChartMenu(id)
-                        })
+                        // The Layouts submenu's own items (the rest are the chart menu's).
+                        val phoneIds = setOf("save", "saveAs", "rename", "revert", "delete", "includeSymbol")
+                        CoreMenuItems(phoneItems, close = { moreMenu = false; undoHook = false }, run = { id ->
+                            when {
+                                id == "compare" -> compareDialog = true
+                                id == "portfolios" -> portfolios = true
+                                id == "screener" -> screener = true
+                                id == "options" -> options = true
+                                id == "curve" -> curve = true
+                                id == "financials" -> financials = true
+                                id.startsWith("grid:") -> model.setPreset(JSONObject().put("groups", org.json.JSONArray(id.removePrefix("grid:").split(",").map { it.toInt() })).put("columns", false), demo, scope)
+                                id.startsWith("sync:") -> {
+                                    val k = id.removePrefix("sync:")
+                                    model.gridSync.put(k, !model.gridSync.optBoolean(k))
+                                    model.followActive(demo, scope)
+                                    model.saveGrid()
+                                    model.refresh()
+                                }
+                                phoneIds.contains(id.substringBefore(":")) || id.startsWith("layout:") -> model.runLayoutMenu(id, demo, scope) { what, name -> layoutAsk = what to name }
+                                id == "arrange" -> arrange = true
+                                else -> model.runChartMenu(id)
+                            }
+                        }, startIn = if (popup == "layouts") "layouts" else null)
                     }
-                    LayoutMenu(model, demo, layoutMenu) { layoutMenu = false }
+                    LayoutNameDialog(model, layoutAsk) { layoutAsk = null }
                 }
             },
         )
@@ -770,7 +796,6 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     if (styleSheet) ChartStyleSheet(model) { styleSheet = false }
     if (settingsPage >= 0) ChartSettingsSheet(model, settingsPage) { settingsPage = -1 }
     if (tfPicker) TimeframeSheet(model, onPick = { iv -> tfPicker = false; scope.launch { model.load(null, iv, demo) } }) { tfPicker = false }
-    if (gridSheet) GridSheet(model, demo) { gridSheet = false }
     // Debug hook: popup=financials, financials-overview | -estimates | -dividends | -statements, financials-annual.
     // Debug hook: popup=options, or options:<preset name>.
     // Hooks after the preset, separated by "|": save=<name> (saves it and opens Saved), zoom=<factor> (the payoff

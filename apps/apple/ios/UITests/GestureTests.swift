@@ -151,8 +151,8 @@ final class GestureTests: XCTestCase {
         // Checkmarks (row 48): the layout menu above, the grid menu here; the screenshots show them.
         openChartMenu()
         tapMenuItem("Charts", prefix: true)
-        XCTAssertTrue(app.buttons["1 chart"].firstMatch.waitForExistence(timeout: 3) || app.switches["1 chart"].firstMatch.exists)
-        shot("grid menu, 1 chart checked")
+        XCTAssertTrue(app.buttons["1 Chart"].firstMatch.waitForExistence(timeout: 3) || app.switches["1 Chart"].firstMatch.exists)
+        shot("grid menu, 1 Chart checked")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.95)).tap()
     }
 
