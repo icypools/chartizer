@@ -443,6 +443,31 @@ pub fn extended_price(intraday: bool, q: &LiveQuote) -> Option<(f64, Option<Stri
     (newer || (ext_session && !older)).then(|| (e, session.filter(|_| ext_session).map(str::to_string)))
 }
 
+/// The US overnight session's windows (Blue Ocean ATS, where Nasdaq-listed and other NMS stocks and ETFs trade 8 PM to
+/// 4 AM New York time, the nights of Sunday to Thursday) that overlap the day before `t` to three days after it, as
+/// (start, end) in seconds since 1970. Yahoo's trading periods don't include it, so this is the one table of hours
+/// for it (exchange holidays aside: a night without trades just shows no overnight price).
+pub fn us_overnight_periods(t: f64) -> Vec<(f64, f64)> {
+    use chrono::{Datelike, Duration, Weekday};
+    let Some(d) = Utc.timestamp_opt(t.floor() as i64, 0).single() else { return vec![] };
+    let day = d.with_timezone(&New_York).date_naive();
+    let at = |d: chrono::NaiveDate, h: u32| New_York.from_local_datetime(&d.and_hms_opt(h, 0, 0)?).earliest().map(|x| x.timestamp() as f64);
+    (-1..=3)
+        .filter_map(|k| {
+            let d = day + Duration::days(k);
+            if matches!(d.weekday(), Weekday::Fri | Weekday::Sat) {
+                return None;
+            }
+            Some((at(d, 20)?, at(d + Duration::days(1), 4)?))
+        })
+        .collect()
+}
+
+/// Whether `t` falls in the US overnight session (`us_overnight_periods`).
+pub fn in_us_overnight(t: f64) -> bool {
+    us_overnight_periods(t).iter().any(|(a, b)| t >= *a && t < *b)
+}
+
 impl UsSession {
     pub fn name(self) -> &'static str {
         match self {

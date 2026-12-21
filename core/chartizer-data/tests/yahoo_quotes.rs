@@ -56,3 +56,50 @@ fn times_and_session_from_the_answer() {
     assert_eq!([s(150.0), s(300.0), s(600.0), s(900.0), s(1150.0), s(1600.0)], [Some("pre"), Some("regular"), Some("post"), Some("overnight"), Some("pre"), Some("post")]);
     assert_eq!(chartizer_data::yahoo_session(json!({}).as_object().unwrap(), 300.0), None, "no periods: nothing claimed");
 }
+
+/// A synthetic chart answer: periods pre 100–200, regular 200–500, post 500–700, the last bar at `last_t`.
+fn synthetic(last_t: f64) -> Value {
+    json!({"meta": {"regularMarketPrice": 100.0, "chartPreviousClose": 98.0, "regularMarketTime": 500, "fulldayPrice": 97.5,
+        "currentTradingPeriod": {"pre": {"start": 100, "end": 200}, "regular": {"start": 200, "end": 500}, "post": {"start": 500, "end": 700}}},
+        "timestamp": [600, last_t], "indicators": {"quote": [{"close": [99.0, 99.5]}]}})
+}
+
+/// Yahoo's bar stamped at the after-hours period's end (its 20:00 bar) is still after hours: the row keeps its post
+/// line (it read as overnight, and the line went).
+#[test]
+fn a_bar_at_the_post_end_is_post() {
+    let (q, _) = parse_yahoo_quote(&synthetic(700.0), true).unwrap();
+    assert_eq!((q.ext, q.ext_label, q.session), (Some(99.5), Some("post"), Some("post")));
+    // A bar past the end is overnight: no post line from it.
+    let (q, _) = parse_yahoo_quote(&synthetic(800.0), true).unwrap();
+    assert_eq!((q.ext, q.session), (None, Some("overnight")));
+}
+
+/// The overnight price (fulldayPrice) becomes the quote's extended price, labelled "night", in the overnight session.
+#[test]
+fn overnight_price_is_the_night_line() {
+    let (mut q, _) = parse_yahoo_quote(&synthetic(700.0), true).unwrap();
+    chartizer_data::with_overnight(&mut q, 97.5, 900.0);
+    assert_eq!((q.ext, q.ext_label, q.ext_time, q.session), (Some(97.5), Some("night"), Some(900.0), Some("overnight")));
+    assert_eq!(q.newest(), Some(900.0), "the overnight price is the newest");
+    // Its move is against the regular close.
+    assert!(((q.ext.unwrap() - q.price) / q.price * 100.0 + 2.5).abs() < 1e-9);
+}
+
+/// Overnight candles from the prices the app saw: clock-aligned, opening at their first price (no wick back to the
+/// close before), only after the source's newest bar.
+#[test]
+fn overnight_candles_from_ticks() {
+    use chartizer_data::overnight::candles;
+    let ticks = [(3500.0, 10.0), (3610.0, 11.0), (3700.0, 9.0), (4000.0, 10.5), (7300.0, 12.0)];
+    let b = candles(&ticks, 3600.0, 3600.0);
+    assert_eq!(b.len(), 2);
+    assert_eq!((b[0].time, b[0].open, b[0].high, b[0].low, b[0].close), (3600.0, 11.0, 11.0, 9.0, 10.5));
+    assert_eq!((b[1].time, b[1].open, b[1].high, b[1].low, b[1].close), (7200.0, 12.0, 12.0, 12.0, 12.0));
+    // A price seen again unchanged keeps the time it was first seen at.
+    chartizer_data::overnight::reset();
+    assert_eq!(chartizer_data::overnight::seen("ZZTEST", 5.0, 100.0), 100.0);
+    assert_eq!(chartizer_data::overnight::seen("zztest", 5.0, 160.0), 100.0);
+    assert_eq!(chartizer_data::overnight::seen("ZZTEST", 5.5, 220.0), 220.0);
+    assert_eq!(chartizer_data::overnight::bars("ZZTEST", 60.0, 0.0).len(), 2);
+}

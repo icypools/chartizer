@@ -26,6 +26,7 @@ pub mod hyperliquid;
 pub mod index;
 pub mod logos;
 pub mod net;
+pub mod overnight;
 pub mod pace;
 pub mod portfolio;
 pub mod router;
@@ -56,8 +57,9 @@ impl std::error::Error for DataError {}
 pub struct Quote {
     pub price: f64,
     pub previous_close: f64,
-    /// Pre-market / after-hours price (stocks) and its session, "pre" or "post" (Quote.ext / extLabel in Models.swift):
-    /// E*TRADE's extended-hours quote, Yahoo's latest pre- or post-market trade.
+    /// Pre-market / after-hours / overnight price (stocks) and its label, "pre", "post" or "night" (Quote.ext / extLabel
+    /// in Models.swift): E*TRADE's extended-hours quote, Yahoo's latest pre- or post-market trade, or its overnight
+    /// price (overnight.rs).
     pub ext: Option<f64>,
     pub ext_label: Option<&'static str>,
     /// When `price` was traded or quoted (seconds since 1970), as the source says; None when it doesn't say.
@@ -271,6 +273,12 @@ pub fn yahoo_raw(symbol: &str, interval: Interval, extended: bool) -> Result<(Ve
     if iv == "30m" && interval.minutes().is_some_and(|m| m % 60 == 0) {
         out = with_older_hours(symbol, extended, out);
     }
+    if interval.is_intraday() && extended && symbols::has_extended_session(symbol, now()) {
+        // The overnight candles the app built from the prices it saw (Yahoo has no overnight bars).
+        let secs = iv.trim_end_matches('m').parse::<f64>().unwrap_or(1.0) * 60.0;
+        let after = out.last().map_or(f64::NEG_INFINITY, |b| b.time + secs);
+        out.extend(overnight::bars(symbol, secs, after));
+    }
     if iv == "1d" && symbols::yahoo(symbol, now()).ends_with("=X") {
         out = fix_fx_daily_closes(&out, num(&r["meta"]["regularMarketPrice"]));
     }
@@ -334,7 +342,10 @@ pub fn parse_yahoo_quote(r: &Value, ext: bool) -> Option<(Quote, QuoteMeta)> {
         let last_c = closes.as_ref().and_then(Value::as_array).and_then(|c| c.iter().rev().find_map(net::swift_num));
         if let (Some(t), Some(c)) = (last_t, last_c) {
             // The session is Yahoo's own: the trading periods its answer gives for the day, not a table of hours.
-            match yahoo_session(meta, t) {
+            // A bar stamped at a period's end (Yahoo's 20:00 bar holding the after-hours closing print) is that
+            // period's: it read as overnight, and the row lost its post line.
+            let session = yahoo_session(meta, t).filter(|s| *s != "overnight").or_else(|| yahoo_session(meta, t - 1.0));
+            match session {
                 Some(l @ ("pre" | "post")) => {
                     (q.ext, q.ext_label, q.ext_time) = (Some(c), Some(l), Some(t));
                     q.session = Some(l);
@@ -409,9 +420,30 @@ pub fn yahoo_quote_meta(symbol: &str) -> Result<(Quote, QuoteMeta), DataError> {
         // are the calendar day, which left Sunday evening and the hour after midnight counted as closed.
         let y = symbols::yahoo(symbol, t);
         let future = y.ends_with("=F") || [".NYM", ".CME", ".CBT", ".CMX"].iter().any(|x| y.ends_with(x));
-        pace::note_hours(symbol, if future { index::futures_hours(t.t) } else { pace::yahoo_hours(m, has_ext) });
+        let mut h = if future { index::futures_hours(t.t) } else { pace::yahoo_hours(m, has_ext) };
+        if has_ext && !future {
+            // The overnight session isn't among Yahoo's periods: asked at the open cadence through it too.
+            h.periods.extend(symbols::us_overnight_periods(t.t));
+        }
+        pace::note_hours(symbol, h);
     }
-    parse_yahoo_quote(&r, ext).ok_or_else(|| DataError::BadResponse(format!("No price for {symbol}")))
+    let (mut q, m) = parse_yahoo_quote(&r, ext).ok_or_else(|| DataError::BadResponse(format!("No price for {symbol}")))?;
+    if has_ext && symbols::in_us_overnight(t.t) {
+        // Equal to the regular close it is no overnight trade (Yahoo's value before the first one): the post line stays.
+        if let Some(p) = r["meta"].get("fulldayPrice").and_then(net::swift_num).filter(|p| *p != q.price) {
+            let at = overnight::seen(symbol, p, t.t);
+            with_overnight(&mut q, p, at);
+        }
+    }
+    Ok((q, m))
+}
+
+/// The overnight session's price (Yahoo's `fulldayPrice` during it, first seen at `at`) as the quote's
+/// extended-hours price, labelled "night"; the quote's session is then "overnight".
+pub fn with_overnight(q: &mut Quote, price: f64, at: f64) {
+    if price.is_finite() && price > 0.0 {
+        (q.ext, q.ext_label, q.ext_time, q.session) = (Some(price), Some("night"), Some(at), Some("overnight"));
+    }
 }
 
 /// Quotes for many symbols, fetched in parallel; symbols that fail are left out. A portfolio ("PF:NAME") is valued

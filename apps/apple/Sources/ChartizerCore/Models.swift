@@ -22,7 +22,7 @@ struct Quote: Sendable, Equatable {
     let previousClose: Double
     var change: Double { price - previousClose }
     var changePercent: Double { previousClose == 0 ? 0 : change / previousClose * 100 }
-    /// Pre-market / after-hours price (stocks), and which session it's from ("pre" / "post").
+    /// Pre-market / after-hours / overnight price (stocks), and which session it's from ("pre" / "post" / "night").
     var ext: Double? = nil
     var extLabel: String? = nil
     /// When `price` and `ext` were traded (seconds since 1970), and the session of the source's newest price, as the

@@ -1787,12 +1787,12 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 // The shell's routing (the Mac): its symbols as given, as its quotes answer them.
                 let given: Vec<String> = a.0["symbols"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string)).collect();
                 for (k, q) in r.quotes(&given) {
-                    m.insert(k, json!({"price": q.price, "previous_close": q.previous_close, "change": q.change(), "change_percent": q.change_percent()}));
+                    m.insert(k, quote_answer(&q));
                 }
                 r.finish(ctx);
             } else {
                 for (k, q) in chartizer_data::quotes(&syms) {
-                    m.insert(k, json!({"price": q.price, "previous_close": q.previous_close, "change": q.change(), "change_percent": q.change_percent()}));
+                    m.insert(k, quote_answer(&q));
                 }
             }
             Ok(Value::Object(m))
@@ -2474,4 +2474,15 @@ pub(crate) fn contracts_of(sym: &str) -> Result<Value, String> {
         return Err(format!("{} isn't a future with other contracts to switch to (try GC1!, CL2!, ESH27, USOIL)", sym.trim()));
     }
     Ok(v)
+}
+
+/// A `get_quotes` entry: the price and the day's change, and the pre-market / after-hours / overnight price when the
+/// quote has one (`extended`: price, label "pre" / "post" / "night", the move against the day's close, the session).
+fn quote_answer(q: &chartizer_data::Quote) -> Value {
+    let mut v = json!({"price": q.price, "previous_close": q.previous_close, "change": q.change(), "change_percent": q.change_percent()});
+    if let (Some(e), Some(l)) = (q.ext, q.ext_label) {
+        let pc = if q.price != 0.0 { (e - q.price) / q.price * 100.0 } else { 0.0 };
+        v["extended"] = json!({"price": e, "label": l, "change_percent": pc, "session": q.session});
+    }
+    v
 }

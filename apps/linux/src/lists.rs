@@ -598,7 +598,7 @@ pub struct RowWidgets {
     pub ext: gtk::Label,
 }
 
-/// The pre / post-market line under the price ("pre 231.40"), hidden when the quote has none.
+/// The pre / post-market or overnight line under the price ("pre 231.40", "night 231.40"), hidden when the quote has none.
 pub fn set_ext(l: &gtk::Label, q: &Quote, dark: bool) {
     match (q.ext, q.ext_label) {
         (Some(e), Some(label)) => {
@@ -852,6 +852,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, r: &Value) {
             let ext_label = match q[3].as_str() {
                 Some("pre") => Some("pre"),
                 Some("post") => Some("post"),
+                Some("night") => Some("night"),
                 _ => None,
             };
             let same = st.quotes.get(sym).is_some_and(|o| o.price == price && o.previous_close == prev && o.ext == ext && o.ext_label == ext_label);

@@ -29,7 +29,7 @@ it or remove the damaged files kept aside (both destructive).
 
 The agent gets one tool for each feature:
 
-- **Reading:** chart state, bars, quotes, events, financials, analyst estimates (`get_estimates`), futures curves, symbol search, screenshots.
+- **Reading:** chart state, bars, quotes (`get_quotes`: with `extended` {price, label pre / post / night, change_percent, session} when a US stock has a pre-market, after-hours or overnight price), events, financials, analyst estimates (`get_estimates`), futures curves, symbol search, screenshots.
 - **Changing:** symbol, timeframe, chart type and style, scale toggles, indicators and their panes (`list_panes`, `move_pane`,
   the price chart included), moving averages,
   the moving averages and the volume as indicators like the others (`list_indicator_types` lists them as

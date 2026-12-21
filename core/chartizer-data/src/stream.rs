@@ -365,12 +365,13 @@ pub fn inject(symbol: &str, price: f64, previous_close: Option<f64>) {
     }
 }
 
-/// Debug hook: a pre / post-market price on `symbol`'s quote ("pre" or "post"; anything else clears it), for CI
+/// Debug hook: a pre / post-market or overnight price on `symbol`'s quote ("pre", "post" or "night"; anything else clears it), for CI
 /// screenshots of the watchlist's extended-hours line.
 pub fn inject_ext(symbol: &str, ext: f64, label: &str) {
     let label = match label {
         "pre" => Some("pre"),
         "post" => Some("post"),
+        "night" => Some("night"),
         _ => None,
     };
     if let Ok(mut s) = shared().lock() {

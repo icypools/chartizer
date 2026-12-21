@@ -91,7 +91,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var flashes by mutableStateOf(mapOf<String, Pair<Boolean, Long>>())
     var flashStyle by mutableStateOf(JSONObject())
     var subtitles by mutableStateOf(mapOf<String, String>())
-    /** Pre / post-market price and its label ("pre", "post") per symbol, and the D / EOD badge of delayed feeds. */
+    /** Pre / post-market or overnight price and its label ("pre", "post", "night") per symbol, and the D / EOD badge of delayed feeds. */
     var extQuotes by mutableStateOf(mapOf<String, Pair<Double, String>>())
     var delays by mutableStateOf(mapOf<String, String>())
     /** Rows with no quote and the core's reason to show instead ("FRED key needed"; streamPoll's "missing"). */

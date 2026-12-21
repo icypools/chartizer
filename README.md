@@ -42,7 +42,7 @@ A line not yet seen working on every platform says where it was seen.
 - Several charts per window (up to 16), each with its own timeframe if you like; saved layouts
 - Several windows and window tabs
 - Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row
-- Extended-hours bars and shading for US stocks
+- Extended-hours bars and shading for US stocks, including the overnight session (8 PM–4 AM ET, Sun–Thu)
 - Extended-hours price line on daily and longer charts
 - A source label on the chart: where the data comes from and which session it shows
 - Earnings and dividend markers with details

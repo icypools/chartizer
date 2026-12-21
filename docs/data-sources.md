@@ -67,7 +67,14 @@ its timestamp moves ahead again (a quote with no timestamp keeps its place by or
 moved for 3 polls is asked less often (every 2nd, 4th, up to 9th poll) until it moves, so a broker never gets more
 requests than before. The chart's label says the source and the session that source reports ("E*TRADE quotes ·
 after hours · Yahoo history", "Yahoo · overnight"): E*TRADE's `quoteStatus`, Yahoo's trading periods in its answer.
-Chart history is never spliced from two sources: a series comes whole from the first broker that serves bars (or
+**Overnight (US stocks and ETFs).** Yahoo's chart answers stop at 8 pm and its quote API has no overnight field;
+the overnight price (Blue Ocean ATS, 8 pm–4 am New York time, Sunday to Thursday nights) is the chart answer's
+`meta.fulldayPrice`, without a trade time. During that window (a table of hours, the one exception:
+`symbols::us_overnight_periods`) it is the quote's extended-hours price, labelled "night", session "overnight",
+traded when the app first saw it at that price; symbols are asked at the open cadence through it. No overnight bar
+history exists for free, so the intraday charts' overnight candles are built from those prices (chartizer-data
+`overnight.rs`), clock-aligned at the chart's base interval, from the moment the app sees them; they last for the app's
+run. Chart history is never spliced from two sources otherwise: a series comes whole from the first broker that serves bars (or
 Yahoo), and only its newest bar moves with the shown quote between reloads (on the Mac and iPhone, the extended-hours
 price on the bar its trade falls in, by the trade's own time).
 

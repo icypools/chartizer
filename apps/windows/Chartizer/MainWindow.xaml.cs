@@ -304,7 +304,7 @@ public sealed partial class MainWindow : Window
             r.Price = Native.FormatPrice(price);
             r.Change = (pc >= 0 ? "+" : "") + pc.ToString("0.00") + "%";
             r.ChangeBrush = pc >= 0 ? up : down;
-            // [price, previousClose, ext, extLabel]: the pre- / post-market trade when the feed has one.
+            // [price, previousClose, ext, extLabel]: the pre- / post-market or overnight ("night") price when the feed has one.
             var a = q.GetArrayLength();
             r.Ext = a > 3 && q[2].ValueKind == JsonValueKind.Number && q[3].ValueKind == JsonValueKind.String
                 ? $"{q[3].GetString()} {Native.FormatPrice(q[2].GetDouble())}" : "";

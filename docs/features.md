@@ -102,7 +102,10 @@ Where each platform stands: [parity.md](parity.md).
 
 ## Data
 
-- Pre-market / after-hours bars and quotes for US stocks
+- Pre-market / after-hours bars and quotes for US stocks, and the overnight session (8 PM–4 AM New York time, Sunday
+  to Thursday nights): the watchlist row's line reads "night 801.72 -0.58%" (against the day's close), the quote pill
+  and the chart's source label say overnight, the daily chart's dotted extended-price line shows it, and the intraday
+  charts (extended hours on) build overnight candles from the prices the app sees, from the moment it sees them
 - Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
   e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
   menu under the chart (iPhone: ⋯ → Data source). The default joins older daily history from the exchange that goes

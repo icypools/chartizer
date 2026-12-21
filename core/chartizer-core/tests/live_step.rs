@@ -106,3 +106,18 @@ fn resampled_bars_sit_on_the_clock() {
     let t = k.with_ymd_and_hms(2026, 12, 15, 9, 15, 0).unwrap().timestamp() as f64;
     assert_eq!(period_start(t, 60, k), t - 900.0);
 }
+
+/// The US overnight session: 8 PM to 4 AM New York time, Sunday to Thursday nights.
+#[test]
+fn us_overnight_window() {
+    use chartizer_core::symbols::{in_us_overnight, us_overnight_periods};
+    // 2026-12-20 is a Sunday.
+    let ny = |d: u32, h: u32, m: u32| (NY.with_ymd_and_hms(2026, 12, d, 0, 0, 0).unwrap().timestamp() + (h * 3600 + m * 60) as i64) as f64;
+    assert!(!in_us_overnight(ny(20, 19, 59)), "Sunday before 8 PM");
+    assert!(in_us_overnight(ny(20, 21, 20)), "Sunday night");
+    assert!(in_us_overnight(ny(21, 3, 59)) && !in_us_overnight(ny(21, 4, 0)), "ends at 4 AM Monday");
+    assert!(in_us_overnight(ny(24, 23, 0)), "Thursday night");
+    assert!(!in_us_overnight(ny(25, 21, 0)) && !in_us_overnight(ny(26, 22, 0)), "Friday and Saturday nights");
+    let p = us_overnight_periods(ny(20, 21, 20));
+    assert!(p.contains(&(ny(20, 20, 0), ny(20, 28, 0))));
+}
