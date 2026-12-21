@@ -316,65 +316,70 @@ fn choose_index(state: &Shared, ui: &Rc<Ui>, symbol: &str, feed: Option<&str>) {
     load(state, ui);
 }
 
-/// The index name's menu: Automatic, each source with its freshness, and a source as its own watchlist row.
-fn index_menu(body: &gtk::Box, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>, sym: &str, i: &Value) {
-    let choice = i["choice"].as_str().unwrap_or("automatic").to_string();
-    body.append(&gtk::Label::builder().label(i["index"].as_str().unwrap_or("")).xalign(0.0).css_classes(["heading"]).build());
-    let first = gtk::CheckButton::builder().label(format!("Automatic: {}", i["automatic_source"].as_str().unwrap_or(""))).active(choice == "automatic").build();
-    {
-        let (state, ui, pop, sym) = (state.clone(), ui.clone(), pop.clone(), sym.to_string());
-        first.connect_toggled(move |c| {
-            if c.is_active() {
-                pop.popdown();
-                choose_index(&state, &ui, &sym, None);
+/// The open list's symbols and id (the core's source menus: "Add One Source as Its Own Watchlist Row").
+fn rows_context(state: &Shared) -> (Value, Value) {
+    let st = state.borrow();
+    let l = st.lists.current();
+    (serde_json::json!(l.symbols), serde_json::json!(l.id))
+}
+
+/// Draws a core source menu (menus.rs `crypto_feed` / `index_feed`) in the popover: choices as radio checks, sections
+/// under a heading, the "Add One Source…" submenu folded; a choice runs `run` with its id.
+fn render(body: &gtk::Box, pop: &gtk::Popover, items: &Value, run: Rc<dyn Fn(&str)>, group: &mut Option<gtk::CheckButton>) {
+    for it in items.as_array().into_iter().flatten() {
+        if it["separator"] == true {
+            body.append(&gtk::Separator::builder().margin_top(4).margin_bottom(4).build());
+            continue;
+        }
+        if let Some(t) = it["section"].as_str() {
+            body.append(&gtk::Label::builder().label(t).xalign(0.0).css_classes(["heading"]).margin_top(6).build());
+            render(body, pop, &it["items"], run.clone(), group);
+            continue;
+        }
+        let id = it["id"].as_str().unwrap_or("").to_string();
+        let label = it["label"].as_str().unwrap_or("");
+        if it.get("items").is_some() {
+            let inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_start(12).build();
+            for sub in it["items"].as_array().into_iter().flatten() {
+                let b = gtk::Button::builder().label(sub["label"].as_str().unwrap_or("")).css_classes(["flat"]).sensitive(sub["enabled"] != false).build();
+                if let Some(l) = b.child().and_downcast::<gtk::Label>() {
+                    l.set_xalign(0.0);
+                }
+                let (pop, run, id) = (pop.clone(), run.clone(), sub["id"].as_str().unwrap_or("").to_string());
+                b.connect_clicked(move |_| {
+                    pop.popdown();
+                    run(&id);
+                });
+                inner.append(&b);
             }
-        });
-    }
-    body.append(&first);
-    let feeds = i["feeds"].as_array().cloned().unwrap_or_default();
-    for f in &feeds {
-        let feed = f["feed"].as_str().unwrap_or("").to_string();
-        let c = gtk::CheckButton::builder().label(format!("{} · {}", f["source"].as_str().unwrap_or(""), f["freshness"].as_str().unwrap_or(""))).group(&first).active(choice == feed).build();
-        let (state, ui, pop, sym) = (state.clone(), ui.clone(), pop.clone(), sym.to_string());
+            body.append(&gtk::Expander::builder().label(label).child(&inner).margin_top(4).build());
+            continue;
+        }
+        let c = gtk::CheckButton::builder().label(label).active(it["checked"] == true).build();
+        c.set_group(group.as_ref());
+        if group.is_none() {
+            *group = Some(c.clone());
+        }
+        let (pop, run) = (pop.clone(), run.clone());
         c.connect_toggled(move |c| {
             if c.is_active() {
                 pop.popdown();
-                choose_index(&state, &ui, &sym, Some(&feed));
+                run(&id);
             }
         });
         body.append(&c);
     }
-    let rows = feeds.iter().filter_map(|f| Some((f["source"].as_str().unwrap_or("").to_string(), f["row"].as_str()?.to_string()))).collect();
-    if let Some(e) = row_adder(pop, state, ui, rows) {
-        body.append(&e);
-    }
 }
 
-/// "Add one source as its own watchlist row" (the Mac's submenu): folded, each source a button that adds its own
-/// symbol to the open list; one already there, or a portfolios list, can't take it. In every source menu, whenever the
-/// symbol has more than one source.
-fn row_adder(pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>, rows: Vec<(String, String)>) -> Option<gtk::Expander> {
-    if rows.len() < 2 {
-        return None;
+/// Runs a source menu item: "feed:<market>" (crypto; empty: the default), "indexFeed:<kind>", "addRow:<symbol>".
+fn run_source(state: &Shared, ui: &Rc<Ui>, symbol: &str, id: &str) {
+    let (kind, arg) = id.split_once(':').unwrap_or((id, ""));
+    match kind {
+        "feed" => choose(state, ui, symbol, Some(arg).filter(|a| !a.is_empty())),
+        "indexFeed" => choose_index(state, ui, symbol, Some(arg).filter(|a| *a != "automatic")),
+        "addRow" => crate::lists::edit(state, ui, serde_json::json!({"op": "add", "symbol": arg})),
+        _ => {}
     }
-    let inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_start(12).build();
-    let (listed, portfolios) = {
-        let st = state.borrow();
-        (st.lists.current().symbols.clone(), st.lists.current().is_portfolios())
-    };
-    for (label, s) in rows {
-        let b = gtk::Button::builder().label(label).css_classes(["flat"]).sensitive(!portfolios && !listed.contains(&s)).build();
-        if let Some(l) = b.child().and_downcast::<gtk::Label>() {
-            l.set_xalign(0.0);
-        }
-        let (state, ui, pop) = (state.clone(), ui.clone(), pop.clone());
-        b.connect_clicked(move |_| {
-            pop.popdown();
-            crate::lists::edit(&state, &ui, serde_json::json!({"op": "add", "symbol": s}));
-        });
-        inner.append(&b);
-    }
-    Some(gtk::Expander::builder().label("Add one source as its own watchlist row").child(&inner).margin_top(8).build())
 }
 
 fn choose(state: &Shared, ui: &Rc<Ui>, symbol: &str, feed: Option<&str>) {
@@ -404,57 +409,17 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         }
         body.append(&gtk::Label::builder().label("Loading the exchanges' markets…").css_classes(["dim-label"]).build());
         let sym = state2.borrow().s.symbol.clone();
-        if let Some(i) = chartizer_data::index::info(&sym) {
-            while let Some(c) = body.first_child() {
-                body.remove(&c);
-            }
-            index_menu(&body, pop, &state2, &ui2, &sym, &i);
-            return;
-        }
         let (body, pop, state, ui) = (body.clone(), pop.clone(), state2.clone(), ui2.clone());
+        let (in_list, list_id) = rows_context(&state);
         glib::spawn_future_local(async move {
-            let s2 = sym.clone();
-            let m: Value = crate::ci::blocking(move || chartizer_data::crypto::feed_menu(&s2)).await.unwrap_or(Value::Null);
+            // The core's source menu: an index name's sources, else a crypto symbol's markets (network on the first).
+            let req = serde_json::json!({"fn": "feedMenu", "symbol": sym, "inList": in_list, "listId": list_id});
+            let m: Value = crate::ci::blocking(move || chartizer_ffi::call(&req)).await.unwrap_or(Value::Null);
             while let Some(c) = body.first_child() {
                 body.remove(&c);
             }
-            let current = m["current"].as_str().map(str::to_string);
-            let def = m["default"].as_str().unwrap_or("first exchange that lists it");
-            let first = gtk::CheckButton::builder().label(format!("Default: {def}, longest history")).active(current.is_none()).build();
-            {
-                let (state, ui, pop, sym) = (state.clone(), ui.clone(), pop.clone(), sym.clone());
-                first.connect_toggled(move |c| {
-                    if c.is_active() {
-                        pop.popdown();
-                        choose(&state, &ui, &sym, None);
-                    }
-                });
-            }
-            body.append(&first);
-            for (key, title) in [("spot", "Spot"), ("perp", "Perpetual Futures")] {
-                let items = m[key].as_array().cloned().unwrap_or_default();
-                if items.is_empty() {
-                    continue;
-                }
-                body.append(&gtk::Label::builder().label(title).xalign(0.0).css_classes(["heading"]).margin_top(6).build());
-                for it in items {
-                    let feed = it["symbol"].as_str().unwrap_or("").to_string();
-                    let c = gtk::CheckButton::builder().label(it["label"].as_str().unwrap_or("")).group(&first).active(current.as_deref() == Some(feed.as_str())).build();
-                    let (state, ui, pop, sym) = (state.clone(), ui.clone(), pop.clone(), sym.clone());
-                    c.connect_toggled(move |c| {
-                        if c.is_active() {
-                            pop.popdown();
-                            choose(&state, &ui, &sym, Some(&feed));
-                        }
-                    });
-                    body.append(&c);
-                }
-            }
-            let rows = ["spot", "perp"].iter().flat_map(|k| m[*k].as_array().cloned().unwrap_or_default())
-                .filter_map(|it| Some((it["label"].as_str()?.to_string(), it["symbol"].as_str()?.to_string()))).collect::<Vec<_>>();
-            if let Some(e) = row_adder(&pop, &state, &ui, rows) {
-                body.append(&e);
-            }
+            let run: Rc<dyn Fn(&str)> = Rc::new(move |id: &str| run_source(&state, &ui, &sym, id));
+            render(&body, &pop, &m["items"], run, &mut None);
         });
     });
     BUTTON.with(|x| x.borrow_mut().insert(crate::windows::key(state), b.clone()));

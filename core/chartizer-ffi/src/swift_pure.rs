@@ -23,6 +23,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "listTabMenu" => Ok(json!({"items": chartizer_core::menus::list_tab(v)})),
         "layoutMenu" => Ok(json!({"items": chartizer_core::menus::layouts(v)})),
         "chartTypeMenu" => Ok(json!({"items": chartizer_core::menus::chart_type(v)})),
+        "cryptoFeedMenu" => Ok(json!({"items": chartizer_core::menus::crypto_feed(v)})),
+        "indexFeedMenu" => Ok(json!({"items": chartizer_core::menus::index_feed(v)})),
         "gridSyncItems" => Ok(json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])})),
         "phoneChartMenu" => Ok(json!({"items": chartizer_core::menus::phone_chart(v)})),
         "chartTypeLabels" => Ok(json!(chartizer_core::theme::ChartType::ALL.iter().map(|t| (t.name(), t.label())).collect::<std::collections::BTreeMap<_, _>>())),

@@ -22,6 +22,14 @@ public sealed partial class MainWindow
         foreach (var it in items as JsonArray ?? new JsonArray())
         {
             if ((bool?)it?["separator"] == true) { to.Add(new MenuFlyoutSeparator()); continue; }
+            // A titled group: a dividing line, the title as a header line, then its items.
+            if ((string?)it?["section"] is { } title)
+            {
+                if (to.Count > 0) to.Add(new MenuFlyoutSeparator());
+                to.Add(new MenuFlyoutItem { Text = title, IsEnabled = false });
+                AddCoreItems(to, it!["items"], run);
+                continue;
+            }
             var id = (string?)it?["id"] ?? "";
             var label = (string?)it?["label"] ?? "";
             var enabled = (bool?)it?["enabled"] != false;

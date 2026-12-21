@@ -14,6 +14,8 @@ struct CoreMenuItems: View {
                 Divider()
             } else if let v = custom[it["id"] as? String ?? ""] {
                 v
+            } else if let title = it["section"] as? String {
+                Section(title) { CoreMenuItems(items: it["items"] as? [[String: Any]] ?? [], custom: custom, run: run) }
             } else if let sub = it["items"] as? [[String: Any]] {
                 Menu { CoreMenuItems(items: sub, custom: custom, run: run) } label: { label(it) }
                     .disabled(it["enabled"] as? Bool == false)

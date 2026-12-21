@@ -136,10 +136,10 @@ Where each platform stands: [parity.md](parity.md).
   the chart style settings under "Extended hours"; Reset to defaults puts all three back
 - Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
   e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
-  menu under the chart (iPhone: ⋯ → Data source). The default joins older daily history from the exchange that goes
-  back furthest, only where the two agree within 1%. Every source menu, a coin's or an index name's, also adds one
-  source as its own watchlist row ("Add one source as its own watchlist row", whenever the symbol has more than one
-  source).
+  menu under the chart (iPhone: the chart menu → Data Source too). The default joins older daily history from the
+  exchange that goes back furthest, only where the two agree within 1%. Every source menu, a coin's or an index name's,
+  also adds one source as its own watchlist row ("Add One Source as Its Own Watchlist Row", whenever the symbol has more
+  than one source). The menus are the core's (menus.rs `crypto_feed`, `index_feed`) on all five.
 - CFD-style index names (NAS100 / US100 / USTEC, US500 / SPX500, US30, US2000, with or without a broker prefix such as
   `CAPITALCOM:`) pick their source like a crypto coin, from the label at the chart's bottom left: the Hyperliquid
   perpetual (trade.xyz XYZ100 and SP500: free, live around the clock, history from late 2025), the CME front-month

@@ -448,6 +448,19 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "gridDivider" | "gridDrag" | "gridEven" | "gridShares" => grid_call::call(v),
         f if f.starts_with("cryptoFeed") => crypto_call::call(v),
         "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
+        // A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol",
+        // "listId", "inList"}`; the markets come from the exchanges (network on the first call).
+        "feedMenu" => {
+            let sym = v["symbol"].as_str().unwrap_or("");
+            let (l, a) = (v["inList"].clone(), v["listId"].clone());
+            match chartizer_data::index::info(sym) {
+                Some(info) => serde_json::json!({"items": chartizer_core::menus::index_feed(&serde_json::json!({"info": info, "inList": l, "listId": a}))}),
+                None => {
+                    let menu = chartizer_data::crypto::feed_menu(sym);
+                    serde_json::json!({"source": menu["source"].clone(), "items": chartizer_core::menus::crypto_feed(&serde_json::json!({"menu": menu, "inList": l, "listId": a}))})
+                }
+            }
+        }
         // What a window's charts follow (menus.rs `grid_sync`): the toggles and their title.
         "gridSyncItems" => serde_json::json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])}),
         // The phones' chart menu (menus.rs `phone_chart`); "layouts" may be given as layouts.json's text in "file".

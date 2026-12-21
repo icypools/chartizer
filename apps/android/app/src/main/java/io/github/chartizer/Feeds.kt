@@ -52,10 +52,9 @@ fun FeedChip(model: ChartModel, demo: Boolean) {
     val sym = remember(version, model.active) { Core.take(Core.lib.cz_chart_symbol(model.handle)) ?: "" }
     if (!isCryptoSymbol(sym)) return
     var open by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
     var menu by remember(sym) { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(open, sym) {
-        if (open && menu == null) menu = Ci.io { call(JSONObject().put("fn", "cryptoFeeds").put("symbol", sym))?.let { runCatching { JSONObject(it) }.getOrNull() } }
+        if (open && menu == null) menu = Ci.io { model.feedMenu(sym) }
     }
     fun choose(feed: String?) {
         open = false
@@ -74,44 +73,28 @@ fun FeedChip(model: ChartModel, demo: Boolean) {
                 if (perpLine != null) Text(perpLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false; adding = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val m = menu
             if (m == null) {
                 DropdownMenuItem(text = { Text("Loading the exchanges' markets…") }, onClick = {}, enabled = false)
-            } else if (adding) {
-                // One exchange's market as a row of its own (the index chip's step, the Mac's submenu).
-                for (key in listOf("spot", "perp")) {
-                    val items = m.optJSONArray(key) ?: continue
-                    for (i in 0 until items.length()) {
-                        val item = items.getJSONObject(i)
-                        val s = item.getString("symbol")
-                        DropdownMenuItem(text = { Text(item.getString("label")) },
-                            onClick = { model.editList(JSONObject().put("op", "add").put("symbol", s)); open = false; adding = false })
-                    }
-                }
             } else {
-                val current = if (m.isNull("current")) null else m.getString("current")
-                val def = if (m.isNull("default")) "first exchange that lists it" else m.getString("default")
-                DropdownMenuItem(text = { Text("Default: $def, longest history") }, leadingIcon = { CheckMark(current == null) }, onClick = { choose(null) })
-                for ((key, title) in listOf("spot" to "Spot", "perp" to "Perpetual Futures")) {
-                    val items = m.optJSONArray(key) ?: continue
-                    if (items.length() == 0) continue
-                    HorizontalDivider()
-                    Text(title, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-                    for (i in 0 until items.length()) {
-                        val item = items.getJSONObject(i)
-                        val feed = item.getString("symbol")
-                        DropdownMenuItem(text = { Text(item.getString("label")) }, leadingIcon = { CheckMark(current == feed) }, onClick = { choose(feed) })
-                    }
-                }
-                // In every source menu, whenever the symbol has more than one source (the index chip too).
-                if ((m.optJSONArray("spot")?.length() ?: 0) + (m.optJSONArray("perp")?.length() ?: 0) > 1) {
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Add one source as its own watchlist row…") }, onClick = { adding = true })
-                }
+                // The core's menu (menus.rs `crypto_feed`): the default, each exchange's markets, a source as a row.
+                CoreMenuItems(m.optJSONArray("items") ?: JSONArray(), close = { open = false }, run = { id ->
+                    val arg = id.substringAfter(":", "")
+                    if (id.startsWith("feed:")) choose(arg.ifEmpty { null })
+                    else if (id.startsWith("addRow:")) { model.editList(JSONObject().put("op", "add").put("symbol", arg)); menu = null }
+                })
             }
         }
     }
+}
+
+/** A crypto symbol's or an index name's source menu, the core's (lib.rs "feedMenu"), with the open list for "Add One
+ *  Source as Its Own Watchlist Row"; "source" is the market in use (crypto). Network on the first call. */
+fun ChartModel.feedMenu(sym: String): JSONObject? {
+    val list = JSONObject(watchlistJson).getJSONArray("watchlists").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.firstOrNull { it.getString("id") == listId }
+    return call(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("listId", listId).put("inList", list?.optJSONArray("symbols") ?: JSONArray()))
+        ?.let { runCatching { JSONObject(it) }.getOrNull() }
 }
 
 /** "funding 0.0013%/1h · OI $1.24B" for a perpetual, or an index name showing its perpetual, or a crypto symbol whose
@@ -150,7 +133,6 @@ fun IndexFeedChip(model: ChartModel, demo: Boolean, openAtStart: Boolean = false
     val info = remember(sym, model.cryptoFeedVersion) { call(JSONObject().put("fn", "indexFeeds").put("symbol", sym))?.let { runCatching { JSONObject(it) }.getOrNull() } } ?: return
     val perpLine = perpLine(model, sym, demo, model.cryptoFeedVersion)
     var open by remember { mutableStateOf(openAtStart) }
-    var adding by remember { mutableStateOf(false) }
     fun choose(feed: String) {
         open = false
         val r = call(JSONObject().put("fn", "indexFeedSet").put("prefs", model.prefsText).put("symbol", sym).put("feed", feed))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
@@ -160,7 +142,6 @@ fun IndexFeedChip(model: ChartModel, demo: Boolean, openAtStart: Boolean = false
     }
     // Debug hook: index_feed=<perp|futures|cash|automatic> picks that source once at start.
     LaunchedEffect(Unit) { if (pickAtStart != null) choose(pickAtStart) }
-    val feeds = info.optJSONArray("feeds") ?: JSONArray()
     Box(Modifier.padding(horizontal = 12.dp)) {
         AssistChip(onClick = { open = true }, label = {
             Column {
@@ -168,30 +149,14 @@ fun IndexFeedChip(model: ChartModel, demo: Boolean, openAtStart: Boolean = false
                 if (perpLine != null) Text(perpLine, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false; adding = false }) {
-            val choice = info.optString("choice")
-            if (!adding) {
-                DropdownMenuItem(text = { Text("Automatic: ${info.optString("automatic_source")}") },
-                    leadingIcon = { CheckMark(choice == "automatic") }, onClick = { choose("automatic") })
-                HorizontalDivider()
-                for (i in 0 until feeds.length()) {
-                    val f = feeds.getJSONObject(i)
-                    DropdownMenuItem(text = { Text("${f.optString("source")} · ${f.optString("freshness")}") },
-                        leadingIcon = { CheckMark(choice == f.optString("feed")) }, onClick = { choose(f.optString("feed")) })
-                }
-                if ((0 until feeds.length()).count { feeds.getJSONObject(it).optString("row").isNotEmpty() } > 1) {
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Add one source as its own watchlist row…") }, onClick = { adding = true })
-                }
-            } else {
-                for (i in 0 until feeds.length()) {
-                    val f = feeds.getJSONObject(i)
-                    val s = f.optString("row")
-                    if (s.isEmpty()) continue
-                    DropdownMenuItem(text = { Text(f.optString("source", s)) },
-                        onClick = { model.editList(JSONObject().put("op", "add").put("symbol", s)); open = false; adding = false })
-                }
-            }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            // The core's menu (menus.rs `index_feed`): Automatic, each source with its freshness, a source as a row.
+            val items = remember(open, sym, model.cryptoFeedVersion) { model.feedMenu(sym)?.optJSONArray("items") ?: JSONArray() }
+            CoreMenuItems(items, close = { open = false }, run = { id ->
+                val arg = id.substringAfter(":", "")
+                if (id.startsWith("indexFeed:")) choose(arg)
+                else if (id.startsWith("addRow:")) model.editList(JSONObject().put("op", "add").put("symbol", arg))
+            })
         }
     }
 }

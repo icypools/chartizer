@@ -6,7 +6,7 @@
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
 //! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert, indicators, charts, layouts, dataSource,
 //! screener, options, curve, financials, and a chart type's saved name as "chartType:<name>"), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
-//! and `"items": [...]` (a submenu); `{"separator": true}` divides. Ids carry their argument after a colon
+//! and `"items": [...]` (a submenu); `{"separator": true}` divides; `{"section": title, "items": [...]}` is a titled group. Ids carry their argument after a colon
 //! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
 use crate::watchlist::{is_header, section};
@@ -283,6 +283,77 @@ pub fn phone_chart(v: &Value) -> Value {
     Value::Array(tidy)
 }
 
+/// "Add One Source as Its Own Watchlist Row", in every source menu whenever the symbol has more than one source:
+/// `rows` (label, symbol), each "addRow:<symbol>", enabled unless the open list is the portfolios list (`v["listId"]`)
+/// or has it already (`v["inList"]`).
+fn source_rows(rows: &[(String, String)], v: &Value) -> Vec<Value> {
+    let in_list = list_of(v);
+    let can_add = v["listId"].as_str().is_some_and(|id| !id.eq_ignore_ascii_case(crate::watchlist::PORTFOLIOS_ID));
+    if rows.len() < 2 {
+        return vec![];
+    }
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|(l, s)| json!({"id": format!("addRow:{s}"), "label": l, "enabled": can_add && !in_list.contains(&s.as_str())}))
+        .collect();
+    vec![sep(), json!({"id": "addRow", "label": "Add One Source as Its Own Watchlist Row", "items": items})]
+}
+
+fn list_of(v: &Value) -> Vec<&str> {
+    v["inList"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
+}
+
+/// A crypto symbol's Data Source menu: the default (the symbol's own exchange, older history from the one that goes
+/// back furthest), then each exchange's spot market and perpetual in sections, then the sources as rows. `v`:
+/// `{"menu": chartizer_data's feed_menu ({"default","current","spot":[{symbol,label}],"perp":[..]}), "listId": the
+/// open list's id, "inList": [its symbols]}`. "feed:" picks the default, "feed:<market symbol>" a market.
+pub fn crypto_feed(v: &Value) -> Value {
+    let m = &v["menu"];
+    let current = m["current"].as_str();
+    let def = m["default"].as_str().unwrap_or("first exchange that lists it");
+    let mut out = vec![json!({"id": "feed:", "label": format!("Default: {def}, Longest History"), "checked": current.is_none()})];
+    let mut rows = vec![];
+    for (key, title) in [("spot", "Spot"), ("perp", "Perpetual Futures")] {
+        let items: Vec<Value> = m[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| {
+                let (sym, label) = (p["symbol"].as_str().unwrap_or(""), p["label"].as_str().unwrap_or(""));
+                rows.push((label.to_string(), sym.to_string()));
+                json!({"id": format!("feed:{sym}"), "label": label, "checked": current == Some(sym)})
+            })
+            .collect();
+        if !items.is_empty() {
+            out.push(json!({"section": title, "items": items}));
+        }
+    }
+    out.extend(source_rows(&rows, v));
+    Value::Array(out)
+}
+
+/// An index or commodity name's source menu: Automatic, each source with its freshness, then the sources as rows.
+/// `v`: `{"info": chartizer_data's index::info ({"choice","automatic_source","feeds":[{feed,source,freshness,row}]}),
+/// "listId", "inList"}`. "indexFeed:<feed>" picks one ("automatic" too).
+pub fn index_feed(v: &Value) -> Value {
+    let i = &v["info"];
+    let choice = i["choice"].as_str().unwrap_or("automatic");
+    let mut out = vec![
+        json!({"id": "indexFeed:automatic", "label": format!("Automatic: {}", i["automatic_source"].as_str().unwrap_or("")), "checked": choice == "automatic"}),
+        sep(),
+    ];
+    let mut rows = vec![];
+    for f in i["feeds"].as_array().into_iter().flatten() {
+        let (feed, source) = (f["feed"].as_str().unwrap_or(""), f["source"].as_str().unwrap_or(""));
+        out.push(json!({"id": format!("indexFeed:{feed}"), "label": format!("{source} · {}", f["freshness"].as_str().unwrap_or("")), "checked": choice == feed}));
+        if let Some(r) = f["row"].as_str().filter(|r| !r.is_empty()) {
+            rows.push((source.to_string(), r.to_string()));
+        }
+    }
+    out.extend(source_rows(&rows, v));
+    Value::Array(out)
+}
+
 /// The title over what the charts of a window follow from each other (the desktops' grid menu).
 pub const GRID_SYNC_TITLE: &str = "Sync Between Charts";
 
@@ -496,6 +567,29 @@ mod tests {
         assert_eq!(all[2]["label"], "Charts");
         assert_eq!(all[2]["items"].as_array().unwrap().len(), 6);
         assert_eq!(all[4]["id"], "dataSource");
+    }
+
+    #[test]
+    fn source_menus() {
+        let menu = json!({"default": "Coinbase · BTC/USD · spot", "current": "KRAKEN:BTCUSD",
+            "spot": [{"symbol": "COINBASE:BTCUSD", "label": "Coinbase · BTC/USD · spot"}, {"symbol": "KRAKEN:BTCUSD", "label": "Kraken · BTC/USD · spot"}],
+            "perp": [{"symbol": "HYPERLIQUID:BTCUSD.P", "label": "Hyperliquid · BTC/USD · perp"}]});
+        let m = crypto_feed(&json!({"menu": menu, "listId": "L1", "inList": ["KRAKEN:BTCUSD"]}));
+        assert_eq!(m[0]["label"], "Default: Coinbase · BTC/USD · spot, Longest History");
+        assert_eq!(m[0]["checked"], false);
+        assert_eq!(m[1]["section"], "Spot");
+        assert_eq!(m[1]["items"][1]["checked"], true);
+        assert_eq!(m[2]["section"], "Perpetual Futures");
+        assert_eq!(m[4]["label"], "Add One Source as Its Own Watchlist Row");
+        assert_eq!(m[4]["items"][1]["enabled"], false);
+        assert_eq!(m[4]["items"][2]["id"], "addRow:HYPERLIQUID:BTCUSD.P");
+        let info = json!({"choice": "automatic", "automatic_source": "Hyperliquid perp", "feeds": [
+            {"feed": "perp", "source": "Hyperliquid perp", "freshness": "live", "row": "HL:NAS100"},
+            {"feed": "cash", "source": "Nasdaq 100 index", "freshness": "15 min delayed", "row": "^NDX"}]});
+        let i = index_feed(&json!({"info": info, "listId": crate::watchlist::PORTFOLIOS_ID}));
+        assert_eq!(i[0]["label"], "Automatic: Hyperliquid perp");
+        assert_eq!(i[3]["label"], "Nasdaq 100 index · 15 min delayed");
+        assert_eq!(i[5]["items"][0]["enabled"], false);
     }
 
     #[test]

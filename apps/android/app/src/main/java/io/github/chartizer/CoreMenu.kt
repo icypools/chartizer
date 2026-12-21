@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.FilterList
@@ -49,11 +50,27 @@ fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, st
             leadingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back") }, onClick = { path = path.dropLast(1) })
         HorizontalDivider()
     }
+    // A titled group (a section): a dividing line, its title, then its items.
+    level = JSONArray().also { flat ->
+        for (i in 0 until level.length()) {
+            val it = level.getJSONObject(i)
+            val t = it.optString("section")
+            if (t.isEmpty()) { flat.put(it); continue }
+            if (flat.length() > 0) flat.put(JSONObject().put("separator", true))
+            flat.put(JSONObject().put("header", t))
+            val sub = it.optJSONArray("items") ?: JSONArray()
+            for (j in 0 until sub.length()) flat.put(sub.get(j))
+        }
+    }
     // Where some items have a leading icon, the others keep its space, so the labels line up.
     val indent = title != null || (0 until level.length()).map { level.getJSONObject(it) }.any { it.has("swatch") || it.has("checked") || coreIcon(it.optString("icon")) != null }
     for (i in 0 until level.length()) {
         val it = level.getJSONObject(i)
         if (it.optBoolean("separator")) { HorizontalDivider(); continue }
+        if (it.has("header")) {
+            Text(it.optString("header"), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            continue
+        }
         val id = it.optString("id")
         val sub = it.optJSONArray("items")
         val swatch = it.optString("swatch").takeIf { s -> s.isNotEmpty() }

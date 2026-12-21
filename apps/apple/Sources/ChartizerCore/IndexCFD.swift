@@ -155,16 +155,15 @@ struct IndexFeedLabel: View {
             // The core's source label (SourceLabel's rule): the market in use and how fresh it is.
             let text = SourceLabel.text(symbol) ?? "\(IndexCFD.sourceTitle(f, k)) · \(IndexCFD.freshness(f, k))"
             Menu {
-                MenuChoice("Automatic: \(IndexCFD.sourceTitle(f, IndexCFD.automatic(f)))", selected: IndexCFD.choice(symbol) == nil) {
-                    store.setIndexFeed(nil, for: symbol)
+                // The core's source menu (menus.rs `index_feed`).
+                let feeds: [[String: Any]] = f.kinds.map { kind in
+                    ["feed": kind.rawValue, "source": IndexCFD.sourceTitle(f, kind), "freshness": IndexCFD.freshness(f, kind),
+                     "row": f.rowSymbol(kind) ?? ""]
                 }
-                Divider()
-                ForEach(f.kinds, id: \.self) { kind in
-                    MenuChoice("\(IndexCFD.sourceTitle(f, kind)) · \(IndexCFD.freshness(f, kind))", selected: IndexCFD.choice(symbol) == kind) {
-                        store.setIndexFeed(kind, for: symbol)
-                    }
-                }
-                SourceRowsMenu(rows: f.kinds.compactMap { k in f.rowSymbol(k).map { (IndexCFD.sourceTitle(f, k), $0) } })
+                let info: [String: Any] = ["choice": IndexCFD.choice(symbol)?.rawValue ?? "automatic",
+                                           "automatic_source": IndexCFD.sourceTitle(f, IndexCFD.automatic(f)), "feeds": feeds]
+                let v = store.sourceRowsContext.merging(["info": info]) { $1 }
+                CoreMenuItems(items: RustCore.call("indexFeedMenu", v)?["items"] as? [[String: Any]] ?? []) { store.runSourceMenu($0, symbol: symbol) }
             } label: {
                 #if os(iOS)
                 VStack(alignment: .leading, spacing: 1) {

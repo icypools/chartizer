@@ -146,74 +146,22 @@ public sealed partial class MainWindow
     /// <summary>Crypto: what the core calls a crypto symbol (symbols::crypto_product), with no network.</summary>
     private static bool IsCrypto(string symbol) => Call(new { fn = "swift.symbol", op = "cryptoProduct", raw = symbol })?["r"] is JsonValue;
 
+    /// <summary>The source menu, the core's (menus.rs `crypto_feed` / `index_feed`): a crypto symbol's markets or an
+    /// index name's sources, and a source as its own watchlist row.</summary>
     private async Task ShowFeedMenu()
     {
         var sym = Native.Symbol(chart);
-        if (IndexFeeds(sym) is { } index) { ShowIndexFeedMenu(sym, index); return; }
-        var menu = await Ci.Run(() => Call(new { fn = "cryptoFeeds", symbol = sym }));
-        if (menu is not JsonObject m) return;
-        var fly = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
-        var current = (string?)m["current"];
-        var add = new MenuFlyoutSubItem { Text = "Add one source as its own watchlist row" };
-        var def = new RadioMenuFlyoutItem { Text = $"Default: {(string?)m["default"] ?? "first exchange that lists it"}, longest history", IsChecked = current == null, GroupName = "feed" };
-        def.Click += (_, _) => SetFeed(sym, null);
-        fly.Items.Add(def);
-        foreach (var (key, title) in new[] { ("spot", "Spot"), ("perp", "Perpetual Futures") })
+        var inList = new JsonArray(rows.Select(r => (JsonNode?)JsonValue.Create(r.Symbol)).ToArray());
+        var menu = await Ci.Run(() => Call(new JsonObject { ["fn"] = "feedMenu", ["symbol"] = sym, ["inList"] = inList, ["listId"] = CurrentListId }));
+        if (menu?["items"] is not JsonArray items) return;
+        var fly = CoreMenu(items, id =>
         {
-            var items = m[key]?.AsArray();
-            if (items == null || items.Count == 0) continue;
-            fly.Items.Add(new MenuFlyoutSeparator());
-            fly.Items.Add(new MenuFlyoutItem { Text = title, IsEnabled = false });
-            foreach (var it in items)
-            {
-                var feed = (string?)it!["symbol"] ?? "";
-                var item = new RadioMenuFlyoutItem { Text = (string?)it["label"] ?? feed, IsChecked = current == feed, GroupName = "feed" };
-                item.Click += (_, _) => SetFeed(sym, feed);
-                fly.Items.Add(item);
-                AddRowItem(add, (string?)it["label"] ?? feed, feed);
-            }
-        }
-        AddRowsMenu(fly, add);
-        fly.ShowAt(feedButton);
-    }
-
-    /// <summary>One entry of "Add one source as its own watchlist row": adds the source's own symbol to the open list
-    /// (off when the list has it already).</summary>
-    private void AddRowItem(MenuFlyoutSubItem add, string text, string symbol)
-    {
-        var row = new MenuFlyoutItem { Text = text, IsEnabled = !rows.Any(r => r.Symbol == symbol) };
-        row.Click += (_, _) => Edit(Op("add", ("symbol", symbol)));
-        add.Items.Add(row);
-    }
-
-    /// <summary>"Add one source as its own watchlist row" in every source menu, whenever the symbol has more than one
-    /// source.</summary>
-    private static void AddRowsMenu(MenuFlyout fly, MenuFlyoutSubItem add)
-    {
-        if (add.Items.Count < 2) return;
-        fly.Items.Add(new MenuFlyoutSeparator());
-        fly.Items.Add(add);
-    }
-
-    /// <summary>An index name's sources: automatic, each source with its freshness, and adding one as a watchlist row.</summary>
-    private void ShowIndexFeedMenu(string sym, JsonObject index)
-    {
-        var fly = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
-        var choice = (string?)index["choice"] ?? "automatic";
-        var auto = new RadioMenuFlyoutItem { Text = $"Automatic: {(string?)index["automatic_source"]}", IsChecked = choice == "automatic", GroupName = "index" };
-        auto.Click += (_, _) => SetIndexFeed(sym, "automatic");
-        fly.Items.Add(auto);
-        fly.Items.Add(new MenuFlyoutSeparator());
-        var add = new MenuFlyoutSubItem { Text = "Add one source as its own watchlist row" };
-        foreach (var f in index["feeds"]?.AsArray() ?? new JsonArray())
-        {
-            var feed = (string?)f!["feed"] ?? "";
-            var item = new RadioMenuFlyoutItem { Text = $"{(string?)f["source"]} · {(string?)f["freshness"]}", IsChecked = choice == feed, GroupName = "index" };
-            item.Click += (_, _) => SetIndexFeed(sym, feed);
-            fly.Items.Add(item);
-            if ((string?)f["row"] is { Length: > 0 } s) AddRowItem(add, (string?)f["source"] ?? s, s);
-        }
-        AddRowsMenu(fly, add);
+            var arg = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : "";
+            if (id.StartsWith("feed:")) SetFeed(sym, arg.Length == 0 ? null : arg);
+            else if (id.StartsWith("indexFeed:")) SetIndexFeed(sym, arg);
+            else if (id.StartsWith("addRow:")) Edit(Op("add", ("symbol", arg)));
+        });
+        fly.Placement = FlyoutPlacementMode.Bottom;
         fly.ShowAt(feedButton);
     }
 

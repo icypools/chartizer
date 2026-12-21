@@ -14,48 +14,38 @@ extension Store {
     }
 }
 
-/// The Feed menu's items for a crypto symbol: the default, then every exchange's spot market and perpetual.
+extension Store {
+    /// The open list's symbols and id: the source menus' "Add One Source as Its Own Watchlist Row".
+    var sourceRowsContext: [String: Any] {
+        ["inList": currentList?.symbols ?? [], "listId": currentList?.id.uuidString ?? ""]
+    }
+
+    /// Runs a source menu item: "feed:<market>" (crypto), "indexFeed:<kind>", "addRow:<symbol>".
+    func runSourceMenu(_ id: String, symbol: String) {
+        let arg = id.split(separator: ":", maxSplits: 1).count > 1 ? String(id.split(separator: ":", maxSplits: 1)[1]) : ""
+        if id.hasPrefix("feed:") { setCryptoFeed(arg.isEmpty ? nil : arg, for: symbol) }
+        else if id.hasPrefix("indexFeed:") { setIndexFeed(IndexCFD.Kind(rawValue: arg), for: symbol) }
+        else if id.hasPrefix("addRow:") { addSymbol(arg) }
+    }
+}
+
+/// The Data Source menu's items for a crypto symbol (the core's, menus.rs `crypto_feed`): the default, then every
+/// exchange's spot market and perpetual, then a source as its own watchlist row.
 struct CryptoFeedItems: View {
     @Environment(Store.self) private var store
     let symbol: String
 
     var body: some View {
         let _ = store.cryptoFeedVersion
-        let current = CryptoDirectory.shared.feed(for: symbol)
-        let def = CryptoDirectory.shared.resolve(symbol, override: false)
-        MenuChoice("Default: \(def?.label ?? "first exchange that lists it"), longest history", selected: current == nil) { store.setCryptoFeed(nil, for: symbol) }
         let feeds = CryptoDirectory.shared.feeds(for: symbol)
-        let spot = feeds.filter { !$0.perp }, perp = feeds.filter(\.perp)
-        if !spot.isEmpty {
-            Section("Spot") { ForEach(spot, id: \.self) { item($0, current) } }
-        }
-        if !perp.isEmpty {
-            Section("Perpetual Futures") { ForEach(perp, id: \.self) { item($0, current) } }
-        }
-        SourceRowsMenu(rows: (spot + perp).map { ($0.label, $0.symbol) })
-    }
-
-    private func item(_ p: CryptoPair, _ current: String?) -> some View {
-        MenuChoice(p.label, selected: current == p.symbol) { store.setCryptoFeed(p.symbol, for: symbol) }
-    }
-}
-
-/// "Add one source as its own watchlist row", in every source menu (a crypto symbol's exchanges, an index name's
-/// markets): shown whenever the symbol has more than one source; each adds that source's own symbol to the open list.
-struct SourceRowsMenu: View {
-    @Environment(Store.self) private var store
-    let rows: [(label: String, symbol: String)]
-
-    var body: some View {
-        if rows.count > 1 {
-            Divider()
-            Menu("Add one source as its own watchlist row") {
-                ForEach(rows.indices, id: \.self) { i in
-                    Button(rows[i].label) { store.addSymbol(rows[i].symbol) }
-                        .disabled(store.currentList?.symbols.contains(rows[i].symbol) ?? true || store.currentList?.isPortfolios == true)
-                }
-            }
-        }
+        let pair = { (p: CryptoPair) in ["symbol": p.symbol, "label": p.label] }
+        var v = store.sourceRowsContext
+        v["menu"] = [
+            "current": CryptoDirectory.shared.feed(for: symbol) as Any,
+            "default": CryptoDirectory.shared.resolve(symbol, override: false)?.label as Any,
+            "spot": feeds.filter { !$0.perp }.map(pair), "perp": feeds.filter(\.perp).map(pair),
+        ]
+        return CoreMenuItems(items: RustCore.call("cryptoFeedMenu", v)?["items"] as? [[String: Any]] ?? []) { store.runSourceMenu($0, symbol: symbol) }
     }
 }
 
