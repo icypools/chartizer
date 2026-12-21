@@ -1162,8 +1162,6 @@ final class Store {
     func renameList(_ id: UUID, to name: String) { applyListEdit(["op": "renameList", "id": id.uuidString, "name": name]) }
 
     func deleteList(_ id: UUID) { applyListEdit(["op": "deleteList", "id": id.uuidString]) }
-
-    func deleteCurrentList() { applyListEdit(["op": "deleteCurrentList"]) }
 }
 
 enum Keychain {

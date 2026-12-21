@@ -4,7 +4,7 @@
 //!
 //! An item is `{"id","label"}` with optional `"enabled": false`, `"checked": true`, `"swatch": "#RRGGBB"` (a color
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
-//! removeSection, rename, expand, collapse, trash), `"destructive": true`
+//! removeSection, rename, expand, collapse, newList, trash), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
 //! and `"items": [...]` (a submenu); `{"separator": true}` divides. Ids carry their argument after a colon
 //! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
@@ -120,6 +120,50 @@ pub fn section_header(v: &Value) -> Value {
     ])
 }
 
+/// Deleting a watchlist asks first, on every platform.
+fn delete_list(label: &str, name: &str, enabled: bool) -> Value {
+    json!({"id": "deleteList", "label": label, "icon": "trash", "destructive": true, "enabled": enabled,
+           "confirm": {"title": format!("Delete “{name}”?"), "message": "Its symbols are removed with it.", "button": "Delete"}})
+}
+
+/// The watchlists menu (the Mac's ellipsis menu beside the list's name, the phones' title or actions menu).
+/// `v`: `{"lists": [{"id","name"}], "current": id, "choices": bool (list the watchlists to pick from: false where a
+/// picker of their own shows them)}`.
+pub fn watchlists(v: &Value) -> Value {
+    let lists: Vec<&Value> = v["lists"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let cur = v["current"].as_str().unwrap_or("");
+    let name = lists.iter().find(|l| l["id"] == cur).and_then(|l| l["name"].as_str()).unwrap_or("");
+    let mut out = vec![];
+    // The Portfolios list follows the saved portfolios: it has no sections of its own.
+    if cur != crate::watchlist::PORTFOLIOS_ID {
+        out.push(json!({"id": "addSection", "label": "Add Section…", "icon": "addSection"}));
+        out.push(sep());
+    }
+    if v["choices"].as_bool() == Some(true) {
+        out.extend(lists.iter().map(|l| json!({"id": format!("list:{}", l["id"].as_str().unwrap_or("")), "label": l["name"], "checked": l["id"] == cur})));
+        out.push(sep());
+    }
+    out.push(json!({"id": "newList", "label": "New Watchlist…", "icon": "newList"}));
+    out.push(json!({"id": "renameList", "label": "Rename Watchlist…", "icon": "rename"}));
+    out.push(delete_list("Delete This Watchlist", name, lists.len() > 1));
+    Value::Array(out)
+}
+
+/// A watchlist tab's menu (the strip of lists above the rows). `v`: `{"lists": [{"id","name"}], "id"}`.
+pub fn list_tab(v: &Value) -> Value {
+    let lists: Vec<&Value> = v["lists"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let id = v["id"].as_str().unwrap_or("");
+    let i = lists.iter().position(|l| l["id"] == id);
+    let name = i.and_then(|i| lists[i]["name"].as_str()).unwrap_or("");
+    json!([
+        {"id": "moveLeft", "label": "Move Left", "enabled": i.is_some_and(|i| i > 0)},
+        {"id": "moveRight", "label": "Move Right", "enabled": i.is_some_and(|i| i + 1 < lists.len())},
+        {"separator": true},
+        {"id": "renameList", "label": "Rename…", "icon": "rename"},
+        delete_list("Delete", name, lists.len() > 1),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +187,21 @@ mod tests {
         let m = row(&json!({"symbol": "AAPL", "list": list, "drag": false, "flags": flags}));
         assert_eq!(ids(&m)[2..4], ["moveUp", "moveDown"]);
         assert_eq!(m[3]["enabled"], false);
+    }
+
+    #[test]
+    fn watchlists_and_tab_menus() {
+        let lists = json!([{"id": "a", "name": "Main"}, {"id": "b", "name": "Crypto"}]);
+        let m = watchlists(&json!({"lists": lists, "current": "a", "choices": true}));
+        assert_eq!(ids(&m), ["addSection", "-", "list:a", "list:b", "-", "newList", "renameList", "deleteList"]);
+        assert_eq!(m[2]["checked"], true);
+        assert_eq!(m[7]["confirm"]["title"], "Delete “Main”?");
+        let one = watchlists(&json!({"lists": [{"id": "a", "name": "Main"}], "current": "a"}));
+        assert_eq!(ids(&one), ["addSection", "-", "newList", "renameList", "deleteList"]);
+        assert_eq!(one[4]["enabled"], false);
+        let t = list_tab(&json!({"lists": lists, "id": "b"}));
+        assert_eq!(ids(&t), ["moveLeft", "moveRight", "-", "renameList", "deleteList"]);
+        assert_eq!((t[0]["enabled"].clone(), t[1]["enabled"].clone()), (json!(true), json!(false)));
     }
 
     #[test]

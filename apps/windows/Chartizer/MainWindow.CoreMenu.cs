@@ -40,7 +40,21 @@ public sealed partial class MainWindow
             item.Icon = (string?)it?["swatch"] is { } hex
                 ? new FontIcon { Glyph = "\uE91F", Foreground = new SolidColorBrush(Hex(hex)) }
                 : CoreIcon((string?)it?["icon"]);
-            item.Click += (_, _) => run(id);
+            var confirm = it?["confirm"];
+            item.Click += async (_, _) =>
+            {
+                // An item the core marks "confirm" asks first.
+                if (confirm is not null)
+                {
+                    var d = new ContentDialog
+                    {
+                        Title = (string?)confirm["title"], Content = (string?)confirm["message"],
+                        PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = "Cancel", XamlRoot = Root.XamlRoot,
+                    };
+                    if (await d.ShowAsync() != ContentDialogResult.Primary) return;
+                }
+                run(id);
+            };
             to.Add(item);
         }
     }

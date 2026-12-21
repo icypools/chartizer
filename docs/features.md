@@ -96,6 +96,10 @@ Where each platform stands: [parity.md](parity.md).
   Section Above…, Remove; a header's Collapse, Rename…, Add Section…, Remove Section (Keep Tickers), Delete Section
   and Its Tickers. The phones add Open Chart; Android, where rows aren't dragged, Move Up / Move Down. A Portfolios
   row has Compare, Flag and Edit Portfolio…
+- The watchlists menu (the Mac's ⋯ beside the list's name, the phones' ⋯, the Linux and Windows title button) and a
+  list tab's menu (right-click, long-press) are the core's too: Add Section…, the lists to pick from, New Watchlist…,
+  Rename Watchlist…, Delete This Watchlist; a tab's Move Left, Move Right, Rename…, Delete. Deleting a list asks
+  first everywhere
 - A future is one row under its contract symbol: USOIL, UKOIL, SILVER or WHEAT, typed or in a saved list, shows as
   CL1!, BZ1!, SI1! or ZW1! (its flag too); the old names still find it in search. A name that is also a listed
   ticker is the ticker: GOLD is Gold.com's stock and CORN Teucrium's corn ETF (a list or flag saved before

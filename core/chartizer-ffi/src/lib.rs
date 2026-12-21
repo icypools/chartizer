@@ -421,9 +421,12 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
                 .map(|(n, ps)| json!({"count": n, "presets": ps.iter().map(|p| json!({"preset": p.to_json(), "name": p.name()})).collect::<Vec<_>>()}))
                 .collect(),
         ),
-        // Menus defined once (menus.rs): a watchlist row's, a section header's, a section's name as shown.
+        // Menus defined once (menus.rs): a watchlist row's, a section header's, the watchlists menu, a list tab's; a
+        // section's name as shown.
         "rowMenu" => chartizer_core::menus::row(v),
         "sectionMenu" => chartizer_core::menus::section_header(v),
+        "watchlistsMenu" => chartizer_core::menus::watchlists(v),
+        "listTabMenu" => chartizer_core::menus::list_tab(v),
         "sectionTitle" => serde_json::json!({"title": chartizer_core::menus::section_title(v["name"].as_str().unwrap_or(""))}),
         // What quotes show (format.rs `quote_text`), for every watchlist row and the quote at the top:
         // {quotes: {symbol: [price, previousClose, ext?, extLabel?]}} → {symbol: {price, change, dir, move, ext?, …}}.

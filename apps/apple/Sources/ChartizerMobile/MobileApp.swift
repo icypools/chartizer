@@ -87,7 +87,6 @@ struct WatchlistsTab: View {
             }()
             ScrollViewReader { rows in
             List {
-                if store.watchlists.count > 1 { listStrip.listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
                 ForEach(visible, id: \.1) { _, sym in row(sym) }
                 .onMove { from, to in
                     let src = IndexSet(from.map { visible[$0].0 })
@@ -98,6 +97,11 @@ struct WatchlistsTab: View {
             .listStyle(.plain)
             // Debug: CHARTIZER_DO=…,edit opens the list in edit mode (reorder handles, delete buttons).
             .modifier(DebugEditMode())
+            // The strip of lists above the rows, not a row of the List: a List row gives one context menu to the
+            // whole row, so every tab would show the first tab's menu.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if store.watchlists.count > 1 { listStrip.background(.background) }
+            }
             // Back on the list after picking a symbol elsewhere (Search, a typed ticker): show it, scrolling only as
             // far as needed (nothing if it's on screen).
             .onAppear { if let s = store.selectedSymbol, visible.contains(where: { $0.1 == s }) { rows.scrollTo(s) } }
@@ -112,6 +116,7 @@ struct WatchlistsTab: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
             .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }
+            .coreMenuConfirmations()
             .modifier(ListAlerts(store: store, name: $name, newList: $newList, renameList: $renameList, newSection: $newSection, sectionBefore: $sectionBefore, renamingSection: $renamingSection))
         }
     }
@@ -122,19 +127,26 @@ struct WatchlistsTab: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 UndoRedoItems()
-                Button { name = ""; sectionBefore = nil; newSection = true } label: { Label("Add Section", systemImage: "rectangle.split.1x2") }
-                Button { name = ""; newList = true } label: { Label("New Watchlist", systemImage: "plus.rectangle.on.rectangle") }
+                // The core's watchlists menu (menus.rs); the title's picker lists the watchlists.
                 if let l = store.currentList {
-                    Button { name = l.name; renameList = true } label: { Label("Rename \(l.name)", systemImage: "pencil") }
-                }
-                if let l = store.currentList, store.watchlists.count > 1 {
-                    Button(role: .destructive) { store.deleteList(l.id) } label: { Label("Delete \(l.name)", systemImage: "trash") }
+                    CoreMenuItems(items: store.watchlistsMenu(choices: false)) { runListMenu($0, l) }
                 }
             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Watchlist actions") }
         }
     }
 
-    /// Every watchlist as a tab, like the Mac's tab strip; tap one to show it.
+    /// A watchlists or tab menu's item on list `l` (renaming selects it: the prompt renames the shown list).
+    private func runListMenu(_ id: String, _ l: Watchlist) {
+        if store.runListMenu(id, list: l.id) { return }
+        switch id {
+        case "addSection": name = ""; sectionBefore = nil; newSection = true
+        case "newList": name = ""; newList = true
+        case "renameList": store.selectedListID = l.id; name = l.name; renameList = true
+        default: break
+        }
+    }
+
+    /// Every watchlist as a tab, like the Mac's tab strip; tap one to show it; long-press for its menu.
     private var listStrip: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -148,6 +160,8 @@ struct WatchlistsTab: View {
                                 .selectedHighlight(on)
                         }
                         .buttonStyle(.plain).id(l.id)
+                        // The core's tab menu (menus.rs), as on the Mac's strip.
+                        .contextMenu { CoreMenuItems(items: store.listTabMenu(l.id)) { id in withAnimation { runListMenu(id, l) } } }
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)

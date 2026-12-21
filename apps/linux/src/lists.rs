@@ -56,27 +56,30 @@ pub fn rebuild_menu(state: &Shared, ui: &Rc<Ui>) {
     if let Some(a) = ui.actions.lookup_action("select-list").and_downcast::<gio::SimpleAction>() {
         a.set_state(&cur.id.to_variant());
     }
-    let menu = gio::Menu::new();
-    let lists = gio::Menu::new();
-    for w in &st.lists.watchlists {
-        let item = gio::MenuItem::new(Some(&w.name), None);
-        item.set_action_and_target_value(Some("win.select-list"), Some(&w.id.to_variant()));
-        lists.append_item(&item);
-    }
-    menu.append_section(Some("Watchlists"), &lists);
-    let actions = gio::Menu::new();
-    actions.append(Some("New List…"), Some("win.new-list"));
-    actions.append(Some("Rename List…"), Some("win.rename-list"));
-    actions.append(Some("Move List Up"), Some("win.list-up"));
-    actions.append(Some("Move List Down"), Some("win.list-down"));
-    actions.append(Some("Delete List"), Some("win.delete-list"));
-    menu.append_section(None, &actions);
-    let sec = gio::Menu::new();
-    sec.append(Some("Add Section…"), Some("win.add-section"));
-    menu.append_section(None, &sec);
-    ui.list_button.set_menu_model(Some(&menu));
+    // The core's watchlists menu (menus.rs), the same items on every platform; the actions act on the shown list
+    // (delete-list asks first, as the item's "confirm" says).
+    let items = chartizer_core::menus::watchlists(&json!({"lists": lists_json(&st), "current": cur.id, "choices": true}));
+    ui.list_button.set_menu_model(Some(&core_menu(&items, &list_target)));
     drop(st);
     rebuild_tabs(state, ui);
+}
+
+fn lists_json(st: &crate::State) -> Value {
+    Value::Array(st.lists.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name})).collect())
+}
+
+/// The watchlists and tab menus' items as the window's actions on the shown list.
+fn list_target(id: &str) -> Option<(&'static str, String)> {
+    Some(match id {
+        _ if id.starts_with("list:") => ("win.select-list", id[5..].to_string()),
+        "addSection" => ("win.add-section", String::new()),
+        "newList" => ("win.new-list", String::new()),
+        "renameList" => ("win.rename-list", String::new()),
+        "deleteList" => ("win.delete-list", String::new()),
+        "moveLeft" => ("win.list-up", String::new()),
+        "moveRight" => ("win.list-down", String::new()),
+        _ => return None,
+    })
 }
 
 // MARK: - Tab strip
@@ -87,7 +90,7 @@ const TAB_CSS: &str = "
 ";
 
 /// The lists side by side above the rows (the Mac's tab strip): a click shows a list, a drag sideways reorders,
-/// right-click for Move left / Move right / Rename / Delete.
+/// right-click for its menu (the core's: Move Left, Move Right, Rename…, Delete).
 pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
     TAB_STYLE.with(|d| {
         if !d.replace(true) {
@@ -106,7 +109,6 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
         let st = state.borrow();
         (st.lists.watchlists.iter().map(|w| (w.id.clone(), w.name.clone())).collect(), st.lists.current().id.clone())
     };
-    let count = lists.len();
     for (k, (id, name)) in lists.into_iter().enumerate() {
         let on = id == current;
         let b = gtk::Button::builder().label(&name).css_classes(["flat", "list-tab"]).tooltip_text("Click to open · drag to reorder · right-click for more").build();
@@ -125,7 +127,7 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
                 if state.borrow().lists.current().id != id {
                     edit(&state, &ui, json!({"op":"select","id":id}));
                 }
-                tab_menu(&b2, k, count, x, y);
+                tab_menu(&state, &b2, &id, x, y);
             });
         }
         b.add_controller(right);
@@ -159,22 +161,9 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
     }
 }
 
-fn tab_menu(tab: &gtk::Button, k: usize, count: usize, x: f64, y: f64) {
-    let menu = gio::Menu::new();
-    let moves = gio::Menu::new();
-    if k > 0 {
-        moves.append(Some("Move Left"), Some("win.list-up"));
-    }
-    if k + 1 < count {
-        moves.append(Some("Move Right"), Some("win.list-down"));
-    }
-    menu.append_section(None, &moves);
-    let rest = gio::Menu::new();
-    rest.append(Some("Rename…"), Some("win.rename-list"));
-    if count > 1 {
-        rest.append(Some("Delete"), Some("win.delete-list"));
-    }
-    menu.append_section(None, &rest);
+fn tab_menu(state: &Shared, tab: &gtk::Button, id: &str, x: f64, y: f64) {
+    let items = chartizer_core::menus::list_tab(&json!({"lists": lists_json(&state.borrow()), "id": id}));
+    let menu = core_menu(&items, &list_target);
     let pop = gtk::PopoverMenu::from_model(Some(&menu));
     pop.set_parent(tab);
     pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -451,7 +440,8 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, S
             continue;
         }
         let Some((action, arg)) = target(it["id"].as_str().unwrap_or("")) else { continue };
-        let label = if it["checked"] == true && action != "win.row-contract" { format!("✓ {label}") } else { label.to_string() };
+        // Stateful actions (a row's contract, the shown list) mark their own item.
+        let label = if it["checked"] == true && !["win.row-contract", "win.select-list"].contains(&action) { format!("✓ {label}") } else { label.to_string() };
         let i = gio::MenuItem::new(Some(&label), None);
         if arg.is_empty() {
             i.set_detailed_action(action);

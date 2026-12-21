@@ -20,8 +20,14 @@ struct CoreMenuItems: View {
             } else if let on = it["checked"] as? Bool {
                 MenuChoice(it["label"] as? String ?? "", selected: on) { run(it["id"] as? String ?? "") }
             } else {
-                Button(role: it["destructive"] as? Bool == true ? .destructive : nil) { run(it["id"] as? String ?? "") } label: { label(it) }
-                    .disabled(it["enabled"] as? Bool == false)
+                Button(role: it["destructive"] as? Bool == true ? .destructive : nil) {
+                    let id = it["id"] as? String ?? ""
+                    if let c = it["confirm"] as? [String: String] {
+                        CoreMenuConfirm.shared.pending = .init(title: c["title"] ?? "", message: c["message"] ?? "",
+                                                               button: c["button"] ?? "OK") { run(id) }
+                    } else { run(id) }
+                } label: { label(it) }
+                .disabled(it["enabled"] as? Bool == false)
             }
         }
     }
@@ -40,11 +46,56 @@ struct CoreMenuItems: View {
         return ["chart": "chart.xyaxis.line", "compare": "plus.forwardslash.minus", "flag": "flag", "flag.slash": "flag.slash",
                 "portfolio": "briefcase", "calendar": "calendar", "section": "arrow.right.square",
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
-                "expand": "chevron.right", "collapse": "chevron.down", "trash": "trash"][name]
+                "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
+                "trash": "trash"][name]
+    }
+}
+
+/// An item the core marks "confirm" asks first: the view showing `coreMenuConfirmations()` puts up the question.
+@Observable final class CoreMenuConfirm {
+    static let shared = CoreMenuConfirm()
+    struct Pending { let title, message, button: String; let run: () -> Void }
+    var pending: Pending?
+}
+
+extension View {
+    /// Shows the question a core menu's "confirm" item asks before it runs.
+    func coreMenuConfirmations() -> some View {
+        let c = CoreMenuConfirm.shared
+        return alert(c.pending?.title ?? "", isPresented: Binding(get: { c.pending != nil }, set: { if !$0 { c.pending = nil } }),
+                     presenting: c.pending) { p in
+            Button(p.button, role: .destructive) { p.run() }
+            Button("Cancel", role: .cancel) {}
+        } message: { p in Text(p.message) }
     }
 }
 
 extension Store {
+    /// The watchlists menu (menus.rs `watchlists`); `choices` lists the watchlists to pick from.
+    func watchlistsMenu(choices: Bool) -> [[String: Any]] {
+        let lists = watchlists.map { ["id": $0.id.uuidString, "name": $0.name] }
+        return RustCore.call("watchlistsMenu", ["lists": lists, "current": currentList?.id.uuidString ?? "", "choices": choices])?["items"] as? [[String: Any]] ?? []
+    }
+
+    /// A watchlist tab's menu (menus.rs `list_tab`).
+    func listTabMenu(_ id: UUID) -> [[String: Any]] {
+        let lists = watchlists.map { ["id": $0.id.uuidString, "name": $0.name] }
+        return RustCore.call("listTabMenu", ["lists": lists, "id": id.uuidString])?["items"] as? [[String: Any]] ?? []
+    }
+
+    /// Runs a watchlists or tab menu's item on list `id`, except the ones that open the view's own prompts
+    /// (`addSection`, `newList`, `renameList`); true when it did.
+    @discardableResult func runListMenu(_ item: String, list id: UUID) -> Bool {
+        switch item {
+        case _ where item.hasPrefix("list:"): selectedListID = UUID(uuidString: String(item.dropFirst(5)))
+        case "moveLeft": moveList(id, by: -1)
+        case "moveRight": moveList(id, by: 1)
+        case "deleteList": deleteList(id)
+        default: return false
+        }
+        return true
+    }
+
     /// The flag colors and flags as the core's menus read them (flags.rs `view`).
     var flagsView: [String: Any] { RustCore.call("flags", ["prefs": flagPrefsText]) ?? [:] }
 

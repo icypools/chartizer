@@ -353,20 +353,24 @@ struct WatchlistView: View {
     @StateVar private var clickedSymbol: String?
     @FocusState private var listFocused: Bool
 
+    /// A watchlists or tab menu's item on list `w`.
+    private func runListMenu(_ id: String, _ w: Watchlist) {
+        if store.runListMenu(id, list: w.id) { return }
+        switch id {
+        case "addSection": sectionEdit = SectionEdit(old: nil)
+        case "newList": listNameEdit = ListNameEdit(list: nil, name: "")
+        case "renameList": listNameEdit = ListNameEdit(list: w.id, name: w.name)
+        default: break
+        }
+    }
+
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Menu {
-                        Button("Add Section…") { sectionEdit = SectionEdit(old: nil) }
-                    Divider()
-                    ForEach(store.watchlists) { w in
-                        MenuChoice(w.name, selected: w.id == store.currentList?.id) { store.selectedListID = w.id }
-                    }
-                    Divider()
-                    Button("New Watchlist…") { listNameEdit = ListNameEdit(list: nil, name: "") }
-                    Button("Delete This Watchlist", role: .destructive) { store.deleteCurrentList() }
-                        .disabled(store.watchlists.count < 2)
+                    // The core's watchlists menu (menus.rs), the same items on every platform.
+                    if let l = store.currentList { CoreMenuItems(items: store.watchlistsMenu(choices: true)) { runListMenu($0, l) } }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -382,7 +386,7 @@ struct WatchlistView: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: tabSpacing) {
-                        ForEach(Array(store.watchlists.enumerated()), id: \.element.id) { k, w in
+                        ForEach(store.watchlists) { w in
                             let on = w.id == store.currentList?.id
                             let dragging = dragList == w.id
                             Text(w.name).font(.system(size: 12, weight: on ? .semibold : .regular)).lineLimit(1)
@@ -411,15 +415,8 @@ struct WatchlistView: View {
                                     .onEnded { _ in
                                         withAnimation(.spring(duration: 0.25)) { dragList = nil; dragX = 0; dragShift = 0 }
                                     })
-                                .contextMenu {
-                                    Button("Move Left") { withAnimation { store.moveList(w.id, by: -1) } }.disabled(k == 0)
-                                    Button("Move Right") { withAnimation { store.moveList(w.id, by: 1) } }
-                                        .disabled(k == store.watchlists.count - 1)
-                                    Divider()
-                                    Button("Rename…") { listNameEdit = ListNameEdit(list: w.id, name: w.name) }
-                                    Button("Delete", role: .destructive) { store.deleteList(w.id) }
-                                        .disabled(store.watchlists.count < 2)
-                                }
+                                // The core's tab menu (menus.rs).
+                                .contextMenu { CoreMenuItems(items: store.listTabMenu(w.id)) { id in withAnimation { runListMenu(id, w) } } }
                                 .help("Click to open · drag to reorder · right-click for more")
                                 .id(w.id)
                         }
@@ -545,6 +542,7 @@ struct WatchlistView: View {
             }
         }
         .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
+        .coreMenuConfirmations()
         .sheet(item: $sectionEdit) { e in
             SectionNameSheet(title: e.old == nil ? "New Section" : "Rename Section", name: e.old?.capitalized ?? "") { n in
                 if let old = e.old { store.editCurrentList { $0.renameSection(old, to: n) } }

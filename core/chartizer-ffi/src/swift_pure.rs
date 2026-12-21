@@ -19,6 +19,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // A watchlist row's menu (menus.rs `row`).
         "rowMenu" => Ok(json!({"items": chartizer_core::menus::row(v)})),
         "sectionMenu" => Ok(json!({"items": chartizer_core::menus::section_header(v)})),
+        "watchlistsMenu" => Ok(json!({"items": chartizer_core::menus::watchlists(v)})),
+        "listTabMenu" => Ok(json!({"items": chartizer_core::menus::list_tab(v)})),
         // The price for the chart's newest bar between reloads (symbols.rs `live_close`):
         // {"time","barSecs","price","priceTime"?,"ext"?,"extTime"?}.
         "liveClose" => (|| {

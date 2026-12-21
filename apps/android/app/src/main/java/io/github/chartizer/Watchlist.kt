@@ -61,11 +61,23 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     val undoScope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(popup == "add") }
     var naming by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
     var flagColors by remember { mutableStateOf(false) }
     // Debug hooks popup=row:<i> (a row's menu) and contract-row:<i> (that menu's Contract submenu).
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
     fun edit(o: JSONObject) { model.editList(o) }
+    var tabMenu by remember { mutableStateOf<String?>(null) }
+    /** A watchlists or tab menu's item on one list. */
+    fun runListMenu(item: String, id: String, name: String) {
+        when {
+            item.startsWith("list:") -> edit(op("select", "id" to item.removePrefix("list:")))
+            item == "addSection" -> naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n)) }
+            item == "newList" -> naming = Triple("New Watchlist", "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
+            item == "renameList" -> naming = Triple("Rename Watchlist", name) { n -> edit(op("renameList", "id" to id, "name" to n)) }
+            item == "deleteList" -> edit(op("deleteList", "id" to id))
+            item == "moveLeft" -> edit(op("moveList", "id" to id, "by" to -1))
+            item == "moveRight" -> edit(op("moveList", "id" to id, "by" to 1))
+        }
+    }
 
     Column {
         TopAppBar(
@@ -78,27 +90,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                     }
                     DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }) {
                         UndoRedoItems(model, onDone = { listMenu = false }) { op -> undoScope.launch { model.undoRedo(op, model.demoMode) } }
-                        model.lists.forEach { (id, name) ->
-                            DropdownMenuItem(
-                                text = { Text(name) },
-                                leadingIcon = { if (id == model.listId) Icon(Icons.Filled.Check, null) else Spacer(Modifier.size(24.dp)) },
-                                onClick = { listMenu = false; edit(op("select", "id" to id)) },
-                            )
-                        }
-                        HorizontalDivider()
-                        DropdownMenuItem(text = { Text("New List…") }, onClick = {
-                            listMenu = false; naming = Triple("New Watchlist", "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
-                        })
-                        DropdownMenuItem(text = { Text("Rename List…") }, onClick = {
-                            listMenu = false; naming = Triple("Rename Watchlist", model.listName) { n -> edit(op("renameList", "id" to model.listId, "name" to n)) }
-                        })
-                        DropdownMenuItem(text = { Text("Move List Up") }, onClick = { listMenu = false; edit(op("moveList", "id" to model.listId, "by" to -1)) })
-                        DropdownMenuItem(text = { Text("Move List Down") }, onClick = { listMenu = false; edit(op("moveList", "id" to model.listId, "by" to 1)) })
-                        DropdownMenuItem(text = { Text("Add Section…") }, onClick = {
-                            listMenu = false; naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n)) }
-                        })
-                        HorizontalDivider()
-                        DropdownMenuItem(text = { Text("Delete List", color = MaterialTheme.colorScheme.error) }, onClick = { listMenu = false; confirmDelete = true })
+                        // The core's watchlists menu (menus.rs), the same items on every platform.
+                        CoreMenuItems(remember(model.lists, model.listId) { model.watchlistsMenu() }, run = { id -> listMenu = false; runListMenu(id, model.listId, model.listName) })
                     }
                 }
             },
@@ -109,7 +102,15 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
             val sel = model.lists.indexOfFirst { it.first == model.listId }.coerceAtLeast(0)
             PrimaryScrollableTabRow(selectedTabIndex = sel, edgePadding = 8.dp) {
                 model.lists.forEachIndexed { i, (id, name) ->
-                    Tab(selected = i == sel, onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, text = { Text(name, maxLines = 1) })
+                    // Long-press: the tab's menu (the core's, as on the Mac's strip).
+                    Box {
+                        Tab(selected = i == sel, onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, text = {
+                            Text(name, maxLines = 1, modifier = Modifier.combinedClickable(onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, onLongClick = { tabMenu = id }))
+                        })
+                        DropdownMenu(expanded = tabMenu == id, onDismissRequest = { tabMenu = null }) {
+                            CoreMenuItems(remember(model.lists) { model.listTabMenu(id) }, run = { item -> tabMenu = null; runListMenu(item, id, name) })
+                        }
+                    }
                 }
             }
         }
@@ -191,13 +192,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     if (flagColors) FlagColorsDialog(model) { flagColors = false }
     if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> edit(op("add", "symbol" to sym, "section" to sec)) }
     naming?.let { (t, init, f) -> NameDialog(t, init, onDismiss = { naming = null }, onSave = f) }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete “${model.listName}”?") },
-        text = { Text("Its symbols are removed with it.") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; edit(op("deleteList", "id" to model.listId)) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-    )
+    CoreMenuConfirmDialog()
 }
 
 /** What a quote shows (the core's format.rs quote_text): price, change, direction, and the extended-hours line. */

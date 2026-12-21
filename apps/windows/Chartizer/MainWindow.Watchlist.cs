@@ -58,38 +58,26 @@ public sealed partial class MainWindow
 
     private void ListButton_Click(object sender, RoutedEventArgs e) => ListMenu().ShowAt(ListButton);
 
-    private MenuFlyout ListMenu()
+    /// <summary>The core's watchlists menu (menus.rs), the same items on every platform.</summary>
+    private MenuFlyout ListMenu() =>
+        CoreMenu(Call(new JsonObject { ["fn"] = "watchlistsMenu", ["lists"] = ListsJson(), ["current"] = CurrentListId, ["choices"] = true }),
+            id => RunListMenu(id, CurrentListId, CurrentListName));
+
+    private JsonArray ListsJson() => new(ListNames.Select(l => (JsonNode)new JsonObject { ["id"] = l.Id, ["name"] = l.Name }).ToArray());
+
+    /// <summary>A watchlists or tab menu's item on one list.</summary>
+    private async void RunListMenu(string item, string id, string name)
     {
-        var m = new MenuFlyout();
-        foreach (var (id, name) in ListNames)
+        if (item.StartsWith("list:")) { Edit(Op("select", ("id", item[5..]))); return; }
+        switch (item)
         {
-            var item = new RadioMenuFlyoutItem { Text = name, IsChecked = id == CurrentListId, GroupName = "lists" };
-            item.Click += (_, _) => Edit(Op("select", ("id", id)));
-            m.Items.Add(item);
+            case "addSection": if (await AskName("New Section") is { } s) Edit(Op("addSection", ("name", s))); break;
+            case "newList": if (await AskName("New Watchlist") is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); break;
+            case "renameList": if (await AskName("Rename Watchlist", name) is { } r) Edit(Op("renameList", ("id", id), ("name", r))); break;
+            case "deleteList": Edit(Op("deleteList", ("id", id))); break;
+            case "moveLeft": Edit(Op("moveList", ("id", id), ("by", -1))); break;
+            case "moveRight": Edit(Op("moveList", ("id", id), ("by", 1))); break;
         }
-        m.Items.Add(new MenuFlyoutSeparator());
-        void Add(string text, string glyph, Action a)
-        {
-            var i = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph } };
-            i.Click += (_, _) => a();
-            m.Items.Add(i);
-        }
-        Add("New List…", "", async () => { if (await AskName("New Watchlist") is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); });
-        Add("Rename List…", "", async () => { if (await AskName("Rename Watchlist", CurrentListName) is { } n) Edit(Op("renameList", ("id", CurrentListId), ("name", n))); });
-        Add("Move List Up", "", () => Edit(Op("moveList", ("id", CurrentListId), ("by", -1))));
-        Add("Move List Down", "", () => Edit(Op("moveList", ("id", CurrentListId), ("by", 1))));
-        Add("Add Section…", "", async () => { if (await AskName("New Section") is { } n) Edit(Op("addSection", ("name", n))); });
-        m.Items.Add(new MenuFlyoutSeparator());
-        Add("Delete List", "", async () =>
-        {
-            var d = new ContentDialog
-            {
-                Title = $"Delete “{CurrentListName}”?", Content = "Its symbols are removed with it.",
-                PrimaryButtonText = "Delete", CloseButtonText = "Cancel", XamlRoot = Root.XamlRoot,
-            };
-            if (await d.ShowAsync() == ContentDialogResult.Primary) Edit(Op("deleteList", ("id", CurrentListId)));
-        });
-        return m;
     }
 
     // MARK: Collapsed sections and the tab strip
@@ -148,37 +136,15 @@ public sealed partial class MainWindow
             };
             ToolTipService.SetToolTip(tab, "Click to open · right-click for more");
             tab.Click += (_, _) => { if (id != CurrentListId) Edit(Op("select", ("id", id))); else tab.IsChecked = true; };
-            var index = k;
-            tab.ContextFlyout = TabMenu(id, name, index);
+            tab.ContextFlyout = TabMenu(id, name);
             ListStrip.Children.Add(tab);
             if (on) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { HorizontalAlignmentRatio = 0.5, AnimationDesired = false });
         }
     }
 
-    private MenuFlyout TabMenu(string id, string name, int index)
-    {
-        var m = new MenuFlyout();
-        void Add(string text, bool enabled, Action a)
-        {
-            var i = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
-            i.Click += (_, _) => a();
-            m.Items.Add(i);
-        }
-        Add("Move Left", index > 0, () => Edit(Op("moveList", ("id", id), ("by", -1))));
-        Add("Move Right", index < ListNames.Count - 1, () => Edit(Op("moveList", ("id", id), ("by", 1))));
-        m.Items.Add(new MenuFlyoutSeparator());
-        Add("Rename…", true, async () => { if (await AskName("Rename Watchlist", name) is { } n) Edit(Op("renameList", ("id", id), ("name", n))); });
-        Add("Delete", ListNames.Count > 1, async () =>
-        {
-            var d = new ContentDialog
-            {
-                Title = $"Delete “{name}”?", Content = "Its symbols are removed with it.",
-                PrimaryButtonText = "Delete", CloseButtonText = "Cancel", XamlRoot = Root.XamlRoot,
-            };
-            if (await d.ShowAsync() == ContentDialogResult.Primary) Edit(Op("deleteList", ("id", id)));
-        });
-        return m;
-    }
+    /// <summary>A watchlist tab's menu, the core's (menus.rs).</summary>
+    private MenuFlyout TabMenu(string id, string name) =>
+        CoreMenu(Call(new JsonObject { ["fn"] = "listTabMenu", ["lists"] = ListsJson(), ["id"] = id }), item => RunListMenu(item, id, name));
 
     // MARK: Add flyout
 

@@ -60,10 +60,50 @@ fun CoreMenuItems(items: JSONArray, run: (String) -> Unit, startIn: String? = nu
                 else -> null
             },
             trailingIcon = if (sub != null) { { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) } } else if (swatch != null && it.optBoolean("checked")) { { CheckMark(true) } } else null,
-            onClick = { if (sub != null) path = path + id else run(id) },
+            onClick = {
+                val c = it.optJSONObject("confirm")
+                when {
+                    sub != null -> path = path + id
+                    c != null -> CoreMenuConfirm.pending = c to { run(id) }
+                    else -> run(id)
+                }
+            },
         )
     }
 }
+
+/** An item the core marks "confirm" asks first: [CoreMenuConfirmDialog] shows the question. */
+object CoreMenuConfirm {
+    var pending by mutableStateOf<Pair<JSONObject, () -> Unit>?>(null)
+}
+
+@Composable
+fun CoreMenuConfirmDialog() {
+    val (c, run) = CoreMenuConfirm.pending ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { CoreMenuConfirm.pending = null },
+        title = { Text(c.optString("title")) },
+        text = { Text(c.optString("message")) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { CoreMenuConfirm.pending = null; run() }) {
+                Text(c.optString("button", "OK"), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { CoreMenuConfirm.pending = null }) { Text("Cancel") } },
+    )
+}
+
+/** The watchlists menu (menus.rs `watchlists`), the watchlists to pick from included. */
+fun ChartModel.watchlistsMenu(): JSONArray {
+    val req = JSONObject().put("fn", "watchlistsMenu").put("lists", listsJson()).put("current", listId).put("choices", true)
+    return call(req)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+}
+
+/** A watchlist tab's menu (menus.rs `list_tab`). */
+fun ChartModel.listTabMenu(id: String): JSONArray =
+    call(JSONObject().put("fn", "listTabMenu").put("lists", listsJson()).put("id", id))?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+
+private fun ChartModel.listsJson() = JSONArray().apply { lists.forEach { (id, name) -> put(JSONObject().put("id", id).put("name", name)) } }
 
 /** The core's icon names as Material icons; the ones a Material menu shows no icon for are left out. */
 private fun coreIcon(name: String) = when (name) {
