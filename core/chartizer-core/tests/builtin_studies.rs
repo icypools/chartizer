@@ -43,7 +43,7 @@ fn a_new_chart_has_the_volume_only() {
     let mut s = Session::new(false);
     // Candles and volume: no moving averages until they are added.
     assert!(s.volume && s.has_builtin("volume") && !s.has_builtin("ma") && s.averages.is_empty());
-    assert!(s.toggle_short("MA", true));
+    assert!(s.set_builtin("ma", true, None));
     assert_eq!(s.averages.len(), 1);
     let b = s.builtins_json();
     assert_eq!(b.as_array().unwrap().len(), BUILTIN_STUDIES.len());
@@ -79,10 +79,10 @@ fn removing_the_volume_frees_its_band_and_adding_it_back_takes_it_again() {
     assert_eq!(s.command(&json!({"cmd": "addStudy", "kind": "Vol"}))["added"], false, "one per chart");
     assert!(s.chart.show_volume);
     assert_eq!(lowest_y(&mut s).0, y_on);
-    // The shells' pickers toggle by short name.
-    assert!(s.toggle_short("Vol", false));
+    // The shells' pickers switch a built-in by its key.
+    assert!(s.set_builtin("volume", false, None));
     assert!(!s.volume);
-    assert!(s.toggle_short("Vol", true));
+    assert!(s.set_builtin("volume", true, None));
     assert!(s.volume);
 }
 
@@ -110,7 +110,7 @@ fn removing_the_averages_removes_their_row_and_adding_them_back_gives_the_set() 
     assert_eq!(builtin(&s, "ma")["title"], "1 SMA");
     s.command(&json!({"cmd": "removeStudy", "id": "ma"}));
     assert!(s.averages.is_empty());
-    assert!(s.toggle_short("MA", true));
+    assert!(s.set_builtin("ma", true, None));
     assert_eq!(s.averages.len(), 1);
     assert_eq!(s.chart.averages.len(), 1);
     // Taking the last average out in the editor takes the set off, as before.

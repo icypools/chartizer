@@ -245,7 +245,7 @@ enum PortfolioEditor {
         return out
     }
 
-    /// "Long 60 % · short 0 % · cash 40 %", and whether longs pass 100 %.
+    /// "Long 60 % · Short 0 % · Cash 40 %", and whether longs pass 100 %.
     static func weightSummary(_ p: Portfolio) -> (text: String, overLong: Bool) {
         let i = info(p)
         return (i.summary, i.overLong)

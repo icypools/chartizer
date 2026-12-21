@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -142,10 +143,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                         label = { Text(if (h.optBoolean("short")) "Short" else "Long") })
                     IconButton(onClick = { edit(JSONObject().put("op", "removeHolding").put("id", pid).put("holding", i)) }) { Icon(Icons.Filled.Delete, "Remove this holding") }
                 }
-                val info = listOfNotNull(h.optString("shown").takeIf { it.isNotEmpty() && it != "null" },
-                    if (h.has("weightNow") && !h.isNull("weightNow")) "now %.1f%%".format(h.getDouble("weightNow")) else null,
-                    if (h.has("pnl") && !h.isNull("pnl")) "P&L %+,.2f".format(h.getDouble("pnl")) else null)
-                if (info.isNotEmpty()) Text(info.joinToString("  ·  "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                h.optString("shown").takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Text(v.optString("weightSummary"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val probs = v.optJSONArray("problems") ?: JSONArray()
@@ -173,17 +171,34 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
             }
             var curMenu by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { curMenu = true }) { Text("Base currency: ${v.optString("base")}") }
+                OutlinedButton(onClick = { curMenu = true }) { Text("Base Currency: ${v.optString("base")}") }
                 DropdownMenu(curMenu, { curMenu = false }) {
                     val cs = v.optJSONArray("currencies") ?: JSONArray()
                     for (i in 0 until cs.length()) DropdownMenuItem(text = { Text(cs.getString(i)) }, leadingIcon = { CheckMark(cs.getString(i) == v.optString("base")) }, onClick = { curMenu = false; edit(JSONObject().put("op", "set").put("id", pid).put("base", cs.getString(i))) })
                 }
             }
             v.optJSONObject("now")?.let { now ->
-                Text("Now", style = MaterialTheme.typography.titleMedium)
-                for ((k, t) in listOf("value" to "Value", "gain" to "Since Start", "cash" to "Cash", "rebalances" to "Rebalances")) {
-                    if (!now.has(k) || now.isNull(k)) continue
-                    Row { Text(t, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(now.get(k).toString(), fontWeight = FontWeight.SemiBold) }
+                // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
+                val dim = MaterialTheme.colorScheme.onSurfaceVariant
+                Row {
+                    Text("Now", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    val cols = now.optJSONArray("columns") ?: JSONArray()
+                    for (i in 0 until cols.length()) Text(cols.getString(i), Modifier.width(if (i == 2) 84.dp else 64.dp), color = dim, fontSize = 12.sp, textAlign = TextAlign.End)
+                }
+                val rows = now.optJSONArray("rows") ?: JSONArray()
+                for (i in 0 until rows.length()) {
+                    val r = rows.getJSONObject(i)
+                    Row {
+                        Text(r.optString("symbol"), Modifier.weight(1f))
+                        Text(r.optString("start"), Modifier.width(64.dp), color = dim, textAlign = TextAlign.End)
+                        Text(r.optString("now"), Modifier.width(64.dp), textAlign = TextAlign.End)
+                        Text(r.optString("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End,
+                            color = if (r.optBoolean("up", true)) Color(0xFF089981) else Color(0xFFF23645))
+                    }
+                }
+                if (now.has("valueLine")) Row {
+                    Text("Value", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Text(now.optString("valueLine"), fontWeight = FontWeight.SemiBold)
                 }
                 if (now.has("note") && !now.isNull("note")) Text(now.optString("note"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -296,12 +296,6 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
         if let Some(c) = h["shown"].as_str().filter(|c| !c.is_empty()) {
             subtitle.push(c.to_string());
         }
-        if let Some(n) = h["weightNow"].as_f64() {
-            subtitle.push(format!("now {n:.1}%"));
-        }
-        if let Some(p) = h["pnl"].as_f64() {
-            subtitle.push(format!("P&L {p:+.2}"));
-        }
         row.set_title(&subtitle.join("  ·  "));
         row.add_prefix(&sym);
         row.add_suffix(&w);
@@ -372,16 +366,35 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     sg.add(&base);
     page.add(&sg);
 
-    // Now.
+    // Now: the core's table (a row a holding: weight at the start, now, P&L), then the value line.
     if let Some(n) = v["now"].as_object() {
         let ng = adw::PreferencesGroup::builder().title("Now").build();
-        for (k, t) in [("value", "Value"), ("gain", "Since Start"), ("cash", "Cash"), ("rebalances", "Rebalances"), ("startedAt", "Started")] {
-            if let Some(x) = n.get(k).filter(|x| !x.is_null()) {
-                let text = x.as_str().map(String::from).unwrap_or_else(|| x.to_string());
-                let r = adw::ActionRow::builder().use_markup(false).title(t).build();
-                r.add_suffix(&gtk::Label::builder().label(text).css_classes(["numeric"]).build());
-                ng.add(&r);
+        let cols: Vec<String> = n.get("columns").and_then(|c| c.as_array()).into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
+        let cells = |texts: &[&str], dim: bool, up: Option<bool>| {
+            let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+            for (i, t) in texts.iter().enumerate() {
+                let l = gtk::Label::builder().label(*t).xalign(1.0).width_chars(if i == 2 { 10 } else { 8 }).css_classes(["numeric"]).build();
+                if dim || (i == 0 && up.is_some()) { l.add_css_class("dim-label"); }
+                if i == 2 { if let Some(u) = up { l.add_css_class(if u { "success" } else { "error" }); } }
+                b.append(&l);
             }
+            b
+        };
+        let colref: Vec<&str> = cols.iter().map(String::as_str).collect();
+        let head = adw::ActionRow::builder().use_markup(false).title("").build();
+        head.add_suffix(&cells(&colref, true, None));
+        ng.add(&head);
+        for r in n.get("rows").and_then(|r| r.as_array()).into_iter().flatten() {
+            let row = adw::ActionRow::builder().use_markup(false).title(r["symbol"].as_str().unwrap_or("")).build();
+            let t = |k: &str| r[k].as_str().unwrap_or("").to_string();
+            let (s0, s1, s2) = (t("start"), t("now"), t("pnl"));
+            row.add_suffix(&cells(&[&s0, &s1, &s2], false, Some(r["up"] != false)));
+            ng.add(&row);
+        }
+        if let Some(line) = n.get("valueLine").and_then(|x| x.as_str()) {
+            let r = adw::ActionRow::builder().use_markup(false).title("Value").css_classes(["heading"]).build();
+            r.add_suffix(&gtk::Label::builder().label(line).css_classes(["numeric", "heading"]).build());
+            ng.add(&r);
         }
         if let Some(note) = n.get("note").and_then(|x| x.as_str()) {
             ng.set_description(Some(&crate::esc(note)));
@@ -389,6 +402,15 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
         page.add(&ng);
     }
     body.append(&page);
+    // Debug hook CHARTIZER_SCROLL=bottom (as on the iPhone): the editor scrolled to its end, for captures of "Now".
+    if std::env::var("CHARTIZER_SCROLL").as_deref() == Ok("bottom") {
+        if let Some(sw) = page.first_child().and_downcast::<gtk::ScrolledWindow>() {
+            glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+                let a = sw.vadjustment();
+                a.set_value(a.upper());
+            });
+        }
+    }
     let _ = state;
     let _ = ui;
 }

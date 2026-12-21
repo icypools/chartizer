@@ -164,7 +164,7 @@ fn editor_view() {
     let v = view(&f, p, Some(&r), &cur, &|id| (id == p.id).then_some(4.2));
     assert_eq!(v["symbol"], "PF:INCOME_GROWTH");
     assert_eq!(v["base"], "EUR");
-    assert_eq!(v["weightSummary"], "Long 92.5 % · short 7.5 % · cash 15 %");
+    assert_eq!(v["weightSummary"], "Long 92.5 % · Short 7.5 % · Cash 15 %");
     assert_eq!(v["cashWeight"], 15.0);
     assert_eq!(v["problems"], json!([]));
     assert_eq!(v["chartable"], true);

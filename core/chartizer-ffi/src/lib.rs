@@ -1111,7 +1111,7 @@ mod tests {
         assert_eq!(r3["error"], "Another portfolio already has this name.");
         let r = call(&json!({"fn": "portfolioEdit", "file": file, "op": {"op": "setHolding", "id": "11111111-1111-4111-8111-111111111111", "holding": 1, "weight": 50}}));
         let v = call(&json!({"fn": "portfolioView", "file": r["file"], "symbol": "PF:SIXTY_FORTY"}));
-        assert_eq!(v["weightSummary"], "Long 110 % · short 0 % · cash -10 %");
+        assert_eq!(v["weightSummary"], "Long 110 % · Short 0 % · Cash -10 %");
         assert_eq!(v["problems"], json!(["Longs add up to more than 100 % (no leverage)."]));
         assert!(v["now"].is_null());
         let s = call(&json!({"fn": "setPortfolios", "file": file}));

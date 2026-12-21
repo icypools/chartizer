@@ -127,8 +127,6 @@ public sealed partial class MainWindow
                 side.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "setHolding", ["id"] = id, ["holding"] = idx, ["short"] = side.SelectedIndex == 1 }); Render(); };
                 var info = new List<string> { (string?)h["display"] ?? "" };
                 if ((string?)h["shown"] is { Length: > 0 } cur) info.Add(cur);
-                if ((double?)h["weightNow"] is double wn) info.Add($"now {wn:0.0}%");
-                if ((double?)h["pnl"] is double pnl) info.Add($"P&L {pnl:+#,0.00;-#,0.00}");
                 var desc = new TextBlock { Text = string.Join("  ·  ", info), Foreground = Secondary, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 var rm = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
                 ToolTipService.SetToolTip(rm, "Remove this holding");
@@ -175,19 +173,35 @@ public sealed partial class MainWindow
             if (v["now"] is JsonObject now)
             {
                 editor.Children.Add(new TextBlock { Text = "Now", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-                var g = new Grid { ColumnSpacing = 24 };
-                int col = 0;
-                foreach (var (k, t) in new[] { ("value", "Value"), ("gain", "Since Start"), ("cash", "Cash"), ("rebalances", "Rebalances") })
+                // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
+                var g = new Grid { ColumnSpacing = 16, RowSpacing = 4 };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                foreach (var w in new[] { 70, 70, 90 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
+                var (up, down) = ChangeBrushes(IsDark);
+                int line = 0;
+                void Cell(string text, int col, Brush? fg = null, bool strong = false)
                 {
-                    if (now[k] is not JsonNode x) continue;
-                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    var p = new StackPanel();
-                    p.Children.Add(new TextBlock { Text = t, FontSize = 11, Foreground = Secondary });
-                    p.Children.Add(new TextBlock { Text = x is JsonValue jv && jv.TryGetValue<string>(out var str) ? str : x.ToJsonString(), FontWeight = FontWeights.SemiBold });
-                    Grid.SetColumn(p, col++);
-                    g.Children.Add(p);
+                    var t = new TextBlock { Text = text, HorizontalAlignment = col == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal };
+                    if (fg != null) t.Foreground = fg;
+                    Grid.SetRow(t, line); Grid.SetColumn(t, col); g.Children.Add(t);
+                }
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                int c = 1;
+                foreach (var h in now["columns"]?.AsArray() ?? new JsonArray()) Cell((string?)h ?? "", c++, Secondary);
+                foreach (var r in now["rows"]?.AsArray() ?? new JsonArray())
+                {
+                    line++; g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    Cell((string?)r?["symbol"] ?? "", 0); Cell((string?)r?["start"] ?? "", 1, Secondary); Cell((string?)r?["now"] ?? "", 2);
+                    Cell((string?)r?["pnl"] ?? "", 3, (bool?)r?["up"] == false ? down : up);
                 }
                 editor.Children.Add(g);
+                if ((string?)now["valueLine"] is string valueLine)
+                {
+                    var vg = new Grid();
+                    vg.Children.Add(new TextBlock { Text = "Value", FontWeight = FontWeights.SemiBold });
+                    vg.Children.Add(new TextBlock { Text = valueLine, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right });
+                    editor.Children.Add(vg);
+                }
                 if ((string?)now["note"] is string note) editor.Children.Add(new TextBlock { Text = note, FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
             }
             dlg.IsPrimaryButtonEnabled = (bool?)v["chartable"] ?? true;

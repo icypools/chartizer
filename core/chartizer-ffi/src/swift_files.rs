@@ -185,9 +185,8 @@ fn run(f: &str, v: &Value) -> R {
             let problems: Vec<String> = p.problems().into_iter().map(String::from).collect();
             let sym = p.symbol();
             let (lw, sw, cw) = (p.long_weight(), p.short_weight(), p.cash_weight());
-            let g = pfs::g4;
             Ok(json!({"problems": problems, "symbol": sym, "geoSymbol": p.geo_symbol(),
-                      "summary": format!("Long {} % · short {} % · cash {} %", g(lw), g(sw), g(cw)), "overLong": lw > 100.0001,
+                      "summary": pfs::weight_summary(lw, sw, cw), "overLong": lw > 100.0001,
                       "long": crate::swift_call::hex(lw), "short": crate::swift_call::hex(sw), "cash": crate::swift_call::hex(cw),
                       "newWeight": crate::swift_call::hex(p.new_holding_weight())}))
         }

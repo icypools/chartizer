@@ -181,7 +181,9 @@ pub fn normalize(p: &mut Portfolio) {
 /// start ("+12.34", "–" when unknown) and whether it's up, as C printf formats them.
 pub fn editor_row(h: &Holding, weight_now: Option<f64>, pnl: Option<f64>) -> (String, String, String, bool) {
     let start = format!("{}{} %", if h.short { "−" } else { "" }, crate::format::printf_f(h.weight, 1, false));
-    let now = format!("{} %", crate::format::printf_f(weight_now.unwrap_or(0.0) * 100.0, 1, false));
+    let wn = weight_now.unwrap_or(0.0) * 100.0;
+    // A short's weight now is negative: the same "−" as its start weight, not a hyphen.
+    let now = format!("{}{} %", if wn < 0.0 { "−" } else { "" }, crate::format::printf_f(wn.abs(), 1, false));
     let signed = |v: f64| format!("{}{}", if v >= 0.0 { "+" } else { "−" }, crate::format::printf_f(v.abs(), 2, false));
     (start, now, pnl.map(signed).unwrap_or_else(|| "–".into()), pnl.unwrap_or(0.0) >= 0.0)
 }

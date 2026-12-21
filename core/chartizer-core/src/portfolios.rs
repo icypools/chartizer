@@ -571,6 +571,11 @@ pub fn sync_watchlists(old: &PortfoliosFile, new: &PortfoliosFile, wl: &mut Watc
 }
 
 /// C `%.4g` (the editor's weight summary).
+/// "Long 60 % · Short 0 % · Cash 40 %": the editor's line under the holdings.
+pub fn weight_summary(long: f64, short: f64, cash: f64) -> String {
+    format!("Long {} % · Short {} % · Cash {} %", g4(long), g4(short), g4(cash))
+}
+
 pub fn g4(v: f64) -> String {
     if v == 0.0 || !v.is_finite() {
         return if v.is_nan() { "nan".into() } else if v.is_finite() { "0".into() } else { format!("{v}") };
@@ -594,7 +599,7 @@ pub fn g4(v: f64) -> String {
 /// `{"id","name","symbol","geoSymbol","saved","start","startIso","startValue","rebalance","rebalanceOptions",
 /// "dividends","base","currencies","holdings":[{"id","symbol","display","weight","short","side","currency"(set or
 /// null),"detected","shown","foreign","pinned","weightNow"?,"pnl"?}],"longWeight","shortWeight","cashWeight",
-/// "weightSummary","overLong","newHoldingWeight","problems","chartable","now":{"value","gain","startedAt","rebalances",
+/// "weightSummary","overLong","newHoldingWeight","problems","chartable","now":{"columns","rows":[{"symbol","start","now","pnl","up"}],"valueLine","value","gain","startedAt","rebalances",
 /// "cash","note"}|null,"portfolios":[{"id","name","symbol","summary","gain"}]}`.
 pub fn view(
     file: &PortfoliosFile,
@@ -643,7 +648,15 @@ pub fn view(
             let reb = if r.rebalances.is_empty() { String::new() } else { format!(", rebalanced {}×", r.rebalances.len()) };
             format!("Started {d}{reb} (as of the last chart of it).")
         });
+        // The Mac's table: a row a holding (its weight at the start and now, its P&L), then the value line.
+        let rows: Vec<Value> = p.holdings.iter().enumerate().map(|(k, h)| {
+            let (start, now, pnl, up) = portfolio::editor_row(&h.holding, r.weights.last().map(|w| w[k]), Some(r.pnl[k]));
+            json!({"symbol": crate::symbols::display(&h.holding.symbol), "start": start, "now": now, "pnl": pnl, "up": up})
+        }).collect();
         Some(json!({
+            "columns": ["Start", "Now", "P&L"],
+            "rows": rows,
+            "valueLine": portfolio::value_line(v, p.start_value),
             "value": v,
             "gain": if p.start_value > 0.0 { (v / p.start_value - 1.0) * 100.0 } else { 0.0 },
             "startedAt": started,
@@ -680,7 +693,7 @@ pub fn view(
         "longWeight": lw,
         "shortWeight": sw,
         "cashWeight": cw,
-        "weightSummary": format!("Long {} % · short {} % · cash {} %", g4(lw), g4(sw), g4(cw)),
+        "weightSummary": weight_summary(lw, sw, cw),
         "overLong": lw > 100.0001,
         "newHoldingWeight": p.new_holding_weight(),
         "chartable": problems.is_empty(),
