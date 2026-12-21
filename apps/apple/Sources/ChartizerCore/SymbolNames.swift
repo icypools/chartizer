@@ -62,6 +62,11 @@ final class SymbolNames: @unchecked Sendable {
 
     /// Name, exchange and contract month (futures) for a symbol, when known.
     func describe(_ symbol: String) -> (name: String, exchange: String?, month: String?)? {
+        // A row on one market (a coin on an exchange, an index's perpetual as its own row): what it is and where
+        // (the core's market_label), so two rows of one instrument read apart.
+        if let l = RustCore.string("marketLabel", symbol)?.split(separator: "\u{1f}", omittingEmptySubsequences: false), l.count == 2 {
+            return (String(l[0]), String(l[1]), nil)
+        }
         if let f = FuturesInfo.of(symbol) {
             return (f.name + " Futures", f.exchange, f.month)
         }

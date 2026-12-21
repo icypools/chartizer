@@ -277,7 +277,7 @@ pub extern "C" fn cz_studies_free(h: *mut CzStudies) {
 
 /// SymbolMap's translations. `op`: 0 yahoo, 1 display, 2 fred, 3 cnbc, 4 dvol, 5 cryptoProduct, 6 isPerp, 7 unsupported,
 /// 8 hasFinancials, 9 hasExtended, 10 multiplier, 11 cap, 12 yahooContract, 13 cryptoParts (exchange, base and quote
-/// joined by U+001F). `now` (seconds since 1970) and `tz` (an IANA
+/// joined by U+001F), 14 marketLabel (names::market_label: name and market joined by U+001F). `now` (seconds since 1970) and `tz` (an IANA
 /// zone) are read by 0, 8, 9, 10 and 12. Returns 0 none, 1 a string in `*str` (free with cz_free), 2 a flag in `*num`
 /// (0 / 1), 3 a number in `*num`, -1 failed.
 #[no_mangle]
@@ -318,6 +318,7 @@ pub extern "C" fn cz_symbol(op: i32, raw: *const c_char, now: f64, tz: *const c_
             12 => t().map(|n| o(futures::yahoo_contract(raw, n))).unwrap_or(-1),
             // Exchange, base and quote joined by U+001F.
             13 => o(sm::crypto_parts(raw).map(|(e, b, q)| format!("{e}\u{1f}{b}\u{1f}{q}"))),
+            14 => o(chartizer_core::names::market_label(raw).map(|(n, m)| format!("{n}\u{1f}{m}"))),
             _ => -1,
         }
     })

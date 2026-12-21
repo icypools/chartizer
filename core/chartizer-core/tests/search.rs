@@ -147,3 +147,15 @@ fn index_rows_merge() {
     // Pinned to a source: its own row, as the user added it.
     assert_eq!(rows(&["NAS100", "TVC:NDX", "NQ1!", "HYPERLIQUID:XYZ100USD.P"]), ["NAS100", "TVC:NDX", "NQ1!", "HYPERLIQUID:XYZ100USD.P"]);
 }
+
+#[test]
+fn rows_on_one_market_read_apart() {
+    use chartizer_core::names::market_label;
+    let l = |s: &str| market_label(s).map(|(a, b)| format!("{a} | {b}"));
+    assert_eq!(l("COINBASE:BTCUSD").as_deref(), Some("Bitcoin | Coinbase · BTC/USD"));
+    assert_eq!(l("KRAKEN:BTCUSD").as_deref(), Some("Bitcoin | Kraken · BTC/USD"));
+    assert_eq!(l("BINANCE:BTCUSDT").as_deref(), Some("Bitcoin | Binance · BTC/USDT"));
+    assert_eq!(l("HYPERLIQUID:XYZ100USD.P").as_deref(), Some("Nasdaq 100 | Hyperliquid perp (trade.xyz XYZ100) · pinned"));
+    assert_eq!(chartizer_core::symbols::display("HYPERLIQUID:XYZ100USD.P"), "Nasdaq 100");
+    assert_eq!((l("NAS100"), l("AAPL"), l("NQ1!")), (None, None, None));
+}

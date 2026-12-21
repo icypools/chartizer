@@ -16,9 +16,9 @@
   "changed" : {
     "symbol" : {
       "commit" : "dev 2026-12-20",
-      "h" : "711bb8baf9fdb74c",
+      "h" : "85cba0f4a857e569",
       "n" : 4902,
-      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+      "why" : "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names; a row on one market reads apart (\"Bitcoin\" over \"Kraken · BTC/USD\", an index perpetual as the index, pinned)"
     }
   },
   "now" : 1797175265,

@@ -41,8 +41,31 @@ pub fn futures_label(symbol: &str, now: Now) -> Option<String> {
     futures(symbol, now).map(|f| f.label())
 }
 
+/// What a row on one market is and where it trades, so two rows of one instrument read apart: a crypto pair on an
+/// exchange ("Bitcoin", "Kraken · BTC/USD"), a stock index's perpetual added as its own row ("Nasdaq 100",
+/// "Hyperliquid perp (trade.xyz XYZ100) · pinned"). None for anything else.
+pub fn market_label(symbol: &str) -> Option<(String, String)> {
+    let u = symbol.trim().to_uppercase();
+    if let Some(f) = symbols::INDEX_FAMILIES.iter().find(|f| f.perp == Some(u.as_str())) {
+        return Some((f.name.to_string(), format!("{} · pinned", symbols::index_source_title(f, symbols::IndexKind::Perp))));
+    }
+    let (exch, base, quote) = symbols::crypto_parts(&u)?;
+    let venue = crate::crypto::Venue::from_code(&exch)?;
+    let coin = crate::search::BUILT_IN
+        .iter()
+        .find(|r| r.2 == "crypto" && symbols::crypto_parts(r.0).is_some_and(|p| p.1 == base))
+        .and_then(|r| r.1.split(" / ").next())
+        .unwrap_or(&base)
+        .to_string();
+    let perp = if u.ends_with(".P") { " perp" } else { "" };
+    Some((coin, format!("{} · {base}/{quote}{perp}", venue.title())))
+}
+
 /// Name, exchange and contract month (futures) of a symbol, when known (SymbolNames.describe).
 pub fn describe(symbol: &str, now: Now) -> Option<(String, Option<String>, Option<String>)> {
+    if let Some((name, market)) = market_label(symbol) {
+        return Some((name, Some(market), None));
+    }
     if let Some(f) = futures(symbol, now) {
         return Some((format!("{} Futures", f.name), Some(f.exchange.to_string()), f.month.clone()));
     }

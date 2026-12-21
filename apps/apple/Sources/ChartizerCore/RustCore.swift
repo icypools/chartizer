@@ -428,9 +428,10 @@ enum RustCore {
     private static let symbolOps: [String: Int32] = [
         "yahoo": 0, "display": 1, "fred": 2, "cnbc": 3, "dvol": 4, "cryptoProduct": 5, "isPerp": 6, "unsupported": 7,
         "hasFinancials": 8, "hasExtended": 9, "multiplier": 10, "cap": 11, "yahooContract": 12, "cryptoParts": 13,
+        "marketLabel": 14,
     ]
     /// The ops that read only the symbol, whose answers are kept (the charts ask for the same few on every redraw).
-    private static let pureOps: Set<Int32> = [1, 2, 3, 4, 5, 6, 7, 11, 13]
+    private static let pureOps: Set<Int32> = [1, 2, 3, 4, 5, 6, 7, 11, 13, 14]
     private struct SymbolKey: Hashable { let op: Int32; let raw: String }
     private static let memoLock = NSLock()
     nonisolated(unsafe) private static var memo: [SymbolKey: Any] = [:]

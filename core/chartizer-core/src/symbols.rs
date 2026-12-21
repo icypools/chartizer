@@ -285,6 +285,11 @@ pub fn display(raw: &str) -> String {
     if let Some(f) = feed_family(raw).filter(|f| !f.is_commodity()) {
         return f.name.to_string();
     }
+    // Its perpetual added as a row of its own: the index too (the line under it says pinned to the perp).
+    let u = raw.trim().to_uppercase();
+    if let Some(f) = INDEX_FAMILIES.iter().find(|f| !f.is_commodity() && f.perp == Some(u.as_str())) {
+        return f.name.to_string();
+    }
     if !raw.contains(':') {
         return raw.to_string();
     }
