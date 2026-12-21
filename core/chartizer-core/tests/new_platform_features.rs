@@ -20,6 +20,8 @@ fn session(iv: Interval) -> Session {
     s.interval = iv;
     s.size = (1000.0, 700.0);
     s.set_bars(demo_bars(400, 7, iv));
+    // With the moving-average set on (a new chart has none).
+    s.reset_averages();
     s
 }
 

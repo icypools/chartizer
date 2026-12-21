@@ -75,7 +75,9 @@ pub fn shipped() -> Value {
         "formerDataSources": FORMER_DATA_SOURCES,
         "settingsSection": SETTINGS_SECTION,
         "interval": crate::session::defaults::INTERVAL.name(),
-        "movingAverages": mas,
+        // A new chart's averages (none: AVERAGES_ON), and the set "Moving averages" adds.
+        "movingAverages": if crate::session::defaults::AVERAGES_ON { mas.clone() } else { vec![] },
+        "averageSet": mas,
         "volume": crate::session::defaults::VOLUME,
         "locked": false, "logScale": false, "percentScale": false, "inverted": false, "autoScale": true,
         "extendedHours": EXTENDED_HOURS,

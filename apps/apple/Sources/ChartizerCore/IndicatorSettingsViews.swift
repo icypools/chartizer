@@ -56,7 +56,7 @@ struct MovingAverageEditor: View {
                 DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
                                save: { IndicatorDefaults.saveAverages(store.movingAverages) },
                                reset: { store.movingAverages = IndicatorDefaults.startingAverages },
-                               shipped: { store.movingAverages = Defaults.movingAverages; IndicatorDefaults.clearAverages() })
+                               shipped: { store.movingAverages = Defaults.averageSet; IndicatorDefaults.clearAverages() })
             } footer: {
                 Text("Your default is used on new charts and when you reset.")
             }
@@ -75,7 +75,7 @@ struct MovingAverageEditor: View {
             DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
                            save: { IndicatorDefaults.saveAverages(store.movingAverages) },
                            reset: { store.movingAverages = IndicatorDefaults.startingAverages },
-                           shipped: { store.movingAverages = Defaults.movingAverages; IndicatorDefaults.clearAverages() })
+                           shipped: { store.movingAverages = Defaults.averageSet; IndicatorDefaults.clearAverages() })
         }
         .padding(16)
         .frame(width: 470)

@@ -19,6 +19,8 @@ fn session() -> Session {
     s.interval = Interval::D1;
     s.size = (1000.0, 700.0);
     s.set_bars(demo_bars(400, 7, Interval::D1));
+    // With the moving-average set on (a new chart has none).
+    s.reset_averages();
     s
 }
 
@@ -37,9 +39,11 @@ fn builtin(s: &Session, key: &str) -> Value {
 }
 
 #[test]
-fn a_new_chart_has_both() {
-    let s = Session::new(false);
-    assert!(s.volume && s.has_builtin("volume") && s.has_builtin("ma"));
+fn a_new_chart_has_the_volume_only() {
+    let mut s = Session::new(false);
+    // Candles and volume: no moving averages until they are added.
+    assert!(s.volume && s.has_builtin("volume") && !s.has_builtin("ma") && s.averages.is_empty());
+    assert!(s.toggle_short("MA", true));
     assert_eq!(s.averages.len(), 8);
     let b = s.builtins_json();
     assert_eq!(b.as_array().unwrap().len(), BUILTIN_STUDIES.len());

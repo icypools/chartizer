@@ -146,8 +146,10 @@ import XCTest
                                  showLocalTime: Defaults.showLocalTime, rightMargin: Defaults.rightMargin, layerOrder: Defaults.layerOrder)
         let changes: [(inout FirstRunState) -> Void] = [
             { $0.symbol = nil }, { $0.symbol = "QQQ \"q\"" }, { $0.interval = .d1 },
-            { $0.movingAverages.removeLast() }, { $0.movingAverages[0].colorHex = "#000000" }, { $0.movingAverages[1].source = .high; $0.movingAverages[1].offset = -2 },
-            { $0.movingAverages[2].width = 3 }, { $0.studies = [Study(.rsi), Study(.macd)] }, { $0.watchlists = [Watchlist(name: "Mine", symbols: ["A"])] },
+            // A new chart has no averages: these start from the set "Moving averages" adds.
+            { $0.movingAverages = Defaults.averageSet }, { $0.movingAverages = Defaults.averageSet; $0.movingAverages[0].colorHex = "#000000" },
+            { $0.movingAverages = Defaults.averageSet; $0.movingAverages[1].source = .high; $0.movingAverages[1].offset = -2 },
+            { $0.movingAverages = Defaults.averageSet; $0.movingAverages[2].width = 3 }, { $0.studies = [Study(.rsi), Study(.macd)] }, { $0.watchlists = [Watchlist(name: "Mine", symbols: ["A"])] },
             { $0.watchlists[0].symbols.append("ZZ") }, { $0.appearance = .dark }, { $0.lightTheme = "classic" }, { $0.darkTheme = "midnight" },
             { $0.chartStyle.type = .bars }, { $0.chartStyle.thickness = 0.71 }, { $0.logScale = true }, { $0.autoScale = false }, { $0.extendedHours = false },
             { $0.chartTimeZone = "UTC" }, { $0.showLocalTime = false }, { $0.rightMargin = 0 }, { $0.layerOrder = ["volume", "ma"] },

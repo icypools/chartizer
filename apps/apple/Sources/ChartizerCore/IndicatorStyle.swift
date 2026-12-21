@@ -147,7 +147,7 @@ enum IndicatorDefaults {
 
     /// The person's moving-average set if they saved one, else the shipped one (fresh ids).
     static var startingAverages: [MovingAverage] {
-        (averages ?? Defaults.movingAverages).map { var m = $0; m.id = UUID(); return m }
+        (averages ?? Defaults.averageSet).map { var m = $0; m.id = UUID(); return m }
     }
 
     static func clearAverages() { LocalPrefs.shared.set(nil, forKey: averagesKey) }

@@ -95,10 +95,14 @@ mod tests {
     fn rows_follow_the_chart() {
         let mut s = Session::new(false);
         s.set_bars(demo_bars(300, 7, Interval::D1));
+        // The shipped chart: the volume only.
+        let keys = |s: &Session| -> Vec<String> { s.legend_rows()["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect() };
+        assert_eq!(keys(&s), vec!["volume".to_string()]);
+        // With the moving-average set added: its row first, the volume last.
+        s.reset_averages();
         let v = s.legend_rows();
         let rows = v["rows"].as_array().unwrap();
         let keys: Vec<&str> = rows.iter().map(|r| r["key"].as_str().unwrap()).collect();
-        // The shipped chart: the moving-average set and the volume.
         assert_eq!(keys.first(), Some(&"ma"));
         assert_eq!(keys.last(), Some(&"volume"));
         let ma = &rows[0];

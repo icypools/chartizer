@@ -33,6 +33,9 @@ pub mod defaults {
     pub const EXTENDED_HOURS: bool = true;
     /// The Volume indicator is on a new chart (it can be removed like any indicator).
     pub const VOLUME: bool = true;
+    /// A new chart has no moving averages: candles and volume only (the owner, 2026-12-21: "the 8 moving averages are
+    /// my preference, but that's obviously very cluttered for most people"). Adding "Moving averages" brings this set.
+    pub const AVERAGES_ON: bool = false;
     pub const MOVING_AVERAGES: [(MaKind, usize, &str); 8] = [
         (MaKind::Ema, 20, "#7FE85A"),
         (MaKind::Ema, 50, "#EE8E3C"),
@@ -209,7 +212,7 @@ impl Session {
             symbol: defaults::SYMBOL.into(),
             interval: defaults::INTERVAL,
             studies: vec![],
-            averages: MovingAverage::defaults(|_| new_id()),
+            averages: if defaults::AVERAGES_ON { MovingAverage::defaults(|_| new_id()) } else { vec![] },
             volume: defaults::VOLUME,
             size: (1000.0, 700.0),
             pending_width: None,

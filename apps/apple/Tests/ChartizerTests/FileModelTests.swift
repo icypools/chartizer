@@ -299,7 +299,7 @@ enum LayoutCases {
     static let doubles: [Double] = [0.1, 0.7, 1, 1.5, 2.5e-7, 12345.678, 0.30000000000000004, 3, 1e16, 0.0001]
 
     static func layout(_ r: inout SeededRNG) -> ChartLayout {
-        var l = ChartLayout.builtInDefault
+        var l = ChartLayout.withAverageSet
         l.id = FileFixtures.uuid(&r)
         l.name = FileFixtures.oddNames.randomElement(using: &r)!
         if Bool.random(using: &r) { l.interval = Interval.allCases.randomElement(using: &r)! }
@@ -329,7 +329,7 @@ enum LayoutCases {
         l.layers = [nil, [], ["profiles", "drawings"], ["drawings", "profiles"]].randomElement(using: &r)!
         if Int.random(in: 0..<4, using: &r) == 0 {
             let p = GridPreset(groups: [2, 1])
-            var cell = ChartLayout.builtInDefault; cell.id = FileFixtures.uuid(&r)
+            var cell = ChartLayout.withAverageSet; cell.id = FileFixtures.uuid(&r)
             for i in cell.movingAverages.indices { cell.movingAverages[i].id = FileFixtures.uuid(&r) }
             for i in cell.studies.indices { cell.studies[i].id = FileFixtures.uuid(&r) }
             l.grid = GridSnapshot(preset: p, cells: [cell, cell, cell], active: 1, outer: [0.6, 0.4], inner: [[0.5, 0.5], [1]],
@@ -662,4 +662,10 @@ final class FileModelTests: XCTestCase {
         XCTAssertFalse(list.contains { $0.symbol == Portfolio(name: fresh).symbol }, fresh)
         XCTAssertEqual(PortfoliosFile.name("Growth", copyOf: "Growth", among: [Portfolio(name: "Growth"), Portfolio(name: "Growth copy")]), "Growth copy 2")
     }
+}
+
+extension ChartLayout {
+    /// The default layout with the moving-average set on: the recorded inputs were built from it when it shipped
+    /// with the set (a new chart has none since 2026-12-21).
+    static var withAverageSet: ChartLayout { var l = builtInDefault; l.movingAverages = Defaults.averageSet; return l }
 }

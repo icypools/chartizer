@@ -32,6 +32,9 @@ fn volume_and_averages_through_the_indicator_tools() {
     s.size = (1000.0, 700.0);
     s.interval = Interval::D1;
     s.set_bars(demo_bars(300, 3, Interval::D1));
+    // A new chart has the volume only; this one has the moving-average set on too.
+    assert_eq!(ids(&mut s), ["volume"]);
+    s.reset_averages();
 
     // Listed with the library, and on the chart as indicators.
     let types = go(&mut s, "list_indicator_types", json!({}));

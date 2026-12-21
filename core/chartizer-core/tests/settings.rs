@@ -17,6 +17,7 @@ fn study_settings_and_averages_round_trip() {
     assert_eq!(s.chart.panes.len(), 1);
     assert_eq!(s.chart.panes[0].color, "#112233");
     // Saved shape matches the Swift app's Study Codable, and reads back.
+    s.reset_averages();
     let saved = s.settings_json();
     assert_eq!(saved["studies"][0]["kind"], "RSI");
     assert_eq!(saved["studies"][0]["style"]["source"], "hl2");

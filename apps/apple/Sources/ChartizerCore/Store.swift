@@ -564,7 +564,7 @@ final class Store {
         guard !hasBuiltin(key) else { return }
         if key == "ma" {
             let set = IndicatorDefaults.startingAverages
-            movingAverages = set.isEmpty ? Defaults.movingAverages : set
+            movingAverages = set.isEmpty ? Defaults.averageSet : set
         } else if key == "events" { showEvents = true } else { volumeOn = true }
     }
     func removeBuiltin(_ key: String) {

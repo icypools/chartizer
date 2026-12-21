@@ -22,8 +22,12 @@ enum Defaults {
     /// The Settings window opens on this section the first time (then on the last one shown).
     static let settingsSection = s("settingsSection")
     static let interval: Interval = Interval(rawValue: s("interval")) ?? .w1
-    static var movingAverages: [MovingAverage] {
-        let raw = core["movingAverages"] as? [[String: Any]] ?? []
+    /// A new chart's moving averages (none: candles and volume only).
+    static var movingAverages: [MovingAverage] { averages("movingAverages") }
+    /// The set "Moving averages" adds to a chart, and the indicator settings' shipped set.
+    static var averageSet: [MovingAverage] { averages("averageSet") }
+    private static func averages(_ key: String) -> [MovingAverage] {
+        let raw = core[key] as? [[String: Any]] ?? []
         return raw.compactMap { (m: [String: Any]) -> MovingAverage? in
             guard let k = (m["kind"] as? String).flatMap(MovingAverage.Kind.init(rawValue:)), let n = m["length"] as? Int,
                   let c = m["color"] as? String else { return nil }
