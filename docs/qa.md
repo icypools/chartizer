@@ -96,19 +96,19 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 
 | Behaviour | Mac | iPhone | Linux | Windows | Android |
 |---|---|---|---|---|---|
-| Popovers and menus close on a click outside and on Esc | – | – | 2026-12-20 | 2026-12-20 | – |
-| Panels and settings (Financials, Options, Portfolio, Screener, Curve, Chart style, Settings) close on a click outside and on Esc; questions and name prompts stay until answered | – | – | 2026-12-20 | 2026-12-20 | – |
+| Popovers and menus close on a click outside and on Esc | – | 2026-12-21 | 2026-12-20 | 2026-12-20 | – |
+| Panels and settings (Financials, Options, Portfolio, Screener, Curve, Chart style, Settings) close on a click outside and on Esc; questions and name prompts stay until answered | – | 2026-12-21 (sheets: swipe down) | 2026-12-20 | 2026-12-20 | – |
 | Panels open inside the window and fit a small one | – | – | 2026-12-20 | – | – |
 | Toolbar at 1400, 1100, 900 px and the narrowest window: nothing cut off, what doesn't fit is in a menu | – | n/a | 2026-12-20 | 2026-12-20 | n/a |
-| Watchlist columns (Symbol, Last, Chg%) never cut off, at every window width | – | – | – | 2026-12-20 | – |
+| Watchlist columns (Symbol, Last, Chg%) never cut off, at every window width | – | 2026-12-21 | – | 2026-12-20 | – |
 | Grid: each size (2 to 16 charts), then back to one: legend, scale pill, zone corner and source pill on the active chart | – | – | 2026-12-20 | – | – |
 | Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | – | – | n/a |
 | Focus: symbol search by click, Ctrl/⌘+K and typing; Esc or a choice goes back to the symbol | – | – | 2026-12-20 | 2026-12-20 | – |
 | Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘ elsewhere) | – | n/a | – | – | n/a |
-| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | – | chart 2026-12-20 | chart 2026-12-20 | chart 2026-12-20 |
-| Tick flash: the price only, in a pill (watchlist and the top quote) | – | – | 2026-12-20 | 2026-12-20 | watchlist 2026-12-20 |
-| Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | – | – | – | – |
-| Error states: offline, a broker's sign-in ended, an unknown symbol | – | – | – | – | – |
+| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | watchlist row 2026-12-21 | chart 2026-12-20 | chart 2026-12-20 | chart 2026-12-20 |
+| Tick flash: the price only, in a pill (watchlist and the top quote) | – | 2026-12-21 | 2026-12-20 | 2026-12-20 | watchlist 2026-12-21 |
+| Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | no financials 2026-12-21 | no financials 2026-12-20 | – | – |
+| Error states: offline, a broker's sign-in ended, an unknown symbol | – | offline 2026-12-21 | offline, unknown 2026-12-20 | offline 2026-12-20 | – |
 | HiDPI / Retina scale: text sharp, nothing overlaps, the first window a sensible size | – | – | 2026-12-20 | 2026-12-20 | – |
 
 ## Log
