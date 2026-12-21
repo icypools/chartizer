@@ -69,3 +69,21 @@ fn lists() {
     assert!(!f.apply(&json!({"op":"add","symbol":"X","list":PORTFOLIOS_ID})), "Portfolios is read-only");
     assert!(!f.apply(&json!({"op":"deleteList","id":PORTFOLIOS_ID})));
 }
+
+/// A row's symbol replaced in place (a future switched to another contract).
+#[test]
+fn replace_in_place() {
+    use chartizer_core::watchlist::Watchlist;
+    let mut w = Watchlist { id: "A".into(), name: "W".into(), symbols: ["###METALS", "GC1!", "SI1!", "###OTHER", "AAPL"].map(String::from).to_vec() };
+    assert!(w.replace("gc1!", "GCG27"));
+    assert_eq!(w.symbols, ["###METALS", "GCG27", "SI1!", "###OTHER", "AAPL"]);
+    assert!(w.replace("GCG27", "USOIL"), "a commodity's other name becomes its contract");
+    assert_eq!(w.symbols[1], "CL1!");
+    // Already a row: the old one goes, one row per symbol.
+    assert!(w.replace("CL1!", "SI1!"));
+    assert_eq!(w.symbols, ["###METALS", "SI1!", "###OTHER", "AAPL"]);
+    for (old, new) in [("NOPE", "GC2!"), ("SI1!", "SI1!"), ("SI1!", ""), ("###METALS", "GC1!"), ("SI1!", "###X")] {
+        assert!(!w.replace(old, new), "{old} -> {new}");
+    }
+    assert_eq!(w.symbols.len(), 4);
+}

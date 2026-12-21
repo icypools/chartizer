@@ -27,7 +27,7 @@ enum CoreControl {
     /// Commands the core runs: market data, symbol facts and option math, read through the same chartizer-data feeds
     /// and caches the app uses. None of them changes anything.
     static let runByCore: Set<String> = [
-        "describe_symbol", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
+        "describe_symbol", "list_contracts", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
         "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
         "list_screen_fields", "list_screens", "run_screen", "get_cache_status",
         "list_index_feeds", "list_data_sources", "get_option_expiries", "get_option_chain",
@@ -65,7 +65,7 @@ enum CoreControl {
     static let runOnFiles: Set<String> = [
         "add_section", "collapse_section", "create_watchlist", "delete_watchlist", "list_watchlists", "move_watchlist",
         "remove_section", "rename_section", "rename_watchlist", "select_watchlist", "watchlist_add", "watchlist_move_symbol",
-        "watchlist_remove",
+        "watchlist_remove", "watchlist_set_contract",
         "delete_layout", "list_layouts", "load_layout", "rename_layout", "save_layout",
         "create_theme", "delete_theme", "export_theme", "get_appearance", "get_theme", "import_theme", "list_themes",
         "set_appearance", "set_theme", "update_theme",

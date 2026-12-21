@@ -38,8 +38,8 @@ fn serial() -> std::sync::MutexGuard<'static, ()> {
 fn swift_parity() {
     let _serial = serial();
     let swift = swift_tools();
-    assert_eq!(swift.len(), 145);
-    assert_eq!(tools().as_array().unwrap().len(), 145);
+    assert_eq!(swift.len(), 147);
+    assert_eq!(tools().as_array().unwrap().len(), 147);
     let ours: Map<String, Value> = tools().as_array().unwrap().iter().map(|t| (t["name"].as_str().unwrap().to_string(), t.clone())).collect();
     let ported: Vec<&str> = PORTED.split_whitespace().collect();
     assert_eq!(ported.len(), 46);
@@ -423,4 +423,35 @@ fn date_presets_call() {
     assert_eq!(a[0]["date"], 1_767_243_600);
     let f = chartizer_ffi::call(&serde_json::json!({"fn": "datePresets", "offset": 0, "now": 1_781_524_800}));
     assert_eq!(f[1]["short"], "1Y");
+}
+
+/// A future's contract choices and a watchlist row switched to another contract, in place.
+#[test]
+fn futures_contracts() {
+    let _serial = serial();
+    let state = json!({"demo": true, "prefsFile": "{}", "watchlists": "", "symbol": "GC1!"});
+    let r = run(None, &json!({"command": "list_contracts", "args": {}, "state": state}));
+    let c = r["result"]["choices"].as_array().unwrap_or_else(|| panic!("{r}"));
+    assert_eq!((r["result"]["root"].as_str(), c[0]["symbol"].as_str(), c[0]["current"].as_bool()), (Some("GC"), Some("GC1!"), Some(true)));
+    assert_eq!((c[1]["symbol"].as_str(), c[1]["label"].as_str()), (Some("GC2!"), Some("Next month")));
+    let dated = c[3]["symbol"].as_str().unwrap().to_string();
+    assert!(dated.starts_with("GC") && dated.len() == 5 && c[3]["continuous"] == false, "{r}");
+    let r = run(None, &json!({"command": "list_contracts", "args": {"symbol": "usoil"}, "state": state}));
+    assert_eq!(r["result"]["choices"][0], json!({"symbol": "CL1!", "label": "Front month", "detail": null, "continuous": true, "current": true}), "{r}");
+    assert!(run(None, &json!({"command": "list_contracts", "args": {"symbol": "AAPL"}, "state": state}))["error"].as_str().unwrap().contains("isn't a future"));
+
+    let r = run(None, &json!({"command": "create_watchlist", "args": {"name": "Fut", "symbols": ["AAPL", "GC1!", "CL1!"]}, "state": state}));
+    let lists = r["changes"]["watchlists"].as_str().unwrap_or_else(|| panic!("{r}")).to_string();
+    let state = json!({"demo": true, "prefsFile": "{}", "watchlists": lists});
+    let set = |sym: &str, to: &str| run(None, &json!({"command": "watchlist_set_contract", "args": {"list": "Fut", "symbol": sym, "contract": to}, "state": state}));
+    let r = set("gc1!", &dated.to_lowercase());
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["sections"][0]["symbols"], json!(["AAPL", dated, "CL1!"]), "in place: {r}");
+    assert!(r["changes"]["watchlists"].is_string(), "{r}");
+    let r = set("CL1!", "CL2!");
+    assert_eq!(r["result"]["sections"][0]["symbols"], json!(["AAPL", "GC1!", "CL2!"]), "{r}");
+    assert!(set("GC1!", "CL2!")["error"].as_str().unwrap().starts_with("contract: one of GC1!, GC2!, GC3!"));
+    assert!(set("AAPL", "GC2!")["error"].as_str().unwrap().contains("isn't a future"));
+    assert!(set("ZZZ", "GC2!")["error"].as_str().unwrap().contains("isn't in Fut"));
+    assert_eq!(control::info("watchlist_set_contract")["mutates"], true);
 }

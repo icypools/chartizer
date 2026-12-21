@@ -5,7 +5,7 @@
 use super::*;
 use chartizer_core::watchlist::{self as wl, Lists};
 
-const NAMES: [&str; 22] = [
+const NAMES: [&str; 23] = [
     "list_watchlists",
     "select_watchlist",
     "create_watchlist",
@@ -15,6 +15,7 @@ const NAMES: [&str; 22] = [
     "watchlist_add",
     "watchlist_remove",
     "watchlist_move_symbol",
+    "watchlist_set_contract",
     "add_section",
     "rename_section",
     "remove_section",
@@ -234,6 +235,16 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 "watchlist_remove" => {
                     let sym = a.need("symbol")?.to_uppercase();
                     w.symbols.retain(|s| s.to_uppercase() != sym);
+                }
+                "watchlist_set_contract" => {
+                    let (sym, to) = (a.need("symbol")?.to_uppercase(), a.need("contract")?.to_uppercase());
+                    let Some(row) = w.symbols.iter().find(|s| s.to_uppercase() == sym).cloned() else { return Err(format!("{sym} isn't in {}", w.name)) };
+                    let choices = crate::control::contracts_of(&row)?;
+                    let Some(pick) = choices["choices"].as_array().and_then(|c| c.iter().filter_map(|c| c["symbol"].as_str()).find(|s| *s == to)) else {
+                        let all: Vec<&str> = choices["choices"].as_array().map(|c| c.iter().filter_map(|c| c["symbol"].as_str()).collect()).unwrap_or_default();
+                        return Err(format!("contract: one of {}", all.join(", ")));
+                    };
+                    w.replace(&row, pick);
                 }
                 "watchlist_move_symbol" => w.swift_edit(&json!({"op": "move", "symbol": a.need("symbol")?.to_uppercase(), "section": a.str("section")})),
                 "add_section" => w.swift_edit(&json!({"op": "addSection", "name": a.need("name")?, "before": a.str("before").map(|b| b.to_uppercase())})),

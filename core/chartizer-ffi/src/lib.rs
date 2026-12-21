@@ -445,6 +445,12 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
                 "curve": chartizer_core::futures::CurveSpec::of(sym, now).is_some(),
             })
         }
+        // A future's contract menu (futures.rs `contract_choices_json`): the front, next and third month, then the
+        // dated contracts; "choices" empty where there is nothing to switch to.
+        "contractChoices" => {
+            let sym = v["symbol"].as_str().unwrap_or("").trim();
+            chartizer_core::futures::contract_choices_json(sym, chartizer_core::names::now())
+        }
         // Blocks (network). `reportedOn` (unix seconds, optional): adds "reportedQuarter", the key of the quarter an
         // earnings release on that date reports (the E marker's popover).
         "financials" => match chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim()) {

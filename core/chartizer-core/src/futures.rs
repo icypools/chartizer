@@ -430,3 +430,91 @@ impl CurveStructure {
         CurveStructure { label, up, down, flat }
     }
 }
+
+// MARK: - Contract choices
+
+/// One entry of a future's contract menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractChoice {
+    /// What to chart: GC1!, GC2!, GCG27 (a micro's own root: MGCG27).
+    pub symbol: String,
+    /// "Front month", "Next month", "3rd month"; a dated contract's month, "Feb 2027".
+    pub label: String,
+    /// The month the next and later continuous contracts chart today ("Apr 2027"). None for dated contracts and for
+    /// the front month, which is the data feed's own (it rolls on its own days).
+    pub detail: Option<String>,
+    /// A continuous contract (N!) rather than a dated one.
+    pub continuous: bool,
+    /// The contract the symbol asked about is this one.
+    pub current: bool,
+}
+
+/// How many dated contracts the menu lists at most (crude oil has 24 on its curve); the quarterly index, rate and
+/// currency futures get four, as far out as Yahoo carries them.
+pub const CONTRACT_CHOICES_DATED: usize = 8;
+
+/// The contracts a futures symbol can be switched to: the front month (GC1!), the next (GC2!) and the third, then the
+/// live dated contracts in order (GCG27, "Feb 2027"), the symbol's own marked. A continuous contract further out
+/// (GC5!) gets its own entry after the third. Takes continuous and dated symbols, Yahoo's =F and a commodity's other
+/// name (USOIL, SILVER). Empty for anything else and for roots without a curve or a Yahoo exchange suffix, whose
+/// other contracts can't be charted.
+pub fn contract_choices(raw: &str, now: Now) -> Vec<ContractChoice> {
+    let Some(f) = FuturesInfo::of(raw, now).or_else(|| {
+        let u = raw.trim().to_uppercase();
+        let root = symbols::yahoo_alias(u.rsplit(':').next().unwrap_or(""))?.strip_suffix("=F")?;
+        FuturesInfo::of(&format!("{root}1!"), now)
+    }) else {
+        return vec![];
+    };
+    if yahoo_suffix(f.exchange).is_none() {
+        return vec![];
+    }
+    let Some(spec) = curve(curve_root(&f.root).unwrap_or(&f.root)) else { return vec![] };
+    // (month, year) of each live contract, nearest first.
+    let live: Vec<(i64, i64)> = spec
+        .contracts(now.t)
+        .into_iter()
+        .filter(|c| !expired(spec.root, c.1, now.t))
+        .map(|c| {
+            let (y, m, _) = utc_ymd(c.1);
+            (m, y)
+        })
+        .collect();
+    let month = |(m, y): (i64, i64)| format!("{} {y}", SHORT_MONTHS[m as usize - 1]);
+    let mut nths = vec![1, 2, 3];
+    if let Some(n) = f.nth.filter(|n| *n > 3) {
+        nths.push(n);
+    }
+    let mut out = vec![];
+    for n in nths {
+        let Some(c) = live.get(n as usize - 1) else { continue };
+        let label = match n {
+            1 => "Front month".to_string(),
+            2 => "Next month".to_string(),
+            _ => format!("{} month", ordinal(n)),
+        };
+        let detail = (n > 1).then(|| month(*c));
+        out.push(ContractChoice { symbol: format!("{}{n}!", f.root), label, detail, continuous: true, current: f.nth == Some(n) });
+    }
+    let dated = if spec.months == QUARTERLY { 4 } else { spec.count.min(CONTRACT_CHOICES_DATED) };
+    for c in live.iter().take(dated) {
+        let symbol = format!("{}{}{:02}", f.root, MONTH_LETTERS[c.0 as usize - 1], c.1 % 100);
+        out.push(ContractChoice { symbol, label: month(*c), detail: None, continuous: false, current: f.contract == Some(*c) });
+    }
+    out
+}
+
+/// `contract_choices` as JSON for the shells and AI control: `{"symbol","root","name","choices":[{"symbol","label",
+/// "detail"?,"continuous","current"}]}`; `choices` empty where there is nothing to switch to.
+pub fn contract_choices_json(raw: &str, now: Now) -> serde_json::Value {
+    let choices = contract_choices(raw, now);
+    let root = choices.first().map(|c| drop_last(&c.symbol, 2)).unwrap_or_default();
+    serde_json::json!({
+        "symbol": raw.trim(),
+        "root": root,
+        "name": self::root(&root).map(|r| r.0).unwrap_or(""),
+        "choices": choices.iter().map(|c| serde_json::json!({
+            "symbol": c.symbol, "label": c.label, "detail": c.detail, "continuous": c.continuous, "current": c.current,
+        })).collect::<Vec<_>>(),
+    })
+}

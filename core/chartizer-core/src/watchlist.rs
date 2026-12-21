@@ -200,6 +200,22 @@ impl Watchlist {
         self.symbols.retain(|s| s != symbol);
     }
 
+    /// Puts `new` in `old`'s row (a future switched to another contract). When `new` already has a row, `old`'s is
+    /// dropped: a list keeps one row per symbol. Returns whether anything changed.
+    pub fn replace(&mut self, old: &str, new: &str) -> bool {
+        let new = crate::symbols::contract_symbol(new);
+        let Some(i) = self.symbols.iter().position(|s| s.eq_ignore_ascii_case(old)) else { return false };
+        if new.is_empty() || is_header(&new) || is_header(&self.symbols[i]) || self.symbols[i] == new {
+            return false;
+        }
+        if self.symbols.contains(&new) {
+            self.symbols.remove(i);
+        } else {
+            self.symbols[i] = new;
+        }
+        true
+    }
+
     pub fn move_to_section(&mut self, symbol: &str, section: Option<&str>) {
         if !self.symbols.iter().any(|s| s == symbol) {
             return;
@@ -273,7 +289,8 @@ impl WatchlistFile {
     }
 
     /// Applies one edit, given as JSON (the shells' common format):
-    /// `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`, `remove`, `move` (`from`, `to`),
+    /// `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`, `remove`, `replace` (`symbol`, `with`: the
+    /// row's symbol changed in place), `move` (`from`, `to`),
     /// `moveToSection` (`symbol`, `section`?), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`),
     /// `removeSection` (`name`), `deleteSection` (`name`), `newList` (`name`, `id`; an id in use selects that list), `renameList` (`id`, `name`),
     /// `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`). Edits to the Portfolios list are ignored.
@@ -287,6 +304,9 @@ impl WatchlistFile {
         match op.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "add" if editable => w.add(&normalize(&st("symbol").unwrap_or_default()), st("section").as_deref()),
             "remove" if editable => w.remove(&st("symbol").unwrap_or_default()),
+            "replace" if editable => {
+                w.replace(&st("symbol").unwrap_or_default(), &normalize(&st("with").unwrap_or_default()));
+            }
             "move" if editable => {
                 let n = |k: &str| op.get(k).and_then(|v| v.as_u64()).map(|x| x as usize);
                 if let (Some(f), Some(t)) = (n("from"), n("to")) {
@@ -453,7 +473,7 @@ impl Watchlist {
     }
 
     /// One of `Watchlist`'s section edits as Swift does it: `add` (`symbol`, `section`?), `move` (`symbol`,
-    /// `section`?), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
+    /// `section`?), `replace` (`symbol`, `with`: the row's symbol changed in place), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
     /// `deleteSection` (`name`).
     pub fn swift_edit(&mut self, op: &Value) {
         let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
@@ -461,6 +481,9 @@ impl Watchlist {
         match op.get("op").and_then(Value::as_str).unwrap_or("") {
             "add" => self.add(&st("symbol").unwrap_or_default(), st("section").as_deref()),
             "move" => self.move_to_section(&st("symbol").unwrap_or_default(), st("section").as_deref()),
+            "replace" => {
+                self.replace(&st("symbol").unwrap_or_default(), &st("with").unwrap_or_default());
+            }
             "addSection" => {
                 if let Some(h) = swift_header(&name).filter(|h| !self.symbols.contains(h)) {
                     match st("before").and_then(|b| self.symbols.iter().position(|s| *s == b)) {

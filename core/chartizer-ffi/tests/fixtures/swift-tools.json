@@ -1426,6 +1426,23 @@
     "name" : "list_chart_types"
   },
   {
+    "description" : "The contracts a future can be switched to: the front month (GC1!), the next (GC2!) and the third, then the dated contracts with their months (GCG27, Feb 2027), and which one the symbol is. Takes continuous and dated symbols and a commodity's name (USOIL, SILVER). Chart one with set_symbol; change a watchlist row with watchlist_set_contract.",
+    "inputSchema" : {
+      "properties" : {
+        "symbol" : {
+          "description" : "Symbol (default: the chart's)",
+          "type" : "string"
+        }
+      },
+      "required" : [
+
+      ],
+      "type" : "object"
+    },
+    "mutates" : false,
+    "name" : "list_contracts"
+  },
+  {
     "description" : "Every market a crypto symbol trades on (spot USD\/USDC\/USDT and perpetuals on Coinbase, Kraken, Binance, OKX, Hyperliquid), and which one the chart uses.",
     "inputSchema" : {
       "properties" : {
@@ -3699,5 +3716,31 @@
     },
     "mutates" : true,
     "name" : "watchlist_remove"
+  },
+  {
+    "description" : "Switch a future's watchlist row to another contract, in place (GC1! to GC2! or GCG27; see list_contracts). The chart keeps its symbol: set_symbol changes it.",
+    "inputSchema" : {
+      "properties" : {
+        "contract" : {
+          "description" : "One of list_contracts' symbols",
+          "type" : "string"
+        },
+        "list" : {
+          "description" : "Watchlist",
+          "type" : "string"
+        },
+        "symbol" : {
+          "description" : "The row's symbol",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "symbol",
+        "contract"
+      ],
+      "type" : "object"
+    },
+    "mutates" : true,
+    "name" : "watchlist_set_contract"
   }
 ]

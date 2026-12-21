@@ -53,6 +53,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "occSymbol" => inst_from(&v["i"]).map(|i| json!({ "r": ins::occ_symbol(&i, flag(&v["padded"])) })),
         "translator" => translator(v),
         "futuresInfo" => now(v).map(|n| json!({ "r": FuturesInfo::of(st(&v["raw"]), n).map(|f| futures_json(&f)).unwrap_or(Value::Null) })),
+        "contractChoices" => now(v).map(|n| json!({ "r": futures::contract_choices_json(st(&v["raw"]), n) })),
         "futuresRoot" => Ok(json!({ "r": futures::root(st(&v["root"])).map(|(n, e)| json!([n, e])).unwrap_or(Value::Null) })),
         "intervalTable" => Ok(interval_table()),
         "vpSource" => vp_source(v),

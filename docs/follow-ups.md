@@ -30,3 +30,12 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 - Settings sync through iCloud Drive as plain files (CloudSync.swift), which works with a free Apple ID. With a paid
   Apple Developer account it could move to CloudKit: automatic, no folder to pick on iPhone, and push updates instead
   of polling every few seconds.
+
+## Futures
+
+- Which contract is the front month: `futures.rs` `expired` is a calendar rule for when Yahoo's front month (=F)
+  rolls, and Yahoo doesn't follow one. Checked live on 2026-12-20 (chartizer-data tests/contracts_live.rs,
+  `front_month_is_yahoos_live`): 23 of 32 curve roots matched; Yahoo had already rolled Brent, soybeans, soybean
+  oil and meal, coffee and cocoa one contract further, and natural gas not yet. On those days N! (NG2!, ZS2! …) and
+  the futures curve start one contract off for that root. The fix is to ask the feed which contract =F is (match its
+  quote against the first dated contracts, kept for the day) instead of the calendar.

@@ -219,6 +219,7 @@ pub fn registry() -> Vec<Command> {
         cmd("add_timeframe", Session, true, "Add a timeframe of your own to the picker: a whole number of minutes, hours, days, weeks or months (7m, 90m, 5h, 4D, 3W, 2M). set_timeframe then takes it like any other. Its bars are built from the same data as the built-in ones; nothing shorter than a minute.", vec![req("timeframe", "string", "e.g. 7m, 90m, 5h, 4D, 3W, 2M")]),
         cmd("remove_timeframe", Session, true, "Remove a timeframe you added from the picker (and its star).", vec![req("timeframe", "string", "An added timeframe, e.g. 90m")]),
         cmd("fold_timeframe_group", Session, true, "Fold or unfold a group in the timeframe picker.", vec![req("group", "string", "Minutes, Hours, Days, Weeks or Months"), opt("folded", "boolean", "Leave out to toggle")]),
+        cmd("list_contracts", Data, false, "The contracts a future can be switched to: the front month (GC1!), the next (GC2!) and the third, then the dated contracts with their months (GCG27, Feb 2027), and which one the symbol is. Takes continuous and dated symbols and a commodity's name (USOIL, SILVER). Chart one with set_symbol; change a watchlist row with watchlist_set_contract.", vec![opt("symbol", "string", "Symbol (default: the chart's)")]),
         cmd("describe_symbol", Data, false, "What a symbol is: name, exchange, kind and, for futures, the contract month (ZC1! front month, ZC2! 2nd month, ZCZ6 Dec 2026).", vec![req("symbol", "string", "Symbol")]),
         // Custom themes
         cmd("delete_theme", Session, true, "Delete a custom theme; charts using it go back to Paper.", vec![req("theme", "string", "Custom theme id or name")]),
@@ -1363,6 +1364,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(v)
         }
         "get_price_scale" | "set_price_scale" | "set_visibility" | "get_volume_profile" => chart_extra(ctx, name, a),
+        "list_contracts" => {
+            let sym = ctx.symbol(a);
+            contracts_of(&sym)
+        }
         "describe_symbol" => {
             let sym = a.need("symbol")?; // as given, as the Mac answers
             if !ctx.demo && chartizer_core::names::describe(&sym, chartizer_core::names::now()).is_none() {
@@ -2460,4 +2465,13 @@ fn grid_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         _ => Err(format!("Unknown command {name}")),
     }
+}
+
+/// list_contracts' answer: a future's contract menu, or why the symbol has none.
+pub(crate) fn contracts_of(sym: &str) -> Result<Value, String> {
+    let v = chartizer_core::futures::contract_choices_json(sym, chartizer_core::names::now());
+    if v["choices"].as_array().is_some_and(|c| c.is_empty()) {
+        return Err(format!("{} isn't a future with other contracts to switch to (try GC1!, CL2!, ESH27, USOIL)", sym.trim()));
+    }
+    Ok(v)
 }
