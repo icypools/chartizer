@@ -39,10 +39,13 @@ the Windows password is in `~/.config/chartizer-vms/windows.txt`, outside the re
 - Windows (Microsoft's Windows 11 Arm64 ISO, unattended install with UTM's drivers): UTM guest tools, OpenSSH server
   (Win32-OpenSSH, key login for `dev`; Windows Update's own OpenSSH install replaced its service on a reboot once:
   reinstall the MSI if SSH stops answering), Git for Windows, Rust (aarch64-pc-windows-msvc), LLVM (clang: a Rust
-  dependency compiles C with it on ARM64), .NET 8 SDK, PowerShell 7, Visual Studio 2022 Build Tools (C++ ARM64 and
-  x64, Windows 11 SDK, .NET SDK, .NET desktop, the UWP build tools for WinUI's PRI packaging, MSBuild). MSBuild's
-  `Bin\arm64` folder is on the machine PATH, so `build.sh` finds it without vswhere. Disk: 64 GB, about 5 GB free;
-  keep build outputs to one tree.
+  dependency compiles C with it on ARM64), .NET 9 SDK (it builds the net8.0 app), PowerShell 7, Visual Studio 2022
+  Build Tools (C++ ARM64, Windows 11 SDK 10.0.26100, the UWP build tools for WinUI's PRI packaging, MSBuild).
+  MSBuild's `Bin\arm64` folder is on the machine PATH, so `build.sh` finds it without vswhere.
+  Slimmed down on 2026-12-21 from 56 to 28 GB used of its 64 GB: Visual Studio's own copy of clang, the x86 and x64
+  C++ tools and libraries, most of LLVM's programs, the 10.0.22621 SDK, the UWP and .NET Native packages, the .NET 8
+  SDK, x86 and x64 .NET, and Copilot, Teams, Photos, Paint and other preinstalled apps are gone, and reserved storage is
+  off. An x64 build doesn't work there: CI does it. Superseded Windows updates can't be uninstalled.
 
 ## Rebuilding a VM
 

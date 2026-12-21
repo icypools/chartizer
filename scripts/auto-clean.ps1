@@ -4,7 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File auto-clean.ps1 [-DryRun]
 # For each copy of the repository in the user's folder: untouched for 3 days, all its build output goes (core\target,
 # the app's bin and obj); otherwise, once core\target passes 4 GB, the debug builds go. Also: temp files older than
-# two days and, on Sundays, Windows' superseded components (DISM). Skipped while cargo, rustc or MSBuild runs.
+# two days, downloaded Windows updates and, on Sundays, Windows' superseded components and their backups (DISM).
+# Skipped while cargo, rustc or MSBuild runs.
 # Writes to auto-clean.log beside it: a scheduled task has no shell, so `>>` in its command line doesn't redirect.
 param([switch]$DryRun, [int]$StaleDays = 3, [int]$CapGB = 4)
 $ErrorActionPreference = 'SilentlyContinue'
@@ -35,7 +36,8 @@ foreach ($co in Get-ChildItem $home_ -Directory | Where-Object { Test-Path "$($_
 Get-ChildItem $env:TEMP, 'C:\Windows\Temp' -Force | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-2) } |
   ForEach-Object { if (-not $DryRun) { Remove-Item $_.FullName -Recurse -Force } }
 if (-not $DryRun) {
-  if ((Get-Date).DayOfWeek -eq 'Sunday') { Dism.exe /Online /Cleanup-Image /StartComponentCleanup /Quiet | Out-Null }
+  Delete-DeliveryOptimizationCache -Force | Out-Null
+  if ((Get-Date).DayOfWeek -eq 'Sunday') { Dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase /Quiet | Out-Null }
   Optimize-Volume -DriveLetter C -ReTrim
 }
 Log ("free space: {0:N1} GB" -f ((Get-PSDrive C).Free / 1GB))
