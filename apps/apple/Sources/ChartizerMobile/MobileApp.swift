@@ -67,6 +67,8 @@ struct WatchlistsTab: View {
     let openChart: () -> Void
     @StateVar private var newList = false
     @StateVar private var newSection = false
+    /// The new section goes right above this ticker (the row menu's "Add section above…", as on the Mac).
+    @StateVar private var sectionBefore: String?
     @StateVar private var name = ""
     @StateVar private var renameList = false
     @StateVar private var renamingSection: String?
@@ -110,7 +112,7 @@ struct WatchlistsTab: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
             .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }
-            .modifier(ListAlerts(store: store, name: $name, newList: $newList, renameList: $renameList, newSection: $newSection, renamingSection: $renamingSection))
+            .modifier(ListAlerts(store: store, name: $name, newList: $newList, renameList: $renameList, newSection: $newSection, sectionBefore: $sectionBefore, renamingSection: $renamingSection))
         }
     }
 
@@ -120,7 +122,7 @@ struct WatchlistsTab: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 UndoRedoItems()
-                Button { name = ""; newSection = true } label: { Label("Add section", systemImage: "rectangle.split.1x2") }
+                Button { name = ""; sectionBefore = nil; newSection = true } label: { Label("Add section", systemImage: "rectangle.split.1x2") }
                 Button { name = ""; newList = true } label: { Label("New watchlist", systemImage: "plus.rectangle.on.rectangle") }
                 if let l = store.currentList {
                     Button { name = l.name; renameList = true } label: { Label("Rename \(l.name)", systemImage: "pencil") }
@@ -240,6 +242,7 @@ struct WatchlistsTab: View {
                 }
             } label: { Label("Move to section", systemImage: "arrow.right.square") }
             }
+            Button { name = ""; sectionBefore = sym; newSection = true } label: { Label("Add section above…", systemImage: "rectangle.split.1x2") }
         }
         if store.currentList?.isPortfolios != true {
             Button(role: .destructive) { store.removeSymbol(sym) } label: { Label("Remove", systemImage: "trash") }
@@ -254,6 +257,7 @@ private struct ListAlerts: ViewModifier {
     @Binding var newList: Bool
     @Binding var renameList: Bool
     @Binding var newSection: Bool
+    @Binding var sectionBefore: String?
     @Binding var renamingSection: String?
 
     func body(content: Content) -> some View {
@@ -275,7 +279,7 @@ private struct ListAlerts: ViewModifier {
     }
     .alert("New section", isPresented: $newSection) {
         TextField("Name", text: $name)
-        Button("Add") { if !name.isEmpty { store.editCurrentList { $0.symbols.append(Watchlist.header(name)) } } }
+        Button("Add") { let n = name, b = sectionBefore; if !n.isEmpty { store.editCurrentList { $0.addSection(n, before: b) } } }
         Button("Cancel", role: .cancel) {}
     }
     }
@@ -508,7 +512,13 @@ struct ChartTab: View {
             Menu {
                 UndoRedoItems()
                 Button { sheet = .indicators } label: { Label("Indicators", systemImage: "function") }
-                ChartTypeMenu()
+                // The types by name (the Mac's toolbar control is an icon and a popover button, which a menu shows
+                // without text); their settings are "Chart style".
+                Menu {
+                    ForEach(ChartType.allCases) { t in
+                        MenuChoice(t.rawValue, icon: t.icon, selected: store.chartStyle.type == t) { store.chartStyle.type = t }
+                    }
+                } label: { Label("Chart type: \(store.chartStyle.type.rawValue)", systemImage: store.chartStyle.type.icon) }
                 gridMenu
                 layoutMenu
                 Button { sheet = .style } label: { Label("Chart style", systemImage: "paintpalette") }

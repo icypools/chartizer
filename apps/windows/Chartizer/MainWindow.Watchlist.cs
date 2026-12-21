@@ -242,6 +242,9 @@ public sealed partial class MainWindow
             Add(m.Items, "Delete section and its tickers", () => Edit(Op("deleteSection", ("name", r.Name))));
             return m;
         }
+        // First, as on the Mac: the row's symbol as a compare line on the chart.
+        Add(m.Items, "Compare with current chart", () => AddCompare(r.Symbol));
+        m.Items.Add(new MenuFlyoutSeparator());
         if (r.Index > 0) Add(m.Items, "Move up", () => Edit(Op("move", ("from", r.Index), ("to", r.Index - 1))));
         if (r.Index + 1 < rows.Count) Add(m.Items, "Move down", () => Edit(Op("move", ("from", r.Index), ("to", r.Index + 2))));
         var secs = Sections();

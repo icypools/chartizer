@@ -364,6 +364,9 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
         let sec = if sec.is_empty() { Value::Null } else { json!(sec) };
         edit(st, ui, json!({"op":"moveToSection","symbol":sym,"section":sec}))
     }));
+    add("compare-row", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
+        crate::compare::add(st, ui, &s(v));
+    }));
     add("section-above", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
         let before = s(v);
         let (st, ui2) = (st.clone(), ui.clone());
@@ -402,6 +405,10 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
         menu.append_item(&item("Delete section and its tickers", "win.delete-section", sec.into()));
         return menu;
     }
+    // First, as on the Mac: the row's symbol as a compare line on the chart.
+    let compare = gio::Menu::new();
+    compare.append_item(&item("Compare with current chart", "win.compare-row", sym.clone()));
+    menu.append_section(None, &compare);
     let moves = gio::Menu::new();
     if index > 0 {
         moves.append_item(&item("Move up", "win.move-row", format!("{index}:{}", index - 1)));

@@ -145,7 +145,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
                     }
                     DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) }, flagColors = { flagColors = true }, contracts = { contractMenu = i })
+                        RowMenuItems(model, r, close = { rowMenu = -1 }, edit = ::edit, ask = { t, init, f -> naming = Triple(t, init, f) }, flagColors = { flagColors = true }, contracts = { contractMenu = i }, compare = { model.addCompare(r.symbol, model.demoMode, undoScope) })
                     }
                     DropdownMenu(expanded = contractMenu == i, onDismissRequest = { contractMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
                         ContractMenuItems(remember(r.symbol) { contractChoices(r.symbol) }) { s ->
@@ -254,13 +254,16 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
 }
 
 @Composable
-private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit, contracts: () -> Unit) {
+private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit, contracts: () -> Unit, compare: () -> Unit) {
     if (r.section) {
         DropdownMenuItem(text = { Text("Rename section…") }, onClick = { close(); ask("Rename section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) } })
         DropdownMenuItem(text = { Text("Remove header (keep tickers)") }, onClick = { close(); edit(op("removeSection", "name" to r.name)) })
         DropdownMenuItem(text = { Text("Delete section and its tickers") }, onClick = { close(); edit(op("deleteSection", "name" to r.name)) })
         return
     }
+    // First, as on the Mac: the row's symbol as a compare line on the chart.
+    DropdownMenuItem(text = { Text("Compare with current chart") }, onClick = { close(); compare() })
+    HorizontalDivider()
     if (r.index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index - 1)) })
     if (r.index + 1 < model.rows.size) DropdownMenuItem(text = { Text("Move down") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index + 2)) })
     val secs = model.sections
