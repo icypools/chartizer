@@ -41,13 +41,14 @@ pub fn futures_label(symbol: &str, now: Now) -> Option<String> {
     futures(symbol, now).map(|f| f.label())
 }
 
-/// What a row on one market is and where it trades, so two rows of one instrument read apart: a crypto pair on an
-/// exchange ("Bitcoin", "Kraken · BTC/USD"), a stock index's perpetual added as its own row ("Nasdaq 100",
-/// "Hyperliquid perp (trade.xyz XYZ100) · pinned"). None for anything else.
+/// The line under a row on one market, where it trades first so two rows of one instrument read apart even cut
+/// short, and the detail after it: a crypto pair on an exchange ("Bitcoin · Kraken", "BTC/USD"), a stock index's
+/// perpetual added as its own row (it displays as the index: "Pinned: Hyperliquid perp (trade.xyz XYZ100)", "").
+/// None for anything else.
 pub fn market_label(symbol: &str) -> Option<(String, String)> {
     let u = symbol.trim().to_uppercase();
     if let Some(f) = symbols::INDEX_FAMILIES.iter().find(|f| f.perp == Some(u.as_str())) {
-        return Some((f.name.to_string(), format!("{} · pinned", symbols::index_source_title(f, symbols::IndexKind::Perp))));
+        return Some((format!("Pinned: {}", symbols::index_source_title(f, symbols::IndexKind::Perp)), String::new()));
     }
     let (exch, base, quote) = symbols::crypto_parts(&u)?;
     let venue = crate::crypto::Venue::from_code(&exch)?;
@@ -58,13 +59,13 @@ pub fn market_label(symbol: &str) -> Option<(String, String)> {
         .unwrap_or(&base)
         .to_string();
     let perp = if u.ends_with(".P") { " perp" } else { "" };
-    Some((coin, format!("{} · {base}/{quote}{perp}", venue.title())))
+    Some((format!("{coin} · {}", venue.title()), format!("{base}/{quote}{perp}")))
 }
 
 /// Name, exchange and contract month (futures) of a symbol, when known (SymbolNames.describe).
 pub fn describe(symbol: &str, now: Now) -> Option<(String, Option<String>, Option<String>)> {
-    if let Some((name, market)) = market_label(symbol) {
-        return Some((name, Some(market), None));
+    if let Some((line, detail)) = market_label(symbol) {
+        return Some((line, Some(detail).filter(|d| !d.is_empty()), None));
     }
     if let Some(f) = futures(symbol, now) {
         return Some((format!("{} Futures", f.name), Some(f.exchange.to_string()), f.month.clone()));
