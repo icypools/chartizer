@@ -153,6 +153,8 @@ final class Store {
     /// The next earnings date known when the shown symbol opened (FirstPaint): the chart opens with room for it.
     var nextEarnings: Date?
     var error: String?
+    /// The error came from a quote refresh, not the chart's bars: the next good refresh clears only such an error.
+    @ObservationIgnored private var errorFromQuotes = false
     var loading = false
     /// When quotes last came (the Reload button's tooltip, ReloadButton: the only view that reads it).
     var lastUpdate: Date?
@@ -672,11 +674,13 @@ final class Store {
                 }
             }
             error = nil
+            errorFromQuotes = false
             lastFullBarLoad = Date()
             if !compareSymbols.isEmpty { Task { await loadCompares() } }
         } catch {
             early?.cancel()
             self.error = error.localizedDescription
+            errorFromQuotes = false
         }
     }
 
@@ -739,9 +743,13 @@ final class Store {
             if q.contains(where: { quotes[$0.key] != $0.value }) { quotes.merge(q) { _, new in new } }
             lastUpdate = Date()
             patchLastBar()
-            if error != nil { error = nil }
+            // Only an error the quotes set: a chart whose bars failed keeps saying why ("Couldn't load data").
+            if errorFromQuotes { error = nil; errorFromQuotes = false }
         } catch {
-            if self.error != error.localizedDescription { self.error = error.localizedDescription }
+            if self.error == nil || errorFromQuotes {
+                if self.error != error.localizedDescription { self.error = error.localizedDescription }
+                errorFromQuotes = true
+            }
         }
         return next
     }
