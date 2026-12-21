@@ -293,7 +293,7 @@ impl WatchlistFile {
     /// row's symbol changed in place), `move` (`from`, `to`),
     /// `moveToSection` (`symbol`, `section`?), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`),
     /// `removeSection` (`name`), `deleteSection` (`name`), `newList` (`name`, `id`; an id in use selects that list), `renameList` (`id`, `name`),
-    /// `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`). Edits to the Portfolios list are ignored.
+    /// `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`), `addMatches` (`add_matches`). Edits to the Portfolios list are ignored.
     /// Returns whether anything changed.
     pub fn apply(&mut self, op: &serde_json::Value) -> bool {
         let before = self.clone();
@@ -318,8 +318,13 @@ impl WatchlistFile {
             "renameSection" if editable => w.rename_section(&st("old").unwrap_or_default(), &st("name").unwrap_or_default()),
             "removeSection" if editable => w.remove_section(&st("name").unwrap_or_default()),
             "deleteSection" if editable => w.delete_section_and_tickers(&st("name").unwrap_or_default()),
+            "addMatches" => {
+                if let Some((at, _)) = add_matches(&mut self.watchlists, op) {
+                    self.selected_list_id = Some(self.watchlists[at].id.clone());
+                }
+            }
             "newList" => {
-                let name = st("name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or("New list".into());
+                let name = st("name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or("New List".into());
                 // An id already used (the same edit applied twice, e.g. replayed on a file that kept the first) selects
                 // that list: two lists with one id showed twice in the tabs and couldn't be told apart.
                 if let Some(id) = st("id") {
@@ -364,6 +369,44 @@ impl WatchlistFile {
         }
         *self != before
     }
+}
+
+/// The screener's "Add to Watchlist", the `addMatches` edit: `{"symbols":[…],"list":id}` puts them at the end of that
+/// list, `{"symbols","name","id"}` in a new one named after the screen ("Name 2" when the name is taken). A symbol the
+/// list has already is skipped. Returns the list and how many were added.
+pub fn add_matches(lists: &mut Vec<Watchlist>, op: &Value) -> Option<(usize, usize)> {
+    let st = |k: &str| op.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let symbols: Vec<&str> = op.get("symbols")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    let at = match st("list") {
+        Some(id) => lists.iter().position(|w| w.id.eq_ignore_ascii_case(id) && !w.is_portfolios())?,
+        None => {
+            let id = swift_uuid(st("id")?)?;
+            let base = st("name").unwrap_or(crate::screener::word("listName"));
+            let taken = |n: &str| lists.iter().any(|w| w.name.to_lowercase() == n.to_lowercase());
+            let name = std::iter::once(base.to_string()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !taken(n))?;
+            lists.push(Watchlist { id, name, symbols: vec![] });
+            lists.len() - 1
+        }
+    };
+    let had = lists[at].symbols.len();
+    for s in symbols {
+        lists[at].add(&normalize(s), None);
+    }
+    Some((at, lists[at].symbols.len() - had))
+}
+
+/// What the screener says once `op` (`add_matches`) is applied to these lists: "Added 12 to Tech".
+pub fn matches_text(lists: &[Watchlist], op: &Value) -> String {
+    let mut lists = lists.to_vec();
+    match add_matches(&mut lists, op) {
+        Some((at, n)) => crate::screener::word(if n == 0 { "allThere" } else { "added" }).replace("{name}", &lists[at].name).replace("{n}", &n.to_string()),
+        None => String::new(),
+    }
+}
+
+/// `matches_text` for a shell's lists, `[{"id","name","symbols"}…]`.
+pub fn matches_text_json(lists: &Value, op: &Value) -> String {
+    matches_text(&lists.as_array().into_iter().flatten().filter_map(list_from).collect::<Vec<_>>(), op)
 }
 
 // MARK: - The Swift app's file and edits, exactly (LocalWatchlists, Watchlist's section edits, Store's list editing)
@@ -545,7 +588,7 @@ impl Lists {
     /// `addToList` (`raw`, `list`, `section`?), `remove` (`symbol`), `moveRows` (`from`: offsets, `to`), `edit`
     /// (`edit`: a section edit of the current list), `addList` (`name`, `id`), `moveList` (`id`, `by`),
     /// `renameList` (`id`, `name`), `deleteList` (`id`), `deleteCurrentList`, `syncPortfolios` (`symbols`: the
-    /// portfolios' chart symbols).
+    /// portfolios' chart symbols), `addMatches` (`add_matches`).
     pub fn apply(&mut self, op: &Value) -> Option<String> {
         let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
         let cur = self.current();
@@ -595,10 +638,14 @@ impl Lists {
                 let i = cur?;
                 self.lists[i].swift_edit(&op["edit"]);
             }
+            "addMatches" => {
+                let (at, _) = add_matches(&mut self.lists, op)?;
+                self.selected = Some(self.lists[at].id.clone());
+            }
             "addList" => {
                 let name = st("name").unwrap_or_default();
                 let id = swift_uuid(&st("id").unwrap_or_default())?;
-                self.lists.push(Watchlist { id: id.clone(), name: if name.is_empty() { "New list".into() } else { name }, symbols: vec![] });
+                self.lists.push(Watchlist { id: id.clone(), name: if name.is_empty() { "New List".into() } else { name }, symbols: vec![] });
                 self.selected = Some(id);
             }
             "moveList" => {
@@ -656,5 +703,29 @@ impl Lists {
             _ => {}
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screener_matches() {
+        let id = "11111111-2222-3333-4444-555555555555";
+        let mut l = Lists { lists: defaults(id.into()), selected: Some(id.into()) };
+        l.lists[0].name = "Tech".into();
+        let have = l.lists[0].symbols.iter().find(|s| !is_header(s)).unwrap().clone();
+        let op = json!({"op": "addMatches", "symbols": [have, "ZZZA", "ZZZB"], "list": id});
+        assert_eq!(matches_text(&l.lists, &op), "Added 2 to Tech");
+        l.apply(&op);
+        assert!(l.lists[0].symbols.ends_with(&["ZZZA".into(), "ZZZB".into()]));
+        assert_eq!(matches_text(&l.lists, &op), "All of them are in Tech already");
+        // A new list, named after the screen: the name is taken.
+        let new = "99999999-2222-3333-4444-555555555555";
+        let op = json!({"op": "addMatches", "symbols": ["ZZZA"], "name": " tech ", "id": new});
+        assert_eq!(matches_text(&l.lists, &op), "Added 1 to tech 2");
+        l.apply(&op);
+        assert_eq!((l.lists.last().unwrap().name.as_str(), l.selected.as_deref()), ("tech 2", Some(new)));
     }
 }

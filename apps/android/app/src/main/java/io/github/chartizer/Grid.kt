@@ -277,7 +277,7 @@ fun ChartModel.runLayoutMenu(id: String, demo: Boolean, scope: CoroutineScope, a
     when {
         id.startsWith("layout:") -> id.removePrefix("layout:").let { lid -> editLayouts(JSONObject().put("op", "select").put("id", lid)); get(lid)?.let { applyLayout(it, demo, scope) } }
         id == "save" -> editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", capture("", include)))
-        id == "saveAs" -> ask("saveAs", if (current == DEFAULT_LAYOUT_ID) "" else cur.optString("name") + " copy")
+        id == "saveAs" -> ask("saveAs", menu.optString("copyName"))
         id == "rename" -> ask("rename", cur.optString("name"))
         id == "revert" -> applyLayout(cur, demo, scope)
         id == "delete" -> editLayouts(JSONObject().put("op", "delete").put("id", current))

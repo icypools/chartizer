@@ -606,7 +606,7 @@ public sealed partial class MainWindow
             {
                 case "save": EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }); break;
                 case "saveAs":
-                    if (await AskName("Save Layout As", current == DefaultLayoutId ? "" : (string?)cur["name"] + " copy") is { } n)
+                    if (await AskName("Save Layout As", (string?)menu["copyName"] ?? "") is { } n)
                         EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) });
                     break;
                 case "rename":

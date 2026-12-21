@@ -277,7 +277,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
             let d = ed.borrow().draft.clone();
             let initial = match d["name"].as_str().unwrap_or("") {
                 "" => w("listName"),
-                n if d["builtin"] == true => format!("{n} copy"),
+                n if d["builtin"] == true => wf("copyName", n, 0, 0),
                 n => n.to_string(),
             };
             let (ed, saved) = (ed.clone(), saved.clone());
@@ -597,8 +597,8 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
             let (state, ui, ed, render, pop, symbols, name) = (state.clone(), ui.clone(), ed.clone(), render.clone(), pop.clone(), symbols.clone(), name.clone());
             b.connect_clicked(move |_| {
                 pop.popdown();
-                let (n, list) = add_to_list(&state, &ui, &symbols, id.clone(), &name);
-                ed.borrow_mut().note = if n == 0 { wf("allThere", &list, 0, 0) } else { wf("added", &list, n as u64, 0) };
+                let said = add_to_list(&state, &ui, &symbols, id.clone(), &name);
+                ed.borrow_mut().note = said;
                 rerender(&render, RESULTS);
             });
             pb.append(&b);
@@ -690,30 +690,11 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
     }
 }
 
-/// Puts the matches in a watchlist (a new one named after the screen without `id`), skipping the ones already there,
-/// and shows that list. Returns how many were added and the list's name.
-fn add_to_list(state: &Shared, ui: &Rc<Ui>, symbols: &[String], id: Option<String>, screen: &str) -> (usize, String) {
-    let mut ops: Vec<Value> = vec![];
-    let id = match id {
-        Some(id) => id,
-        None => {
-            let taken: Vec<String> = state.borrow().lists.watchlists.iter().map(|w| w.name.to_lowercase()).collect();
-            let mut name = screen.to_string();
-            let mut k = 2;
-            while taken.contains(&name.to_lowercase()) {
-                name = format!("{screen} {k}");
-                k += 1;
-            }
-            let id = chartizer_core::watchlist::uuid_from(crate::random_bytes());
-            ops.push(json!({"op": "newList", "name": name, "id": id}));
-            id
-        }
-    };
-    let have: Vec<String> = state.borrow().lists.watchlists.iter().find(|w| w.id == id).map(|w| w.symbols.clone()).unwrap_or_default();
-    let new: Vec<&String> = symbols.iter().filter(|s| !have.contains(s)).collect();
-    ops.extend(new.iter().map(|s| json!({"op": "add", "symbol": s, "list": id})));
-    ops.push(json!({"op": "select", "id": id}));
-    crate::lists::edit_many(state, ui, &ops);
-    let name = state.borrow().lists.watchlists.iter().find(|w| w.id == id).map(|w| w.name.clone()).unwrap_or_default();
-    (new.len(), name)
+/// Puts the matches in a watchlist, or in a new one named after the screen (the core's `add_matches`), and shows that
+/// list. Returns what to say.
+fn add_to_list(state: &Shared, ui: &Rc<Ui>, symbols: &[String], id: Option<String>, screen: &str) -> String {
+    let op = json!({"op": "addMatches", "symbols": symbols, "list": id, "name": screen, "id": chartizer_core::watchlist::uuid_from(crate::random_bytes())});
+    let said = chartizer_core::watchlist::matches_text(&state.borrow().lists.watchlists, &op);
+    crate::lists::edit_many(state, ui, &[op]);
+    said
 }

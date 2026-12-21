@@ -46,7 +46,7 @@ fn lookup_and_names() {
     assert_eq!(f.new_name("Portfolio"), "Portfolio");
     assert_eq!(f.new_name("Café"), "Café");
     assert_eq!(f.new_name("café 2"), "café 2 2");
-    assert_eq!(f.copy_name("Income/Growth"), "Income/Growth copy");
+    assert_eq!(f.copy_name("Income/Growth"), "Income/Growth Copy");
     assert_eq!(g4(60.0), "60");
     assert_eq!(g4(33.33333), "33.33");
     assert_eq!(g4(100.0), "100");
@@ -73,10 +73,10 @@ fn edits() {
     // Duplicate: next free copy name, new ids.
     let c = f.apply(&json!({"op": "duplicate", "id": a})).unwrap().unwrap();
     let cp = f.by_id(&c).unwrap();
-    assert_eq!(cp.name, "Income/Growth copy");
+    assert_eq!(cp.name, "Income/Growth Copy");
     assert_ne!(cp.holdings[0].id, f.by_id(a).unwrap().holdings[0].id);
     let c2 = f.apply(&json!({"op": "duplicate", "id": a})).unwrap().unwrap();
-    assert_eq!(f.by_id(&c2).unwrap().name, "Income/Growth copy 2");
+    assert_eq!(f.by_id(&c2).unwrap().name, "Income/Growth Copy 2");
     // Holdings.
     f.apply(&json!({"op": "addHolding", "id": n, "symbol": " gld ", "holdingId": "22222222-2222-4222-8222-222222222222"})).unwrap();
     let p = f.by_id(&n).unwrap();

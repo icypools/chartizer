@@ -335,7 +335,8 @@ impl LayoutFile {
     pub fn menu(&self) -> Value {
         let mut v = vec![json!({"id": DEFAULT_LAYOUT_ID, "name": "Default", "builtIn": true})];
         v.extend(self.layouts.iter().map(|l| json!({"id": l["id"], "name": l["name"], "charts": l["grid"]["cells"].as_array().map(|c| c.len()).unwrap_or(1)})));
-        json!({"layouts": v, "current": self.current_id(), "includeSymbol": self.include_symbol})
+        let cur = v.iter().find(|l| l["id"] == self.current_id()).and_then(|l| l["name"].as_str()).unwrap_or("");
+        json!({"copyName": copy_name(&self.current_id(), cur), "current": self.current_id(), "includeSymbol": self.include_symbol, "layouts": v})
     }
 
     pub fn get(&self, id: &str) -> Option<&Value> {
@@ -477,6 +478,11 @@ pub fn swift_moved(v: &[f64], k: usize, d: f64) -> Vec<f64> {
 /// ChartWindowState.equalShares.
 pub fn swift_equal_shares(groups: &[usize]) -> (Vec<f64>, Vec<Vec<f64>>) {
     (vec![1.0 / groups.len() as f64; groups.len()], groups.iter().map(|k| vec![1.0 / *k as f64; *k]).collect())
+}
+
+/// The name Save As starts with: the current layout's copy, nothing for the built-in Default.
+pub fn copy_name(id: &str, name: &str) -> String {
+    if id == DEFAULT_LAYOUT_ID || name.is_empty() { String::new() } else { format!("{name} Copy") }
 }
 
 /// layouts.json's text (LayoutFile.save: `{"current", "includeSymbol", "layouts"}`, Swift's encoder, sorted keys).

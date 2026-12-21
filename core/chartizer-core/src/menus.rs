@@ -180,7 +180,7 @@ pub fn layouts(v: &Value) -> Value {
         .collect();
     out.push(sep());
     out.push(json!({"id": if built_in { "saveAs" } else { "save" }, "label": "Save Layout", "icon": "save"}));
-    out.push(json!({"id": "saveAs", "label": "Save As…", "icon": "saveAs"}));
+    out.push(json!({"id": "saveAs", "label": "Save As…", "icon": "saveAs", "name": crate::layouts::copy_name(cur, name)}));
     out.push(json!({"id": "rename", "label": "Rename…", "icon": "rename", "enabled": !built_in}));
     out.push(json!({"id": "revert", "label": "Revert Changes", "icon": "revert", "enabled": v["modified"].as_bool() == Some(true)}));
     out.push(json!({"id": "delete", "label": if built_in { "Delete".to_string() } else { format!("Delete “{name}”") }, "icon": "trash",

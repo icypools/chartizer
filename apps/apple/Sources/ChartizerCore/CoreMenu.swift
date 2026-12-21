@@ -116,7 +116,7 @@ extension Store {
         let cur = currentLayout, builtIn = cur.id == ChartLayout.defaultID
         switch id {
         case "save": saveCurrentLayout()
-        case "saveAs": ask(nil, builtIn ? "" : cur.name + " copy")
+        case "saveAs": ask(nil, layoutMenuItems().last { $0["id"] as? String == "saveAs" }?["name"] as? String ?? "")
         case "rename": ask(cur.id, cur.name)
         case "revert": applyLayout(cur)
         case "delete": deleteLayout(cur.id)

@@ -663,7 +663,7 @@ final class FileModelTests: XCTestCase {
         }
         let fresh = PortfoliosFile.name(long, among: list)
         XCTAssertFalse(list.contains { $0.symbol == Portfolio(name: fresh).symbol }, fresh)
-        XCTAssertEqual(PortfoliosFile.name("Growth", copyOf: "Growth", among: [Portfolio(name: "Growth"), Portfolio(name: "Growth copy")]), "Growth copy 2")
+        XCTAssertEqual(PortfoliosFile.name("Growth", copyOf: "Growth", among: [Portfolio(name: "Growth"), Portfolio(name: "Growth Copy")]), "Growth Copy 2")
     }
 }
 

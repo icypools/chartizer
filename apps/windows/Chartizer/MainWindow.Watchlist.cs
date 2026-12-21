@@ -28,7 +28,7 @@ public sealed partial class MainWindow
         SaveWatchlist();
         ShowWatchlist();
         var kind = (string?)op["op"];
-        if (kind is "add" or "select" or "newList") RefreshQuotes();
+        if (kind is "add" or "addMatches" or "select" or "newList") RefreshQuotes();
     }
 
     private static JsonObject Op(string op, params (string Key, JsonNode? Value)[] args)

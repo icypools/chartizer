@@ -129,7 +129,7 @@ impl SavedPortfolio {
     /// Parses one portfolio in the Swift shape. Missing keys get the Swift defaults (and fresh ids).
     pub fn from_json(v: &Value) -> Option<SavedPortfolio> {
         let o = v.as_object()?;
-        let holdings = o
+        let holdings: Vec<SavedHolding> = o
             .get("holdings")
             .and_then(Value::as_array)
             .map(|a| {
@@ -149,9 +149,10 @@ impl SavedPortfolio {
                     .collect()
             })
             .unwrap_or_default();
+        let name = o.get("name").and_then(Value::as_str).unwrap_or("");
         Some(SavedPortfolio {
             id: o.get("id").and_then(Value::as_str).map(str::to_uppercase).unwrap_or_else(watchlist::new_id),
-            name: o.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            name: if is_old_sample(name, &holdings) { "Sixty Forty".into() } else { name.to_string() },
             holdings,
             start: o.get("start").and_then(parse_date).unwrap_or_else(|| a_year_before(now())),
             start_value: o.get("startValue").and_then(Value::as_f64).unwrap_or(DEFAULT_START_VALUE),
@@ -240,6 +241,13 @@ pub struct PortfoliosFile {
     pub portfolios: Vec<SavedPortfolio>,
 }
 
+/// The sample Linux, Windows and Android saved the first time Portfolios was opened, until 2026-12-21, untouched: its
+/// name was in sentence case. A name the person typed stays as typed. (The symbol, SIXTY_FORTY, is the same.)
+fn is_old_sample(name: &str, h: &[SavedHolding]) -> bool {
+    let held = |h: &SavedHolding, s: &str, w: f64| h.holding.symbol == s && h.holding.weight == w && !h.holding.short;
+    name == "Sixty forty" && h.len() == 2 && held(&h[0], "SPY", 60.0) && held(&h[1], "TLT", 40.0)
+}
+
 impl PortfoliosFile {
     /// Parses the file; an empty, missing or unreadable one is no portfolios (as Swift's `load`).
     pub fn parse(json: &str) -> PortfoliosFile {
@@ -293,13 +301,13 @@ impl PortfoliosFile {
         self.numbered(base, |b, k| format!("{b} {k}"))
     }
 
-    /// The copy's name: "NAME copy", "NAME copy 2"…
+    /// The copy's name: "NAME Copy", "NAME Copy 2"…
     pub fn copy_name(&self, name: &str) -> String {
-        let first = format!("{name} copy");
+        let first = format!("{name} Copy");
         if !self.name_taken(&first, None) {
             return first;
         }
-        self.numbered(name, |b, k| format!("{b} copy {k}"))
+        self.numbered(name, |b, k| format!("{b} Copy {k}"))
     }
 
     /// The first free `make(base, k)` for k = 2, 3… A symbol keeps 24 characters, so for a long base every k past
@@ -765,11 +773,22 @@ mod name_tests {
     }
 
     #[test]
+    fn the_old_sample_is_in_title_case() {
+        let file = |name: &str, spy: f64| format!(r#"[{{"id":"A","name":"{name}","holdings":[{{"id":"B","symbol":"SPY","weight":{spy}}},{{"id":"C","symbol":"TLT","weight":40}}]}}]"#);
+        let name = |t: &str| PortfoliosFile::parse(t).portfolios[0].name.clone();
+        assert_eq!(name(&file("Sixty forty", 60.0)), "Sixty Forty");
+        // The person's own names stay as typed.
+        assert_eq!(name(&file("sixty forty", 60.0)), "sixty forty");
+        assert_eq!(name(&file("Sixty forty", 50.0)), "Sixty forty");
+        assert_eq!(Portfolio::symbol_name("Sixty forty"), Portfolio::symbol_name("Sixty Forty"));
+    }
+
+    #[test]
     fn short_names_count_up() {
-        let f = book(&["Portfolio", "Portfolio 2", "Growth copy"]);
+        let f = book(&["Portfolio", "Portfolio 2", "Growth Copy"]);
         assert_eq!(f.new_name("Portfolio"), "Portfolio 3");
         assert_eq!(f.new_name("Income"), "Income");
-        assert_eq!(f.copy_name("Growth"), "Growth copy 2");
+        assert_eq!(f.copy_name("Growth"), "Growth Copy 2");
     }
 
     #[test]

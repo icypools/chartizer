@@ -154,26 +154,14 @@ extension Store {
         if s != screens { screens = s }
     }
 
-    /// Adds symbols to a watchlist (by id), or to a new one named `name`; the ones already there are skipped.
-    /// Returns how many were added.
-    @discardableResult func addScreenResults(_ symbols: [String], to list: UUID?, newName: String) -> Int {
-        var target = list
-        if target == nil {
-            var n = newName.trimmingCharacters(in: .whitespaces)
-            if n.isEmpty { n = W("listName") }
-            let taken = Set(watchlists.map { $0.name.lowercased() })
-            var name = n, k = 2
-            while taken.contains(name.lowercased()) { name = "\(n) \(k)"; k += 1 }
-            let id = UUID()
-            applyListEdit(["op": "addList", "name": name, "id": id.uuidString])
-            target = id
-        }
-        guard let i = watchlists.firstIndex(where: { $0.id == target }) else { return 0 }
-        let have = Set(watchlists[i].symbols)
-        let new = symbols.filter { !have.contains($0) }
-        if !new.isEmpty { watchlists[i].symbols.append(contentsOf: new) }
-        if selectedListID != target { selectedListID = target }
-        return new.count
+    /// Adds the matches to a watchlist, or to a new one named after the screen (the core's `add_matches`), and shows
+    /// that list. Returns what to say.
+    @discardableResult func addScreenResults(_ symbols: [String], to list: UUID?, newName: String) -> String {
+        let op: [String: Any] = ["op": "addMatches", "symbols": symbols, "list": list?.uuidString ?? "", "name": newName, "id": UUID().uuidString]
+        let lists = watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
+        let said = RustCore.call("screenerAddText", ["lists": lists, "op": op])?["text"] as? String ?? ""
+        applyListEdit(op)
+        return said
     }
 }
 
@@ -589,9 +577,7 @@ struct ScreenerView: View {
     }
 
     private func add(_ r: ScreenResults, to list: UUID?) {
-        let n = store.addScreenResults(r.symbols, to: list, newName: draft.name)
-        let name = store.currentList?.name ?? "the watchlist"
-        added = n == 0 ? W("allThere", name: name) : W("added", name: name, n: n)
+        added = store.addScreenResults(r.symbols, to: list, newName: draft.name)
     }
 
     @ViewBuilder private func rowMenu(_ symbol: String) -> some View {

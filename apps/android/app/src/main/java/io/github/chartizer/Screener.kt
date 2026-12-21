@@ -128,24 +128,12 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
     fun addMatches(id: String?) {
         val syms = results?.optJSONArray("symbols").strings()
         if (syms.isEmpty()) return
-        val lists = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects()
-        var target = id
-        var listName = lists.firstOrNull { it.optString("id") == id }?.optString("name") ?: ""
-        if (target == null) {
-            val taken = lists.map { it.optString("name").lowercase() }
-            val base = draft?.name?.trim()?.takeIf { it.isNotEmpty() } ?: w("listName")
-            var name = base
-            var k = 2
-            while (name.lowercase() in taken) { name = "$base $k"; k++ }
-            target = model.newId()
-            listName = name
-            model.editList(JSONObject().put("op", "newList").put("name", name).put("id", target))
-        }
-        val have = lists.firstOrNull { it.optString("id") == target }?.optJSONArray("symbols").strings()
-        val fresh = syms.filter { it !in have }
-        for (s in fresh) model.editList(JSONObject().put("op", "add").put("symbol", s).put("list", target))
-        model.editList(JSONObject().put("op", "select").put("id", target))
-        message = if (fresh.isEmpty()) w("allThere", listName) else w("added", listName, fresh.size)
+        // The core adds them (watchlist.rs `add_matches`), to a new list named after the screen without `id`.
+        val op = JSONObject().put("op", "addMatches").put("symbols", JSONArray(syms)).put("list", id).put("name", draft?.name).put("id", model.newId())
+        val lists = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull()
+        val said = call(JSONObject().put("fn", "screenerAddText").put("lists", lists).put("op", op))
+        model.editList(op)
+        message = said?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

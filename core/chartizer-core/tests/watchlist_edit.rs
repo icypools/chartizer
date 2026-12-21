@@ -49,13 +49,13 @@ fn moving_rows() {
 fn lists() {
     let mut f = file();
     f.apply(&json!({"op":"newList","name":"  ","id":"B"}));
-    assert_eq!(f.current().name, "New list");
+    assert_eq!(f.current().name, "New List");
     // The same new list again (an edit replayed on a file that kept it): no second list with that id.
     let n = f.watchlists.len();
     f.apply(&json!({"op":"select","id":"A"}));
     f.apply(&json!({"op":"newList","name":"Other","id":"B"}));
     assert_eq!(f.watchlists.len(), n);
-    assert_eq!((f.current().id.as_str(), f.current().name.as_str()), ("B", "New list"));
+    assert_eq!((f.current().id.as_str(), f.current().name.as_str()), ("B", "New List"));
     f.apply(&json!({"op":"renameList","id":"B","name":"Swing"}));
     assert_eq!(f.current().name, "Swing");
     f.apply(&json!({"op":"moveList","id":"B","by":-1}));

@@ -836,7 +836,8 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         let (state, ui, edit) = (state.clone(), ui.clone(), edit.clone());
         action("layout-save-as", Box::new(move |_| {
             let (state, edit) = (state.clone(), edit.clone());
-            crate::lists::ask_name(&ui, "Save Layout As", "", move |name| {
+            let start = state.borrow().grid.layouts.menu()["copyName"].as_str().unwrap_or("").to_string();
+            crate::lists::ask_name(&ui, "Save Layout As", &start, move |name| {
                 let l = {
                     let st = state.borrow();
                     capture(&st, &name, st.grid.layouts.include_symbol)

@@ -244,32 +244,11 @@ public sealed partial class MainWindow
         {
             var syms = Arr(results?["symbols"]).Select(s => (string?)s ?? "").Where(s => s.Length > 0).ToList();
             if (syms.Count == 0) return;
-            var id = listId;
-            if (id == null)
-            {
-                var taken = ListNames.Select(l => l.Name.ToLowerInvariant()).ToHashSet();
-                var baseName = ((string?)draft["name"])?.Trim() is { Length: > 0 } n ? n : W("listName");
-                var name = baseName;
-                for (int k = 2; taken.Contains(name.ToLowerInvariant()); k++) name = $"{baseName} {k}";
-                id = Native.NewId();
-                Edit(Op("newList", ("name", name), ("id", id)));
-            }
-            var have = new HashSet<string>();
-            try
-            {
-                foreach (var l in Arr(JsonNode.Parse(watchlistJson)?["watchlists"]))
-                    if ((string?)l?["id"] == id) foreach (var s in Arr(l?["symbols"])) have.Add((string?)s ?? "");
-            }
-            catch (System.Text.Json.JsonException) { }
-            int added = 0;
-            foreach (var s in syms.Where(x => !have.Contains(x)))
-            {
-                var next = Native.WatchlistApply(watchlistJson, Op("add", ("symbol", s), ("list", id)).ToJsonString());
-                if (next != null) { watchlistJson = next; added++; }
-            }
-            Edit(Op("select", ("id", id)));
-            var listName = ListNames.FirstOrDefault(l => l.Id == id).Name ?? "";
-            status.Text = added == 0 ? W("allThere", listName) : W("added", listName, added);
+            // The core adds them (watchlist.rs `add_matches`), to a new list named after the screen without `listId`.
+            var op = Op("addMatches", ("symbols", new JsonArray(syms.Select(x => (JsonNode?)x).ToArray())), ("list", listId), ("name", (string?)draft["name"]), ("id", Native.NewId()));
+            var said = Call(new JsonObject { ["fn"] = "screenerAddText", ["lists"] = JsonNode.Parse(watchlistJson)?["watchlists"]?.DeepClone(), ["op"] = op.DeepClone() });
+            Edit(op);
+            status.Text = (string?)said?["text"] ?? "";
         }
 
         void RenderForm()

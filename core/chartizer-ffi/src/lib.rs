@@ -372,6 +372,8 @@ pub(crate) fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value
         "screener" => sc::view(prefs, &strings("watchlists")),
         "baskets" => json!({"baskets": chartizer_core::baskets::list()}),
         "basketHoldings" => chartizer_data::screener::basket_holdings(v["basket"].as_str().unwrap_or(""), v["demo"].as_bool() == Some(true)).unwrap_or_else(|e| json!({"error": e})),
+        // What the app says after its list edit `op` ("addMatches"), asked before making it.
+        "screenerAddText" => json!({"text": chartizer_core::watchlist::matches_text_json(&v["lists"], &v["op"])}),
         "screenerEdit" => match sc::edit(prefs, &v["op"]) {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"error": e}),
@@ -693,7 +695,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // rows of the watchlist a watchlist screen names) → the results table (`Screen::table`) or `{"error"}`.
         // `{"fn":"baskets"}` → `{"baskets": [{id, label, count, sector}]}` (baskets.rs); `{"fn":"basketHoldings","basket","demo"?}`
         // (blocks on the network) → `{"name", "holdings": [{symbol, weight}]}` for portfolioEdit's "new", or `{"error"}`.
-        "screener" | "screenerEdit" | "screenerRun" | "baskets" | "basketHoldings" => screener_call(v["fn"].as_str().unwrap_or(""), v),
+        "screener" | "screenerEdit" | "screenerAddText" | "screenerRun" | "baskets" | "basketHoldings" => screener_call(v["fn"].as_str().unwrap_or(""), v),
         "indexFeeds" => chartizer_data::index::info(v["symbol"].as_str().unwrap_or("")).unwrap_or(Value::Null),
         "indexFeedSet" => match chartizer_data::index::set_choice(v["prefs"].as_str().unwrap_or("{}"), v["symbol"].as_str().unwrap_or(""), v["feed"].as_str()) {
             Ok(t) => json!({"prefs": t}),
