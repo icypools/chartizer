@@ -67,7 +67,7 @@ fun ChartModel.toggleCollapsed(section: String) {
     setCollapsed(if (k in collapsed) collapsed - k else collapsed + k)
 }
 
-/** prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as my default") into every chart; none
+/** prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every chart; none
  *  when the file has no such key. At start and after a sync. */
 fun ChartModel.loadStudyDefaults() {
     applyPrefsAll(JSONObject().put("indicator.defaults", (rawPref("indicator.defaults") as? JSONObject) ?: JSONObject.NULL))
@@ -125,7 +125,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                 }
             }
         }
-        for ((key, title) in listOf("lightTheme" to "Light theme", "darkTheme" to "Dark theme")) {
+        for ((key, title) in listOf("lightTheme" to "Light Theme", "darkTheme" to "Dark Theme")) {
             item {
                 val themes = choices.optJSONArray("themes") ?: JSONArray()
                 val name = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == p.optString(key) }?.optString("name") ?: ""
@@ -134,17 +134,17 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         }
         item { CustomThemesSection(model) { editTheme = it } }
         item { SectionTitle("Time") }
-        item { ListItem(headlineContent = { Text("Time zone") }, supportingContent = { Text(p.optString("timeZoneTitle")) }, modifier = Modifier.clickable { picker = "zone" }) }
+        item { ListItem(headlineContent = { Text("Time Zone") }, supportingContent = { Text(p.optString("timeZoneTitle")) }, modifier = Modifier.clickable { picker = "zone" }) }
         item {
             ListItem(
-                headlineContent = { Text("Also show my time zone") },
+                headlineContent = { Text("Also Show My Time Zone") },
                 supportingContent = { Text("Intraday charts, when it differs from the chart's") },
                 trailingContent = { Switch(p.optBoolean("chart.showLocalTime", true), { model.setPref(JSONObject().put("chart.showLocalTime", it)) }) },
             )
         }
         item {
             ListItem(
-                headlineContent = { Text("Extended hours") },
+                headlineContent = { Text("Extended Hours") },
                 supportingContent = { Text("Pre- and post-market bars on intraday stock charts") },
                 trailingContent = {
                     Switch(p.optBoolean("chart.eth", true), {
@@ -156,14 +156,14 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         }
         item {
             ListItem(
-                headlineContent = { Text("Earnings and dividend bubbles") },
+                headlineContent = { Text("Earnings and Dividend Bubbles") },
                 supportingContent = { Text("The E and D bubbles along the bottom of the chart (also in Indicators)") },
                 trailingContent = { Switch(p.optBoolean("chart.events", true), { model.setPref(JSONObject().put("chart.events", it)) }) },
             )
         }
         item {
             ListItem(
-                headlineContent = { Text("Extended-hours price line") },
+                headlineContent = { Text("Extended-Hours Price Line") },
                 supportingContent = { Text("Daily and longer charts: the pre-market / after-hours price as a dotted line with its own tag") },
                 trailingContent = { Switch(p.optBoolean("chart.extPriceLine", true), { model.setPref(JSONObject().put("chart.extPriceLine", it)) }) },
             )
@@ -180,14 +180,14 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         item { SectionTitle("Watchlist") }
         item {
             ListItem(
-                headlineContent = { Text("Show futures names") },
+                headlineContent = { Text("Show Futures Names") },
                 supportingContent = { Text("Contract and month under futures tickers, e.g. Corn · Dec 2026") },
                 trailingContent = { Switch(p.optBoolean("watchlist.futuresNames", true), { model.setPref(JSONObject().put("watchlist.futuresNames", it)) }) },
             )
         }
         item {
             ListItem(
-                headlineContent = { Text("Flash price changes") },
+                headlineContent = { Text("Flash Price Changes") },
                 supportingContent = { Text("Tint a row green or red when its price ticks up or down") },
                 trailingContent = { Switch(p.optBoolean("flashTicks", true), { model.setPref(JSONObject().put("flashTicks", it)) }) },
             )
@@ -208,7 +208,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                     model.resetDataSources()
                     model.setPref(JSONObject())
                     scope.launch { model.load(null, null, demo) }
-                }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Reset to defaults") }
+                }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Reset to Defaults") }
             }
         }
     }
@@ -216,7 +216,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         "lightTheme", "darkTheme" -> {
             val themes = choices.optJSONArray("themes") ?: JSONArray()
             val list = (0 until themes.length()).map { themes.getJSONObject(it) }.filter { it.optBoolean("dark") == (k == "darkTheme") }
-            ChoiceSheet(if (k == "lightTheme") "Light theme" else "Dark theme", list.map { it.optString("id") to it.optString("name") }, p.optString(k), onDismiss = { picker = null }) {
+            ChoiceSheet(if (k == "lightTheme") "Light Theme" else "Dark Theme", list.map { it.optString("id") to it.optString("name") }, p.optString(k), onDismiss = { picker = null }) {
                 model.setPref(JSONObject().put(k, it)); picker = null
             }
         }
@@ -257,7 +257,7 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
     }
     val current = model.prefs.optString("chart.timeZone")
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Text("Time zone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        Text("Time Zone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         OutlinedTextField(q, { q = it }, placeholder = { Text("Search zones, cities or UTC+9") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             items(zones) { z ->

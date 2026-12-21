@@ -106,7 +106,7 @@ public sealed partial class MainWindow
         if (settingsDialog != null) return;
         var bar = new SelectorBar();
         bar.Items.Add(new SelectorBarItem { Text = "Indicators", Icon = new FontIcon { Glyph = "" } });
-        bar.Items.Add(new SelectorBarItem { Text = "Moving averages", Icon = new FontIcon { Glyph = "" } });
+        bar.Items.Add(new SelectorBarItem { Text = "Moving Averages", Icon = new FontIcon { Glyph = "" } });
         var body = new ScrollViewer { Height = 520, Padding = new Thickness(0, 0, 12, 0) };
         void Show()
         {
@@ -118,7 +118,7 @@ public sealed partial class MainWindow
         var root = new StackPanel { Spacing = 8, Width = 600 };
         root.Children.Add(bar);
         root.Children.Add(body);
-        settingsDialog = new ContentDialog { Title = "Chart settings", Content = root, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
+        settingsDialog = new ContentDialog { Title = "Chart Settings", Content = root, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
         settingsDialog.Resources["ContentDialogMaxWidth"] = 720.0;
         await settingsDialog.ShowAsync();
         settingsDialog = null;
@@ -164,7 +164,7 @@ public sealed partial class MainWindow
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(new TextBlock { Text = (string?)b["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(remove, "Remove indicator");
+            ToolTipService.SetToolTip(remove, "Remove Indicator");
             remove.Click += (_, _) => { RemoveSeries(key); Changed(true); rebuild(); };
             Grid.SetColumn(remove, 1);
             head.Children.Add(remove);
@@ -192,13 +192,13 @@ public sealed partial class MainWindow
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(new TextBlock { Text = (string?)st["kind"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            // "Save as my default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
+            // "Save as My Default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
             var hasSaved = (bool?)Cmd(new { cmd = "studyDefault", id })?["saved"] == true;
-            var saveDefault = new Button { Content = "Save as my default" };
+            var saveDefault = new Button { Content = "Save as My Default" };
             ToolTipService.SetToolTip(saveDefault, "New indicators of this kind start with these settings");
             var resetMenu = new MenuFlyout();
-            var toMine = new MenuFlyoutItem { Text = "To my default", Visibility = hasSaved ? Visibility.Visible : Visibility.Collapsed };
-            var toShipped = new MenuFlyoutItem { Text = "To shipped default" };
+            var toMine = new MenuFlyoutItem { Text = "To My Default", Visibility = hasSaved ? Visibility.Visible : Visibility.Collapsed };
+            var toShipped = new MenuFlyoutItem { Text = "To Shipped Default" };
             resetMenu.Items.Add(toMine);
             resetMenu.Items.Add(toShipped);
             var reset = new DropDownButton { Content = "Reset", Flyout = resetMenu };
@@ -212,7 +212,7 @@ public sealed partial class MainWindow
             toMine.Click += (_, _) => ResetTo("mine");
             toShipped.Click += (_, _) => ResetTo("shipped");
             var remove = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 } };
-            ToolTipService.SetToolTip(remove, "Remove indicator");
+            ToolTipService.SetToolTip(remove, "Remove Indicator");
             remove.Click += (_, _) => { Cmd(new { cmd = "removeStudy", id }); Changed(true); rebuild(); };
             actions.Children.Add(saveDefault);
             actions.Children.Add(reset);
@@ -327,10 +327,10 @@ public sealed partial class MainWindow
             card.Children.Add(LabeledRow("Levels", text));
             var show = new ToggleSwitch { IsOn = (bool?)st["showLevels"] != false, MinWidth = 0 };
             show.Toggled += (_, _) => Send(new JsonObject { ["showLevels"] = show.IsOn });
-            card.Children.Add(LabeledRow("Show levels", show));
+            card.Children.Add(LabeledRow("Show Levels", show));
             var fill = new ToggleSwitch { IsOn = (bool?)st["levelFill"] == true, MinWidth = 0 };
             fill.Toggled += (_, _) => Send(new JsonObject { ["levelFill"] = fill.IsOn });
-            card.Children.Add(LabeledRow("Shade between levels", fill));
+            card.Children.Add(LabeledRow("Shade Between Levels", fill));
         }
     }
 
@@ -382,9 +382,9 @@ public sealed partial class MainWindow
             row.Children.Add(cb);
         }
         card.Children.Add(LabeledRow("Bands", row));
-        var fill = new CheckBox { Content = "Inner band", IsChecked = (bool?)vw["fill"] == true, MinWidth = 0 };
+        var fill = new CheckBox { Content = "Inner Band", IsChecked = (bool?)vw["fill"] == true, MinWidth = 0 };
         fill.Click += (_, _) => Send(new JsonObject { ["fill"] = fill.IsChecked == true });
-        card.Children.Add(LabeledRow("Band fill", fill));
+        card.Children.Add(LabeledRow("Band Fill", fill));
     }
 
     private static TextBlock SettingsCaption(string text) => new()
@@ -421,7 +421,7 @@ public sealed partial class MainWindow
             Value = (double?)vp["outlineWidth"] ?? 1, Minimum = 0.5, Maximum = 4, SmallChange = 0.5,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150,
         };
-        var widthRow = LabeledRow("Outline width", width);
+        var widthRow = LabeledRow("Outline Width", width);
         widthRow.Visibility = curStyle == "filled" ? Visibility.Collapsed : Visibility.Visible;
         style.SelectionChanged += (_, _) =>
         {
@@ -433,14 +433,14 @@ public sealed partial class MainWindow
         width.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) SendVp("outlineWidth", e.NewValue); };
         card.Children.Add(LabeledRow("Style", style));
         card.Children.Add(widthRow);
-        var flags = new List<(string Key, string Title)> { ("split", "Up / down colors"), ("poc", "Point of control"), ("valueArea", "Value area lines") };
+        var flags = new List<(string Key, string Title)> { ("split", "Up / down colors"), ("poc", "Point of Control"), ("valueArea", "Value Area Lines") };
         if (isFixed)
             flags.AddRange(new[]
             {
-                ("extendPOC", "Extend POC until revisited"), ("extendVA", "Extend value area until revisited"),
-                ("priorLevels", "Previous period high / low"), ("openLines", "Period open lines"), ("stats", "Volume and range under each"),
+                ("extendPOC", "Extend POC until Revisited"), ("extendVA", "Extend Value Area until Revisited"),
+                ("priorLevels", "Previous period high / low"), ("openLines", "Period Open Lines"), ("stats", "Volume and Range under Each"),
             });
-        flags.Add(("labels", "Price labels"));
+        flags.Add(("labels", "Price Labels"));
         foreach (var (key, title) in flags)
         {
             var t = new ToggleSwitch { IsOn = (bool?)vp[key] == true, OnContent = "", OffContent = "", MinWidth = 0 };
@@ -477,13 +477,13 @@ public sealed partial class MainWindow
         var venuesPanel = new StackPanel { Spacing = 4, Visibility = (bool?)nv["allVenues"] != false ? Visibility.Visible : Visibility.Collapsed };
         var all = new ToggleSwitch { IsOn = (bool?)nv["allVenues"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
         all.Toggled += (_, _) => { venuesPanel.Visibility = all.IsOn ? Visibility.Visible : Visibility.Collapsed; Send(new JsonObject { ["allVenues"] = all.IsOn }); };
-        card.Children.Add(LabeledRow("Crypto: add up every venue", all));
+        card.Children.Add(LabeledRow("Crypto: Add Up Every Venue", all));
         var perps = new ToggleSwitch { IsOn = (bool?)nv["perps"] == true, OnContent = "", OffContent = "", MinWidth = 0 };
         perps.Toggled += (_, _) => Send(new JsonObject { ["perps"] = perps.IsOn });
-        venuesPanel.Children.Add(LabeledRow("Include perpetuals", perps));
+        venuesPanel.Children.Add(LabeledRow("Include Perpetuals", perps));
         var outliers = new ToggleSwitch { IsOn = (bool?)nv["dropOutliers"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
         outliers.Toggled += (_, _) => Send(new JsonObject { ["dropOutliers"] = outliers.IsOn });
-        venuesPanel.Children.Add(LabeledRow("Filter wash trading (outlier venues)", outliers));
+        venuesPanel.Children.Add(LabeledRow("Filter Wash Trading (Outlier Venues)", outliers));
         venuesPanel.Children.Add(SettingsCaption("Venues"));
         var excluded = (nv["excluded"] as JsonArray ?? new JsonArray()).Select(x => (string?)x ?? "").ToHashSet();
         foreach (var (venue, title) in new[] { ("COINBASE", "Coinbase"), ("KRAKEN", "Kraken"), ("BINANCE", "Binance"), ("OKX", "OKX"), ("HYPERLIQUID", "Hyperliquid") })
@@ -522,7 +522,7 @@ public sealed partial class MainWindow
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.Children.Add(new TextBlock { Text = "Drawn on the price chart, in this order.", Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var reset = new Button { Content = "Reset to defaults" };
+        var reset = new Button { Content = "Reset to Defaults" };
         reset.Click += (_, _) => { Cmd(new { cmd = "resetAverages" }); Changed(); rebuild(); };
         var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "", FontSize = 12 }, new TextBlock { Text = "Add" } } }, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         add.Click += (_, _) => { list.Add(new JsonObject { ["kind"] = "SMA", ["length"] = 20, ["colorHex"] = "#2962FF" }); Push(true); };

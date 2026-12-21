@@ -49,7 +49,7 @@ struct UserFileNotices: ViewModifier {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Your files").font(.headline)
+                            Text("Your Files").font(.headline)
                             Text(shown.joined(separator: "\n\n")).font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)

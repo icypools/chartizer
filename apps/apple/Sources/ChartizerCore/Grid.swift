@@ -337,7 +337,7 @@ extension Store {
     }
 
     /// The live chart's timeframe changed. One chart: it is the shared timeframe. Several: the active chart gets its
-    /// own timeframe (back to shared when it matches), unless "Same timeframe" sync is on, which changes them all.
+    /// own timeframe (back to shared when it matches), unless "Same Timeframe" sync is on, which changes them all.
     func syncIntervalToGrid(_ iv: Interval) {
         guard !applyingCell, let w = windowIndex(liveWindow) else { return }
         var st = chartWindows[w]
@@ -849,7 +849,7 @@ struct GridPanel: View {
     var body: some View {
         let st = store.chartWindows.first { $0.id == windowID }
         VStack(alignment: .leading, spacing: 10) {
-            Text("Charts in this window").font(.headline)
+            Text("Charts in This Window").font(.headline)
             ForEach(GridPreset.presets, id: \.0) { n, ps in
                 HStack(spacing: 6) {
                     Text("\(n)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 20, alignment: .trailing)
@@ -875,10 +875,10 @@ struct GridPanel: View {
             let s = st?.sync ?? GridSync()
             HStack(spacing: 14) {
                 Toggle("Symbol", isOn: Binding(get: { s.symbol }, set: { var n = s; n.symbol = $0; store.setSync(n, window: windowID) }))
-                Toggle("Same timeframe", isOn: Binding(get: { s.interval }, set: { var n = s; n.interval = $0; store.setSync(n, window: windowID) }))
+                Toggle("Same Timeframe", isOn: Binding(get: { s.interval }, set: { var n = s; n.interval = $0; store.setSync(n, window: windowID) }))
                     .help("On: changing the timeframe changes every chart. Off: it changes only the active chart.")
                 Toggle("Crosshair", isOn: Binding(get: { s.crosshair }, set: { var n = s; n.crosshair = $0; store.setSync(n, window: windowID) }))
-                Toggle("Time range", isOn: Binding(get: { s.time }, set: { var n = s; n.time = $0; store.setSync(n, window: windowID) }))
+                Toggle("Time Range", isOn: Binding(get: { s.time }, set: { var n = s; n.time = $0; store.setSync(n, window: windowID) }))
             }
             .checkboxStyle()
             if let st, st.cells.count > 1 {
@@ -899,7 +899,7 @@ struct GridPanel: View {
                 .font(.caption).foregroundStyle(.secondary).frame(width: 380, alignment: .leading)
             HStack {
                 Spacer()
-                Button("Reset to defaults") {
+                Button("Reset to Defaults") {
                     store.clearPaneIntervals(window: windowID)
                     store.setPreset(.single, window: windowID); store.setSync(GridSync(), window: windowID)
                 }

@@ -85,7 +85,7 @@ public sealed partial class MainWindow
             sub.Items.Add(item);
         }
         sub.Items.Add(new MenuFlyoutSeparator());
-        var colors = new MenuFlyoutItem { Text = "Flag colors…" };
+        var colors = new MenuFlyoutItem { Text = "Flag Colors…" };
         colors.Click += (_, _) => FlagColorsDialog();
         sub.Items.Add(colors);
         m.Items.Add(sub);
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         }
         if (((int?)v?["count"] ?? 0) > 0)
         {
-            var all = new MenuFlyoutItem { Text = "Unflag all" };
+            var all = new MenuFlyoutItem { Text = "Unflag All" };
             all.Click += (_, _) => FlagEdit(new JsonObject { ["op"] = "clearAll" });
             m.Items.Add(all);
         }
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 8, Width = 320 };
         var list = new StackPanel { Spacing = 4 };
         var error = new TextBlock { Foreground = new SolidColorBrush(Hex("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-        var reset = new Button { Content = "Reset to defaults" };
+        var reset = new Button { Content = "Reset to Defaults" };
         ToolTipService.SetToolTip(reset, "Back to the seven built-in colors; flags in an added color are removed");
         void Fill()
         {
@@ -142,7 +142,7 @@ public sealed partial class MainWindow
         }
         Fill();
         var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = Hex("#FFD600") };
-        var add = new Button { Content = "Add color" };
+        var add = new Button { Content = "Add Color" };
         add.Click += (_, _) =>
         {
             var e = FlagEdit(new JsonObject { ["op"] = "addColor", ["color"] = Hex(picker.Color) });
@@ -161,7 +161,7 @@ public sealed partial class MainWindow
         panel.Children.Add(add);
         panel.Children.Add(error);
         panel.Children.Add(reset);
-        var d = new ContentDialog { Title = "Flag colors", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
+        var d = new ContentDialog { Title = "Flag Colors", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
         await d.ShowAsync();
     }
 }

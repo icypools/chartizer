@@ -599,8 +599,8 @@ pub fn color_keys_json() -> Value {
     }
     let ma: Vec<Value> = (1..=8).map(|i| serde_json::json!({"key": format!("ma{i}"), "title": format!("Moving average {i}")})).collect();
     let se: Vec<Value> = (1..=15).map(|i| serde_json::json!({"key": format!("series{i}"), "title": format!("Color {i}")})).collect();
-    groups.push(serde_json::json!({"group": "Moving averages", "keys": ma}));
-    groups.push(serde_json::json!({"group": "Indicator and compare colors", "keys": se}));
+    groups.push(serde_json::json!({"group": "Moving Averages", "keys": ma}));
+    groups.push(serde_json::json!({"group": "Indicator and Compare Colors", "keys": se}));
     Value::Array(groups)
 }
 

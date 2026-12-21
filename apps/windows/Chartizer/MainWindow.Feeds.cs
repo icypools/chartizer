@@ -158,7 +158,7 @@ public sealed partial class MainWindow
         var def = new RadioMenuFlyoutItem { Text = $"Default: {(string?)m["default"] ?? "first exchange that lists it"}, longest history", IsChecked = current == null, GroupName = "feed" };
         def.Click += (_, _) => SetFeed(sym, null);
         fly.Items.Add(def);
-        foreach (var (key, title) in new[] { ("spot", "Spot"), ("perp", "Perpetual futures") })
+        foreach (var (key, title) in new[] { ("spot", "Spot"), ("perp", "Perpetual Futures") })
         {
             var items = m[key]?.AsArray();
             if (items == null || items.Count == 0) continue;

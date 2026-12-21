@@ -221,7 +221,7 @@ struct OptionChainView: View {
 
     private func columnsPicker(_ o: OptionsState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Columns (each side)").font(.headline)
+            Text("Columns (Each Side)").font(.headline)
             ForEach(OptionColumn.allCases) { col in
                 Toggle(col.title, isOn: Binding(get: { o.columns.contains(col) }, set: { on in
                     var c = o.columns
@@ -236,7 +236,7 @@ struct OptionChainView: View {
                 .help("Index weeklies list many strikes on one side only; hiding them keeps each row a call and a put")
             Text("Empty columns (no volume or open interest from the source) are hidden.").font(.caption).foregroundStyle(.secondary)
             Divider()
-            Button("Reset to defaults") {
+            Button("Reset to Defaults") {
                 o.columns = OptionsState.defaultColumns; o.strikeCount = Defaults.optionStrikes; o.allStrikes = Defaults.optionAllStrikes
                 o.twoSidedOnly = Defaults.optionTwoSidedOnly; o.strategyWidth = Defaults.optionStrategyWidth
             }
@@ -383,11 +383,11 @@ struct StrategyBuilderView: View {
                 }
                 legs(o)
                 HStack {
-                    Menu("Add leg") {
-                        Button("Buy call at the money") { addATM(.call, 1) }
-                        Button("Buy put at the money") { addATM(.put, 1) }
-                        Button("Sell call at the money") { addATM(.call, -1) }
-                        Button("Sell put at the money") { addATM(.put, -1) }
+                    Menu("Add Leg") {
+                        Button("Buy Call at the Money") { addATM(.call, 1) }
+                        Button("Buy Put at the Money") { addATM(.put, 1) }
+                        Button("Sell Call at the Money") { addATM(.call, -1) }
+                        Button("Sell Put at the Money") { addATM(.put, -1) }
                         Button("Buy \(Int(o.strategy.multiplier)) shares") { addATM(.underlying, Int(o.strategy.multiplier)) }
                     }
                     .fixedSize()
@@ -409,7 +409,7 @@ struct StrategyBuilderView: View {
             }
             .padding(12)
         }
-        .alert("Save strategy", isPresented: $saving) {
+        .alert("Save Strategy", isPresented: $saving) {
             TextField("Name", text: $saveName)
             Button("Save") { if !saveName.isEmpty { store.saveStrategy(name: saveName) } }
             Button("Cancel", role: .cancel) {}

@@ -21,7 +21,7 @@
       "n" : 315
     },
     "strat.groups" : {
-      "h" : "67a94abf8a1930cf",
+      "h" : "edab7ea701513f8f",
       "n" : 1
     },
     "strat.later" : {
@@ -37,7 +37,7 @@
       "n" : 431
     },
     "strat.preset" : {
-      "h" : "7e479f2d98c3a8fc",
+      "h" : "968cf3d86aca7dc",
       "n" : 35
     },
     "strat.preset.legs" : {
@@ -61,6 +61,6 @@
       "n" : 1160
     }
   },
-  "now" : 1797822665,
+  "now" : 1797825754,
   "zone" : "America\/New_York"
 }

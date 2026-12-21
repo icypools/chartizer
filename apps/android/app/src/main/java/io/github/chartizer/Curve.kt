@@ -59,7 +59,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
             val m = v
             // The title switches the symbol in place (the chart follows).
             PanelSymbolSwitcher(model, symbol, onPick = { s -> scope.launch { model.load(s, null, demo) } }) {
-                Text(m?.optString("title")?.takeIf { it.isNotEmpty() && it != "null" } ?: "Futures curve", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(m?.optString("title")?.takeIf { it.isNotEmpty() && it != "null" } ?: "Futures Curve", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             m?.optString("subtitle")?.takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Spacer(Modifier.height(12.dp))

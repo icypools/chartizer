@@ -358,14 +358,14 @@ struct WatchlistView: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Menu {
-                        Button("Add section…") { sectionEdit = SectionEdit(old: nil) }
+                        Button("Add Section…") { sectionEdit = SectionEdit(old: nil) }
                     Divider()
                     ForEach(store.watchlists) { w in
                         MenuChoice(w.name, selected: w.id == store.currentList?.id) { store.selectedListID = w.id }
                     }
                     Divider()
-                    Button("New watchlist…") { listNameEdit = ListNameEdit(list: nil, name: "") }
-                    Button("Delete this watchlist", role: .destructive) { store.deleteCurrentList() }
+                    Button("New Watchlist…") { listNameEdit = ListNameEdit(list: nil, name: "") }
+                    Button("Delete This Watchlist", role: .destructive) { store.deleteCurrentList() }
                         .disabled(store.watchlists.count < 2)
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -412,8 +412,8 @@ struct WatchlistView: View {
                                         withAnimation(.spring(duration: 0.25)) { dragList = nil; dragX = 0; dragShift = 0 }
                                     })
                                 .contextMenu {
-                                    Button("Move left") { withAnimation { store.moveList(w.id, by: -1) } }.disabled(k == 0)
-                                    Button("Move right") { withAnimation { store.moveList(w.id, by: 1) } }
+                                    Button("Move Left") { withAnimation { store.moveList(w.id, by: -1) } }.disabled(k == 0)
+                                    Button("Move Right") { withAnimation { store.moveList(w.id, by: 1) } }
                                         .disabled(k == store.watchlists.count - 1)
                                     Divider()
                                     Button("Rename…") { listNameEdit = ListNameEdit(list: w.id, name: w.name) }
@@ -475,27 +475,27 @@ struct WatchlistView: View {
                             .listRowBackground(Capsule().fill(sym == store.selectedSymbol ? Color.accentColor.opacity(0.22) : .clear)
                                 .padding(.horizontal, 4).padding(.vertical, 1))
                             .contextMenu {
-                                Button("Compare with current chart") { store.addCompare(sym) }
+                                Button("Compare with Current Chart") { store.addCompare(sym) }
                                 FlagMenuItems(symbol: sym)
                                 if store.currentList?.isPortfolios == true {
                                     // The Portfolios list follows the saved portfolios: they're edited in their panel.
-                                    Button("Edit portfolio…") { store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio") }
+                                    Button("Edit Portfolio…") { store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio") }
                                 } else {
                                 if FuturesInfo.of(sym) != nil, !ContractChoices.of(sym).isEmpty {
                                     Menu("Contract") { ContractMenuItems(symbol: sym) { store.switchContract(row: sym, to: $0) } }
                                 }
                                 let sections = store.currentList?.sections ?? []
                                 if !sections.isEmpty {
-                                    Menu("Move to section") {
+                                    Menu("Move to Section") {
                                         ForEach(sections, id: \.self) { sec in
                                             Button(sec.capitalized) { store.editCurrentList { $0.move(sym, toSection: sec) } }
                                                 .disabled(store.currentList?.section(of: sym) == sec)
                                         }
                                         Divider()
-                                        Button("End of list") { store.editCurrentList { $0.move(sym, toSection: nil) } }
+                                        Button("End of List") { store.editCurrentList { $0.move(sym, toSection: nil) } }
                                     }
                                 }
-                                Button("Add section above…") { sectionEdit = SectionEdit(old: nil, before: sym) }
+                                Button("Add Section Above…") { sectionEdit = SectionEdit(old: nil, before: sym) }
                                 Divider()
                                 Button("Remove \(SymbolMap.display(sym))") { store.removeSymbol(sym) }
                                 }
@@ -537,13 +537,13 @@ struct WatchlistView: View {
             .contextMenu {
                 // Right-click on empty space in the list (rows have their own menu).
                 if store.currentList?.isPortfolios == true {
-                    Button("New portfolio…") { store.panelRequest = PanelRequest(name: "portfolio") }
+                    Button("New Portfolio…") { store.panelRequest = PanelRequest(name: "portfolio") }
                 } else {
-                Button("Add symbol…") { store.searchForCompare = false; store.searchText = ""; store.showSearch = true }
-                Button("Add section…") { sectionEdit = SectionEdit(old: nil) }
+                Button("Add Symbol…") { store.searchForCompare = false; store.searchText = ""; store.showSearch = true }
+                Button("Add Section…") { sectionEdit = SectionEdit(old: nil) }
                 Divider()
-                Button("New watchlist…") { listNameEdit = ListNameEdit(list: nil, name: "") }
-                if let l = store.currentList { Button("Rename list…") { listNameEdit = ListNameEdit(list: l.id, name: l.name) } }
+                Button("New Watchlist…") { listNameEdit = ListNameEdit(list: nil, name: "") }
+                if let l = store.currentList { Button("Rename List…") { listNameEdit = ListNameEdit(list: l.id, name: l.name) } }
                 }
             }
             // ⌘⌫ removes the selected symbol (as in Finder). A plain Delete did too, so one stray Backspace, say
@@ -560,7 +560,7 @@ struct WatchlistView: View {
         }
         .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
         .sheet(item: $sectionEdit) { e in
-            SectionNameSheet(title: e.old == nil ? "New section" : "Rename section", name: e.old?.capitalized ?? "") { n in
+            SectionNameSheet(title: e.old == nil ? "New Section" : "Rename Section", name: e.old?.capitalized ?? "") { n in
                 if let old = e.old { store.editCurrentList { $0.renameSection(old, to: n) } }
                 else { store.editCurrentList { $0.addSection(n, before: e.before) } }
             }
@@ -571,7 +571,7 @@ struct WatchlistView: View {
                 .onChange(of: g.size.width) { _, w in store.watchlistWidth = w }
         })
         .sheet(item: $listNameEdit) { e in
-            SectionNameSheet(title: e.list == nil ? "New watchlist" : "Rename watchlist", name: e.name, placeholder: "Watchlist name") { n in
+            SectionNameSheet(title: e.list == nil ? "New Watchlist" : "Rename Watchlist", name: e.name, placeholder: "Watchlist name") { n in
                 if let id = e.list { store.renameList(id, to: n) } else { store.addList(n) }
             }
         }
@@ -737,10 +737,10 @@ struct SectionHeader: View {
     @ViewBuilder private var menuItems: some View {
         Button(store.isCollapsed(name) ? "Expand" : "Collapse") { store.toggleCollapsed(name) }
         Button("Rename…") { draft = name.capitalized; renaming = true; focused = true }
-        Button("Add section…") { onEdit(.init(old: nil)) }
+        Button("Add Section…") { onEdit(.init(old: nil)) }
         Divider()
-        Button("Remove section (keep tickers)") { store.editCurrentList { $0.removeSection(name) } }
-        Button("Delete section and its tickers", role: .destructive) { store.editCurrentList { $0.deleteSectionAndTickers(name) } }
+        Button("Remove Section (Keep Tickers)") { store.editCurrentList { $0.removeSection(name) } }
+        Button("Delete Section and Its Tickers", role: .destructive) { store.editCurrentList { $0.deleteSectionAndTickers(name) } }
     }
 
     private func commit() {
@@ -1233,7 +1233,7 @@ struct DetailView: View {
     /// Grid and watchlist, when the bar is too narrow for their buttons.
     private var overflowMenu: some View {
         Menu {
-            Menu("Charts in this window") {
+            Menu("Charts in This Window") {
                 ForEach(GridPreset.presets.flatMap(\.1).prefix(14), id: \.self) { p in
                     MenuChoice(p.count == 1 ? "1 chart" : "\(p.name)  (\(p.count) charts)",
                                selected: store.chartWindows.first { $0.id == windowID }?.preset == p) { store.setPreset(p, window: windowID) }

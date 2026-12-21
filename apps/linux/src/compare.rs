@@ -106,7 +106,7 @@ pub fn add(state: &Shared, ui: &Rc<Ui>, sym: &str) -> bool {
 pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let entry = gtk::Entry::builder().placeholder_text("Symbol or formula, e.g. QQQ or AAPL/MSFT").width_chars(30).build();
     let hint = gtk::Label::builder().label("Drawn in % from the first visible bar. Formulas take + − × ÷ and parentheses.").wrap(true).max_width_chars(36).xalign(0.0).css_classes(["dim-label", "caption"]).build();
-    let clear = gtk::Button::builder().label("Remove all").css_classes(["flat"]).halign(gtk::Align::End).build();
+    let clear = gtk::Button::builder().label("Remove All").css_classes(["flat"]).halign(gtk::Align::End).build();
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     body.append(&entry);
     body.append(&hint);

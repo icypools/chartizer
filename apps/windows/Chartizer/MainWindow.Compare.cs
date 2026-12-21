@@ -24,7 +24,7 @@ public sealed partial class MainWindow
         };
         var add = new Button { Content = "Add", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         add.Click += (_, _) => { if (AddCompare(box.Text)) box.Text = ""; };
-        var clear = new HyperlinkButton { Content = "Remove all", HorizontalAlignment = HorizontalAlignment.Right };
+        var clear = new HyperlinkButton { Content = "Remove All", HorizontalAlignment = HorizontalAlignment.Right };
         clear.Click += (_, _) => { Cmd(new { cmd = "clearCompares" }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, add } };
         var hint = new TextBlock

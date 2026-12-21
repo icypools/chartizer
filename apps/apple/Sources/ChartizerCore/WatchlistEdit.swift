@@ -5,7 +5,7 @@ import SwiftUI
 
 extension Watchlist {
     static func isHeader(_ s: String) -> Bool { s.hasPrefix("###") }
-    /// A section's header row ("###NAME"), as the iOS "New section" prompt appends it.
+    /// A section's header row ("###NAME"), as the iOS "New Section" prompt appends it.
     static func header(_ name: String) -> String { "###" + name.trimmingCharacters(in: .whitespaces).uppercased() }
 
     var sections: [String] { RustCore.call("wlSections", ["symbols": symbols])?["sections"] as? [String] ?? [] }
@@ -126,12 +126,12 @@ struct SearchHitButtons: View {
                             ForEach(list.sections, id: \.self) { s in
                                 Button(s.capitalized) { store.add(symbol, toSection: s); onDone() }
                             }
-                            Button(list.sections.isEmpty ? "Add" : "End of list") { store.add(symbol, toSection: nil); onDone() }
+                            Button(list.sections.isEmpty ? "Add" : "End of List") { store.add(symbol, toSection: nil); onDone() }
                         }
                     }
                     let others = store.watchlists.filter { $0.id != list?.id && !$0.isPortfolios }
                     if !others.isEmpty {
-                        Menu("Other watchlist") {
+                        Menu("Other Watchlist") {
                             ForEach(others) { w in
                                 if w.sections.isEmpty {
                                     Button(w.name) { store.add(symbol, toList: w.id, section: nil); onDone() }
@@ -139,7 +139,7 @@ struct SearchHitButtons: View {
                                 } else {
                                     Menu(w.name) {
                                         ForEach(w.sections, id: \.self) { s in Button(s.capitalized) { store.add(symbol, toList: w.id, section: s); onDone() } }
-                                        Button("End of list") { store.add(symbol, toList: w.id, section: nil); onDone() }
+                                        Button("End of List") { store.add(symbol, toList: w.id, section: nil); onDone() }
                                     }
                                     .disabled(w.symbols.contains(symbol.uppercased()))
                                 }
@@ -155,7 +155,7 @@ struct SearchHitButtons: View {
                 .fixedSize()
                 #endif
                 .tip("Add to watchlist (⌥Return)")
-                .accessibilityLabel("Add to watchlist")
+                .accessibilityLabel("Add to Watchlist")
             }
             Button { if let onCompare { onCompare(symbol) } else { store.addCompare(symbol); onDone() } } label: {
                 Image(systemName: "plus.circle").frame(width: 26, height: 22).contentShape(Rectangle())

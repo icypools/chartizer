@@ -1,7 +1,7 @@
 //! Lines, volume, profiles and panes on the chart as things to click (ChartView's seriesHit, legend and chart menus):
 //! a click selects what it hits (drawn stronger; Delete removes it, the volume and the moving averages too), and the chart's right-click
 //! menu has Delete drawing, "Visual order: <item>" (bring to front / forward, send backward / to back, Reset order),
-//! "Arrange all (front to back)", Remove, Reset chart view and Remove all compares. The core does the hit test and the
+//! "Arrange All (Front to Back)", Remove, Reset chart view and Remove all compares. The core does the hit test and the
 //! order (`seriesAt`, `layers`, `moveLayer`, `removeSeries`); the order is saved in prefs.json "chart.layers".
 
 use crate::{config_dir, settings, Shared, Ui};
@@ -140,7 +140,7 @@ fn moves_menu(key: &str, moves: &Value, custom: bool) -> gio::Menu {
     }
     if custom {
         let reset = gio::Menu::new();
-        let item = gio::MenuItem::new(Some("Reset order"), None);
+        let item = gio::MenuItem::new(Some("Reset Order"), None);
         item.set_action_and_target_value(Some("win.layer-move"), Some(&"reset".to_variant()));
         reset.append_item(&item);
         m.append_section(None, &reset);
@@ -174,7 +174,7 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
     let menu = gio::Menu::new();
     let top = gio::Menu::new();
     if selected_drawing {
-        let item = gio::MenuItem::new(Some("Delete drawing"), None);
+        let item = gio::MenuItem::new(Some("Delete Drawing"), None);
         item.set_action_and_target_value(Some("win.chart-menu"), Some(&"delete-drawing".to_variant()));
         top.append_item(&item);
     }
@@ -192,12 +192,12 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
         all.append_section(None, &rows);
         if custom {
             let reset = gio::Menu::new();
-            let item = gio::MenuItem::new(Some("Reset order"), None);
+            let item = gio::MenuItem::new(Some("Reset Order"), None);
             item.set_action_and_target_value(Some("win.layer-move"), Some(&"reset".to_variant()));
             reset.append_item(&item);
             all.append_section(None, &reset);
         }
-        top.append_submenu(Some("Arrange all (front to back)"), &all);
+        top.append_submenu(Some("Arrange All (Front to Back)"), &all);
     }
     let key = state.borrow().s.chart.selected_series.clone();
     if let Some(k) = key.filter(|k| k.starts_with("cmp:") || k.starts_with("st:") || k.starts_with("ma:") || k == "volume") {
@@ -215,7 +215,7 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
     }
     menu.append_section(None, &top);
     let rest = gio::Menu::new();
-    let item = gio::MenuItem::new(Some("Reset chart view"), None);
+    let item = gio::MenuItem::new(Some("Reset Chart View"), None);
     item.set_action_and_target_value(Some("win.chart-menu"), Some(&"reset-view".to_variant()));
     rest.append_item(&item);
     if let Some(t) = anchor {
@@ -230,7 +230,7 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
         rest.append_item(&item);
     }
     if panes.0 + panes.1 > 0 {
-        for (title, act, can) in [("Move price chart up", "price-up", panes.0 > 0), ("Move price chart down", "price-down", panes.1 > 0)] {
+        for (title, act, can) in [("Move Price Chart Up", "price-up", panes.0 > 0), ("Move Price Chart Down", "price-down", panes.1 > 0)] {
             let item = gio::MenuItem::new(Some(title), None);
             if can {
                 item.set_action_and_target_value(Some("win.chart-menu"), Some(&act.to_variant()));
@@ -241,7 +241,7 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
         }
     }
     if compares {
-        let item = gio::MenuItem::new(Some("Remove all compares"), None);
+        let item = gio::MenuItem::new(Some("Remove All Compares"), None);
         item.set_action_and_target_value(Some("win.chart-menu"), Some(&"clear-compares".to_variant()));
         rest.append_item(&item);
     }

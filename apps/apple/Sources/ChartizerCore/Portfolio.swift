@@ -282,7 +282,7 @@ enum PortfolioEditor {
         }
     }
 
-    /// "Bought on" as the date picker shows it: the calendar day the start names (the core's `start_day`: a start at
+    /// "Bought On" as the date picker shows it: the calendar day the start names (the core's `start_day`: a start at
     /// midnight UTC is that day wherever this device is), at this device's midnight.
     static func startDate(_ start: Date) -> Date {
         guard let day = RustCore.call("pfStartDay", ["start": start.timeIntervalSince1970])?["day"] as? String else { return start }

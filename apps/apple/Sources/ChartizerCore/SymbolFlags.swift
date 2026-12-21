@@ -131,13 +131,13 @@ struct FlagMenuItems: View {
                 }
             }
             Divider()
-            Button("Flag colors…") { store.flagColorsShown = true }
+            Button("Flag Colors…") { store.flagColorsShown = true }
         } label: { Label("Flag", systemImage: "flag") }
         if cur != nil {
             Button { store.unflag(symbol) } label: { Label("Unflag", systemImage: "flag.slash") }
         }
         if !store.flags.isEmpty {
-            Button { store.unflagAll() } label: { Label("Unflag all", systemImage: "flag.slash") }
+            Button { store.unflagAll() } label: { Label("Unflag All", systemImage: "flag.slash") }
         }
     }
 }
@@ -151,7 +151,7 @@ struct FlagColorsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Flag colors").font(.headline)
+            Text("Flag Colors").font(.headline)
             ForEach(store.flagPalette) { c in
                 HStack(spacing: 8) {
                     Circle().fill(Color(hex: c.hex)).frame(width: 14, height: 14)
@@ -165,12 +165,12 @@ struct FlagColorsView: View {
             }
             Divider()
             HStack {
-                ColorPicker("New color", selection: $pick, supportsOpacity: false)
+                ColorPicker("New Color", selection: $pick, supportsOpacity: false)
                 Button("Add") { error = store.editFlags(["op": "addColor", "color": pick.hexString]) }
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
-                Button("Reset to defaults") {
+                Button("Reset to Defaults") {
                     for c in store.flagPalette where c.custom { store.editFlags(["op": "removeColor", "color": c.id]) }
                     error = nil
                 }

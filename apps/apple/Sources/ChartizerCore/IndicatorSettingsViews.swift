@@ -50,7 +50,7 @@ struct MovingAverageEditor: View {
                 }
             }
             Section {
-                Button { add() } label: { Label("Add moving average", systemImage: "plus") }
+                Button { add() } label: { Label("Add Moving Average", systemImage: "plus") }
             }
             Section {
                 DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
@@ -65,12 +65,12 @@ struct MovingAverageEditor: View {
     #else
     private var macBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Moving averages").font(.headline)
+            Text("Moving Averages").font(.headline)
             if store.movingAverages.isEmpty {
                 Text("No moving averages. Add one below.").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(store.movingAverages) { ma in row(ma) }
-            Button { add() } label: { Label("Add moving average", systemImage: "plus") }
+            Button { add() } label: { Label("Add Moving Average", systemImage: "plus") }
             Divider()
             DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
                            save: { IndicatorDefaults.saveAverages(store.movingAverages) },
@@ -146,7 +146,7 @@ struct MovingAverageEditor: View {
     DispatchQueue.main.async { remove() }
 }
 
-/// "Save as my default", "Reset to my default" and "Shipped defaults", the same in every indicator sheet.
+/// "Save as My Default", "Reset to my default" and "Shipped defaults", the same in every indicator sheet.
 struct DefaultButtons: View {
     let hasSaved: Bool
     let save: () -> Void
@@ -156,11 +156,11 @@ struct DefaultButtons: View {
 
     var body: some View {
         HStack {
-            Button(saved ? "Saved" : "Save as my default") { save(); saved = true }
+            Button(saved ? "Saved" : "Save as My Default") { save(); saved = true }
                 .help("New charts and new copies of this indicator start with these settings")
             Menu("Reset") {
-                if hasSaved || saved { Button("To my default") { reset() } }
-                Button("To shipped default") { shipped(); saved = false }
+                if hasSaved || saved { Button("To My Default") { reset() } }
+                Button("To Shipped Default") { shipped(); saved = false }
             }
             .fixedSize()
         }
@@ -193,7 +193,7 @@ struct StudySettings: View {
                     Section { calculation(i, s) }
                 }
                 if s.kind == .vpFixed || s.kind == .vpVisible { Section("Profile") { ProfileSettings(id: id) } }
-                if s.kind == .vwap { Section("Anchor and bands") { VWAPSettings(id: id) } }
+                if s.kind == .vwap { Section("Anchor and Bands") { VWAPSettings(id: id) } }
                 if s.kind == .netVolume { Section("Volume") { NetVolumeSettings(id: id) } }
                 if s.kind != .vpFixed && s.kind != .vpVisible {
                     Section("Lines") { lines(i, s) }
@@ -204,7 +204,7 @@ struct StudySettings: View {
                                    save: { IndicatorDefaults.save(store.studies[id: id]) },
                                    reset: { replace(i, with: store.newStudy(s.kind)) },
                                    shipped: { IndicatorDefaults.clear(s.kind); replace(i, with: store.newStudy(s.kind)) })
-                    Button("Remove indicator", role: .destructive) { removeSafely(s.id) }.foregroundStyle(.red)
+                    Button("Remove Indicator", role: .destructive) { removeSafely(s.id) }.foregroundStyle(.red)
                 } footer: { Text("Your default is used each time you add this indicator.") }
             }
         }
@@ -432,10 +432,10 @@ struct NetVolumeSettings: View {
                 ForEach(NetVolumeOptions.Mode.allCases) { Text($0.title).tag($0) }
             }.labelsHidden()
         }
-        Toggle("Crypto: add up every venue", isOn: Binding(get: { o.allVenues }, set: { v in set { $0.allVenues = v } }))
+        Toggle("Crypto: Add Up Every Venue", isOn: Binding(get: { o.allVenues }, set: { v in set { $0.allVenues = v } }))
         if o.allVenues {
-            Toggle("Include perpetuals", isOn: Binding(get: { o.perps }, set: { v in set { $0.perps = v } }))
-            Toggle("Filter wash trading (outlier venues)", isOn: Binding(get: { o.dropOutliers }, set: { v in set { $0.dropOutliers = v } }))
+            Toggle("Include Perpetuals", isOn: Binding(get: { o.perps }, set: { v in set { $0.perps = v } }))
+            Toggle("Filter Wash Trading (Outlier Venues)", isOn: Binding(get: { o.dropOutliers }, set: { v in set { $0.dropOutliers = v } }))
             Text("Venues").font(.caption).foregroundStyle(.secondary)
             ForEach(CryptoVenue.allCases, id: \.self) { v in
                 Toggle(v.title, isOn: Binding(get: { !o.excluded.contains(v.rawValue) }, set: { on in

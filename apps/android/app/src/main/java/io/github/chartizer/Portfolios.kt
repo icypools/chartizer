@@ -150,14 +150,14 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
             Text(v.optString("weightSummary"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val probs = v.optJSONArray("problems") ?: JSONArray()
             for (i in 0 until probs.length()) Text(probs.getString(i), fontSize = 12.sp, color = pfColor("#F23645"))
-            Text("Start and rules", style = MaterialTheme.typography.titleMedium)
+            Text("Start and Rules", style = MaterialTheme.typography.titleMedium)
             // Typed, from the calendar or a quick date (Dates.kt).
             // The start is a calendar day: the core's startDay (a start at midnight UTC is that day in every zone).
             val startDate = runCatching { java.time.LocalDate.parse(v.optString("startDay")) }.getOrNull() ?: java.time.LocalDate.now().minusYears(1)
-            DateField("Start date", startDate, Modifier.fillMaxWidth()) { d -> if (d.toString() != v.optString("startDay")) edit(JSONObject().put("op", "set").put("id", pid).put("start", d.toString())) }
+            DateField("Start Date", startDate, Modifier.fillMaxWidth()) { d -> if (d.toString() != v.optString("startDay")) edit(JSONObject().put("op", "set").put("id", pid).put("start", d.toString())) }
             var sv by remember(pid, v.optDouble("startValue")) { mutableStateOf(v.optDouble("startValue").toLong().toString()) }
             OutlinedTextField(sv, { sv = it; it.toDoubleOrNull()?.takeIf { x -> x > 0 }?.let { x -> edit(JSONObject().put("op", "set").put("id", pid).put("startValue", x)) } },
-                label = { Text("Starting value") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                label = { Text("Starting Value") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             val opts = v.optJSONArray("rebalanceOptions") ?: JSONArray()
             Text("Rebalance", fontSize = 13.sp)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -168,7 +168,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Reinvest dividends"); Text("Paid into cash on the ex-date (shorts owe them)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Column(Modifier.weight(1f)) { Text("Reinvest Dividends"); Text("Paid into cash on the ex-date (shorts owe them)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Switch(v.optBoolean("dividends"), { edit(JSONObject().put("op", "set").put("id", pid).put("dividends", it)) })
             }
             var curMenu by remember { mutableStateOf(false) }

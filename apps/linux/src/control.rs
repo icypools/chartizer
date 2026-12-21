@@ -1,5 +1,5 @@
 //! AI control (MCP): serves the core's command layer (`chartizer_ffi::control`) to the `chartizer-mcp` bridge over a
-//! Unix socket, only while Settings > "Allow AI control (MCP)" is on (off by default; saved as "aiControl" in
+//! Unix socket, only while Settings > "Allow AI Control (MCP)" is on (off by default; saved as "aiControl" in
 //! prefs.json). The socket (mode 0600, in a 0700 folder) is `$XDG_RUNTIME_DIR/chartizer/control.sock`, else
 //! `<config dir>/chartizer/control.sock`; `CHARTIZER_SOCKET` overrides it. Commands that touch the chart run on the GTK
 //! main thread; network reads run on the connection's thread. Each change an agent makes shows a toast with Undo.
@@ -86,7 +86,7 @@ pub fn settings_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder()
         .description("Lets AI assistants on this computer use Chartizer through the chartizer-mcp bridge. Only this user account can connect; each change can be undone.")
         .build();
-    let row = adw::SwitchRow::builder().use_markup(false).title("Allow AI control (MCP)").active(running()).build();
+    let row = adw::SwitchRow::builder().use_markup(false).title("Allow AI Control (MCP)").active(running()).build();
     row.connect_active_notify(|r| set_enabled(r.is_active()));
     group.add(&row);
     group

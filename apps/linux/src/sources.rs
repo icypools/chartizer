@@ -242,7 +242,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
     rev
 }
 
-/// "Reset to defaults": the shipped order, every broker off (connections are kept).
+/// "Reset to Defaults": the shipped order, every broker off (connections are kept).
 pub fn reset() {
     call(json!({"fn": "brokerResetOrder"}));
 }
@@ -261,10 +261,10 @@ fn run(req: Value, done: impl FnOnce(Value) + 'static) {
 
 /// The Data sources page of the Settings window.
 pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().title("Data sources").name("data-sources").icon_name("network-server-symbolic").build();
+    let page = adw::PreferencesPage::builder().title("Data Sources").name("data-sources").icon_name("network-server-symbolic").build();
     let list = call(json!({"fn": "brokerList"}));
     let group = adw::PreferencesGroup::builder().title("Brokers").description(crate::esc(list["footer"].as_str().unwrap_or(""))).build();
-    let reset_btn = gtk::Button::builder().label("Reset order").valign(gtk::Align::Center).css_classes(["flat"]).build();
+    let reset_btn = gtk::Button::builder().label("Reset Order").valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&reset_btn));
     page.add(&group);
     let rows: Rc<RefCell<Vec<gtk::Widget>>> = Rc::default();
@@ -298,12 +298,12 @@ pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> a
     page
 }
 
-/// The cache folder (financials, events, SEC series, logos, market lists): its size and "Clear cache". Settings,
+/// The cache folder (financials, events, SEC series, logos, market lists): its size and "Clear Cache". Settings,
 /// layouts and watchlists aren't in it.
 fn cache_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder().title("Cache").description("Downloaded financials, chart events, SEC filings and market lists, kept to load faster. Capped in size; the least recently used go first.").build();
-    let row = adw::ActionRow::builder().use_markup(false).title("Cached data").build();
-    let clear = gtk::Button::builder().label("Clear cache").valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
+    let row = adw::ActionRow::builder().use_markup(false).title("Cached Data").build();
+    let clear = gtk::Button::builder().label("Clear Cache").valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     row.add_suffix(&clear);
     let show = {
         let row = row.clone();
@@ -321,7 +321,7 @@ fn cache_group() -> adw::PreferencesGroup {
 }
 
 /// Damaged copies of the user's files kept aside in the settings folder (chartizer_core::userfile: only the newest per
-/// file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear cache" doesn't touch
+/// file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear Cache" doesn't touch
 /// them; AI control can't remove them.
 fn damaged_row() -> adw::ActionRow {
     let ask = |f: &str| chartizer_ffi::call(&json!({"fn": f, "dir": config_dir().display().to_string()}))["text"].as_str().unwrap_or("").to_string();
@@ -355,9 +355,9 @@ fn damaged_row() -> adw::ActionRow {
 fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let st = chartizer_ffi::call(&json!({"fn": "fredStatus"}));
     let group = adw::PreferencesGroup::builder().title("FRED").description(crate::esc(st["blurb"].as_str().unwrap_or(""))).build();
-    let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or("FRED API key")).show_apply_button(true).build();
+    let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or("FRED API Key")).show_apply_button(true).build();
     let remove = gtk::Button::builder().label("Remove").valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
-    let get = gtk::Button::builder().label("Get a free key").valign(gtk::Align::Center).css_classes(["flat"]).build();
+    let get = gtk::Button::builder().label("Get a Free Key").valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&get));
     row.add_suffix(&remove);
     let note = gtk::Label::builder().xalign(0.0).css_classes(["caption", "dim-label"]).margin_top(6).build();
@@ -490,7 +490,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     if r["testedLive"] != true {
         let warn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         warn.append(&gtk::Label::builder().label(l["untested"].as_str().unwrap_or("")).css_classes(["warning", "caption"]).build());
-        warn.append(&gtk::LinkButton::with_label(l["issuesUrl"].as_str().unwrap_or(""), "Report issues on GitHub"));
+        warn.append(&gtk::LinkButton::with_label(l["issuesUrl"].as_str().unwrap_or(""), "Report Issues on GitHub"));
         intro.append(&warn);
     }
     row.add_row(&intro);
@@ -544,7 +544,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     let connect = gtk::Button::builder().label(r["connectLabel"].as_str().unwrap_or("Connect")).css_classes(["suggested-action"]).build();
     buttons.append(&connect);
     let connected = st["state"] != "notSetUp";
-    let test = gtk::Button::builder().label("Test connection").visible(connected).build();
+    let test = gtk::Button::builder().label("Test Connection").visible(connected).build();
     buttons.append(&test);
     let disconnect = gtk::Button::builder().label(format!("Disconnect {title}")).css_classes(["destructive-action"]).visible(connected).build();
     buttons.append(&disconnect);

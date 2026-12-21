@@ -157,10 +157,10 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });
-        var on = new ToggleSwitch { Header = "Sync through a folder", IsOn = (bool?)s?["enabled"] == true };
+        var on = new ToggleSwitch { Header = "Sync Through a Folder", IsOn = (bool?)s?["enabled"] == true };
         panel.Children.Add(on);
         var folder = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
-        var choose = new Button { Content = "Choose folder…" };
+        var choose = new Button { Content = "Choose Folder…" };
         if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, "Set by CHARTIZER_SYNC_DIR"); }
         var folderRow = new Grid { ColumnSpacing = 12 };
         folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -174,7 +174,7 @@ public sealed partial class MainWindow
             TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         };
-        var now = new Button { Content = "Sync now" };
+        var now = new Button { Content = "Sync Now" };
         var statusRow = new Grid { ColumnSpacing = 12 };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -227,12 +227,12 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>"Export settings…" / "Import…" (SyncSettingsSection on the Mac): one JSON file with the watchlists,
+    /// <summary>"Export Settings…" / "Import…" (SyncSettingsSection on the Mac): one JSON file with the watchlists,
     /// layouts, strategies and settings (the core's export_settings / import_settings, the sync's files); an import is
     /// merged item by item, nothing here is dropped.</summary>
     private void AddExportImport(StackPanel panel)
     {
-        var export = new Button { Content = "Export settings…" };
+        var export = new Button { Content = "Export Settings…" };
         var import = new Button { Content = "Import…" };
         var status = new TextBlock
         {

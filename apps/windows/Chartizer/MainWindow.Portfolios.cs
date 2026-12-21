@@ -141,7 +141,7 @@ public sealed partial class MainWindow
             foreach (var p in v["problems"]!.AsArray())
                 editor.Children.Add(new TextBlock { Text = (string)p!, FontSize = 12, Foreground = HexBrush("#F23645"), TextWrapping = TextWrapping.Wrap });
 
-            editor.Children.Add(new TextBlock { Text = "Start and rules", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+            editor.Children.Add(new TextBlock { Text = "Start and Rules", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
             var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
             rules.ColumnDefinitions.Add(new ColumnDefinition());
             rules.ColumnDefinitions.Add(new ColumnDefinition());
@@ -150,10 +150,10 @@ public sealed partial class MainWindow
             // The start is a calendar day (the core's startDay: a start at midnight UTC is that day in every zone),
             // shown at this machine's midnight so the picker doesn't move it to the day before west of UTC.
             var startDay = ((string?)v["startDay"] ?? "");
-            var start = new CalendarDatePicker { Header = "Start date", HorizontalAlignment = HorizontalAlignment.Stretch };
+            var start = new CalendarDatePicker { Header = "Start Date", HorizontalAlignment = HorizontalAlignment.Stretch };
             if (DateTime.TryParseExact(startDay, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var sd)) start.Date = new DateTimeOffset(sd);
             start.DateChanged += (_, e) => { if (e.NewDate is DateTimeOffset d && !syncing) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["start"] = d.ToString("yyyy-MM-dd") }); Render(); } };
-            var sv = new NumberBox { Header = "Starting value", Value = (double?)v["startValue"] ?? 10000, Minimum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1000 };
+            var sv = new NumberBox { Header = "Starting Value", Value = (double?)v["startValue"] ?? 10000, Minimum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1000 };
             sv.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue) && e.NewValue != e.OldValue) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["startValue"] = e.NewValue }); Render(); } };
             var opts = v["rebalanceOptions"]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["title"]!)).ToList();
             var reb = new ComboBox { Header = "Rebalance", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -161,7 +161,7 @@ public sealed partial class MainWindow
             reb.SelectedIndex = Math.Max(0, opts.FindIndex(o => o.Item1 == (string?)v["rebalance"]));
             reb.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["rebalance"] = opts[reb.SelectedIndex].Item1 }); Render(); };
             var curs = v["currencies"]!.AsArray().Select(c => (string)c!).ToList();
-            var bas = new ComboBox { Header = "Base currency", HorizontalAlignment = HorizontalAlignment.Stretch };
+            var bas = new ComboBox { Header = "Base Currency", HorizontalAlignment = HorizontalAlignment.Stretch };
             foreach (var c in curs) bas.Items.Add(c);
             bas.SelectedIndex = Math.Max(0, curs.IndexOf((string?)v["base"] ?? "USD"));
             bas.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["base"] = curs[bas.SelectedIndex] }); Render(); };
@@ -212,7 +212,7 @@ public sealed partial class MainWindow
             }
             catch (System.Text.Json.JsonException) { }
             // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
-            var sectors = new MenuFlyoutSubItem { Text = "Sector baskets" };
+            var sectors = new MenuFlyoutSubItem { Text = "Sector Baskets" };
             foreach (var b in (Call(new JsonObject { ["fn"] = "baskets" })?["baskets"] as JsonArray ?? new JsonArray()).Where(b => (bool?)b?["sector"] == true))
             {
                 var bid = (string?)b!["id"] ?? "";

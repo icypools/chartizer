@@ -5,7 +5,7 @@
 //! Live quotes (CryptoStream.swift, Store's quote polling): the core's stream (`cz_call stream*`) keeps the list's
 //! symbols live (venue websockets for crypto, polling for the rest, faster while the window is in front); a 250 ms
 //! timer reads it, updates each row's price and change in place, and flashes the price that ticked (a rounded patch behind it,
-//! tinted green or red, then half as much, then fading out: the Mac's tickFlash) unless Settings > "Flash price changes" is off.
+//! tinted green or red, then half as much, then fading out: the Mac's tickFlash) unless Settings > "Flash Price Changes" is off.
 //! Debug hooks: CHARTIZER_FLASH=SYMBOL (keeps that row lit for screenshots), CHARTIZER_LIST_SYMBOLS=A,B,C (the current
 //! list shows these symbols, not saved).
 
@@ -65,14 +65,14 @@ pub fn rebuild_menu(state: &Shared, ui: &Rc<Ui>) {
     }
     menu.append_section(Some("Watchlists"), &lists);
     let actions = gio::Menu::new();
-    actions.append(Some("New list…"), Some("win.new-list"));
-    actions.append(Some("Rename list…"), Some("win.rename-list"));
-    actions.append(Some("Move list up"), Some("win.list-up"));
-    actions.append(Some("Move list down"), Some("win.list-down"));
-    actions.append(Some("Delete list"), Some("win.delete-list"));
+    actions.append(Some("New List…"), Some("win.new-list"));
+    actions.append(Some("Rename List…"), Some("win.rename-list"));
+    actions.append(Some("Move List Up"), Some("win.list-up"));
+    actions.append(Some("Move List Down"), Some("win.list-down"));
+    actions.append(Some("Delete List"), Some("win.delete-list"));
     menu.append_section(None, &actions);
     let sec = gio::Menu::new();
-    sec.append(Some("Add section…"), Some("win.add-section"));
+    sec.append(Some("Add Section…"), Some("win.add-section"));
     menu.append_section(None, &sec);
     ui.list_button.set_menu_model(Some(&menu));
     drop(st);
@@ -163,10 +163,10 @@ fn tab_menu(tab: &gtk::Button, k: usize, count: usize, x: f64, y: f64) {
     let menu = gio::Menu::new();
     let moves = gio::Menu::new();
     if k > 0 {
-        moves.append(Some("Move left"), Some("win.list-up"));
+        moves.append(Some("Move Left"), Some("win.list-up"));
     }
     if k + 1 < count {
-        moves.append(Some("Move right"), Some("win.list-down"));
+        moves.append(Some("Move Right"), Some("win.list-down"));
     }
     menu.append_section(None, &moves);
     let rest = gio::Menu::new();
@@ -294,12 +294,12 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     }
     add("new-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "New watchlist", "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":new_id()})));
+        ask_name(ui, "New Watchlist", "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":new_id()})));
     }));
     add("rename-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (id, name) = { let b = st.borrow(); (b.lists.current().id.clone(), b.lists.current().name.clone()) };
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "Rename watchlist", &name, move |n| edit(&st, &ui2, json!({"op":"renameList","id":id,"name":n})));
+        ask_name(ui, "Rename Watchlist", &name, move |n| edit(&st, &ui2, json!({"op":"renameList","id":id,"name":n})));
     }));
     add("delete-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (id, name) = { let b = st.borrow(); (b.lists.current().id.clone(), b.lists.current().name.clone()) };
@@ -321,7 +321,7 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     }));
     add("add-section", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "New section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n})));
+        ask_name(ui, "New Section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n})));
     }));
     {
         // A future's contract menus (toolbar and row): stateful, so the menu marks the contract shown.
@@ -370,13 +370,13 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     add("section-above", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
         let before = s(v);
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "New section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n,"before":before})));
+        ask_name(ui, "New Section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n,"before":before})));
     }));
     add("rename-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
         let old = s(v);
         let (st, ui2) = (st.clone(), ui.clone());
         let o2 = old.clone();
-        ask_name(ui, "Rename section", &old, move |n| edit(&st, &ui2, json!({"op":"renameSection","old":o2,"name":n})));
+        ask_name(ui, "Rename Section", &old, move |n| edit(&st, &ui2, json!({"op":"renameSection","old":o2,"name":n})));
     }));
     add("toggle-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| toggle_collapsed(st, ui, &s(v))));
     add("remove-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"removeSection","name":s(v)}))));
@@ -400,21 +400,21 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
         let top = gio::Menu::new();
         top.append_item(&item(if folded { "Expand" } else { "Collapse" }, "win.toggle-section", sec.into()));
         menu.append_section(None, &top);
-        menu.append_item(&item("Rename section…", "win.rename-section", sec.into()));
-        menu.append_item(&item("Remove header (keep tickers)", "win.remove-section", sec.into()));
-        menu.append_item(&item("Delete section and its tickers", "win.delete-section", sec.into()));
+        menu.append_item(&item("Rename Section…", "win.rename-section", sec.into()));
+        menu.append_item(&item("Remove Header (Keep Tickers)", "win.remove-section", sec.into()));
+        menu.append_item(&item("Delete Section and Its Tickers", "win.delete-section", sec.into()));
         return menu;
     }
     // First, as on the Mac: the row's symbol as a compare line on the chart.
     let compare = gio::Menu::new();
-    compare.append_item(&item("Compare with current chart", "win.compare-row", sym.clone()));
+    compare.append_item(&item("Compare with Current Chart", "win.compare-row", sym.clone()));
     menu.append_section(None, &compare);
     let moves = gio::Menu::new();
     if index > 0 {
-        moves.append_item(&item("Move up", "win.move-row", format!("{index}:{}", index - 1)));
+        moves.append_item(&item("Move Up", "win.move-row", format!("{index}:{}", index - 1)));
     }
     if index + 1 < w.symbols.len() {
-        moves.append_item(&item("Move down", "win.move-row", format!("{index}:{}", index + 2)));
+        moves.append_item(&item("Move Down", "win.move-row", format!("{index}:{}", index + 2)));
     }
     menu.append_section(None, &moves);
     let secs = w.sections();
@@ -426,8 +426,8 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
                 to.append_item(&item(&titlecase(s), "win.to-section", format!("{sym}\n{s}")));
             }
         }
-        to.append_item(&item("End of list", "win.to-section", format!("{sym}\n")));
-        menu.append_submenu(Some("Move to section"), &to);
+        to.append_item(&item("End of List", "win.to-section", format!("{sym}\n")));
+        menu.append_submenu(Some("Move to Section"), &to);
     }
     let sym = sym.clone();
     drop(st);
@@ -439,8 +439,8 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
     }
     menu.append_section(None, &crate::flags::menu_section(&sym));
     let rest = gio::Menu::new();
-    rest.append_item(&item("New section above…", "win.section-above", sym.clone()));
-    rest.append_item(&item("Remove from watchlist", "win.remove-symbol", sym.clone()));
+    rest.append_item(&item("New Section Above…", "win.section-above", sym.clone()));
+    rest.append_item(&item("Remove from Watchlist", "win.remove-symbol", sym.clone()));
     menu.append_section(None, &rest);
     menu
 }
@@ -542,10 +542,10 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     vb.set_margin_bottom(10);
     vb.set_margin_start(10);
     vb.set_margin_end(10);
-    let entry = gtk::Entry::builder().placeholder_text("Symbol or formula").width_chars(20).build();
+    let entry = gtk::Entry::builder().placeholder_text("Symbol or Formula").width_chars(20).build();
     let sections = gtk::DropDown::from_strings(&[]);
     let add = gtk::Button::builder().label("Add").css_classes(["suggested-action"]).build();
-    vb.append(&gtk::Label::builder().label("Add to watchlist").xalign(0.0).css_classes(["heading"]).build());
+    vb.append(&gtk::Label::builder().label("Add to Watchlist").xalign(0.0).css_classes(["heading"]).build());
     vb.append(&entry);
     vb.append(&sections);
     vb.append(&add);
@@ -555,7 +555,7 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
         pop.connect_show(move |_| {
             let secs = state.borrow().lists.current().sections();
             let mut items: Vec<String> = secs.iter().map(|s| format!("In {}", titlecase(s))).collect();
-            items.push("At the end".into());
+            items.push("At the End".into());
             let refs: Vec<&str> = items.iter().map(String::as_str).collect();
             sections.set_model(Some(&gtk::StringList::new(&refs)));
             sections.set_selected(0);
@@ -682,7 +682,7 @@ pub fn change_markup(q: &Quote, dark: bool) -> String {
     }
 }
 
-/// The line under a ticker: "Corn · Dec 2026" for futures (Settings > "Show futures names"), else the name the core
+/// The line under a ticker: "Corn · Dec 2026" for futures (Settings > "Show Futures Names"), else the name the core
 /// knows ("" until a quote brought it).
 pub fn subtitle(state: &Shared, symbol: &str) -> String {
     let show = state.borrow().s.prefs.show_futures_names;
@@ -791,7 +791,7 @@ pub fn stream_set(state: &Shared, ui: &Rc<Ui>) {
     }
 }
 
-/// After a prefs change: tells the stream when "Flash price changes" changed (not on every other setting).
+/// After a prefs change: tells the stream when "Flash Price Changes" changed (not on every other setting).
 pub fn sync_flash(state: &Shared, ui: &Rc<Ui>) {
     let flash = state.borrow().s.prefs.flash_ticks;
     if LAST_FLASH.with(|f| f.get()) != Some(flash) {

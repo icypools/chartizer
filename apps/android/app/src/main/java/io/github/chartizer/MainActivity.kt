@@ -594,7 +594,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                             DropdownMenuItem(text = { Text(t) }, leadingIcon = { CheckMark(t == currentType) }, onClick = { typeMenu = false; model.edit { Core.lib.cz_chart_set_type(it, i) }; model.afterSettingsChange() })
                         }
                         HorizontalDivider()
-                        DropdownMenuItem(text = { Text("Style settings…") }, onClick = { typeMenu = false; styleSheet = true })
+                        DropdownMenuItem(text = { Text("Style Settings…") }, onClick = { typeMenu = false; styleSheet = true })
                     }
                 }
                 IconButton(onClick = { studySheet = true }) { Icon(Icons.Filled.Functions, "Indicators") }
@@ -618,10 +618,10 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         val applies = remember(panelSym) { call(JSONObject().put("fn", "panelsFor").put("symbol", panelSym))?.let { runCatching { JSONObject(it) }.getOrNull() } }
                         DropdownMenuItem(text = { Text("Options") }, leadingIcon = { Icon(Icons.Filled.Functions, null) }, enabled = applies?.optBoolean("options", true) ?: true, onClick = { moreMenu = false; options = true })
                         if (applies?.optBoolean("curve") == true) {
-                            DropdownMenuItem(text = { Text("Futures curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
+                            DropdownMenuItem(text = { Text("Futures Curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
                         }
                         DropdownMenuItem(text = { Text("Financials") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, enabled = applies?.optBoolean("financials", true) ?: true, onClick = { moreMenu = false; financials = true })
-                        DropdownMenuItem(text = { Text("Arrange all, front to back") }, leadingIcon = { Icon(Icons.Filled.Layers, null) }, onClick = { moreMenu = false; arrange = true })
+                        DropdownMenuItem(text = { Text("Arrange All, Front to Back") }, leadingIcon = { Icon(Icons.Filled.Layers, null) }, onClick = { moreMenu = false; arrange = true })
                         // The Mac's chart-menu items, touch-adapted: anchor at the crosshair's bar (long-press shows it).
                         model.cmd("hoverTime")?.let { JSONObject(it).optDouble("time") }?.takeIf { !it.isNaN() }?.let { t ->
                             val intraday = model.interval.lastOrNull()?.isLowerCase() == true
@@ -632,10 +632,10 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         val stack = model.menuTool("list_panes", JSONObject(), save = false)?.optJSONArray("result")
                         if (stack != null && stack.length() > 1) {
                             val at = (0 until stack.length()).indexOfFirst { stack.getJSONObject(it).optString("id") == "price" }
-                            DropdownMenuItem(text = { Text("Move price chart up") }, enabled = at > 0, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "up")) })
-                            DropdownMenuItem(text = { Text("Move price chart down") }, enabled = at < stack.length() - 1, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "down")) })
+                            DropdownMenuItem(text = { Text("Move Price Chart Up") }, enabled = at > 0, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "up")) })
+                            DropdownMenuItem(text = { Text("Move Price Chart Down") }, enabled = at < stack.length() - 1, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "down")) })
                         }
-                        DropdownMenuItem(text = { Text("Indicator and average settings") }, leadingIcon = { Icon(Icons.Filled.Tune, null) }, onClick = { moreMenu = false; settingsPage = 1 })
+                        DropdownMenuItem(text = { Text("Indicator and Average Settings") }, leadingIcon = { Icon(Icons.Filled.Tune, null) }, onClick = { moreMenu = false; settingsPage = 1 })
                     }
                     LayoutMenu(model, demo, layoutMenu) { layoutMenu = false }
                 }
@@ -789,7 +789,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // The earnings and dividend bubbles: switched like an indicator (prefs.json "chart.events").
                 val bubbles = model.prefs.optBoolean("chart.events", true)
-                FilterChip(selected = bubbles, onClick = { model.setPref(JSONObject().put("chart.events", !bubbles)) }, label = { Text("Earnings & dividends") })
+                FilterChip(selected = bubbles, onClick = { model.setPref(JSONObject().put("chart.events", !bubbles)) }, label = { Text("Earnings & Dividends") })
                 model.studyList.forEach { (short, name) ->
                     val on = short.uppercase() in model.studies
                     FilterChip(selected = on, onClick = {

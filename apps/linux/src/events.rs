@@ -107,7 +107,7 @@ pub fn card(ui: &Rc<Ui>, spot: &Value, x: f64, y: f64) -> gtk::Popover {
     let value = spot["value"].as_f64();
     let est = spot["estimate"].as_f64();
     match kind {
-        "dividend" => row("Amount per share", value.map(|v| format!("{v:.4}").trim_end_matches('0').trim_end_matches('.').to_string()).unwrap_or("n/a".into()), None),
+        "dividend" => row("Amount per Share", value.map(|v| format!("{v:.4}").trim_end_matches('0').trim_end_matches('.').to_string()).unwrap_or("n/a".into()), None),
         "upcoming" => {}
         _ => {
             row("EPS reported", value.map(fmt).unwrap_or("n/a".into()), None);

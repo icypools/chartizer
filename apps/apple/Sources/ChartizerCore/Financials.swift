@@ -80,7 +80,7 @@ actor FinancialsProvider {
         return RustFinancials.financials(o)
     }
 
-    /// "Clear cache": the copies kept in memory go too.
+    /// "Clear Cache": the copies kept in memory go too.
     func forget() { cache.removeAll() }
 
     func load(_ raw: String) async throws -> Financials {
@@ -245,20 +245,20 @@ struct EventDetailView: View {
 
     @ViewBuilder private func estimate(_ e: Estimate?, fmt: (Double?) -> String) -> some View {
         row("Average", fmt(e?.avg))
-        row("Low – high", e?.low != nil || e?.high != nil ? "\(fmt(e?.low)) – \(fmt(e?.high))" : "n/a")
+        row("Low – High", e?.low != nil || e?.high != nil ? "\(fmt(e?.low)) – \(fmt(e?.high))" : "n/a")
         row("Analysts", e?.count.map(String.init) ?? "n/a")
     }
 
     @ViewBuilder private var dividend: some View {
         Text(date > Date() ? "Upcoming dividend" : "Dividend").font(.headline).foregroundStyle(accent)
         Divider()
-        row("Ex-dividend date", day(date))
-        row("Amount per share", amount.map { String(format: "%.4g", $0) } ?? "n/a")
+        row("Ex-Dividend Date", day(date))
+        row("Amount per Share", amount.map { String(format: "%.4g", $0) } ?? "n/a")
         if let ex = fin?.exDividendDate, abs(ex.timeIntervalSince(date)) < 4 * 86400, let pay = fin?.dividendPayDate {
-            row("Payment date", utcDay(pay))
+            row("Payment Date", utcDay(pay))
         }
-        if let y = fin?.dividendYield { row("Current yield", String(format: "%.2f%%", y * 100)) }
-        if let r = fin?.dividendRate { row("Annual rate", String(format: "%.2f", r)) }
+        if let y = fin?.dividendYield { row("Current Yield", String(format: "%.2f%%", y * 100)) }
+        if let r = fin?.dividendRate { row("Annual Rate", String(format: "%.2f", r)) }
     }
 }
 

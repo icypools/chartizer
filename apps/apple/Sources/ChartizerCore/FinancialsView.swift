@@ -180,10 +180,10 @@ struct FinancialsView: View {
                     ("Dividend yield", f.dividendYield.map { String(format: "%.2f%%", $0 * 100) }),
                     ("Annual dividend", f.dividendRate.map { String(format: "%.2f", $0) }),
                     ("Payout ratio", f.payoutRatio.map { String(format: "%.0f%%", $0 * 100) }),
-                    ("Ex-dividend date", f.exDividendDate.map(utcDay)),
-                    ("Payment date", f.dividendPayDate.map(utcDay)),
+                    ("Ex-Dividend Date", f.exDividendDate.map(utcDay)),
+                    ("Payment Date", f.dividendPayDate.map(utcDay)),
                 ]
-                // A row on the Mac and iPad; on a phone a grid (five in a row wrapped "Ex-dividend date" over three lines).
+                // A row on the Mac and iPad; on a phone a grid (five in a row wrapped "Ex-Dividend Date" over three lines).
                 let cell = { (item: (String, String?)) in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.0).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -201,7 +201,7 @@ struct FinancialsView: View {
                 // Adjusted: per today's share. As paid: the amount per share on the day, before later splits
                 // (and spinoffs the data books as splits) are applied.
                 let relevant = splits.filter { s in dividends.contains { $0.time < s.date } }
-                MetricCard(title: "Dividends per share", bases: relevant.isEmpty ? [] : ["Adjusted", "As paid"],
+                MetricCard(title: "Dividends per Share", bases: relevant.isEmpty ? [] : ["Adjusted", "As paid"],
                            format: { String(format: "%.2f", $0) },
                            groups: { annual, basis in Self.dividendGroups(basis == 1 ? Self.asPaid(dividends, splits: splits) : dividends, annual: annual) },
                            note: { _, basis in
@@ -224,7 +224,7 @@ struct FinancialsView: View {
                            surprise: { _, _ in false })
                 card("Recent dividends") {
                     Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
-                        GridRow { Text("Ex-date").foregroundStyle(.secondary); Text("Amount").foregroundStyle(.secondary); Text("") }
+                        GridRow { Text("Ex-Date").foregroundStyle(.secondary); Text("Amount").foregroundStyle(.secondary); Text("") }
                         let sp = Set(Self.specials(dividends).map(\.time))
                         ForEach(Array(dividends.suffix(8).reversed().enumerated()), id: \.offset) { _, d in
                             GridRow {
@@ -814,7 +814,7 @@ struct StatementsTab: View {
         ]
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Income statement").font(.headline)
+                Text("Income Statement").font(.headline)
                 Spacer()
                 Picker("", selection: $annual) { Text("Quarterly").tag(false); Text("Annual").tag(true) }.pickerStyle(.segmented).labelsHidden().fixedSize()
             }

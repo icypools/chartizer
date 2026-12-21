@@ -87,7 +87,7 @@ enum ChartTimeZone {
         return offset(tz, at: d)
     }
 
-    /// The second zone shown under the chart's own: this device's, when "Also show my time zone" is on and it
+    /// The second zone shown under the chart's own: this device's, when "Also Show My Time Zone" is on and it
     /// differs from the chart's zone (intraday only). Nil when there's nothing extra to show.
     static func second(_ setting: String, symbol: String, showLocal: Bool, intraday: Bool) -> TimeZone? {
         guard showLocal, intraday else { return nil }
@@ -206,7 +206,7 @@ struct TimeZoneCornerButton: View {
             #if os(iOS)
             NavigationStack {
                 TimeZonePicker(symbol: symbol, onDone: { show = false }).padding(.horizontal)
-                    .navigationTitle("Time zone").navigationBarTitleDisplayMode(.inline)
+                    .navigationTitle("Time Zone").navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("Done") { show = false } }
             }
             .environment(store)
@@ -225,19 +225,19 @@ struct TimeZoneSettingRow: View {
         let sym = store.selectedSymbol ?? ""
         #if os(iOS)
         NavigationLink {
-            TimeZonePicker(symbol: sym).padding(.horizontal).navigationTitle("Time zone")
+            TimeZonePicker(symbol: sym).padding(.horizontal).navigationTitle("Time Zone")
         } label: {
-            LabeledContent("Time zone", value: ChartTimeZone.title(store.chartTimeZone, symbol: sym))
+            LabeledContent("Time Zone", value: ChartTimeZone.title(store.chartTimeZone, symbol: sym))
         }
-        Toggle("Also show my time zone", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
+        Toggle("Also Show My Time Zone", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
         #else
-        LabeledContent("Time zone") {
+        LabeledContent("Time Zone") {
             Button(ChartTimeZone.title(store.chartTimeZone, symbol: sym)) { show = true }
                 .popover(isPresented: $show) {
                     TimeZonePicker(symbol: sym, onDone: { show = false }).frame(width: 340, height: 440).environment(store)
                 }
         }
-        Toggle("Also show my time zone", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
+        Toggle("Also Show My Time Zone", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
             .help("A second row on the time axis and crosshair with the same times in this device's zone (intraday)")
         #endif
     }

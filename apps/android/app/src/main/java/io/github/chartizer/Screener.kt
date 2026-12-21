@@ -34,7 +34,7 @@ private fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.len
 private data class DraftFilter(val field: String, val min: String = "", val max: String = "", val values: List<String> = emptyList())
 
 private data class Draft(
-    val id: String? = null, val name: String = "New screen", val builtin: Boolean = false, val universe: String = "us_stocks",
+    val id: String? = null, val name: String = "New Screen", val builtin: Boolean = false, val universe: String = "us_stocks",
     val sort: String? = null, val desc: Boolean = true, val filters: List<DraftFilter> = emptyList(),
     /** The bars the technical filters are worked out on: "1h", "1d", "1w", "1q" or "1y". */
     val timeframe: String = "1d",
@@ -149,13 +149,13 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (d != null) IconButton(onClick = { if (editing && results != null) { editing = false; runs++ } else { draft = null; editing = false; results = null; message = null } }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Text(if (d == null) "Screener" else d.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (d == null) IconButton(onClick = { draft = Draft(); editing = true; results = null; message = null }) { Icon(Icons.Filled.Add, "New screen") }
+                if (d == null) IconButton(onClick = { draft = Draft(); editing = true; results = null; message = null }) { Icon(Icons.Filled.Add, "New Screen") }
                 else if (!editing) {
                     var listMenu by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { listMenu = true }, enabled = (results?.optInt("count") ?: 0) > 0) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add the matches to a watchlist") }
                         DropdownMenu(listMenu, { listMenu = false }) {
-                            DropdownMenuItem(text = { Text("New watchlist from the matches") }, onClick = { listMenu = false; addMatches(null) })
+                            DropdownMenuItem(text = { Text("New Watchlist from the Matches") }, onClick = { listMenu = false; addMatches(null) })
                             HorizontalDivider()
                             for (l in runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects()) {
                                 if (l.optString("name").equals("Portfolios", true)) continue
@@ -181,10 +181,10 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                 }
                 if (saved.isNotEmpty()) {
                     var confirm by remember { mutableStateOf(false) }
-                    TextButton(onClick = { confirm = true }) { Text("Reset to defaults") }
+                    TextButton(onClick = { confirm = true }) { Text("Reset to Defaults") }
                     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
                         title = { Text("Delete every saved screen?") }, text = { Text("The built-in screens stay.") },
-                        confirmButton = { TextButton(onClick = { confirm = false; message = model.screenEdit(JSONObject().put("op", "reset")); tick++ }) { Text("Delete them") } },
+                        confirmButton = { TextButton(onClick = { confirm = false; message = model.screenEdit(JSONObject().put("op", "reset")); tick++ }) { Text("Delete Them") } },
                         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
                 }
                 return@Column
@@ -235,7 +235,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                 var addMenu by remember { mutableStateOf(false) }
                 var group by remember { mutableStateOf<String?>(null) }
                 Box {
-                    OutlinedButton(onClick = { addMenu = true; group = null }) { Text("Add filter") }
+                    OutlinedButton(onClick = { addMenu = true; group = null }) { Text("Add Filter") }
                     DropdownMenu(addMenu, { addMenu = false }) {
                         val used = d.filters.map { it.field }
                         val g = group
@@ -255,7 +255,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                             for (f in sortable) DropdownMenuItem(text = { Text(name(f)) }, leadingIcon = { CheckMark(f.optString("id") == d.sort) }, onClick = { sortMenu = false; draft = d.copy(sort = f.optString("id")) })
                         }
                     }
-                    FilterChip(selected = d.desc, onClick = { draft = d.copy(desc = !d.desc) }, label = { Text(if (d.desc) "Highest first" else "Lowest first") })
+                    FilterChip(selected = d.desc, onClick = { draft = d.copy(desc = !d.desc) }, label = { Text(if (d.desc) "Highest First" else "Lowest first") })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { editing = false; runs++ }) { Text("Run") }

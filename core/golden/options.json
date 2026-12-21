@@ -319,7 +319,7 @@
   "presets" : [
     {
       "blurb" : "Bullish; risk limited to the premium",
-      "group" : "Single legs",
+      "group" : "Single Legs",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -334,7 +334,7 @@
     },
     {
       "blurb" : "Bearish; risk limited to the premium",
-      "group" : "Single legs",
+      "group" : "Single Legs",
       "icon" : "arrow.down.right",
       "legs" : [
         [
@@ -349,7 +349,7 @@
     },
     {
       "blurb" : "Bearish to flat; collects premium, unlimited risk",
-      "group" : "Single legs",
+      "group" : "Single Legs",
       "icon" : "arrow.down.right",
       "legs" : [
         [
@@ -364,7 +364,7 @@
     },
     {
       "blurb" : "Bullish to flat; collects premium, may buy the shares",
-      "group" : "Single legs",
+      "group" : "Single Legs",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -379,7 +379,7 @@
     },
     {
       "blurb" : "Own the shares, sell an out-of-the-money call for income",
-      "group" : "With shares",
+      "group" : "With Shares",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -401,7 +401,7 @@
     },
     {
       "blurb" : "Own the shares, buy a put as insurance",
-      "group" : "With shares",
+      "group" : "With Shares",
       "icon" : "shield",
       "legs" : [
         [
@@ -423,7 +423,7 @@
     },
     {
       "blurb" : "Shares with a bought put paid for by a sold call",
-      "group" : "With shares",
+      "group" : "With Shares",
       "icon" : "shield",
       "legs" : [
         [
@@ -452,7 +452,7 @@
     },
     {
       "blurb" : "Moderately bullish debit spread",
-      "group" : "Vertical spreads",
+      "group" : "Vertical Spreads",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -474,7 +474,7 @@
     },
     {
       "blurb" : "Moderately bearish debit spread",
-      "group" : "Vertical spreads",
+      "group" : "Vertical Spreads",
       "icon" : "arrow.down.right",
       "legs" : [
         [
@@ -496,7 +496,7 @@
     },
     {
       "blurb" : "Bullish credit spread below the price",
-      "group" : "Vertical spreads",
+      "group" : "Vertical Spreads",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -518,7 +518,7 @@
     },
     {
       "blurb" : "Bearish credit spread above the price",
-      "group" : "Vertical spreads",
+      "group" : "Vertical Spreads",
       "icon" : "arrow.down.right",
       "legs" : [
         [
@@ -672,7 +672,7 @@
     },
     {
       "blurb" : "Range-bound credit with limited risk",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.left.and.right",
       "legs" : [
         [
@@ -708,7 +708,7 @@
     },
     {
       "blurb" : "A move out of the range, limited risk",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.up.and.down",
       "legs" : [
         [
@@ -744,7 +744,7 @@
     },
     {
       "blurb" : "Pinned near the price, credit with limited risk",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.left.and.right",
       "legs" : [
         [
@@ -780,7 +780,7 @@
     },
     {
       "blurb" : "Pinned near the middle strike, cheap debit",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.left.and.right",
       "legs" : [
         [
@@ -809,7 +809,7 @@
     },
     {
       "blurb" : "Same as a call butterfly, with puts",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.left.and.right",
       "legs" : [
         [
@@ -838,7 +838,7 @@
     },
     {
       "blurb" : "Butterfly with a wider upper wing: little or no risk below",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.left.and.right",
       "legs" : [
         [
@@ -867,7 +867,7 @@
     },
     {
       "blurb" : "Range-bound debit spread with calls",
-      "group" : "Butterflies and condors",
+      "group" : "Butterflies and Condors",
       "icon" : "arrow.left.and.right",
       "legs" : [
         [
@@ -991,7 +991,7 @@
     },
     {
       "blurb" : "Acts like owning shares",
-      "group" : "Synthetics and combos",
+      "group" : "Synthetics and Combos",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -1013,7 +1013,7 @@
     },
     {
       "blurb" : "Acts like shorting shares",
-      "group" : "Synthetics and combos",
+      "group" : "Synthetics and Combos",
       "icon" : "arrow.down.right",
       "legs" : [
         [
@@ -1035,7 +1035,7 @@
     },
     {
       "blurb" : "Bullish: sells a put to buy a call",
-      "group" : "Synthetics and combos",
+      "group" : "Synthetics and Combos",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -1057,7 +1057,7 @@
     },
     {
       "blurb" : "Short put plus a bear call spread; no risk above",
-      "group" : "Synthetics and combos",
+      "group" : "Synthetics and Combos",
       "icon" : "arrow.up.right",
       "legs" : [
         [
@@ -1086,7 +1086,7 @@
     },
     {
       "blurb" : "Price stays near the strike; sells near, buys later",
-      "group" : "Time spreads",
+      "group" : "Time Spreads",
       "icon" : "calendar",
       "legs" : [
         [
@@ -1108,7 +1108,7 @@
     },
     {
       "blurb" : "Same as a call calendar, with puts",
-      "group" : "Time spreads",
+      "group" : "Time Spreads",
       "icon" : "calendar",
       "legs" : [
         [
@@ -1130,7 +1130,7 @@
     },
     {
       "blurb" : "Calendar with a higher short strike: mildly bullish",
-      "group" : "Time spreads",
+      "group" : "Time Spreads",
       "icon" : "calendar",
       "legs" : [
         [

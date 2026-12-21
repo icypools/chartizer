@@ -93,7 +93,7 @@ fun FeedChip(model: ChartModel, demo: Boolean) {
                 val current = if (m.isNull("current")) null else m.getString("current")
                 val def = if (m.isNull("default")) "first exchange that lists it" else m.getString("default")
                 DropdownMenuItem(text = { Text("Default: $def, longest history") }, leadingIcon = { CheckMark(current == null) }, onClick = { choose(null) })
-                for ((key, title) in listOf("spot" to "Spot", "perp" to "Perpetual futures")) {
+                for ((key, title) in listOf("spot" to "Spot", "perp" to "Perpetual Futures")) {
                     val items = m.optJSONArray(key) ?: continue
                     if (items.length() == 0) continue
                     HorizontalDivider()

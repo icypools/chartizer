@@ -2692,7 +2692,7 @@
     "inputSchema" : {
       "properties" : {
         "averages" : {
-          "description" : "Moving averages",
+          "description" : "Moving Averages",
           "items" : {
             "type" : "object"
           },

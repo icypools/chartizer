@@ -98,7 +98,7 @@ public sealed partial class MainWindow
             Text = (string?)st?["blurb"] ?? "", TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
         });
-        var box = new PasswordBox { Header = (string?)st?["title"] ?? "FRED API key", PlaceholderText = (string?)st?["placeholder"] ?? "" };
+        var box = new PasswordBox { Header = (string?)st?["title"] ?? "FRED API Key", PlaceholderText = (string?)st?["placeholder"] ?? "" };
         var note = new TextBlock { Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         var save = new Button { Content = "Save" };
         var remove = new Button { Content = "Remove" };
@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(save);
         buttons.Children.Add(remove);
-        buttons.Children.Add(new HyperlinkButton { Content = "Get a free key", NavigateUri = new Uri((string?)st?["keyPage"] ?? "https://fredaccount.stlouisfed.org/apikeys") });
+        buttons.Children.Add(new HyperlinkButton { Content = "Get a Free Key", NavigateUri = new Uri((string?)st?["keyPage"] ?? "https://fredaccount.stlouisfed.org/apikeys") });
         p.Children.Add(box);
         p.Children.Add(buttons);
         p.Children.Add(note);
@@ -290,7 +290,7 @@ public sealed partial class MainWindow
     /// <summary>The Settings dialog's way in: closes it, then opens Data sources (one dialog at a time).</summary>
     private void AddDataSourcesEntry(StackPanel panel)
     {
-        var b = new Button { Content = "Data sources (brokers, FRED key)…", Margin = new Thickness(0, 8, 0, 0) };
+        var b = new Button { Content = "Data Sources (Brokers, FRED Key)…", Margin = new Thickness(0, 8, 0, 0) };
         b.Click += (_, _) => { pendingDataSources = true; prefsDialog?.Hide(); };
         panel.Children.Add(b);
     }
@@ -302,7 +302,7 @@ public sealed partial class MainWindow
         var size = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
         void Show() => size.Text = (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "cacheStatus" }.ToJsonString()))?["text"] ?? "";
         Show();
-        var clear = new Button { Content = "Clear cache" };
+        var clear = new Button { Content = "Clear Cache" };
         clear.Click += (_, _) => { Native.Call(new JsonObject { ["fn"] = "cacheClear" }.ToJsonString()); Show(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
         row.Children.Add(new TextBlock { Text = "Cache", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
@@ -314,7 +314,7 @@ public sealed partial class MainWindow
 
     /// <summary>Damaged copies of the user's files kept aside in the settings folder (chartizer_core::userfile: only the
     /// newest per file, gone after 30 days): a line while any is left, and Remove after a confirmation (a flyout: the
-    /// Settings dialog is already a ContentDialog). "Clear cache" doesn't touch them; AI control can't remove them.</summary>
+    /// Settings dialog is already a ContentDialog). "Clear Cache" doesn't touch them; AI control can't remove them.</summary>
     private static void AddDamagedFilesRow(StackPanel panel)
     {
         string Ask(string fn) => (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = fn, ["dir"] = ConfigDir }.ToJsonString()))?["text"] ?? "";
@@ -362,10 +362,10 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 8, MinWidth = 480 };
         var dlg = new ContentDialog
         {
-            Title = "Data sources",
+            Title = "Data Sources",
             Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
             PrimaryButtonText = "Done",
-            SecondaryButtonText = "Reset order",
+            SecondaryButtonText = "Reset Order",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };
@@ -444,7 +444,7 @@ public sealed partial class MainWindow
         {
             var warn = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             warn.Children.Add(new TextBlock { Text = (string?)list["untested"] ?? "", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Orange) });
-            warn.Children.Add(new HyperlinkButton { Content = "Report issues on GitHub", NavigateUri = new Uri((string?)list["issuesUrl"] ?? "https://github.com") });
+            warn.Children.Add(new HyperlinkButton { Content = "Report Issues on GitHub", NavigateUri = new Uri((string?)list["issuesUrl"] ?? "https://github.com") });
             body.Children.Add(warn);
         }
 
@@ -484,7 +484,7 @@ public sealed partial class MainWindow
         var finish = new Button { Content = "Finish", Visibility = code.Visibility, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var connect = new Button { Content = (string?)r["connectLabel"] ?? "Connect", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var connected = (string?)st?["state"] != "notSetUp";
-        var test = new Button { Content = "Test connection", Visibility = connected ? Visibility.Visible : Visibility.Collapsed };
+        var test = new Button { Content = "Test Connection", Visibility = connected ? Visibility.Visible : Visibility.Collapsed };
         var disconnect = new Button { Content = $"Disconnect {title}", Visibility = test.Visibility };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(connect); buttons.Children.Add(test); buttons.Children.Add(disconnect);

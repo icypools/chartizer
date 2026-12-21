@@ -1,6 +1,6 @@
 //! The timeframe controls (TimeframePicker.swift): the starred timeframes as chips beside a button whose popover lists
 //! all of them, grouped (Minutes, Hours, Days, Weeks, Months), each with a star. A click on a row switches the chart;
-//! a click on a star stars or unstars it. A group's heading folds it; "Add timeframe" at the bottom adds one of the
+//! a click on a star stars or unstars it. A group's heading folds it; "Add Timeframe" at the bottom adds one of the
 //! person's own (any whole number of minutes, hours, days, weeks or months), which has a remove button. Stars,
 //! added timeframes and folded groups are saved to prefs.json ("tf.favorites", "tf.custom", "tf.collapsed"); Reset
 //! to defaults restores the shipped ones. Debug hook: CHARTIZER_POPUP=timeframes opens the popover.
@@ -226,7 +226,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             }
         });
     }
-    add_row.append(&gtk::Label::builder().label("Add timeframe").css_classes(["caption-heading", "dim-label"]).build());
+    add_row.append(&gtk::Label::builder().label("Add Timeframe").css_classes(["caption-heading", "dim-label"]).build());
     add_row.append(&count);
     add_row.append(&unit);
     add_row.append(&add);

@@ -39,7 +39,7 @@ fn volume_and_averages_through_the_indicator_tools() {
     // Listed with the library, and on the chart as indicators.
     let types = go(&mut s, "list_indicator_types", json!({}));
     let names: Vec<&str> = types["result"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(&names[..2], ["Moving averages", "Volume"]);
+    assert_eq!(&names[..2], ["Moving Averages", "Volume"]);
     assert_eq!(ids(&mut s), ["ma", "volume"]);
 
     // Remove the volume by name: undoable.
@@ -56,7 +56,7 @@ fn volume_and_averages_through_the_indicator_tools() {
     go(&mut s, "remove_indicator", json!({"id": "ma"}));
     assert!(s.averages.is_empty());
     assert_eq!(ids(&mut s), ["volume"]);
-    let r = go(&mut s, "add_indicator", json!({"name": "Moving averages"}));
+    let r = go(&mut s, "add_indicator", json!({"name": "Moving Averages"}));
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["result"]["id"], "ma");
     assert_eq!(r["result"]["moving_averages"].as_array().unwrap().len(), 1);

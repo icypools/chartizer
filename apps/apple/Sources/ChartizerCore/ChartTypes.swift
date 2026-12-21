@@ -115,7 +115,7 @@ struct ChartTypeMenu: View {
                     MenuChoice(t.rawValue, icon: t.icon, selected: store.chartStyle.type == t) { store.chartStyle.type = t }
                 }
                 Divider()
-                Button("Style settings…") { showStyle = true }
+                Button("Style Settings…") { showStyle = true }
             } label: {
                 Image(systemName: store.chartStyle.type.icon)
             }
@@ -175,8 +175,8 @@ struct ChartStyleSettings: View {
                 GridRow { partToggle("Body", flag(\.showBody)); picker(\.upBody); picker(\.downBody) }
                 GridRow { partToggle("Border", flag(\.showBorder)); picker(\.upBorder); picker(\.downBorder) }
                 GridRow { partToggle("Wick", flag(\.showWick)); picker(\.upWick); picker(\.downWick) }
-                GridRow { Text("Bars, baseline").lineLimit(1).fixedSize(); picker(\.upColor).disabled(store.chartStyle.monoBars); picker(\.downColor).disabled(store.chartStyle.monoBars) }
-                GridRow { Text(""); Toggle("Black and white", isOn: flag(\.monoBars)).gridCellColumns(2) }
+                GridRow { Text("Bars, Baseline").lineLimit(1).fixedSize(); picker(\.upColor).disabled(store.chartStyle.monoBars); picker(\.downColor).disabled(store.chartStyle.monoBars) }
+                GridRow { Text(""); Toggle("Black and White", isOn: flag(\.monoBars)).gridCellColumns(2) }
                 GridRow {
                     Text("Line")
                     picker(\.lineColor)
@@ -184,14 +184,14 @@ struct ChartStyleSettings: View {
                         .fixedSize()
                 }
             }
-            LabeledSlider(title: "Bar thickness", value: num(\.thickness), range: 0.1...1)
-            LabeledSlider(title: "Area fill", value: num(\.areaOpacity), range: 0...0.6)
-            LabeledSlider(title: "Baseline level", value: num(\.baselineLevel), range: 0...1)
+            LabeledSlider(title: "Bar Thickness", value: num(\.thickness), range: 0.1...1)
+            LabeledSlider(title: "Area Fill", value: num(\.areaOpacity), range: 0...0.6)
+            LabeledSlider(title: "Baseline Level", value: num(\.baselineLevel), range: 0...1)
             Divider()
             ExtendedHoursSettings()
             HStack {
                 Spacer()
-                Button("Reset to defaults") {
+                Button("Reset to Defaults") {
                     store.chartStyle = Defaults.chartStyle
                     store.extHoursColor = Defaults.extHoursColor; store.extHoursOpacity = Defaults.extHoursOpacity
                     store.overnightOpacity = Defaults.overnightOpacity
@@ -226,7 +226,7 @@ private struct LabeledSlider: View {
     let range: ClosedRange<Double>
     var body: some View {
         HStack {
-            // One line always: "Bar thickness" wrapped in the phone's 100 pt column.
+            // One line always: "Bar Thickness" wrapped in the phone's 100 pt column.
             Text(title).lineLimit(1).fixedSize().frame(minWidth: 100, alignment: .leading)
             Slider(value: $value, in: range)
             Text(String(format: "%.0f%%", value * 100)).monospacedDigit().frame(width: 40, alignment: .trailing)
@@ -241,12 +241,12 @@ struct ExtendedHoursSettings: View {
         @Bindable var store = store
         let theme = ThemeState.shared.current
         HStack {
-            Text("Extended hours")
+            Text("Extended Hours")
             Spacer()
             ColorPicker("", selection: Binding(get: { Color(hex: store.extHoursColor.isEmpty ? theme.sessionTint : store.extHoursColor) },
                                                set: { store.extHoursColor = $0.hexString }), supportsOpacity: false).labelsHidden()
             if !store.extHoursColor.isEmpty {
-                Button("Theme color") { store.extHoursColor = "" }.buttonStyle(.borderless).font(.caption)
+                Button("Theme Color") { store.extHoursColor = "" }.buttonStyle(.borderless).font(.caption)
             }
         }
         HStack {

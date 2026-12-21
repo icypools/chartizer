@@ -320,7 +320,7 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
             FinCard {
                 Text("Recent dividends", style = MaterialTheme.typography.titleSmall)
                 Row {
-                    Text("Ex-date", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Ex-Date", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Amount", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val recent = m.optJSONArray("recent") ?: JSONArray()
@@ -353,7 +353,7 @@ private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
     val rowH = 24.dp
     FinCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Income statement", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Income Statement", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Toggle("Quarterly", "Annual", annual, Modifier.width(200.dp)) { annual = it }
         }
         val m = v

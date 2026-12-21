@@ -103,7 +103,7 @@ fn removing_the_averages_removes_their_row_and_adding_them_back_gives_the_set() 
     assert!(!s.has_builtin("ma") && s.has_builtin("volume"), "only the volume left");
     // Added back: a given set (the person's saved one), else the shipped one.
     let mine = json!([{"id": "", "kind": "SMA", "length": 30, "colorHex": "#123456"}]);
-    let r = s.command(&json!({"cmd": "addStudy", "kind": "Moving averages", "averages": mine}));
+    let r = s.command(&json!({"cmd": "addStudy", "kind": "Moving Averages", "averages": mine}));
     assert_eq!(r["id"], "ma");
     assert_eq!(s.averages.len(), 1);
     assert_eq!(s.averages[0].length, 30);

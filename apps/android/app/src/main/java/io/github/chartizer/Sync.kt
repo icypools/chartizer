@@ -255,7 +255,7 @@ fun SyncSection(model: ChartModel) {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         ListItem(
-            headlineContent = { Text("Sync through a folder") },
+            headlineContent = { Text("Sync Through a Folder") },
             trailingContent = {
                 Switch(on, { v ->
                     val st = model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", v))
@@ -295,11 +295,11 @@ fun SyncSection(model: ChartModel) {
             }.getOrElse { it.message ?: it.toString() }
         }
         ListItem(
-            headlineContent = { Text("Settings file") },
+            headlineContent = { Text("Settings File") },
             supportingContent = {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { exporter.launch("Chartizer settings.json") }) { Text("Export settings…") }
+                        OutlinedButton(onClick = { exporter.launch("Chartizer settings.json") }) { Text("Export Settings…") }
                         OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Import…") }
                     }
                     if (fileStatus.isNotEmpty()) Text(fileStatus)
@@ -309,7 +309,7 @@ fun SyncSection(model: ChartModel) {
         ListItem(
             headlineContent = { Text("Status") },
             supportingContent = { Text(describeFolderSync(s)) },
-            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = on && !s.isNull("folder")) { Text("Sync now") } },
+            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = on && !s.isNull("folder")) { Text("Sync Now") } },
         )
     }
 }

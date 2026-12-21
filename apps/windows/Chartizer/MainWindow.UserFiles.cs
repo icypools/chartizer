@@ -31,7 +31,7 @@ public sealed partial class MainWindow
         {
             bar = new InfoBar
             {
-                Title = "Your files",
+                Title = "Your Files",
                 Severity = InfoBarSeverity.Warning,
                 IsClosable = true,
                 HorizontalAlignment = HorizontalAlignment.Center,

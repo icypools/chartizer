@@ -74,7 +74,7 @@ pub fn menu_section(symbol: &str) -> gio::Menu {
         colors.append_item(&item(&label, "win.flag", format!("{symbol}\n{id}")));
     }
     let more = gio::Menu::new();
-    more.append(Some("Flag colors…"), Some("win.flag-colors"));
+    more.append(Some("Flag Colors…"), Some("win.flag-colors"));
     colors.append_section(None, &more);
     let sec = gio::Menu::new();
     sec.append_submenu(Some("Flag"), &colors);
@@ -82,7 +82,7 @@ pub fn menu_section(symbol: &str) -> gio::Menu {
         sec.append_item(&item("Unflag", "win.unflag", symbol.to_string()));
     }
     if v["count"].as_u64().unwrap_or(0) > 0 {
-        sec.append(Some("Unflag all"), Some("win.unflag-all"));
+        sec.append(Some("Unflag All"), Some("win.unflag-all"));
     }
     sec
 }
@@ -114,7 +114,7 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
 
 /// The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.
 fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
-    let dialog = adw::Dialog::builder().title("Flag colors").content_width(320).build();
+    let dialog = adw::Dialog::builder().title("Flag Colors").content_width(320).build();
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&adw::HeaderBar::new());
@@ -157,7 +157,7 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             body.append(&list);
             let pick = Rc::new(RefCell::new("#FFD600".to_string()));
             let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
-            hb.append(&gtk::Label::builder().label("New color").hexpand(true).xalign(0.0).build());
+            hb.append(&gtk::Label::builder().label("New Color").hexpand(true).xalign(0.0).build());
             {
                 let pick = pick.clone();
                 hb.append(&crate::settings::color_button("#FFD600", move |h| *pick.borrow_mut() = h));
@@ -177,7 +177,7 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             hb.append(&add);
             body.append(&hb);
             body.append(&err);
-            let reset = gtk::Button::builder().label("Reset to defaults").sensitive(added > 0).halign(gtk::Align::Start).tooltip_text("Back to the seven built-in colors; flags in an added color are removed").build();
+            let reset = gtk::Button::builder().label("Reset to Defaults").sensitive(added > 0).halign(gtk::Align::Start).tooltip_text("Back to the seven built-in colors; flags in an added color are removed").build();
             {
                 let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
                 reset.connect_clicked(move |_| {

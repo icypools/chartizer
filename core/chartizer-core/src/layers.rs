@@ -88,7 +88,7 @@ pub fn title(key: &str, studies: &[LayerStudy]) -> String {
     match key {
         "volume" => "Volume".into(),
         "price" => "Price".into(),
-        "ma" => "Moving averages".into(),
+        "ma" => "Moving Averages".into(),
         "drawings" => "Drawings".into(),
         k if k.starts_with("cmp:") => format!("Compare {}", &k[4..]),
         k => studies.iter().find(|(id, _)| k.strip_prefix("st:") == Some(*id)).map(|(_, s)| s.name().to_string()).unwrap_or_else(|| k.to_string()),

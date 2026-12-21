@@ -1,7 +1,7 @@
 //! The chart style popover beside the chart type (ChartTypes.swift's ChartStyleSettings): the type; candle body,
 //! border and wick (each on or off, up and down colors); the bars' and baseline's colors or black and white; the line's
 //! color and width; bar thickness, area fill and baseline level; the extended-hours shading's color (or the theme's
-//! warm gray), its pre/post-market opacity and its overnight one; "Reset to defaults". The style is the chart's (the core session's `chartStyle` /
+//! warm gray), its pre/post-market opacity and its overnight one; "Reset to Defaults". The style is the chart's (the core session's `chartStyle` /
 //! `setChartStyle`, saved in chart.json, AI control's set_chart_style); the shading is prefs (prefs.json,
 //! "chart.extHoursColor" / "chart.extHoursOpacity" / "chart.overnightOpacity", AI control's `set_preferences`).
 //! Debug hook: CHARTIZER_POPUP=style opens it.
@@ -20,7 +20,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     // Scrolls when the window is short (a popover taller than the screen never opens).
     let scroll = gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true).max_content_height(560).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
-    let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text("Chart style").popover(&pop).build();
+    let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text("Chart Style").popover(&pop).build();
     let (state, ui) = (state.clone(), ui.clone());
     pop.connect_show(move |_| fill(&body, &state, &ui));
     btn
@@ -53,8 +53,8 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
         (st.s.prefs.ext_hours_color.clone(), st.s.prefs.ext_hours_opacity, st.s.prefs.overnight_opacity, st.s.chart.theme.session_tint().to_string())
     };
     // Extended hours: the shading's color (the theme's when none is set) and its opacity.
-    let eth = row("Extended hours");
-    let theme_btn = gtk::Button::builder().label("Theme color").css_classes(["flat", "caption"]).visible(!color.is_empty()).valign(gtk::Align::Center).build();
+    let eth = row("Extended Hours");
+    let theme_btn = gtk::Button::builder().label("Theme Color").css_classes(["flat", "caption"]).visible(!color.is_empty()).valign(gtk::Align::Center).build();
     let picker = {
         let (state, ui, theme_btn) = (state.clone(), ui.clone(), theme_btn.clone());
         color_button(if color.is_empty() { &tint } else { &color }, move |hex| {
@@ -78,7 +78,7 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     body.append(&opacity_row("Opacity", opacity, "chart.extHoursOpacity", state, ui));
     body.append(&opacity_row("Overnight", night, "chart.overnightOpacity", state, ui));
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let reset = gtk::Button::builder().label("Reset to defaults").halign(gtk::Align::End).build();
+    let reset = gtk::Button::builder().label("Reset to Defaults").halign(gtk::Align::End).build();
     {
         let (state, ui, body) = (state.clone(), ui.clone(), body.clone());
         reset.connect_clicked(move |_| {
@@ -194,10 +194,10 @@ fn style_section(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     let (upc, downc) = (color("upColor"), color("downColor"));
     upc.set_sensitive(!mono);
     downc.set_sensitive(!mono);
-    grid.attach(&gtk::Label::builder().label("Bars, baseline").xalign(0.0).build(), 0, 4, 1, 1);
+    grid.attach(&gtk::Label::builder().label("Bars, Baseline").xalign(0.0).build(), 0, 4, 1, 1);
     grid.attach(&upc, 1, 4, 1, 1);
     grid.attach(&downc, 2, 4, 1, 1);
-    let bw = gtk::CheckButton::builder().label("Black and white").active(mono).build();
+    let bw = gtk::CheckButton::builder().label("Black and White").active(mono).build();
     {
         let (state, ui) = (state.clone(), ui.clone());
         bw.connect_toggled(move |b| {
@@ -220,7 +220,7 @@ fn style_section(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
     grid.attach(&width, 2, 6, 1, 1);
     body.append(&grid);
     let num = |k: &str, d: f64| style[k].as_f64().unwrap_or(d);
-    body.append(&slider(state, ui, "Bar thickness", "thickness", 0.1, 1.0, num("thickness", 0.7)));
-    body.append(&slider(state, ui, "Area fill", "areaOpacity", 0.0, 0.6, num("areaOpacity", 0.2)));
-    body.append(&slider(state, ui, "Baseline level", "baselineLevel", 0.0, 1.0, num("baselineLevel", 0.5)));
+    body.append(&slider(state, ui, "Bar Thickness", "thickness", 0.1, 1.0, num("thickness", 0.7)));
+    body.append(&slider(state, ui, "Area Fill", "areaOpacity", 0.0, 0.6, num("areaOpacity", 0.2)));
+    body.append(&slider(state, ui, "Baseline Level", "baselineLevel", 0.0, 1.0, num("baselineLevel", 0.5)));
 }

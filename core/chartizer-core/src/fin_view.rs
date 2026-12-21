@@ -634,7 +634,7 @@ fn month_year(t: f64) -> String {
 #[allow(clippy::too_many_arguments)]
 pub fn dividends_parts(f: &Financials, divs: &[ChartEvent], splits: &[Split], annual: bool, basis: usize, shift: usize, window: usize, w: f64, dark: bool, hover: Option<usize>, now: f64) -> (Value, Vec<Op>) {
     if divs.is_empty() && f.dividend_rate.is_none() {
-        let v = json!({"empty": format!("{} doesn't pay a dividend.", f.name.clone().unwrap_or_else(|| "This company".into())), "stats": [], "recent": [], "groups": [], "bases": [], "basis": 0, "annual": annual, "shift": 0, "maxShift": 0, "title": "Dividends per share", "height": 210, "axisWidth": AXIS_W, "showEstimate": false, "showSurprise": false, "note": null});
+        let v = json!({"empty": format!("{} doesn't pay a dividend.", f.name.clone().unwrap_or_else(|| "This company".into())), "stats": [], "recent": [], "groups": [], "bases": [], "basis": 0, "annual": annual, "shift": 0, "maxShift": 0, "title": "Dividends per Share", "height": 210, "axisWidth": AXIS_W, "showEstimate": false, "showSurprise": false, "note": null});
         return (v, vec![]);
     }
     let pct = |v: f64, d: usize| format!("{:.*}%", d, v * 100.0);
@@ -689,7 +689,7 @@ pub fn dividends_parts(f: &Financials, divs: &[ChartEvent], splits: &[Split], an
     let recent: Vec<Value> = divs.iter().rev().take(8).map(|d| json!({"date": day(d.time), "amount": format!("{:.4}", d.value.unwrap_or(0.0)), "special": special_times.contains(&d.time)})).collect();
     let fm = Format::Money;
     let v = json!({
-        "title": "Dividends per share", "bases": bases, "basis": basis, "annual": annual, "shift": s, "maxShift": max_shift,
+        "title": "Dividends per Share", "bases": bases, "basis": basis, "annual": annual, "shift": s, "maxShift": max_shift,
         "groups": visible.iter().map(|g| g.to_json(fm)).collect::<Vec<_>>(),
         "height": 210, "axisWidth": AXIS_W, "showEstimate": false, "showSurprise": false, "note": note,
         "stats": stats.iter().map(|(k, v)| json!([k, v.clone().unwrap_or("—".into())])).collect::<Vec<_>>(),
@@ -746,7 +746,7 @@ pub fn statements(f: &Financials, annual: bool, phone: bool) -> Value {
         ("EPS diluted (GAAP)", Box::new(|k| ep.get(k).map(|v| eps(*v))), true),
     ];
     json!({
-        "title": "Income statement", "annual": annual,
+        "title": "Income Statement", "annual": annual,
         "columns": keys.iter().map(|k| period_label(dates[*k], annual, phone)).collect::<Vec<_>>(),
         "rows": rows.iter().map(|(t, cell, strong)| json!({"title": t, "strong": strong, "cells": keys.iter().map(|k| {
             let v = cell(k);

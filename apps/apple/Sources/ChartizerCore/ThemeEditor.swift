@@ -27,7 +27,7 @@ struct ThemeEditor: View {
                         Button("Duplicate") { let c = store.createCustomTheme(name: t.name, from: t.id); _ = c }
                         Button("Export…") { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t)); exporting = true }
                         Divider()
-                        Button("Delete theme", role: .destructive) { confirmDelete = true }
+                        Button("Delete Theme", role: .destructive) { confirmDelete = true }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .tip("Theme actions").accessibilityLabel("Theme actions")
@@ -50,7 +50,7 @@ struct ThemeEditor: View {
                 Text("The chart shows the variant you're editing. Changes save as you make them.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 colorRows(t)
-                Toggle("Monospaced numbers and labels", isOn: Binding(get: { (variant == 0 ? t.light : t.dark).monospaced }, set: { v in
+                Toggle("Monospaced Numbers and Labels", isOn: Binding(get: { (variant == 0 ? t.light : t.dark).monospaced }, set: { v in
                     var c = t
                     if variant == 0 { c.light.monospaced = v } else { c.dark.monospaced = v }
                     CustomThemes.shared.update(c)
@@ -93,9 +93,9 @@ struct ThemeEditor: View {
                 }
             }
         }
-        Text("Moving averages").font(.subheadline.weight(.semibold)).padding(.top, 4)
+        Text("Moving Averages").font(.subheadline.weight(.semibold)).padding(.top, 4)
         swatches(t, prefix: "ma", colors: th.movingAverages, count: 8)
-        Text("Indicator and compare colors").font(.subheadline.weight(.semibold)).padding(.top, 4)
+        Text("Indicator and Compare Colors").font(.subheadline.weight(.semibold)).padding(.top, 4)
         swatches(t, prefix: "series", colors: th.series, count: 15)
     }
 

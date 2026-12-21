@@ -431,7 +431,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
                 });
             }
             body.append(&first);
-            for (key, title) in [("spot", "Spot"), ("perp", "Perpetual futures")] {
+            for (key, title) in [("spot", "Spot"), ("perp", "Perpetual Futures")] {
                 let items = m[key].as_array().cloned().unwrap_or_default();
                 if items.is_empty() {
                     continue;

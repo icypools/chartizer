@@ -73,7 +73,7 @@ fun ChartSettingsSheet(model: ChartModel, initialPage: Int, onDismiss: () -> Uni
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         PrimaryTabRow(selectedTabIndex = page) {
             Tab(selected = page == 0, onClick = { page = 0 }, text = { Text("Indicators") })
-            Tab(selected = page == 1, onClick = { page = 1 }, text = { Text("Moving averages") })
+            Tab(selected = page == 1, onClick = { page = 1 }, text = { Text("Moving Averages") })
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 420.dp)) {
             if (page == 0) StudiesPage(model) else AveragesPage(model)
@@ -99,7 +99,7 @@ private fun StudiesPage(model: ChartModel) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(b.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { model.removeSeries(key) }) { Icon(Icons.Filled.Delete, "Remove indicator") }
+                        IconButton(onClick = { model.removeSeries(key) }) { Icon(Icons.Filled.Delete, "Remove Indicator") }
                     }
                     Text(if (key == "ma") "Each average is set on the Moving averages tab." else "Volume bars at the bottom of the price chart (removed, the price uses the space).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -118,7 +118,7 @@ private fun StudiesPage(model: ChartModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(st.getString("kind"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         ColorChoice(st.optString("color")) { update("color" to it) }
-                        IconButton(onClick = { model.cmd("removeStudy", "id" to id); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, "Remove indicator") }
+                        IconButton(onClick = { model.cmd("removeStudy", "id" to id); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, "Remove Indicator") }
                     }
                     DefaultButtons(model, id)
                     val params = st.getJSONArray("params")
@@ -154,7 +154,7 @@ private fun StudiesPage(model: ChartModel) {
     }
 }
 
-/** "Save as my default", and Reset to my default / to the shipped default, the same in every indicator's card
+/** "Save as My Default", and Reset to my default / to the shipped default, the same in every indicator's card
  *  (DefaultButtons on the Mac and iPhone): new indicators of this kind start from the saved default. */
 @Composable
 private fun DefaultButtons(model: ChartModel, id: String) {
@@ -174,13 +174,13 @@ private fun DefaultButtons(model: ChartModel, id: String) {
             model.setStudyDefaults(model.cmd("saveStudyDefault", "id" to id))
             saved = true
             hasSaved = true
-        }) { Text(if (saved) "Saved" else "Save as my default") }
+        }) { Text(if (saved) "Saved" else "Save as My Default") }
         Spacer(Modifier.width(8.dp))
         Box {
             TextButton(onClick = { menu = true }) { Text("Reset") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (hasSaved) DropdownMenuItem(text = { Text("To my default") }, onClick = { reset("mine") })
-                DropdownMenuItem(text = { Text("To shipped default") }, onClick = { reset("shipped") })
+                if (hasSaved) DropdownMenuItem(text = { Text("To My Default") }, onClick = { reset("mine") })
+                DropdownMenuItem(text = { Text("To Shipped Default") }, onClick = { reset("shipped") })
             }
         }
     }
@@ -217,11 +217,11 @@ private fun VolumeProfileRows(model: ChartModel, st: JSONObject, id: String) {
         Choice("Style", styles.firstOrNull { it.first == style }?.second ?: "Filled", styles.map { it.second }, Modifier.width(130.dp)) { t ->
             vpSet("style", styles.firstOrNull { it.second == t }?.first ?: "filled")
         }
-        if (style != "filled") NumberField("Outline width", vp.optDouble("outlineWidth", 1.0), false, Modifier.width(130.dp)) { vpSet("outlineWidth", it) }
+        if (style != "filled") NumberField("Outline Width", vp.optDouble("outlineWidth", 1.0), false, Modifier.width(130.dp)) { vpSet("outlineWidth", it) }
     }
     val switches = buildList {
         add(Triple("split", "Up / down volume", true))
-        add(Triple("poc", "Point of control", true))
+        add(Triple("poc", "Point of Control", true))
         add(Triple("valueArea", "Value area", true))
         add(Triple("extendPOC", "Extend point of control", false))
         add(Triple("extendVA", "Extend value area", false))
@@ -229,7 +229,7 @@ private fun VolumeProfileRows(model: ChartModel, st: JSONObject, id: String) {
         add(Triple("left", "Place on the left", false))
         if (fixed != null) {
             add(Triple("priorLevels", "Prior period levels", false))
-            add(Triple("openLines", "Period open lines", false))
+            add(Triple("openLines", "Period Open Lines", false))
         }
         add(Triple("stats", "Stats", false))
     }
@@ -260,7 +260,7 @@ private fun VwapRows(model: ChartModel, st: JSONObject, id: String) {
             send(JSONObject().put("bands", JSONArray((0 until 3).map { if (it == k) on else bands.optBoolean(it) })))
         }
     }
-    OptionSwitch("Band fill", vw.optBoolean("fill", true)) { send(JSONObject().put("fill", it)) }
+    OptionSwitch("Band Fill", vw.optBoolean("fill", true)) { send(JSONObject().put("fill", it)) }
 }
 
 /** Net dollar volume (NetVolumeSettings): mode, venues, perpetuals, outliers and the venues left out, with the venue
@@ -283,11 +283,11 @@ private fun NetVolumeRows(model: ChartModel, st: JSONObject, id: String) {
         }
     }
     OptionSwitch("All venues", nv.optBoolean("allVenues", true)) { nvSet("allVenues", it) }
-    OptionSwitch("Include perpetuals", nv.optBoolean("perps")) { nvSet("perps", it) }
+    OptionSwitch("Include Perpetuals", nv.optBoolean("perps")) { nvSet("perps", it) }
     OptionSwitch("Drop outliers", nv.optBoolean("dropOutliers", true)) { nvSet("dropOutliers", it) }
     val excluded = nv.optJSONArray("excluded")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
     var text by remember(excluded) { mutableStateOf(excluded.joinToString(", ")) }
-    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Venues left out (comma-separated)") },
+    OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Venues Left Out (Comma-Separated)") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
             nvSet("excluded", JSONArray(text.split(',').map { it.trim() }.filter { it.isNotEmpty() }))
@@ -345,14 +345,14 @@ private fun StyleRows(model: ChartModel, st: JSONObject, id: String) {
     }
     st.optJSONArray("levels")?.let { lv ->
         var text by remember(lv.toString()) { mutableStateOf((0 until lv.length()).joinToString(", ") { lv.getDouble(it).toString().removeSuffix(".0") }) }
-        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Levels (comma-separated)") },
+        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Levels (Comma-Separated)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                 send(JSONObject().put("levels", JSONArray(text.split(',').mapNotNull { it.trim().toDoubleOrNull() })))
             }), modifier = Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = st.optBoolean("showLevels", true), onClick = { send(JSONObject().put("showLevels", !st.optBoolean("showLevels", true))) }, label = { Text("Show levels") })
-            FilterChip(selected = st.optBoolean("levelFill"), onClick = { send(JSONObject().put("levelFill", !st.optBoolean("levelFill"))) }, label = { Text("Shade between") })
+            FilterChip(selected = st.optBoolean("showLevels", true), onClick = { send(JSONObject().put("showLevels", !st.optBoolean("showLevels", true))) }, label = { Text("Show Levels") })
+            FilterChip(selected = st.optBoolean("levelFill"), onClick = { send(JSONObject().put("levelFill", !st.optBoolean("levelFill"))) }, label = { Text("Shade Between") })
         }
     }
 }

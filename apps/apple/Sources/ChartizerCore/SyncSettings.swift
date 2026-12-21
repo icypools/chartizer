@@ -27,7 +27,7 @@ struct SyncSettingsSection: View {
         #endif
         if on { Text(status).font(.caption).foregroundStyle(.secondary) }
         HStack {
-            Button("Export settings…") {
+            Button("Export Settings…") {
                 if let d = try? CloudSync.shared.exportBundle() { exportDoc = SettingsDocument(data: d); exporting = true }
             }
             Button("Import…") { importing = true }

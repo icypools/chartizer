@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-// Chart style settings (ChartTypes.swift ChartStyleSettings), from the chart type menu's "Style settings…": the
+// Chart style settings (ChartTypes.swift ChartStyleSettings), from the chart type menu's "Style Settings…": the
 // theme picker (Themes.kt), the chart type, candle parts and their colors, bars / baseline colors, black and white, line color and width, bar
 // thickness, area fill, baseline level (the core's "chartStyle" / "setChartStyle", saved in chart.json as the Mac's
 // chartStyle), and the extended-hours shading's color and opacity (prefs.json "chart.extHoursColor",
@@ -43,9 +43,9 @@ fun ExtendedHoursSettings(model: ChartModel) {
     val p = model.prefs
     val color = p.optString("chart.extHoursColor")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Extended hours", modifier = Modifier.weight(1f))
-        if (color.isNotEmpty()) TextButton(onClick = { model.setPref(JSONObject().put("chart.extHoursColor", "")) }) { Text("Theme color") }
-        else Text("Theme color", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
+        Text("Extended Hours", modifier = Modifier.weight(1f))
+        if (color.isNotEmpty()) TextButton(onClick = { model.setPref(JSONObject().put("chart.extHoursColor", "")) }) { Text("Theme Color") }
+        else Text("Theme Color", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 10.dp))
         ColorChoicePublic(color.ifEmpty { null }) { model.setPref(JSONObject().put("chart.extHoursColor", it)) }
     }
     val o = p.optDouble("chart.extHoursOpacity", 8.0).toFloat()
@@ -67,7 +67,7 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
     val ap = info.optJSONObject("applied") ?: st
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Chart style", style = MaterialTheme.typography.titleLarge)
+            Text("Chart Style", style = MaterialTheme.typography.titleLarge)
             ThemePicker(model)
             HorizontalDivider()
             // Type
@@ -102,12 +102,12 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
             }
             val mono = st.optBoolean("monoBars", true)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Bars, baseline", modifier = Modifier.weight(1f))
+                Text("Bars, Baseline", modifier = Modifier.weight(1f))
                 Box(Modifier.width(44.dp)) { if (!mono) ColorChoicePublic(ap.optString("upColor")) { set(JSONObject().put("upColor", it)) } }
                 Box(Modifier.width(44.dp)) { if (!mono) ColorChoicePublic(ap.optString("downColor")) { set(JSONObject().put("downColor", it)) } }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Black and white", modifier = Modifier.weight(1f))
+                Text("Black and White", modifier = Modifier.weight(1f))
                 Switch(mono, { set(JSONObject().put("monoBars", it)) })
             }
             val lw = st.optDouble("lineWidth", 1.5)
@@ -118,7 +118,7 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
                 Text("%.1f pt".format(lw), fontFamily = FontFamily.Monospace)
                 TextButton(onClick = { set(JSONObject().put("lineWidth", (lw + 0.5).coerceAtMost(5.0))) }, enabled = lw < 5.0) { Text("+") }
             }
-            for ((title, key, max) in listOf(Triple("Bar thickness", "thickness", 1f), Triple("Area fill", "areaOpacity", 0.6f), Triple("Baseline level", "baselineLevel", 1f))) {
+            for ((title, key, max) in listOf(Triple("Bar Thickness", "thickness", 1f), Triple("Area Fill", "areaOpacity", 0.6f), Triple("Baseline Level", "baselineLevel", 1f))) {
                 val v = st.optDouble(key, 0.5).toFloat()
                 PercentSlider(title, v, (if (key == "thickness") 0.1f else 0f)..max, text = "${Math.round(v * 100)}%") { set(JSONObject().put(key, it.toDouble())) }
             }
@@ -130,7 +130,7 @@ fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
                     model.afterSettingsChange()
                     model.setPref(JSONObject().put("chart.extHoursColor", shipped("extHoursColor") ?: "").put("chart.extHoursOpacity", shipped("extHoursOpacity") ?: 8.0)
                         .put("chart.overnightOpacity", shipped("overnightOpacity") ?: 12.0))
-                }) { Text("Reset to defaults") }
+                }) { Text("Reset to Defaults") }
             }
         }
     }

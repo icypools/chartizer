@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
-        var titleBar = SwitcherTitle(symbol, "Futures curve", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenCurve(x)));
+        var titleBar = SwitcherTitle(symbol, "Futures Curve", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenCurve(x)));
         var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = "Close", XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;

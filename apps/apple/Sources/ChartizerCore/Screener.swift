@@ -219,7 +219,7 @@ struct ScreenerView: View {
                 } header: { Text("Filters") }
                 Section {
                     sortPicker
-                    Toggle("Highest first", isOn: $draft.desc)
+                    Toggle("Highest First", isOn: $draft.desc)
                 }
                 Section {
                     Button { run() } label: {
@@ -253,7 +253,7 @@ struct ScreenerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     PanelCloseButton()
-                    Text(draft.name.isEmpty ? "New screen" : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
+                    Text(draft.name.isEmpty ? "New Screen" : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
                     if draft.builtin { Text("Built In").font(.caption).foregroundStyle(.secondary) }
                     else if dirty { Text(saved == nil ? "New" : "Edited").font(.caption).foregroundStyle(.secondary) }
                     Spacer()
@@ -268,7 +268,7 @@ struct ScreenerView: View {
                             addFilterMenu.fixedSize()
                             Spacer()
                             sortPicker.fixedSize()
-                            Picker("", selection: $draft.desc) { Text("Highest first").tag(true); Text("Lowest first").tag(false) }
+                            Picker("", selection: $draft.desc) { Text("Highest First").tag(true); Text("Lowest first").tag(false) }
                                 .labelsHidden().fixedSize()
                         }
                         .padding(.top, 2)
@@ -371,7 +371,7 @@ struct ScreenerView: View {
             .listStyle(.sidebar)
             Divider()
             HStack(spacing: 4) {
-                Button { newScreen() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help("New screen")
+                Button { newScreen() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help("New Screen")
                 Button { nameText = "\(draft.name) copy"; naming = .saveAs } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
                     .help("Duplicate")
                 Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help("Delete").disabled(saved == nil)
@@ -448,7 +448,7 @@ struct ScreenerView: View {
 
     /// Which bars the moving-average, RSI, ADR and ATR filters are worked out on.
     private var timeframePicker: some View {
-        Picker("Technicals on", selection: $draft.timeframe) {
+        Picker("Technicals On", selection: $draft.timeframe) {
             Text("Hourly").tag("1h"); Text("Daily").tag("1d"); Text("Weekly").tag("1w")
             Text("Quarterly").tag("1q"); Text("Yearly").tag("1y")
         }
@@ -458,7 +458,7 @@ struct ScreenerView: View {
     }
 
     private var sortPicker: some View {
-        Picker("Sort by", selection: $draft.sort) {
+        Picker("Sort By", selection: $draft.sort) {
             ForEach(catalog.fields.filter(\.sortable)) { Text($0.label(draft.timeframe)).tag($0.id) }
         }
     }
@@ -571,7 +571,7 @@ struct ScreenerView: View {
     private func watchlistMenu(_ r: ScreenResults) -> some View {
         Menu {
             Button("New Watchlist “\(draft.name.isEmpty ? "Screen" : draft.name)”") { add(r, to: nil) }
-            Section("Add to") {
+            Section("Add To") {
                 ForEach(store.watchlists.filter { !$0.isPortfolios }) { w in Button(w.name) { add(r, to: w.id) } }
             }
         } label: { Label("Add to Watchlist", systemImage: "text.badge.plus") }

@@ -5,7 +5,7 @@ import SwiftUI
 //
 // Indicator and default colors are written in Paper's palette (`Palette`). A theme maps each Paper color to its
 // own, so a color the user picked themselves (any color not in Paper's palette) is theirs and stays as it is under
-// every theme. "Reset colors to theme" puts the defaults back.
+// every theme. "Reset Colors to Theme" puts the defaults back.
 
 /// Paper's colors, the keys every theme maps. Indicator code uses these, never literal colors.
 enum Palette {
@@ -173,7 +173,7 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
         ("histUpSoft", "Histogram up, faded", "Volume", \.histUpSoft), ("histDownSoft", "Histogram down, faded", "Volume", \.histDownSoft),
         ("changeUp", "Change up (legend)", "Volume", \.changeUp), ("changeDown", "Change down (legend)", "Volume", \.changeDown),
         ("profileUp", "Profile up", "Volume profile", \.profileUp), ("profileDown", "Profile down", "Volume profile", \.profileDown),
-        ("profileOutline", "Profile outline", "Volume profile", \.profileOutline), ("poc", "Point of control", "Volume profile", \.poc),
+        ("profileOutline", "Profile outline", "Volume profile", \.profileOutline), ("poc", "Point of Control", "Volume profile", \.poc),
         ("valueArea", "Value area", "Volume profile", \.valueArea),
     ]
 
@@ -228,7 +228,7 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
         return families.first { $0.id == k || $0.name.lowercased() == k || $0.light.id == k || $0.dark.id == k }
     }
 
-    /// A unique name: "My theme", "My theme 2"…
+    /// A unique name: "My Theme", "My theme 2"…
     func uniqueName(_ base: String) -> String { Self.uniqueName(base, among: families) }
 
     static func uniqueName(_ base: String, among families: [CustomTheme]) -> String {
@@ -461,7 +461,7 @@ struct ThemePicker: View {
                             Button("Duplicate") { editing = store.createCustomTheme(name: f.name, from: f.id).id }
                             Button("Delete", role: .destructive) { store.deleteCustomTheme(f.id) }
                         } else {
-                            Button("Customize a copy…") { editing = store.createCustomTheme(name: f.name + " custom", from: f.id).id }
+                            Button("Customize a Copy…") { editing = store.createCustomTheme(name: f.name + " custom", from: f.id).id }
                         }
                     }
                     .accessibilityLabel("\(f.name) theme")
@@ -473,7 +473,7 @@ struct ThemePicker: View {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                             .frame(height: 56)
                             .overlay(Image(systemName: "plus").font(.title3).foregroundStyle(.secondary))
-                        Text("New theme").font(.caption).foregroundStyle(.secondary)
+                        Text("New Theme").font(.caption).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -481,10 +481,10 @@ struct ThemePicker: View {
                 .help("Start a theme of your own from the current one")
             }
             HStack {
-                Button("Reset colors to theme") { store.resetColorsToTheme() }
+                Button("Reset Colors to Theme") { store.resetColorsToTheme() }
                     .help("Candle, moving average and indicator colors you picked go back to the theme's")
                 Spacer()
-                Button("Import theme…") { importing = true }
+                Button("Import Theme…") { importing = true }
             }
             .font(.caption)
             if let importError { Text(importError).font(.caption).foregroundStyle(.red) }
@@ -508,11 +508,11 @@ struct AppearanceSettings: View {
         Picker("Appearance", selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
             ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
         }
-        Picker("Light theme", selection: Binding(get: { store.lightTheme }, set: { store.lightTheme = $0 })) {
+        Picker("Light Theme", selection: Binding(get: { store.lightTheme }, set: { store.lightTheme = $0 })) {
             ForEach(ChartTheme.all.filter { !$0.dark }) { Text($0.name).tag($0.id) }
         }
         .disabled(store.appearance == .dark)
-        Picker("Dark theme", selection: Binding(get: { store.darkTheme }, set: { store.darkTheme = $0 })) {
+        Picker("Dark Theme", selection: Binding(get: { store.darkTheme }, set: { store.darkTheme = $0 })) {
             ForEach(ChartTheme.all.filter(\.dark)) { Text($0.name).tag($0.id) }
         }
         .disabled(store.appearance == .light)

@@ -122,7 +122,7 @@ private object LogoStore {
     }
 }
 
-/** Forgets the logos no source had ("Clear cache"). */
+/** Forgets the logos no source had ("Clear Cache"). */
 fun forgetLogoMisses() = LogoStore.misses.clear()
 
 private val ICONS: Map<String, ImageVector> = mapOf(

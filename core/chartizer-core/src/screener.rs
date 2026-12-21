@@ -420,11 +420,11 @@ impl Screen {
             Some(w) => format!("Watchlist: {w}"),
             None if self.universe == US_ETFS => "US ETFs".into(),
             None if self.basket().is_some() => crate::baskets::label(&self.universe).into(),
-            None => "US stocks".into(),
+            None => "US Stocks".into(),
         }
     }
 
-    /// "US stocks · Price ≥ 10 · Change % ≥ 4%".
+    /// "US Stocks · Price ≥ 10 · Change % ≥ 4%".
     pub fn summary(&self) -> String {
         let tf = match self.timeframe {
             "1h" => Some("Hourly bars".to_string()),
@@ -754,7 +754,7 @@ pub fn fields_json() -> Value {
 /// What the screener window needs: `{saved: [screen], builtin: [screen], fields, groups, universes: [{id, label}]}`
 /// (`watchlists`: the names of the person's lists, each a universe).
 pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
-    let mut universes = vec![json!({"id": US_STOCKS, "label": "US stocks"}), json!({"id": US_ETFS, "label": "US ETFs"})];
+    let mut universes = vec![json!({"id": US_STOCKS, "label": "US Stocks"}), json!({"id": US_ETFS, "label": "US ETFs"})];
     universes.extend(crate::baskets::BASKETS.iter().map(|b| json!({"id": b.0, "label": b.1})));
     universes.extend(watchlists.iter().map(|w| json!({"id": format!("{WATCHLIST}{w}"), "label": format!("Watchlist: {w}")})));
     json!({
@@ -875,7 +875,7 @@ mod tests {
         // A row without the number fails a filter on it.
         let s = Screen::parse(&json!({"filters": [{"field": "forward_pe", "max": 50}]})).unwrap();
         assert!(!s.passes_row(&r));
-        assert_eq!(s.summary(), "US stocks · Forward P/E ≤ 50");
+        assert_eq!(s.summary(), "US Stocks · Forward P/E ≤ 50");
     }
 
     #[test]
@@ -980,7 +980,7 @@ mod tests {
         assert_eq!(of("vs_sma50")["1q"], "Price vs 50-quarter average %");
         assert_eq!(of("adr")["1y"], "Average yearly range % (20 years)");
         assert_eq!(Screen::parse(&json!({"timeframe": "Quarterly"})).unwrap().timeframe, "1q");
-        assert_eq!(Screen::parse(&json!({"timeframe": "annual"})).unwrap().summary(), "US stocks · Yearly bars");
+        assert_eq!(Screen::parse(&json!({"timeframe": "annual"})).unwrap().summary(), "US Stocks · Yearly bars");
         // Calendar numbers keep their names.
         assert_eq!(of("perf_1m")["1w"], of("perf_1m")["1d"]);
     }

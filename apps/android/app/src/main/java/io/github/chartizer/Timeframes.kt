@@ -27,7 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Timeframes (TimeframePicker): the starred ones as chips, every timeframe in a sheet grouped Minutes … Months with a
-// star each (prefs.json "tf.favorites"). A group's heading folds it ("tf.collapsed"); "Add timeframe" at the end adds
+// star each (prefs.json "tf.favorites"). A group's heading folds it ("tf.collapsed"); "Add Timeframe" at the end adds
 // one of the person's own (any whole number of minutes, hours, days, weeks or months; "tf.custom"), removable. Scale switches (ScaleControls): % log invert ETH auto, saved with the chart.
 
 /** The picker's groups, stars and current timeframe (Session::command "timeframes"); the last answer while a load holds the chart. */
@@ -130,7 +130,7 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
     }
 }
 
-/** "Add timeframe": a count and a unit (minutes … months); the core says why when it refuses. */
+/** "Add Timeframe": a count and a unit (minutes … months); the core says why when it refuses. */
 @Composable
 private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
     var count by remember { mutableStateOf("") }
@@ -140,7 +140,7 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
     val suffixes = List(units.length()) { units.getJSONObject(it).optString("suffix") }
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp))
-        Text("Add timeframe", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text("Add Timeframe", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = count, onValueChange = { v -> count = v.filter { it.isDigit() }.take(4); error = null }, singleLine = true,

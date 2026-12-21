@@ -92,7 +92,7 @@ public sealed partial class MainWindow
         var drawing = ds?["selected"] != null;
         if (drawing)
         {
-            var del = new MenuFlyoutItem { Text = "Delete drawing" };
+            var del = new MenuFlyoutItem { Text = "Delete Drawing" };
             del.Click += (_, _) => DeleteSelectedDrawing();
             menu.Items.Add(del);
         }
@@ -117,7 +117,7 @@ public sealed partial class MainWindow
         {
             if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
             menu.Items.Add(Moves("Visual order", target));
-            var all = new MenuFlyoutSubItem { Text = "Arrange all (front to back)" };
+            var all = new MenuFlyoutSubItem { Text = "Arrange All (Front to Back)" };
             foreach (var i in items)
             {
                 var key = (string?)i!["key"] ?? "";
@@ -126,7 +126,7 @@ public sealed partial class MainWindow
             if ((bool?)layers?["custom"] == true)
             {
                 all.Items.Add(new MenuFlyoutSeparator());
-                var reset = new MenuFlyoutItem { Text = "Reset order" };
+                var reset = new MenuFlyoutItem { Text = "Reset Order" };
                 reset.Click += (_, _) => MoveLayer(new JsonObject { ["reset"] = true });
                 all.Items.Add(reset);
             }
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
             menu.Items.Add(rm);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
-        var resetView = new MenuFlyoutItem { Text = "Reset chart view" };
+        var resetView = new MenuFlyoutItem { Text = "Reset Chart View" };
         resetView.Click += (_, _) => { lock (chartLock) Native.cz_chart_reset_view(chart); NoteZoom(active); Canvas.Invalidate(); };
         menu.Items.Add(resetView);
         // Anchor a VWAP on the bar under the pointer (the crosshair's), in local time as on the Mac.
@@ -160,7 +160,7 @@ public sealed partial class MainWindow
         if (stack.Count > 1)
         {
             var at = stack.Select(x => (string?)x?["id"]).ToList().IndexOf("price");
-            foreach (var (title, dir, can) in new[] { ("Move price chart up", "up", at > 0), ("Move price chart down", "down", at < stack.Count - 1) })
+            foreach (var (title, dir, can) in new[] { ("Move Price Chart Up", "up", at > 0), ("Move Price Chart Down", "down", at < stack.Count - 1) })
             {
                 var mi = new MenuFlyoutItem { Text = title, IsEnabled = can };
                 mi.Click += (_, _) => MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = dir });

@@ -1,7 +1,7 @@
 //! Settings sync through a folder the person picks (Dropbox, Syncthing, a network drive…): the same files and format
 //! as the Mac app's iCloud Drive/Chartizer folder, so a Mac and this app sharing a folder stay in step. The engine is
 //! the core's (cz_call `sync*`, chartizer-ffi/src/sync_call.rs); this file runs it on start, a few seconds after a
-//! local save, every two minutes and on "Sync now", reads back what changed, and draws the Settings page.
+//! local save, every two minutes and on "Sync Now", reads back what changed, and draws the Settings page.
 //! Debug hooks: CHARTIZER_SYNC_DIR (the folder to use), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync.
 
 use crate::{config_dir, Shared, Ui};
@@ -165,7 +165,7 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
     ui.area.queue_draw();
 }
 
-/// "Reset to defaults": sync back to off (the picked folder is kept).
+/// "Reset to Defaults": sync back to off (the picked folder is kept).
 pub fn reset() {
     call(json!({"fn": "syncSet", "reset": true}));
 }
@@ -199,7 +199,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
              screen shows (symbol, timeframe, panel sizes) stays on each device.",
         )
         .build();
-    let on = adw::SwitchRow::builder().use_markup(false).title("Sync through a folder").active(s["enabled"] == true).build();
+    let on = adw::SwitchRow::builder().use_markup(false).title("Sync Through a Folder").active(s["enabled"] == true).build();
     let folder = adw::ActionRow::builder().use_markup(false).title("Folder").subtitle(s["folder"].as_str().unwrap_or("None chosen")).subtitle_selectable(true).build();
     let choose = gtk::Button::builder().label("Choose…").valign(gtk::Align::Center).build();
     folder.add_suffix(&choose);
@@ -208,7 +208,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
         choose.set_tooltip_text(Some("Set by CHARTIZER_SYNC_DIR"));
     }
     let line = adw::ActionRow::builder().use_markup(false).title("Status").subtitle(describe(&s)).build();
-    let now = gtk::Button::builder().label("Sync now").valign(gtk::Align::Center).build();
+    let now = gtk::Button::builder().label("Sync Now").valign(gtk::Align::Center).build();
     line.add_suffix(&now);
     let show: Rc<dyn Fn(&Value)> = {
         let (line, folder, now, on) = (line.clone(), folder.clone(), now.clone(), on.clone());
@@ -230,7 +230,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
     let pick: Rc<dyn Fn()> = {
         let (ui, state, show) = (ui.clone(), state.clone(), show.clone());
         Rc::new(move || {
-            let fd = gtk::FileDialog::builder().title("Folder to sync with").modal(true).build();
+            let fd = gtk::FileDialog::builder().title("Folder to Sync With").modal(true).build();
             let (ui2, state, show) = (ui.clone(), state.clone(), show.clone());
             fd.select_folder(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 let Ok(f) = res else { return };
@@ -292,11 +292,11 @@ pub(crate) fn import_from(state: &Shared, ui: &Rc<Ui>, path: &str) -> String {
     if names.is_empty() { "Nothing new to import".into() } else { format!("Imported: {}", names.join(", ")) }
 }
 
-/// "Export settings…" / "Import…": the sync fallback, one JSON file the Mac and iPhone read too.
+/// "Export Settings…" / "Import…": the sync fallback, one JSON file the Mac and iPhone read too.
 fn file_group(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder().title("Export and import").description("Watchlists, layouts, portfolios, option strategies, themes and settings in one file. Importing merges it in item by item; nothing here is dropped.").build();
-    let row = adw::ActionRow::builder().use_markup(false).title("Settings file").build();
-    let export = gtk::Button::builder().label("Export settings…").valign(gtk::Align::Center).build();
+    let group = adw::PreferencesGroup::builder().title("Export and Import").description("Watchlists, layouts, portfolios, option strategies, themes and settings in one file. Importing merges it in item by item; nothing here is dropped.").build();
+    let row = adw::ActionRow::builder().use_markup(false).title("Settings File").build();
+    let export = gtk::Button::builder().label("Export Settings…").valign(gtk::Align::Center).build();
     let import = gtk::Button::builder().label("Import…").valign(gtk::Align::Center).build();
     row.add_suffix(&export);
     row.add_suffix(&import);
@@ -311,7 +311,7 @@ fn file_group(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
     {
         let (ui, row) = (ui.clone(), row.clone());
         export.connect_clicked(move |_| {
-            let fd = gtk::FileDialog::builder().title("Export settings").initial_name("Chartizer settings.json").filters(&json_filter()).modal(true).build();
+            let fd = gtk::FileDialog::builder().title("Export Settings").initial_name("Chartizer settings.json").filters(&json_filter()).modal(true).build();
             let row = row.clone();
             fd.save(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 if let Some(p) = res.ok().and_then(|f| f.path()) {
@@ -323,7 +323,7 @@ fn file_group(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
     {
         let (state, ui, row) = (state.clone(), ui.clone(), row.clone());
         import.connect_clicked(move |_| {
-            let fd = gtk::FileDialog::builder().title("Import settings").filters(&json_filter()).modal(true).build();
+            let fd = gtk::FileDialog::builder().title("Import Settings").filters(&json_filter()).modal(true).build();
             let (state, ui2, row) = (state.clone(), ui.clone(), row.clone());
             fd.open(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 if let Some(p) = res.ok().and_then(|f| f.path()) {

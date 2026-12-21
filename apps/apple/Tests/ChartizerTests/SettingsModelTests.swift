@@ -146,7 +146,7 @@ import XCTest
                                  showLocalTime: Defaults.showLocalTime, rightMargin: Defaults.rightMargin, layerOrder: Defaults.layerOrder)
         let changes: [(inout FirstRunState) -> Void] = [
             { $0.symbol = nil }, { $0.symbol = "QQQ \"q\"" }, { $0.interval = .d1 },
-            // A new chart has no averages: these start from the set "Moving averages" adds.
+            // A new chart has no averages: these start from the set "Moving Averages" adds.
             { $0.movingAverages = MovingAverage.formerSet }, { $0.movingAverages = MovingAverage.formerSet; $0.movingAverages[0].colorHex = "#000000" },
             { $0.movingAverages = MovingAverage.formerSet; $0.movingAverages[1].source = .high; $0.movingAverages[1].offset = -2 },
             { $0.movingAverages = MovingAverage.formerSet; $0.movingAverages[2].width = 3 }, { $0.studies = [Study(.rsi), Study(.macd)] }, { $0.watchlists = [Watchlist(name: "Mine", symbols: ["A"])] },

@@ -511,7 +511,7 @@ public sealed partial class MainWindow
             panel.Children.Add(row);
         }
         panel.Children.Add(new MenuFlyoutSeparator());
-        panel.Children.Add(new TextBlock { Text = "All charts follow", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        panel.Children.Add(new TextBlock { Text = "All Charts Follow", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         foreach (var (key, label) in new[] { ("symbol", "Symbol"), ("interval", "Timeframe"), ("crosshair", "Crosshair") })
         {
             var c = new CheckBox { Content = label, IsChecked = (bool?)gridSync[key] == true };
@@ -588,21 +588,21 @@ public sealed partial class MainWindow
         m.Items.Add(new MenuFlyoutSeparator());
         void Add(string text, Action a) { var i = new MenuFlyoutItem { Text = text }; i.Click += (_, _) => a(); m.Items.Add(i); }
         if (current != DefaultLayoutId) Add("Save", () => EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }));
-        Add("Save as…", async () => { if (await AskName("Save layout as") is { } n) EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) }); });
+        Add("Save As…", async () => { if (await AskName("Save layout as") is { } n) EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) }); });
         if (current != DefaultLayoutId)
         {
             Add("Rename…", async () => { if (await AskName("Rename layout", (string?)cur["name"] ?? "") is { } n) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = n }); });
             Add("Delete", () => EditLayouts(new JsonObject { ["op"] = "delete", ["id"] = current }));
         }
-        var inc = new ToggleMenuFlyoutItem { Text = "Include symbol", IsChecked = include };
+        var inc = new ToggleMenuFlyoutItem { Text = "Include Symbol", IsChecked = include };
         inc.Click += (_, _) => EditLayouts(new JsonObject { ["op"] = "includeSymbol", ["on"] = inc.IsChecked });
         m.Items.Add(inc);
         // Another window, its own charts (File > New Window on the Mac).
         m.Items.Add(new MenuFlyoutSeparator());
-        var nw = new MenuFlyoutItem { Text = "New window", KeyboardAcceleratorTextOverride = "Ctrl+N" };
+        var nw = new MenuFlyoutItem { Text = "New Window", KeyboardAcceleratorTextOverride = "Ctrl+N" };
         nw.Click += (_, _) => OpenNewWindow();
         m.Items.Add(nw);
-        var nt = new MenuFlyoutItem { Text = "New tab", KeyboardAcceleratorTextOverride = "Ctrl+T" };
+        var nt = new MenuFlyoutItem { Text = "New Tab", KeyboardAcceleratorTextOverride = "Ctrl+T" };
         nt.Click += (_, _) => OpenNewTab();
         m.Items.Add(nt);
         return m;

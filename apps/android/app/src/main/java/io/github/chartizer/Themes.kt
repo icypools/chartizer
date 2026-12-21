@@ -160,7 +160,7 @@ private fun ThemeSwatch(bg: String?, up: String?) {
     )
 }
 
-/** Settings' "Custom themes" section: each theme (opens the editor), a new one from a family, and import. */
+/** Settings' "Custom Themes" section: each theme (opens the editor), a new one from a family, and import. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
@@ -181,7 +181,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
         r.optJSONObject("theme")?.let { onEdit(it.optString("id")) }
     }
     Column {
-        Text("Custom themes", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+        Text("Custom Themes", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
         val themes = list.optJSONArray("themes") ?: JSONArray()
         for (i in 0 until themes.length()) {
             val t = themes.getJSONObject(i)
@@ -198,14 +198,14 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
             )
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { newFrom = true }) { Text("New theme") }
+            FilledTonalButton(onClick = { newFrom = true }) { Text("New Theme") }
             OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) { Text("Import…") }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
     }
     if (newFrom) {
         ModalBottomSheet(onDismissRequest = { newFrom = false }) {
-            Text("New theme from", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text("New Theme From", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(Modifier.padding(bottom = 24.dp)) {
                 items(families.size) { k ->
                     val f = families[k]
@@ -282,7 +282,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                 val darkId = t.getJSONObject("dark").optString("id")
                 val inUse = model.prefs.optString("lightTheme") == lightId && model.prefs.optString("darkTheme") == darkId
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(enabled = !inUse, onClick = { model.setPref(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) "In use" else "Use") }
+                    FilledTonalButton(enabled = !inUse, onClick = { model.setPref(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) "In Use" else "Use") }
                     OutlinedButton(onClick = {
                         val r = model.themeEdit(JSONObject().put("fn", "themeDuplicate").put("id", id))
                         error = r.optString("error").takeIf { it.isNotEmpty() }
@@ -293,13 +293,13 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                         exportText = r?.optString("text") ?: ""
                         if (exportText.isNotEmpty()) exporter.launch("${r?.optString("name") ?: "Theme"}.json")
                     }) { Text("Export…") }
-                    OutlinedButton(onClick = { confirm = "reset" }) { Text("Reset colors") }
+                    OutlinedButton(onClick = { confirm = "reset" }) { Text("Reset Colors") }
                     OutlinedButton(onClick = { confirm = "delete" }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
             }
             item {
-                ListItem(headlineContent = { Text("Monospaced numbers and labels") }, trailingContent = {
+                ListItem(headlineContent = { Text("Monospaced Numbers and Labels") }, trailingContent = {
                     Switch(v.optBoolean("monospaced"), { edit(JSONObject().put("fn", "themeSetMonospaced").put("dark", dark).put("on", it)) })
                 })
             }

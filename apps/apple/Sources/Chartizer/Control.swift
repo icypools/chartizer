@@ -4,7 +4,7 @@ import Darwin
 // AI control: every app feature as a named command. The registry (names, descriptions, parameters, which ones change
 // something) and the argument checks are the Rust core's (core/chartizer-ffi/src/control.rs, CoreControl.swift), served
 // to the `chartizer-mcp` bridge (MCP over stdio) through a Unix socket that only this user can open, and only while
-// Settings > "Allow AI control (MCP)" is on (off by default). The core also runs the commands that need nothing of the
+// Settings > "Allow AI Control (MCP)" is on (off by default). The core also runs the commands that need nothing of the
 // app's own state (CoreControl.runByCore); the ones here act on the live windows, chart and panels. Each change an
 // agent makes shows a toast with Undo.
 

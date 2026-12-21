@@ -1,5 +1,5 @@
 //! The Settings window (SettingsView): appearance and chart themes, time zone, right margin, extended hours,
-//! the watchlist's futures names and tick flash, with "Reset to defaults". Values live in the core (`Session::prefs`) and are saved to prefs.json.
+//! the watchlist's futures names and tick flash, with "Reset to Defaults". Values live in the core (`Session::prefs`) and are saved to prefs.json.
 
 use crate::{config_dir, env, Shared, Ui};
 use adw::prelude::*;
@@ -36,7 +36,7 @@ pub fn load(state: &Shared) {
     apply_appearance(state);
 }
 
-/// prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as my default") into every chart;
+/// prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every chart;
 /// none when the file has no such key. After a sync or an AI-control change of the file.
 pub fn load_study_defaults(state: &Shared) {
     let v = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).and_then(|mut m| m.remove("indicator.defaults")).unwrap_or(Value::Null);
@@ -154,7 +154,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     let general = adw::PreferencesPage::builder().title("General").name("general").icon_name("emblem-system-symbolic").build();
     let appearance = adw::PreferencesPage::builder().title("Appearance").name("appearance").icon_name("applications-graphics-symbolic").build();
     let chart = adw::PreferencesPage::builder().title("Chart").name("chart").icon_name("x-office-presentation-symbolic").build();
-    let ai = adw::PreferencesPage::builder().title("AI control").name("ai").icon_name("system-run-symbolic").build();
+    let ai = adw::PreferencesPage::builder().title("AI Control").name("ai").icon_name("system-run-symbolic").build();
     let look = adw::PreferencesGroup::builder().description("Each light theme has a matching dark one. Match system follows the desktop's appearance.").build();
     let appearances: Vec<(String, String)> = choices["appearances"].as_array().into_iter().flatten().map(|a| (a[0].as_str().unwrap_or("").into(), a[1].as_str().unwrap_or("").into())).collect();
     let mode = combo("Appearance", &appearances, &s("appearance"));
@@ -167,7 +167,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
         });
     }
     look.add(&mode);
-    for (key, dark, title) in [("lightTheme", false, "Light theme"), ("darkTheme", true, "Dark theme")] {
+    for (key, dark, title) in [("lightTheme", false, "Light Theme"), ("darkTheme", true, "Dark Theme")] {
         let items: Vec<(String, String)> = choices["themes"]
             .as_array()
             .into_iter()
@@ -190,20 +190,20 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     // Time: the chart's zone (search all zones), this device's time under it, empty bars on the right, extended hours
     // (bars, and the price line on daily and longer charts).
     let time = adw::PreferencesGroup::new();
-    let zone = adw::ActionRow::builder().use_markup(false).title("Time zone").subtitle(p["timeZoneTitle"].as_str().unwrap_or("")).activatable(true).build();
+    let zone = adw::ActionRow::builder().use_markup(false).title("Time Zone").subtitle(p["timeZoneTitle"].as_str().unwrap_or("")).activatable(true).build();
     zone.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     {
         let (state, ui, d) = (state.clone(), ui.clone(), dialog.clone());
         zone.connect_activated(move |_| zone_page(&d, &state, &ui));
     }
     time.add(&zone);
-    let local = adw::SwitchRow::builder().use_markup(false).title("Also show my time zone").subtitle("Intraday charts, when it differs from the chart's").active(p["chart.showLocalTime"].as_bool().unwrap_or(true)).build();
+    let local = adw::SwitchRow::builder().use_markup(false).title("Also Show My Time Zone").subtitle("Intraday charts, when it differs from the chart's").active(p["chart.showLocalTime"].as_bool().unwrap_or(true)).build();
     {
         let (state, ui) = (state.clone(), ui.clone());
         local.connect_active_notify(move |r| set(&state, &ui, json!({"chart.showLocalTime": r.is_active()})));
     }
     time.add(&local);
-    let eth = adw::SwitchRow::builder().use_markup(false).title("Extended hours").subtitle("Pre- and post-market bars on intraday stock charts").active(p["chart.eth"].as_bool().unwrap_or(true)).build();
+    let eth = adw::SwitchRow::builder().use_markup(false).title("Extended Hours").subtitle("Pre- and post-market bars on intraday stock charts").active(p["chart.eth"].as_bool().unwrap_or(true)).build();
     {
         let (state, ui) = (state.clone(), ui.clone());
         eth.connect_active_notify(move |r| {
@@ -213,7 +213,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     time.add(&eth);
     let events = adw::SwitchRow::builder().use_markup(false)
-        .title("Earnings and dividend bubbles")
+        .title("Earnings and Dividend Bubbles")
         .subtitle("The E and D bubbles along the bottom of the chart (also in the indicator picker)")
         .active(p["chart.events"].as_bool().unwrap_or(true))
         .build();
@@ -223,7 +223,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     time.add(&events);
     let ext_line = adw::SwitchRow::builder().use_markup(false)
-        .title("Extended-hours price line")
+        .title("Extended-Hours Price Line")
         .subtitle("Daily and longer charts: the pre-market / after-hours price as a dotted line with its own tag")
         .active(p["chart.extPriceLine"].as_bool().unwrap_or(true))
         .build();
@@ -233,7 +233,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     time.add(&ext_line);
     let margin = adw::SpinRow::with_range(0.0, 50.0, 1.0);
-    margin.set_title("Right margin");
+    margin.set_title("Right Margin");
     margin.set_subtitle("Empty bars after the last one");
     margin.set_value(p["chart.rightMargin"].as_f64().unwrap_or(6.0));
     {
@@ -246,7 +246,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     // Watchlist: futures as "Corn · Dec 2026" under the ticker, and the tick flash.
     let wl = adw::PreferencesGroup::builder().description("Settings are saved on this computer, in the Chartizer folder of your configuration folder.").build();
     let futures = adw::SwitchRow::builder().use_markup(false)
-        .title("Show futures names")
+        .title("Show Futures Names")
         .subtitle("The contract under the ticker, as “Corn · Dec 2026”")
         .active(p["watchlist.futuresNames"].as_bool().unwrap_or(true))
         .build();
@@ -256,7 +256,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     wl.add(&futures);
     let flash = adw::SwitchRow::builder().use_markup(false)
-        .title("Flash price changes")
+        .title("Flash Price Changes")
         .subtitle("Tint a row green or red for a moment when its price ticks")
         .active(p["flashTicks"].as_bool().unwrap_or(true))
         .build();
@@ -268,7 +268,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     general.add(&wl);
     ai.add(&crate::control::settings_group());
     let reset = adw::PreferencesGroup::new();
-    let btn = gtk::Button::builder().label("Reset to defaults").halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
+    let btn = gtk::Button::builder().label("Reset to Defaults").halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
     {
         let (state, ui, d) = (state.clone(), ui.clone(), dialog.clone());
         btn.connect_clicked(move |_| {
@@ -298,7 +298,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
 
 /// Exchange, UTC, Local, recent zones, and every zone with a search field.
 fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
-    let page = adw::NavigationPage::builder().title("Time zone").build();
+    let page = adw::NavigationPage::builder().title("Time Zone").build();
     let tb = adw::ToolbarView::new();
     tb.add_top_bar(&adw::HeaderBar::new());
     let b = gtk::Box::new(gtk::Orientation::Vertical, 8);

@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         WriteUser(PrefsPath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    /// <summary>prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as my default") into every
+    /// <summary>prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every
     /// chart; none when the file has no such key. At start, after a sync and after AI control changed the file.</summary>
     private void LoadStudyDefaults() => ApplyPrefsAll(new JsonObject { ["indicator.defaults"] = FilePref("indicator.defaults") });
 
@@ -188,7 +188,7 @@ public sealed partial class MainWindow
         }
         var modes = choices["appearances"]!.AsArray().Select(a => ((string)a![0]!, (string)a[1]!)).ToList();
         panel.Children.Add(Combo("Appearance", modes, (string?)prefs["appearance"] ?? "system", id => SetPref(new JsonObject { ["appearance"] = id })));
-        foreach (var (key, dark, title) in new[] { ("lightTheme", false, "Light theme"), ("darkTheme", true, "Dark theme") })
+        foreach (var (key, dark, title) in new[] { ("lightTheme", false, "Light Theme"), ("darkTheme", true, "Dark Theme") })
         {
             var items = choices["themes"]!.AsArray().Where(t => (bool?)t!["dark"] == dark).Select(t => ((string)t!["id"]!, (string)t["name"]!)).ToList();
             panel.Children.Add(Combo(title, items, (string?)prefs[key] ?? "", id => SetPref(new JsonObject { [key] = id })));
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
         AddThemesSection(panel, choices);
 
         panel.Children.Add(Header("Time"));
-        var zone = new AutoSuggestBox { Header = "Time zone", PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
+        var zone = new AutoSuggestBox { Header = "Time Zone", PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
         List<(string id, string title)> Zones(string q) =>
             Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray().Take(200).Select(z => ((string)z!["id"]!, (string)z["title"]!)).ToList();
         var shown = Zones("");
@@ -232,8 +232,8 @@ public sealed partial class MainWindow
         panel.Children.Add(margin);
 
         panel.Children.Add(Header("Watchlist"));
-        panel.Children.Add(Toggle("Show futures names", "watchlist.futuresNames", (bool?)prefs["watchlist.futuresNames"] ?? true));
-        panel.Children.Add(Toggle("Flash price changes", "flashTicks", (bool?)prefs["flashTicks"] ?? true));
+        panel.Children.Add(Toggle("Show Futures Names", "watchlist.futuresNames", (bool?)prefs["watchlist.futuresNames"] ?? true));
+        panel.Children.Add(Toggle("Flash Price Changes", "flashTicks", (bool?)prefs["flashTicks"] ?? true));
 
         AddAIControlSection(panel);
         AddSyncSection(panel);
@@ -245,7 +245,7 @@ public sealed partial class MainWindow
             Title = "Settings",
             Content = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 16, 0) },
             PrimaryButtonText = "Done",
-            SecondaryButtonText = "Reset to defaults",
+            SecondaryButtonText = "Reset to Defaults",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };

@@ -134,7 +134,7 @@ struct IndicatorPicker: View {
 
     /// The built-in indicators (the moving-average set and the volume) the search matches: key, name, short name.
     private var builtinMatches: [(key: String, name: String, short: String)] {
-        let all = [("ma", "Moving averages", "MA"), ("volume", "Volume", "Vol"), ("events", "Earnings & dividends", "Events")]
+        let all = [("ma", "Moving Averages", "MA"), ("volume", "Volume", "Vol"), ("events", "Earnings & Dividends", "Events")]
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         return all.filter { q.isEmpty || $0.1.lowercased().contains(q) || $0.2.lowercased().contains(q) }.map { (key: $0.0, name: $0.1, short: $0.2) }
     }
@@ -152,7 +152,7 @@ struct IndicatorPicker: View {
     var body: some View {
         List {
             if query.isEmpty, !store.studies.isEmpty || store.hasBuiltin("ma") || store.hasBuiltin("volume") || store.hasBuiltin("events") {
-                Section("On the chart") {
+                Section("On the Chart") {
                     ForEach(store.studies) { st in
                         NavigationLink {
                             StudySettings(id: st.id).frame(maxWidth: .infinity)
@@ -163,8 +163,8 @@ struct IndicatorPicker: View {
                     if store.hasBuiltin("ma") {
                         NavigationLink {
                             MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
-                                .navigationTitle("Moving averages").navigationBarTitleDisplayMode(.inline)
-                        } label: { LabeledContent("Moving averages", value: "\(store.movingAverages.count)") }
+                                .navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
+                        } label: { LabeledContent("Moving Averages", value: "\(store.movingAverages.count)") }
                         .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeBuiltin("ma") } } }
                     }
                     if store.hasBuiltin("volume") {
@@ -172,7 +172,7 @@ struct IndicatorPicker: View {
                             .swipeActions { Button("Remove", role: .destructive) { store.removeBuiltin("volume") } }
                     }
                     if store.hasBuiltin("events") {
-                        LabeledContent("Earnings & dividends", value: "bubbles")
+                        LabeledContent("Earnings & Dividends", value: "bubbles")
                             .swipeActions { Button("Remove", role: .destructive) { store.removeBuiltin("events") } }
                     }
                 }
@@ -189,7 +189,7 @@ struct IndicatorPicker: View {
     /// The moving averages and the volume, to add back once removed.
     @ViewBuilder private func phoneBuiltins() -> some View {
         if !builtinMatches.isEmpty {
-            Section("Moving averages, volume and events") {
+            Section("Moving Averages, Volume and Events") {
                 ForEach(builtinMatches, id: \.key) { b in
                     Button { store.addBuiltin(b.key) } label: {
                         HStack {
@@ -231,7 +231,7 @@ struct IndicatorPicker: View {
                     #if os(iOS)
                     // On the phone the legend has no gear: edit each indicator from here.
                     if query.isEmpty, !store.studies.isEmpty {
-                        Text("On the chart").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+                        Text("On the Chart").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
                         ForEach(store.studies) { st in
                             NavigationLink {
                                 StudySettings(id: st.id).frame(maxWidth: .infinity)
@@ -243,23 +243,25 @@ struct IndicatorPicker: View {
                     if query.isEmpty, store.hasBuiltin("ma") {
                         NavigationLink {
                             MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
-                            .navigationTitle("Moving averages").navigationBarTitleDisplayMode(.inline)
-                        } label: { row("Moving averages…", detail: "\(store.movingAverages.count) on chart") }
+                            .navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
+                        } label: { row("Moving Averages…", detail: "\(store.movingAverages.count) on chart") }
                         .buttonStyle(.plain)
                     }
                     #else
                     if query.isEmpty, store.hasBuiltin("ma") {
                         Button { onEditMAs() } label: {
-                            row("Moving averages…", detail: "\(store.movingAverages.count) on chart")
+                            row("Moving Averages…", detail: "\(store.movingAverages.count) on chart")
                         }.buttonStyle(.plain)
                     }
                     #endif
-                    if !builtinMatches.isEmpty {
-                        Text("Moving averages, volume and events").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
-                        ForEach(builtinMatches, id: \.key) { b in
-                            // The bubbles have no legend row to remove them from: a click here takes them off again.
-                            Button { if b.key == "events", store.hasBuiltin(b.key) { store.removeBuiltin(b.key) } else { store.addBuiltin(b.key) } } label: {
-                                row(b.name, detail: store.hasBuiltin(b.key) ? (b.key == "events" ? "on · click to remove" : "added") : b.short)
+                    // On the chart, the averages are the "Moving Averages…" row above (their editor): listed here only to add.
+                    let builtins = builtinMatches.filter { !(query.isEmpty && $0.key == "ma" && store.hasBuiltin("ma")) }
+                    if !builtins.isEmpty {
+                        Text("Moving Averages, Volume and Events").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+                        ForEach(builtins, id: \.key) { b in
+                            // One wording for all three: "on chart", and a click takes it off again (undoable).
+                            Button { if store.hasBuiltin(b.key) { store.removeBuiltin(b.key) } else { store.addBuiltin(b.key) } } label: {
+                                row(b.name, detail: store.hasBuiltin(b.key) ? "on chart · click to remove" : b.short)
                             }.buttonStyle(.plain)
                         }
                     }
@@ -350,7 +352,7 @@ struct VWAPSettings: View {
             #else
             bands
             #endif
-            SettingRow("Band fill") { Toggle(Platform.isMac ? "Inner band" : "", isOn: Binding(get: { opts.fill }, set: { v in set { $0.fill = v } })) }
+            SettingRow("Band Fill") { Toggle(Platform.isMac ? "Inner Band" : "", isOn: Binding(get: { opts.fill }, set: { v in set { $0.fill = v } })) }
             if Platform.isMac { Text("Right-click the chart for a VWAP anchored at that bar.").font(.caption).foregroundStyle(.secondary) }
         }
         #if os(macOS)
@@ -397,23 +399,23 @@ struct ProfileSettings: View {
                     .labelsHidden()
             }
             if st.vpOptions.drawStyle != .filled {
-                SettingRow("Outline width") {
+                SettingRow("Outline Width") {
                     Stepper(String(format: "%g pt", st.vpOptions.lineWidth), value: Binding(get: { st.vpOptions.lineWidth }, set: { v in
                         var o = store.studies[id: id].vpOptions; o.outlineWidth = v; store.studies[id: id].vp = o
                     }), in: 0.5...4, step: 0.5)
                 }
             }
             Toggle("Up / down colors", isOn: opt(\.split))
-            Toggle("Point of control", isOn: opt(\.poc))
-            Toggle("Value area lines", isOn: opt(\.valueArea))
+            Toggle("Point of Control", isOn: opt(\.poc))
+            Toggle("Value Area Lines", isOn: opt(\.valueArea))
             if st.kind == .vpFixed {
-                Toggle("Extend POC until revisited", isOn: opt(\.extendPOC))
-                Toggle("Extend value area until revisited", isOn: flag(\.extendVA))
+                Toggle("Extend POC until Revisited", isOn: opt(\.extendPOC))
+                Toggle("Extend Value Area until Revisited", isOn: flag(\.extendVA))
                 Toggle("Previous period high / low", isOn: flag(\.priorLevels))
-                Toggle("Period open lines", isOn: flag(\.openLines))
-                Toggle("Volume and range under each", isOn: flag(\.stats))
+                Toggle("Period Open Lines", isOn: flag(\.openLines))
+                Toggle("Volume and Range under Each", isOn: flag(\.stats))
             }
-            Toggle("Price labels", isOn: opt(\.labels))
+            Toggle("Price Labels", isOn: opt(\.labels))
             Text("Colors follow the chart theme.").font(.caption).foregroundStyle(.secondary)
         }
         #if os(macOS)

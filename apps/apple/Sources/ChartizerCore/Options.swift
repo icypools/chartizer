@@ -765,7 +765,7 @@ enum StrategyBuild {
         (RustCore.call("optNum", ["op": "bump", "q": quantity, "kind": kind.rawValue, "d": d])?["r"] as? Int) ?? quantity
     }
 
-    /// Where "Add leg" puts an at-the-money leg: the chain's ATM strike (round ~1% steps without one) and expiry.
+    /// Where "Add Leg" puts an at-the-money leg: the chain's ATM strike (round ~1% steps without one) and expiry.
     static func atmTarget(_ kind: LegKind, chain: OptionChain?, _ s: OptionStrategy, spot: Double, now: Date) -> (strike: Double, expiry: Date) {
         let a: [String: Any] = ["kind": kind.rawValue, "chain": chainJSON(chain), "strategy": RustCore.strategyJSON(s), "spot": RustCore.hex(spot),
                                 "t": RustCore.hex(now.timeIntervalSince1970)]

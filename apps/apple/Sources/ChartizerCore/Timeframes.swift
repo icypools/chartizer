@@ -84,7 +84,7 @@ extension Interval {
     }
 }
 
-/// "Add timeframe": a count and a unit, under the picker's groups.
+/// "Add Timeframe": a count and a unit, under the picker's groups.
 struct AddTimeframeRow: View {
     @Environment(Store.self) private var store
     @State private var count = ""
@@ -122,7 +122,7 @@ struct AddTimeframeRow: View {
     }
 }
 
-/// Every timeframe by group, to star, fold, add to and remove from (the iPhone's "Edit timeframes…").
+/// Every timeframe by group, to star, fold, add to and remove from (the iPhone's "Edit Timeframes…").
 struct TimeframeEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss

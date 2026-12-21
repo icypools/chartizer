@@ -529,11 +529,11 @@ fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>, dark: 
     root.append(&stats);
     {
         let (f, data) = (f.clone(), data.clone());
-        root.append(&bar_card("Dividends per share", Rc::new(move |a, b, s, window, w, hover| fin_view::dividends_parts(&f, &data.0, &data.1, a, b, s, window, w, dark, hover, now))));
+        root.append(&bar_card("Dividends per Share", Rc::new(move |a, b, s, window, w, hover| fin_view::dividends_parts(&f, &data.0, &data.1, a, b, s, window, w, dark, hover, now))));
     }
     let (c, inner) = card("Recent dividends");
     let g = gtk::Grid::builder().column_spacing(24).row_spacing(4).build();
-    for (i, h) in ["Ex-date", "Amount"].iter().enumerate() {
+    for (i, h) in ["Ex-Date", "Amount"].iter().enumerate() {
         g.attach(&gtk::Label::builder().label(*h).xalign(0.0).css_classes(["dim-label"]).build(), i as i32, 0, 1, 1);
     }
     for (r, d) in v["recent"].as_array().into_iter().flatten().enumerate() {
@@ -552,7 +552,7 @@ fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>, dark: 
 /// Statements (StatementsTab): the income statement by quarter or year, margins under their lines, losses in red.
 fn statements(f: &Rc<Financials>) -> gtk::Box {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    let (c, inner) = card("Income statement");
+    let (c, inner) = card("Income Statement");
     let head = inner.first_child().unwrap();
     inner.remove(&head);
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);

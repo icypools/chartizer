@@ -13,7 +13,7 @@ struct ChartLayout: Codable, Identifiable, Equatable {
     var movingAverages: [MovingAverage]
     var hidden: [String]
     var logScale: Bool, percentScale: Bool, inverted: Bool, autoScale: Bool, extendedHours: Bool
-    /// Saved only when "Include symbol" is on.
+    /// Saved only when "Include Symbol" is on.
     var symbol: String?
     var compares: [String]?
     /// The window's whole chart grid, when it had more than one chart (Grid.swift).
@@ -157,14 +157,14 @@ struct LayoutMenu: View {
                 MenuChoice(l.name, selected: l.id == cur.id) { store.applyLayout(l) }
             }
             Divider()
-            Button("Save layout") { builtIn ? (nameEdit = NameEdit(rename: nil, name: "")) : store.saveCurrentLayout() }
+            Button("Save Layout") { builtIn ? (nameEdit = NameEdit(rename: nil, name: "")) : store.saveCurrentLayout() }
                 .keyboardShortcut("s", modifiers: [.command])
-            Button("Save as…") { nameEdit = NameEdit(rename: nil, name: builtIn ? "" : cur.name + " copy") }
+            Button("Save As…") { nameEdit = NameEdit(rename: nil, name: builtIn ? "" : cur.name + " copy") }
             Button("Rename…") { nameEdit = NameEdit(rename: cur.id, name: cur.name) }.disabled(builtIn)
-            Button("Revert changes") { store.applyLayout(cur) }.disabled(!store.layoutModified)
+            Button("Revert Changes") { store.applyLayout(cur) }.disabled(!store.layoutModified)
             Button("Delete \"\(cur.name)\"", role: .destructive) { store.deleteLayout(cur.id) }.disabled(builtIn)
             Divider()
-            Toggle("Include symbol and compares", isOn: Binding(get: { store.layoutIncludesSymbol },
+            Toggle("Include Symbol and Compares", isOn: Binding(get: { store.layoutIncludesSymbol },
                                                                  set: { store.layoutIncludesSymbol = $0; store.saveLayouts() }))
         } label: {
             HStack(spacing: 3) {

@@ -85,19 +85,19 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             )
                         }
                         HorizontalDivider()
-                        DropdownMenuItem(text = { Text("New list…") }, onClick = {
-                            listMenu = false; naming = Triple("New watchlist", "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
+                        DropdownMenuItem(text = { Text("New List…") }, onClick = {
+                            listMenu = false; naming = Triple("New Watchlist", "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
                         })
-                        DropdownMenuItem(text = { Text("Rename list…") }, onClick = {
-                            listMenu = false; naming = Triple("Rename watchlist", model.listName) { n -> edit(op("renameList", "id" to model.listId, "name" to n)) }
+                        DropdownMenuItem(text = { Text("Rename List…") }, onClick = {
+                            listMenu = false; naming = Triple("Rename Watchlist", model.listName) { n -> edit(op("renameList", "id" to model.listId, "name" to n)) }
                         })
-                        DropdownMenuItem(text = { Text("Move list up") }, onClick = { listMenu = false; edit(op("moveList", "id" to model.listId, "by" to -1)) })
-                        DropdownMenuItem(text = { Text("Move list down") }, onClick = { listMenu = false; edit(op("moveList", "id" to model.listId, "by" to 1)) })
-                        DropdownMenuItem(text = { Text("Add section…") }, onClick = {
-                            listMenu = false; naming = Triple("New section", "") { n -> edit(op("addSection", "name" to n)) }
+                        DropdownMenuItem(text = { Text("Move List Up") }, onClick = { listMenu = false; edit(op("moveList", "id" to model.listId, "by" to -1)) })
+                        DropdownMenuItem(text = { Text("Move List Down") }, onClick = { listMenu = false; edit(op("moveList", "id" to model.listId, "by" to 1)) })
+                        DropdownMenuItem(text = { Text("Add Section…") }, onClick = {
+                            listMenu = false; naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n)) }
                         })
                         HorizontalDivider()
-                        DropdownMenuItem(text = { Text("Delete list", color = MaterialTheme.colorScheme.error) }, onClick = { listMenu = false; confirmDelete = true })
+                        DropdownMenuItem(text = { Text("Delete List", color = MaterialTheme.colorScheme.error) }, onClick = { listMenu = false; confirmDelete = true })
                     }
                 }
             },
@@ -262,21 +262,21 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
 @Composable
 private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JSONObject) -> Unit, ask: (String, String, (String) -> Unit) -> Unit, flagColors: () -> Unit, contracts: () -> Unit, compare: () -> Unit) {
     if (r.section) {
-        DropdownMenuItem(text = { Text("Rename section…") }, onClick = { close(); ask("Rename section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) } })
-        DropdownMenuItem(text = { Text("Remove header (keep tickers)") }, onClick = { close(); edit(op("removeSection", "name" to r.name)) })
-        DropdownMenuItem(text = { Text("Delete section and its tickers") }, onClick = { close(); edit(op("deleteSection", "name" to r.name)) })
+        DropdownMenuItem(text = { Text("Rename Section…") }, onClick = { close(); ask("Rename Section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) } })
+        DropdownMenuItem(text = { Text("Remove Header (Keep Tickers)") }, onClick = { close(); edit(op("removeSection", "name" to r.name)) })
+        DropdownMenuItem(text = { Text("Delete Section and Its Tickers") }, onClick = { close(); edit(op("deleteSection", "name" to r.name)) })
         return
     }
     // First, as on the Mac: the row's symbol as a compare line on the chart.
-    DropdownMenuItem(text = { Text("Compare with current chart") }, onClick = { close(); compare() })
+    DropdownMenuItem(text = { Text("Compare with Current Chart") }, onClick = { close(); compare() })
     HorizontalDivider()
-    if (r.index > 0) DropdownMenuItem(text = { Text("Move up") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index - 1)) })
-    if (r.index + 1 < model.rows.size) DropdownMenuItem(text = { Text("Move down") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index + 2)) })
+    if (r.index > 0) DropdownMenuItem(text = { Text("Move Up") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index - 1)) })
+    if (r.index + 1 < model.rows.size) DropdownMenuItem(text = { Text("Move Down") }, onClick = { close(); edit(op("move", "from" to r.index, "to" to r.index + 2)) })
     val secs = model.sections
     if (secs.isNotEmpty()) {
         HorizontalDivider()
         secs.forEach { s -> DropdownMenuItem(text = { Text("Move to ${titlecase(s)}") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to s)) }) }
-        DropdownMenuItem(text = { Text("Move to end of list") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to null)) })
+        DropdownMenuItem(text = { Text("Move to End of List") }, onClick = { close(); edit(op("moveToSection", "symbol" to r.symbol, "section" to null)) })
     }
     if (remember(r.symbol) { contractChoices(r.symbol) }.isNotEmpty()) {
         HorizontalDivider()
@@ -284,8 +284,8 @@ private fun RowMenuItems(model: ChartModel, r: Row, close: () -> Unit, edit: (JS
     }
     HorizontalDivider()
     FlagMenuItems(model, r.symbol, close, flagColors)
-    DropdownMenuItem(text = { Text("New section above…") }, onClick = { close(); ask("New section", "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) } })
-    DropdownMenuItem(text = { Text("Remove from watchlist", color = MaterialTheme.colorScheme.error) }, onClick = { close(); edit(op("remove", "symbol" to r.symbol)) })
+    DropdownMenuItem(text = { Text("New Section Above…") }, onClick = { close(); ask("New Section", "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) } })
+    DropdownMenuItem(text = { Text("Remove from Watchlist", color = MaterialTheme.colorScheme.error) }, onClick = { close(); edit(op("remove", "symbol" to r.symbol)) })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -299,10 +299,10 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (String, 
         title = { Text("Add to ${model.listName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text("Symbol or formula") })
+                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text("Symbol or Formula") })
                 if (secs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     secs.forEach { s -> FilterChip(selected = section == s, onClick = { section = s }, label = { Text(titlecase(s)) }) }
-                    FilterChip(selected = section == null, onClick = { section = null }, label = { Text("At the end") })
+                    FilterChip(selected = section == null, onClick = { section = null }, label = { Text("At the End") })
                 }
             }
         },

@@ -83,7 +83,7 @@ actor LogoStore {
         return img
     }
 
-    /// "Clear cache": the logos no source had are asked again.
+    /// "Clear Cache": the logos no source had are asked again.
     func forget() { misses.removeAll() }
 
     private func loadUncached(key: String, urls: [URL]) async -> PlatformImage? {

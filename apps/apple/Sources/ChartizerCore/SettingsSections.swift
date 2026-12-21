@@ -79,10 +79,10 @@ struct SettingsSectionContent: View {
         switch section {
         case .general:
             Section {
-                Toggle("Flash price changes", isOn: $flashTicks)
+                Toggle("Flash Price Changes", isOn: $flashTicks)
                     .help("Briefly flash prices green or red when they tick up or down")
                     .onChange(of: flashTicks) { _, v in LocalPrefs.shared.set(v, forKey: "flashTicks") }
-                Toggle("Show futures names in the watchlist", isOn: $store.showFuturesNames)
+                Toggle("Show Futures Names in the Watchlist", isOn: $store.showFuturesNames)
                     .help("A line under futures symbols with what the contract is, e.g. Corn · Dec 2026")
             } footer: {
                 Text(Platform.isMac ? "Settings are saved on this Mac in Application Support/Chartizer." : "Settings, watchlists and layouts are saved on this device.")
@@ -98,9 +98,9 @@ struct SettingsSectionContent: View {
                 TimeZoneSettingRow()
                 Stepper("Right margin: \(store.rightMargin) bars", value: $store.rightMargin, in: 0...50)
                     .help("Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar")
-                Toggle("Earnings and dividend bubbles", isOn: $store.showEvents)
+                Toggle("Earnings and Dividend Bubbles", isOn: $store.showEvents)
                     .help("The E and D bubbles along the bottom of the chart; also in the indicator picker as Earnings & dividends")
-                Toggle("Extended-hours price line", isOn: $store.extPriceLine)
+                Toggle("Extended-Hours Price Line", isOn: $store.extPriceLine)
                     .help("On daily and longer charts, the pre-market, after-hours or overnight price as a dotted line with its own tag")
             } footer: {
                 Text("Extended-hours price line: on daily and longer charts, the latest pre-market, after-hours or overnight price as a dotted line with its own tag. The candle keeps the regular close.")
@@ -116,7 +116,7 @@ struct SettingsSectionContent: View {
         case .ai:
             #if os(macOS)
             Section {
-                Toggle("Allow AI control (MCP)", isOn: $aiControl)
+                Toggle("Allow AI Control (MCP)", isOn: $aiControl)
                     .onChange(of: aiControl) { _, v in
                         guard v != ControlServer.shared.isRunning else { return }
                         LocalPrefs.shared.set(v, forKey: "aiControl"); ControlServer.shared.setEnabled(v)

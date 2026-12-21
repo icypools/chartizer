@@ -78,7 +78,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = text, onValueChange = { text = it; bad = false }, singleLine = true, isError = bad,
-                    label = { Text("Symbol or formula") }, placeholder = { Text("QQQ or AAPL/MSFT") },
+                    label = { Text("Symbol or Formula") }, placeholder = { Text("QQQ or AAPL/MSFT") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -100,7 +100,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { submit() }) { Text("Add") } },
         dismissButton = {
-            TextButton(onClick = { model.cmd("clearCompares"); model.afterSettingsChange() }) { Text("Remove all") }
+            TextButton(onClick = { model.cmd("clearCompares"); model.afterSettingsChange() }) { Text("Remove All") }
         },
     )
 }

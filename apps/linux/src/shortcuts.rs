@@ -3,7 +3,7 @@
 use gtk::prelude::*;
 
 const GROUPS: &[(&str, &[(&str, &str)])] = &[
-    ("General", &[("<Control>n", "New window"), ("<Control>t", "New tab"), ("<Control>z", "Undo"), ("<Control><Shift>z", "Redo"), ("<Control>comma", "Settings"), ("<Control>question", "Keyboard shortcuts")]),
+    ("General", &[("<Control>n", "New Window"), ("<Control>t", "New Tab"), ("<Control>z", "Undo"), ("<Control><Shift>z", "Redo"), ("<Control>comma", "Settings"), ("<Control>question", "Keyboard shortcuts")]),
     ("Chart", &[("<Control>k", "Symbol search (or start typing on the chart)"), ("<Control><Shift>k", "Compare symbol"), ("<Control>slash", "Indicators"), ("<Control>s", "Save the layout"), ("Escape", "Stop drawing, clear the selection"), ("Delete", "Delete the selected drawing or series")]),
     ("Panels", &[("<Control>e", "Financials"), ("<Control>o", "Options")]),
 ];

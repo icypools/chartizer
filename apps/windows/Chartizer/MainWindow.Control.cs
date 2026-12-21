@@ -13,7 +13,7 @@ namespace Chartizer;
 
 /// <summary>AI control (MCP): serves the core's command layer (core/chartizer-ffi control module) to the chartizer-mcp
 /// bridge over the named pipe \\.\pipe\chartizer-control-&lt;user&gt; (only this user can open it), only while
-/// Settings > "Allow AI control (MCP)" is on (off by default; saved as "aiControl" in prefs.json). Chart commands run
+/// Settings > "Allow AI Control (MCP)" is on (off by default; saved as "aiControl" in prefs.json). Chart commands run
 /// on the UI thread, network reads off it. Each change an agent makes shows a notice with Undo.
 /// Debug hook: CHARTIZER_MCP=1 turns the server on without saving the setting; CHARTIZER_SOCKET overrides the pipe.</summary>
 public sealed partial class MainWindow
@@ -59,8 +59,8 @@ public sealed partial class MainWindow
     /// <summary>The switch in the Settings dialog.</summary>
     private void AddAIControlSection(StackPanel panel)
     {
-        panel.Children.Add(new TextBlock { Text = "AI control", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-        var t = new ToggleSwitch { Header = "Allow AI control (MCP)", IsOn = controlCts != null };
+        panel.Children.Add(new TextBlock { Text = "AI Control", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+        var t = new ToggleSwitch { Header = "Allow AI Control (MCP)", IsOn = controlCts != null };
         t.Toggled += (_, _) => SetAIControl(t.IsOn);
         panel.Children.Add(t);
         panel.Children.Add(new TextBlock
@@ -392,7 +392,7 @@ public sealed partial class MainWindow
         {
             bar = new InfoBar
             {
-                Title = "AI agent",
+                Title = "AI Agent",
                 Severity = InfoBarSeverity.Informational,
                 IsClosable = true,
                 HorizontalAlignment = HorizontalAlignment.Center,

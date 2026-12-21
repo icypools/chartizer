@@ -123,7 +123,7 @@ fun VisualOrderMenu(model: ChartModel, key: String, open: Boolean, onDismiss: ()
         }
         if (l.optBoolean("custom")) {
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("Reset order") }, onClick = { onDismiss(); model.moveLayer(null, null) })
+            DropdownMenuItem(text = { Text("Reset Order") }, onClick = { onDismiss(); model.moveLayer(null, null) })
         }
     }
 }
@@ -135,7 +135,7 @@ private fun moveIcon(mv: String) = when (mv) {
     else -> Icons.Filled.FlipToBack
 }
 
-/** "Arrange all, front to back": everything on the price chart with its moves; the selected item is marked. */
+/** "Arrange All, Front to Back": everything on the price chart with its moves; the selected item is marked. */
 @Composable
 fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
@@ -145,8 +145,8 @@ fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        dismissButton = { if (l.optBoolean("custom")) TextButton(onClick = { model.moveLayer(null, null); tick++ }) { Text("Reset order") } },
-        title = { Text("Arrange all, front to back") },
+        dismissButton = { if (l.optBoolean("custom")) TextButton(onClick = { model.moveLayer(null, null); tick++ }) { Text("Reset Order") } },
+        title = { Text("Arrange All, Front to Back") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (i in 0 until items.length()) {

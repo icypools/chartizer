@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         static string Money(double? v) => v is { } d ? d.ToString("0.00") : "n/a";
         switch (kind)
         {
-            case "dividend": Row("Amount per share", value is { } a ? a.ToString("0.####") : "n/a"); break;
+            case "dividend": Row("Amount per Share", value is { } a ? a.ToString("0.####") : "n/a"); break;
             case "upcoming": break;
             default:
                 Row("EPS reported", Money(value));

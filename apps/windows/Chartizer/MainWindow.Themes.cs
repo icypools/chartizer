@@ -177,11 +177,11 @@ public sealed partial class MainWindow
         Stroke = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
     };
 
-    /// <summary>The Settings dialog's "Custom themes" section: each theme (Edit opens the editor), a new one from a family,
+    /// <summary>The Settings dialog's "Custom Themes" section: each theme (Edit opens the editor), a new one from a family,
     /// and import.</summary>
     private void AddThemesSection(StackPanel panel, JsonObject choices)
     {
-        panel.Children.Add(new TextBlock { Text = "Custom themes", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+        panel.Children.Add(new TextBlock { Text = "Custom Themes", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
         panel.Children.Add(Caption("Your own themes, each with a light and a dark variant. Saved with your settings."));
         var error = new TextBlock { Foreground = new SolidColorBrush(ParseColor("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var list = ThemeCall(new JsonObject { ["fn"] = "themesList" });
@@ -204,7 +204,7 @@ public sealed partial class MainWindow
             panel.Children.Add(row);
         }
         var fams = choices["families"]?.AsArray().Select(f => ((string)f!["id"]!, (string)f["name"]!)).ToList() ?? new();
-        var from = new ComboBox { Header = "New theme from", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var from = new ComboBox { Header = "New Theme From", HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var (_, n) in fams) from.Items.Add(n);
         string family;
         lock (chartLock) family = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?[IsDark ? "darkTheme" : "lightTheme"] ?? "paper";
@@ -270,7 +270,7 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 10, MinWidth = 460 };
         var dlg = new ContentDialog
         {
-            Title = "Edit theme",
+            Title = "Edit Theme",
             Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
             PrimaryButtonText = "Done",
             DefaultButton = ContentDialogButton.Primary,
@@ -294,7 +294,7 @@ public sealed partial class MainWindow
             var keys = ThemeCall(new JsonObject { ["fn"] = "themesList" })?["colorKeys"]?.AsArray() ?? new JsonArray();
             if (t == null) { dlg.Hide(); return; }
             var v = t[dark ? "dark" : "light"]!;
-            dlg.Title = (string?)t["name"] ?? "Edit theme";
+            dlg.Title = (string?)t["name"] ?? "Edit Theme";
 
             var name = new TextBox { Header = "Name", Text = (string?)t["name"] ?? "" };
             name.LostFocus += (_, _) =>
@@ -326,8 +326,8 @@ public sealed partial class MainWindow
                 var p = JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"));
                 inUse = (string?)p?["lightTheme"] == lightId && (string?)p?["darkTheme"] == darkId;
             }
-            var use = new Button { Content = inUse ? "In use" : "Use this theme", IsEnabled = !inUse };
-            use.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = lightId, ["darkTheme"] = darkId }); use.Content = "In use"; use.IsEnabled = false; };
+            var use = new Button { Content = inUse ? "In Use" : "Use This Theme", IsEnabled = !inUse };
+            use.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = lightId, ["darkTheme"] = darkId }); use.Content = "In Use"; use.IsEnabled = false; };
             var dup = new Button { Content = "Duplicate" };
             dup.Click += (_, _) =>
             {
@@ -350,7 +350,7 @@ public sealed partial class MainWindow
             }));
             panel.Children.Add(new ScrollViewer { Content = actions, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
             panel.Children.Add(error);
-            var mono = new ToggleSwitch { Header = "Monospaced numbers and labels", IsOn = (bool?)v["monospaced"] ?? false };
+            var mono = new ToggleSwitch { Header = "Monospaced Numbers and Labels", IsOn = (bool?)v["monospaced"] ?? false };
             mono.Toggled += (_, _) => ThemeEdit(new JsonObject { ["fn"] = "themeSetMonospaced", ["id"] = id, ["dark"] = dark, ["on"] = mono.IsOn }, error);
             panel.Children.Add(mono);
 

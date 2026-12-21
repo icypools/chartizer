@@ -83,7 +83,7 @@ final class Store {
     }
     /// The extended-hours price line on daily and longer charts (the core draws it from prefs.json).
     /// The earnings and dividend bubbles on every chart ("chart.events"): switched like an indicator (the indicator
-    /// picker's "Earnings & dividends", Settings → Chart).
+    /// picker's "Earnings & Dividends", Settings → Chart).
     var showEvents = LocalPrefs.shared.bool("chart.events") {
         didSet { if oldValue != showEvents { LocalPrefs.shared.set(showEvents, forKey: "chart.events") } }
     }
@@ -518,7 +518,7 @@ final class Store {
 
     /// A new indicator; a second VWAP (or more) takes the next color of the theme's series palette.
     func newStudy(_ k: StudyKind) -> Study {
-        // The person's saved default for this indicator, if they saved one ("Save as my default").
+        // The person's saved default for this indicator, if they saved one ("Save as My Default").
         if var t = IndicatorDefaults.template(k) { t.id = UUID(); return t.validated }
         var st = Study(k)
         if k == .vwap {

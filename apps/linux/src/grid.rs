@@ -688,7 +688,7 @@ pub fn grid_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     }
     body.append(&flow);
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    body.append(&gtk::Label::builder().label("All charts follow").xalign(0.0).css_classes(["heading"]).build());
+    body.append(&gtk::Label::builder().label("All Charts Follow").xalign(0.0).css_classes(["heading"]).build());
     let sync = state.borrow().grid.sync;
     let checks: Rc<std::cell::RefCell<Vec<(&str, gtk::CheckButton)>>> = Rc::default();
     for (key, label, on) in [("symbol", "Symbol", sync.symbol), ("interval", "Timeframe", sync.interval), ("crosshair", "Crosshair", sync.crosshair)] {
@@ -777,12 +777,12 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
             if current != DEFAULT_LAYOUT_ID {
                 actions.append(Some("Save"), Some("win.layout-save"));
             }
-            actions.append(Some("Save as…"), Some("win.layout-save-as"));
+            actions.append(Some("Save As…"), Some("win.layout-save-as"));
             if current != DEFAULT_LAYOUT_ID {
                 actions.append(Some("Rename…"), Some("win.layout-rename"));
                 actions.append(Some("Delete"), Some("win.layout-delete"));
             }
-            actions.append(Some("Include symbol"), Some("win.layout-include-symbol"));
+            actions.append(Some("Include Symbol"), Some("win.layout-include-symbol"));
             menu.append_section(None, &actions);
         })
     };

@@ -38,7 +38,7 @@ public sealed partial class MainWindow
                 ["values"] = f["values"]?.DeepClone() ?? new JsonArray(),
             }).ToArray()),
         };
-        JsonObject NewDraft() => new() { ["name"] = "New screen", ["builtin"] = false, ["universe"] = "us_stocks", ["timeframe"] = "1d", ["desc"] = true, ["filters"] = new JsonArray() };
+        JsonObject NewDraft() => new() { ["name"] = "New Screen", ["builtin"] = false, ["universe"] = "us_stocks", ["timeframe"] = "1d", ["desc"] = true, ["filters"] = new JsonArray() };
         // What the core takes: empty bounds left out.
         JsonObject ScreenJson(JsonObject d)
         {
@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         var left = new Grid { RowSpacing = 8 };
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.RowDefinitions.Add(new RowDefinition());
-        var newBtn = new Button { Content = "New screen", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var newBtn = new Button { Content = "New Screen", HorizontalAlignment = HorizontalAlignment.Stretch };
         left.Children.Add(newBtn);
         Grid.SetRow(list, 1);
         left.Children.Add(list);
@@ -290,19 +290,19 @@ public sealed partial class MainWindow
             top.Children.Add(uni);
             // The bars the moving-average, RSI, ADR and ATR filters are worked out on.
             var frames = new[] { ("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly") };
-            var frame = new ComboBox { Header = "Technicals on", MinWidth = 110 };
+            var frame = new ComboBox { Header = "Technicals On", MinWidth = 110 };
             foreach (var t in frames) frame.Items.Add(t.Item2);
             frame.SelectedIndex = Math.Max(0, Array.FindIndex(frames, t => t.Item1 == ((string?)draft["timeframe"] ?? "1d")));
             frame.SelectionChanged += (_, _) => { if (frame.SelectedIndex >= 0) { draft["timeframe"] = frames[frame.SelectedIndex].Item1; RenderForm(); } };
             ToolTipService.SetToolTip(frame, "On Weekly, the 50-day average is the 50-week one");
             top.Children.Add(frame);
             var sortable = fields.Where(f => (bool?)f["sortable"] == true).ToList();
-            var sort = new ComboBox { Header = "Sort by", MinWidth = 180 };
+            var sort = new ComboBox { Header = "Sort By", MinWidth = 180 };
             foreach (var f in sortable) sort.Items.Add(Label(f));
             sort.SelectedIndex = sortable.FindIndex(f => (string?)f["id"] == (string?)draft["sort"]);
             sort.SelectionChanged += (_, _) => { if (sort.SelectedIndex >= 0) draft["sort"] = (string?)sortable[sort.SelectedIndex]["id"]; };
             top.Children.Add(sort);
-            var dir = new ComboBox { Header = "Order", Items = { "Highest first", "Lowest first" }, SelectedIndex = (bool?)draft["desc"] == false ? 1 : 0 };
+            var dir = new ComboBox { Header = "Order", Items = { "Highest First", "Lowest first" }, SelectedIndex = (bool?)draft["desc"] == false ? 1 : 0 };
             dir.SelectionChanged += (_, _) => draft["desc"] = dir.SelectedIndex == 0;
             top.Children.Add(dir);
             form.Children.Add(top);
@@ -386,7 +386,7 @@ public sealed partial class MainWindow
                 }
                 if (sub.Items.Count > 0) addMenu.Items.Add(sub);
             }
-            actions.Children.Add(new DropDownButton { Content = "Add filter", Flyout = addMenu });
+            actions.Children.Add(new DropDownButton { Content = "Add Filter", Flyout = addMenu });
             var run = new Button { Content = "Run", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             run.Click += (_, _) => Run();
             actions.Children.Add(run);
@@ -424,7 +424,7 @@ public sealed partial class MainWindow
                 actions.Children.Add(del);
             }
             var toList = new MenuFlyout();
-            var fresh = new MenuFlyoutItem { Text = "New watchlist from the matches" };
+            var fresh = new MenuFlyoutItem { Text = "New Watchlist from the Matches" };
             fresh.Click += (_, _) => AddMatches(null);
             toList.Items.Add(fresh);
             toList.Items.Add(new MenuFlyoutSeparator());
@@ -435,15 +435,15 @@ public sealed partial class MainWindow
                 item.Click += (_, _) => AddMatches(lid);
                 toList.Items.Add(item);
             }
-            actions.Children.Add(new DropDownButton { Content = "Add matches to watchlist", Flyout = toList });
+            actions.Children.Add(new DropDownButton { Content = "Add Matches to Watchlist", Flyout = toList });
             if (Arr(cat["saved"]).Count > 0)
             {
-                var reset = new Button { Content = "Reset to defaults" };
+                var reset = new Button { Content = "Reset to Defaults" };
                 ToolTipService.SetToolTip(reset, "Forgets your saved screens; the built-in ones stay");
                 var fly = new Flyout();
                 var p = new StackPanel { Spacing = 8 };
                 p.Children.Add(new TextBlock { Text = "Delete every saved screen? The built-in screens stay.", TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
-                var yes = new Button { Content = "Delete them", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                var yes = new Button { Content = "Delete Them", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
                 yes.Click += (_, _) =>
                 {
                     fly.Hide();

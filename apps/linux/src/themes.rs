@@ -77,9 +77,9 @@ fn refill_later(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, th
     });
 }
 
-/// The Settings window's "Custom themes" group: each theme (opens its editor), a new one from a family, import.
+/// The Settings window's "Custom Themes" group: each theme (opens its editor), a new one from a family, import.
 pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesGroup {
-    let g = adw::PreferencesGroup::builder().title("Custom themes").description("Your own themes, each with a light and a dark variant. Saved with your settings.").build();
+    let g = adw::PreferencesGroup::builder().title("Custom Themes").description("Your own themes, each with a light and a dark variant. Saved with your settings.").build();
     let list = call(json!({"fn":"themesList"}));
     for t in list["themes"].as_array().into_iter().flatten() {
         let id = t["id"].as_str().unwrap_or("").to_string();
@@ -99,7 +99,7 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
     let choices = state.borrow_mut().s.command(&json!({"cmd":"choices"}));
     let fams: Vec<(String, String)> = choices["families"].as_array().into_iter().flatten().map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["name"].as_str().unwrap_or("").to_string())).collect();
     let names: Vec<&str> = fams.iter().map(|f| f.1.as_str()).collect();
-    let from = adw::ComboRow::builder().use_markup(false).title("New theme from").model(&gtk::StringList::new(&names)).build();
+    let from = adw::ComboRow::builder().use_markup(false).title("New Theme From").model(&gtk::StringList::new(&names)).build();
     let current = state.borrow().s.chart.theme.family().to_string();
     if let Some(i) = fams.iter().position(|f| f.0 == current) {
         from.set_selected(i as u32);
@@ -146,7 +146,7 @@ fn json_filter() -> gio::ListStore {
 }
 
 fn import_file(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
-    let fd = gtk::FileDialog::builder().title("Import theme").filters(&json_filter()).build();
+    let fd = gtk::FileDialog::builder().title("Import Theme").filters(&json_filter()).build();
     let (d, state, ui2) = (dialog.clone(), state.clone(), ui.clone());
     fd.open(Some(&ui.window), gio::Cancellable::NONE, move |res| {
         let Ok(file) = res else { return };
@@ -164,7 +164,7 @@ fn import_file(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
 fn export_file(dialog: &adw::PreferencesDialog, ui: &Rc<Ui>, id: &str) {
     let r = call(json!({"fn":"themeExport","id": id}));
     let (Some(text), Some(name)) = (r["text"].as_str().map(str::to_string), r["name"].as_str()) else { return };
-    let fd = gtk::FileDialog::builder().title("Export theme").initial_name(format!("{name}.json")).filters(&json_filter()).build();
+    let fd = gtk::FileDialog::builder().title("Export Theme").initial_name(format!("{name}.json")).filters(&json_filter()).build();
     let d = dialog.clone();
     fd.save(Some(&ui.window), gio::Cancellable::NONE, move |res| {
         let Ok(file) = res else { return };
@@ -208,7 +208,7 @@ pub fn open_editor_hook(state: &Shared, ui: &Rc<Ui>) {
 /// The editor, as a page over the Settings window. Changes save as they're made; editing a variant shows it on the
 /// chart (the appearance switches while editing and goes back when the editor closes).
 pub fn editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: String) {
-    let page = adw::NavigationPage::builder().title("Edit theme").build();
+    let page = adw::NavigationPage::builder().title("Edit Theme").build();
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     tb.add_top_bar(&header);
@@ -307,7 +307,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
         dialog.pop_subpage();
         return;
     };
-    page.set_title(t["name"].as_str().unwrap_or("Edit theme"));
+    page.set_title(t["name"].as_str().unwrap_or("Edit Theme"));
     let vkey = if dark.get() { "dark" } else { "light" };
     let variant = &t[vkey];
     let p = adw::PreferencesPage::new();
@@ -343,7 +343,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
         let s = &state.borrow().s;
         s.prefs.light_theme == t["light"]["id"].as_str().unwrap_or("") && s.prefs.dark_theme == t["dark"]["id"].as_str().unwrap_or("")
     };
-    let use_row = adw::ActionRow::builder().use_markup(false).title("Use this theme").subtitle(if in_use { "In use, light and dark" } else { "As the light and the dark theme" }).build();
+    let use_row = adw::ActionRow::builder().use_markup(false).title("Use This Theme").subtitle(if in_use { "In use, light and dark" } else { "As the light and the dark theme" }).build();
     if !in_use {
         let b = gtk::Button::builder().label("Use").valign(gtk::Align::Center).build();
         let (state, ui, l, dk, row) = (state.clone(), ui.clone(), t["light"]["id"].clone(), t["dark"]["id"].clone(), use_row.clone());
@@ -355,7 +355,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
         use_row.add_suffix(&b);
     }
     top.add(&use_row);
-    let mono = adw::SwitchRow::builder().use_markup(false).title("Monospaced numbers and labels").active(variant["monospaced"].as_bool().unwrap_or(false)).build();
+    let mono = adw::SwitchRow::builder().use_markup(false).title("Monospaced Numbers and Labels").active(variant["monospaced"].as_bool().unwrap_or(false)).build();
     {
         let (d, state, ui, id, dark) = (dialog.clone(), state.clone(), ui.clone(), id.to_string(), dark.clone());
         mono.connect_active_notify(move |r| {

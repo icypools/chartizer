@@ -30,7 +30,7 @@ struct CryptoFeedItems: View {
             Section("Spot") { ForEach(spot, id: \.self) { item($0, current) } }
         }
         if !perp.isEmpty {
-            Section("Perpetual futures") { ForEach(perp, id: \.self) { item($0, current) } }
+            Section("Perpetual Futures") { ForEach(perp, id: \.self) { item($0, current) } }
         }
         SourceRowsMenu(rows: (spot + perp).map { ($0.label, $0.symbol) })
     }

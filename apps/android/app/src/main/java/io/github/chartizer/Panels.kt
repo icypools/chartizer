@@ -69,7 +69,7 @@ fun PanelSymbolSearch(model: ChartModel, current: String, onDismiss: () -> Unit,
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = { if (rows.isNotEmpty()) pick(rows[0].first) else if (text.isNotBlank()) pick(text.trim()) }) { Text("Open") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Switch symbol") },
+        title = { Text("Switch Symbol") },
         text = {
             Column {
                 OutlinedTextField(text, { text = it.uppercase() }, placeholder = { Text("Ticker or company") }, singleLine = true,

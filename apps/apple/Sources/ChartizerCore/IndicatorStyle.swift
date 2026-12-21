@@ -2,7 +2,7 @@ import SwiftUI
 
 // Customizable inputs and styles for every indicator and for the moving-average set:
 // price source, moving-average type, offset, per-line color / width / dash / visibility, guide levels and their
-// fill, value precision; plus the person's own defaults for new indicators ("Save as my default").
+// fill, value precision; plus the person's own defaults for new indicators ("Save as My Default").
 
 /// The price an indicator reads from each bar.
 enum PriceSource: String, Codable, CaseIterable, Identifiable {
@@ -111,7 +111,7 @@ extension Study {
 }
 
 /// The person's own defaults: a template per indicator kind and their moving-average set, kept in prefs.json
-/// (which syncs between Mac and iPhone). "Reset to defaults" clears them.
+/// (which syncs between Mac and iPhone). "Reset to Defaults" clears them.
 enum IndicatorDefaults {
     static let studiesKey = "indicator.defaults", averagesKey = "indicator.movingAverages"
 

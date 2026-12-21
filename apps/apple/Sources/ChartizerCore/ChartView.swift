@@ -1220,7 +1220,7 @@ struct ChartView: View {
                             .environment(store)
                         #if os(iOS)
                         NavigationStack {
-                            editor.navigationTitle("Moving averages").navigationBarTitleDisplayMode(.inline)
+                            editor.navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
                                 .toolbar { Button("Done") { showMASettings = false } }
                         }
                         #else
@@ -1353,7 +1353,7 @@ struct ChartView: View {
     private func chartMenu() -> [MenuEntry] {
         if let k = legendHover { let lm = legendMenu(k); if !lm.isEmpty { return lm } }
         var m: [MenuEntry] = []
-        if let s = selected { m.append(.action("Delete drawing") { onDeleteDrawing(s); selected = nil }) }
+        if let s = selected { m.append(.action("Delete Drawing") { onDeleteDrawing(s); selected = nil }) }
         let inPlot = hover.map { ref.plot.contains($0) } ?? true
         if paneEditable, inPlot || selected != nil {
             // What's under the pointer (the same hit test as a click), else the price.
@@ -1363,7 +1363,7 @@ struct ChartView: View {
             m.append(visualOrderEntry(target))
             m.append(arrangeEntry(marking: target))
         }
-        m.append(.action("Reset chart view") { resetView() })
+        m.append(.action("Reset Chart View") { resetView() })
         if paneEditable, let h = hover, let f = frame(ref.plot), ref.plot.contains(h), !bars.isEmpty {
             let t = bars[min(max(f.index(atX: h.x), 0), bars.count - 1)].time
             m.append(.action("Anchor VWAP here (\(t.formatted(date: .abbreviated, time: interval.isIntraday ? .shortened : .omitted)))") {
@@ -1371,10 +1371,10 @@ struct ChartView: View {
             })
         }
         if paneEditable, !paneStudies.isEmpty {
-            m.append(.action("Move price chart up", enabled: panesAbove > 0) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: -1) } })
-            m.append(.action("Move price chart down", enabled: panesAbove < paneStudies.count) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: 1) } })
+            m.append(.action("Move Price Chart Up", enabled: panesAbove > 0) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: -1) } })
+            m.append(.action("Move Price Chart Down", enabled: panesAbove < paneStudies.count) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: 1) } })
         }
-        if !compares.isEmpty { m.append(.action("Remove all compares") { onRemoveAllCompares() }) }
+        if !compares.isEmpty { m.append(.action("Remove All Compares") { onRemoveAllCompares() }) }
         return m
     }
 
@@ -1386,8 +1386,8 @@ struct ChartView: View {
             let title = (key == target ? "✓ " : "") + layerTitle(key)
             return .submenu(title, moves(key))
         }
-        if !store.layerOrder.isEmpty { rows += [.divider, .action("Reset order") { store.layerOrder = [] }] }
-        return .submenu(Platform.isMac ? "Arrange all (front to back)" : "Arrange all, front to back", rows)
+        if !store.layerOrder.isEmpty { rows += [.divider, .action("Reset Order") { store.layerOrder = [] }] }
+        return .submenu(Platform.isMac ? "Arrange All (Front to Back)" : "Arrange All, Front to Back", rows)
     }
 
     /// A layer's name as the legend shows it: "8 MAs", "VWAP Session", "Compare MSFT".
@@ -1412,7 +1412,7 @@ struct ChartView: View {
                 store.moveLayer(key, mv)
             }
         }
-        if !store.layerOrder.isEmpty { items += [.divider, .action("Reset order") { store.layerOrder = [] }] }
+        if !store.layerOrder.isEmpty { items += [.divider, .action("Reset Order") { store.layerOrder = [] }] }
         return .submenu("Visual order: \(layerTitle(key))", items)
     }
 

@@ -143,7 +143,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
             b.append(&item);
         }
         // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
-        b.append(&gtk::Label::builder().label("Sector baskets").xalign(0.0).css_classes(["dim-label", "caption"]).margin_top(6).margin_start(8).build());
+        b.append(&gtk::Label::builder().label("Sector Baskets").xalign(0.0).css_classes(["dim-label", "caption"]).margin_top(6).margin_start(8).build());
         for basket in chartizer_core::baskets::BASKETS.iter().filter(|x| x.2) {
             let item = gtk::Button::builder().label(basket.1).css_classes(["flat"]).build();
             let (state, ui, ed, r, pop2, id) = (state.clone(), ui.clone(), ed.clone(), r.clone(), pop.clone(), basket.0);
@@ -323,8 +323,8 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
 
     // Start and rules. The start is a calendar day: the core's startDay (a start saved at midnight UTC is that day in
     // every zone; typed days are saved so).
-    let sg = adw::PreferencesGroup::builder().title("Start and rules").build();
-    let start = adw::EntryRow::builder().use_markup(false).title("Start date (YYYY-MM-DD)").text(v["startDay"].as_str().unwrap_or("")).show_apply_button(true).build();
+    let sg = adw::PreferencesGroup::builder().title("Start and Rules").build();
+    let start = adw::EntryRow::builder().use_markup(false).title("Start Date (YYYY-MM-DD)").text(v["startDay"].as_str().unwrap_or("")).show_apply_button(true).build();
     {
         let (op, id) = (op.clone(), id.clone());
         start.connect_apply(move |e| op(json!({"op": "set", "id": id, "start": e.text().to_string()}), true));
@@ -339,7 +339,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     }
     sg.add(&start);
     let sv = adw::SpinRow::with_range(1.0, 1e12, 1000.0);
-    sv.set_title("Starting value");
+    sv.set_title("Starting Value");
     sv.set_value(v["startValue"].as_f64().unwrap_or(10000.0));
     {
         let (op, id) = (op.clone(), id.clone());
@@ -355,7 +355,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
         reb.connect_selected_notify(move |c| op(json!({"op": "set", "id": id, "rebalance": opts.get(c.selected() as usize).map(|o| o.0.clone())}), true));
     }
     sg.add(&reb);
-    let div = adw::SwitchRow::builder().use_markup(false).title("Reinvest dividends").subtitle("Paid into cash on the ex-date (shorts owe them)").active(v["dividends"].as_bool() == Some(true)).build();
+    let div = adw::SwitchRow::builder().use_markup(false).title("Reinvest Dividends").subtitle("Paid into cash on the ex-date (shorts owe them)").active(v["dividends"].as_bool() == Some(true)).build();
     {
         let (op, id) = (op.clone(), id.clone());
         div.connect_active_notify(move |s| op(json!({"op": "set", "id": id, "dividends": s.is_active()}), true));
@@ -363,7 +363,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     sg.add(&div);
     let curs: Vec<String> = v["currencies"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
     let cref: Vec<&str> = curs.iter().map(String::as_str).collect();
-    let base = adw::ComboRow::builder().use_markup(false).title("Base currency").model(&gtk::StringList::new(&cref)).build();
+    let base = adw::ComboRow::builder().use_markup(false).title("Base Currency").model(&gtk::StringList::new(&cref)).build();
     base.set_selected(curs.iter().position(|c| v["base"].as_str() == Some(c.as_str())).unwrap_or(0) as u32);
     {
         let (op, id, curs) = (op.clone(), id.clone(), curs.clone());

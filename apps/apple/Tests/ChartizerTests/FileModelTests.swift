@@ -666,7 +666,7 @@ final class FileModelTests: XCTestCase {
 
 extension ChartLayout {
     /// The default layout with the eight averages it shipped with until 2026-12-21: the recorded inputs were built
-    /// from it (a new chart has none now, and "Moving averages" adds one 50 SMA).
+    /// from it (a new chart has none now, and "Moving Averages" adds one 50 SMA).
     static var withAverageSet: ChartLayout { var l = builtInDefault; l.movingAverages = MovingAverage.formerSet; return l }
 }
 

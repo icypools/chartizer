@@ -199,7 +199,7 @@ public sealed partial class MainWindow
         foreach (var w in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
             titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         void Put(FrameworkElement e, int col) { Grid.SetColumn(e, col); e.VerticalAlignment = VerticalAlignment.Center; titleRow.Children.Add(e); }
-        Put(CardTitle(which switch { "eps" => "EPS", "revenue" => "Revenue", _ => "Dividends per share" }), 0);
+        Put(CardTitle(which switch { "eps" => "EPS", "revenue" => "Revenue", _ => "Dividends per Share" }), 0);
         var basisBar = new SelectorBar();
         Put(basisBar, 1);
         var earlier = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, Padding = new Thickness(8, 6, 8, 6) };
@@ -454,7 +454,7 @@ public sealed partial class MainWindow
             for (int c = 0; c < 3; c++) recent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             void Cell(UIElement e, int r, int c) { Grid.SetRow((FrameworkElement)e, r); Grid.SetColumn((FrameworkElement)e, c); recent.Children.Add(e); }
             recent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Cell(new TextBlock { Text = "Ex-date", Foreground = Secondary }, 0, 0);
+            Cell(new TextBlock { Text = "Ex-Date", Foreground = Secondary }, 0, 0);
             Cell(new TextBlock { Text = "Amount", Foreground = Secondary }, 0, 1);
             var rows = v["recent"]!.AsArray();
             for (int r = 0; r < rows.Count; r++)
@@ -484,7 +484,7 @@ public sealed partial class MainWindow
         var titleRow = new Grid();
         titleRow.ColumnDefinitions.Add(new ColumnDefinition());
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CardTitle("Income statement");
+        var title = CardTitle("Income Statement");
         title.VerticalAlignment = VerticalAlignment.Center;
         titleRow.Children.Add(title);
         var period = new SelectorBar();

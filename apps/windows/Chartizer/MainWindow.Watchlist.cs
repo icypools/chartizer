@@ -74,13 +74,13 @@ public sealed partial class MainWindow
             i.Click += (_, _) => a();
             m.Items.Add(i);
         }
-        Add("New list…", "", async () => { if (await AskName("New watchlist") is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); });
-        Add("Rename list…", "", async () => { if (await AskName("Rename watchlist", CurrentListName) is { } n) Edit(Op("renameList", ("id", CurrentListId), ("name", n))); });
-        Add("Move list up", "", () => Edit(Op("moveList", ("id", CurrentListId), ("by", -1))));
-        Add("Move list down", "", () => Edit(Op("moveList", ("id", CurrentListId), ("by", 1))));
-        Add("Add section…", "", async () => { if (await AskName("New section") is { } n) Edit(Op("addSection", ("name", n))); });
+        Add("New List…", "", async () => { if (await AskName("New Watchlist") is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); });
+        Add("Rename List…", "", async () => { if (await AskName("Rename Watchlist", CurrentListName) is { } n) Edit(Op("renameList", ("id", CurrentListId), ("name", n))); });
+        Add("Move List Up", "", () => Edit(Op("moveList", ("id", CurrentListId), ("by", -1))));
+        Add("Move List Down", "", () => Edit(Op("moveList", ("id", CurrentListId), ("by", 1))));
+        Add("Add Section…", "", async () => { if (await AskName("New Section") is { } n) Edit(Op("addSection", ("name", n))); });
         m.Items.Add(new MenuFlyoutSeparator());
-        Add("Delete list", "", async () =>
+        Add("Delete List", "", async () =>
         {
             var d = new ContentDialog
             {
@@ -164,10 +164,10 @@ public sealed partial class MainWindow
             i.Click += (_, _) => a();
             m.Items.Add(i);
         }
-        Add("Move left", index > 0, () => Edit(Op("moveList", ("id", id), ("by", -1))));
-        Add("Move right", index < ListNames.Count - 1, () => Edit(Op("moveList", ("id", id), ("by", 1))));
+        Add("Move Left", index > 0, () => Edit(Op("moveList", ("id", id), ("by", -1))));
+        Add("Move Right", index < ListNames.Count - 1, () => Edit(Op("moveList", ("id", id), ("by", 1))));
         m.Items.Add(new MenuFlyoutSeparator());
-        Add("Rename…", true, async () => { if (await AskName("Rename watchlist", name) is { } n) Edit(Op("renameList", ("id", id), ("name", n))); });
+        Add("Rename…", true, async () => { if (await AskName("Rename Watchlist", name) is { } n) Edit(Op("renameList", ("id", id), ("name", n))); });
         Add("Delete", ListNames.Count > 1, async () =>
         {
             var d = new ContentDialog
@@ -186,7 +186,7 @@ public sealed partial class MainWindow
     {
         AddSection.Items.Clear();
         foreach (var s in Sections()) AddSection.Items.Add("In " + Title(s));
-        AddSection.Items.Add("At the end");
+        AddSection.Items.Add("At the End");
         AddSection.SelectedIndex = 0;
         AddSection.Visibility = Sections().Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -237,30 +237,30 @@ public sealed partial class MainWindow
         if (r.IsSection)
         {
             Add(m.Items, CollapsedSections().Contains($"{CurrentListId}|{r.Name}") ? "Expand" : "Collapse", () => ToggleCollapsed(r.Name));
-            Add(m.Items, "Rename section…", async () => { if (await AskName("Rename section", Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); });
-            Add(m.Items, "Remove header (keep tickers)", () => Edit(Op("removeSection", ("name", r.Name))));
-            Add(m.Items, "Delete section and its tickers", () => Edit(Op("deleteSection", ("name", r.Name))));
+            Add(m.Items, "Rename Section…", async () => { if (await AskName("Rename Section", Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); });
+            Add(m.Items, "Remove Header (Keep Tickers)", () => Edit(Op("removeSection", ("name", r.Name))));
+            Add(m.Items, "Delete Section and Its Tickers", () => Edit(Op("deleteSection", ("name", r.Name))));
             return m;
         }
         // First, as on the Mac: the row's symbol as a compare line on the chart.
-        Add(m.Items, "Compare with current chart", () => AddCompare(r.Symbol));
+        Add(m.Items, "Compare with Current Chart", () => AddCompare(r.Symbol));
         m.Items.Add(new MenuFlyoutSeparator());
-        if (r.Index > 0) Add(m.Items, "Move up", () => Edit(Op("move", ("from", r.Index), ("to", r.Index - 1))));
-        if (r.Index + 1 < rows.Count) Add(m.Items, "Move down", () => Edit(Op("move", ("from", r.Index), ("to", r.Index + 2))));
+        if (r.Index > 0) Add(m.Items, "Move Up", () => Edit(Op("move", ("from", r.Index), ("to", r.Index - 1))));
+        if (r.Index + 1 < rows.Count) Add(m.Items, "Move Down", () => Edit(Op("move", ("from", r.Index), ("to", r.Index + 2))));
         var secs = Sections();
         if (secs.Count > 0)
         {
-            var sub = new MenuFlyoutSubItem { Text = "Move to section" };
+            var sub = new MenuFlyoutSubItem { Text = "Move to Section" };
             foreach (var s in secs) Add(sub.Items, Title(s), () => Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", s))));
-            Add(sub.Items, "End of list", () => Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", null))));
+            Add(sub.Items, "End of List", () => Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", null))));
             m.Items.Add(sub);
         }
         AddContractMenu(m, r);
         m.Items.Add(new MenuFlyoutSeparator());
         AddFlagItems(m, r);
         m.Items.Add(new MenuFlyoutSeparator());
-        Add(m.Items, "New section above…", async () => { if (await AskName("New section") is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); });
-        Add(m.Items, "Remove from watchlist", () => Edit(Op("remove", ("symbol", r.Symbol))));
+        Add(m.Items, "New Section Above…", async () => { if (await AskName("New Section") is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); });
+        Add(m.Items, "Remove from Watchlist", () => Edit(Op("remove", ("symbol", r.Symbol))));
         return m;
     }
 
@@ -342,7 +342,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>(Re)subscribes the stream to the watchlist's symbols: on start, after list edits, when the window
-    /// gains or loses focus (5 s or 30 s polls) and when "Flash price changes" changes.</summary>
+    /// gains or loses focus (5 s or 30 s polls) and when "Flash Price Changes" changes.</summary>
     /// <summary>Symbol → why its row has no quote (streamPoll's "missing"); shown under a dash in the price column.</summary>
     private Dictionary<string, string> missingQuotes = new();
 
@@ -476,7 +476,7 @@ public sealed partial class MainWindow
         QuoteFlash.Background = null;
     }
 
-    /// <summary>The second line of each row: "Corn · Dec 2026" for futures (the legend label with "Show futures names"
+    /// <summary>The second line of each row: "Corn · Dec 2026" for futures (the legend label with "Show Futures Names"
     /// off), a coin's or an index's name once known; none for a company or fund that has its own logo.</summary>
     private void RefreshNames()
     {

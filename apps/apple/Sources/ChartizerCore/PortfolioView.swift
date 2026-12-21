@@ -188,24 +188,24 @@ struct PortfolioView: View {
             #endif
             Section(startTitle) {
                 TextField("Name", text: $draft.name)
-                LabeledContent("Bought on") {
+                LabeledContent("Bought On") {
                     // A calendar day: shown as the day it names, saved as that day's midnight UTC (PortfolioEditor).
                     DateField(date: Binding(get: { PortfolioEditor.startDate(draft.start) },
                                             set: { draft.start = PortfolioEditor.start(picked: $0) }))
                 }
-                LabeledContent("Starting value") {
+                LabeledContent("Starting Value") {
                     TextField("", value: $draft.startValue, format: .number).multilineTextAlignment(.trailing)
                     #if os(iOS)
                         .keyboardType(.decimalPad)
                     #endif
                 }
-                Picker("Base currency", selection: Binding(get: { draft.base.uppercased() }, set: { draft.base = $0 })) {
+                Picker("Base Currency", selection: Binding(get: { draft.base.uppercased() }, set: { draft.base = $0 })) {
                     ForEach(Currencies.common + (Currencies.common.contains(draft.base.uppercased()) ? [] : [draft.base.uppercased()]), id: \.self) { c in
                         Text("\(c) · \(Currencies.name(c))").tag(c)
                     }
                 }
                 Picker("Rebalance", selection: $draft.rebalance) { ForEach(Rebalance.allCases) { Text($0.title).tag($0) } }
-                Toggle("Dividends (total return)", isOn: $draft.dividends)
+                Toggle("Dividends (Total Return)", isOn: $draft.dividends)
             }
             Section {
                 #if os(macOS)
@@ -246,8 +246,8 @@ struct PortfolioView: View {
                 Section { ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
             }
             Section {
-                Toggle("Compare with its geometric-mean index", isOn: $compareGeo)
-                Toggle("Show net dollar volume", isOn: $showNetVolume)
+                Toggle("Compare with Its Geometric-Mean Index", isOn: $compareGeo)
+                Toggle("Show Net Dollar Volume", isOn: $showNetVolume)
                 if let s = saved, !dirty, !(store.currentList?.symbols.contains(s.symbol) ?? true) {
                     Button { store.addSymbol(s.symbol) } label: { Label("Add \(s.symbol) to \(store.currentList?.name ?? "the watchlist")", systemImage: "plus") }
                 }
@@ -357,7 +357,7 @@ struct PortfolioView: View {
         ForEach(store.watchlists.filter { l in l.symbols.contains { !$0.hasPrefix("PF:") && !$0.hasPrefix("PFGEO:") && !$0.hasPrefix("###") } }) { l in
             Button(l.name) { newPortfolio(from: l) }
         }
-        Menu("Sector baskets") {
+        Menu("Sector Baskets") {
             ForEach(sectorBaskets, id: \.id) { b in Button(b.label) { newPortfolio(fromBasket: b.id) } }
         }
     }

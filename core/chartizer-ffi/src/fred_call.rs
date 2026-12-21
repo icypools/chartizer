@@ -22,7 +22,7 @@ pub fn status() -> Value {
         "keyPage": fred::KEY_PAGE,
         "service": crate::broker_call::STORE_SERVICE,
         "account": STORE_ACCOUNT,
-        "title": "FRED API key",
+        "title": "FRED API Key",
         "blurb": if public {
             "Optional. FRED's economic series (FRED:DGS10 and the like) load without one; with your own free key, FRED's official API serves them when the download fails."
         } else {

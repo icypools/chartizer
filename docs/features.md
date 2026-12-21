@@ -54,7 +54,7 @@ Where each platform stands: [parity.md](parity.md).
 
 ## Indicators
 
-- A new chart has candles and volume only. "Moving averages" in the indicator picker adds one 50 SMA (in the theme's
+- A new chart has candles and volume only. "Moving Averages" in the indicator picker adds one 50 SMA (in the theme's
   orange; add more lines from its settings), or the set you saved with "Save as my default".
 - Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length,
   price source, offset, color, width and dash; add as many as you like. Every indicator's settings cover its inputs,

@@ -51,8 +51,8 @@ public sealed partial class MainWindow
         Build();
         styleDialog = new ContentDialog
         {
-            Title = "Chart style", Content = new ScrollViewer { Content = content, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = "Done", SecondaryButtonText = "Reset to defaults", DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
+            Title = "Chart Style", Content = new ScrollViewer { Content = content, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
+            PrimaryButtonText = "Done", SecondaryButtonText = "Reset to Defaults", DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
         };
         styleDialog.Resources["ContentDialogMaxWidth"] = 560.0;
         // Reset keeps the dialog open, showing the defaults.
@@ -113,8 +113,8 @@ public sealed partial class MainWindow
             Put(on, 0); Put(Color(up), 1); Put(Color(down), 2); row++;
         }
         var mono = (bool?)style["monoBars"] ?? true;
-        Put(new TextBlock { Text = "Bars, baseline", VerticalAlignment = VerticalAlignment.Center }, 0); Put(Color("upColor", !mono), 1); Put(Color("downColor", !mono), 2); row++;
-        var bw = new CheckBox { Content = "Black and white", IsChecked = mono, MinWidth = 0 };
+        Put(new TextBlock { Text = "Bars, Baseline", VerticalAlignment = VerticalAlignment.Center }, 0); Put(Color("upColor", !mono), 1); Put(Color("downColor", !mono), 2); row++;
+        var bw = new CheckBox { Content = "Black and White", IsChecked = mono, MinWidth = 0 };
         bw.Click += (_, _) => { SetChartStyle(new JsonObject { ["monoBars"] = bw.IsChecked == true }); rebuild(); };
         Put(bw, 1, 2); row++;
         Put(new TextBlock { Text = "Line", VerticalAlignment = VerticalAlignment.Center }, 0); Put(Color("lineColor"), 1);
@@ -140,16 +140,16 @@ public sealed partial class MainWindow
             g.Children.Add(t); g.Children.Add(s); g.Children.Add(label);
             return g;
         }
-        panel.Children.Add(Percent("Bar thickness", "thickness", 1));
-        panel.Children.Add(Percent("Area fill", "areaOpacity", 0.6));
-        panel.Children.Add(Percent("Baseline level", "baselineLevel", 1));
+        panel.Children.Add(Percent("Bar Thickness", "thickness", 1));
+        panel.Children.Add(Percent("Area Fill", "areaOpacity", 0.6));
+        panel.Children.Add(Percent("Baseline Level", "baselineLevel", 1));
 
         panel.Children.Add(new MenuFlyoutSeparator());
         panel.Children.Add(ExtendedHoursSettings(rebuild));
         return panel;
     }
 
-    /// <summary>Color of the pre- / post-market and overnight shading, the pre / post-market opacity and the overnight one ("Theme color" goes back to the
+    /// <summary>Color of the pre- / post-market and overnight shading, the pre / post-market opacity and the overnight one ("Theme Color" goes back to the
     /// theme's warm gray).</summary>
     private StackPanel ExtendedHoursSettings(Action rebuild)
     {
@@ -159,12 +159,12 @@ public sealed partial class MainWindow
         var night = (double?)prefs["chart.overnightOpacity"] ?? 12;
         var p = new StackPanel { Spacing = 8 };
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        top.Children.Add(new TextBlock { Text = "Extended hours", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
+        top.Children.Add(new TextBlock { Text = "Extended Hours", VerticalAlignment = VerticalAlignment.Center, Width = 110 });
         var tint = color.Length > 0 ? color : IsDark ? "#C9BBA8" : "#8A7A66";
         top.Children.Add(ColorButton(tint, hex => SetPref(new JsonObject { ["chart.extHoursColor"] = hex })));
         if (color.Length > 0)
         {
-            var theme = new HyperlinkButton { Content = "Theme color", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            var theme = new HyperlinkButton { Content = "Theme Color", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             theme.Click += (_, _) => { SetPref(new JsonObject { ["chart.extHoursColor"] = "" }); rebuild(); };
             top.Children.Add(theme);
         }

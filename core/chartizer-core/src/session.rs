@@ -34,9 +34,9 @@ pub mod defaults {
     /// The Volume indicator is on a new chart (it can be removed like any indicator).
     pub const VOLUME: bool = true;
     /// A new chart has no moving averages: candles and volume only (the owner, 2026-12-21: "the 8 moving averages are
-    /// my preference, but that's obviously very cluttered for most people"). Adding "Moving averages" brings this set.
+    /// my preference, but that's obviously very cluttered for most people"). Adding "Moving Averages" brings this set.
     pub const AVERAGES_ON: bool = false;
-    /// What "Moving averages" adds: one 50 SMA (the owner, 2026-12-21: "the default should be 1 and then people can
+    /// What "Moving Averages" adds: one 50 SMA (the owner, 2026-12-21: "the default should be 1 and then people can
     /// add more"), in the palette's second slot, which every theme maps to its own orange.
     pub const MOVING_AVERAGES: [(MaKind, usize, &str); 1] = [(MaKind::Sma, 50, "#EE8E3C")];
 }
@@ -61,7 +61,7 @@ pub const PICKER_INTERVALS: [Interval; 12] = [
 /// legend / hidden / visual-order key), short name and name. The moving-average set ("ma") is on while it has
 /// averages (its parameters, saved as `movingAverages`); the volume ("volume") while `Session::volume` is (saved as
 /// `"volume": false` when removed; a file without the key, written before it could be removed, has it on).
-pub const BUILTIN_STUDIES: [(&str, &str, &str); 2] = [("ma", "MA", "Moving averages"), ("volume", "Vol", "Volume")];
+pub const BUILTIN_STUDIES: [(&str, &str, &str); 2] = [("ma", "MA", "Moving Averages"), ("volume", "Vol", "Volume")];
 
 /// A built-in indicator's key from its key, short name or name (any case; "moving average", "averages", "mas" and
 /// "vol" too), or None.
@@ -896,7 +896,7 @@ impl Session {
     /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, updateStudy {id, params?, color?, source?, reset?},
     /// studyDefault {id}, saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
     /// builtins, averages, setAverages {averages}, resetAverages, maKinds, settings, applySettings {settings},
-    /// hoverTime, syncTime {time}. The built-in indicators go through addStudy (kind "Volume", "Moving averages" or
+    /// hoverTime, syncTime {time}. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
         let id = v.get("id").and_then(Value::as_str).unwrap_or_default();

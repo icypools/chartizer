@@ -764,7 +764,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let menu = gio::Menu::new();
         let tools = gio::Menu::new();
         tools.append(Some("Financials"), Some("win.financials"));
-        tools.append(Some("Futures curve"), Some("win.curve"));
+        tools.append(Some("Futures Curve"), Some("win.curve"));
         tools.append(Some("Options"), Some("win.options"));
         tools.append(Some("Portfolios"), Some("win.portfolios"));
         tools.append(Some("Screener"), Some("win.screener"));
@@ -919,7 +919,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         ind_box.append(&cb);
     }
     // The earnings and dividend bubbles: switched like an indicator (prefs.json "chart.events").
-    let events_check = gtk::CheckButton::builder().label("Earnings & dividends").active(state.borrow().s.prefs.events).margin_start(10).margin_end(10).build();
+    let events_check = gtk::CheckButton::builder().label("Earnings & Dividends").active(state.borrow().s.prefs.events).margin_start(10).margin_end(10).build();
     {
         let (state, ui) = (state.clone(), ui.clone());
         events_check.connect_toggled(move |b| {

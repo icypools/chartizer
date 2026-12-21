@@ -1566,7 +1566,7 @@ fn averages_answer(s: &Session) -> Value {
 }
 
 /// A study as the AI control answers it (the Mac's shape, StudyRecord::agent_info).
-/// A built-in indicator's name ("Moving averages", "Volume").
+/// A built-in indicator's name ("Moving Averages", "Volume").
 fn builtin_name(key: &str) -> &'static str {
     session::BUILTIN_STUDIES.iter().find(|b| b.0 == key).map(|b| b.2).unwrap_or("")
 }

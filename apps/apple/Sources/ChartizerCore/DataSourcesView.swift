@@ -35,13 +35,13 @@ struct DataSourcesSettings: View {
 }
 
 private extension DataSourcesSettings {
-    /// A section's title; the first one shown carries "Reset order".
+    /// A section's title; the first one shown carries "Reset Order".
     func header(_ title: String, reset: Bool) -> some View {
         HStack {
             Text(title)
             Spacer()
             if reset {
-                Button("Reset order") { BrokerHub.shared.resetSwitches() }
+                Button("Reset Order") { BrokerHub.shared.resetSwitches() }
                     .buttonStyle(.borderless).font(.caption).textCase(nil)
             }
         }
@@ -101,7 +101,7 @@ private struct BrokerRow: View {
                     if !broker.testedLive {
                         HStack(spacing: 4) {
                             Text("Not yet tested with a live account.")
-                            Link("Report issues on GitHub", destination: URL(string: "https://github.com/icypools/chartizer/issues")!)
+                            Link("Report Issues on GitHub", destination: URL(string: "https://github.com/icypools/chartizer/issues")!)
                         }
                         .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
@@ -174,7 +174,7 @@ private struct BrokerSetup: View {
             case .etrade:
                 TextField("Consumer key", text: $a)
                 SecureField("Consumer secret", text: $b)
-                Toggle("Sandbox keys (test data)", isOn: $flag)
+                Toggle("Sandbox Keys (Test Data)", isOn: $flag)
                 Button("Sign in at E*TRADE…") {
                     run { let url = try await ETradeClient.startSignIn(consumerKey: a, consumerSecret: b, sandbox: flag)
                           openURL(url); waitingForCode = true
@@ -222,7 +222,7 @@ private struct BrokerSetup: View {
             case .alpaca:
                 TextField("API key ID", text: $a)
                 SecureField("Secret key", text: $b)
-                Toggle("Paid plan with full market data (SIP)", isOn: $flag)
+                Toggle("Paid Plan with Full Market Data (SIP)", isOn: $flag)
                 Button("Connect") {
                     var c = BrokerCredentials(); c["keyID"] = a.trimmingCharacters(in: .whitespaces); c["secret"] = b.trimmingCharacters(in: .whitespaces)
                     c["feed"] = flag ? "sip" : "iex"; c.save(.alpaca)
@@ -343,7 +343,7 @@ struct FREDKeySettings: View {
         let page: String = st["keyPage"] as? String ?? "https://fredaccount.stlouisfed.org/apikeys"
         Section {
             HStack {
-                SecureField(hasKey ? "Key saved" : "FRED API key", text: $draft)
+                SecureField(hasKey ? "Key saved" : "FRED API Key", text: $draft)
                     #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     #endif
@@ -353,7 +353,7 @@ struct FREDKeySettings: View {
                     Button("Remove", role: .destructive) { FREDKey.set(""); draft = ""; hasKey = FREDKey.isSet }
                 }
             }
-            Button("Get a free key from FRED") { if let u = URL(string: page) { openURL(u) } }
+            Button("Get a Free Key from FRED") { if let u = URL(string: page) { openURL(u) } }
                 .buttonStyle(.borderless)
         } header: {
             Text("FRED")

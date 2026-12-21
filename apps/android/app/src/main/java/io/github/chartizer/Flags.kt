@@ -47,10 +47,10 @@ fun FlagMenuItems(model: ChartModel, symbol: String, close: () -> Unit, manage: 
                 onClick = { close(); model.flagEdit(JSONObject().put("op", "set").put("symbol", symbol).put("color", id)) },
             )
         }
-        DropdownMenuItem(text = { Text("Flag colors…") }, onClick = { close(); manage() })
+        DropdownMenuItem(text = { Text("Flag Colors…") }, onClick = { close(); manage() })
     }
     if (cur != null) DropdownMenuItem(text = { Text("Unflag") }, onClick = { close(); model.flagEdit(JSONObject().put("op", "clear").put("symbol", symbol)) })
-    if (view.optInt("count") > 0) DropdownMenuItem(text = { Text("Unflag all") }, onClick = { close(); model.flagEdit(JSONObject().put("op", "clearAll")) })
+    if (view.optInt("count") > 0) DropdownMenuItem(text = { Text("Unflag All") }, onClick = { close(); model.flagEdit(JSONObject().put("op", "clearAll")) })
 }
 
 /** The flag colors: the seven built in, the ones added (with Remove), a new one by its hex value, Reset to defaults. */
@@ -61,7 +61,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
     val colors = colorsOf(model.flagView)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Flag colors") },
+        title = { Text("Flag Colors") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 colors.forEach { c ->
@@ -91,7 +91,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                     colors.filter { it.optBoolean("custom") }.forEach { model.flagEdit(JSONObject().put("op", "removeColor").put("color", it.optString("id"))) }
                     error = null
                 },
-            ) { Text("Reset to defaults") }
+            ) { Text("Reset to Defaults") }
         },
     )
 }

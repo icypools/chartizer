@@ -377,9 +377,9 @@ private fun ChainBar(model: ChartModel, catalog: JSONObject, opts: JSONObject, g
                 TextButton(onClick = {
                     for (k in listOf("options.columns.phone", "options.strikes", "options.allStrikes", "options.twoSided", "options.strategyWidth")) model.setRawPref(k, null)
                     changed()
-                }) { Text("Reset to defaults") }
+                }) { Text("Reset to Defaults") }
             },
-            title = { Text("Columns (each side)") },
+            title = { Text("Columns (Each Side)") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     val keys = List(list.length()) { list.getJSONObject(it).optString("key") }
@@ -513,7 +513,7 @@ private fun SavedStrategies(model: ChartModel, symbol: String, shown: JSONObject
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = { saving = false }) { Text("Cancel") } },
-        title = { Text("Save strategy") },
+        title = { Text("Save Strategy") },
         text = {
             Column {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)

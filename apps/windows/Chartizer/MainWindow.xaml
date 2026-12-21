@@ -86,7 +86,7 @@
                 <Button x:Name="ScreenerButton" AutomationProperties.Name="Screener" Click="Screener_Click" ToolTipService.ToolTip="Screener">
                     <FontIcon Glyph="&#xE71C;" FontSize="14" />
                 </Button>
-                <Button x:Name="CurveButton" AutomationProperties.Name="Futures curve" Click="Curve_Click" ToolTipService.ToolTip="Futures curve">
+                <Button x:Name="CurveButton" AutomationProperties.Name="Futures Curve" Click="Curve_Click" ToolTipService.ToolTip="Futures Curve">
                     <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                 </Button>
                 <Button x:Name="PrefsButton" AutomationProperties.Name="Settings" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
@@ -122,8 +122,8 @@
                     <Button.Flyout>
                         <Flyout x:Name="AddFlyout" Opening="AddFlyout_Opening" Placement="BottomEdgeAlignedRight">
                             <StackPanel Spacing="8" Width="240">
-                                <TextBlock Text="Add to watchlist" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBox x:Name="AddBox" PlaceholderText="Symbol or formula" KeyDown="AddBox_KeyDown" />
+                                <TextBlock Text="Add to Watchlist" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBox x:Name="AddBox" PlaceholderText="Symbol or Formula" KeyDown="AddBox_KeyDown" />
                                 <ComboBox x:Name="AddSection" HorizontalAlignment="Stretch" />
                                 <Button Content="Add" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="AddSymbol_Click" />
                             </StackPanel>

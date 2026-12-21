@@ -419,7 +419,7 @@ public sealed partial class MainWindow
         void BuildColumns()
         {
             colPanel.Children.Clear();
-            colPanel.Children.Add(new TextBlock { Text = "Columns (each side)", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 0, 0, 4) });
+            colPanel.Children.Add(new TextBlock { Text = "Columns (Each Side)", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 0, 0, 4) });
             foreach (var (key, title) in allCols)
             {
                 var cb = new CheckBox { Content = title, IsChecked = columns.Contains(key), MinWidth = 0 };
@@ -440,7 +440,7 @@ public sealed partial class MainWindow
             colPanel.Children.Add(two);
             colPanel.Children.Add(new TextBlock { Text = "Empty columns (no volume or open interest from the source) are hidden.", FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
             colPanel.Children.Add(new MenuFlyoutSeparator());
-            var reset = new Button { Content = "Reset to defaults" };
+            var reset = new Button { Content = "Reset to Defaults" };
             reset.Click += (_, _) =>
             {
                 columns = defaultCols;

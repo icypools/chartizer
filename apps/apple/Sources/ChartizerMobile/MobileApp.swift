@@ -67,7 +67,7 @@ struct WatchlistsTab: View {
     let openChart: () -> Void
     @StateVar private var newList = false
     @StateVar private var newSection = false
-    /// The new section goes right above this ticker (the row menu's "Add section above…", as on the Mac).
+    /// The new section goes right above this ticker (the row menu's "Add Section Above…", as on the Mac).
     @StateVar private var sectionBefore: String?
     @StateVar private var name = ""
     @StateVar private var renameList = false
@@ -122,8 +122,8 @@ struct WatchlistsTab: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 UndoRedoItems()
-                Button { name = ""; sectionBefore = nil; newSection = true } label: { Label("Add section", systemImage: "rectangle.split.1x2") }
-                Button { name = ""; newList = true } label: { Label("New watchlist", systemImage: "plus.rectangle.on.rectangle") }
+                Button { name = ""; sectionBefore = nil; newSection = true } label: { Label("Add Section", systemImage: "rectangle.split.1x2") }
+                Button { name = ""; newList = true } label: { Label("New Watchlist", systemImage: "plus.rectangle.on.rectangle") }
                 if let l = store.currentList {
                     Button { name = l.name; renameList = true } label: { Label("Rename \(l.name)", systemImage: "pencil") }
                 }
@@ -194,10 +194,10 @@ struct WatchlistsTab: View {
         }
         .listRowBackground(Color.secondary.opacity(0.06))
         .contextMenu {
-            Button { name = sec; renamingSection = sec } label: { Label("Rename section", systemImage: "pencil") }
-            Button { store.editCurrentList { $0.removeSection(sec) } } label: { Label("Remove section, keep tickers", systemImage: "rectangle.badge.minus") }
+            Button { name = sec; renamingSection = sec } label: { Label("Rename Section", systemImage: "pencil") }
+            Button { store.editCurrentList { $0.removeSection(sec) } } label: { Label("Remove Section, Keep Tickers", systemImage: "rectangle.badge.minus") }
             Button(role: .destructive) { store.editCurrentList { $0.deleteSectionAndTickers(sec) } } label: {
-                Label("Delete section and tickers", systemImage: "trash")
+                Label("Delete Section and Tickers", systemImage: "trash")
             }
         }
     }
@@ -219,13 +219,13 @@ struct WatchlistsTab: View {
     }
 
     @ViewBuilder private func rowMenu(_ sym: String) -> some View {
-        Button { store.selectedSymbol = sym; openChart() } label: { Label("Open chart", systemImage: "chart.xyaxis.line") }
-        Button { store.addCompare(sym) } label: { Label("Compare with current chart", systemImage: "plus.forwardslash.minus") }
+        Button { store.selectedSymbol = sym; openChart() } label: { Label("Open Chart", systemImage: "chart.xyaxis.line") }
+        Button { store.addCompare(sym) } label: { Label("Compare with Current Chart", systemImage: "plus.forwardslash.minus") }
         FlagMenuItems(symbol: sym)
         if store.currentList?.isPortfolios == true {
             // The Portfolios list follows the saved portfolios: they're edited in their panel.
             Button { store.selectedSymbol = sym; openChart(); store.panelRequest = PanelRequest(name: "portfolio") } label: {
-                Label("Edit portfolio…", systemImage: "briefcase")
+                Label("Edit Portfolio…", systemImage: "briefcase")
             }
         } else if let l = store.currentList {
             if !ContractChoices.of(sym).isEmpty {
@@ -240,9 +240,9 @@ struct WatchlistsTab: View {
                 ForEach(l.sections.filter { $0 != here }, id: \.self) { sec in
                     Button(sec) { store.editCurrentList { $0.move(sym, toSection: sec) } }
                 }
-            } label: { Label("Move to section", systemImage: "arrow.right.square") }
+            } label: { Label("Move to Section", systemImage: "arrow.right.square") }
             }
-            Button { name = ""; sectionBefore = sym; newSection = true } label: { Label("Add section above…", systemImage: "rectangle.split.1x2") }
+            Button { name = ""; sectionBefore = sym; newSection = true } label: { Label("Add Section Above…", systemImage: "rectangle.split.1x2") }
         }
         if store.currentList?.isPortfolios != true {
             Button(role: .destructive) { store.removeSymbol(sym) } label: { Label("Remove", systemImage: "trash") }
@@ -262,22 +262,22 @@ private struct ListAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-        .alert("New watchlist", isPresented: $newList) {
+        .alert("New Watchlist", isPresented: $newList) {
             TextField("Name", text: $name)
             Button("Create") { if !name.isEmpty { store.addList(name) } }
             Button("Cancel", role: .cancel) {}
     }
-    .alert("Rename watchlist", isPresented: $renameList) {
+    .alert("Rename Watchlist", isPresented: $renameList) {
         TextField("Name", text: $name)
         Button("Rename") { if !name.isEmpty, let id = store.currentList?.id { store.renameList(id, to: name) } }
         Button("Cancel", role: .cancel) {}
     }
-    .alert("Rename section", isPresented: Binding(get: { renamingSection != nil }, set: { if !$0 { renamingSection = nil } })) {
+    .alert("Rename Section", isPresented: Binding(get: { renamingSection != nil }, set: { if !$0 { renamingSection = nil } })) {
         TextField("Name", text: $name)
         Button("Rename") { if let old = renamingSection, !name.isEmpty { store.editCurrentList { $0.renameSection(old, to: name) } } }
         Button("Cancel", role: .cancel) {}
     }
-    .alert("New section", isPresented: $newSection) {
+    .alert("New Section", isPresented: $newSection) {
         TextField("Name", text: $name)
         Button("Add") { let n = name, b = sectionBefore; if !n.isEmpty { store.editCurrentList { $0.addSection(n, before: b) } } }
         Button("Cancel", role: .cancel) {}
@@ -426,7 +426,7 @@ struct ChartTab: View {
                             // Debug-only entries (CHARTIZER_SHEET=ma|study): the Indicators sheet's pages, opened directly.
                             case .ma:
                                 MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
-                                    .navigationTitle("Moving averages").navigationBarTitleDisplayMode(.inline)
+                                    .navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
                             case .study:
                                 if let st = store.studies.first {
                                     StudySettings(id: st.id).frame(maxWidth: .infinity)
@@ -517,7 +517,7 @@ struct ChartTab: View {
                 UndoRedoItems()
                 Button { sheet = .indicators } label: { Label("Indicators", systemImage: "function") }
                 // The types by name (the Mac's toolbar control is an icon and a popover button, which a menu shows
-                // without text); their settings are "Chart style".
+                // without text); their settings are "Chart Style".
                 Menu {
                     ForEach(ChartType.allCases) { t in
                         MenuChoice(t.rawValue, icon: t.icon, selected: store.chartStyle.type == t) { store.chartStyle.type = t }
@@ -525,17 +525,17 @@ struct ChartTab: View {
                 } label: { Label("Chart type: \(store.chartStyle.type.rawValue)", systemImage: store.chartStyle.type.icon) }
                 gridMenu
                 layoutMenu
-                Button { sheet = .style } label: { Label("Chart style", systemImage: "paintpalette") }
+                Button { sheet = .style } label: { Label("Chart Style", systemImage: "paintpalette") }
                 if SymbolMap.cryptoProduct(sym) != nil {
-                    Menu { CryptoFeedItems(symbol: sym) } label: { Label("Data source", systemImage: "antenna.radiowaves.left.and.right") }
+                    Menu { CryptoFeedItems(symbol: sym) } label: { Label("Data Source", systemImage: "antenna.radiowaves.left.and.right") }
                 }
-                Button { store.searchForCompare = true; openSearch() } label: { Label("Compare with…", systemImage: "plus.forwardslash.minus") }
+                Button { store.searchForCompare = true; openSearch() } label: { Label("Compare With…", systemImage: "plus.forwardslash.minus") }
                 Button { sheet = .portfolio } label: { Label("Portfolios", systemImage: "briefcase") }
                 Button { sheet = .screener } label: { Label("Screener", systemImage: "line.3.horizontal.decrease.circle") }
                 Divider()
                 Toggle("Invert", isOn: Binding(get: { store.inverted }, set: { store.inverted = $0 }))
                 if !store.compareSymbols.isEmpty {
-                    Button(role: .destructive) { store.compareSymbols = []; store.compareBars = [:] } label: { Label("Remove compares", systemImage: "xmark") }
+                    Button(role: .destructive) { store.compareSymbols = []; store.compareBars = [:] } label: { Label("Remove Compares", systemImage: "xmark") }
                 }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel("Chart menu")
@@ -561,10 +561,10 @@ struct ChartTab: View {
             if n > 1, let st {
                 Divider()
                 let s = st.sync
-                Toggle("Same symbol", isOn: Binding(get: { s.symbol }, set: { var x = s; x.symbol = $0; store.setSync(x, window: Store.mainWindowID) }))
-                Toggle("Same timeframe", isOn: Binding(get: { s.interval }, set: { var x = s; x.interval = $0; store.setSync(x, window: Store.mainWindowID) }))
+                Toggle("Same Symbol", isOn: Binding(get: { s.symbol }, set: { var x = s; x.symbol = $0; store.setSync(x, window: Store.mainWindowID) }))
+                Toggle("Same Timeframe", isOn: Binding(get: { s.interval }, set: { var x = s; x.interval = $0; store.setSync(x, window: Store.mainWindowID) }))
                 Toggle("Crosshair", isOn: Binding(get: { s.crosshair }, set: { var x = s; x.crosshair = $0; store.setSync(x, window: Store.mainWindowID) }))
-                Toggle("Time range", isOn: Binding(get: { s.time }, set: { var x = s; x.time = $0; store.setSync(x, window: Store.mainWindowID) }))
+                Toggle("Time Range", isOn: Binding(get: { s.time }, set: { var x = s; x.time = $0; store.setSync(x, window: Store.mainWindowID) }))
             }
         } label: { Label(n > 1 ? "Charts: \(n)" : "Charts", systemImage: n > 1 ? "square.grid.2x2.fill" : "square.grid.2x2") }
     }
@@ -578,12 +578,12 @@ struct ChartTab: View {
                 MenuChoice(l.name, selected: l.id == cur.id) { store.applyLayout(l) }
             }
             Divider()
-            Button { if builtIn { askName(nil, "") } else { store.saveCurrentLayout() } } label: { Label("Save layout", systemImage: "square.and.arrow.down") }
-            Button { askName(nil, builtIn ? "" : cur.name + " copy") } label: { Label("Save as…", systemImage: "plus.square.on.square") }
+            Button { if builtIn { askName(nil, "") } else { store.saveCurrentLayout() } } label: { Label("Save Layout", systemImage: "square.and.arrow.down") }
+            Button { askName(nil, builtIn ? "" : cur.name + " copy") } label: { Label("Save As…", systemImage: "plus.square.on.square") }
             if !builtIn { Button { askName(cur.id, cur.name) } label: { Label("Rename…", systemImage: "pencil") } }
-            if store.layoutModified { Button { store.applyLayout(cur) } label: { Label("Revert changes", systemImage: "arrow.uturn.backward") } }
+            if store.layoutModified { Button { store.applyLayout(cur) } label: { Label("Revert Changes", systemImage: "arrow.uturn.backward") } }
             if !builtIn { Button(role: .destructive) { store.deleteLayout(cur.id) } label: { Label("Delete \"\(cur.name)\"", systemImage: "trash") } }
-            Toggle("Include symbol and compares", isOn: Binding(get: { store.layoutIncludesSymbol },
+            Toggle("Include Symbol and Compares", isOn: Binding(get: { store.layoutIncludesSymbol },
                                                                  set: { store.layoutIncludesSymbol = $0; store.saveLayouts() }))
         } label: {
             Label("Layout: \(cur.name)\(store.layoutModified ? " (changed)" : "")", systemImage: "rectangle.3.group")
@@ -629,7 +629,7 @@ struct ChartTab: View {
                             }
                         }
                         Divider()
-                        Button { timeframesShown = true } label: { Label("Edit timeframes…", systemImage: "slider.horizontal.3") }
+                        Button { timeframesShown = true } label: { Label("Edit Timeframes…", systemImage: "slider.horizontal.3") }
                         Button { store.toggleFavorite(store.interval) } label: {
                             Label(store.favoriteIntervals.contains(store.interval) ? "Unstar \(store.interval.longName)" : "Star \(store.interval.longName)",
                                   systemImage: store.favoriteIntervals.contains(store.interval) ? "star.slash" : "star")
@@ -703,8 +703,8 @@ struct SearchTab: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button { store.searchForCompare = false; open(h.symbol) } label: { Label("Open chart", systemImage: "chart.xyaxis.line") }
-                            Button { compare(h.symbol) } label: { Label("Compare with current chart", systemImage: "plus.forwardslash.minus") }
+                            Button { store.searchForCompare = false; open(h.symbol) } label: { Label("Open Chart", systemImage: "chart.xyaxis.line") }
+                            Button { compare(h.symbol) } label: { Label("Compare with Current Chart", systemImage: "plus.forwardslash.minus") }
                         }
                         .swipeActions(edge: .leading) {
                             Button { compare(h.symbol) } label: { Label("Compare", systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
@@ -738,7 +738,7 @@ struct SearchTab: View {
         }
     }
 
-    /// Opens the symbol, or adds it as a compare when "Compare with…" sent the person here.
+    /// Opens the symbol, or adds it as a compare when "Compare With…" sent the person here.
     private func open(_ raw: String) {
         let s = raw.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "")
         guard !s.isEmpty else { return }

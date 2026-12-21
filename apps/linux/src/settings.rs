@@ -48,9 +48,9 @@ pub(crate) fn color_button(hex_value: &str, changed: impl Fn(String) + 'static) 
 
 /// The dialog, opened on `page` ("studies" or "averages").
 pub fn open(state: &Shared, ui: &Rc<Ui>, page: &str) {
-    let dialog = adw::PreferencesDialog::builder().title("Chart settings").search_enabled(false).build();
+    let dialog = adw::PreferencesDialog::builder().title("Chart Settings").search_enabled(false).build();
     let studies = adw::PreferencesPage::builder().title("Indicators").icon_name("emblem-system-symbolic").name("studies").build();
-    let averages = adw::PreferencesPage::builder().title("Moving averages").icon_name("view-list-symbolic").name("averages").build();
+    let averages = adw::PreferencesPage::builder().title("Moving Averages").icon_name("view-list-symbolic").name("averages").build();
     dialog.add(&studies);
     dialog.add(&averages);
     fill_studies(state, ui, &studies);
@@ -84,7 +84,7 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
                 .title(crate::esc(b["title"].as_str().unwrap_or_default()))
                 .description(if key == "ma" { "Each average is set on the Moving averages page." } else { "Volume bars at the bottom of the price chart (removed, the price uses the space)." })
                 .build();
-            let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text("Remove indicator").build();
+            let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text("Remove Indicator").build();
             g.set_header_suffix(Some(&remove));
             let shown = adw::SwitchRow::builder().use_markup(false).title("Shown").active(b["hidden"] != true).build();
             {
@@ -130,17 +130,17 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
             let id = st["id"].as_str().unwrap_or_default().to_string();
             let g = adw::PreferencesGroup::builder().title(crate::esc(st["kind"].as_str().unwrap_or_default())).build();
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            // "Save as my default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
+            // "Save as My Default", and Reset to my default / to the shipped default (DefaultButtons on the Mac).
             let saved = state.borrow_mut().s.command(&json!({"cmd":"studyDefault","id":id}))["saved"] == true;
-            let save_default = gtk::Button::builder().label("Save as my default").css_classes(["flat"]).tooltip_text("New indicators of this kind start with these settings").build();
-            let to_mine = gtk::Button::builder().label("To my default").css_classes(["flat"]).visible(saved).build();
-            let to_shipped = gtk::Button::builder().label("To shipped default").css_classes(["flat"]).build();
+            let save_default = gtk::Button::builder().label("Save as My Default").css_classes(["flat"]).tooltip_text("New indicators of this kind start with these settings").build();
+            let to_mine = gtk::Button::builder().label("To My Default").css_classes(["flat"]).visible(saved).build();
+            let to_shipped = gtk::Button::builder().label("To Shipped Default").css_classes(["flat"]).build();
             let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
             menu.append(&to_mine);
             menu.append(&to_shipped);
             let popover = gtk::Popover::builder().child(&menu).build();
             let reset = gtk::MenuButton::builder().label("Reset").css_classes(["flat"]).tooltip_text("Back to your default or the shipped one").popover(&popover).build();
-            let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text("Remove indicator").build();
+            let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).tooltip_text("Remove Indicator").build();
             actions.append(&save_default);
             actions.append(&reset);
             actions.append(&remove);
@@ -298,7 +298,7 @@ fn style_rows(state: &Shared, ui: &Rc<Ui>, id: &str, st: &Value, g: &adw::Prefer
     }
     if let Some(levels) = st["levels"].as_array() {
         let text = levels.iter().filter_map(Value::as_f64).map(|v| format!("{v}")).collect::<Vec<_>>().join(", ");
-        let row = adw::EntryRow::builder().use_markup(false).title("Levels (comma-separated)").text(&text).show_apply_button(true).build();
+        let row = adw::EntryRow::builder().use_markup(false).title("Levels (Comma-Separated)").text(&text).show_apply_button(true).build();
         {
             let send = send.clone();
             row.connect_apply(move |r| {
@@ -307,13 +307,13 @@ fn style_rows(state: &Shared, ui: &Rc<Ui>, id: &str, st: &Value, g: &adw::Prefer
             });
         }
         g.add(&row);
-        let show = adw::SwitchRow::builder().use_markup(false).title("Show levels").active(st["showLevels"].as_bool().unwrap_or(true)).build();
+        let show = adw::SwitchRow::builder().use_markup(false).title("Show Levels").active(st["showLevels"].as_bool().unwrap_or(true)).build();
         {
             let send = send.clone();
             show.connect_active_notify(move |r| send(json!({"showLevels": r.is_active()})));
         }
         g.add(&show);
-        let fill = adw::SwitchRow::builder().use_markup(false).title("Shade between levels").active(st["levelFill"].as_bool().unwrap_or(false)).build();
+        let fill = adw::SwitchRow::builder().use_markup(false).title("Shade Between Levels").active(st["levelFill"].as_bool().unwrap_or(false)).build();
         fill.connect_active_notify(move |r| send(json!({"levelFill": r.is_active()})));
         g.add(&fill);
     }
@@ -358,7 +358,7 @@ fn profile_rows(state: &Shared, ui: &Rc<Ui>, id: &str, st: &Value, g: &adw::Pref
             send(json!({"vp": {"style": ids[k]}}));
         }));
     }
-    let width = adw::SpinRow::builder().use_markup(false).title("Outline width").digits(1).adjustment(&gtk::Adjustment::new(vp["outlineWidth"].as_f64().unwrap_or(1.0), 0.5, 4.0, 0.5, 1.0, 0.0)).build();
+    let width = adw::SpinRow::builder().use_markup(false).title("Outline Width").digits(1).adjustment(&gtk::Adjustment::new(vp["outlineWidth"].as_f64().unwrap_or(1.0), 0.5, 4.0, 0.5, 1.0, 0.0)).build();
     {
         let send = send.clone();
         width.connect_value_notify(move |r| send(json!({"vp": {"outlineWidth": r.value()}})));
@@ -368,13 +368,13 @@ fn profile_rows(state: &Shared, ui: &Rc<Ui>, id: &str, st: &Value, g: &adw::Pref
     let mut switches = vec![
         ("left", "Bars on the left"),
         ("split", "Split up and down volume"),
-        ("poc", "Point of control"),
+        ("poc", "Point of Control"),
         ("valueArea", "Value area"),
         ("extendPOC", "Extend point of control"),
         ("labels", "Labels"),
     ];
     if fixed {
-        switches.extend([("extendVA", "Extend value area"), ("priorLevels", "Previous period high and low"), ("openLines", "Period open lines"), ("stats", "Stats")]);
+        switches.extend([("extendVA", "Extend value area"), ("priorLevels", "Previous period high and low"), ("openLines", "Period Open Lines"), ("stats", "Stats")]);
     }
     for (key, title) in switches {
         let row = adw::SwitchRow::builder().use_markup(false).title(title).active(vp[key].as_bool().unwrap_or(false)).build();
@@ -452,7 +452,7 @@ fn vwap_rows(state: &Shared, ui: &Rc<Ui>, id: &str, st: &Value, g: &adw::Prefere
         });
         g.add(&row);
     }
-    let fill = adw::SwitchRow::builder().use_markup(false).title("Band fill").subtitle("Inner band").active(vw["fill"] == true).build();
+    let fill = adw::SwitchRow::builder().use_markup(false).title("Band Fill").subtitle("Inner Band").active(vw["fill"] == true).build();
     {
         let send = send.clone();
         fill.connect_active_notify(move |r| send(json!({"fill": r.is_active()})));
@@ -557,10 +557,10 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
         clear(&page, &mut groups.borrow_mut());
         let kinds: Vec<String> = state.borrow_mut().s.command(&json!({"cmd":"maKinds"})).as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect()).unwrap_or_default();
         let list = Rc::new(std::cell::RefCell::new(state.borrow_mut().s.command(&json!({"cmd":"averages"})).as_array().cloned().unwrap_or_default()));
-        let g = adw::PreferencesGroup::builder().title("Moving averages").description("Drawn on the price chart, in this order.").build();
+        let g = adw::PreferencesGroup::builder().title("Moving Averages").description("Drawn on the price chart, in this order.").build();
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text("Add moving average").build();
-        let reset = gtk::Button::builder().label("Reset to defaults").css_classes(["flat"]).build();
+        let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text("Add Moving Average").build();
+        let reset = gtk::Button::builder().label("Reset to Defaults").css_classes(["flat"]).build();
         actions.append(&reset);
         actions.append(&add);
         g.set_header_suffix(Some(&actions));

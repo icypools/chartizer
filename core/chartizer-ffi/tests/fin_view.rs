@@ -14,10 +14,10 @@ fn fin_view_tabs_demo() {
     assert_eq!(e["name"], "Demo Corp");
     let d = call(json!({"tab": "dividends", "basis": 1}));
     assert_eq!(d["basis"], 1);
-    assert_eq!(d["title"], "Dividends per share");
+    assert_eq!(d["title"], "Dividends per Share");
     assert!(d["ops"].as_str().unwrap().starts_with('['));
     let s = call(json!({"tab": "statements", "annual": true}));
-    assert_eq!(s["title"], "Income statement");
+    assert_eq!(s["title"], "Income Statement");
     assert!(s["footnote"].as_str().unwrap().starts_with("Source: SEC EDGAR"));
     assert_eq!(s["rows"][0]["cells"].as_array().unwrap().len(), s["columns"].as_array().unwrap().len());
 }

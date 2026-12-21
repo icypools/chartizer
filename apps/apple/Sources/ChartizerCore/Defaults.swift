@@ -2,7 +2,7 @@ import Foundation
 
 /// Every setting's shipped default, in one place. What the user changes is saved locally in
 /// ~/Library/Application Support/Chartizer/ (settings.json, prefs.json, layouts.json, watchlists.json),
-/// never in the repository. "Reset to defaults" goes back to these values.
+/// never in the repository. "Reset to Defaults" goes back to these values.
 enum Defaults {
     /// The values themselves come from the Rust core (core/chartizer-core/src/prefs.rs `shipped`), the one source for
     /// every platform; PrefsModelTests checks them against the values this file held.
@@ -24,7 +24,7 @@ enum Defaults {
     static let interval: Interval = Interval(rawValue: s("interval")) ?? .w1
     /// A new chart's moving averages (none: candles and volume only).
     static var movingAverages: [MovingAverage] { averages("movingAverages") }
-    /// The set "Moving averages" adds to a chart, and the indicator settings' shipped set.
+    /// The set "Moving Averages" adds to a chart, and the indicator settings' shipped set.
     static var averageSet: [MovingAverage] { averages("averageSet") }
     private static func averages(_ key: String) -> [MovingAverage] {
         let raw = core[key] as? [[String: Any]] ?? []

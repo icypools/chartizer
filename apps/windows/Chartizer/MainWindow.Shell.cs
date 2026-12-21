@@ -249,7 +249,7 @@ public sealed partial class MainWindow
             {
                 if ((bool?)args["close"] == true)
                 {
-                    foreach (var d in OpenDialogs().Where(d => d == prefsDialog || (d.Title as string) == "Data sources")) d.Hide();
+                    foreach (var d in OpenDialogs().Where(d => d == prefsDialog || (d.Title as string) == "Data Sources")) d.Hide();
                     return ShellOk(new JsonObject { ["closed"] = true });
                 }
                 var section = (string?)args["section"];

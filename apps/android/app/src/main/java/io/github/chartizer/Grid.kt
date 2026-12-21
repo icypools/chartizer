@@ -283,13 +283,13 @@ fun LayoutMenu(model: ChartModel, demo: Boolean, expanded: Boolean, onDismiss: (
             }
             HorizontalDivider()
             if (current != DEFAULT_LAYOUT_ID) DropdownMenuItem(text = { Text("Save") }, onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", model.capture("", include))) })
-            DropdownMenuItem(text = { Text("Save as…") }, onClick = { onDismiss(); ask = "saveAs" to "" })
+            DropdownMenuItem(text = { Text("Save As…") }, onClick = { onDismiss(); ask = "saveAs" to "" })
             if (current != DEFAULT_LAYOUT_ID) {
                 DropdownMenuItem(text = { Text("Rename…") }, onClick = { onDismiss(); ask = "rename" to cur.optString("name") })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "delete").put("id", current)) })
             }
             DropdownMenuItem(
-                text = { Text("Include symbol") },
+                text = { Text("Include Symbol") },
                 trailingIcon = { Checkbox(checked = include, onCheckedChange = null) },
                 onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "includeSymbol").put("on", !include)) },
             )
@@ -330,7 +330,7 @@ fun GridSheet(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            Text("All charts follow", style = MaterialTheme.typography.titleSmall)
+            Text("All Charts Follow", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((key, label) in listOf("symbol" to "Symbol", "interval" to "Timeframe", "crosshair" to "Crosshair")) {
                     var on by remember { mutableStateOf(model.gridSync.optBoolean(key)) }

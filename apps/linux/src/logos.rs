@@ -287,7 +287,7 @@ pub fn paint(cr: &gtk::cairo::Context, kind: &LogoKind, x: f64, y: f64, s: f64, 
     }
 }
 
-/// "Clear cache": the logos no source had are asked again.
+/// "Clear Cache": the logos no source had are asked again.
 pub fn forget() {
     MEMORY.with(|m| m.borrow_mut().retain(|_, v| matches!(v, Slot::Ready(_))));
 }

@@ -9,7 +9,7 @@ namespace Chartizer;
 
 /// <summary>The timeframe picker (TimeframePicker on the Mac): the starred timeframes as chips in the header, the
 /// current one selected, beside a drop-down with every timeframe grouped (Minutes, Hours, Days, Weeks, Months), each
-/// with a star. A group's heading folds it, "Add timeframe" under the groups adds one of the person's own (any whole
+/// with a star. A group's heading folds it, "Add Timeframe" under the groups adds one of the person's own (any whole
 /// number of minutes, hours, days, weeks or months) and those have a remove button. Stars, added timeframes and
 /// folded groups are prefs ("tf.favorites", "tf.custom", "tf.collapsed" in prefs.json; Reset to defaults restores them). Chips that don't fit
 /// the header hide, and the drop-down then shows the current timeframe. Debug hook: CHARTIZER_POPUP=timeframes.</summary>
@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         (OptionsButton, "Options", "\uE8FD", () => _ = OpenOptions()),
         (PortfoliosButton, "Portfolios", "\uE821", () => _ = OpenPortfolios()),
         (ScreenerButton, "Screener", "\uE71C", () => _ = OpenScreener()),
-        (CurveButton, "Futures curve", "\uE9D9", () => _ = OpenCurve()),
+        (CurveButton, "Futures Curve", "\uE9D9", () => _ = OpenCurve()),
         (PrefsButton, "Settings", "\uE713", () => _ = OpenPrefs()),
     }.Where(i => i.Item1 != CurveButton || hasCurve).ToArray();
 
@@ -301,7 +301,7 @@ public sealed partial class MainWindow
         var addRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 10, 0, 0) };
         addRow.Children.Add(new TextBlock
         {
-            Text = "Add timeframe", VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Text = "Add Timeframe", VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });
         addRow.Children.Add(count);

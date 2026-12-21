@@ -94,7 +94,7 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(header.waitForExistence(timeout: 10))
         header.press(forDuration: 1.2)
         shot("section menu")
-        tapMenuItem("Rename section")
+        tapMenuItem("Rename Section")
         replaceAlertText("Benchmarks")
         shot("rename section alert")
         app.alerts.buttons["Rename"].tap()
@@ -104,7 +104,7 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(spy.waitForExistence(timeout: 5))
         spy.press(forDuration: 1.2)
         shot("ticker menu")
-        tapMenuItem("Move to section")
+        tapMenuItem("Move to Section")
         shot("move to section submenu")
         tapMenuItem("STOCKS")
         wait("SPY in STOCKS") { _ in self.sections()["STOCKS"]?.contains("SPY") == true }
@@ -126,7 +126,7 @@ final class GestureTests: XCTestCase {
         openChartMenu()
         tapMenuItem("Layout: Default", prefix: true)
         shot("layout menu, Default checked")
-        tapMenuItem("Save as…")
+        tapMenuItem("Save As…")
         replaceAlertText("Swing")
         app.alerts.buttons["Save"].tap()
         wait("the saved layout") { ($0["layout"] as? String) == "Swing" && ($0["layouts"] as? [String])?.contains("Swing") == true }

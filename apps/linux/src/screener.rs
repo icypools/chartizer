@@ -149,18 +149,18 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new("Screener", "");
     header.set_title_widget(Some(&title));
-    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New screen").build();
+    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New Screen").build();
     header.pack_start(&new_btn);
     let run_btn = gtk::Button::builder().label("Run").css_classes(["suggested-action"]).tooltip_text("Run this screen").build();
     header.pack_end(&run_btn);
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("Save, rename, delete, reset").build();
     let menu = gio::Menu::new();
     menu.append(Some("Save"), Some("sc.save"));
-    menu.append(Some("Save as…"), Some("sc.save-as"));
+    menu.append(Some("Save As…"), Some("sc.save-as"));
     menu.append(Some("Rename…"), Some("sc.rename"));
     menu.append(Some("Delete…"), Some("sc.delete"));
     let reset = gio::Menu::new();
-    reset.append(Some("Reset to defaults…"), Some("sc.reset"));
+    reset.append(Some("Reset to Defaults…"), Some("sc.reset"));
     menu.append_section(None, &reset);
     more.set_menu_model(Some(&menu));
     header.pack_end(&more);
@@ -208,7 +208,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
             if what & SIDE != 0 {
                 fill_side(&list, &cat, &ed.borrow().draft);
                 let d = ed.borrow().draft.clone();
-                title.set_title(d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("New screen"));
+                title.set_title(d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("New Screen"));
                 title.set_subtitle(if d["builtin"] == true { "Built In" } else { "" });
             }
             if what & FORM != 0 {
@@ -428,7 +428,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
         });
     }
     top.append(&tf);
-    top.append(&gtk::Label::builder().label("Sort by").hexpand(true).xalign(1.0).css_classes(["dim-label"]).build());
+    top.append(&gtk::Label::builder().label("Sort By").hexpand(true).xalign(1.0).css_classes(["dim-label"]).build());
     let sortable: Vec<(String, String)> = fields.iter().filter(|f| f["sortable"] == true).map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["labels"][tf_id].as_str().unwrap_or("").to_string())).collect();
     let sort = gtk::DropDown::from_strings(&sortable.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
     sort.set_selected(sortable.iter().position(|u| draft["sort"] == u.0.as_str()).unwrap_or(0) as u32);
@@ -441,7 +441,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
         });
     }
     top.append(&sort);
-    let dir = gtk::DropDown::from_strings(&["Highest first", "Lowest first"]);
+    let dir = gtk::DropDown::from_strings(&["Highest First", "Lowest first"]);
     dir.set_selected(if draft["desc"] == false { 1 } else { 0 });
     {
         let ed = ed.clone();
@@ -518,7 +518,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
     form.append(&gtk::ScrolledWindow::builder().child(&rows).hscrollbar_policy(gtk::PolicyType::Never).min_content_height((n * 38).clamp(0, 230)).propagate_natural_height(true).max_content_height(230).build());
 
     // Add a filter: the fields not used yet, by group.
-    let add = gtk::MenuButton::builder().label("Add filter").halign(gtk::Align::Start).tooltip_text("Filter on another field").build();
+    let add = gtk::MenuButton::builder().label("Add Filter").halign(gtk::Align::Start).tooltip_text("Filter on another field").build();
     let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&pb).hscrollbar_policy(gtk::PolicyType::Never).min_content_height(380).min_content_width(360).build()).build();
     let used: Vec<String> = draft["filters"].as_array().into_iter().flatten().filter_map(|f| f["field"].as_str().map(String::from)).collect();
@@ -565,7 +565,7 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
         status.append(&gtk::Label::builder().label(&note).xalign(0.0).css_classes(["dim-label"]).build());
     }
     let symbols: Vec<String> = res.as_ref().and_then(|r| r["symbols"].as_array()).into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-    let to_list = gtk::MenuButton::builder().label("Add to watchlist").hexpand(true).halign(gtk::Align::End).sensitive(!symbols.is_empty()).tooltip_text("Put these matches in a watchlist").build();
+    let to_list = gtk::MenuButton::builder().label("Add to Watchlist").hexpand(true).halign(gtk::Align::End).sensitive(!symbols.is_empty()).tooltip_text("Put these matches in a watchlist").build();
     {
         let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
         let pop = gtk::Popover::builder().child(&pb).build();

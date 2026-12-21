@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings > Data Sources > Cache: the cache folder's size and "Clear cache" (chartizer-data cache.rs: financials,
+/// Settings > Data Sources > Cache: the cache folder's size and "Clear Cache" (chartizer-data cache.rs: financials,
 /// chart events, SEC series, logos, market lists in Platform.cacheDir, capped at 200 MB with the least recently used
 /// removed first). Settings, layouts and watchlists aren't in it. The same on Linux, Windows and Android.
 struct CacheSettings: View {
@@ -12,16 +12,16 @@ struct CacheSettings: View {
         Section {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Cached data")
+                    Text("Cached Data")
                     Text(text).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Clear cache", role: .destructive) {
+                Button("Clear Cache", role: .destructive) {
                     Task { await AppCache.clear(); text = await AppCache.status() }
                 }
                 .help("Removes downloaded financials, chart events, SEC filings, logos and market lists; they load again when needed")
             }
-            // Damaged files kept aside (userfile.rs): shown while any is left; "Clear cache" doesn't touch them.
+            // Damaged files kept aside (userfile.rs): shown while any is left; "Clear Cache" doesn't touch them.
             if !aside.isEmpty {
                 HStack {
                     Text(aside).font(.caption).foregroundStyle(.secondary)

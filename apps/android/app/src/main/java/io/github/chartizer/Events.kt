@@ -38,7 +38,7 @@ fun EventCard(spot: JSONObject, onDismiss: () -> Unit) {
             val rows = mutableListOf<Triple<String, String, Color?>>()
             fun money(v: Double?) = v?.let { String.format("%.2f", it) } ?: "n/a"
             when (kind) {
-                "dividend" -> rows += Triple("Amount per share", value?.let { "%.4f".format(it).trimEnd('0').trimEnd('.') } ?: "n/a", null)
+                "dividend" -> rows += Triple("Amount per Share", value?.let { "%.4f".format(it).trimEnd('0').trimEnd('.') } ?: "n/a", null)
                 "upcoming" -> {}
                 else -> {
                     rows += Triple("EPS reported", money(value), null)

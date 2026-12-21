@@ -245,7 +245,7 @@ fun ReconnectBar(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier
 @Composable
 fun DataSourcesEntry(@Suppress("UNUSED_PARAMETER") model: ChartModel) {
     ListItem(
-        headlineContent = { Text("Data sources") },
+        headlineContent = { Text("Data Sources") },
         supportingContent = { Text("Brokerage accounts for real-time quotes, charts and option chains (read-only), and the FRED API key") },
         modifier = Modifier.clickable { dataSourcesOpen.value = true },
     )
@@ -261,13 +261,13 @@ fun CacheEntry() {
         headlineContent = { Text("Cache") },
         supportingContent = { Text(text) },
         trailingContent = {
-            TextButton(onClick = { call(JSONObject().put("fn", "cacheClear")); forgetLogoMisses(); text = status() }) { Text("Clear cache") }
+            TextButton(onClick = { call(JSONObject().put("fn", "cacheClear")); forgetLogoMisses(); text = status() }) { Text("Clear Cache") }
         },
     )
 }
 
 /** Damaged copies of the user's files kept aside in the app's folder (chartizer_core::userfile: only the newest per
- *  file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear cache" doesn't touch
+ *  file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear Cache" doesn't touch
  *  them. */
 @Composable
 fun DamagedFilesEntry(model: ChartModel) {
@@ -302,8 +302,8 @@ private fun DataSourcesDialog(model: ChartModel, onDismiss: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Data sources", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { model.resetDataSources() }) { Text("Reset order") }
+                    Text("Data Sources", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { model.resetDataSources() }) { Text("Reset Order") }
                     TextButton(onClick = onDismiss) { Text("Done") }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -351,7 +351,7 @@ private fun FredKeyCard(model: ChartModel) {
         Text(st.optString("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = draft, onValueChange = { draft = it }, singleLine = true,
-            label = { Text(st.optString("title", "FRED API key")) },
+            label = { Text(st.optString("title", "FRED API Key")) },
             placeholder = { Text(if (has) "Key saved" else st.optString("placeholder")) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -360,7 +360,7 @@ private fun FredKeyCard(model: ChartModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = { draft.trim().takeIf { it.isNotEmpty() }?.let { set(it) } }, enabled = draft.isNotBlank()) { Text("Save") }
             if (has) OutlinedButton(onClick = { set("") }) { Text("Remove") }
-            TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(st.optString("keyPage")))) } }) { Text("Get a free key") }
+            TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(st.optString("keyPage")))) } }) { Text("Get a Free Key") }
         }
         Text(if (has) "A key is saved, encrypted with this device's Keystore." else "No key saved.", style = MaterialTheme.typography.bodySmall)
     }
@@ -449,7 +449,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
                     if (!r.optBoolean("testedLive")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(list.optString("untested"), style = MaterialTheme.typography.bodySmall, color = Color(0xFFE08A00))
-                            TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(list.optString("issuesUrl")))) }) { Text("Report issues") }
+                            TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(list.optString("issuesUrl")))) }) { Text("Report Issues") }
                         }
                     }
                     for (i in 0 until fields.length()) {
@@ -545,7 +545,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
             },
             confirmButton = { TextButton(onClick = { help = false }) { Text("Close") } },
             dismissButton = {
-                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.optString("setupUrl")))) } }) { Text("Developer page") }
+                TextButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.optString("setupUrl")))) } }) { Text("Developer Page") }
             },
         )
     }

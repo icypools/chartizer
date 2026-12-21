@@ -79,7 +79,7 @@ fn columns_button(sh: &Shared2) -> gtk::MenuButton {
                 while let Some(c) = body.first_child() {
                     body.remove(&c);
                 }
-                body.append(&gtk::Label::builder().label("Columns (each side)").css_classes(["heading"]).xalign(0.0).build());
+                body.append(&gtk::Label::builder().label("Columns (Each Side)").css_classes(["heading"]).xalign(0.0).build());
                 let cur = columns();
                 for (key, title) in chartizer_core::options_view::COLUMNS {
                     let b = gtk::CheckButton::builder().label(*title).active(cur.iter().any(|c| c == key)).build();
@@ -112,7 +112,7 @@ fn columns_button(sh: &Shared2) -> gtk::MenuButton {
                 body.append(&two);
                 body.append(&gtk::Label::builder().label("Empty columns (no volume or open interest from the source) are hidden.").css_classes(["caption", "dim-label"]).wrap(true).max_width_chars(36).xalign(0.0).build());
                 body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-                let reset = gtk::Button::builder().label("Reset to defaults").halign(gtk::Align::Start).build();
+                let reset = gtk::Button::builder().label("Reset to Defaults").halign(gtk::Align::Start).build();
                 {
                     let (sh, me) = (sh.clone(), me2.clone());
                     reset.connect_clicked(move |_| {
@@ -279,7 +279,7 @@ fn saved_button(sh: &Shared2) -> gtk::MenuButton {
 /// "Save…": names the strategy (its own name to start with) and saves it.
 fn save_dialog(sh: &Shared2, parent: &impl IsA<gtk::Widget>) {
     let entry = gtk::Entry::builder().text(sh.0.borrow().last["strategy"]["name"].as_str().unwrap_or("")).activates_default(true).build();
-    let d = adw::AlertDialog::builder().heading("Save strategy").body("Saved on this computer, in strategies.json.").extra_child(&entry).build();
+    let d = adw::AlertDialog::builder().heading("Save Strategy").body("Saved on this computer, in strategies.json.").extra_child(&entry).build();
     d.add_responses(&[("cancel", "Cancel"), ("save", "Save")]);
     d.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     d.set_default_response(Some("save"));
