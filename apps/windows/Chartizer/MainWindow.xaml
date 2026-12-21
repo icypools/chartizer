@@ -223,7 +223,7 @@
                         <ToggleButton x:Name="AutoButton" Content="auto" Click="Scale_Click" ToolTipService.ToolTip="Auto-fit the price scale to the visible bars. Dragging the price axis turns it off." Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
                     </StackPanel>
                 </Border>
-                <InfoBar x:Name="Error" Severity="Warning" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" />
+                <InfoBar x:Name="Error" Title="Couldn't load data" Severity="Warning" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" />
             </Grid>
         </Border>
     </Grid>

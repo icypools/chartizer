@@ -103,6 +103,7 @@ public sealed partial class MainWindow
         row.Children.Add(new TextBlock { Text = text, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 });
         row.Children.Add(new FontIcon { Glyph = "\uE70D", FontSize = 9, Opacity = 0.75 });
         feedButton.Content = row;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(feedButton, $"Data source: {text}");
     }
 
     private void SyncFeedButton()

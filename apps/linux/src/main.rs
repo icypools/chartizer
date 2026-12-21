@@ -184,6 +184,8 @@ fn apply_theme(st: &mut State) {
 
 pub(crate) struct Ui {
     area: gtk::DrawingArea,
+    /// Over a chart with no bars, as the Mac's: "Couldn't load data" and why, or "Type a symbol to start".
+    empty: adw::StatusPage,
     legend: gtk::Label,
     list: gtk::ListBox,
     toast: adw::ToastOverlay,
@@ -270,8 +272,27 @@ pub(crate) fn reload_if_stale(state: &Shared, ui: &Rc<Ui>) {
         }
         st.s.set_bars(bars);
         drop(st);
+        ui.empty.set_visible(false);
         ui.area.queue_draw();
     });
+}
+
+/// The empty chart's message (the Mac's): shown only while the single chart has no bars.
+fn show_empty(ui: &Ui, st: &State, failed: Option<&str>) {
+    let none = st.s.chart.bars.is_empty() && st.grid.preset.count() <= 1;
+    match failed {
+        Some(why) => {
+            ui.empty.set_icon_name(Some("network-offline-symbolic"));
+            ui.empty.set_title("Couldn't load data");
+            ui.empty.set_description(Some(&glib::markup_escape_text(why)));
+        }
+        None => {
+            ui.empty.set_icon_name(Some("utilities-system-monitor-symbolic"));
+            ui.empty.set_title("Type a symbol to start");
+            ui.empty.set_description(None);
+        }
+    }
+    ui.empty.set_visible(none && (failed.is_some() || st.s.symbol.is_empty()));
 }
 
 pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
@@ -287,6 +308,7 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
         (st.s.symbol.clone(), st.s.interval, st.loading)
     };
     ui.legend.set_text(&format!("{}  ·  {}   loading…", display(&symbol), interval.name()));
+    ui.empty.set_visible(false);
     // The tab's title: its chart's symbol.
     ui.page().set_title(&display(&symbol));
     let (state, ui) = (state.clone(), ui.clone());
@@ -300,6 +322,7 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
             return; // another symbol or timeframe was picked meanwhile
         }
         let mut fetch_extras = false;
+        let mut failed = None;
         match res {
             Ok(Ok(bars)) if !bars.is_empty() => {
                 st.s.set_bars(bars);
@@ -307,9 +330,13 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
                 zoom::restore(&mut st.s, i);
                 fetch_extras = true;
             }
-            Ok(Ok(_)) => ui.toast.add_toast(crate::toast(&format!("No data for {}", display(&symbol)))),
+            Ok(Ok(_)) => {
+                ui.toast.add_toast(crate::toast(&format!("No data for {}", display(&symbol))));
+                failed = Some(format!("No data for {}", display(&symbol)));
+            }
             Ok(Err(e)) => {
                 ui.toast.add_toast(crate::toast(&format!("{}: {e}", display(&symbol))));
+                failed = Some(e.to_string());
                 // Offline or blocked: show generated bars so the chart is never blank in a screenshot.
                 if env("CHARTIZER_SCREENSHOT").is_some() {
                     st.s.set_bars(demo_bars(600, 42, interval));
@@ -319,6 +346,7 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
             Err(_) => {}
         }
         legend::show(&ui, &st.s);
+        show_empty(&ui, &st, failed.as_deref());
         drop(st);
         ui.area.queue_draw();
         if fetch_extras {
@@ -591,6 +619,9 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text("Open Settings → Data Sources to reconnect").build();
     let source_row = feeds::chart_source_label(&state, &broker_warning);
     overlay.add_overlay(&source_row);
+    let empty = adw::StatusPage::builder().visible(false).can_target(false).build();
+    empty.add_css_class("compact");
+    overlay.add_overlay(&empty);
 
     // Sidebar: the watchlist.
     let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
@@ -699,7 +730,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     };
     page.set_title("Chartizer");
 
-    let ui = Rc::new(Ui { area: area.clone(), legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), legend_rows, legend_fold, tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
+    let ui = Rc::new(Ui { area: area.clone(), empty, legend: legend.clone(), list: list.clone(), toast, window: window.clone(), list_button: list_button.clone(), list_tabs, legend_box: legend_box.clone(), legend_rows, legend_fold, tf, scale: scale_capsule, type_drop: type_drop.clone(), syncing: Default::default(), refresh_studies: RefCell::new(None), compare_chips: compare_chips.clone(), compare_list: gtk::Box::new(gtk::Orientation::Vertical, 2), refresh_tools: RefCell::new(None), split: split.clone(), search: search.clone(), bar, root: content.clone(), actions: actions.clone(), shortcuts, tabs: tabs.clone(), breakpoint: bp });
     // "Reconnect <broker>" when a broker has ended a sign-in (sources.rs; the core decides when and which).
     {
         let (state, weak) = (state.clone(), Rc::downgrade(&ui));

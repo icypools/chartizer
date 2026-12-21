@@ -181,7 +181,8 @@ public sealed partial class MainWindow
         // As wide as the symbol needs (never narrower than the search box).
         SymbolChip.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         SymbolBox.Width = Math.Max(128, SymbolChip.DesiredSize.Width);
-        if (FocusManager.GetFocusedElement(Root.XamlRoot) is not DependencyObject f || !IsInside(f, SymbolBox))
+        // XamlRoot is null until the window is up: a load that fails at once (offline) gets here before that.
+        if (Root.XamlRoot is not { } xr || FocusManager.GetFocusedElement(xr) is not DependencyObject f || !IsInside(f, SymbolBox))
             SymbolChip.Visibility = Visibility.Visible;
     }
 
