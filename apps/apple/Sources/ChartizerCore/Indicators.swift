@@ -331,8 +331,8 @@ struct VWAPSettings: View {
             })) {
                 Text("Auto (\(store.interval.isIntraday ? "session" : "year"))").tag("")
                 ForEach(VWAPAnchor.periods, id: \.0) { Text($0.1).tag($0.0.rawValue) }
-                Text("Bars in view").tag("visible")
-                Text("From a date…").tag("date")
+                Text("Bars in View").tag("visible")
+                Text("From a Date…").tag("date")
             }
             .labelsHidden()
             }

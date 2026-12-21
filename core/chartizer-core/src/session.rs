@@ -328,7 +328,7 @@ impl Session {
         for id in tz::search(q) {
             zones.push(json!({"id": id, "title": tz::title(&id, &self.symbol)}));
         }
-        json!({"families": fams, "themes": themes, "timeZones": zones, "appearances": [["system", "Match system"], ["light", "Always light"], ["dark", "Always dark"]]})
+        json!({"families": fams, "themes": themes, "timeZones": zones, "appearances": [["system", "Match System"], ["light", "Always Light"], ["dark", "Always Dark"]]})
     }
 
     pub fn set_type(&mut self, t: ChartType) {
@@ -833,7 +833,7 @@ impl Session {
             if v.get("reset").and_then(Value::as_bool) == Some(true) {
                 r.reset();
             } else if v["vwap"]["anchor"].as_str() == Some("date") {
-                // "From a date…": the start of the latest bar's day, in the chart's time zone.
+                // "From a Date…": the start of the latest bar's day, in the chart's time zone.
                 let t = self.chart.bars.last().map(|b| b.time).unwrap_or(0.0);
                 let day = chrono::DateTime::from_timestamp(t as i64, 0)
                     .map(|d| d.with_timezone(&self.chart.tz).date_naive())

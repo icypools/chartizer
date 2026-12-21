@@ -131,16 +131,16 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-20 | Linux, Windows | Chart menu lacked "Anchor VWAP here" and "Move price chart up / down"; the legend stayed over a pane moved above the price chart | 3ee1cbb |
 | 2026-12-20 | Linux | Crypto and index source picker in the toolbar, not the chart's source pill | 3ee1cbb |
 | 2026-12-20 | Windows | First window two thirds of the intended size at 150 % scaling (sized in pixels), not centred | 2351c78 |
-| 2026-12-20 | Windows | Saved zoom creeps in after a window resize followed by a chart change (the window always reopened at the default size, the candle width at the larger one): the main window's size and place are kept | this commit |
-| 2026-12-20 | Linux | Settings, Indicators / Moving averages and flag colors ignored a click beside them (only the panels closed) | this commit |
-| 2026-12-20 | Linux | Screener button cut off at the toolbar's end (Ubuntu's window buttons wider than the room kept for them) | this commit |
-| 2026-12-20 | Windows, Android | Futures curve offered on every symbol, Financials and Options on symbols without them | this commit |
+| 2026-12-20 | Windows | Saved zoom creeps in after a window resize followed by a chart change (the window always reopened at the default size, the candle width at the larger one): the main window's size and place are kept | 2351c78 |
+| 2026-12-20 | Linux | Settings, Indicators / Moving averages and flag colors ignored a click beside them (only the panels closed) | 807b435 |
+| 2026-12-20 | Linux | Screener button cut off at the toolbar's end (Ubuntu's window buttons wider than the room kept for them) | 807b435 |
+| 2026-12-20 | Windows, Android | Futures curve offered on every symbol, Financials and Options on symbols without them | 807b435 |
 | 2026-12-20 | All | SPX and SPX500 (NDX and NAS100 …) as two rows of one index; search never offered the index names | 807b435 |
 | 2026-12-20 | All | Stock indices shown by broker codes (SPX500, NAS100) instead of their names; ^VIX and VIX (DX-Y.NYB and DXY …) as two rows | 5b617aa |
 | 2026-12-20 | All | One coin on several exchanges as identical "BTCUSD" rows; an index perpetual added as its own row showed only "XYZ100USD.P" | ade2044, 70613c7 |
 | 2026-12-20 | All | "Add one source as its own watchlist row" for the cash index added plain SPX, which folded into the index's own row | b541522 |
 | 2026-12-21 | All | "Add one source as its own watchlist row" was in index names' source menus only, not a coin's | 3f65b97 |
-| 2026-12-21 | iPhone | Chart menu showed the chart type and its settings as two items with no text; a row's menu lacked "Add section above…" | this commit |
+| 2026-12-21 | iPhone | Chart menu showed the chart type and its settings as two items with no text; a row's menu lacked "Add section above…" | 6ecee6f |
 | 2026-12-21 | Linux, Windows, Android | A watchlist row's menu lacked "Compare with current chart" | 6ecee6f |
 | 2026-12-21 | Mac, iPhone | A chart whose bars failed (offline) said "Type a symbol to start": the next quote refresh cleared the load error | c012700 |
 | 2026-12-21 | iPhone, Android | Watchlist change in a filled green / red box, not the Mac's plain green / red text (only the price flashes, in its pill) | f757945 |
@@ -149,6 +149,7 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-21 | all | Built-in names in sentence case ("Iron condor", "My theme"): now Title Case ("Iron Condor", "My Theme") | 7c17978 |
 | 2026-12-21 | all | A new chart opened with 8 moving averages; now candles and volume only (the set comes with "Moving Averages") | 7aab87d |
 | 2026-12-21 | all | "Moving Averages" added eight lines; now one 50 SMA in the theme's orange | 9c22eaa |
-| 2026-12-21 | all | Labels, menus and headers in sentence case ("Moving averages…", "Earnings & dividends", "Rename list…"): now Title Case on every app and in the labels the core sends; the indicator picker listed the averages twice and said "added" on some rows and "on · click to remove" on another | this commit |
+| 2026-12-21 | all | Labels, menus and headers in sentence case ("Moving averages…", "Earnings & dividends", "Rename list…"): now Title Case on every app and in the labels the core sends; the indicator picker listed the averages twice and said "added" on some rows and "on · click to remove" on another | 3705f0f |
 | 2026-12-20 | Android | Drawing strip taller than an upright phone's chart: remove-all out of reach | fe62f16 |
-| 2026-12-20 | Windows | Esc in symbol search only closed the suggestions, leaving the typed text; toolbar icon buttons had no name for screen readers | this commit |
+| 2026-12-20 | Windows | Esc in symbol search only closed the suggestions, leaving the typed text; toolbar icon buttons had no name for screen readers | 12113c6 |
+| 2026-12-21 | all | Labels holding a value, and option lists from the core, stayed in sentence case ("Right margin: 6 bars", "Match system", "Bars in view", "AAPL options", "New portfolio", "High contrast (colorblind)"): now Title Case | this commit |

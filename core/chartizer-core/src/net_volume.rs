@@ -141,7 +141,7 @@ impl Mode {
         match self {
             Mode::Net => "Net (long − short)",
             Mode::Gross => "Gross",
-            Mode::Holdings => "By holding",
+            Mode::Holdings => "By Holding",
         }
     }
     pub fn from_name(s: &str) -> Option<Mode> {

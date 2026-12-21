@@ -170,7 +170,7 @@ struct TimeZonePicker: View {
             #if os(macOS)
             .listStyle(.inset)
             #endif
-            Toggle("Also show my time zone (\(ChartTimeZone.abbr(.current)))", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
+            Toggle("Also Show My Time Zone (\(ChartTimeZone.abbr(.current)))", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
             Text("Times on the axis and crosshair, for intraday charts. With your own zone on, a second row shows the same times where you are. Daily and longer bars keep their session's date; extended-hours shading follows the exchange.")
                 .font(.caption).foregroundStyle(.secondary)
         }

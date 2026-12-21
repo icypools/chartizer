@@ -171,7 +171,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         item {
             val m = p.optInt("chart.rightMargin", 6)
             ListItem(
-                headlineContent = { Text("Right margin: $m bars") },
+                headlineContent = { Text("Right Margin: $m bars") },
                 supportingContent = {
                     Slider(m.toFloat(), { model.setPref(JSONObject().put("chart.rightMargin", Math.round(it))) }, valueRange = 0f..50f)
                 },

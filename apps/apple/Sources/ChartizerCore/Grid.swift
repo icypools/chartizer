@@ -729,7 +729,7 @@ struct GridCellView: View {
                         .buttonStyle(.plain).foregroundStyle(Color.accentColor)
                         .help("This chart has its own timeframe. Click to use the shared timeframe (\(st?.shared.rawValue ?? "")).")
                         .contextMenu {
-                            Button("Use shared timeframe (\(st?.shared.rawValue ?? ""))") { store.setPaneInterval(nil, window: windowID, cell: index) }
+                            Button("Use Shared Timeframe (\(st?.shared.rawValue ?? ""))") { store.setPaneInterval(nil, window: windowID, cell: index) }
                         }
                     } else {
                         Text(iv.rawValue).foregroundStyle(.secondary)
@@ -883,14 +883,14 @@ struct GridPanel: View {
             .checkboxStyle()
             if let st, st.cells.count > 1 {
                 HStack(spacing: 8) {
-                    Text("Shared timeframe").foregroundStyle(.secondary)
+                    Text("Shared Timeframe").foregroundStyle(.secondary)
                     Picker("", selection: Binding(get: { st.shared }, set: { store.setSharedInterval($0, window: windowID) })) {
                         ForEach(Interval.ordered(Interval.allCases + store.customIntervals)) { Text($0.longName).tag($0) }
                     }
                     .labelsHidden().fixedSize()
                     let n = st.ownInterval?.count ?? 0
                     if n > 0 {
-                        Button("Use it on all charts (\(n) have their own)") { store.clearPaneIntervals(window: windowID) }
+                        Button("Use It on All Charts (\(n) have their own)") { store.clearPaneIntervals(window: windowID) }
                     }
                 }
                 .font(.callout)

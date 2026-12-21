@@ -149,7 +149,7 @@ struct PortfolioView: View {
 
     private var startTitle: String {
         #if os(iOS)
-        saved == nil ? "New portfolio" : "Editing \(draft.name)"
+        saved == nil ? "New Portfolio" : "Editing \(draft.name)"
         #else
         "Start"
         #endif

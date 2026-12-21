@@ -34,13 +34,13 @@
       "dark" : "ocean-dark",
       "id" : "ocean",
       "light" : "ocean",
-      "name" : "Ocean (colorblind)"
+      "name" : "Ocean (Colorblind)"
     },
     {
       "dark" : "contrast-dark",
       "id" : "contrast",
       "light" : "contrast",
-      "name" : "High contrast (colorblind)"
+      "name" : "High Contrast (Colorblind)"
     },
     {
       "dark" : "synthwave",
@@ -698,7 +698,7 @@
         "#CC79A7",
         "#000000"
       ],
-      "name" : "Ocean (colorblind)",
+      "name" : "Ocean (Colorblind)",
       "poc" : "#D55E00",
       "profileDown" : "#E69F00",
       "profileOutline" : "#A0AAB4",
@@ -760,7 +760,7 @@
         "#E08FC0",
         "#F2F2F2"
       ],
-      "name" : "Ocean Dark (colorblind)",
+      "name" : "Ocean Dark (Colorblind)",
       "poc" : "#F07A2A",
       "profileDown" : "#C08A20",
       "profileOutline" : "#4A5B6C",
@@ -822,7 +822,7 @@
         "#8A00C2",
         "#000000"
       ],
-      "name" : "High contrast (colorblind)",
+      "name" : "High Contrast (Colorblind)",
       "poc" : "#E8A800",
       "profileDown" : "#C2007A",
       "profileOutline" : "#6E6E6E",
@@ -884,7 +884,7 @@
         "#C266FF",
         "#FFFFFF"
       ],
-      "name" : "High contrast Dark (colorblind)",
+      "name" : "High Contrast Dark (Colorblind)",
       "poc" : "#FFC400",
       "profileDown" : "#FF4FB8",
       "profileOutline" : "#A6A6A6",

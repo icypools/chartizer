@@ -522,7 +522,7 @@ struct ChartTab: View {
                     ForEach(ChartType.allCases) { t in
                         MenuChoice(t.rawValue, icon: t.icon, selected: store.chartStyle.type == t) { store.chartStyle.type = t }
                     }
-                } label: { Label("Chart type: \(store.chartStyle.type.rawValue)", systemImage: store.chartStyle.type.icon) }
+                } label: { Label("Chart Type: \(store.chartStyle.type.rawValue)", systemImage: store.chartStyle.type.icon) }
                 gridMenu
                 layoutMenu
                 Button { sheet = .style } label: { Label("Chart Style", systemImage: "paintpalette") }
@@ -675,7 +675,7 @@ struct SearchTab: View {
                     .listRowBackground(Color.accentColor.opacity(0.1))
                 }
                 if Expr.parse(text) != nil {
-                    Button { open(text) } label: { Label("Chart the formula \(text.uppercased())", systemImage: "function") }
+                    Button { open(text) } label: { Label("Chart the Formula \(text.uppercased())", systemImage: "function") }
                 }
                 ForEach(hits) { h in
                     HStack(spacing: 10) {

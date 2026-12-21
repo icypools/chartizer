@@ -302,9 +302,9 @@ enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .system: "Match system"
-        case .light: "Always light"
-        case .dark: "Always dark"
+        case .system: "Match System"
+        case .light: "Always Light"
+        case .dark: "Always Dark"
         }
     }
 }

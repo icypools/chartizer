@@ -223,11 +223,11 @@ public sealed partial class MainWindow
             t.Toggled += (_, _) => { SetPref(new JsonObject { [key] = t.IsOn }); after?.Invoke(); };
             return t;
         }
-        panel.Children.Add(Toggle("Also show my time zone (intraday, when it differs)", "chart.showLocalTime", (bool?)prefs["chart.showLocalTime"] ?? true));
+        panel.Children.Add(Toggle("Also Show My Time Zone (intraday, when it differs)", "chart.showLocalTime", (bool?)prefs["chart.showLocalTime"] ?? true));
         panel.Children.Add(Toggle("Extended Hours (Pre- and Post-Market Bars)", "chart.eth", (bool?)prefs["chart.eth"] ?? true, () => Load(null, null)));
         panel.Children.Add(Toggle("Earnings and dividend bubbles (the E and D bubbles along the bottom of the chart)", "chart.events", (bool?)prefs["chart.events"] ?? true, () => Canvas.Invalidate()));
         panel.Children.Add(Toggle("Extended-hours price line (daily and longer charts: a dotted line with its own tag)", "chart.extPriceLine", (bool?)prefs["chart.extPriceLine"] ?? true, () => Canvas.Invalidate()));
-        var margin = new NumberBox { Header = "Right margin (empty bars after the last one)", Minimum = 0, Maximum = 50, Value = (double?)prefs["chart.rightMargin"] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+        var margin = new NumberBox { Header = "Right Margin (empty bars after the last one)", Minimum = 0, Maximum = 50, Value = (double?)prefs["chart.rightMargin"] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
         margin.ValueChanged += (_, a) => { if (!double.IsNaN(a.NewValue)) SetPref(new JsonObject { ["chart.rightMargin"] = a.NewValue }); };
         panel.Children.Add(margin);
 

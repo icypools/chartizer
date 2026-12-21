@@ -58,7 +58,7 @@ struct OptionsView: View {
             PanelCloseButton()
             PanelSymbolSwitcher(symbol: symbol) {
                 TickerLogo(symbol: symbol)
-                Text("\(SymbolMap.display(symbol)) options").font(.title3.weight(.semibold)).lineLimit(1)
+                Text("\(SymbolMap.display(symbol)) Options").font(.title3.weight(.semibold)).lineLimit(1)
             }
             if o.spot > 0 { Text(fmt(o.spot)).font(.title3.monospacedDigit()) }
             if !Platform.isMac {

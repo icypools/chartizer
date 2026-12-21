@@ -155,7 +155,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     let appearance = adw::PreferencesPage::builder().title("Appearance").name("appearance").icon_name("applications-graphics-symbolic").build();
     let chart = adw::PreferencesPage::builder().title("Chart").name("chart").icon_name("x-office-presentation-symbolic").build();
     let ai = adw::PreferencesPage::builder().title("AI Control").name("ai").icon_name("system-run-symbolic").build();
-    let look = adw::PreferencesGroup::builder().description("Each light theme has a matching dark one. Match system follows the desktop's appearance.").build();
+    let look = adw::PreferencesGroup::builder().description("Each light theme has a matching dark one. Match System follows the desktop's appearance.").build();
     let appearances: Vec<(String, String)> = choices["appearances"].as_array().into_iter().flatten().map(|a| (a[0].as_str().unwrap_or("").into(), a[1].as_str().unwrap_or("").into())).collect();
     let mode = combo("Appearance", &appearances, &s("appearance"));
     {

@@ -96,7 +96,7 @@ struct SettingsSectionContent: View {
         case .chart:
             Section {
                 TimeZoneSettingRow()
-                Stepper("Right margin: \(store.rightMargin) bars", value: $store.rightMargin, in: 0...50)
+                Stepper("Right Margin: \(store.rightMargin) bars", value: $store.rightMargin, in: 0...50)
                     .help("Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar")
                 Toggle("Earnings and Dividend Bubbles", isOn: $store.showEvents)
                     .help("The E and D bubbles along the bottom of the chart; also in the indicator picker as Earnings & dividends")

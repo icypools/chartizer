@@ -168,7 +168,7 @@ fn vwap_anchor_bands_and_fill_from_the_settings_sheet() {
     assert_eq!(s.chart.overlays[0].lines.len(), 5, "VWAP and ±1σ, ±3σ (was {lines0})");
     let saved = s.settings_json();
     assert_eq!(saved["studies"][0]["vw"]["anchor"], "M");
-    // "From a date…": the latest bar's day; a bad anchor is auto.
+    // "From a Date…": the latest bar's day; a bad anchor is auto.
     s.command(&json!({"cmd":"updateStudy","id":id,"vwap":{"anchor":"date"}}));
     let a = s.command(&json!({"cmd":"studies"}))[0]["vwap"]["anchor"].as_str().unwrap().to_string();
     assert!(a.starts_with("t:"), "{a}");

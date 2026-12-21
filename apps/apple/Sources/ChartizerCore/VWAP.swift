@@ -45,5 +45,5 @@ enum VWAPAnchor: Equatable {
     }
 
     static let periods: [(Interval, String)] = [(.d1, "Session (day)"), (.w1, "Week"), (.mo1, "Month"), (.mo3, "Quarter"),
-                                                (.mo6, "Half year"), (.mo12, "Year")]
+                                                (.mo6, "Half Year"), (.mo12, "Year")]
 }

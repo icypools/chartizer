@@ -168,10 +168,10 @@ impl StudyRecord {
                     "multiples": (0..3).map(|i| self.study.p(i)).collect::<Vec<_>>(),
                     "date": o.anchor.as_deref().and_then(|a| a.strip_prefix("t:")).and_then(|t| t.parse::<f64>().ok()),
                     "anchors": [["", if intraday { "Auto (session)" } else { "Auto (year)" }], ["D", "Session (day)"], ["W", "Week"], ["M", "Month"],
-                                ["3M", "Quarter"], ["6M", "Half year"], ["12M", "Year"], ["visible", "Bars in view"], ["date", "From a date…"]],
+                                ["3M", "Quarter"], ["6M", "Half Year"], ["12M", "Year"], ["visible", "Bars in View"], ["date", "From a Date…"]],
                 })
             } else { Value::Null },
-            "nvModes": if k == StudyKind::NetVolume { json!([["net", "Net (long − short)"], ["gross", "Gross"], ["holdings", "By holding"]]) } else { Value::Null },
+            "nvModes": if k == StudyKind::NetVolume { json!([["net", "Net (long − short)"], ["gross", "Gross"], ["holdings", "By Holding"]]) } else { Value::Null },
         })
     }
 
