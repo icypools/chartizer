@@ -276,6 +276,23 @@ public sealed partial class MainWindow : Window
 
     private string? lastQuotes;
     private static (Brush Up, Brush Down)? lightChange, darkChange;
+    private static Brush? lightFlat, darkFlat;
+
+    /// <summary>A move's brush by the core's direction (format.rs quote_text): up green, down red, flat grey.</summary>
+    private static Brush MoveBrush(int dir, bool dark)
+    {
+        var (up, down) = ChangeBrushes(dark);
+        if (dir > 0) return up;
+        if (dir < 0) return down;
+        return dark ? darkFlat ??= new SolidColorBrush(ColorHelper.FromArgb(255, 0x95, 0x98, 0xA1))
+                    : lightFlat ??= new SolidColorBrush(ColorHelper.FromArgb(255, 0x78, 0x7B, 0x86));
+    }
+
+    /// <summary>The core's text for every quote in the last fetch (format.rs quote_text), by symbol.</summary>
+    private JsonDocument? quoteText;
+
+    private static string Str(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static int Dir(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
 
     /// <summary>The change column's up / down brushes for the theme, made once.</summary>
     private static (Brush Up, Brush Down) ChangeBrushes(bool dark) => dark
@@ -289,8 +306,9 @@ public sealed partial class MainWindow : Window
         if (json == null) { ShowMissing(); return; }
         lastQuotes = json;
         using var doc = JsonDocument.Parse(json);
+        quoteText?.Dispose();
+        quoteText = JsonDocument.Parse(Native.Call("{\"fn\":\"quoteText\",\"quotes\":" + json + "}"));
         var dark = IsDark;
-        var (up, down) = ChangeBrushes(dark);
         foreach (var r in rows)
         {
             if (r.IsSection || !doc.RootElement.TryGetProperty(r.Symbol, out var q)) continue;
@@ -299,18 +317,14 @@ public sealed partial class MainWindow : Window
             var shown = (dark ? "d" : "l") + q.GetRawText();
             if (r.ShownQuote == shown) continue;
             r.ShownQuote = shown;
-            double price = q[0].GetDouble(), prev = q[1].GetDouble();
-            var pc = prev != 0 ? (price - prev) / prev * 100 : 0;
-            r.Price = Native.FormatPrice(price);
-            r.Change = (pc >= 0 ? "+" : "") + pc.ToString("0.00") + "%";
-            r.ChangeBrush = pc >= 0 ? up : down;
-            // [price, previousClose, ext, extLabel]: the pre- / post-market or overnight ("night") price when the feed has one.
-            var a = q.GetArrayLength();
-            r.Ext = a > 3 && q[2].ValueKind == JsonValueKind.Number && q[3].ValueKind == JsonValueKind.String
-                ? $"{q[3].GetString()} {Native.FormatPrice(q[2].GetDouble())}" : "";
-            var xc = r.Ext.Length > 0 && price != 0 ? (q[2].GetDouble() - price) / price * 100 : 0;
-            r.ExtChange = r.Ext.Length > 0 ? (xc >= 0 ? "+" : "") + xc.ToString("0.00") + "%" : "";
-            r.ExtBrush = xc >= 0 ? up : down;
+            // The core's text: price, day's change, and the pre- / post-market or overnight ("night") line when the feed has one.
+            if (!quoteText!.RootElement.TryGetProperty(r.Symbol, out var t)) continue;
+            r.Price = Str(t, "price");
+            r.Change = Str(t, "change");
+            r.ChangeBrush = MoveBrush(Dir(t, "dir"), dark);
+            r.Ext = Str(t, "ext");
+            r.ExtChange = Str(t, "extChange");
+            r.ExtBrush = MoveBrush(Dir(t, "extDir"), dark);
         }
         ShowMissing();
         ShowTopQuote();

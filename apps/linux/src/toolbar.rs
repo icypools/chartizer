@@ -8,7 +8,6 @@
 
 use crate::{lists, load, logos, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::format::fmt;
 use chartizer_core::names::now;
 use chartizer_core::symbols::display;
 use gtk::glib;
@@ -296,13 +295,14 @@ pub fn quote(state: &Shared, ui: &Rc<Ui>) {
     let st = state.borrow();
     let text = match st.quotes.get(&st.s.symbol) {
         Some(q) => {
-            let (dark, pc, ch) = (st.s.chart.theme.dark, q.change_percent(), q.price - q.previous_close);
-            let c = if pc >= 0.0 { if dark { "#4CC2A8" } else { "#089981" } } else if dark { "#F7707B" } else { "#F23645" };
+            let t = crate::lists::quote_text(q);
+            let c = crate::lists::move_color(t["dir"].as_i64().unwrap_or(0), st.s.chart.theme.dark);
+            let s = |k: &str| t[k].as_str().unwrap_or("").to_string();
             let change = match ui.bar.level.get() {
-                0..=1 => format!("{}{} ({pc:+.2}%)", if ch >= 0.0 { "+" } else { "−" }, fmt(ch.abs())),
-                _ => format!("{pc:+.2}%"),
+                0..=1 => s("move"),
+                _ => s("change"),
             };
-            format!("<b>{}</b>  <span foreground=\"{c}\">{change}</span>", fmt(q.price))
+            format!("<b>{}</b>  <span foreground=\"{c}\">{change}</span>", s("price"))
         }
         None => String::new(),
     };

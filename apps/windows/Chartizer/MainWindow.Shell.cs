@@ -134,21 +134,12 @@ public sealed partial class MainWindow
     {
         var sym = Native.Symbol(chart);
         var shown = false;
-        if (lastQuotes != null)
+        if (quoteText != null && quoteText.RootElement.TryGetProperty(sym, out var t))
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(lastQuotes);
-            if (doc.RootElement.TryGetProperty(sym, out var q) && q.GetArrayLength() > 1)
-            {
-                double price = q[0].GetDouble(), prev = q[1].GetDouble();
-                var pc = prev != 0 ? (price - prev) / prev * 100 : 0;
-                var (up, down) = ChangeBrushes(IsDark);
-                QuotePrice.Text = Native.FormatPrice(price);
-                var ch = price - prev;
-                QuoteChange.Text = Root.ActualWidth < 1300 ? $"{(pc >= 0 ? "+" : "")}{pc:0.00}%"
-                    : $"{(ch >= 0 ? "+" : "−")}{Native.FormatPrice(Math.Abs(ch))} ({(pc >= 0 ? "+" : "")}{pc:0.00}%)";
-                QuoteChange.Foreground = pc >= 0 ? up : down;
-                shown = true;
-            }
+            QuotePrice.Text = Str(t, "price");
+            QuoteChange.Text = Root.ActualWidth < 1300 ? Str(t, "change") : Str(t, "move");
+            QuoteChange.Foreground = MoveBrush(Dir(t, "dir"), IsDark);
+            shown = true;
         }
         var was = QuotePanel.Visibility == Visibility.Visible;
         QuotePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;

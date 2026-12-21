@@ -601,12 +601,29 @@ pub struct RowWidgets {
 /// The pre / post-market or overnight line under the price ("pre 231.40", "night 231.40"), hidden when the quote has
 /// none. Its move against the day's close goes under the day's change (change_markup), as on the Mac.
 pub fn set_ext(l: &gtk::Label, q: &Quote, _dark: bool) {
-    match (q.ext, q.ext_label) {
-        (Some(e), Some(label)) => {
-            l.set_label(&format!("{label} {}", fmt(e)));
+    match quote_text(q)["ext"].as_str() {
+        Some(x) => {
+            l.set_label(x);
             l.set_visible(true);
         }
-        _ => l.set_visible(false),
+        None => l.set_visible(false),
+    }
+}
+
+/// What a quote shows, as on every platform (the core's format.rs `quote_text`).
+pub fn quote_text(q: &Quote) -> serde_json::Value {
+    chartizer_core::format::quote_text(q.price, q.previous_close, q.ext, q.ext_label)
+}
+
+/// A move's color: the theme's up green, down red, or the dim text color when it rounds to nothing.
+pub fn move_color(dir: i64, dark: bool) -> &'static str {
+    match (dir.signum(), dark) {
+        (1, false) => "#089981",
+        (1, true) => "#4CC2A8",
+        (-1, false) => "#F23645",
+        (-1, true) => "#F7707B",
+        (_, false) => "#787B86",
+        (_, true) => "#9598A1",
     }
 }
 
@@ -668,17 +685,12 @@ pub fn register_row(symbol: &str, w: RowWidgets) {
 
 /// The change label's markup, in the theme's up / down colors.
 pub fn change_markup(q: &Quote, dark: bool) -> String {
-    let pc = q.change_percent();
-    let c = if pc >= 0.0 { if dark { "#4CC2A8" } else { "#089981" } } else if dark { "#F7707B" } else { "#F23645" };
-    let day = format!("<span foreground=\"{c}\">{:+.2}%</span>", pc);
-    match (q.ext, q.ext_label) {
+    let t = quote_text(q);
+    let day = format!("<span foreground=\"{}\">{}</span>", move_color(t["dir"].as_i64().unwrap_or(0), dark), t["change"].as_str().unwrap_or(""));
+    match t["extChange"].as_str() {
         // The pre / post-market move under it, lined up with "post 814.25" under the price.
-        (Some(e), Some(_)) => {
-            let x = if q.price != 0.0 { (e - q.price) / q.price * 100.0 } else { 0.0 };
-            let xc = if x >= 0.0 { if dark { "#4CC2A8" } else { "#089981" } } else if dark { "#F7707B" } else { "#F23645" };
-            format!("{day}\n<span size=\"small\" foreground=\"{xc}\">{x:+.2}%</span>")
-        }
-        _ => day,
+        Some(x) => format!("{day}\n<span size=\"small\" foreground=\"{}\">{x}</span>", move_color(t["extDir"].as_i64().unwrap_or(0), dark)),
+        None => day,
     }
 }
 

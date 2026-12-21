@@ -20,18 +20,16 @@ struct TopQuote: View {
 
     private func content(showChange: Bool, showExt: Bool) -> some View {
         HStack(spacing: 8) {
-            if let q = cell.quote {
-                Text(fmt(q.price)).monospacedDigit().fontWeight(.semibold).tickFlash(cell.flash, pill: true)
+            if let t = cell.quote?.text {
+                Text(t.price).monospacedDigit().fontWeight(.semibold).tickFlash(cell.flash, pill: true)
                 if showChange {
-                    Text(fmtChange(q.change, price: q.price) + String(format: " (%+.2f%%)", q.changePercent)).monospacedDigit()
-                        .foregroundStyle(q.change >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
+                    Text(t.move).monospacedDigit().foregroundStyle(Color.move(t.dir))
                 }
-                if showExt, let e = q.ext, let l = q.extLabel, let p = q.extChangePercent {
+                if showExt, let l = t.extLabel, let e = t.extPrice, let x = t.extChange {
                     Text(l).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 4).background(Capsule().fill(Color.secondary.opacity(0.15)))
-                    Text(fmt(e)).monospacedDigit()
-                    Text(String(format: "%+.2f%%", p)).monospacedDigit()
-                        .foregroundStyle(p >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
+                    Text(e).monospacedDigit()
+                    Text(x).monospacedDigit().foregroundStyle(Color.move(t.extDir))
                 }
             }
         }
@@ -53,9 +51,8 @@ struct TopQuoteMeasure: View {
 
     /// The quote's texts with every digit as 0: equal shapes have equal widths (the digits are monospaced).
     static func shape(_ q: Quote?) -> String {
-        guard let q else { return "" }
-        var t = fmt(q.price) + "|" + fmtChange(q.change, price: q.price) + String(format: " (%+.2f%%)", q.changePercent)
-        if let e = q.ext, let l = q.extLabel, let p = q.extChangePercent { t += "|" + l + fmt(e) + String(format: "%+.2f%%", p) }
+        guard let x = q?.text else { return "" }
+        let t = [x.price, x.move, x.ext ?? "", x.extChange ?? ""].joined(separator: "|")
         return String(t.map { $0.isNumber ? "0" : $0 })
     }
 }

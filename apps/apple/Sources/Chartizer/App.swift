@@ -622,20 +622,20 @@ struct WatchRow: View {
             .help(SymbolNames.shared.legendLabel(symbol) ?? "")
         } last: {
             VStack(alignment: .trailing, spacing: 0) {
-                Text(quote.map { fmt($0.price) } ?? "–").tickFlash(cell.flash)
-                if let q = quote, let e = q.ext, let l = q.extLabel {
+                let t = quote?.text
+                Text(t?.price ?? "–").tickFlash(cell.flash)
+                if let x = t?.ext {
                     // "post 814.25" under the price; its move against the day's close under the day's change.
-                    Text("\(l) \(fmt(e))").foregroundStyle(.secondary).font(.system(size: 9)).fixedSize()
+                    Text(x).foregroundStyle(.secondary).font(.system(size: 9)).fixedSize()
                 }
             }
             .monospacedDigit().lineLimit(1)
         } chg: {
             VStack(alignment: .trailing, spacing: 0) {
-                Text(quote.map { String(format: "%+.2f%%", $0.changePercent) } ?? "")
-                    .foregroundStyle((quote?.change ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
-                if let q = quote, q.ext != nil, q.extLabel != nil {
-                    Text(String(format: "%+.2f%%", q.extChangePercent ?? 0)).font(.system(size: 9))
-                        .foregroundStyle((q.extChangePercent ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
+                let t = quote?.text
+                Text(t?.change ?? "").foregroundStyle(Color.move(t?.dir ?? 0))
+                if let t, let x = t.extChange {
+                    Text(x).font(.system(size: 9)).foregroundStyle(Color.move(t.extDir))
                 }
             }
             .monospacedDigit().lineLimit(1)

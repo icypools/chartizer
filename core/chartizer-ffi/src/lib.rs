@@ -404,6 +404,12 @@ pub(crate) fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value
 }
 
 /// `cz_call` for Rust shells (the Linux app): the same functions on a parsed request.
+/// One quote's text from [price, previousClose, ext?, extLabel?] (`quoteText`).
+pub(crate) fn quote_text_of(q: &serde_json::Value) -> serde_json::Value {
+    let n = |i: usize| q[i].as_f64();
+    chartizer_core::format::quote_text(n(0).unwrap_or(0.0), n(1).unwrap_or(0.0), n(2), q[3].as_str())
+}
+
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::layouts::{same_setup, GridPreset, LayoutFile};
     use serde_json::{json, Value};
@@ -414,6 +420,14 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
                 .into_iter()
                 .map(|(n, ps)| json!({"count": n, "presets": ps.iter().map(|p| json!({"preset": p.to_json(), "name": p.name()})).collect::<Vec<_>>()}))
                 .collect(),
+        ),
+        // What quotes show (format.rs `quote_text`), for every watchlist row and the quote at the top:
+        // {quotes: {symbol: [price, previousClose, ext?, extLabel?]}} → {symbol: {price, change, dir, move, ext?, …}}.
+        "quoteText" => Value::Object(
+            v["quotes"]
+                .as_object()
+                .map(|m| m.iter().map(|(k, q)| (k.clone(), quote_text_of(q))).collect())
+                .unwrap_or_default(),
         ),
         "gridParse" => GridPreset::parse(v["text"].as_str().unwrap_or("")).map(|p| p.to_json()).unwrap_or(Value::Null),
         "gridFrames" => {

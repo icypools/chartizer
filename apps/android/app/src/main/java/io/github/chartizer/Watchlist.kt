@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
 private fun op(name: String, vararg kv: Pair<String, Any?>) = JSONObject().apply {
@@ -174,6 +175,14 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     )
 }
 
+/** What a quote shows (the core's format.rs quote_text): price, change, direction, and the extended-hours line. */
+private fun quoteText(price: Double, prev: Double, ext: Pair<Double, String>?): JSONObject {
+    val q = JSONArray().put(price).put(prev)
+    if (ext != null) q.put(ext.first).put(ext.second)
+    val r = call(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put("q", q)))
+    return r?.let { runCatching { JSONObject(it).optJSONObject("q") }.getOrNull() } ?: JSONObject()
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick: () -> Unit) {
@@ -223,28 +232,30 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         } else null,
         trailingContent = {
             if (q != null) {
-                val pc = if (q.second != 0.0) (q.first - q.second) / q.second * 100 else 0.0
-                val price = remember(q.first) { Core.take(Core.lib.cz_format_price(q.first)) ?: "" }
+                // The core's text (format.rs quote_text), the same on every platform: "0.00%" when a move rounds to nothing.
+                val t = remember(q, ext) { quoteText(q.first, q.second, ext) }
                 // As on the Mac: the price (which flashes, in its pill) with "post 814.25" under it, and beside it the
                 // change as plain green / red text with the after-hours move under it. Body size with even-width digits.
-                val up = Color(0xFF089981); val down = Color(0xFFF23645)
+                val flat = MaterialTheme.colorScheme.onSurfaceVariant
+                fun move(dir: Int) = when { dir > 0 -> Color(0xFF089981); dir < 0 -> Color(0xFFF23645); else -> flat }
                 val digits = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum")
                 val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
-                val xc = ext?.let { (e, _) -> if (q.first != 0.0) (e - q.first) / q.first * 100 else 0.0 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(price, style = digits, maxLines = 1,
+                        Text(t.optString("price"), style = digits, maxLines = 1,
                             modifier = Modifier
                                 .background(tint.copy(alpha = (style.optDouble("strength", 0.35).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 5.dp))
-                        ext?.let { (e, l) ->
-                            Text("$l ${Core.take(Core.lib.cz_format_price(e)) ?: ""}", style = small, maxLines = 1,
+                        t.optString("ext").takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = small, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 5.dp))
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(80.dp)) {
-                        Text("%+.2f%%".format(pc), style = digits, maxLines = 1, textAlign = TextAlign.End, color = if (pc >= 0) up else down)
-                        xc?.let { Text("%+.2f%%".format(it), style = small, maxLines = 1, textAlign = TextAlign.End, color = if (it >= 0) up else down) }
+                        Text(t.optString("change"), style = digits, maxLines = 1, textAlign = TextAlign.End, color = move(t.optInt("dir")))
+                        t.optString("extChange").takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = small, maxLines = 1, textAlign = TextAlign.End, color = move(t.optInt("extDir")))
+                        }
                     }
                 }
             } else if (why != null) {
