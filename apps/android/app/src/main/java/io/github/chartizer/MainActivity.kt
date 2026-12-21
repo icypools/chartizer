@@ -160,7 +160,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun isCollapsed(section: String) = "$listId|$section" in collapsed
     /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     var railFolded by mutableStateOf(false)
-    /** Bumped when a crypto or index feed is picked: the Feed chips and the funding line follow. */
+    /** Bumped when a crypto or index feed is picked: the source label, its menu and the funding line follow. */
     var cryptoFeedVersion by mutableStateOf(0)
     /** The line, volume, profile or pane selected by a tap ("ma:<id>", "st:<id>", "cmp:<symbol>", "volume"; Layers.kt). */
     var selectedSeries by mutableStateOf<String?>(null)
@@ -681,8 +681,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         Text(model.legend, style = MaterialTheme.typography.bodySmall, maxLines = 1,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
         CompareChips(model)
-        FeedChip(model, demo)
-        IndexFeedChip(model, demo, popup == "index-feed", indexFeedHook)
+        // In a grid each chart draws its source (drawCellSource): the active one's, with its menu, under the legend.
+        if (model.cells.size > 1) SourceLabel(model, demo, Modifier.padding(horizontal = 12.dp))
         if (compareDialog) CompareDialog(model, demo) { compareDialog = false }
         eventCard?.let { EventCard(it) { eventCard = null } }
         val cellSources = rememberCellSources(model)
@@ -776,7 +776,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             val labelBottom = remember(model.version) {
                 model.cmd("sourceLabelBottom")?.let { runCatching { JSONObject(it).optDouble("bottom", 46.0) }.getOrNull() } ?: 46.0
             }
-            if (model.version >= 0 && model.cells.size <= 1) SourceLabel(model, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp))
+            if (model.version >= 0 && model.cells.size <= 1) SourceLabel(model, demo, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp), popup == "index-feed", indexFeedHook)
             if (model.cells.size <= 1) ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)
             SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { ma -> settingsPage = if (ma) 1 else 0 }
             if (drawing) DrawingTools(model, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), moreOpen = popup == "draw-tools")

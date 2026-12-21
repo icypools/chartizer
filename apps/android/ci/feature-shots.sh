@@ -124,7 +124,7 @@ shot vwap-settings --es interval 1h --es popup studies --es settings "$(q "$VW")
 shot portfolio-date --es popup portfolio-edit
 # The drawing tools strip folded to one button (and unfolded in the drawings shot above).
 shot drawing-rail-folded --es draw_demo 1 --es rail_folded 1
-# A perpetual's funding and open interest under the Feed chip; an index name's source (and its menu: Automatic,
+# A perpetual's funding and open interest in the source label; an index name's source (and its menu: Automatic,
 # Hyperliquid perpetual, CME futures, cash index); NAS100 picked from the perpetual shows its funding line.
 shot perp-funding --es symbol "$(q 'HYPERLIQUID:BTCUSD.P')" --es interval 1h
 shot index-feed --es symbol NAS100 --es interval 1h
