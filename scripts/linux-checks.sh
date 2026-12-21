@@ -332,7 +332,7 @@ screen settings-vwap CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS=
 VWD='{"studies":[{"id":"V","kind":"VWAP","params":[1,2,3],"colorHex":"#2962FF","vw":{"anchor":"t:1767225600","bands":[true,false,false],"fill":true}}]}'
 screen settings-vwap-date CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS="$VWD" CHARTIZER_POPUP=studies CHARTIZER_DATE_PRESETS=1
 run vwap-week-bands CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS="$VW"
-# The chart's right-click menu over the volume (selected, drawn stronger): Visual order, Arrange all, Remove volume.
+# The chart's right-click menu over the volume (selected, drawn stronger): Visual Order, Arrange All, Remove Volume.
 screen chart-menu-volume CHARTIZER_DEMO=1 CHARTIZER_STUDIES=BB CHARTIZER_CHART_MENU=volume
 # A click in an indicator pane selects its indicator; the menu there removes it ("Remove RSI").
 screen chart-menu-pane CHARTIZER_DEMO=1 CHARTIZER_STUDIES=RSI CHARTIZER_CHART_MENU=pane
@@ -402,7 +402,7 @@ screen search-us10y CHARTIZER_DEMO=1 CHARTIZER_SEARCH=us10y
 screen search-unrate CHARTIZER_DEMO=1 CHARTIZER_SEARCH=unrate
 # README claims not seen yet (2026-12-16 validation): named <claim>-<what>; the claim -> capture table is in
 # the header of the "README claims" step below.
-# C12: a click on a moving average's line selects it (the menu opened there: Visual order, Remove).
+# C12: a click on a moving average's line selects it (the menu opened there: Visual Order, Remove).
 screen c12-select-line CHARTIZER_DEMO=1 CHARTIZER_SETTINGS="$SET" CHARTIZER_CHART_MENU=line
 # S5: a broker's sign-in ended (a dummy E*TRADE credential, never stored): the Reconnect bar; the freshest
 # quote: a made-up E*TRADE quote newer than Yahoo's wins, the label says so ("E*TRADE · after hours · Yahoo history").

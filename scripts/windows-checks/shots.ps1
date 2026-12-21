@@ -96,7 +96,7 @@ function Desktop($name, $vars, $wait = 0) {
   foreach ($k in $vars.Keys) { Remove-Item "env:$k" }
 }
 Desktop "index-feed-menu" @{ CHARTIZER_SYMBOL = "NAS100"; CHARTIZER_INTERVAL = "1h"; CHARTIZER_POPUP = "feed" }
-# The volume selected (drawn stronger); the chart's menu with Visual order and Arrange all.
+# The volume selected (drawn stronger); the chart's menu with Visual Order and Arrange All.
 Shot "series-selected" @{ CHARTIZER_DEMO = "1"; CHARTIZER_SELECT_SERIES = "volume" }
 # A click in the RSI pane selects RSI; its menu offers Remove RSI.
 Desktop "pane-menu" @{ CHARTIZER_DEMO = "1"; CHARTIZER_STUDIES = "RSI"; CHARTIZER_CHART_MENU = "scanpane" }

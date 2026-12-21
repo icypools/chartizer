@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -43,7 +44,7 @@ fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, st
         HorizontalDivider()
     }
     // Where some items have a leading icon, the others keep its space, so the labels line up.
-    val indent = (0 until level.length()).map { level.getJSONObject(it) }.any { it.has("swatch") || it.has("checked") || coreIcon(it.optString("icon")) != null }
+    val indent = title != null || (0 until level.length()).map { level.getJSONObject(it) }.any { it.has("swatch") || it.has("checked") || coreIcon(it.optString("icon")) != null }
     for (i in 0 until level.length()) {
         val it = level.getJSONObject(i)
         if (it.optBoolean("separator")) { HorizontalDivider(); continue }
@@ -115,6 +116,7 @@ private fun coreIcon(name: String) = when (name) {
     "flag" -> Icons.Filled.Flag
     "portfolio" -> Icons.Filled.Work
     "trash" -> Icons.Filled.Delete
+    "layers" -> Icons.Filled.Layers
     else -> null
 }
 

@@ -420,8 +420,9 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
     core_menu(&items, &target)
 }
 
-/// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a disabled item is left
-/// out (GTK greys out a whole action, not one item), a checked one is marked (stateful actions mark their own).
+/// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a disabled item is greyed
+/// out (an action the window doesn't have: GTK greys out a whole action, not one item), a checked one is marked
+/// (stateful actions mark their own).
 pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, String)>) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut sec = gio::Menu::new();
@@ -431,10 +432,11 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, S
             sec = gio::Menu::new();
             continue;
         }
+        let label = it["label"].as_str().unwrap_or("");
         if it["enabled"] == false {
+            sec.append_item(&gio::MenuItem::new(Some(label), Some("win.disabled-item")));
             continue;
         }
-        let label = it["label"].as_str().unwrap_or("");
         if it.get("items").is_some() {
             sec.append_submenu(Some(label), &core_menu(&it["items"], target));
             continue;

@@ -25,7 +25,7 @@ import org.json.JSONObject
 // Arrange all, front to back). The hit test and the order are the core's (seriesAt, paneAt, layers, moveLayer).
 
 /** The four moves, in the Mac's words. */
-val layerMoves = listOf("front" to "Bring to front", "forward" to "Bring forward", "backward" to "Send backward", "back" to "Send to back")
+val layerMoves = listOf("front" to "Bring to Front", "forward" to "Bring Forward", "backward" to "Send Backward", "back" to "Send to Back")
 
 fun ChartModel.layers(): JSONObject = cmd("layers")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 
@@ -84,6 +84,30 @@ fun ChartModel.moveLayer(key: String?, move: String?) {
     if (r.optBoolean("ok")) setPref(JSONObject().put("chart.layers", r.optJSONArray("layers") ?: JSONArray()))
 }
 
+/** The chart's menu (menus.rs `chart`) at the crosshair. Arrange All is a sheet of its own here (ArrangeAllSheet):
+ *  its submenu becomes an item that opens it. */
+fun ChartModel.chartMenu(): JSONArray {
+    val items = cmd("chartMenu")?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
+    for (i in 0 until items.length()) items.getJSONObject(i).takeIf { it.optString("id") == "arrange" }?.apply { remove("items"); put("icon", "layers") }
+    return items
+}
+
+/** Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument). */
+fun ChartModel.runChartMenu(id: String) {
+    val head = id.substringBefore(':')
+    val arg = id.substringAfter(':', "")
+    when (head) {
+        "deleteDrawing" -> { cmd("deleteSelected"); afterSettingsChange() }
+        "layer" -> moveLayer(arg.substringAfter(':'), arg.substringBefore(':'))
+        "layerReset" -> moveLayer(null, null)
+        "remove" -> removeSeries(arg)
+        "resetView" -> { edit { Core.lib.cz_chart_reset_view(it) }; saveZoom() }
+        "anchorVwap" -> menuTool("add_indicator", JSONObject().put("name", "VWAP").put("anchor", arg))
+        "priceUp", "priceDown" -> menuTool("move_pane", JSONObject().put("id", "price").put("direction", if (head == "priceUp") "up" else "down"))
+        "clearCompares" -> { cmd("clearCompares"); afterSettingsChange() }
+    }
+}
+
 /** The selection's bar over the chart: its name, Visual order, Remove and Deselect. */
 @Composable
 fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier) {
@@ -135,7 +159,7 @@ private fun moveIcon(mv: String) = when (mv) {
     else -> Icons.Filled.FlipToBack
 }
 
-/** "Arrange All, Front to Back": everything on the price chart with its moves; the selected item is marked. */
+/** "Arrange All (Front to Back)": everything on the price chart with its moves; the selected item is marked. */
 @Composable
 fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
@@ -146,7 +170,7 @@ fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
         dismissButton = { if (l.optBoolean("custom")) TextButton(onClick = { model.moveLayer(null, null); tick++ }) { Text("Reset Order") } },
-        title = { Text("Arrange All, Front to Back") },
+        title = { Text("Arrange All (Front to Back)") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (i in 0 until items.length()) {

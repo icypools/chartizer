@@ -1,16 +1,13 @@
 //! Lines, volume, profiles and panes on the chart as things to click (ChartView's seriesHit, legend and chart menus):
-//! a click selects what it hits (drawn stronger; Delete removes it, the volume and the moving averages too), and the chart's right-click
-//! menu has Delete drawing, "Visual order: <item>" (bring to front / forward, send backward / to back, Reset order),
-//! "Arrange All (Front to Back)", Remove, Reset chart view and Remove all compares. The core does the hit test and the
-//! order (`seriesAt`, `layers`, `moveLayer`, `removeSeries`); the order is saved in prefs.json "chart.layers".
+//! a click selects what it hits (drawn stronger; Delete removes it, the volume and the moving averages too), and the
+//! chart's right-click menu is the core's (menus.rs `chart`, the session's "chartMenu"). The core does the hit test
+//! and the order (`seriesAt`, `layers`, `moveLayer`, `removeSeries`); the order is saved in prefs.json "chart.layers".
 
 use crate::{config_dir, settings, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const MOVES: [(&str, &str); 4] = [("front", "Bring to front"), ("forward", "Bring forward"), ("backward", "Send backward"), ("back", "Send to back")];
 
 /// Selects what a click at (x, y) (the chart's own coordinates) hits, when it hit no drawing.
 pub fn click(state: &Shared, x: f64, y: f64) {
@@ -63,189 +60,72 @@ fn save_layers(state: &Shared, layers: &Value) {
     crate::prefs::apply_all(state, &json!({"chart.layers": layers}));
 }
 
-/// The actions the menu's items run (installed once on the window).
+/// The action the chart menu's items run (installed once on the window): "win.chart-menu" with the core's item id.
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
-    let add = |name: &str, f: Box<dyn Fn(Option<String>)>| {
-        let a = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
-        a.connect_activate(move |_, v| f(v.and_then(|v| v.get::<String>())));
-        ui.actions.add_action(&a);
-    };
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        add(
-            "layer-move",
-            Box::new(move |v| {
-                let v = v.unwrap_or_default();
-                let cmd = match v.split_once('|') {
-                    Some((key, mv)) => json!({"cmd":"moveLayer","key":key,"move":mv}),
-                    None => json!({"cmd":"moveLayer","reset":true}),
-                };
-                let r = state.borrow_mut().s.command(&cmd);
-                if r["ok"] == true {
-                    save_layers(&state, &r["layers"]);
-                    ui.area.queue_draw();
-                }
-            }),
-        );
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        add("series-remove", Box::new(move |v| remove(&state, &ui, &v.unwrap_or_default())));
-    }
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        add(
-            "chart-menu",
-            Box::new(move |v| {
-                let cmd = match v.as_deref() {
-                    Some("reset-view") => {
-                        state.borrow_mut().s.reset_view();
-                        ui.area.queue_draw();
-                        return;
-                    }
-                    Some("delete-drawing") => json!({"cmd":"deleteSelected"}),
-                    Some("clear-compares") => json!({"cmd":"clearCompares"}),
-                    // The core's own tools, run as the person's change (saved, and a step of their undo).
-                    Some(a) if a.starts_with("anchor-vwap:") => {
-                        let t = a["anchor-vwap:".len()..].to_string();
-                        crate::control::run_own(&state, &ui, json!({"command":"add_indicator","args":{"name":"VWAP","anchor":t}}));
-                        return;
-                    }
-                    Some(d @ ("price-up" | "price-down")) => {
-                        let dir = if d == "price-up" { "up" } else { "down" };
-                        crate::control::run_own(&state, &ui, json!({"command":"move_pane","args":{"id":"price","direction":dir}}));
-                        return;
-                    }
-                    _ => return,
-                };
-                state.borrow_mut().s.command(&cmd);
-                settings::save(&state);
-                crate::grid::sync_ui(&state, &ui);
-            }),
-        );
-    }
+    let a = gio::SimpleAction::new("chart-menu", Some(glib::VariantTy::STRING));
+    let (st, u) = (state.clone(), ui.clone());
+    a.connect_activate(move |_, v| run(&st, &u, &v.and_then(|v| v.get::<String>()).unwrap_or_default()));
+    ui.actions.add_action(&a);
 }
 
-fn moves_menu(key: &str, moves: &Value, custom: bool) -> gio::Menu {
-    let m = gio::Menu::new();
-    for (mv, title) in MOVES {
-        let item = gio::MenuItem::new(Some(title), None);
-        // A move it can't make: an action target the core refuses, shown disabled through a missing action.
-        if moves[mv] == true {
-            item.set_action_and_target_value(Some("win.layer-move"), Some(&format!("{key}|{mv}").to_variant()));
-        } else {
-            item.set_action_and_target_value(Some("win.layer-none"), Some(&"".to_variant()));
+/// Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument).
+fn run(state: &Shared, ui: &Rc<Ui>, id: &str) {
+    let (head, arg) = id.split_once(':').unwrap_or((id, ""));
+    let cmd = match head {
+        "layer" | "layerReset" => {
+            let cmd = match arg.split_once(':') {
+                Some((mv, key)) => json!({"cmd":"moveLayer","key":key,"move":mv}),
+                None => json!({"cmd":"moveLayer","reset":true}),
+            };
+            let r = state.borrow_mut().s.command(&cmd);
+            if r["ok"] == true {
+                save_layers(state, &r["layers"]);
+                ui.area.queue_draw();
+            }
+            return;
         }
-        m.append_item(&item);
-    }
-    if custom {
-        let reset = gio::Menu::new();
-        let item = gio::MenuItem::new(Some("Reset Order"), None);
-        item.set_action_and_target_value(Some("win.layer-move"), Some(&"reset".to_variant()));
-        reset.append_item(&item);
-        m.append_section(None, &reset);
-    }
-    m
+        "remove" => return remove(state, ui, arg),
+        "resetView" => {
+            state.borrow_mut().s.reset_view();
+            ui.area.queue_draw();
+            return;
+        }
+        // The core's own tools, run as the person's change (saved, and a step of their undo).
+        "anchorVwap" => {
+            crate::control::run_own(state, ui, json!({"command":"add_indicator","args":{"name":"VWAP","anchor":arg}}));
+            return;
+        }
+        "priceUp" | "priceDown" => {
+            let dir = if head == "priceUp" { "up" } else { "down" };
+            crate::control::run_own(state, ui, json!({"command":"move_pane","args":{"id":"price","direction":dir}}));
+            return;
+        }
+        "deleteDrawing" => json!({"cmd":"deleteSelected"}),
+        "clearCompares" => json!({"cmd":"clearCompares"}),
+        _ => return,
+    };
+    state.borrow_mut().s.command(&cmd);
+    settings::save(state);
+    crate::grid::sync_ui(state, ui);
 }
 
 /// The chart's menu at (x, y) (the drawing area's coordinates; `lx`, `ly` the active chart's own).
 pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
-    let (target, layers, selected_drawing, compares, in_plot, anchor, panes) = {
+    let items = {
         let mut st = state.borrow_mut();
-        let p = st.s.chart.plot_rect(st.s.size.0, st.s.size.1);
-        let in_plot = lx >= p.x && lx <= p.max_x() && ly >= p.y && ly <= p.max_y();
-        let hit = st.s.command(&json!({"cmd":"seriesAt","x":lx,"y":ly}))["key"].as_str().map(String::from)
-            .or_else(|| st.s.command(&json!({"cmd":"paneAt","x":lx,"y":ly}))["key"].as_str().map(String::from));
-        let selected = st.s.chart.selected.is_some();
-        let target = if selected { "drawings".to_string() } else { hit.clone().map(|k| if k.starts_with("ma:") { "ma".into() } else { k }).unwrap_or_else(|| "price".into()) };
-        if let Some(k) = &hit {
-            st.s.command(&json!({"cmd":"selectSeries","key":k}));
+        let items = st.s.command(&json!({"cmd":"chartMenu","x":lx,"y":ly}))["items"].clone();
+        // A right-click selects the line or pane it's on, as a click would (drawn stronger).
+        if st.s.chart.selected.is_none() {
+            let hit = st.s.command(&json!({"cmd":"seriesAt","x":lx,"y":ly}))["key"].as_str().map(String::from)
+                .or_else(|| st.s.command(&json!({"cmd":"paneAt","x":lx,"y":ly}))["key"].as_str().map(String::from));
+            if let Some(k) = hit {
+                st.s.command(&json!({"cmd":"selectSeries","key":k}));
+            }
         }
-        // The bar under the pointer (the crosshair's) for "Anchor VWAP here"; the panes above and below the price chart.
-        let anchor = if in_plot { st.s.command(&json!({"cmd":"hoverTime"}))["time"].as_f64() } else { None };
-        let panes = st.s.studies.iter().filter(|r| !r.study.kind.overlay()).fold((0, 0), |(a, b), r| {
-            if r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true) { (a + 1, b) } else { (a, b + 1) }
-        });
-        (target, st.s.command(&json!({"cmd":"layers"})), selected, !st.s.compare_symbols.is_empty(), in_plot, anchor, panes)
+        items
     };
     ui.area.queue_draw();
-    let items = layers["items"].as_array().cloned().unwrap_or_default();
-    let custom = layers["custom"] == true;
-    let menu = gio::Menu::new();
-    let top = gio::Menu::new();
-    if selected_drawing {
-        let item = gio::MenuItem::new(Some("Delete Drawing"), None);
-        item.set_action_and_target_value(Some("win.chart-menu"), Some(&"delete-drawing".to_variant()));
-        top.append_item(&item);
-    }
-    if in_plot || selected_drawing {
-        if let Some(t) = items.iter().find(|i| i["key"] == target.as_str()) {
-            top.append_submenu(Some(&format!("Visual order: {}", t["title"].as_str().unwrap_or(""))), &moves_menu(&target, &t["moves"], custom));
-        }
-        let all = gio::Menu::new();
-        let rows = gio::Menu::new();
-        for i in &items {
-            let key = i["key"].as_str().unwrap_or("");
-            let title = format!("{}{}", if key == target { "✓ " } else { "" }, i["title"].as_str().unwrap_or(""));
-            rows.append_submenu(Some(&title), &moves_menu(key, &i["moves"], false));
-        }
-        all.append_section(None, &rows);
-        if custom {
-            let reset = gio::Menu::new();
-            let item = gio::MenuItem::new(Some("Reset Order"), None);
-            item.set_action_and_target_value(Some("win.layer-move"), Some(&"reset".to_variant()));
-            reset.append_item(&item);
-            all.append_section(None, &reset);
-        }
-        top.append_submenu(Some("Arrange All (Front to Back)"), &all);
-    }
-    let key = state.borrow().s.chart.selected_series.clone();
-    if let Some(k) = key.filter(|k| k.starts_with("cmp:") || k.starts_with("st:") || k.starts_with("ma:") || k == "volume") {
-        let title = if k == "volume" {
-            "Remove volume".to_string()
-        } else {
-            // A pane's indicator isn't in the price chart's order: its kind names it.
-            let pane = k.strip_prefix("st:").and_then(|id| state.borrow().s.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.short().to_string()));
-            let name = items.iter().find(|i| i["key"] == k.as_str()).and_then(|i| i["title"].as_str()).map(String::from).or(pane).unwrap_or_else(|| if k.starts_with("ma:") { "moving average".into() } else { k.clone() });
-            format!("Remove {name}")
-        };
-        let item = gio::MenuItem::new(Some(&title), None);
-        item.set_action_and_target_value(Some("win.series-remove"), Some(&k.to_variant()));
-        top.append_item(&item);
-    }
-    menu.append_section(None, &top);
-    let rest = gio::Menu::new();
-    let item = gio::MenuItem::new(Some("Reset Chart View"), None);
-    item.set_action_and_target_value(Some("win.chart-menu"), Some(&"reset-view".to_variant()));
-    rest.append_item(&item);
-    if let Some(t) = anchor {
-        let intraday = state.borrow().s.chart.interval.is_intraday();
-        // In local time, as the Mac's menu shows it.
-        let when = glib::DateTime::from_unix_local(t as i64)
-            .and_then(|d| d.format(if intraday { "%b %-d, %Y %H:%M" } else { "%b %-d, %Y" }))
-            .map(|g| g.to_string())
-            .unwrap_or_default();
-        let item = gio::MenuItem::new(Some(&format!("Anchor VWAP here ({when})")), None);
-        item.set_action_and_target_value(Some("win.chart-menu"), Some(&format!("anchor-vwap:{}", t as i64).to_variant()));
-        rest.append_item(&item);
-    }
-    if panes.0 + panes.1 > 0 {
-        for (title, act, can) in [("Move Price Chart Up", "price-up", panes.0 > 0), ("Move Price Chart Down", "price-down", panes.1 > 0)] {
-            let item = gio::MenuItem::new(Some(title), None);
-            if can {
-                item.set_action_and_target_value(Some("win.chart-menu"), Some(&act.to_variant()));
-            } else {
-                item.set_action_and_target_value(Some("win.layer-none"), Some(&"".to_variant()));
-            }
-            rest.append_item(&item);
-        }
-    }
-    if compares {
-        let item = gio::MenuItem::new(Some("Remove All Compares"), None);
-        item.set_action_and_target_value(Some("win.chart-menu"), Some(&"clear-compares".to_variant()));
-        rest.append_item(&item);
-    }
-    menu.append_section(None, &rest);
+    let menu = crate::lists::core_menu(&items, &|id| Some(("win.chart-menu", id.to_string())));
     let pop = gtk::PopoverMenu::from_model(Some(&menu));
     pop.set_parent(&ui.area);
     pop.set_has_arrow(false);

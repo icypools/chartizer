@@ -39,6 +39,14 @@ final class CoreChart {
         return String(cString: p)
     }
 
+    /// A session command (cz_chart_command, `Session::command`) and its answer.
+    func command(_ args: [String: Any]) -> [String: Any] {
+        guard let d = try? JSONSerialization.data(withJSONObject: args), let req = String(data: d, encoding: .utf8),
+              let p = req.withCString({ (r: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? in cz_chart_command(handle, r) }) else { return [:] }
+        defer { cz_free(p) }
+        return (try? JSONSerialization.jsonObject(with: Data(String(cString: p).utf8))) as? [String: Any] ?? [:]
+    }
+
     /// The session's state after mirroring `state` (a Store's `chartState`), as `take` reads it.
     func sessionSnapshot(_ state: String) -> [String: Any] {
         mirrorState(state)

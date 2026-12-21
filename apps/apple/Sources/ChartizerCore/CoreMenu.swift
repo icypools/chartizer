@@ -47,7 +47,18 @@ struct CoreMenuItems: View {
                 "portfolio": "briefcase", "calendar": "calendar", "section": "arrow.right.square",
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
                 "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
-                "trash": "trash"][name]
+                "trash": "trash", "layers": "square.3.layers.3d"][name]
+    }
+
+    /// The same items as the chart's AppKit-backed menu entries (StableMenu.swift), which stay put while the chart redraws.
+    static func entries(_ items: [[String: Any]], run: @escaping (String) -> Void) -> [MenuEntry] {
+        items.map { it in
+            if it["separator"] as? Bool == true { return .divider }
+            let label = it["label"] as? String ?? "", id = it["id"] as? String ?? ""
+            if let sub = it["items"] as? [[String: Any]] { return .submenu(label, entries(sub, run: run)) }
+            return .action(label, icon: (it["icon"] as? String).flatMap(symbol), enabled: it["enabled"] as? Bool != false,
+                           destructive: it["destructive"] as? Bool == true) { run(id) }
+        }
     }
 }
 

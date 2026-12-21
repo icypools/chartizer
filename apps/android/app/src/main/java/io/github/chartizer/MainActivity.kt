@@ -625,21 +625,13 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                             DropdownMenuItem(text = { Text("Futures Curve") }, leadingIcon = { Icon(Icons.Filled.ShowChart, null) }, onClick = { moreMenu = false; curve = true })
                         }
                         DropdownMenuItem(text = { Text("Financials") }, leadingIcon = { Icon(Icons.Filled.BarChart, null) }, enabled = applies?.optBoolean("financials", true) ?: true, onClick = { moreMenu = false; financials = true })
-                        DropdownMenuItem(text = { Text("Arrange All, Front to Back") }, leadingIcon = { Icon(Icons.Filled.Layers, null) }, onClick = { moreMenu = false; arrange = true })
-                        // The Mac's chart-menu items, touch-adapted: anchor at the crosshair's bar (long-press shows it).
-                        model.cmd("hoverTime")?.let { JSONObject(it).optDouble("time") }?.takeIf { !it.isNaN() }?.let { t ->
-                            val intraday = model.interval.lastOrNull()?.isLowerCase() == true
-                            val at = java.time.Instant.ofEpochSecond(t.toLong()).atZone(java.time.ZoneId.systemDefault())
-                            val label = if (intraday) "${formatDate(at.toLocalDate())} ${"%02d:%02d".format(at.hour, at.minute)}" else formatDate(at.toLocalDate())
-                            DropdownMenuItem(text = { Text("Anchor VWAP at crosshair ($label)") }, onClick = { moreMenu = false; model.menuTool("add_indicator", JSONObject().put("name", "VWAP").put("anchor", t.toLong().toString())) })
-                        }
-                        val stack = model.menuTool("list_panes", JSONObject(), save = false)?.optJSONArray("result")
-                        if (stack != null && stack.length() > 1) {
-                            val at = (0 until stack.length()).indexOfFirst { stack.getJSONObject(it).optString("id") == "price" }
-                            DropdownMenuItem(text = { Text("Move Price Chart Up") }, enabled = at > 0, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "up")) })
-                            DropdownMenuItem(text = { Text("Move Price Chart Down") }, enabled = at < stack.length() - 1, onClick = { moreMenu = false; model.menuTool("move_pane", JSONObject().put("id", "price").put("direction", "down")) })
-                        }
                         DropdownMenuItem(text = { Text("Indicator and Average Settings") }, leadingIcon = { Icon(Icons.Filled.Tune, null) }, onClick = { moreMenu = false; settingsPage = 1 })
+                        // The chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
+                        HorizontalDivider()
+                        val chartItems = remember(moreMenu, undoHook, model.version) { model.chartMenu() }
+                        CoreMenuItems(chartItems, close = { moreMenu = false; undoHook = false }, run = { id ->
+                            if (id == "arrange") arrange = true else model.runChartMenu(id)
+                        })
                     }
                     LayoutMenu(model, demo, layoutMenu) { layoutMenu = false }
                 }

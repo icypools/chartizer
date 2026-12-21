@@ -1320,6 +1320,47 @@ impl Session {
                 }
                 json!({"removed": removed, "prefs": prefs})
             }
+            // The chart's menu (menus::chart) for a right-click at {x, y}, or without them at the crosshair (the
+            // phones' long-press): what's under the point from this session; "editable": false for a preview cell.
+            "chartMenu" => {
+                let (w, h) = self.size;
+                let pt = match (v["x"].as_f64(), v["y"].as_f64()) {
+                    (Some(x), Some(y)) => Some((x, y)),
+                    _ => self.chart.hover,
+                };
+                let plot = self.chart.plot_rect(w, h);
+                // No point at all (a phone's long-press without the crosshair): the price chart.
+                let in_plot = pt.is_none_or(|(x, y)| plot.contains(x, y));
+                let pane = pt.and_then(|(x, y)| self.command(&json!({"cmd": "paneAt", "x": x, "y": y}))["key"].as_str().map(String::from));
+                // A click picks the series under it; at the crosshair, the one already selected.
+                let hit = if v["x"].is_f64() { pt.and_then(|(x, y)| self.chart.series_at(x, y, w, h)).or(pane.clone()) } else { self.chart.selected_series.clone() };
+                let drawing = self.chart.selected.is_some();
+                let target = if drawing { "drawings".to_string() } else { hit.clone().map(|k| if k.starts_with("ma:") { "ma".into() } else { k }).unwrap_or_else(|| "price".into()) };
+                let remove = hit.as_ref().filter(|k| k.starts_with("cmp:") || k.starts_with("st:") || k.starts_with("ma:") || *k == "volume").map(|k| {
+                    let title = if k == "volume" {
+                        "Volume".to_string()
+                    } else if let Some(id) = k.strip_prefix("st:") {
+                        self.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.short().to_string()).unwrap_or_default()
+                    } else if let Some(id) = k.strip_prefix("ma:") {
+                        self.averages.iter().find(|m| m.id == id).map(|m| format!("{} {}", m.kind.name(), m.length)).unwrap_or_else(|| "Moving Average".into())
+                    } else {
+                        format!("Compare {}", &k[4..])
+                    };
+                    json!({"key": k, "title": title})
+                });
+                let anchor = pt
+                    .filter(|_| in_plot && pane.is_none())
+                    .and_then(|(x, y)| self.chart.time_at(x, y, w, h))
+                    .map(|t| json!({"time": t, "label": self.chart.date_label(t)}));
+                let (above, below) = self.studies.iter().filter(|r| !r.study.kind.overlay()).fold((0, 0), |(a, b), r| {
+                    if r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true) { (a + 1, b) } else { (a, b + 1) }
+                });
+                let layers = if in_plot || drawing { self.command(&json!({"cmd": "layers"})) } else { Value::Null };
+                json!({"items": crate::menus::chart(&json!({
+                    "editable": v["editable"].as_bool() != Some(false), "drawing": drawing, "target": target, "layers": layers,
+                    "remove": remove, "anchor": anchor, "panes": {"above": above, "below": below}, "compares": !self.compare_symbols.is_empty(),
+                }))})
+            }
             "layers" => {
                 use crate::layers as lay;
                 let studies: Vec<lay::LayerStudy> = self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect();

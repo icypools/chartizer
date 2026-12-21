@@ -6,16 +6,13 @@ using Microsoft.UI.Xaml.Input;
 namespace Chartizer;
 
 /// <summary>Lines, volume, profiles and compares on the price chart (ChartView's seriesHit and its menus): a click
-/// selects what's under it (drawn stronger), Delete removes it (the volume and the moving averages too); the chart's right-click menu
-/// has Visual order for what's under the pointer and Arrange all (front to back), with Reset order. The hit test, the
+/// selects what's under it (drawn stronger), Delete removes it (the volume and the moving averages too); the chart's
+/// right-click menu is the core's (menus.rs `chart`). The hit test, the
 /// order and the moves are the core's (seriesAt, selectSeries, removeSeries, layers, moveLayer); the order is
 /// prefs.json "chart.layers", as on the Mac.</summary>
 public sealed partial class MainWindow
 {
     private string? selectedSeries;
-
-    private static readonly (string Key, string Title)[] LayerMoves =
-        { ("front", "Bring to front"), ("forward", "Bring forward"), ("backward", "Send backward"), ("back", "Send to back") };
 
     private void InitSeriesMenu()
     {
@@ -74,100 +71,39 @@ public sealed partial class MainWindow
         Canvas.Invalidate();
     }
 
-    private string SeriesTitle(string key, JsonArray items)
-    {
-        var k = key.StartsWith("ma:") ? "ma" : key;
-        if ((string?)items.FirstOrDefault(i => (string?)i!["key"] == k)?["title"] is { } t) return t;
-        // An indicator in its own pane ("st:<id>", not in the price chart's visual order): its short name.
-        if (key.StartsWith("st:") && (Cmd(new { cmd = "studies" }) as JsonArray)?.FirstOrDefault(x => (string?)x?["id"] == key[3..]) is { } st)
-            return (string?)st["short"] ?? (string?)st["name"] ?? key;
-        return key;
-    }
-
+    /// <summary>The chart's right-click menu at p (menus.rs `chart`, from the session's "chartMenu": what's under the
+    /// pointer), after Undo / Redo of your own changes.</summary>
     private MenuFlyout ChartMenu(Windows.Foundation.Point p)
     {
         var menu = new MenuFlyout();
         AddUndoItems(menu);
-        var ds = Cmd(new { cmd = "drawState" });
-        var drawing = ds?["selected"] != null;
-        if (drawing)
-        {
-            var del = new MenuFlyoutItem { Text = "Delete Drawing" };
-            del.Click += (_, _) => DeleteSelectedDrawing();
-            menu.Items.Add(del);
-        }
-        var layers = Cmd(new { cmd = "layers" });
-        var items = layers?["items"] as JsonArray ?? new JsonArray();
-        var hit = (string?)Cmd(new { cmd = "seriesAt", x = p.X, y = p.Y })?["key"] ?? (string?)Cmd(new { cmd = "paneAt", x = p.X, y = p.Y })?["key"];
-        // What's under the pointer, else the price (the drawings when one is selected).
-        var target = drawing ? "drawings" : hit is { } h ? (h.StartsWith("ma:") ? "ma" : h) : "price";
-        MenuFlyoutSubItem Moves(string text, string key)
-        {
-            var sub = new MenuFlyoutSubItem { Text = text };
-            var item = items.FirstOrDefault(i => (string?)i!["key"] == key);
-            foreach (var (m, title) in LayerMoves)
-            {
-                var mi = new MenuFlyoutItem { Text = title, IsEnabled = (bool?)item?["moves"]?[m] == true };
-                mi.Click += (_, _) => MoveLayer(new JsonObject { ["key"] = key, ["move"] = m });
-                sub.Items.Add(mi);
-            }
-            return sub;
-        }
-        if (items.Any(i => (string?)i!["key"] == target))
-        {
-            if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(Moves("Visual order", target));
-            var all = new MenuFlyoutSubItem { Text = "Arrange All (Front to Back)" };
-            foreach (var i in items)
-            {
-                var key = (string?)i!["key"] ?? "";
-                all.Items.Add(Moves((key == target ? "✓ " : "") + ((string?)i["title"] ?? key), key));
-            }
-            if ((bool?)layers?["custom"] == true)
-            {
-                all.Items.Add(new MenuFlyoutSeparator());
-                var reset = new MenuFlyoutItem { Text = "Reset Order" };
-                reset.Click += (_, _) => MoveLayer(new JsonObject { ["reset"] = true });
-                all.Items.Add(reset);
-            }
-            menu.Items.Add(all);
-        }
-        if (hit != null)
-        {
-            var rm = new MenuFlyoutItem { Text = hit == "volume" ? "Remove volume" : $"Remove {SeriesTitle(hit, items)}" };
-            rm.Click += (_, _) => RemoveSeries(hit);
-            menu.Items.Add(rm);
-        }
-        menu.Items.Add(new MenuFlyoutSeparator());
-        var resetView = new MenuFlyoutItem { Text = "Reset Chart View" };
-        resetView.Click += (_, _) => { lock (chartLock) Native.cz_chart_reset_view(chart); NoteZoom(active); Canvas.Invalidate(); };
-        menu.Items.Add(resetView);
-        // Anchor a VWAP on the bar under the pointer (the crosshair's), in local time as on the Mac.
-        // On the price chart: a time under the pointer and no indicator pane there (the crosshair goes to the
-        // right-click's point, which a pen or touch press doesn't hover first).
-        lock (chartLock) Native.cz_chart_hover(chart, p.X, p.Y);
-        if (Cmd(new { cmd = "hoverTime" })?["time"] is JsonValue tv && tv.TryGetValue(out double t) && Cmd(new { cmd = "paneAt", x = p.X, y = p.Y })?["key"] is null)
-        {
-            var iv = Native.Interval(chart);
-            var intraday = iv.Length > 0 && char.IsLower(iv[^1]);
-            var when = DateTimeOffset.FromUnixTimeSeconds((long)t).ToLocalTime();
-            var anchor = new MenuFlyoutItem { Text = $"Anchor VWAP here ({when.ToString(intraday ? "MMM d, yyyy HH:mm" : "MMM d, yyyy")})" };
-            anchor.Click += (_, _) => MenuTool("add_indicator", new JsonObject { ["name"] = "VWAP", ["anchor"] = ((long)t).ToString() });
-            menu.Items.Add(anchor);
-        }
-        // Move the price chart among the indicator panes (the Mac's two items).
-        var stack = RunSession("list_panes", new JsonObject(), false)["result"] as JsonArray ?? new JsonArray();
-        if (stack.Count > 1)
-        {
-            var at = stack.Select(x => (string?)x?["id"]).ToList().IndexOf("price");
-            foreach (var (title, dir, can) in new[] { ("Move Price Chart Up", "up", at > 0), ("Move Price Chart Down", "down", at < stack.Count - 1) })
-            {
-                var mi = new MenuFlyoutItem { Text = title, IsEnabled = can };
-                mi.Click += (_, _) => MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = dir });
-                menu.Items.Add(mi);
-            }
-        }
+        var items = Cmd(new { cmd = "chartMenu", x = p.X, y = p.Y })?["items"];
+        if (menu.Items.Count > 0 && items is JsonArray { Count: > 0 }) menu.Items.Add(new MenuFlyoutSeparator());
+        AddCoreItems(menu.Items, items, RunChartMenu);
         return menu;
+    }
+
+    /// <summary>Runs a chart-menu item by its id ("layer:&lt;move&gt;:&lt;key&gt;", "remove:&lt;key&gt;",
+    /// "anchorVwap:&lt;time&gt;" carry their argument).</summary>
+    private void RunChartMenu(string id)
+    {
+        var i = id.IndexOf(':');
+        var (head, arg) = i < 0 ? (id, "") : (id[..i], id[(i + 1)..]);
+        switch (head)
+        {
+            case "deleteDrawing": DeleteSelectedDrawing(); break;
+            case "layer":
+                var j = arg.IndexOf(':');
+                if (j > 0) MoveLayer(new JsonObject { ["key"] = arg[(j + 1)..], ["move"] = arg[..j] });
+                break;
+            case "layerReset": MoveLayer(new JsonObject { ["reset"] = true }); break;
+            case "remove": RemoveSeries(arg); break;
+            case "resetView": lock (chartLock) Native.cz_chart_reset_view(chart); NoteZoom(active); Canvas.Invalidate(); break;
+            case "anchorVwap": MenuTool("add_indicator", new JsonObject { ["name"] = "VWAP", ["anchor"] = arg }); break;
+            case "priceUp": MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = "up" }); break;
+            case "priceDown": MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = "down" }); break;
+            case "clearCompares": Cmd(new { cmd = "clearCompares" }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); break;
+        }
     }
 
     /// <summary>One of the chart menu's items that the core's tools run (as an agent's would), noted as a step of

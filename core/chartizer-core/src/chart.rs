@@ -560,6 +560,11 @@ impl Chart {
     /// The time of the bar under the crosshair (what the other charts of a grid line up on), if it's over the chart.
     pub fn hover_time(&self, width: f64, height: f64) -> Option<f64> {
         let (hx, hy) = self.hover?;
+        self.time_at(hx, hy, width, height)
+    }
+
+    /// The time of the bar under (x, y) in a chart of this size, on the price chart or a pane.
+    pub fn time_at(&self, hx: f64, hy: f64, width: f64, height: f64) -> Option<f64> {
         let plot = self.plot_rect(width, height);
         let hs = self.pane_heights(height - self.time_axis_height());
         let full = Rect { x: plot.x, y: 0.0, w: plot.w, h: plot.h + hs.iter().sum::<f64>() };

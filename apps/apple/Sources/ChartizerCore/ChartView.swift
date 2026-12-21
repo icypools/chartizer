@@ -1324,8 +1324,8 @@ struct ChartView: View {
         if key.hasPrefix("st:"), let st = studies.first(where: { "st:\($0.id)" == key }) {
             if !st.kind.overlay, paneEditable, let k = paneStudies.firstIndex(where: { $0.id == st.id }) {
                 let pos = k < panesAbove ? k : k + 1, n = paneStudies.count + 1
-                m += [.action("Move pane up", enabled: pos > 0) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: -1) } },
-                      .action("Move pane down", enabled: pos < n - 1) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: 1) } },
+                m += [.action("Move Pane Up", enabled: pos > 0) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: -1) } },
+                      .action("Move Pane Down", enabled: pos < n - 1) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: 1) } },
                       .divider]
             }
             m += [.action("Settings…") { studySettings = st.id },
@@ -1343,39 +1343,38 @@ struct ChartView: View {
             m.append(.action(hidden.contains("volume") ? "Show" : "Hide") { onToggleHidden("volume") })
         }
         if paneEditable, key.hasPrefix("cmp:") || key == "volume" || key == "ma" {
-            m.append(.action(key == "ma" ? "Remove moving averages" : key == "volume" ? "Remove volume" : "Remove", icon: "trash", destructive: true) { removeSeries(key) })
+            m.append(.action(key == "ma" ? "Remove Moving Averages" : key == "volume" ? "Remove Volume" : "Remove", icon: "trash", destructive: true) { removeSeries(key) })
         }
         return m
     }
 
-    /// The chart's right-click menu, built when it opens (where the pointer is then). Over a legend line, that
-    /// line's menu (the chart's menu catcher sits above the legend on the Mac).
+    /// The chart's right-click menu (menus.rs `chart`, from the session: what's under the pointer), built when it
+    /// opens. Over a legend line, that line's menu (the chart's menu catcher sits above the legend on the Mac).
     private func chartMenu() -> [MenuEntry] {
         if let k = legendHover { let lm = legendMenu(k); if !lm.isEmpty { return lm } }
-        var m: [MenuEntry] = []
-        if let s = selected { m.append(.action("Delete Drawing") { onDeleteDrawing(s); selected = nil }) }
-        let inPlot = hover.map { ref.plot.contains($0) } ?? true
-        if paneEditable, inPlot || selected != nil {
-            // What's under the pointer (the same hit test as a click), else the price.
-            var target = "price"
-            if selected != nil { target = "drawings" }
-            else if let h = hover, let f = frame(ref.plot), let k = seriesHit(h, f) { target = k.hasPrefix("ma:") ? "ma" : k }
-            m.append(visualOrderEntry(target))
-            m.append(arrangeEntry(marking: target))
+        var req: [String: Any] = ["cmd": "chartMenu", "editable": paneEditable]
+        if let h = hover { req["x"] = Double(h.x); req["y"] = Double(h.y) }
+        return CoreMenuItems.entries(core.command(req)["items"] as? [[String: Any]] ?? []) { runChartMenu($0) }
+    }
+
+    /// Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument).
+    private func runChartMenu(_ id: String) {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        let arg = parts.count > 1 ? parts[1] : ""
+        switch parts[0] {
+        case "deleteDrawing": if let s = selected { onDeleteDrawing(s); selected = nil }
+        case "layer":
+            let mk = arg.split(separator: ":", maxSplits: 1).map(String.init)
+            if mk.count == 2, let mv = LayerMove(rawValue: mk[0]) { store.moveLayer(mk[1], mv) }
+        case "layerReset": store.layerOrder = []
+        case "remove": removeSeries(arg)
+        case "resetView": resetView()
+        case "anchorVwap": if let t = Double(arg) { store.addAnchoredVWAP(at: Date(timeIntervalSince1970: t)) }
+        case "priceUp": withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: -1) }
+        case "priceDown": withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: 1) }
+        case "clearCompares": onRemoveAllCompares()
+        default: break
         }
-        m.append(.action("Reset Chart View") { resetView() })
-        if paneEditable, let h = hover, let f = frame(ref.plot), ref.plot.contains(h), !bars.isEmpty {
-            let t = bars[min(max(f.index(atX: h.x), 0), bars.count - 1)].time
-            m.append(.action("Anchor VWAP here (\(t.formatted(date: .abbreviated, time: interval.isIntraday ? .shortened : .omitted)))") {
-                store.addAnchoredVWAP(at: t)
-            })
-        }
-        if paneEditable, !paneStudies.isEmpty {
-            m.append(.action("Move Price Chart Up", enabled: panesAbove > 0) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: -1) } })
-            m.append(.action("Move Price Chart Down", enabled: panesAbove < paneStudies.count) { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: 1) } })
-        }
-        if !compares.isEmpty { m.append(.action("Remove All Compares") { onRemoveAllCompares() }) }
-        return m
     }
 
     /// Everything on the price chart, front to back, grouped like the legend (the averages as one row, each indicator
@@ -1387,7 +1386,7 @@ struct ChartView: View {
             return .submenu(title, moves(key))
         }
         if !store.layerOrder.isEmpty { rows += [.divider, .action("Reset Order") { store.layerOrder = [] }] }
-        return .submenu(Platform.isMac ? "Arrange All (Front to Back)" : "Arrange All, Front to Back", rows)
+        return .submenu("Arrange All (Front to Back)", rows)
     }
 
     /// A layer's name as the legend shows it: "8 MAs", "VWAP Session", "Compare MSFT".
@@ -1413,7 +1412,7 @@ struct ChartView: View {
             }
         }
         if !store.layerOrder.isEmpty { items += [.divider, .action("Reset Order") { store.layerOrder = [] }] }
-        return .submenu("Visual order: \(layerTitle(key))", items)
+        return .submenu("Visual Order: \(layerTitle(key))", items)
     }
 
     /// Mac: notes when a menu opens and closes (see ChartRef.menuOpen).

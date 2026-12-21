@@ -19,11 +19,14 @@ Where each platform stands: [parity.md](parity.md).
   indicator pane, or its legend line, to select it: it's drawn bolder and its legend line is outlined. Delete removes it
   (the volume and the moving averages too: they are indicators, added back from the indicator picker), Esc deselects, ⌘Z brings it back. On iPhone tap it, then Remove
 - Visual order: right-click what you want to move (a line, the volume, a profile, a legend line; long-press on
-  iPhone) → Visual order: <it> → Bring to front / Bring forward / Send backward / Send to back. Nothing under the
-  pointer means the price. "Arrange all" lists everything on the price chart front to back, grouped like the legend
+  iPhone, the overflow menu at the crosshair on Android) → Visual Order: <it> → Bring to Front / Bring Forward / Send
+  Backward / Send to Back. Nothing under the pointer means the price. "Arrange All (Front to Back)" lists everything on the price chart front to back, grouped like the legend
   (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
 - The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
   can sit above the chart; drag a divider to resize
+- The chart's menu is the core's (menus.rs `chart`) on every platform: Delete Drawing, Visual Order, Arrange All
+  (Front to Back), Remove <what's under the pointer>, then Reset Chart View, Anchor VWAP Here, Move Price Chart Up /
+  Down and Remove All Compares, each only where it applies
 - Several charts per window (presets up to 16 and custom rows × columns; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
   Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
   (marked with a pin, click it to go back). Sync options: symbol, same timeframe, crosshair, time range.
@@ -72,7 +75,7 @@ Where each platform stands: [parity.md](parity.md).
   (`add_indicator`, `update_indicator` with `period`, `placement`, `prior_levels`, `extend_value_area`, `open_lines`,
   `stats`…; `get_volume_profile`)
 - VWAP anchored to each session, week, month, quarter, half year or year, to the bars in view, or to a date (right-click
-  a bar: "Anchor VWAP here"); ±1σ / ±2σ / ±3σ volume-weighted standard deviation bands with a shaded inner band. Add
+  a bar: "Anchor VWAP Here"); ±1σ / ±2σ / ±3σ volume-weighted standard deviation bands with a shaded inner band. Add
   as many as you like, each in its own color (`add_indicator` / `update_indicator` with `anchor`, `bands`, `band_fill`)
 - Net Dollar Volume indicator: volume × typical price, so assets add up; for a portfolio, long minus short (or gross,
   or one line per holding). Crypto can be summed across every venue Chartizer reads (Coinbase, Kraken, Binance, OKX,

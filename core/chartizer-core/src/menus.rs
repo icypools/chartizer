@@ -4,7 +4,7 @@
 //!
 //! An item is `{"id","label"}` with optional `"enabled": false`, `"checked": true`, `"swatch": "#RRGGBB"` (a color
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
-//! removeSection, rename, expand, collapse, newList, trash), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
+//! removeSection, rename, expand, collapse, newList, trash, layers), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
 //! and `"items": [...]` (a submenu); `{"separator": true}` divides. Ids carry their argument after a colon
 //! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
@@ -164,6 +164,80 @@ pub fn list_tab(v: &Value) -> Value {
     ])
 }
 
+/// The four visual-order moves with their labels, front first.
+const LAYER_MOVES: [(&str, &str); 4] = [("front", "Bring to Front"), ("forward", "Bring Forward"), ("backward", "Send Backward"), ("back", "Send to Back")];
+
+/// A layer's moves ("layer:<move>:<key>", the ones it can't make disabled), with Reset Order when the order is custom.
+fn layer_moves(key: &str, moves: &Value, custom: bool) -> Vec<Value> {
+    let mut out: Vec<Value> = LAYER_MOVES
+        .iter()
+        .map(|(m, label)| json!({"id": format!("layer:{m}:{key}"), "label": label, "enabled": moves[*m] == true}))
+        .collect();
+    if custom {
+        out.push(sep());
+        out.push(item("layerReset", "Reset Order"));
+    }
+    out
+}
+
+/// The chart's menu (right-click on the desktops; on the phones, long-press or the overflow menu, at the crosshair).
+/// `v`: `{"editable": bool (the chart can be changed: not a grid's preview cell), "drawing": bool (a drawing is
+/// selected), "target": layer key under the pointer ("price" when none, "drawings" with a drawing selected),
+/// "layers": the session's "layers" answer or null (pointer off the price chart), "remove": {"key","title"} | null
+/// (the series under the pointer), "anchor": {"time","label"} | null (the bar under the pointer on the price chart),
+/// "panes": {"above","below"} (indicator panes around the price chart), "compares": bool}`.
+pub fn chart(v: &Value) -> Value {
+    let editable = v["editable"].as_bool() != Some(false);
+    let mut top = vec![];
+    if v["drawing"] == true {
+        top.push(json!({"id": "deleteDrawing", "label": "Delete Drawing", "icon": "trash", "destructive": true}));
+    }
+    let items: Vec<&Value> = v["layers"]["items"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let custom = v["layers"]["custom"] == true;
+    let target = v["target"].as_str().unwrap_or("price");
+    if editable {
+        if let Some(t) = items.iter().find(|i| i["key"] == target) {
+            let title = t["title"].as_str().unwrap_or("");
+            top.push(json!({"id": "visualOrder", "label": format!("Visual Order: {title}"), "icon": "layers", "items": layer_moves(target, &t["moves"], custom)}));
+            let mut all: Vec<Value> = items
+                .iter()
+                .map(|i| {
+                    let key = i["key"].as_str().unwrap_or("");
+                    let mark = if key == target { "✓ " } else { "" };
+                    json!({"id": format!("arrange:{key}"), "label": format!("{mark}{}", i["title"].as_str().unwrap_or(key)), "items": layer_moves(key, &i["moves"], false)})
+                })
+                .collect();
+            if custom {
+                all.push(sep());
+                all.push(item("layerReset", "Reset Order"));
+            }
+            top.push(json!({"id": "arrange", "label": "Arrange All (Front to Back)", "items": all}));
+        }
+        if let Some(key) = v["remove"]["key"].as_str() {
+            top.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {}", v["remove"]["title"].as_str().unwrap_or(key)), "icon": "trash", "destructive": true}));
+        }
+    }
+    let mut rest = vec![item("resetView", "Reset Chart View")];
+    if editable {
+        if let Some(t) = v["anchor"]["time"].as_f64() {
+            rest.push(item(&format!("anchorVwap:{}", t as i64), format!("Anchor VWAP Here ({})", v["anchor"]["label"].as_str().unwrap_or(""))));
+        }
+        let (above, below) = (v["panes"]["above"].as_u64().unwrap_or(0), v["panes"]["below"].as_u64().unwrap_or(0));
+        if above + below > 0 {
+            rest.push(json!({"id": "priceUp", "label": "Move Price Chart Up", "enabled": above > 0}));
+            rest.push(json!({"id": "priceDown", "label": "Move Price Chart Down", "enabled": below > 0}));
+        }
+    }
+    if v["compares"] == true {
+        rest.push(item("clearCompares", "Remove All Compares"));
+    }
+    if !top.is_empty() {
+        top.push(sep());
+    }
+    top.extend(rest);
+    Value::Array(top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +276,29 @@ mod tests {
         let t = list_tab(&json!({"lists": lists, "id": "b"}));
         assert_eq!(ids(&t), ["moveLeft", "moveRight", "-", "renameList", "deleteList"]);
         assert_eq!((t[0]["enabled"].clone(), t[1]["enabled"].clone()), (json!(true), json!(false)));
+    }
+
+    #[test]
+    fn chart_menu() {
+        let layers = json!({"items": [
+            {"key": "drawings", "title": "Drawings", "moves": {"front": false, "forward": false, "backward": true, "back": true}},
+            {"key": "price", "title": "Price", "moves": {"front": true, "forward": true, "backward": true, "back": true}},
+        ], "custom": true});
+        let m = chart(&json!({"target": "price", "layers": layers, "remove": {"key": "volume", "title": "Volume"},
+            "anchor": {"time": 1.5e9, "label": "Fri, Jul 14, 17"}, "panes": {"above": 0, "below": 1}, "compares": true}));
+        assert_eq!(ids(&m), ["visualOrder", "arrange", "remove:volume", "-", "resetView", "anchorVwap:1500000000", "priceUp", "priceDown", "clearCompares"]);
+        assert_eq!(m[0]["label"], "Visual Order: Price");
+        assert_eq!(ids(&m[0]["items"]), ["layer:front:price", "layer:forward:price", "layer:backward:price", "layer:back:price", "-", "layerReset"]);
+        assert_eq!(m[1]["items"][1]["label"], "✓ Price");
+        assert_eq!(m[1]["items"][0]["items"][0]["enabled"], false);
+        assert_eq!(m[2]["label"], "Remove Volume");
+        assert_eq!(m[5]["label"], "Anchor VWAP Here (Fri, Jul 14, 17)");
+        assert_eq!((m[6]["enabled"].clone(), m[7]["enabled"].clone()), (json!(false), json!(true)));
+        // A drawing selected; a preview cell (not editable) keeps only what doesn't change it.
+        let d = chart(&json!({"drawing": true, "target": "drawings", "layers": layers}));
+        assert_eq!(ids(&d)[..3], ["deleteDrawing", "visualOrder", "arrange"]);
+        let p = chart(&json!({"editable": false, "layers": layers, "anchor": {"time": 1.0}, "compares": true}));
+        assert_eq!(ids(&p), ["resetView", "clearCompares"]);
     }
 
     #[test]

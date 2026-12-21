@@ -10,10 +10,10 @@ enum LayerMove: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .front: "Bring to front"
-        case .forward: "Bring forward"
-        case .backward: "Send backward"
-        case .back: "Send to back"
+        case .front: "Bring to Front"
+        case .forward: "Bring Forward"
+        case .backward: "Send Backward"
+        case .back: "Send to Back"
         }
     }
     var icon: String {
