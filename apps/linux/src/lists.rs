@@ -291,14 +291,10 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
         ask_name(ui, "Rename Watchlist", &name, move |n| edit(&st, &ui2, json!({"op":"renameList","id":id,"name":n})));
     }));
     add("delete-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let (id, name) = { let b = st.borrow(); (b.lists.current().id.clone(), b.lists.current().name.clone()) };
-        let d = adw::AlertDialog::builder().heading(format!("Delete “{name}”?")).body("Its symbols are removed with it.").build();
-        d.add_responses(&[("cancel", "Cancel"), ("delete", "Delete")]);
-        d.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-        d.set_close_response("cancel");
+        let (id, items) = { let b = st.borrow(); (b.lists.current().id.clone(), chartizer_core::menus::watchlists(&json!({"lists": lists_json(&b), "current": b.lists.current().id}))) };
+        let confirm = items.as_array().into_iter().flatten().find(|i| i["id"] == "deleteList").map(|i| i["confirm"].clone()).unwrap_or_default();
         let (st, ui2) = (st.clone(), ui.clone());
-        d.connect_response(None, move |_, r| if r == "delete" { edit(&st, &ui2, json!({"op":"deleteList","id":id})) });
-        d.present(Some(&ui.window));
+        ask_confirm(ui, &confirm, move || edit(&st, &ui2, json!({"op":"deleteList","id":id})));
     }));
     add("list-up", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let id = st.borrow().lists.current().id.clone();
@@ -423,6 +419,16 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
 /// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a disabled item is greyed
 /// out (an action the window doesn't have: GTK greys out a whole action, not one item), a checked one is marked
 /// (stateful actions mark their own).
+/// Asks a core menu item's "confirm" question ({title, message, button}); `then` runs on the destructive answer.
+pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
+    let d = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
+    d.add_responses(&[("cancel", "Cancel"), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
+    d.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
+    d.set_close_response("cancel");
+    d.connect_response(None, move |_, r| if r == "ok" { then() });
+    d.present(Some(&ui.window));
+}
+
 pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, String)>) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut sec = gio::Menu::new();
@@ -443,7 +449,7 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, S
         }
         let Some((action, arg)) = target(it["id"].as_str().unwrap_or("")) else { continue };
         // Stateful actions (a row's contract, the shown list) mark their own item.
-        let label = if it["checked"] == true && !["win.row-contract", "win.select-list"].contains(&action) { format!("✓ {label}") } else { label.to_string() };
+        let label = if it["checked"] == true && !["win.row-contract", "win.select-list", "win.layout-select", "win.layout-include-symbol"].contains(&action) { format!("✓ {label}") } else { label.to_string() };
         let i = gio::MenuItem::new(Some(&label), None);
         if arg.is_empty() {
             i.set_detailed_action(action);

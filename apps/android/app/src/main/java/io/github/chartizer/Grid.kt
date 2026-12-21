@@ -257,7 +257,8 @@ fun ChartModel.applyLayout(l: JSONObject, demo: Boolean, scope: CoroutineScope) 
     }
 }
 
-/** The Layout menu: switch, save, save as, rename, delete, include the symbol. */
+/** The Layouts menu, the core's (menus.rs `layouts`): switch, save, save as, rename, revert, delete, include the
+ *  symbol and compares. */
 @Composable
 fun LayoutMenu(model: ChartModel, demo: Boolean, expanded: Boolean, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -271,28 +272,20 @@ fun LayoutMenu(model: ChartModel, demo: Boolean, expanded: Boolean, onDismiss: (
         if (expanded) {
             val cur = get(current) ?: model.defaultLayout()
             val modified = call(JSONObject().put("fn", "sameSetup").put("a", commandOn(model.handle, JSONObject().put("cmd", "layout"))).put("b", cur)) != "true"
-            val ls = menu.optJSONArray("layouts") ?: JSONArray()
-            for (i in 0 until ls.length()) {
-                val l = ls.getJSONObject(i)
-                val id = l.getString("id")
-                DropdownMenuItem(
-                    text = { Text(l.getString("name") + if (id == current && modified) "  •" else "") },
-                    leadingIcon = { CheckMark(id == current) },
-                    onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "select").put("id", id)); get(id)?.let { model.applyLayout(it, demo, scope) } },
-                )
+            val items = remember(expanded, modified) {
+                call(JSONObject().put("fn", "layoutMenuItems").put("file", file).put("modified", modified))?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
             }
-            HorizontalDivider()
-            if (current != DEFAULT_LAYOUT_ID) DropdownMenuItem(text = { Text("Save") }, onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", model.capture("", include))) })
-            DropdownMenuItem(text = { Text("Save As…") }, onClick = { onDismiss(); ask = "saveAs" to "" })
-            if (current != DEFAULT_LAYOUT_ID) {
-                DropdownMenuItem(text = { Text("Rename…") }, onClick = { onDismiss(); ask = "rename" to cur.optString("name") })
-                DropdownMenuItem(text = { Text("Delete") }, onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "delete").put("id", current)) })
-            }
-            DropdownMenuItem(
-                text = { Text("Include Symbol") },
-                trailingIcon = { Checkbox(checked = include, onCheckedChange = null) },
-                onClick = { onDismiss(); model.editLayouts(JSONObject().put("op", "includeSymbol").put("on", !include)) },
-            )
+            CoreMenuItems(items, close = onDismiss, run = { id ->
+                when {
+                    id.startsWith("layout:") -> id.removePrefix("layout:").let { lid -> model.editLayouts(JSONObject().put("op", "select").put("id", lid)); get(lid)?.let { model.applyLayout(it, demo, scope) } }
+                    id == "save" -> model.editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", model.capture("", include)))
+                    id == "saveAs" -> ask = "saveAs" to (if (current == DEFAULT_LAYOUT_ID) "" else cur.optString("name") + " copy")
+                    id == "rename" -> ask = "rename" to cur.optString("name")
+                    id == "revert" -> model.applyLayout(cur, demo, scope)
+                    id == "delete" -> model.editLayouts(JSONObject().put("op", "delete").put("id", current))
+                    id == "includeSymbol" -> model.editLayouts(JSONObject().put("op", "includeSymbol").put("on", !include))
+                }
+            })
         }
     }
     ask?.let { (what, initial) ->

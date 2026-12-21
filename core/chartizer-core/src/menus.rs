@@ -4,7 +4,7 @@
 //!
 //! An item is `{"id","label"}` with optional `"enabled": false`, `"checked": true`, `"swatch": "#RRGGBB"` (a color
 //! dot), `"icon"` (a name the shells map to their own symbol: chart, compare, flag, flag.slash, portfolio, calendar, section, addSection,
-//! removeSection, rename, expand, collapse, newList, trash, layers), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
+//! removeSection, rename, expand, collapse, newList, trash, layers, save, saveAs, revert), `"confirm": {"title","message","button"}` (ask first), `"destructive": true`
 //! and `"items": [...]` (a submenu); `{"separator": true}` divides. Ids carry their argument after a colon
 //! ("flag:red", "contract:GC2!", "section:STOCKS", "section:" for the end of the list).
 
@@ -162,6 +162,32 @@ pub fn list_tab(v: &Value) -> Value {
         {"id": "renameList", "label": "Rename…", "icon": "rename"},
         delete_list("Delete", name, lists.len() > 1),
     ])
+}
+
+/// The Layouts menu (the Mac's and the desktops' toolbar button, the phones' overflow menu).
+/// `v`: `{"layouts": [{"id","name"}] (layouts.rs `menu`, the built-in Default first), "current": id, "modified": bool
+/// (the chart differs from the saved layout), "includeSymbol": bool}`. "save" on the built-in layout names a new one
+/// ("saveAs"), as the Mac does.
+pub fn layouts(v: &Value) -> Value {
+    let cur = v["current"].as_str().unwrap_or(crate::layouts::DEFAULT_LAYOUT_ID);
+    let built_in = cur == crate::layouts::DEFAULT_LAYOUT_ID;
+    let ls: Vec<&Value> = v["layouts"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let name = ls.iter().find(|l| l["id"] == cur).and_then(|l| l["name"].as_str()).unwrap_or("");
+    let mut out: Vec<Value> = ls
+        .iter()
+        .map(|l| json!({"id": format!("layout:{}", l["id"].as_str().unwrap_or("")), "label": l["name"], "checked": l["id"] == cur}))
+        .collect();
+    out.push(sep());
+    out.push(json!({"id": if built_in { "saveAs" } else { "save" }, "label": "Save Layout", "icon": "save"}));
+    out.push(json!({"id": "saveAs", "label": "Save As…", "icon": "saveAs"}));
+    out.push(json!({"id": "rename", "label": "Rename…", "icon": "rename", "enabled": !built_in}));
+    out.push(json!({"id": "revert", "label": "Revert Changes", "icon": "revert", "enabled": v["modified"].as_bool() == Some(true)}));
+    out.push(json!({"id": "delete", "label": if built_in { "Delete".to_string() } else { format!("Delete “{name}”") }, "icon": "trash",
+                    "destructive": true, "enabled": !built_in,
+                    "confirm": {"title": format!("Delete “{name}”?"), "message": "The layout is removed; your charts stay as they are.", "button": "Delete"}}));
+    out.push(sep());
+    out.push(json!({"id": "includeSymbol", "label": "Include Symbol and Compares", "checked": v["includeSymbol"].as_bool() == Some(true)}));
+    Value::Array(out)
 }
 
 /// The four visual-order moves with their labels, front first.
@@ -338,6 +364,25 @@ mod tests {
         assert_eq!(ids(&d)[..3], ["deleteDrawing", "visualOrder", "arrange"]);
         let p = chart(&json!({"editable": false, "layers": layers, "anchor": {"time": 1.0}, "compares": true}));
         assert_eq!(ids(&p), ["resetView", "clearCompares"]);
+    }
+
+    #[test]
+    fn layouts_menu() {
+        let d = crate::layouts::DEFAULT_LAYOUT_ID;
+        let ls = json!([{"id": d, "name": "Default"}, {"id": "a", "name": "Swing"}]);
+        let m = layouts(&json!({"layouts": ls, "current": d, "modified": false, "includeSymbol": true}));
+        let ids: Vec<&str> = m.as_array().unwrap().iter().filter_map(|i| i["id"].as_str()).collect();
+        assert_eq!(ids, [&format!("layout:{d}") as &str, "layout:a", "saveAs", "saveAs", "rename", "revert", "delete", "includeSymbol"]);
+        assert_eq!(m[0]["checked"], true);
+        assert_eq!(m[3]["label"], "Save Layout");
+        assert_eq!(m[5]["enabled"], false);
+        assert_eq!(m[7]["enabled"], false);
+        assert_eq!(m[9]["checked"], true);
+        let m = layouts(&json!({"layouts": ls, "current": "a", "modified": true}));
+        assert_eq!(m[3]["id"], "save");
+        assert_eq!(m[6]["enabled"], true);
+        assert_eq!(m[7]["label"], "Delete “Swing”");
+        assert_eq!(m[7]["confirm"]["title"], "Delete “Swing”?");
     }
 
     #[test]

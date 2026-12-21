@@ -151,21 +151,10 @@ struct LayoutMenu: View {
 
     var body: some View {
         let cur = store.currentLayout
-        let builtIn = cur.id == ChartLayout.defaultID
         Menu {
-            ForEach(store.allLayouts) { l in
-                MenuChoice(l.name, selected: l.id == cur.id) { store.applyLayout(l) }
+            CoreMenuItems(items: store.layoutMenuItems()) { id in
+                store.runLayoutMenu(id) { nameEdit = NameEdit(rename: $0, name: $1) }
             }
-            Divider()
-            Button("Save Layout") { builtIn ? (nameEdit = NameEdit(rename: nil, name: "")) : store.saveCurrentLayout() }
-                .keyboardShortcut("s", modifiers: [.command])
-            Button("Save As…") { nameEdit = NameEdit(rename: nil, name: builtIn ? "" : cur.name + " copy") }
-            Button("Rename…") { nameEdit = NameEdit(rename: cur.id, name: cur.name) }.disabled(builtIn)
-            Button("Revert Changes") { store.applyLayout(cur) }.disabled(!store.layoutModified)
-            Button("Delete \"\(cur.name)\"", role: .destructive) { store.deleteLayout(cur.id) }.disabled(builtIn)
-            Divider()
-            Toggle("Include Symbol and Compares", isOn: Binding(get: { store.layoutIncludesSymbol },
-                                                                 set: { store.layoutIncludesSymbol = $0; store.saveLayouts() }))
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "rectangle.3.group")
@@ -175,6 +164,15 @@ struct LayoutMenu: View {
         }
         .borderlessMenu().fixedSize()
         .tip("Chart layouts: indicators, chart type, timeframe and options")
+        #if os(macOS)
+        // ⌘S: the menu's Save Layout (the core's items carry no shortcuts).
+        .background {
+            Button("Save Layout") {
+                store.runLayoutMenu(cur.id == ChartLayout.defaultID ? "saveAs" : "save") { nameEdit = NameEdit(rename: $0, name: $1) }
+            }
+            .keyboardShortcut("s", modifiers: [.command]).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+        }
+        #endif
         .sheet(item: $nameEdit) { e in
             SectionNameSheet(title: e.rename == nil ? "Save Layout As" : "Rename Layout", name: e.name, placeholder: "Layout name") { n in
                 if let id = e.rename { store.renameLayout(id, to: n) } else { store.saveLayoutAs(n) }

@@ -48,6 +48,8 @@ struct MobileRoot: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(MobileTab.settings)
         }
         .minimizingTabBarOnScroll()
+        // The question a core menu's "confirm" item asks, from whichever tab's menu.
+        .coreMenuConfirmations()
         // "Open Settings → Data Sources" from the Reconnect bar (a broker whose new token or keys go in Settings).
         .onChange(of: store.settingsOpenRequest) { _, _ in tab = .settings }
     }
@@ -116,7 +118,6 @@ struct WatchlistsTab: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
             .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }
-            .coreMenuConfirmations()
             .modifier(ListAlerts(store: store, name: $name, newList: $newList, renameList: $renameList, newSection: $newSection, sectionBefore: $sectionBefore, renamingSection: $renamingSection))
         }
     }
@@ -572,19 +573,8 @@ struct ChartTab: View {
     /// Layouts, as on the Mac's top bar: switch, save, save as, rename, revert, delete.
     private var layoutMenu: some View {
         let cur = store.currentLayout
-        let builtIn = cur.id == ChartLayout.defaultID
         return Menu {
-            ForEach(store.allLayouts) { l in
-                MenuChoice(l.name, selected: l.id == cur.id) { store.applyLayout(l) }
-            }
-            Divider()
-            Button { if builtIn { askName(nil, "") } else { store.saveCurrentLayout() } } label: { Label("Save Layout", systemImage: "square.and.arrow.down") }
-            Button { askName(nil, builtIn ? "" : cur.name + " copy") } label: { Label("Save As…", systemImage: "plus.square.on.square") }
-            if !builtIn { Button { askName(cur.id, cur.name) } label: { Label("Rename…", systemImage: "pencil") } }
-            if store.layoutModified { Button { store.applyLayout(cur) } label: { Label("Revert Changes", systemImage: "arrow.uturn.backward") } }
-            if !builtIn { Button(role: .destructive) { store.deleteLayout(cur.id) } label: { Label("Delete \"\(cur.name)\"", systemImage: "trash") } }
-            Toggle("Include Symbol and Compares", isOn: Binding(get: { store.layoutIncludesSymbol },
-                                                                 set: { store.layoutIncludesSymbol = $0; store.saveLayouts() }))
+            CoreMenuItems(items: store.layoutMenuItems()) { id in store.runLayoutMenu(id) { askName($0, $1) } }
         } label: {
             Label("Layout: \(cur.name)\(store.layoutModified ? " (changed)" : "")", systemImage: "rectangle.3.group")
         }

@@ -486,6 +486,8 @@ fun App(model: ChartModel, extra: (String) -> String?) {
             else ChartScreen(model, demo, extra("popup"), extra("draw_demo") != null, extra("search"), extra("events"), extra("overlays"), extra("index_feed"), extra("select_series"), extra("screener"),
                 onZone = { zoneAsked = true; tab = 2 })
         }
+        // The question a core menu's "confirm" item asks, whichever screen's menu it came from.
+        CoreMenuConfirmDialog()
     }
 }
 

@@ -18,7 +18,7 @@ struct CoreMenuItems: View {
                     Label { Text(it["label"] as? String ?? "") } icon: { FlagSwatch.image(hex, checked: it["checked"] as? Bool == true) }
                 }
             } else if let on = it["checked"] as? Bool {
-                MenuChoice(it["label"] as? String ?? "", selected: on) { run(it["id"] as? String ?? "") }
+                MenuChoice(it["label"] as? String ?? "", icon: (it["icon"] as? String).flatMap(Self.symbol), selected: on) { run(it["id"] as? String ?? "") }
             } else {
                 Button(role: it["destructive"] as? Bool == true ? .destructive : nil) {
                     let id = it["id"] as? String ?? ""
@@ -47,7 +47,8 @@ struct CoreMenuItems: View {
                 "portfolio": "briefcase", "calendar": "calendar", "section": "arrow.right.square",
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
                 "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
-                "trash": "trash", "layers": "square.3.layers.3d"][name]
+                "trash": "trash", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
+                "revert": "arrow.uturn.backward"][name]
     }
 
     /// The same items as the chart's AppKit-backed menu entries (StableMenu.swift), which stay put while the chart redraws.
@@ -92,6 +93,28 @@ extension Store {
     func listTabMenu(_ id: UUID) -> [[String: Any]] {
         let lists = watchlists.map { ["id": $0.id.uuidString, "name": $0.name] }
         return RustCore.call("listTabMenu", ["lists": lists, "id": id.uuidString])?["items"] as? [[String: Any]] ?? []
+    }
+
+    /// The Layouts menu (menus.rs `layouts`).
+    func layoutMenuItems() -> [[String: Any]] {
+        let ls = allLayouts.map { ["id": $0.id.uuidString, "name": $0.name] }
+        return RustCore.call("layoutMenu", ["layouts": ls, "current": currentLayout.id.uuidString, "modified": layoutModified,
+                                            "includeSymbol": layoutIncludesSymbol])?["items"] as? [[String: Any]] ?? []
+    }
+
+    /// Runs a Layouts menu item; `ask(rename, name)` asks for a name (rename nil: Save As).
+    func runLayoutMenu(_ id: String, ask: (UUID?, String) -> Void) {
+        let cur = currentLayout, builtIn = cur.id == ChartLayout.defaultID
+        switch id {
+        case "save": saveCurrentLayout()
+        case "saveAs": ask(nil, builtIn ? "" : cur.name + " copy")
+        case "rename": ask(cur.id, cur.name)
+        case "revert": applyLayout(cur)
+        case "delete": deleteLayout(cur.id)
+        case "includeSymbol": layoutIncludesSymbol.toggle(); saveLayouts()
+        default:
+            if id.hasPrefix("layout:"), let l = allLayouts.first(where: { $0.id.uuidString == id.dropFirst(7) }) { applyLayout(l) }
+        }
     }
 
     /// Runs a watchlists or tab menu's item on list `id`, except the ones that open the view's own prompts

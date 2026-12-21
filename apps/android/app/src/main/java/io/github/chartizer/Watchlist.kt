@@ -190,7 +190,6 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     if (flagColors) FlagColorsDialog(model) { flagColors = false }
     if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> edit(op("add", "symbol" to sym, "section" to sec)) }
     naming?.let { (t, init, f) -> NameDialog(t, init, onDismiss = { naming = null }, onSave = f) }
-    CoreMenuConfirmDialog()
 }
 
 /** What a quote shows (the core's format.rs quote_text): price, change, direction, and the extended-hours line. */

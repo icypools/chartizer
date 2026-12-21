@@ -573,30 +573,32 @@ public sealed partial class MainWindow
         var include = (bool?)menu["includeSymbol"] == true;
         var cur = current == DefaultLayoutId ? DefaultLayout() : Call(new { fn = "layoutGet", file = layoutsFile, id = current }) as JsonObject ?? DefaultLayout();
         var modified = (bool?)Call(new JsonObject { ["fn"] = "sameSetup", ["a"] = CommandOn(chart, new { cmd = "layout" }), ["b"] = cur.DeepClone() }) != true;
-        foreach (var l in menu["layouts"]!.AsArray())
+        // The core's Layouts menu (menus.rs `layouts`), the same items on every platform.
+        AddCoreItems(m.Items, Call(new { fn = "layoutMenuItems", file = layoutsFile, modified })?["items"], async id =>
         {
-            var id = (string?)l!["id"] ?? "";
-            var item = new RadioMenuFlyoutItem { Text = (string?)l["name"] + (id == current && modified ? "  •" : ""), IsChecked = id == current, GroupName = "layouts" };
-            item.Click += (_, _) =>
+            if (id.StartsWith("layout:"))
             {
-                var layout = id == DefaultLayoutId ? DefaultLayout() : Call(new { fn = "layoutGet", file = layoutsFile, id });
-                EditLayouts(new JsonObject { ["op"] = "select", ["id"] = id });
+                var lid = id[7..];
+                var layout = lid == DefaultLayoutId ? DefaultLayout() : Call(new { fn = "layoutGet", file = layoutsFile, id = lid });
+                EditLayouts(new JsonObject { ["op"] = "select", ["id"] = lid });
                 if (layout is JsonObject lo) ApplyLayout(lo);
-            };
-            m.Items.Add(item);
-        }
-        m.Items.Add(new MenuFlyoutSeparator());
-        void Add(string text, Action a) { var i = new MenuFlyoutItem { Text = text }; i.Click += (_, _) => a(); m.Items.Add(i); }
-        if (current != DefaultLayoutId) Add("Save", () => EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }));
-        Add("Save As…", async () => { if (await AskName("Save Layout As") is { } n) EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) }); });
-        if (current != DefaultLayoutId)
-        {
-            Add("Rename…", async () => { if (await AskName("Rename Layout", (string?)cur["name"] ?? "") is { } n) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = n }); });
-            Add("Delete", () => EditLayouts(new JsonObject { ["op"] = "delete", ["id"] = current }));
-        }
-        var inc = new ToggleMenuFlyoutItem { Text = "Include Symbol", IsChecked = include };
-        inc.Click += (_, _) => EditLayouts(new JsonObject { ["op"] = "includeSymbol", ["on"] = inc.IsChecked });
-        m.Items.Add(inc);
+                return;
+            }
+            switch (id)
+            {
+                case "save": EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }); break;
+                case "saveAs":
+                    if (await AskName("Save Layout As", current == DefaultLayoutId ? "" : (string?)cur["name"] + " copy") is { } n)
+                        EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) });
+                    break;
+                case "rename":
+                    if (await AskName("Rename Layout", (string?)cur["name"] ?? "") is { } r) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = r });
+                    break;
+                case "revert": ApplyLayout((JsonObject)cur.DeepClone()); break;
+                case "delete": EditLayouts(new JsonObject { ["op"] = "delete", ["id"] = current }); break;
+                case "includeSymbol": EditLayouts(new JsonObject { ["op"] = "includeSymbol", ["on"] = !include }); break;
+            }
+        });
         // Another window, its own charts (File > New Window on the Mac).
         m.Items.Add(new MenuFlyoutSeparator());
         var nw = new MenuFlyoutItem { Text = "New Window", KeyboardAcceleratorTextOverride = "Ctrl+N" };

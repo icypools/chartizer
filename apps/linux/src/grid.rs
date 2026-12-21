@@ -745,7 +745,7 @@ fn preset_icon(p: &GridPreset) -> gtk::DrawingArea {
     a
 }
 
-/// The Layout menu: switch, save, save as, rename, delete, include the symbol.
+/// The Layouts menu (the core's, menus.rs `layouts`): switch, save, save as, rename, revert, delete, include the symbol and compares.
 pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     // One menu, refilled in place when it opens (a new model would replace the popover as it opens).
     let menu = gio::Menu::new();
@@ -755,35 +755,23 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         Rc::new(move || {
             let st = state.borrow();
             menu.remove_all();
-            let names = gio::Menu::new();
-            let m = st.grid.layouts.menu();
+            // The core's Layouts menu (menus.rs `layouts`), the same items on every platform.
+            let mut m = st.grid.layouts.menu();
             let current = m["current"].as_str().unwrap_or("").to_string();
             if let Some(a) = ui2.actions.lookup_action("layout-select").and_downcast::<gio::SimpleAction>() {
                 a.set_state(&current.to_variant());
             }
-            let modified = !same_setup(&st.s.capture_layout("", false), &current_layout(&st));
-            for l in m["layouts"].as_array().into_iter().flatten() {
-                let id = l["id"].as_str().unwrap_or("");
-                let mut name = l["name"].as_str().unwrap_or("").to_string();
-                if id == current && modified {
-                    name.push_str(" •");
+            if let Some(a) = ui2.actions.lookup_action("layout-include-symbol").and_downcast::<gio::SimpleAction>() {
+                a.set_state(&st.grid.layouts.include_symbol.to_variant());
+            }
+            m["modified"] = json!(!same_setup(&st.s.capture_layout("", false), &current_layout(&st)));
+            let items = chartizer_core::menus::layouts(&m);
+            let built = crate::lists::core_menu(&items, &layout_target);
+            for i in 0..built.n_items() {
+                if let Some(sec) = built.item_link(i, gio::MENU_LINK_SECTION) {
+                    menu.append_section(None, &sec);
                 }
-                let item = gio::MenuItem::new(Some(&name), None);
-                item.set_action_and_target_value(Some("win.layout-select"), Some(&id.to_variant()));
-                names.append_item(&item);
             }
-            menu.append_section(None, &names);
-            let actions = gio::Menu::new();
-            if current != DEFAULT_LAYOUT_ID {
-                actions.append(Some("Save"), Some("win.layout-save"));
-            }
-            actions.append(Some("Save As…"), Some("win.layout-save-as"));
-            if current != DEFAULT_LAYOUT_ID {
-                actions.append(Some("Rename…"), Some("win.layout-rename"));
-                actions.append(Some("Delete"), Some("win.layout-delete"));
-            }
-            actions.append(Some("Include Symbol"), Some("win.layout-include-symbol"));
-            menu.append_section(None, &actions);
         })
     };
     rebuild();
@@ -862,9 +850,22 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     }
     {
         let (state, edit) = (state.clone(), edit.clone());
+        let ui = ui.clone();
         action("layout-delete", Box::new(move |_| {
-            let id = state.borrow().grid.layouts.current_id();
-            edit(json!({"op":"delete","id":id}));
+            let (id, items) = {
+                let st = state.borrow();
+                (st.grid.layouts.current_id(), chartizer_core::menus::layouts(&st.grid.layouts.menu()))
+            };
+            let confirm = items.as_array().into_iter().flatten().find(|i| i["id"] == "delete").map(|i| i["confirm"].clone()).unwrap_or_default();
+            let edit = edit.clone();
+            crate::lists::ask_confirm(&ui, &confirm, move || edit(json!({"op":"delete","id":id})));
+        }), None);
+    }
+    {
+        let (state, ui) = (state.clone(), ui.clone());
+        action("layout-revert", Box::new(move |_| {
+            let l = current_layout(&state.borrow());
+            apply_layout(&state, &ui, &l);
         }), None);
     }
     {
@@ -879,6 +880,20 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         win.add_action(&a);
     }
     b
+}
+
+/// The Layouts menu's items as the window's actions.
+fn layout_target(id: &str) -> Option<(&'static str, String)> {
+    Some(match id {
+        _ if id.starts_with("layout:") => ("win.layout-select", id[7..].to_string()),
+        "save" => ("win.layout-save", String::new()),
+        "saveAs" => ("win.layout-save-as", String::new()),
+        "rename" => ("win.layout-rename", String::new()),
+        "revert" => ("win.layout-revert", String::new()),
+        "delete" => ("win.layout-delete", String::new()),
+        "includeSymbol" => ("win.layout-include-symbol", String::new()),
+        _ => return None,
+    })
 }
 
 fn default_layout() -> Value {
