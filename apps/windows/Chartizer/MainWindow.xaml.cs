@@ -83,7 +83,6 @@ public sealed partial class MainWindow : Window
     private readonly List<string> intervals = new();
     /// <summary>The chart types' saved names, in the type picker's order (it shows their labels).</summary>
     private readonly List<string> typeNames = new();
-    private readonly List<(string Short, string Name)> studies = new();
     private string lastOps = "[]";
     private int loadToken;
     private bool dragging;
@@ -133,7 +132,6 @@ public sealed partial class MainWindow : Window
             // Shown by their labels ("Hollow Candles"); `typeNames` keeps the saved names in the same order.
             foreach (var t in cat.RootElement.GetProperty("types").EnumerateArray()) typeNames.Add(t.GetString()!);
             foreach (var t in cat.RootElement.GetProperty("typeLabels").EnumerateArray()) TypeBox.Items.Add(t.GetString());
-            foreach (var s in cat.RootElement.GetProperty("studies").EnumerateArray()) studies.Add((s[0].GetString()!, s[1].GetString()!));
         }
         if (IsMainWindow) LoadChartSettings();
         else ApplyStartChart();
@@ -142,25 +140,7 @@ public sealed partial class MainWindow : Window
         if (initialStudies.Length > 0) Native.cz_chart_set_studies(chart, initialStudies);
         if (IsMainWindow && Env("CHARTIZER_SETTINGS", "") is { Length: > 0 } set)
             Native.Command(chart, new JsonObject { ["cmd"] = "applySettings", ["settings"] = JsonNode.Parse(set) }.ToJsonString());
-        var settingsItem = new MenuFlyoutItem { Text = "Settings…", Icon = new FontIcon { Glyph = "\uE713" } };
-        settingsItem.Click += (_, _) => OpenChartSettings(0);
-        StudiesMenu.Items.Add(settingsItem);
-        StudiesMenu.Items.Add(new MenuFlyoutSeparator());
-        var bubbles = new ToggleMenuFlyoutItem { Text = "Earnings & Dividends", Tag = "Events" };
-        bubbles.Click += (_, _) => SetPref(new JsonObject { ["chart.events"] = bubbles.IsChecked });
-        StudiesMenu.Items.Add(bubbles);
-        foreach (var (shortName, name) in studies)
-        {
-            var item = new ToggleMenuFlyoutItem { Text = name, Tag = shortName };
-            item.Click += (_, _) =>
-            {
-                lock (chartLock) Native.cz_chart_toggle_study(chart, shortName, item.IsChecked ? 1 : 0);
-                // The moving averages and the volume (built in): removing one forgets that it was hidden.
-                if (shortName is "MA" or "Vol") SaveHiddenFromChart();
-                SaveChartSettings(); Canvas.Invalidate(); LoadExtras();
-            };
-            StudiesMenu.Items.Add(item);
-        }
+        BuildIndicatorPicker();
         SyncStudiesMenu();
         // The saved chart type (settings' chartStyle), without saving it again.
         syncingHeader = true;

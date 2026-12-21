@@ -16,7 +16,6 @@ interface CoreLib : Library {
     fun cz_chart_events_apply(h: Pointer): Int
     fun cz_chart_set_type(h: Pointer, index: Int)
     fun cz_chart_set_studies(h: Pointer, shorts: String)
-    fun cz_chart_toggle_study(h: Pointer, short: String, on: Int)
     fun cz_chart_pan(h: Pointer, dx: Double)
     fun cz_chart_zoom(h: Pointer, factor: Double)
     fun cz_chart_reset_view(h: Pointer)

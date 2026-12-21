@@ -310,7 +310,7 @@ struct PortfolioView: View {
         } header: {
             HStack {
                 Text("Now"); Spacer()
-                Text("start").frame(width: 70, alignment: .trailing); Text("now").frame(width: 70, alignment: .trailing)
+                Text("Start").frame(width: 70, alignment: .trailing); Text("Now").frame(width: 70, alignment: .trailing)
                 Text("P&L").frame(width: 90, alignment: .trailing)
             }
         } footer: {

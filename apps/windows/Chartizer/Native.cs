@@ -20,8 +20,6 @@ internal static partial class Native
     [LibraryImport(Lib)] private static partial int cz_chart_events_apply(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_type(IntPtr h, uint index);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial void cz_chart_set_studies(IntPtr h, string shorts);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial void cz_chart_toggle_study(IntPtr h, string shortName, int on);
     [LibraryImport(Lib)] internal static partial void cz_chart_pan(IntPtr h, double dx);
     [LibraryImport(Lib)] internal static partial void cz_chart_zoom(IntPtr h, double factor);
     [LibraryImport(Lib)] internal static partial void cz_chart_reset_view(IntPtr h);

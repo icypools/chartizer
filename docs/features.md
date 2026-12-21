@@ -70,6 +70,9 @@ Where each platform stands: [parity.md](parity.md).
 
 ## Indicators
 
+- The indicator picker (Indicators, ⌘/ on the Mac) is the core's list on all five (menus.rs `indicator_picker`): a
+  search, Moving Averages, Volume and Events (each switched on or off), On the Price Chart and Below the Chart (each
+  click adds one more: "Added", "2 Added"); on the iPhone "On the Chart" first, to edit or swipe away.
 - A new chart has candles and volume only. "Moving Averages" in the indicator picker adds one 50 SMA (in the theme's
   orange; add more lines from its settings), or the set you saved with "Save as my default".
 - Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length,

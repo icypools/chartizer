@@ -68,7 +68,7 @@
                 </ToggleButton>
                 <DropDownButton x:Name="StudiesButton" AutomationProperties.Name="Indicators" Content="Indicators" ToolTipService.ToolTip="Indicators (Ctrl+/)">
                     <DropDownButton.Flyout>
-                        <MenuFlyout x:Name="StudiesMenu" Placement="Bottom" />
+                        <Flyout x:Name="StudiesFlyout" Placement="Bottom" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
                 <Button x:Name="ChartSettingsButton" AutomationProperties.Name="Indicator and moving average settings" Click="ChartSettings_Click" ToolTipService.ToolTip="Indicator and moving average settings">

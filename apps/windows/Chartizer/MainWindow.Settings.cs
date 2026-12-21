@@ -46,16 +46,78 @@ public sealed partial class MainWindow
         NoteEdit();
     }
 
-    /// <summary>Ticks the Indicators menu from what's on the chart.</summary>
+    private readonly TextBox indicatorSearch = new() { PlaceholderText = "Search indicators" };
+    private readonly StackPanel indicatorRows = new();
+
+    /// <summary>The Indicators flyout: "Settings…", a search, then the core's rows (menus.rs `indicator_picker`), as
+    /// the Mac's picker: the averages' editor while they're on, built-ins switched on or off, and every indicator in
+    /// "On the Price Chart" / "Below the Chart", each click adding one more.</summary>
+    private void BuildIndicatorPicker()
+    {
+        var settings = new Button { Content = "Settings…", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+        settings.Click += (_, _) => { StudiesFlyout.Hide(); OpenChartSettings(0); };
+        indicatorSearch.TextChanged += (_, _) => SyncStudiesMenu();
+        var panel = new StackPanel { Spacing = 6, Width = 320 };
+        panel.Children.Add(settings);
+        panel.Children.Add(indicatorSearch);
+        panel.Children.Add(new ScrollViewer { Content = indicatorRows, MaxHeight = 420 });
+        StudiesFlyout.Content = panel;
+        StudiesFlyout.Opening += (_, _) => { indicatorSearch.Text = ""; SyncStudiesMenu(); };
+        SyncStudiesMenu();
+    }
+
+    /// <summary>Fills the Indicators flyout's rows from the core for the chart and the search.</summary>
     private void SyncStudiesMenu()
     {
-        var on = (Cmd(new { cmd = "studies" })?.AsArray() ?? new JsonArray()).Select(s => (string?)s?["short"]).ToHashSet();
-        // The moving averages and the volume, while on the chart.
-        foreach (var b in Cmd(new { cmd = "builtins" })?.AsArray() ?? new JsonArray())
-            if ((bool?)b?["on"] == true) on.Add((string?)b?["short"]);
-        // The earnings and dividend bubbles (prefs.json "chart.events"), switched like an indicator.
-        if ((bool?)Cmd(new { cmd = "prefs" })?["chart.events"] ?? true) on.Add("Events");
-        foreach (var item in StudiesMenu.Items.OfType<ToggleMenuFlyoutItem>()) item.IsChecked = on.Contains(item.Tag as string);
+        indicatorRows.Children.Clear();
+        Button Row(JsonNode it)
+        {
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.Children.Add(new TextBlock { Text = (string?)it["label"] });
+            var d = new TextBlock { Text = (string?)it["detail"] ?? "", Opacity = 0.6, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(d, 1);
+            g.Children.Add(d);
+            var b = new Button { Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)it["label"]);
+            var id = (string?)it["id"] ?? "";
+            b.Click += (_, _) => RunIndicatorRow(id);
+            return b;
+        }
+        var answer = Cmd(new { cmd = "indicatorPicker", query = indicatorSearch.Text });
+        foreach (var r in answer?["items"]?.AsArray() ?? new JsonArray())
+        {
+            if ((string?)r?["section"] is { } title)
+            {
+                indicatorRows.Children.Add(new TextBlock { Text = title, Opacity = 0.7, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(12, 8, 0, 2) });
+                foreach (var it in r["items"]!.AsArray()) indicatorRows.Children.Add(Row(it!));
+            }
+            else if (r != null) indicatorRows.Children.Add(Row(r));
+        }
+        // What's on the chart, as the line under the Mac's picker.
+        if ((string?)answer?["footer"] is { } footer)
+            indicatorRows.Children.Add(new TextBlock { Text = footer, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(12, 8, 12, 0) });
+    }
+
+    private void RunIndicatorRow(string id)
+    {
+        var arg = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : "";
+        if (id == "editMAs") { StudiesFlyout.Hide(); OpenChartSettings(1); return; }
+        if (id == "builtin:events") SetPref(new JsonObject { ["chart.events"] = !((bool?)Cmd(new { cmd = "prefs" })?["chart.events"] ?? true) });
+        else if (id.StartsWith("builtin:"))
+        {
+            var on = (Cmd(new { cmd = "builtins" })?.AsArray() ?? new JsonArray()).Any(b => (string?)b?["id"] == arg && (bool?)b?["on"] == true);
+            lock (chartLock)
+                Native.Command(chart, (on ? new JsonObject { ["cmd"] = "removeStudy", ["id"] = arg } : new JsonObject { ["cmd"] = "addStudy", ["kind"] = arg }).ToJsonString());
+            // The moving averages and the volume (built in): removing one forgets that it was hidden.
+            SaveHiddenFromChart();
+        }
+        else if (id.StartsWith("study:"))
+            lock (chartLock) Native.Command(chart, new JsonObject { ["cmd"] = "addStudy", ["kind"] = arg }.ToJsonString());
+        else return;
+        SaveChartSettings(); Canvas.Invalidate(); LoadExtras();
+        SyncStudiesMenu();
     }
 
     private void Changed(bool redrawMenu = false)

@@ -375,7 +375,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     // Now.
     if let Some(n) = v["now"].as_object() {
         let ng = adw::PreferencesGroup::builder().title("Now").build();
-        for (k, t) in [("value", "Value"), ("gain", "Since start"), ("cash", "Cash"), ("rebalances", "Rebalances"), ("startedAt", "Started")] {
+        for (k, t) in [("value", "Value"), ("gain", "Since Start"), ("cash", "Cash"), ("rebalances", "Rebalances"), ("startedAt", "Started")] {
             if let Some(x) = n.get(k).filter(|x| !x.is_null()) {
                 let text = x.as_str().map(String::from).unwrap_or_else(|| x.to_string());
                 let r = adw::ActionRow::builder().use_markup(false).title(t).build();

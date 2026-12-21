@@ -74,12 +74,6 @@ pub fn builtin_study(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Indicators the shells can add: all of them (the volume profiles' finer bars and net dollar volume's venue sums come
-/// through `Session::extras_request` / `set_extras`).
-pub fn pickable_studies() -> impl Iterator<Item = StudyKind> {
-    StudyKind::ALL.iter().copied()
-}
-
 /// What a chart needs fetched beside its bars (chartizer-data's `extras`): finer bars for the volume profiles, and the
 /// venue sums of each net dollar volume study.
 #[derive(Clone, Debug, PartialEq)]
@@ -780,21 +774,6 @@ impl Session {
         true
     }
 
-    /// Toggles an indicator by short name, the built-in ones too (the shells' pickers: cz_chart_toggle_study).
-    pub fn toggle_short(&mut self, short: &str, on: bool) -> bool {
-        if let Some(k) = builtin_study(short) {
-            self.set_builtin(k, on, None);
-            return true;
-        }
-        match StudyKind::ALL.iter().find(|k| k.short() == short) {
-            Some(k) => {
-                self.toggle_study(*k, on);
-                true
-            }
-            None => false,
-        }
-    }
-
     /// The built-in indicators for a shell's picker and indicator list: key (= id), short name, name, whether each
     /// is on and hidden, and its legend title ("8 EMAs & MAs", "Volume").
     pub fn builtins_json(&self) -> Value {
@@ -905,6 +884,16 @@ impl Session {
         match v.get("cmd").and_then(Value::as_str).unwrap_or_default() {
             "studies" => self.studies_json(),
             "builtins" => self.builtins_json(),
+            // The indicator picker's rows for this chart (menus.rs `indicator_picker`), {query, phone}.
+            "indicatorPicker" => {
+                let builtins: Vec<&str> = BUILTIN_STUDIES.iter().map(|b| b.0).filter(|k| self.has_builtin(k)).chain(self.prefs.events.then_some("events")).collect();
+                let args = json!({
+                    "query": v["query"], "phone": v["phone"], "touch": v["touch"], "builtins": builtins, "maCount": self.averages.len(),
+                    "studies": self.studies.iter().map(|s| s.study.kind.name()).collect::<Vec<_>>(),
+                    "onChart": self.studies.iter().map(|s| json!({"id": s.id, "title": s.title(), "overlay": s.study.kind.overlay()})).collect::<Vec<_>>(),
+                });
+                json!({"items": crate::menus::indicator_picker(&args), "footer": crate::menus::indicator_picker_footer(&args)})
+            }
             "addStudy" if v["kind"].as_str().and_then(builtin_study).is_some() => {
                 let k = v["kind"].as_str().and_then(builtin_study).unwrap_or_default();
                 let added = self.set_builtin(k, true, v.get("averages").filter(|a| a.is_array()));

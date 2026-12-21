@@ -233,15 +233,6 @@ pub extern "C" fn cz_chart_set_studies(h: *mut Session, shorts: *const c_char) {
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_toggle_study(h: *mut Session, short: *const c_char, on: i32) {
-    let v = s(short);
-    // The built-in ones (MA, Vol) too.
-    with(h, |c| {
-        c.toggle_short(&v, on != 0);
-    });
-}
-
-#[no_mangle]
 pub extern "C" fn cz_chart_pan(h: *mut Session, dx: f64) {
     with(h, |c| {
         let pw = c.size.0 - chartizer_core::chart::AXIS_WIDTH;
@@ -461,6 +452,8 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
                 }
             }
         }
+        // The indicator picker's rows (menus.rs `indicator_picker`).
+        "indicatorPicker" => serde_json::json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)}),
         // Settings' sections, its General / Appearance / Chart rows and the reset question (settings_ui.rs).
         "settingsUi" => chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"]),
         // What a window's charts follow (menus.rs `grid_sync`): the toggles and their title.
@@ -987,15 +980,14 @@ pub fn live_quote(c: &mut Session) {
     c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now));
 }
 
-/// Picker contents as JSON: `{"intervals":[…],"types":[…] (saved names),"typeLabels":[…] (shown, Title Case),"studies":[[short,name],…]}` (the built-in moving averages
-/// and volume first).
+/// Picker contents as JSON: `{"intervals":[…],"types":[…] (saved names),"typeLabels":[…] (shown, Title Case)}` (the
+/// indicator picker is the session's "indicatorPicker").
 #[no_mangle]
 pub extern "C" fn cz_catalog() -> *mut c_char {
     let v = serde_json::json!({
         "intervals": session::PICKER_INTERVALS.iter().map(|i| i.name()).collect::<Vec<_>>(),
         "types": ChartType::ALL.iter().map(|t| t.name()).collect::<Vec<_>>(),
         "typeLabels": ChartType::ALL.iter().map(|t| t.label()).collect::<Vec<_>>(),
-        "studies": session::BUILTIN_STUDIES.iter().map(|(_, short, name)| [*short, *name]).chain(session::pickable_studies().map(|k| [k.short(), k.name()])).collect::<Vec<_>>(),
     });
     out(v.to_string())
 }

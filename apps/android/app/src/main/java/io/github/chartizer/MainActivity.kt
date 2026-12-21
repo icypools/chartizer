@@ -104,7 +104,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     val types: List<String>
     /** The types' names as shown ("Hollow Candles"), in `types`' order. */
     val typeLabels: List<String>
-    val studyList: List<Pair<String, String>>
     var rows by mutableStateOf(listOf<Row>())
     var lists by mutableStateOf(listOf<Pair<String, String>>())
     var listId by mutableStateOf("")
@@ -128,7 +127,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         intervals = cat.getJSONArray("intervals").let { a -> List(a.length()) { a.getString(it) } }
         types = cat.getJSONArray("types").let { a -> List(a.length()) { a.getString(it) } }
         typeLabels = cat.getJSONArray("typeLabels").let { a -> List(a.length()) { a.getString(it) } }
-        studyList = cat.getJSONArray("studies").let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } }
         val stored = readUser(watchlistFile) ?: ""
         watchlistJson = Core.take(Core.lib.cz_watchlists(stored, UUID.randomUUID().toString().replace("-", ""))) ?: ""
         if (stored.isEmpty()) writeUser(watchlistFile, watchlistJson)
@@ -267,12 +265,22 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         if (extras) loadExtrasLater()
     }
 
-    fun toggleStudy(short: String, on: Boolean) {
-        edit { Core.lib.cz_chart_toggle_study(it, short, if (on) 1 else 0) }
-        // The moving averages and the volume (built in): removing one forgets that it was hidden.
-        if (short.uppercase() in setOf("MA", "VOL")) syncHiddenPref()
+    /** An indicator picker row (menus.rs `indicator_picker`): a built-in switched on or off, or one more indicator. */
+    fun runIndicatorRow(id: String) {
+        val arg = id.substringAfter(":", "")
+        when {
+            id.startsWith("builtin:") -> {
+                val b = cmd("builtins")?.let { org.json.JSONArray(it) } ?: org.json.JSONArray()
+                val on = (0 until b.length()).any { b.getJSONObject(it).optString("id") == arg && b.getJSONObject(it).optBoolean("on") }
+                edit { commandOn(it, if (on) JSONObject().put("cmd", "removeStudy").put("id", arg) else JSONObject().put("cmd", "addStudy").put("kind", arg)) }
+                // The moving averages and the volume (built in): removing one forgets that it was hidden.
+                syncHiddenPref()
+            }
+            id.startsWith("study:") -> edit { commandOn(it, JSONObject().put("cmd", "addStudy").put("kind", arg)) }
+            else -> return
+        }
         afterSettingsChange()
-        if (on) loadExtrasLater()
+        loadExtrasLater()
     }
 
     /** What volume profiles and net dollar volume need beside the bars (finer bars, venue sums), fetched off the UI
@@ -503,7 +511,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var firstHit by remember { mutableStateOf<String?>(null) }
     var typeMenu by remember { mutableStateOf(popup == "type-menu") }
     var contractMenu by remember { mutableStateOf(popup == "contracts") }
-    var studySheet by remember { mutableStateOf(false) }
+    var studySheet by remember { mutableStateOf(popup == "indicators") }
     // Debug hook: popup=style opens the chart style settings.
     var styleSheet by remember { mutableStateOf(popup == "style") }
     // Debug hooks: popup=arrange opens Arrange all; select_series=<key | pane> selects it (pane: the first pane's indicator).
@@ -816,15 +824,11 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 Text("Indicators", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 TextButton(onClick = { studySheet = false; settingsPage = 0 }) { Text("Settings") }
             }
-            FlowRow(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // The earnings and dividend bubbles: switched like an indicator (prefs.json "chart.events").
-                val bubbles = model.prefs.optBoolean("chart.events", true)
-                FilterChip(selected = bubbles, onClick = { model.setPref(JSONObject().put("chart.events", !bubbles)) }, label = { Text("Earnings & Dividends") })
-                model.studyList.forEach { (short, name) ->
-                    val on = short.uppercase() in model.studies
-                    FilterChip(selected = on, onClick = {
-                        model.toggleStudy(short, !on)
-                    }, label = { Text(name) })
+            IndicatorPicker(model) { id ->
+                when {
+                    id == "editMAs" -> { studySheet = false; settingsPage = 1 }
+                    id == "builtin:events" -> model.setPref(JSONObject().put("chart.events", !model.prefs.optBoolean("chart.events", true)))
+                    else -> model.runIndicatorRow(id)
                 }
             }
         }

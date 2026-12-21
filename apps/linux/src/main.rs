@@ -28,6 +28,7 @@ mod lists;
 mod logos;
 mod paint;
 mod panel_symbol;
+mod picker;
 mod prefs;
 mod scale;
 mod screener;
@@ -47,7 +48,7 @@ mod zoom;
 use adw::prelude::*;
 use chartizer_core::chart::AXIS_WIDTH;
 use chartizer_core::format::fmt;
-use chartizer_core::session::{self, demo_bars, Session};
+use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::symbols::display;
 use chartizer_core::theme::ChartType;
 use chartizer_core::watchlist::{self, WatchlistFile};
@@ -651,7 +652,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let ind_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     ind_box.set_margin_top(6);
     ind_box.set_margin_bottom(6);
-    let ind_scroll = gtk::ScrolledWindow::builder().child(&ind_box).min_content_height(420).min_content_width(260).build();
+    let ind_scroll = gtk::ScrolledWindow::builder().child(&ind_box).min_content_height(420).min_content_width(340).hscrollbar_policy(gtk::PolicyType::Never).build();
     let ind_pop = gtk::Popover::builder().child(&ind_scroll).build();
     let ind_btn = gtk::MenuButton::builder().label("Indicators").popover(&ind_pop).tooltip_text("Indicators (Ctrl+/)").build();
 
@@ -883,7 +884,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (state, ui) = (state.clone(), ui.clone());
         settings_btn.connect_clicked(move |_| settings::open(&state, &ui, "studies"));
     }
-    // Indicators popover: one switch per indicator; "Settings…" opens their inputs.
+    // Indicators popover: "Settings…" (their inputs), a search, then the core's rows (picker.rs).
     let ind_settings = gtk::Button::builder().label("Settings…").css_classes(["flat"]).margin_start(6).margin_end(6).build();
     {
         let (state, ui, pop) = (state.clone(), ui.clone(), ind_pop.clone());
@@ -893,79 +894,18 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         });
     }
     ind_box.append(&ind_settings);
-    ind_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    // The moving averages and the volume first: indicators like the others, on (checked) until removed.
-    let builtin_checks: Rc<RefCell<Vec<(&'static str, gtk::CheckButton)>>> = Rc::default();
-    for (key, _, name) in session::BUILTIN_STUDIES {
-        let cb = gtk::CheckButton::builder().label(name).active(state.borrow().s.has_builtin(key)).margin_start(10).margin_end(10).build();
-        builtin_checks.borrow_mut().push((key, cb.clone()));
-        let (state, ui) = (state.clone(), ui.clone());
-        cb.connect_toggled(move |b| {
-            if ui.syncing.get() {
-                return;
-            }
-            let prefs = {
-                let mut st = state.borrow_mut();
-                let hidden = st.s.prefs.hidden.clone();
-                st.s.set_builtin(key, b.is_active(), None);
-                hidden != st.s.prefs.hidden
-            };
-            if prefs {
-                crate::prefs::save(&state);
-            }
-            settings::save(&state);
-            ui.area.queue_draw();
-        });
-        ind_box.append(&cb);
-    }
-    // The earnings and dividend bubbles: switched like an indicator (prefs.json "chart.events").
-    let events_check = gtk::CheckButton::builder().label("Earnings & Dividends").active(state.borrow().s.prefs.events).margin_start(10).margin_end(10).build();
+    let ind_search = gtk::SearchEntry::builder().placeholder_text("Search indicators").margin_start(6).margin_end(6).build();
+    ind_box.append(&ind_search);
+    let ind_list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    ind_box.append(&ind_list);
+    picker::fill(&ind_list, "", &ind_pop, &state, &ui);
     {
-        let (state, ui) = (state.clone(), ui.clone());
-        events_check.connect_toggled(move |b| {
-            if ui.syncing.get() || state.borrow().s.prefs.events == b.is_active() {
-                return;
-            }
-            crate::prefs::set(&state, &ui, serde_json::json!({"chart.events": b.is_active()}));
-            ui.area.queue_draw();
-        });
+        let (state, ui, list, pop) = (state.clone(), ui.clone(), ind_list.clone(), ind_pop.clone());
+        ind_search.connect_search_changed(move |e| picker::fill(&list, &e.text(), &pop, &state, &ui));
     }
-    ind_box.append(&events_check);
-    ind_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let study_checks: Rc<RefCell<Vec<(chartizer_core::indicators::StudyKind, gtk::CheckButton)>>> = Rc::default();
-    for kind in session::pickable_studies() {
-        let on = state.borrow().s.studies.iter().any(|s| s.study.kind == kind);
-        let cb = gtk::CheckButton::builder().label(kind.name()).active(on).margin_start(10).margin_end(10).build();
-        let (state, ui) = (state.clone(), ui.clone());
-        study_checks.borrow_mut().push((kind, cb.clone()));
-        cb.connect_toggled(move |b| {
-            if ui.syncing.get() {
-                return;
-            }
-            {
-                let mut st = state.borrow_mut();
-                st.s.toggle_study(kind, b.is_active());
-            }
-            settings::save(&state);
-            extras::load_active(&state, &ui);
-            ui.area.queue_draw();
-        });
-        ind_box.append(&cb);
-    }
-
     {
-        let (state, ui2, checks, builtins) = (state.clone(), ui.clone(), study_checks.clone(), builtin_checks.clone());
-        *ui.refresh_studies.borrow_mut() = Some(Rc::new(move || {
-            ui2.syncing.set(true);
-            events_check.set_active(state.borrow().s.prefs.events);
-            for (k, cb) in builtins.borrow().iter() {
-                cb.set_active(state.borrow().s.has_builtin(k));
-            }
-            for (k, cb) in checks.borrow().iter() {
-                cb.set_active(state.borrow().s.studies.iter().any(|s| s.study.kind == *k));
-            }
-            ui2.syncing.set(false);
-        }));
+        let (state, ui2, list, pop, search) = (state.clone(), ui.clone(), ind_list.clone(), ind_pop.clone(), ind_search.clone());
+        *ui.refresh_studies.borrow_mut() = Some(Rc::new(move || picker::fill(&list, &search.text(), &pop, &state, &ui2)));
     }
     // Interactions: drag pans, scroll zooms (sideways scroll pans), the pointer shows the crosshair.
     let tools = draw_tools::build(&state, &ui);
@@ -1329,6 +1269,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             "grid" => grid_btn.popup(),
             "timeframes" => ui.tf.picker.popup(),
             "layouts" => layout_btn.popup(),
+            "indicators" => ind_btn.popup(),
             "prefs" => prefs::open(&state, &ui),
             "shortcuts" => shortcuts::window(&ui.window).present(),
             "sync" => prefs::open_dialog(&state, &ui).set_visible_page_name("sync"),

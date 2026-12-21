@@ -132,17 +132,27 @@ struct IndicatorPicker: View {
     var onEditMAs: () -> Void = {}
     @StateVar private var query = ""
 
-    /// The built-in indicators (the moving-average set and the volume) the search matches: key, name, short name.
-    private var builtinMatches: [(key: String, name: String, short: String)] {
-        let all = [("ma", "Moving Averages", "MA"), ("volume", "Volume", "Vol"), ("events", "Earnings & Dividends", "Events")]
-        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
-        return all.filter { q.isEmpty || $0.1.lowercased().contains(q) || $0.2.lowercased().contains(q) }.map { (key: $0.0, name: $0.1, short: $0.2) }
+    /// The core's answer (menus.rs `indicator_picker`) for the search: items (rows and sections of {id, label, detail})
+    /// and footer (what's on the chart).
+    private var picker: [String: Any] {
+        let builtins = ["ma", "volume", "events"].filter { store.hasBuiltin($0) }
+        return RustCore.call("indicatorPicker", [
+            "query": query, "studies": store.studies.map(\.kind.rawValue), "builtins": builtins,
+            "maCount": store.movingAverages.count, "phone": Platform.isPhone,
+            "onChart": store.studies.map { ["id": $0.id.uuidString, "title": $0.title, "overlay": $0.kind.overlay] },
+        ]) ?? [:]
     }
+    private var rows: [[String: Any]] { picker["items"] as? [[String: Any]] ?? [] }
 
-    private var matches: [StudyKind] {
-        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return StudyKind.allCases }
-        return StudyKind.allCases.filter { $0.rawValue.lowercased().contains(q) || $0.short.lowercased().contains(q) || $0.keywords.contains(q) }
+    /// A row's action: a built-in switched on or off, one more of an indicator, or the averages' editor.
+    private func run(_ id: String) {
+        if id == "editMAs" { onEditMAs(); return }
+        let arg = String(id.drop { $0 != ":" }.dropFirst())
+        if id.hasPrefix("builtin:") {
+            if store.hasBuiltin(arg) { store.removeBuiltin(arg) } else { store.addBuiltin(arg) }
+        } else if id.hasPrefix("study:"), let k = StudyKind(rawValue: arg) {
+            store.addStudy(k)
+        }
     }
 
     #if os(iOS)
@@ -151,143 +161,80 @@ struct IndicatorPicker: View {
     /// The phone: a full-height list with search, what's on the chart (tap to edit, swipe to remove), then the library.
     var body: some View {
         List {
-            if query.isEmpty, !store.studies.isEmpty || store.hasBuiltin("ma") || store.hasBuiltin("volume") || store.hasBuiltin("events") {
-                Section("On the Chart") {
-                    ForEach(store.studies) { st in
-                        NavigationLink {
-                            StudySettings(id: st.id).frame(maxWidth: .infinity)
-                                .navigationTitle(st.title).navigationBarTitleDisplayMode(.inline)
-                        } label: { LabeledContent(st.title, value: st.kind.overlay ? "price chart" : "pane") }
-                        .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeStudy(st.id) } } }
-                    }
-                    if store.hasBuiltin("ma") {
-                        NavigationLink {
-                            MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
-                                .navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
-                        } label: { LabeledContent("Moving Averages", value: "\(store.movingAverages.count)") }
-                        .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeBuiltin("ma") } } }
-                    }
-                    if store.hasBuiltin("volume") {
-                        LabeledContent("Volume", value: "price chart")
-                            .swipeActions { Button("Remove", role: .destructive) { store.removeBuiltin("volume") } }
-                    }
-                    if store.hasBuiltin("events") {
-                        LabeledContent("Earnings & Dividends", value: "bubbles")
-                            .swipeActions { Button("Remove", role: .destructive) { store.removeBuiltin("events") } }
-                    }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, sec in
+                Section(sec["section"] as? String ?? "") {
+                    ForEach(Array((sec["items"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, it in phoneRow(it) }
                 }
             }
-            phoneBuiltins()
-            phoneSection("On the Price Chart", matches.filter(\.overlay))
-            phoneSection("Below the Chart", matches.filter { !$0.overlay })
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search indicators")
         .navigationTitle("Indicators").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 
-    /// The moving averages, the volume and the bubbles, to add back once removed (on the chart, they are listed under
-    /// "On the Chart", with a swipe to remove).
-    @ViewBuilder private func phoneBuiltins() -> some View {
-        let off = builtinMatches.filter { !store.hasBuiltin($0.key) }
-        if !off.isEmpty {
-            Section("Moving Averages, Volume and Events") {
-                ForEach(off, id: \.key) { b in
-                    Button { store.addBuiltin(b.key) } label: {
-                        HStack {
-                            Text(b.name).foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName: "plus.circle").foregroundStyle(.tint)
-                        }
-                    }
+    /// A row on the phone: what's on the chart opens its settings and swipes away; the rest adds (or adds back).
+    @ViewBuilder private func phoneRow(_ it: [String: Any]) -> some View {
+        let id = it["id"] as? String ?? ""
+        let label = it["label"] as? String ?? ""
+        let detail = it["detail"] as? String ?? ""
+        let arg = String(id.drop { $0 != ":" }.dropFirst())
+        if id == "edit:ma" {
+            NavigationLink {
+                MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
+                    .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
+            } label: { LabeledContent(label, value: detail) }
+            .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeBuiltin("ma") } } }
+        } else if id.hasPrefix("edit:"), let uid = UUID(uuidString: arg) {
+            NavigationLink {
+                StudySettings(id: uid).frame(maxWidth: .infinity).navigationTitle(label).navigationBarTitleDisplayMode(.inline)
+            } label: { LabeledContent(label, value: detail) }
+            .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeStudy(uid) } } }
+        } else if id.hasPrefix("remove:") {
+            LabeledContent(label, value: detail)
+                .swipeActions { Button("Remove", role: .destructive) { store.removeBuiltin(arg) } }
+        } else {
+            Button { run(id) } label: {
+                HStack {
+                    Text(label).foregroundStyle(Color.primary)
+                    Spacer()
+                    // How many are on the chart already ("Added", "2 Added"); the short names are the Mac's hover detail.
+                    if id.hasPrefix("study:"), detail.hasSuffix("Added") { Text(detail).font(.caption).foregroundStyle(Color.secondary) }
+                    Image(systemName: "plus.circle").foregroundStyle(.tint)
                 }
             }
         }
     }
 
-    @ViewBuilder private func phoneSection(_ title: String, _ kinds: [StudyKind]) -> some View {
-        if !kinds.isEmpty {
-            Section(title) {
-                ForEach(kinds) { k in
-                    Button { store.addStudy(k) } label: {
-                        HStack {
-                            Text(k.rawValue).foregroundStyle(.primary)
-                            Spacer()
-                            let n = store.studies.filter { $0.kind == k }.count
-                            if n > 0 { Text(n == 1 ? "added" : "\(n) added").font(.caption).foregroundStyle(.secondary) }
-                            Image(systemName: "plus.circle").foregroundStyle(.tint)
-                        }
-                    }
-                }
-            }
-        }
-    }
     #else
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Search indicators", text: $query).textFieldStyle(.roundedBorder)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
-                    #if os(iOS)
-                    // On the phone the legend has no gear: edit each indicator from here.
-                    if query.isEmpty, !store.studies.isEmpty {
-                        Text("On the Chart").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
-                        ForEach(store.studies) { st in
-                            NavigationLink {
-                                StudySettings(id: st.id).frame(maxWidth: .infinity)
-                                    .navigationTitle(st.title).navigationBarTitleDisplayMode(.inline)
-                            } label: { row(st.title, detail: "Edit") }
-                            .buttonStyle(.plain)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                        if let title = r["section"] as? String {
+                            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+                            ForEach(Array((r["items"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, it in item(it) }
+                        } else {
+                            item(r)
                         }
                     }
-                    if query.isEmpty, store.hasBuiltin("ma") {
-                        NavigationLink {
-                            MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
-                            .navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
-                        } label: { row("Moving Averages…", detail: "\(store.movingAverages.count) on chart") }
-                        .buttonStyle(.plain)
-                    }
-                    #else
-                    if query.isEmpty, store.hasBuiltin("ma") {
-                        Button { onEditMAs() } label: {
-                            row("Moving Averages…", detail: "\(store.movingAverages.count) on chart")
-                        }.buttonStyle(.plain)
-                    }
-                    #endif
-                    // On the chart, the averages are the "Moving Averages…" row above (their editor): listed here only to add.
-                    let builtins = builtinMatches.filter { !(query.isEmpty && $0.key == "ma" && store.hasBuiltin("ma")) }
-                    if !builtins.isEmpty {
-                        Text("Moving Averages, Volume and Events").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
-                        ForEach(builtins, id: \.key) { b in
-                            // One wording for all three: "on chart", and a click takes it off again (undoable).
-                            Button { if store.hasBuiltin(b.key) { store.removeBuiltin(b.key) } else { store.addBuiltin(b.key) } } label: {
-                                row(b.name, detail: store.hasBuiltin(b.key) ? "added · click to remove" : b.short)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    section("On the Price Chart", matches.filter(\.overlay))
-                    section("Below the Chart", matches.filter { !$0.overlay })
                 }
             }
             .frame(height: 380)
-            if !store.studies.isEmpty {
+            if let footer = picker["footer"] as? String {
                 Divider()
-                Text("On chart: " + store.studies.map(\.title).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(footer).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
         }
         .frame(width: 320)
     }
     #endif
 
-    @ViewBuilder private func section(_ title: String, _ kinds: [StudyKind]) -> some View {
-        if !kinds.isEmpty {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
-            ForEach(kinds) { k in
-                Button { store.addStudy(k) } label: {
-                    row(k.rawValue, detail: store.studies.contains { $0.kind == k } ? "added" : k.short == k.rawValue ? "" : k.short)
-                }.buttonStyle(.plain)
-            }
-        }
+    private func item(_ it: [String: Any]) -> some View {
+        Button { run(it["id"] as? String ?? "") } label: {
+            row(it["label"] as? String ?? "", detail: it["detail"] as? String ?? "")
+        }.buttonStyle(.plain)
     }
 
     private func row(_ title: String, detail: String) -> some View {

@@ -1193,7 +1193,7 @@ struct ChartView: View {
                     Text("L").foregroundStyle(.secondary) + Text(fmt(b.low))
                     Text("C").foregroundStyle(.secondary) + Text(fmt(b.close))
                     Text(fmtChange(chg, price: b.close) + String(format: " (%+.2f%%)", chgPct)).foregroundColor(chg >= 0 ? upColor : downColor)
-                    if closeOnly { Text("close only").font(.system(size: 10)).foregroundStyle(.secondary) }
+                    if closeOnly { Text("Close Only").font(.system(size: 10)).foregroundStyle(.secondary) }
                 }
                 .allowsHitTesting(false)
                 }

@@ -181,7 +181,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
             }
             v.optJSONObject("now")?.let { now ->
                 Text("Now", style = MaterialTheme.typography.titleMedium)
-                for ((k, t) in listOf("value" to "Value", "gain" to "Since start", "cash" to "Cash", "rebalances" to "Rebalances")) {
+                for ((k, t) in listOf("value" to "Value", "gain" to "Since Start", "cash" to "Cash", "rebalances" to "Rebalances")) {
                     if (!now.has(k) || now.isNull(k)) continue
                     Row { Text(t, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant); Text(now.get(k).toString(), fontWeight = FontWeight.SemiBold) }
                 }

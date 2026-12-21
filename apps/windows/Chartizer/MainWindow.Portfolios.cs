@@ -177,7 +177,7 @@ public sealed partial class MainWindow
                 editor.Children.Add(new TextBlock { Text = "Now", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
                 var g = new Grid { ColumnSpacing = 24 };
                 int col = 0;
-                foreach (var (k, t) in new[] { ("value", "Value"), ("gain", "Since start"), ("cash", "Cash"), ("rebalances", "Rebalances") })
+                foreach (var (k, t) in new[] { ("value", "Value"), ("gain", "Since Start"), ("cash", "Cash"), ("rebalances", "Rebalances") })
                 {
                     if (now[k] is not JsonNode x) continue;
                     g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

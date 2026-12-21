@@ -482,6 +482,83 @@ pub fn legend(v: &Value) -> Value {
     Value::Array(out)
 }
 
+/// The indicator picker's rows (the Mac's IndicatorPicker), filtered by `v["query"]`: the moving averages' editor while
+/// they're on, then sections "Moving Averages, Volume and Events" (each switched on or off: "builtin:<key>"), "On the
+/// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). `v`: query,
+/// studies (the kind names on the chart), builtins (the keys on: ma, volume, events), maCount, phone (the iPhone lists
+/// what's on the chart in its first section, "On the Chart", from onChart [{id, title, overlay}]: "edit:<id>" opens an
+/// indicator's settings, "edit:ma" the averages, "remove:<key>" a built-in to swipe away; a built-in shows below
+/// only to add back), touch (a touch screen: "Tap to Remove").
+/// The line under the Mac's picker naming what's on the chart, or None.
+pub fn indicator_picker_footer(v: &Value) -> Option<String> {
+    let titles: Vec<&str> = v["onChart"].as_array()?.iter().filter_map(|s| s["title"].as_str()).collect();
+    (!titles.is_empty()).then(|| format!("On the Chart: {}", titles.join(", ")))
+}
+
+pub fn indicator_picker(v: &Value) -> Value {
+    use crate::indicators::StudyKind;
+    let q = v["query"].as_str().unwrap_or("").trim().to_lowercase();
+    let on = |k: &str| v["builtins"].as_array().is_some_and(|a| a.iter().any(|x| x == k));
+    let phone = v["phone"] == true;
+    let touch = if phone || v["touch"] == true { "Tap" } else { "Click" };
+    let mut out = vec![];
+    if q.is_empty() && phone {
+        let mut items: Vec<Value> = v["onChart"].as_array().into_iter().flatten()
+            .map(|s| json!({"id": format!("edit:{}", s["id"].as_str().unwrap_or("")), "label": s["title"],
+                            "detail": if s["overlay"] == true { "Price Chart" } else { "Pane" }}))
+            .collect();
+        if on("ma") {
+            items.push(json!({"id": "edit:ma", "label": "Moving Averages", "detail": v["maCount"].as_i64().unwrap_or(0).to_string()}));
+        }
+        if on("volume") {
+            items.push(json!({"id": "remove:volume", "label": "Volume", "detail": "Price Chart"}));
+        }
+        if on("events") {
+            items.push(json!({"id": "remove:events", "label": "Earnings & Dividends", "detail": "Bubbles"}));
+        }
+        if !items.is_empty() {
+            out.push(json!({"section": "On the Chart", "items": items}));
+        }
+    }
+    if q.is_empty() && on("ma") && !phone {
+        out.push(json!({"id": "editMAs", "label": "Moving Averages…", "detail": format!("{} on Chart", v["maCount"].as_i64().unwrap_or(0))}));
+    }
+    let builtins: Vec<Value> = [("ma", "Moving Averages", "MA"), ("volume", "Volume", "Vol"), ("events", "Earnings & Dividends", "Events")]
+        .into_iter()
+        .filter(|(_, n, sh)| q.is_empty() || n.to_lowercase().contains(&q) || sh.to_lowercase().contains(&q))
+        // The averages' editor row above stands for them while they're on; the iPhone lists those on the chart itself.
+        .filter(|(k, _, _)| !(on(k) && (phone || (*k == "ma" && q.is_empty()))))
+        .map(|(k, n, sh)| json!({"id": format!("builtin:{k}"), "label": n, "checked": on(k),
+                                 "detail": if on(k) { format!("Added · {touch} to Remove") } else { sh.to_string() }}))
+        .collect();
+    if !builtins.is_empty() {
+        out.push(json!({"section": "Moving Averages, Volume and Events", "items": builtins}));
+    }
+    let added = |k: StudyKind| v["studies"].as_array().map_or(0, |a| a.iter().filter(|x| x.as_str() == Some(k.name())).count());
+    for (title, overlay) in [("On the Price Chart", true), ("Below the Chart", false)] {
+        let items: Vec<Value> = StudyKind::ALL
+            .iter()
+            .copied()
+            .filter(|k| k.overlay() == overlay)
+            .filter(|k| q.is_empty() || k.name().to_lowercase().contains(&q) || k.short().to_lowercase().contains(&q) || k.keywords().contains(q.as_str()))
+            .map(|k| {
+                let n = added(k);
+                let detail = match n {
+                    0 if k.short() == k.name() => String::new(),
+                    0 => k.short().to_string(),
+                    1 => "Added".to_string(),
+                    n => format!("{n} Added"),
+                };
+                json!({"id": format!("study:{}", k.name()), "label": k.name(), "detail": detail})
+            })
+            .collect();
+        if !items.is_empty() {
+            out.push(json!({"section": title, "items": items}));
+        }
+    }
+    Value::Array(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -659,5 +736,25 @@ mod tests {
         let c = gc.as_array().unwrap().iter().find(|i| i["id"] == "contract").unwrap();
         assert_eq!(c["items"][0]["checked"], true);
         assert!(c["items"][0]["label"].as_str().unwrap().ends_with("(GC1!)"));
+    }
+
+    #[test]
+    fn indicator_picker_rows() {
+        let all = indicator_picker(&json!({"builtins": ["ma", "volume"], "maCount": 1, "studies": ["RSI", "RSI"]}));
+        assert_eq!(all[0]["label"], "Moving Averages…");
+        assert_eq!(all[0]["detail"], "1 on Chart");
+        let b = &all[1]["items"];
+        assert_eq!(b.as_array().unwrap().len(), 2);
+        assert_eq!(b[0]["detail"], "Added · Click to Remove");
+        assert_eq!(b[1]["id"], "builtin:events");
+        let below = all.as_array().unwrap().iter().find(|s| s["section"] == "Below the Chart").unwrap();
+        assert!(below["items"].as_array().unwrap().iter().any(|i| i["label"] == "RSI" && i["detail"] == "2 Added"));
+        let phone = indicator_picker(&json!({"builtins": ["ma", "volume", "events"], "phone": true, "onChart": [{"id": "x", "title": "RSI 14", "overlay": false}]}));
+        assert_eq!(phone[0]["section"], "On the Chart");
+        assert_eq!(phone[0]["items"][0]["detail"], "Pane");
+        assert_eq!(phone[0]["items"][3]["detail"], "Bubbles");
+        assert_ne!(phone[1]["section"], "Moving Averages, Volume and Events");
+        let q = indicator_picker(&json!({"query": "vol"}));
+        assert_eq!(q[0]["items"][0]["label"], "Volume");
     }
 }
