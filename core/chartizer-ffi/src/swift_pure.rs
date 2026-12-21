@@ -87,6 +87,24 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "studyUi" => chartizer_core::study_ui::page_for_saved(&v["study"], flag(&v["saved"])).ok_or_else(|| "study".into()),
         "studyUiEdit" => chartizer_core::study_ui::edit_saved(&v["study"], st(&v["row"]), &v["value"], v["field"].as_str())
             .map(|s| json!({"study": s})).ok_or_else(|| "study".into()),
+        // The moving averages' editor over the Store's list (averages_ui.rs): its page, an edit, an added average.
+        "averagesUi" | "averagesUiEdit" | "averagesUiAdd" => {
+            use chartizer_core::{averages_ui as au, records::MovingAverage};
+            let mut list: Vec<MovingAverage> = v["averages"].as_array().map(|a| a.iter().filter_map(MovingAverage::from_json).collect()).unwrap_or_default();
+            match f {
+                "averagesUi" => {
+                    let hidden: Vec<&str> = v["hidden"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                    Ok(au::page(&list, |id| hidden.contains(&id), flag(&v["saved"])))
+                }
+                "averagesUiEdit" if !au::edit(&mut list, st(&v["id"]), st(&v["field"]), &v["value"]) => Err("average or value".into()),
+                _ => {
+                    if f == "averagesUiAdd" {
+                        au::add(&mut list, v["newId"].as_str().unwrap_or_default().to_string());
+                    }
+                    Ok(json!({"averages": list.iter().map(MovingAverage::to_json).collect::<Vec<_>>()}))
+                }
+            }
+        }
         "maTitle" => {
             let kinds: Vec<MaKind> = v["kinds"].as_array().map(|a| a.iter().filter_map(|k| k.as_str().and_then(MaKind::from_name)).collect()).unwrap_or_default();
             Ok(json!({ "r": ind::ma_set_title(&kinds, flag(&v["narrow"])) }))

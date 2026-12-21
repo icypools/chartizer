@@ -745,8 +745,8 @@ impl Session {
         }
         match (key, on) {
             ("ma", true) => {
-                match averages {
-                    Some(a) => self.set_averages(a),
+                match averages.cloned().or_else(|| self.saved_averages()) {
+                    Some(a) => self.set_averages(&a),
                     None => self.averages = vec![],
                 }
                 if self.averages.is_empty() {
@@ -873,11 +873,77 @@ impl Session {
         self.recompute();
     }
 
+    /// The person's saved moving-average set (prefs "indicator.movingAverages"), with fresh ids.
+    pub fn saved_averages(&self) -> Option<Value> {
+        let a: Value = serde_json::from_str(self.prefs.averages_default.as_deref()?).ok()?;
+        let list: Vec<Value> = a.as_array()?.iter().filter_map(MovingAverage::from_json).map(|mut m| {
+            m.id = new_id();
+            m.to_json()
+        }).collect();
+        (!list.is_empty()).then_some(Value::Array(list))
+    }
+
+    /// The moving averages' editor (averages_ui.rs).
+    fn averages_page(&self) -> Value {
+        crate::averages_ui::page(&self.averages, |id| self.prefs.is_hidden(&format!("ma:{id}")), self.prefs.averages_default.is_some())
+    }
+
+    /// The editor's commands: averagesPage, averagesEdit {id, field, value} (field "shown" hides or shows the line),
+    /// averageAdd, averageRemove {id}, saveAveragesDefault, resetAverages {to: mine|shipped}. A save or a reset to the
+    /// shipped set answers `prefs` with "indicator.movingAverages" for the shell to write (null removes the key).
+    fn averages_command(&mut self, c: &str, v: &Value) -> Value {
+        let id = v["id"].as_str().unwrap_or_default();
+        let mut prefs = Value::Null;
+        match c {
+            "averagesEdit" if v["field"] == "shown" => {
+                self.prefs.set_hidden(&format!("ma:{id}"), v["value"] == false);
+                self.recompute();
+            }
+            "averagesEdit" => {
+                if !crate::averages_ui::edit(&mut self.averages, id, v["field"].as_str().unwrap_or(""), &v["value"]) {
+                    return json!({"error": "no such average or value"});
+                }
+                self.recompute();
+            }
+            "averageAdd" => {
+                crate::averages_ui::add(&mut self.averages, new_id());
+                self.recompute();
+            }
+            "averageRemove" => {
+                self.averages.retain(|m| m.id != id);
+                self.prefs.set_hidden(&format!("ma:{id}"), false);
+                self.recompute();
+            }
+            "saveAveragesDefault" => {
+                let t = crate::averages_ui::saved_text(&self.averages);
+                self.prefs.averages_default = Some(t.clone());
+                prefs = json!({"indicator.movingAverages": t});
+            }
+            "resetAverages" => {
+                if v["to"] == "shipped" {
+                    self.prefs.averages_default = None;
+                    prefs = json!({"indicator.movingAverages": null});
+                }
+                match self.saved_averages() {
+                    Some(a) if v["to"] == "mine" => self.set_averages(&a),
+                    _ => self.reset_averages(),
+                }
+            }
+            _ => {}
+        }
+        let mut p = self.averages_page();
+        if !prefs.is_null() {
+            p["prefs"] = prefs;
+        }
+        p
+    }
+
     /// One command from a shell, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
     /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, updateStudy {id, params?, color?, source?, reset?},
     /// studyPage {id}, studyEdit {id, row, value, field?},
     /// studyDefault {id}, saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
-    /// builtins, averages, setAverages {averages}, resetAverages, maKinds, settings, applySettings {settings},
+    /// builtins, averages, setAverages {averages}, maKinds, averagesPage, averagesEdit {id, field, value}, averageAdd,
+    /// averageRemove {id}, saveAveragesDefault, resetAverages {to?: mine|shipped}, settings, applySettings {settings},
     /// hoverTime, syncTime {time}. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
@@ -947,10 +1013,7 @@ impl Session {
                 self.set_averages(v.get("averages").unwrap_or(&Value::Null));
                 self.averages_json()
             }
-            "resetAverages" => {
-                self.reset_averages();
-                self.averages_json()
-            }
+            "averagesPage" | "averagesEdit" | "averageAdd" | "averageRemove" | "saveAveragesDefault" | "resetAverages" => self.averages_command(c, v),
             // Grid crosshair sync: the time under this chart's crosshair (at its last rendered size), and another
             // chart's time to show as a vertical line here (null clears it).
             "hoverTime" => json!({"time": self.chart.hover_time(self.size.0, self.size.1)}),

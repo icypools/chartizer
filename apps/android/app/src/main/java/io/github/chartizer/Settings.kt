@@ -120,7 +120,15 @@ private fun StudiesPage(model: ChartModel) {
                         Text(pg.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         IconButton(onClick = { model.cmd("removeStudy", "id" to id); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, pg.optString("remove")) }
                     }
-                    DefaultButtons(model, id, pg.optJSONObject("defaults") ?: JSONObject())
+                    val d = pg.optJSONObject("defaults") ?: JSONObject()
+                    DefaultButtons(id, d, !d.isNull("mine"),
+                        save = { model.setStudyDefaults(model.cmd("saveStudyDefault", "id" to id)) },
+                        reset = { to ->
+                            val r = model.cmd("resetStudy", "id" to id, "to" to to)
+                            model.setStudyDefaults(r)
+                            model.afterSettingsChange()
+                            r?.let { JSONObject(it).optBoolean("saved") } == true
+                        })
                     val sections = pg.optJSONArray("sections") ?: JSONArray()
                     for (k in 0 until sections.length()) {
                         val sec = sections.getJSONObject(k)
@@ -157,13 +165,7 @@ private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
             }
             if (!r.isNull("hint")) Text(r.optString("hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        "choice" -> {
-            val opts = r.optJSONArray("options") ?: JSONArray()
-            val titles = List(opts.length()) { opts.getJSONObject(it).optString("title") }
-            val values = List(opts.length()) { opts.getJSONObject(it).get("value") }
-            val cur = values.indexOfFirst { it.toString() == r.opt("value")?.toString() }.coerceAtLeast(0)
-            Choice(label, titles.getOrElse(cur) { "" }, titles, Modifier.width(220.dp)) { t -> send(values[titles.indexOf(t)]) }
-        }
+        "choice" -> OptionChoice(label, r.optJSONArray("options"), r.opt("value"), Modifier.width(220.dp)) { send(it) }
         "line" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Switch(checked = r.optBoolean("shown", true), onCheckedChange = { send(it, "shown") })
             ColorChoice(r.optString("color")) { send(it, "color") }
@@ -190,33 +192,27 @@ private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
     }
 }
 
-/** "Save as My Default", and Reset to my default / to the shipped default, the same in every indicator's card
- *  (DefaultButtons on the Mac and iPhone): new indicators of this kind start from the saved default. */
+/** "Save as My Default", and Reset to my default / to the shipped default, the same in every indicator's card and the
+ *  moving averages' editor (DefaultButtons on the Mac and iPhone). `save` saves; `reset` resets "mine" or "shipped"
+ *  and says whether a default of the person's own is left. */
 @Composable
-private fun DefaultButtons(model: ChartModel, id: String, d: JSONObject) {
-    var hasSaved by remember(id) { mutableStateOf(model.cmd("studyDefault", "id" to id)?.let { JSONObject(it).optBoolean("saved") } == true) }
-    var saved by remember(id) { mutableStateOf(false) }
-    var menu by remember(id) { mutableStateOf(false) }
-    fun reset(to: String) {
+private fun DefaultButtons(key: String, d: JSONObject, savedAtStart: Boolean, save: () -> Unit, reset: (String) -> Boolean) {
+    var hasSaved by remember(key) { mutableStateOf(savedAtStart) }
+    var saved by remember(key) { mutableStateOf(false) }
+    var menu by remember(key) { mutableStateOf(false) }
+    fun resetTo(to: String) {
         menu = false
-        val r = model.cmd("resetStudy", "id" to id, "to" to to)
-        model.setStudyDefaults(r)
-        hasSaved = r?.let { JSONObject(it).optBoolean("saved") } == true
+        hasSaved = reset(to)
         if (to == "shipped") saved = false
-        model.afterSettingsChange()
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = {
-            model.setStudyDefaults(model.cmd("saveStudyDefault", "id" to id))
-            saved = true
-            hasSaved = true
-        }) { Text(if (saved) d.optString("saved") else d.optString("save")) }
+        OutlinedButton(onClick = { save(); saved = true; hasSaved = true }) { Text(if (saved) d.optString("saved") else d.optString("save")) }
         Spacer(Modifier.width(8.dp))
         Box {
             TextButton(onClick = { menu = true }) { Text(d.optString("reset")) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (hasSaved) DropdownMenuItem(text = { Text(d.optString("mineTitle")) }, onClick = { reset("mine") })
-                DropdownMenuItem(text = { Text(d.optString("shipped")) }, onClick = { reset("shipped") })
+                if (hasSaved) DropdownMenuItem(text = { Text(d.optString("mineTitle")) }, onClick = { resetTo("mine") })
+                DropdownMenuItem(text = { Text(d.optString("shipped")) }, onClick = { resetTo("shipped") })
             }
         }
     }
@@ -335,6 +331,16 @@ private fun NetVolumeRows(model: ChartModel, st: JSONObject, id: String) {
     if (!note.isNullOrEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** A labelled dropdown over the core's [{value, title}] options, showing the titles; `onPick` gets the chosen value. */
+@Composable
+private fun OptionChoice(label: String, options: JSONArray?, current: Any?, modifier: Modifier = Modifier.width(150.dp), onPick: (Any) -> Unit) {
+    val opts = options ?: JSONArray()
+    val titles = List(opts.length()) { opts.getJSONObject(it).optString("title") }
+    val values = List(opts.length()) { opts.getJSONObject(it).get("value") }
+    val cur = values.indexOfFirst { it.toString() == current?.toString() }.coerceAtLeast(0)
+    Choice(label, titles.getOrElse(cur) { "" }, titles, modifier) { t -> onPick(values[titles.indexOf(t)]) }
+}
+
 /** A labelled dropdown of `options`. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -351,38 +357,63 @@ private fun Choice(label: String, value: String, options: List<String>, modifier
 
 private fun JSONArray.strings() = List(length()) { getString(it) }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The moving averages' editor from the core (averages_ui.rs): the Mac's rows, words and rules; each change goes back
+ *  as a command and the page is read again. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AveragesPage(model: ChartModel) {
-    val list = model.averages
-    fun push(a: JSONArray) { model.cmd("setAverages", "averages" to a); model.afterSettingsChange() }
-    fun copy(): JSONArray = JSONArray(list.toString())
+    var tick by remember { mutableIntStateOf(0) }
+    val pg = remember(tick, model.averages) { model.cmd("averagesPage")?.let { JSONObject(it) } ?: JSONObject() }
+    fun run(cmd: String, vararg args: Pair<String, Any?>): JSONObject? {
+        val r = model.cmd(cmd, *args)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        r?.optJSONObject("prefs")?.let { model.setFilePrefs(it) }
+        model.afterSettingsChange()
+        tick++
+        return r
+    }
+    val w = pg.optJSONObject("words") ?: JSONObject()
+    val ranges = pg.optJSONObject("ranges") ?: JSONObject()
+    fun range(k: String) = ranges.optJSONArray(k) ?: JSONArray()
+    val d = pg.optJSONObject("defaults") ?: JSONObject()
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Drawn on the price chart, in this order.", style = MaterialTheme.typography.bodyMedium,
+            Text(pg.optString(if (pg.isNull("empty")) "help" else "empty"), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            TextButton(onClick = { model.cmd("resetAverages"); model.afterSettingsChange() }) { Text("Reset") }
-            FilledTonalButton(onClick = { push(copy().put(JSONObject().put("kind", "SMA").put("length", 20).put("colorHex", "#2962FF"))) }) {
-                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text("Add")
+            FilledTonalButton(onClick = { run("averageAdd") }) {
+                Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(pg.optString("add"))
             }
         }
+        Row(Modifier.padding(start = 16.dp, top = 4.dp)) {
+            DefaultButtons("averages", d, !d.isNull("mine"),
+                save = { run("saveAveragesDefault") },
+                reset = { to -> run("resetAverages", "to" to to); to == "mine" && !d.isNull("mine") })
+        }
+        val rows = pg.optJSONArray("rows") ?: JSONArray()
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            items((0 until list.length()).map { it to list.getJSONObject(it) }, key = { it.second.optString("id", it.first.toString()) }) { (i, ma) ->
-                fun set(k: String, v: Any) = push(copy().also { it.getJSONObject(i).put(k, v) })
+            items(List(rows.length()) { rows.getJSONObject(it) }, key = { it.optString("id") }) { ma ->
+                val id = ma.optString("id")
+                fun set(field: String, v: Any) { run("averagesEdit", "id" to id, "field" to field, "value" to v) }
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ColorChoice(ma.optString("colorHex")) { set("colorHex", it) }
-                            Choice("Type", ma.getString("kind"), model.maKinds, Modifier.width(120.dp)) { set("kind", it) }
-                            NumberField("Length", ma.getDouble("length"), true, Modifier.width(96.dp)) { set("length", it.toLong()) }
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { push(copy().also { it.remove(i) }) }) { Icon(Icons.Filled.Delete, "Remove") }
+                            Switch(checked = ma.optBoolean("shown", true), onCheckedChange = { set("shown", it) })
+                            ColorChoice(ma.optString("color")) { set("color", it) }
+                            Text(ma.optString("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { run("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, w.optString("remove")) }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Choice("Source", ma.optString("source", "close"), listOf("close", "open", "high", "low", "hl2", "hlc3", "ohlc4"), Modifier.width(120.dp)) { set("source", it) }
-                            NumberField("Offset", ma.optDouble("offset", 0.0), true, Modifier.width(88.dp), allowNegative = true) { set("offset", it.toLong()) }
-                            NumberField("Width", ma.optDouble("width", 1.2), false, Modifier.width(80.dp)) { set("width", it) }
-                            FilterChip(selected = ma.optBoolean("dashed"), onClick = { set("dashed", !ma.optBoolean("dashed")) }, label = { Text("Dashed") })
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OptionChoice(w.optString("type"), pg.optJSONArray("kinds"), ma.opt("kind"), Modifier.width(200.dp)) { set("kind", it) }
+                            NumberField(w.optString("length"), ma.optDouble("length"), true, Modifier.width(96.dp)) {
+                                set("length", it.coerceIn(range("length").optDouble(0), range("length").optDouble(1)))
+                            }
+                            OptionChoice(w.optString("source"), pg.optJSONArray("sources"), ma.opt("source"), Modifier.width(160.dp)) { set("source", it) }
+                            NumberField(w.optString("offset"), ma.optDouble("offset", 0.0), true, Modifier.width(96.dp), allowNegative = true) {
+                                set("offset", it.coerceIn(range("offset").optDouble(0), range("offset").optDouble(1)))
+                            }
+                            NumberField(w.optString("width"), ma.optDouble("width", 1.2), false, Modifier.width(88.dp)) {
+                                set("width", it.coerceIn(range("width").optDouble(0), range("width").optDouble(1)))
+                            }
+                            FilterChip(selected = ma.optBoolean("dashed"), onClick = { set("dashed", !ma.optBoolean("dashed")) }, label = { Text(w.optString("dashed")) })
                         }
                     }
                 }

@@ -335,13 +335,7 @@ public sealed partial class MainWindow
             }
             case "choice":
             {
-                var opts = r["options"]?.AsArray() ?? new JsonArray();
-                var titles = opts.Select(o => (string?)o?["title"] ?? "").ToList();
-                var values = opts.Select(o => o?["value"]?.ToJsonString()).ToList();
-                var box = new ComboBox { ItemsSource = titles, SelectedIndex = Math.Max(0, values.IndexOf(r["value"]?.ToJsonString())), Width = 190 };
-                AutomationProperties.SetName(box, label);
-                box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Send(opts[box.SelectedIndex]?["value"]?.DeepClone()); };
-                card.Children.Add(LabeledRow(label, box));
+                card.Children.Add(LabeledRow(label, ChoiceBox(label, r["options"], r["value"], v => Send(v))));
                 break;
             }
             case "line":
@@ -577,44 +571,83 @@ public sealed partial class MainWindow
         note.Unloaded += (_, _) => extrasLoaded -= refresh;
     }
 
+    /// <summary>A combo box over the core's [{value, title}] options, showing the titles; changed gets the chosen value.</summary>
+    private static ComboBox ChoiceBox(string? name, JsonNode? options, JsonNode? current, Action<JsonNode?> changed)
+    {
+        var opts = options?.AsArray() ?? new JsonArray();
+        var values = opts.Select(o => o?["value"]?.ToJsonString()).ToList();
+        var box = new ComboBox { ItemsSource = opts.Select(o => (string?)o?["title"] ?? "").ToList(), SelectedIndex = Math.Max(0, values.IndexOf(current?.ToJsonString())), Width = 190 };
+        AutomationProperties.SetName(box, name);
+        box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) changed(opts[box.SelectedIndex]?["value"]?.DeepClone()); };
+        return box;
+    }
+
+    /// <summary>The moving averages' editor from the core (averages_ui.rs): the Mac's rows, words and rules. Each change
+    /// goes back as a command; the page is drawn again when the list or a name changed.</summary>
     private StackPanel AveragesPanel(Action rebuild)
     {
         var panel = new StackPanel { Spacing = 8 };
-        var kinds = (Cmd(new { cmd = "maKinds" })?.AsArray() ?? new JsonArray()).Select(k => (string?)k ?? "").ToList();
-        var list = Cmd(new { cmd = "averages" })?.AsArray() ?? new JsonArray();
-        void Push(bool structural)
+        var pg = Cmd(new { cmd = "averagesPage" }) ?? new JsonObject();
+        string W(string k) => (string?)pg["words"]?[k] ?? "";
+        void Run(JsonObject c, bool structural)
         {
-            Cmd(new JsonObject { ["cmd"] = "setAverages", ["averages"] = JsonNode.Parse(list.ToJsonString()) });
-            Changed();
+            var r = Cmd(c);
+            if (r?["prefs"] is JsonObject p) SetFilePrefs(p);
+            Changed(structural);
             if (structural) rebuild();
         }
         var top = new Grid();
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.Children.Add(new TextBlock { Text = "Drawn on the price chart, in this order.", Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+        top.Children.Add(new TextBlock { Text = (string?)pg["empty"] ?? (string?)pg["help"], Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var reset = new Button { Content = "Reset to Defaults" };
-        reset.Click += (_, _) => { Cmd(new { cmd = "resetAverages" }); Changed(); rebuild(); };
-        var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "", FontSize = 12 }, new TextBlock { Text = "Add" } } }, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        add.Click += (_, _) => { list.Add(new JsonObject { ["kind"] = "SMA", ["length"] = 20, ["colorHex"] = "#2962FF" }); Push(true); };
+        var d = pg["defaults"];
+        var saveDefault = new Button { Content = (string?)d?["save"] };
+        ToolTipService.SetToolTip(saveDefault, (string?)d?["saveHelp"]);
+        var resetMenu = new MenuFlyout();
+        var toMine = new MenuFlyoutItem { Text = (string?)d?["mineTitle"], Visibility = d?["mine"] is JsonValue ? Visibility.Visible : Visibility.Collapsed };
+        var toShipped = new MenuFlyoutItem { Text = (string?)d?["shipped"] };
+        resetMenu.Items.Add(toMine);
+        resetMenu.Items.Add(toShipped);
+        var reset = new DropDownButton { Content = (string?)d?["reset"], Flyout = resetMenu };
+        ToolTipService.SetToolTip(reset, (string?)d?["resetHelp"]);
+        saveDefault.Click += (_, _) =>
+        {
+            Run(new JsonObject { ["cmd"] = "saveAveragesDefault" }, false);
+            saveDefault.Content = (string?)d?["saved"];
+            toMine.Visibility = Visibility.Visible;
+        };
+        toMine.Click += (_, _) => Run(new JsonObject { ["cmd"] = "resetAverages", ["to"] = "mine" }, true);
+        toShipped.Click += (_, _) => Run(new JsonObject { ["cmd"] = "resetAverages", ["to"] = "shipped" }, true);
+        var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "\uE710", FontSize = 12 }, new TextBlock { Text = (string?)pg["add"] } } }, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        add.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageAdd" }, true);
+        buttons.Children.Add(saveDefault);
         buttons.Children.Add(reset);
         buttons.Children.Add(add);
         Grid.SetColumn(buttons, 1);
         top.Children.Add(buttons);
         panel.Children.Add(top);
-        var sources = new List<string> { "close", "open", "high", "low", "hl2", "hlc3", "ohlc4" };
-        for (var i = 0; i < list.Count; i++)
+        var ranges = pg["ranges"];
+        double R(string k, int i) => (double?)ranges?[k]?[i] ?? 0;
+        var rows = pg["rows"]?.AsArray() ?? new JsonArray();
+        for (var i = 0; i < rows.Count; i++)
         {
-            var ma = list[i]!.AsObject();
-            var title = new TextBlock { Text = $"{ma["kind"]} {ma["length"]}", VerticalAlignment = VerticalAlignment.Center };
-            void Set(string k, JsonNode? v) { ma[k] = v; title.Text = $"{ma["kind"]} {ma["length"]}"; Push(false); }
+            var ma = rows[i]!;
+            var id = (string?)ma["id"] ?? "";
+            // A new name in the title (type, length, source, offset) needs the page again; other values don't.
+            void Set(string field, JsonNode? v) => Run(new JsonObject { ["cmd"] = "averagesEdit", ["id"] = id, ["field"] = field, ["value"] = v }, field is "kind" or "length" or "source" or "offset");
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            head.Children.Add(ColorButton((string?)ma["colorHex"], c => Set("colorHex", c)));
-            head.Children.Add(title);
+            var shown = new CheckBox { IsChecked = (bool?)ma["shown"] != false, MinWidth = 0, Padding = new Thickness(0) };
+            ToolTipService.SetToolTip(shown, W("show"));
+            AutomationProperties.SetName(shown, W("show"));
+            shown.Click += (_, _) => Set("shown", shown.IsChecked == true);
+            head.Children.Add(shown);
+            head.Children.Add(ColorButton((string?)ma["color"], c => Set("color", c)));
+            head.Children.Add(new TextBlock { Text = (string?)ma["title"], VerticalAlignment = VerticalAlignment.Center });
             var del = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(del, "Remove");
-            var index = i;
-            del.Click += (_, _) => { list.RemoveAt(index); Push(true); };
+            ToolTipService.SetToolTip(del, W("remove"));
+            AutomationProperties.SetName(del, W("remove"));
+            del.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageRemove", ["id"] = id }, true);
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -622,24 +655,27 @@ public sealed partial class MainWindow
             Grid.SetColumn(del, 1);
             header.Children.Add(del);
             var body = new StackPanel { Spacing = 4 };
-            var kind = new ComboBox { ItemsSource = kinds, SelectedItem = (string?)ma["kind"], Width = 150 };
-            kind.SelectionChanged += (_, _) => { if (kind.SelectedItem is string k) Set("kind", k); };
-            body.Children.Add(LabeledRow("Type", kind));
-            var len = new NumberBox { Value = (double?)ma["length"] ?? 20, Minimum = 1, Maximum = 2000, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-            len.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("length", (int)Math.Round(e.NewValue)); };
-            body.Children.Add(LabeledRow("Length", len));
-            var src = new ComboBox { ItemsSource = sources, SelectedItem = (string?)ma["source"] ?? "close", Width = 150 };
-            src.SelectionChanged += (_, _) => { if (src.SelectedItem is string x) Set("source", x); };
-            body.Children.Add(LabeledRow("Source", src));
-            var off = new NumberBox { Value = (double?)ma["offset"] ?? 0, Minimum = -500, Maximum = 500, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
-            off.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("offset", (int)Math.Round(e.NewValue)); };
-            body.Children.Add(LabeledRow("Offset", off));
-            var width = new NumberBox { Value = (double?)ma["width"] ?? 1.2, Minimum = 0.5, Maximum = 6, SmallChange = 0.5, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
+            body.Children.Add(LabeledRow(W("type"), ChoiceBox(W("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
+            NumberBox Num(string name, string k, double value, double step)
+            {
+                var n = new NumberBox { Value = value, Minimum = R(k, 0), Maximum = R(k, 1), SmallChange = step, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 190 };
+                AutomationProperties.SetName(n, name);
+                return n;
+            }
+            var len = Num(W("length"), "length", (double?)ma["length"] ?? 20, 1);
+            len.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("length", e.NewValue); };
+            body.Children.Add(LabeledRow(W("length"), len));
+            body.Children.Add(LabeledRow(W("source"), ChoiceBox(W("source"), pg["sources"], ma["source"], v => Set("source", v))));
+            var off = Num(W("offset"), "offset", (double?)ma["offset"] ?? 0, 1);
+            ToolTipService.SetToolTip(off, W("offsetHelp"));
+            off.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("offset", e.NewValue); };
+            body.Children.Add(LabeledRow(W("offset"), off));
+            var width = Num(W("width"), "width", (double?)ma["width"] ?? 1.2, R("width", 2));
             width.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("width", e.NewValue); };
-            body.Children.Add(LabeledRow("Width", width));
-            var dashed = new ToggleSwitch { IsOn = (bool?)ma["dashed"] == true, OnContent = "Dashed", OffContent = "Solid", MinWidth = 0 };
-            dashed.Toggled += (_, _) => Set("dashed", dashed.IsOn);
-            body.Children.Add(LabeledRow("Style", dashed));
+            body.Children.Add(LabeledRow(W("width"), width));
+            var dashed = new CheckBox { Content = W("dashed"), IsChecked = (bool?)ma["dashed"] == true };
+            dashed.Click += (_, _) => Set("dashed", dashed.IsChecked == true);
+            body.Children.Add(dashed);
             panel.Children.Add(new Expander
             {
                 Header = header, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,

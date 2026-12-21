@@ -36,26 +36,40 @@ pub fn load(state: &Shared) {
     apply_appearance(state);
 }
 
-/// prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every chart;
-/// none when the file has no such key. After a sync or an AI-control change of the file.
+/// prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") and
+/// "indicator.movingAverages" (the saved average set) into every chart; none when the file has no such key. After a
+/// sync or an AI-control change of the file.
 pub fn load_study_defaults(state: &Shared) {
-    let v = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).and_then(|mut m| m.remove("indicator.defaults")).unwrap_or(Value::Null);
-    apply_all(state, &json!({"indicator.defaults": v}));
+    let mut m = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
+    let mut v = json!({});
+    for k in ["indicator.defaults", "indicator.movingAverages"] {
+        v[k] = m.remove(k).unwrap_or(Value::Null);
+    }
+    apply_all(state, &v);
+}
+
+/// Writes the prefs.json keys a command's answer gives (`prefs`: key → value, null removes the key) and gives them to
+/// every chart: the saved moving-average set of `saveAveragesDefault` / `resetAverages`.
+pub fn set_file_prefs(state: &Shared, prefs: &Value) {
+    let Some(p) = prefs.as_object() else { return };
+    let mut m = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
+    for (k, v) in p {
+        if v.is_null() {
+            m.remove(k);
+        } else {
+            m.insert(k.clone(), v.clone());
+        }
+    }
+    let _ = std::fs::create_dir_all(config_dir());
+    crate::user_write(path(), chartizer_core::prefs::file_text(&m));
+    apply_all(state, prefs);
+    crate::undo::changed();
 }
 
 /// Writes the saved defaults a `saveStudyDefault` / `resetStudy` answer gives (null removes the key, as the Mac does)
 /// and gives them to every chart, so new indicators there start from them too.
 pub fn set_study_defaults(state: &Shared, defaults: &Value) {
-    let mut m = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
-    if defaults.is_object() {
-        m.insert("indicator.defaults".into(), defaults.clone());
-    } else {
-        m.remove("indicator.defaults");
-    }
-    let _ = std::fs::create_dir_all(config_dir());
-    crate::user_write(path(), chartizer_core::prefs::file_text(&m));
-    apply_all(state, &json!({"indicator.defaults": defaults}));
-    crate::undo::changed();
+    set_file_prefs(state, &json!({"indicator.defaults": if defaults.is_object() { defaults.clone() } else { Value::Null }}));
 }
 
 pub fn save(state: &Shared) {

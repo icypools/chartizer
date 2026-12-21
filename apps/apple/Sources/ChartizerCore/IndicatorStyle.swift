@@ -27,15 +27,6 @@ extension MovingAverage {
         RustCore.maValues(kind: kind, source: source ?? .close, length: length, offset: offset ?? 0, bars)
             ?? [Double](repeating: .nan, count: bars.count)
     }
-    /// Length 1…2000, offset ±500, width 0.5…6.
-    var validated: MovingAverage {
-        var m = self
-        m.length = min(max(length, 1), 2000)
-        if let o = offset { m.offset = o == 0 ? nil : min(max(o, -500), 500) }
-        if let w = width { m.width = min(max(w, 0.5), 6) }
-        return m
-    }
-
     /// "8 EMAs & MAs", "4 EMAs", "3 MAs".
     static func title(_ list: [MovingAverage], narrow: Bool = false) -> String {
         RustCore.maTitle(list.map(\.kind), narrow: narrow) ?? "\(list.count) MAs"

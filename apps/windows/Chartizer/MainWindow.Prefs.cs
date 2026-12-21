@@ -65,15 +65,22 @@ public sealed partial class MainWindow
 
     /// <summary>prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every
     /// chart; none when the file has no such key. At start, after a sync and after AI control changed the file.</summary>
-    private void LoadStudyDefaults() => ApplyPrefsAll(new JsonObject { ["indicator.defaults"] = FilePref("indicator.defaults") });
+    private void LoadStudyDefaults() => ApplyPrefsAll(new JsonObject
+    {
+        ["indicator.defaults"] = FilePref("indicator.defaults"), ["indicator.movingAverages"] = FilePref("indicator.movingAverages"),
+    });
 
     /// <summary>Writes the saved defaults a saveStudyDefault / resetStudy answer gives (null removes the key, as the Mac
     /// does) and gives them to every chart, so new indicators there start from them too.</summary>
-    private void SetStudyDefaults(JsonNode? defaults)
+    private void SetStudyDefaults(JsonNode? defaults) =>
+        SetFilePrefs(new JsonObject { ["indicator.defaults"] = defaults is JsonObject ? defaults.DeepClone() : null });
+
+    /// <summary>Writes the prefs.json keys a command's answer gives ("prefs": key → value, null removes the key) and gives
+    /// them to every chart: the saved moving-average set of saveAveragesDefault / resetAverages.</summary>
+    private void SetFilePrefs(JsonObject prefs)
     {
-        var d = defaults is JsonObject ? defaults.DeepClone() : null;
-        SetFilePref("indicator.defaults", d);
-        ApplyPrefsAll(new JsonObject { ["indicator.defaults"] = d?.DeepClone() });
+        foreach (var (k, v) in prefs) SetFilePref(k, v?.DeepClone());
+        ApplyPrefsAll((JsonObject)prefs.DeepClone());
     }
 
     /// <summary>A prefs.json key the shell keeps itself (not in the session's prefs), or null.</summary>

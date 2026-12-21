@@ -76,7 +76,9 @@ Where each platform stands: [parity.md](parity.md).
 - A new chart has candles and volume only. "Moving Averages" in the indicator picker adds one 50 SMA (in the theme's
   orange; add more lines from its settings), or the set you saved with "Save as My Default".
 - Moving averages: SMA, EMA, WMA, Hull, volume-weighted, smoothed (RMA), DEMA and TEMA, each with its own length,
-  price source, offset, color, width and dash; add as many as you like. Every indicator's settings cover its inputs,
+  price source, offset, color, width, dash and a switch to hide it; add as many as you like (each new one an EMA at
+  twice the longest length, in the next unused color), save the set as your default or go back to it (the editor and
+  its rules are the core's, averages_ui.rs, on all five). Every indicator's settings cover its inputs,
   price source and moving-average type where it has them, each line's color / width / dash / visibility, guide levels
   and their fill, and decimals (the page, its words and its edit rules are the core's, study_ui.rs, on all five).
   "Save as My Default" makes new charts and new copies start that way; "Reset" goes back to your default or the

@@ -38,9 +38,6 @@ final class IndicatorStyleTests: XCTestCase {
     }
 
     func testValidatedClampsInputs() {
-        var ma = MovingAverage(kind: .ema, length: 0, colorHex: "#000"); ma.width = 50; ma.offset = 9999
-        let m = ma.validated
-        XCTAssertEqual(m.length, 1); XCTAssertEqual(m.width, 6); XCTAssertEqual(m.offset, 500)
         var st = Study(.rsi); st.params = [-3]
         XCTAssertEqual(st.validated.params[0], 1)
     }

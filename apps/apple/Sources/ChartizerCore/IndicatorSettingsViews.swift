@@ -3,12 +3,55 @@ import SwiftUI
 // Settings sheets for the moving-average set and for any indicator, shared by the Mac and iOS apps.
 
 /// The chart's moving averages: type, length, price source, offset, color, width, dash and visibility of each;
-/// add and remove lines; save the set as your default or go back to it.
+/// add and remove lines; save the set as your default or go back to it. The page, its words and the rules for an edit
+/// and for a new average are the core's (averages_ui.rs); the Store keeps the list.
 struct MovingAverageEditor: View {
     @Environment(Store.self) private var store
     var isHidden: (UUID) -> Bool = { _ in false }
     var toggleHidden: (UUID) -> Void = { _ in }
-    private static let palette = ["#2962FF", "#FF9800", "#E91E63", "#00BCD4", "#9C27B0", "#4CAF50", "#FFC107", "#795548"]
+
+    private static func json(_ list: [MovingAverage]) -> Any {
+        (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(list))) ?? []
+    }
+    private var page: [String: Any] {
+        RustCore.call("averagesUi", ["averages": Self.json(store.movingAverages),
+                                     "hidden": store.movingAverages.filter { isHidden($0.id) }.map(\.id.uuidString),
+                                     "saved": IndicatorDefaults.averages != nil]) ?? [:]
+    }
+    private func w(_ p: [String: Any], _ k: String) -> String { (p["words"] as? [String: Any])?[k] as? String ?? "" }
+    private func options(_ p: [String: Any], _ k: String) -> [(value: String, title: String)] {
+        (p[k] as? [[String: Any]] ?? []).map { ($0["value"] as? String ?? "", $0["title"] as? String ?? "") }
+    }
+    private func range(_ p: [String: Any], _ k: String) -> [Double] {
+        ((p["ranges"] as? [String: Any])?[k] as? [NSNumber] ?? []).map(\.doubleValue)
+    }
+
+    /// The core's answer to a change (`averagesUiEdit`, `averagesUiAdd`) becomes the Store's list.
+    private func apply(_ fn: String, _ args: [String: Any]) {
+        var a = args
+        a["averages"] = Self.json(store.movingAverages)
+        guard let list = RustCore.call(fn, a)?["averages"],
+              let d = try? JSONSerialization.data(withJSONObject: list),
+              let decoded = try? JSONDecoder().decode([MovingAverage].self, from: d) else { return }
+        store.movingAverages = decoded
+    }
+    private func edit(_ id: UUID, _ field: String, _ value: Any) {
+        apply("averagesUiEdit", ["id": id.uuidString, "field": field, "value": value])
+    }
+    private func add() { apply("averagesUiAdd", ["newId": UUID().uuidString]) }
+    private func remove(_ id: UUID) { removeAfterEditing { store.movingAverages.removeAll { $0.id == id } } }
+
+    private var defaultButtons: some View {
+        DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
+                       save: { IndicatorDefaults.saveAverages(store.movingAverages) },
+                       reset: { store.movingAverages = IndicatorDefaults.startingAverages },
+                       shipped: { store.movingAverages = Defaults.averageSet; IndicatorDefaults.clearAverages() })
+    }
+
+    /// One average's values as the core gives them, by id.
+    private func rows(_ p: [String: Any]) -> [(id: UUID, r: [String: Any])] {
+        (p["rows"] as? [[String: Any]] ?? []).compactMap { r in (r["id"] as? String).flatMap(UUID.init).map { ($0, r) } }
+    }
 
     var body: some View {
         #if os(iOS)
@@ -21,117 +64,105 @@ struct MovingAverageEditor: View {
     #if os(iOS)
     // The phone: a form, one section per average.
     private var phoneForm: some View {
-        Form {
-            ForEach(Array(store.movingAverages.enumerated()), id: \.element.id) { k, ma in
+        let p = page
+        return Form {
+            if let empty = p["empty"] as? String {
+                Section { Text(empty).foregroundStyle(.secondary) }
+            }
+            ForEach(Array(rows(p).enumerated()), id: \.element.id) { k, row in
+                let (id, r) = row
                 Section {
                     HStack {
-                        Toggle("", isOn: Binding(get: { !isHidden(ma.id) }, set: { _ in toggleHidden(ma.id) })).labelsHidden()
+                        Toggle("", isOn: Binding(get: { !isHidden(id) }, set: { _ in toggleHidden(id) })).labelsHidden()
                         Spacer()
-                        ColorPicker("Color", selection: Binding(get: { Color(hex: ma.colorHex) }, set: { binding(ma.id, \.colorHex).wrappedValue = $0.hexString }))
+                        ColorPicker(w(p, "color"), selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
                             .labelsHidden()
                     }
-                    Picker("Type", selection: binding(ma.id, \.kind)) {
-                        ForEach(MovingAverage.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+                    Picker(w(p, "type"), selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
+                        ForEach(options(p, "kinds"), id: \.value) { Text($0.title).tag($0.value) }
                     }
-                    LabeledContent("Length") {
-                        TextField("Length", value: binding(ma.id, \.length), format: .number)
+                    LabeledContent(w(p, "length")) {
+                        TextField(w(p, "length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                     }
-                    Picker("Source", selection: Binding(get: { ma.source ?? .close }, set: { binding(ma.id, \.source).wrappedValue = $0 == .close ? nil : $0 })) {
-                        ForEach(PriceSource.allCases) { Text($0.title).tag($0) }
+                    Picker(w(p, "source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
+                        ForEach(options(p, "sources"), id: \.value) { Text($0.title).tag($0.value) }
                     }
-                    Stepper("Offset: \(ma.offset ?? 0) bars", value: Binding(get: { ma.offset ?? 0 }, set: { binding(ma.id, \.offset).wrappedValue = $0 }), in: -500...500)
-                    Stepper(String(format: "Width: %g pt", ma.width ?? 1.2), value: Binding(get: { ma.width ?? 1.2 }, set: { binding(ma.id, \.width).wrappedValue = $0 }),
-                            in: 0.5...6, step: 0.5)
-                    Toggle("Dashed", isOn: Binding(get: { ma.dashed == true }, set: { binding(ma.id, \.dashed).wrappedValue = $0 ? true : nil }))
-                    Button("Remove", role: .destructive) { let mid = ma.id; removeAfterEditing { store.movingAverages.removeAll { $0.id == mid } } }
+                    stepper(p, r, id, "offset", text: "\(w(p, "offset")): \(r["offsetText"] as? String ?? "")")
+                    stepper(p, r, id, "width", text: "\(w(p, "width")): \(r["widthText"] as? String ?? "")")
+                    Toggle(w(p, "dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
+                    Button(w(p, "remove"), role: .destructive) { remove(id) }
                 } header: {
-                    Text("\(k + 1). \(ma.label)").foregroundStyle(Color(hex: ma.colorHex))
+                    Text("\(k + 1). \(r["title"] as? String ?? "")").foregroundStyle(Color(hex: r["color"] as? String ?? ""))
                 }
             }
             Section {
-                Button { add() } label: { Label("Add Moving Average", systemImage: "plus") }
+                Button { add() } label: { Label(p["add"] as? String ?? "", systemImage: "plus") }
             }
             Section {
-                DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
-                               save: { IndicatorDefaults.saveAverages(store.movingAverages) },
-                               reset: { store.movingAverages = IndicatorDefaults.startingAverages },
-                               shipped: { store.movingAverages = Defaults.averageSet; IndicatorDefaults.clearAverages() })
+                defaultButtons
             } footer: {
-                Text("Your default is used on new charts and when you reset.")
+                Text(p["footer"] as? String ?? "")
             }
         }
     }
     #else
     private var macBody: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Moving Averages").font(.headline)
-            if store.movingAverages.isEmpty {
-                Text("No moving averages. Add one below.").font(.callout).foregroundStyle(.secondary)
+        let p = page
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(p["title"] as? String ?? "").font(.headline)
+            if let empty = p["empty"] as? String {
+                Text(empty).font(.callout).foregroundStyle(.secondary)
             }
-            ForEach(store.movingAverages) { ma in row(ma) }
-            Button { add() } label: { Label("Add Moving Average", systemImage: "plus") }
+            ForEach(rows(p), id: \.id) { row in macRow(p, row.id, row.r) }
+            Button { add() } label: { Label(p["add"] as? String ?? "", systemImage: "plus") }
             Divider()
-            DefaultButtons(hasSaved: IndicatorDefaults.averages != nil,
-                           save: { IndicatorDefaults.saveAverages(store.movingAverages) },
-                           reset: { store.movingAverages = IndicatorDefaults.startingAverages },
-                           shipped: { store.movingAverages = Defaults.averageSet; IndicatorDefaults.clearAverages() })
+            defaultButtons
         }
         .padding(16)
         .frame(width: 470)
     }
-    #endif
 
-    private func binding<T>(_ id: UUID, _ kp: WritableKeyPath<MovingAverage, T>) -> Binding<T> {
-        Binding(get: { store.movingAverages.first { $0.id == id }?[keyPath: kp] ?? MovingAverage(kind: .sma, length: 1, colorHex: "")[keyPath: kp] },
-                set: { v in
-                    guard let i = store.movingAverages.firstIndex(where: { $0.id == id }) else { return }
-                    var m = store.movingAverages[i]; m[keyPath: kp] = v; store.movingAverages[i] = m.validated
-                })
-    }
-
-    @ViewBuilder private func row(_ ma: MovingAverage) -> some View {
+    @ViewBuilder private func macRow(_ p: [String: Any], _ id: UUID, _ r: [String: Any]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Toggle("", isOn: Binding(get: { !isHidden(ma.id) }, set: { _ in toggleHidden(ma.id) })).labelsHidden().checkboxStyle()
-                    .help("Show on the chart")
-                Picker("", selection: binding(ma.id, \.kind)) {
-                    ForEach(MovingAverage.Kind.allCases, id: \.self) { Text($0.title).tag($0) }
+                Toggle("", isOn: Binding(get: { !isHidden(id) }, set: { _ in toggleHidden(id) })).labelsHidden().checkboxStyle()
+                    .help(w(p, "show"))
+                Picker("", selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
+                    ForEach(options(p, "kinds"), id: \.value) { Text($0.title).tag($0.value) }
                 }
-                .labelsHidden().frame(width: Platform.isMac ? 190 : nil)
-                TextField("Length", value: binding(ma.id, \.length), format: .number)
+                .labelsHidden().frame(width: 190)
+                TextField(w(p, "length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
                     .frame(width: 56).multilineTextAlignment(.trailing)
-                    #if os(iOS)
-                    .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                    #endif
-                ColorPicker("", selection: Binding(get: { Color(hex: ma.colorHex) }, set: { binding(ma.id, \.colorHex).wrappedValue = $0.hexString }))
+                ColorPicker("", selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
                     .labelsHidden()
                 Spacer(minLength: 0)
-                Button(role: .destructive) { let mid = ma.id; removeAfterEditing { store.movingAverages.removeAll { $0.id == mid } } } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless).help("Remove")
+                Button(role: .destructive) { remove(id) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless).help(w(p, "remove"))
             }
             HStack(spacing: 10) {
-                Picker("Source", selection: Binding(get: { ma.source ?? .close }, set: { binding(ma.id, \.source).wrappedValue = $0 == .close ? nil : $0 })) {
-                    ForEach(PriceSource.allCases) { Text($0.title).tag($0) }
+                Picker(w(p, "source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
+                    ForEach(options(p, "sources"), id: \.value) { Text($0.title).tag($0.value) }
                 }
                 .fixedSize()
-                Stepper("Offset \(ma.offset ?? 0)", value: Binding(get: { ma.offset ?? 0 }, set: { binding(ma.id, \.offset).wrappedValue = $0 }), in: -500...500)
-                    .fixedSize().help("Bars to shift the line: positive to the right")
-                Stepper(String(format: "%g pt", ma.width ?? 1.2), value: Binding(get: { ma.width ?? 1.2 }, set: { binding(ma.id, \.width).wrappedValue = $0 }),
-                        in: 0.5...6, step: 0.5).fixedSize()
-                Toggle("Dashed", isOn: Binding(get: { ma.dashed == true }, set: { binding(ma.id, \.dashed).wrappedValue = $0 ? true : nil }))
+                stepper(p, r, id, "offset", text: "\(w(p, "offset")) \(r["offsetText"] as? String ?? "")")
+                    .fixedSize().help(w(p, "offsetHelp"))
+                stepper(p, r, id, "width", text: r["widthText"] as? String ?? "").fixedSize()
+                Toggle(w(p, "dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
                     .checkboxStyle().fixedSize()
             }
-            .font(.callout).padding(.leading, Platform.isMac ? 24 : 0)
+            .font(.callout).padding(.leading, 24)
         }
         .padding(.vertical, 2)
     }
+    #endif
 
-    private func add() {
-        let used = Set(store.movingAverages.map { $0.colorHex.uppercased() })
-        let color = Self.palette.first { !used.contains($0) } ?? Self.palette[store.movingAverages.count % Self.palette.count]
-        let next = (store.movingAverages.map(\.length).max() ?? 10) * 2
-        store.movingAverages.append(MovingAverage(kind: .ema, length: min(next, 500), colorHex: color))
+    /// Offset (bars) or width (points), within the core's range and step.
+    private func stepper(_ p: [String: Any], _ r: [String: Any], _ id: UUID, _ field: String, text: String) -> some View {
+        let rg = range(p, field)
+        let lo = rg.first ?? 0, hi = rg.count > 1 ? rg[1] : 1, step = rg.count > 2 ? rg[2] : 1
+        return Stepper(text, value: Binding(get: { (r[field] as? NSNumber)?.doubleValue ?? 0 }, set: { edit(id, field, $0) }),
+                       in: lo...hi, step: step)
     }
 }
 

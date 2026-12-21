@@ -74,15 +74,22 @@ fun ChartModel.toggleCollapsed(section: String) {
 /** prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every chart; none
  *  when the file has no such key. At start and after a sync. */
 fun ChartModel.loadStudyDefaults() {
-    applyPrefsAll(JSONObject().put("indicator.defaults", (rawPref("indicator.defaults") as? JSONObject) ?: JSONObject.NULL))
+    applyPrefsAll(JSONObject().put("indicator.defaults", (rawPref("indicator.defaults") as? JSONObject) ?: JSONObject.NULL)
+        .put("indicator.movingAverages", (rawPref("indicator.movingAverages") as? String) ?: JSONObject.NULL))
 }
 
 /** Writes the saved defaults a saveStudyDefault / resetStudy answer gives (none removes the key, as the Mac does) and
  *  gives them to every chart, so new indicators there start from them too. */
 fun ChartModel.setStudyDefaults(answer: String?) {
     val d = answer?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONObject("defaults")
-    setRawPref("indicator.defaults", d)
-    applyPrefsAll(JSONObject().put("indicator.defaults", d ?: JSONObject.NULL))
+    setFilePrefs(JSONObject().put("indicator.defaults", d ?: JSONObject.NULL))
+}
+
+/** Writes the prefs.json keys a command's answer gives ("prefs": key → value, null removes the key) and gives them to
+ *  every chart: the saved moving-average set of saveAveragesDefault / resetAverages. */
+fun ChartModel.setFilePrefs(prefs: JSONObject) {
+    prefs.keys().forEach { k -> setRawPref(k, prefs.opt(k).takeUnless { it == JSONObject.NULL }) }
+    applyPrefsAll(prefs)
 }
 
 /** Writes such a key (null removes it), keeping the rest of the file. */

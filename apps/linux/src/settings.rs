@@ -222,20 +222,7 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             row.connect_value_notify(move |x| send(json!(x.value()), None));
             g.add(&row);
         }
-        "choice" => {
-            let opts = r["options"].as_array().cloned().unwrap_or_default();
-            let titles: Vec<String> = opts.iter().map(|o| o["title"].as_str().unwrap_or_default().to_string()).collect();
-            let values: Vec<Value> = opts.iter().map(|o| o["value"].clone()).collect();
-            let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
-            let row = adw::ComboRow::builder().use_markup(false).title(label).model(&gtk::StringList::new(&refs)).build();
-            row.set_selected(values.iter().position(|v| *v == r["value"]).unwrap_or(0) as u32);
-            row.connect_selected_notify(move |x| {
-                if let Some(v) = values.get(x.selected() as usize) {
-                    send(v.clone(), None);
-                }
-            });
-            g.add(&row);
-        }
+        "choice" => g.add(&choice_row(label, &r["options"], &r["value"], move |v| send(v, None))),
         "line" => {
             let debug = std::env::var("CHARTIZER_POPUP").is_ok();
             let row = adw::ExpanderRow::builder().use_markup(false).title(label).show_enable_switch(true).enable_expansion(r["shown"] != false).build();
@@ -287,6 +274,22 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
         }
         _ => {}
     }
+}
+
+/// A combo row over the core's `[{value, title}]` options, showing the titles; `changed` gets the chosen value.
+fn choice_row(title: &str, options: &Value, current: &Value, changed: impl Fn(Value) + 'static) -> adw::ComboRow {
+    let opts = options.as_array().cloned().unwrap_or_default();
+    let titles: Vec<String> = opts.iter().map(|o| o["title"].as_str().unwrap_or_default().to_string()).collect();
+    let values: Vec<Value> = opts.iter().map(|o| o["value"].clone()).collect();
+    let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+    let row = adw::ComboRow::builder().use_markup(false).title(title).model(&gtk::StringList::new(&refs)).build();
+    row.set_selected(values.iter().position(|v| v == current).unwrap_or(0) as u32);
+    row.connect_selected_notify(move |x| {
+        if let Some(v) = values.get(x.selected() as usize) {
+            changed(v.clone());
+        }
+    });
+    row
 }
 
 /// A combo row over `names` that sends `key: name` for the indicator when changed.
@@ -541,108 +544,132 @@ fn fill_averages(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage) {
 
 fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups) {
     let (page, groups) = (page.clone(), groups.clone());
-        clear(&page, &mut groups.borrow_mut());
-        let kinds: Vec<String> = state.borrow_mut().s.command(&json!({"cmd":"maKinds"})).as_array().map(|a| a.iter().filter_map(|k| k.as_str().map(String::from)).collect()).unwrap_or_default();
-        let list = Rc::new(std::cell::RefCell::new(state.borrow_mut().s.command(&json!({"cmd":"averages"})).as_array().cloned().unwrap_or_default()));
-        let g = adw::PreferencesGroup::builder().title("Moving Averages").description("Drawn on the price chart, in this order.").build();
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text("Add Moving Average").build();
-        let reset = gtk::Button::builder().label("Reset to Defaults").css_classes(["flat"]).build();
-        actions.append(&reset);
-        actions.append(&add);
-        g.set_header_suffix(Some(&actions));
-        let push: Rc<dyn Fn(bool)> = {
-            let (state, ui, list, page2, groups2) = (state.clone(), ui.clone(), list.clone(), page.clone(), groups.clone());
-            Rc::new(move |structural| {
-                cmd(&state, &ui, json!({"cmd":"setAverages","averages":*list.borrow()}));
-                if structural {
-                    {
-                        let (state, ui, page, groups) = (state.clone(), ui.clone(), page2.clone(), groups2.clone());
-                        glib::idle_add_local_once(move || fill_averages_into(&state, &ui, &page, &groups));
-                    }
-                }
-            })
+    clear(&page, &mut groups.borrow_mut());
+    // The core's editor (averages_ui.rs): the Mac's rows, words and rules; every change goes back as a command and
+    // the page is drawn again when the list itself changed.
+    let pg = state.borrow_mut().s.command(&json!({"cmd": "averagesPage"}));
+    let refill: Rc<dyn Fn()> = {
+        let (state, ui, page, groups) = (state.clone(), ui.clone(), page.clone(), groups.clone());
+        Rc::new(move || {
+            let (state, ui, page, groups) = (state.clone(), ui.clone(), page.clone(), groups.clone());
+            glib::idle_add_local_once(move || fill_averages_into(&state, &ui, &page, &groups));
+        })
+    };
+    let run: Rc<dyn Fn(Value, bool)> = {
+        let (state, ui, refill) = (state.clone(), ui.clone(), refill.clone());
+        Rc::new(move |v: Value, structural: bool| {
+            let r = cmd(&state, &ui, v);
+            if r["prefs"].is_object() {
+                crate::prefs::set_file_prefs(&state, &r["prefs"]);
+            }
+            if structural {
+                refill();
+            }
+        })
+    };
+    let w = |k: &str| pg["words"][k].as_str().unwrap_or_default().to_string();
+    let g = adw::PreferencesGroup::builder().title(pg["title"].as_str().unwrap_or_default()).description(pg["empty"].as_str().or(pg["help"].as_str()).unwrap_or_default()).build();
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let d = &pg["defaults"];
+    let save_default = gtk::Button::builder().label(d["save"].as_str().unwrap_or_default()).css_classes(["flat"]).tooltip_text(d["saveHelp"].as_str().unwrap_or_default()).build();
+    let to_mine = gtk::Button::builder().label(d["mineTitle"].as_str().unwrap_or_default()).css_classes(["flat"]).visible(d["mine"].is_string()).build();
+    let to_shipped = gtk::Button::builder().label(d["shipped"].as_str().unwrap_or_default()).css_classes(["flat"]).build();
+    let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    menu.append(&to_mine);
+    menu.append(&to_shipped);
+    let popover = gtk::Popover::builder().child(&menu).build();
+    let reset = gtk::MenuButton::builder().label(d["reset"].as_str().unwrap_or_default()).css_classes(["flat"]).tooltip_text(d["resetHelp"].as_str().unwrap_or_default()).popover(&popover).build();
+    let add = gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text(pg["add"].as_str().unwrap_or_default()).build();
+    actions.append(&save_default);
+    actions.append(&reset);
+    actions.append(&add);
+    g.set_header_suffix(Some(&actions));
+    {
+        let (run, saved, to_mine) = (run.clone(), d["saved"].as_str().unwrap_or_default().to_string(), to_mine.clone());
+        save_default.connect_clicked(move |b| {
+            run(json!({"cmd": "saveAveragesDefault"}), false);
+            b.set_label(&saved);
+            to_mine.set_visible(true);
+        });
+    }
+    for (button, to) in [(&to_mine, "mine"), (&to_shipped, "shipped")] {
+        let (run, popover) = (run.clone(), popover.clone());
+        button.connect_clicked(move |_| {
+            popover.popdown();
+            run(json!({"cmd": "resetAverages", "to": to}), true);
+        });
+    }
+    {
+        let run = run.clone();
+        add.connect_clicked(move |_| run(json!({"cmd": "averageAdd"}), true));
+    }
+    let rows = pg["rows"].as_array().cloned().unwrap_or_default();
+    for (i, ma) in rows.iter().enumerate() {
+        let id = ma["id"].as_str().unwrap_or_default().to_string();
+        let row = adw::ExpanderRow::builder().use_markup(false).title(ma["title"].as_str().unwrap_or_default()).show_enable_switch(true)
+            .enable_expansion(ma["shown"] != false).build();
+        let set: Rc<dyn Fn(&str, Value)> = {
+            let (run, id) = (run.clone(), id.clone());
+            // A new name in the title (type, length, source, offset) needs the page again; other values don't.
+            Rc::new(move |field: &str, value: Value| run(json!({"cmd": "averagesEdit", "id": id, "field": field, "value": value}), matches!(field, "kind" | "length" | "source" | "offset")))
         };
-        let n = list.borrow().len();
-        for i in 0..n {
-            let ma = list.borrow()[i].clone();
-            let title = |m: &Value| format!("{} {}", m["kind"].as_str().unwrap_or(""), m["length"]);
-            let row = adw::ExpanderRow::builder().use_markup(false).title(title(&ma)).build();
-            let set: Rc<dyn Fn(&str, Value)> = {
-                let (list, push, row) = (list.clone(), push.clone(), row.clone());
-                Rc::new(move |k: &str, v: Value| {
-                    list.borrow_mut()[i][k] = v;
-                    row.set_title(&title(&list.borrow()[i]));
-                    push(false);
-                })
-            };
-            let color = {
-                let set = set.clone();
-                color_button(ma["colorHex"].as_str().unwrap_or("#2962FF"), move |c| set("colorHex", json!(c)))
-            };
-            let del = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text("Remove").build();
-            {
-                let (list, push) = (list.clone(), push.clone());
-                del.connect_clicked(move |_| {
-                    list.borrow_mut().remove(i);
-                    push(true);
-                });
-            }
-            row.add_prefix(&color);
-            row.add_suffix(&del);
-            {
-                let set = set.clone();
-                row.add_row(&combo("Type", kinds.clone(), ma["kind"].as_str(), move |k| set("kind", json!(k))));
-            }
-            let len = adw::SpinRow::builder().use_markup(false).title("Length").adjustment(&gtk::Adjustment::new(ma["length"].as_f64().unwrap_or(20.0), 1.0, 2000.0, 1.0, 10.0, 0.0)).build();
-            {
-                let set = set.clone();
-                len.connect_value_notify(move |r| set("length", json!(r.value() as u64)));
-            }
-            row.add_row(&len);
-            {
-                let set = set.clone();
-                let sources: Vec<String> = ["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"].iter().map(|s| s.to_string()).collect();
-                row.add_row(&combo("Source", sources, Some(ma["source"].as_str().unwrap_or("close")), move |s| set("source", json!(s))));
-            }
-            let off = adw::SpinRow::builder().use_markup(false).title("Offset").adjustment(&gtk::Adjustment::new(ma["offset"].as_f64().unwrap_or(0.0), -500.0, 500.0, 1.0, 10.0, 0.0)).build();
-            {
-                let set = set.clone();
-                off.connect_value_notify(move |r| set("offset", json!(r.value() as i64)));
-            }
-            row.add_row(&off);
-            let width = adw::SpinRow::builder().use_markup(false).title("Width").digits(1).adjustment(&gtk::Adjustment::new(ma["width"].as_f64().unwrap_or(1.2), 0.5, 6.0, 0.5, 1.0, 0.0)).build();
-            {
-                let set = set.clone();
-                width.connect_value_notify(move |r| set("width", json!(r.value())));
-            }
-            row.add_row(&width);
-            let dashed = adw::SwitchRow::builder().use_markup(false).title("Dashed").active(ma["dashed"].as_bool().unwrap_or(false)).build();
-            {
-                let set = set.clone();
-                dashed.connect_active_notify(move |r| set("dashed", json!(r.is_active())));
-            }
-            row.add_row(&dashed);
-            row.set_expanded(i == 0 && std::env::var("CHARTIZER_POPUP").is_ok());
-            g.add(&row);
-        }
         {
-            let (list, push) = (list.clone(), push.clone());
-            add.connect_clicked(move |_| {
-                list.borrow_mut().push(json!({"kind":"SMA","length":20,"colorHex":"#2962FF"}));
-                push(true);
-            });
+            let set = set.clone();
+            row.connect_enable_expansion_notify(move |x| set("shown", json!(x.enables_expansion())));
         }
+        let color = {
+            let set = set.clone();
+            color_button(ma["color"].as_str().unwrap_or("#2962FF"), move |c| set("color", json!(c)))
+        };
+        color.set_tooltip_text(Some(&w("color")));
+        let del = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(w("remove")).build();
         {
-            let (state, ui, page2, groups2) = (state.clone(), ui.clone(), page.clone(), groups.clone());
-            reset.connect_clicked(move |_| {
-                cmd(&state, &ui, json!({"cmd":"resetAverages"}));
-                {
-                    let (state, ui, page, groups) = (state.clone(), ui.clone(), page2.clone(), groups2.clone());
-                    glib::idle_add_local_once(move || fill_averages_into(&state, &ui, &page, &groups));
-                }
-            });
+            let (run, id) = (run.clone(), id.clone());
+            del.connect_clicked(move |_| run(json!({"cmd": "averageRemove", "id": id}), true));
         }
-        page.add(&g);
-        groups.borrow_mut().push(g);
+        row.add_prefix(&color);
+        row.add_suffix(&del);
+        {
+            let set = set.clone();
+            row.add_row(&choice_row(&w("type"), &pg["kinds"], &ma["kind"], move |v| set("kind", v)));
+        }
+        let r = &pg["ranges"];
+        let rf = |k: &str, i: usize| r[k][i].as_f64().unwrap_or(0.0);
+        let spin = |title: String, value: f64, k: &str, step: f64, digits: u32| {
+            adw::SpinRow::builder().use_markup(false).title(title).digits(digits).adjustment(&gtk::Adjustment::new(value, rf(k, 0), rf(k, 1), step, 10.0 * step, 0.0)).build()
+        };
+        let len = spin(w("length"), ma["length"].as_f64().unwrap_or(20.0), "length", 1.0, 0);
+        {
+            let set = set.clone();
+            len.connect_value_notify(move |x| set("length", json!(x.value())));
+        }
+        row.add_row(&len);
+        {
+            let set = set.clone();
+            row.add_row(&choice_row(&w("source"), &pg["sources"], &ma["source"], move |v| set("source", v)));
+        }
+        let off = spin(w("offset"), ma["offset"].as_f64().unwrap_or(0.0), "offset", 1.0, 0);
+        off.set_subtitle(&w("offsetHelp"));
+        {
+            let set = set.clone();
+            off.connect_value_notify(move |x| set("offset", json!(x.value())));
+        }
+        row.add_row(&off);
+        let width = spin(w("width"), ma["width"].as_f64().unwrap_or(1.2), "width", rf("width", 2), 1);
+        {
+            let set = set.clone();
+            width.connect_value_notify(move |x| set("width", json!(x.value())));
+        }
+        row.add_row(&width);
+        let dashed = adw::SwitchRow::builder().use_markup(false).title(w("dashed")).active(ma["dashed"] == true).build();
+        {
+            let set = set.clone();
+            dashed.connect_active_notify(move |x| set("dashed", json!(x.is_active())));
+        }
+        row.add_row(&dashed);
+        row.set_expanded(i == 0 && std::env::var("CHARTIZER_POPUP").is_ok());
+        g.add(&row);
+    }
+    page.add(&g);
+    groups.borrow_mut().push(g);
 }

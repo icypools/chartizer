@@ -406,6 +406,9 @@ pub struct Prefs {
     /// answer (removed when empty, as the Mac does), so a stale copy never overwrites another device's or AI
     /// control's save.
     pub indicator_defaults: Map<String, Value>,
+    /// "indicator.movingAverages": the person's saved moving-average set (the Mac's JSONEncoder text), used by "To My
+    /// Default" and when "Moving Averages" is added. Read here but not in `to_json`, as `indicator_defaults`.
+    pub averages_default: Option<String>,
 }
 
 impl Default for Prefs {
@@ -433,6 +436,7 @@ impl Default for Prefs {
             hidden: vec![],
             layers: vec![],
             indicator_defaults: Map::new(),
+            averages_default: None,
         }
     }
 }
@@ -499,6 +503,11 @@ impl Prefs {
         match v.get("indicator.defaults") {
             Some(Value::Object(o)) => self.indicator_defaults = o.iter().filter(|(_, t)| t.is_string()).map(|(k, t)| (k.clone(), t.clone())).collect(),
             Some(Value::Null) => self.indicator_defaults.clear(),
+            _ => {}
+        }
+        match v.get("indicator.movingAverages") {
+            Some(Value::String(t)) => self.averages_default = Some(t.clone()),
+            Some(Value::Null) => self.averages_default = None,
             _ => {}
         }
         if let Some(a) = v.get("tf.favorites").and_then(Value::as_array) {

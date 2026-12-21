@@ -308,7 +308,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var drawState by mutableStateOf(JSONObject())
     /** Compare symbols with colors and changes, and the scale (Session::command "compares"). */
     var compares by mutableStateOf(JSONObject())
-    var maKinds = listOf<String>()
 
     /** A core command (Session::command); null while a load holds the chart. */
     fun command(o: JSONObject): String? {
@@ -349,7 +348,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     }
 
     fun loadSettings(extra: String?) {
-        maKinds = cmd("maKinds")?.let { org.json.JSONArray(it) }?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
         val saved = readUser(settingsFile)
         listOfNotNull(saved, extra).forEach { t -> runCatching { JSONObject(t) }.getOrNull()?.optJSONObject("zoom")?.let { zoom = it } }
         listOfNotNull(saved, extra).forEach { s -> runCatching { JSONObject(s) }.getOrNull()?.let { cmd("applySettings", "settings" to it) } }
