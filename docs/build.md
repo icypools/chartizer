@@ -23,6 +23,13 @@ the same commands as CI, and say what is missing when this machine can't build i
 the repository (never the installed app, your settings or anything tracked by git); `core` is `core/target`, `all`
 is every app, the core and `dist`.
 
+Automatic cleanup keeps build caches from filling the disk: `scripts/auto-clean.sh` (Mac and the Linux VM, every two
+hours) and `scripts/auto-clean.ps1` (the Windows VM, daily) clear a checkout's build output after 3 days without a
+build, its debug builds once `core/target` passes 4 GB, and on the Mac stale DerivedData, test simulators, unused
+simulator runtimes, old Homebrew downloads and the stopped emulator's snapshots. The VMs TRIM their disks, so their
+disk files on the Mac shrink too. `--dry-run` shows what a run would remove. Set it up with
+`scripts/auto-clean-install.sh mac|linux|windows|all` (`remove` takes the Mac's job away).
+
 ## Mac and iPhone
 
 The Swift package is `apps/apple`; the scripts run from the repository root. The Mac app runs on macOS 14+ (Apple
