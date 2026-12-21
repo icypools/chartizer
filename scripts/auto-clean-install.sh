@@ -47,7 +47,13 @@ linux() {
 
 windows() {
   scp -q "$HERE/auto-clean.ps1" chartizer-win:auto-clean.ps1
-  ssh chartizer-win 'schtasks /create /f /tn "Chartizer auto-clean" /sc daily /st 04:00 /ru SYSTEM /rl HIGHEST /tr "powershell -NoProfile -ExecutionPolicy Bypass -File C:\Users\dev\auto-clean.ps1 >> C:\Users\dev\auto-clean.log 2>&1"' >/dev/null
+  # Task Scheduler's defaults refuse to start on battery (the VM reports the Mac's) and drop a run the VM was off for.
+  ssh chartizer-win 'powershell -NoProfile -Command -' <<'EOF'
+$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Users\dev\auto-clean.ps1'
+$t = New-ScheduledTaskTrigger -Daily -At 4am
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+Register-ScheduledTask -TaskName 'Chartizer auto-clean' -Action $a -Trigger $t -Settings $s -User SYSTEM -RunLevel Highest -Force | Out-Null
+EOF
   echo "windows: scheduled task daily at 04:00"
 }
 

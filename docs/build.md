@@ -27,7 +27,7 @@ Automatic cleanup keeps build caches from filling the disk: `scripts/auto-clean.
 hours) and `scripts/auto-clean.ps1` (the Windows VM, daily) clear a checkout's build output after 3 days without a
 build, its debug builds once `core/target` passes 4 GB, and on the Mac stale DerivedData, test simulators, unused
 simulator runtimes, old Homebrew downloads and the stopped emulator's snapshots. The VMs TRIM their disks, so their
-disk files on the Mac shrink too. `--dry-run` shows what a run would remove. Set it up with
+disk files on the Mac shrink too. A Mac or Linux run that meets a build waits up to 90 minutes for a gap. `--dry-run` shows what a run would remove. Set it up with
 `scripts/auto-clean-install.sh mac|linux|windows|all` (`remove` takes the Mac's job away).
 
 ## Mac and iPhone

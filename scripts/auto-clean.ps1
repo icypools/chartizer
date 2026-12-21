@@ -5,9 +5,11 @@
 # For each copy of the repository in the user's folder: untouched for 3 days, all its build output goes (core\target,
 # the app's bin and obj); otherwise, once core\target passes 4 GB, the debug builds go. Also: temp files older than
 # two days and, on Sundays, Windows' superseded components (DISM). Skipped while cargo, rustc or MSBuild runs.
+# Writes to auto-clean.log beside it: a scheduled task has no shell, so `>>` in its command line doesn't redirect.
 param([switch]$DryRun, [int]$StaleDays = 3, [int]$CapGB = 4)
 $ErrorActionPreference = 'SilentlyContinue'
-function Log($m) { "{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $m }
+$LogFile = Join-Path $PSScriptRoot 'auto-clean.log'
+function Log($m) { $l = "{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $m; $l; Add-Content $LogFile $l }
 function Drop($p) { if (Test-Path $p) { Log "removing $p"; if (-not $DryRun) { Remove-Item $p -Recurse -Force } } }
 function SizeGB($p) { (Get-ChildItem $p -Recurse -Force -File | Measure-Object Length -Sum).Sum / 1GB }
 

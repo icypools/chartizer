@@ -11,7 +11,8 @@
 # chartizer-* test simulators, shut-down simulators over 2 GB unused for 3 days (erased), simulator runtimes not
 # used for 30 days, Homebrew downloads older than a week and, while the Android emulator is stopped,
 # its AVD snapshots. Never touches sources, settings, VM disks or anything a running build is using: if cargo,
-# rustc, xcodebuild, swift-build, Gradle or the emulator is busy, the run is skipped and the next one tries again.
+# rustc, xcodebuild, swift-build or Gradle is busy, the run waits up to CHARTIZER_WAIT_MIN minutes (default 90) for a gap,
+# then leaves it to the next one.
 set -uo pipefail
 DRY=0; [[ ${1:-} == --dry-run ]] && DRY=1
 STALE_DAYS=${CHARTIZER_STALE_DAYS:-3}
@@ -20,9 +21,19 @@ REPO=$(cd "$(dirname "$0")/.." && pwd -P)
 log() { echo "$(date '+%F %T') $*"; }
 run() { if ((DRY)); then log "would run: $*"; else "$@"; fi }
 
-busy=$(pgrep -lx 'cargo|rustc|xcodebuild|swift-build|swift-frontend|MSBuild' 2>/dev/null; \
-  pgrep -lf 'GradleWrapperMain|org.gradle.launcher.GradleMain' 2>/dev/null)
-if [[ -n "$busy" ]]; then log "a build is running, skipped: $(echo "$busy" | awk '{print $2}' | sort -u | tr '\n' ' ')"; exit 0; fi
+busy() {
+  { pgrep -lx 'cargo|rustc|xcodebuild|swift-build|swift-frontend|MSBuild'
+    pgrep -lf 'GradleWrapperMain|org.gradle.launcher.GradleMain'; } 2>/dev/null | awk '{print $2}' | sort -u | tr '\n' ' '
+}
+# On a day of back-to-back builds most runs would land on one, so wait for a gap (30 quiet seconds) before giving up.
+deadline=$((SECONDS + ${CHARTIZER_WAIT_MIN:-90} * 60)); waited=0
+while :; do
+  b=$(busy)
+  if [[ -z "$b" ]]; then sleep $((DRY ? 0 : 30)); b=$(busy); [[ -z "$b" ]] && break; fi
+  if ((DRY || SECONDS >= deadline)); then log "a build is running, skipped: $b"; exit 0; fi
+  ((waited)) || log "a build is running, waiting for it: $b"
+  waited=1; sleep 20
+done
 
 checkouts() {
   if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
