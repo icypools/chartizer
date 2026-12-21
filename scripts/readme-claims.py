@@ -474,7 +474,7 @@ def main():
     check("F3", "presets-35", f3)
 
     def f3b():
-        m.call("build_strategy", {"symbol": "SPY", "preset": "Iron condor"}, 120)
+        m.call("build_strategy", {"symbol": "SPY", "preset": "Iron Condor"}, 120)
         time.sleep(3)
         m.call("save_strategy", {"name": "CI condor"})
         ls = m.call("list_strategies")

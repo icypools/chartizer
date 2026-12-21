@@ -277,7 +277,7 @@ fn swift_int(s: &str) -> Option<i64> {
 
 /// CustomTheme.apply(_:to:) on a ChartTheme as Swift encodes it, in the order Swift's dictionary gave the colors:
 /// sets colors by key ("background", "ma1"…"ma8", "series1"…"series15"); returns the keys it didn't take.
-/// CustomThemes.uniqueName: "My theme", "My theme 2"… among the custom themes' names and the built-in families'.
+/// CustomThemes.uniqueName: "My Theme", "My Theme 2"… among the custom themes' names and the built-in families'.
 pub(crate) fn theme_unique_name(names: &[String], base: &str) -> String {
     let taken: Vec<String> = names.iter().chain(theme::families().iter().map(|f| &f.name)).map(|n| n.to_lowercase()).collect();
     let (mut n, mut k) = (base.to_string(), 2);

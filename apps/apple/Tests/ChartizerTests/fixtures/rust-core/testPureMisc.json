@@ -29,19 +29,19 @@
       "n" : 18
     },
     "strategy.entryCost" : {
-      "h" : "7530fe5e439b42af",
+      "h" : "de7cfbf1cc86a1af",
       "n" : 140
     },
     "strategy.greeks" : {
-      "h" : "5d46a55f8f0eff7e",
+      "h" : "5506662752dd5afe",
       "n" : 700
     },
     "strategy.pnl" : {
-      "h" : "10b29c014c71eea1",
+      "h" : "e3c2726142992121",
       "n" : 700
     },
     "strategy.value" : {
-      "h" : "edd53e02d94b0af6",
+      "h" : "42caa53ba1b734f6",
       "n" : 700
     },
     "vwap.visible" : {
@@ -53,6 +53,6 @@
       "n" : 4
     }
   },
-  "now" : 1797175254,
+  "now" : 1797822661,
   "zone" : "America\/New_York"
 }

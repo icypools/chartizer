@@ -272,7 +272,7 @@ fn ported_commands() {
     keep(&mut state, &r);
 
     // Options builder (demo chains).
-    let b = run(None, &json!({"command": "build_strategy", "args": {"symbol": "SPY", "preset": "Iron condor"}, "state": state}));
+    let b = run(None, &json!({"command": "build_strategy", "args": {"symbol": "SPY", "preset": "Iron Condor"}, "state": state}));
     assert_eq!(b["ok"], true, "{b}");
     assert_eq!(b["result"]["legs"].as_array().unwrap().len(), 4);
     assert!(b["result"]["net"].as_str().unwrap().starts_with("credit"), "{b}");

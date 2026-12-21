@@ -68,7 +68,7 @@ shot financials-dividends --es popup financials-dividends
 shot financials-statements --es popup financials-statements
 shot curve-crude --es symbol "$(q 'CL1!')" --es popup curve --es overlays "$(q '1M,1Y')"
 shot options-chain --es popup options
-shot options-condor --es popup "$(q 'options:Iron condor')"
+shot options-condor --es popup "$(q 'options:Iron Condor')"
 shot portfolios --es popup portfolios
 shot settings-tab --es tab settings
 shot settings-zones --es tab settings --es popup zones
@@ -134,8 +134,8 @@ shot index-feed-perp --es symbol NAS100 --es interval 1h --es index_feed perp
 # a saved strategy (Saved menu open), the payoff zoomed in, and the title's symbol switcher.
 shot options-columns --es popup options-columns
 shot options-chain-columns --es popup options --es raw_prefs "$(q '{"options.columns.phone":["iv","delta","bid","ask"],"options.strikes":6}')"
-shot options-saved --es popup "$(q 'options:Iron condor|save=Weekly condor')"
-shot options-payoff-zoom --es popup "$(q 'options:Bull call spread|zoom=0.4')"
+shot options-saved --es popup "$(q 'options:Iron Condor|save=Weekly condor')"
+shot options-payoff-zoom --es popup "$(q 'options:Bull Call Spread|zoom=0.4')"
 shot financials-switcher --es popup financials --es panel_search 1
 # A tapped line, volume or pane: selected (drawn stronger) with its Remove / Hide bar; Arrange all, front to back.
 shot select-volume --es select_series volume
@@ -239,7 +239,7 @@ shot c11-dividend-card "${LIVE[@]}" --es symbol AAPL --es interval D --es events
 shot d1-magnet-11-tools --es popup draw-tools
 shot i1-levels-edit --es studies RSI --es popup studies
 timeout 10 adb logcat -c || true
-shot f3-strategy-presets --es popup "$(q 'options:Iron condor|presets=1')"
+shot f3-strategy-presets --es popup "$(q 'options:Iron Condor|presets=1')"
 timeout 10 adb logcat -d -s Chartizer:I | grep 'strategy presets' > "$OUT/f3-strategy-presets.txt" || true
 # S7: quiet when idle. A live 1m BTC chart with the core's request log on (net_log): requests in 60 s in front, then
 # in 60 s after Home (the app in the background), counted from files/net.log; the second should be 0 or near it.

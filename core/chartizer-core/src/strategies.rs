@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let t = r#"[{"created":"2024-01-02T03:04:05+01:00","id":"11111111-2222-4333-8444-555555555555","legs":[{"expiry":"2024-03-15T20:00:00Z","id":"aaaaaaaa-2222-4333-8444-555555555555","iv":0.25,"kind":"C","price":4.5,"quantity":-1,"strike":450}],"model":"bsm","multiplier":100,"name":"Short call","rate":0.045,"symbol":"SPY","yield":0,"extra":1}]"#;
+        let t = r#"[{"created":"2024-01-02T03:04:05+01:00","id":"11111111-2222-4333-8444-555555555555","legs":[{"expiry":"2024-03-15T20:00:00Z","id":"aaaaaaaa-2222-4333-8444-555555555555","iv":0.25,"kind":"C","price":4.5,"quantity":-1,"strike":450}],"model":"bsm","multiplier":100,"name":"Short Call","rate":0.045,"symbol":"SPY","yield":0,"extra":1}]"#;
         let l = parse(t).unwrap();
         assert_eq!(l[0].created, 1704161045);
         let out = to_text(&l);

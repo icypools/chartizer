@@ -2126,7 +2126,7 @@ mod tests {
         let r = run(None, &json!({"command": "get_option_chain", "args": {"symbol": "SPY", "strikes": 3}, "state": {"demo": true}}));
         assert_eq!(r["ok"], true, "{r}");
         // get_payoff reads the builder's strategy (build_strategy sets it).
-        let r = run(None, &json!({"command": "build_strategy", "args": {"symbol": "SPY", "preset": "Iron condor", "open": false}, "state": {"demo": true}}));
+        let r = run(None, &json!({"command": "build_strategy", "args": {"symbol": "SPY", "preset": "Iron Condor", "open": false}, "state": {"demo": true}}));
         assert_eq!(r["ok"], true, "{r}");
         let r = run(None, &json!({"command": "get_payoff", "args": {"points": 5, "days_forward": 3}, "state": {"demo": true}}));
         assert_eq!(r["result"]["legs"].as_array().unwrap().len(), 4, "{r}");
@@ -2317,7 +2317,7 @@ fn theme_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 let s = ctx.s.as_ref().map(|s| s.prefs.light_theme.clone()).unwrap_or_default();
                 theme::families().iter().find(|f| f.light == s).map(|f| f.id.clone()).unwrap_or_else(|| "paper".into())
             });
-            let t = edit_custom(|c| c.create(&a.str("name").unwrap_or_else(|| "My theme".into()), &from));
+            let t = edit_custom(|c| c.create(&a.str("name").unwrap_or_else(|| "My Theme".into()), &from));
             let mut ignored = vec![];
             for (dark, k) in [(false, "light"), (true, "dark")] {
                 let m = colors(&a.0[k]);

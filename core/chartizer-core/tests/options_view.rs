@@ -85,7 +85,7 @@ fn chain_two_sided_and_strategy_marks() {
     let last = one["rows"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["strike"].as_f64(), Some(k));
     assert!(last["put"].is_null());
-    let s = ov::build_preset(presets::named("Long straddle").unwrap(), &c, None, 1, NOW);
+    let s = ov::build_preset(presets::named("Long Straddle").unwrap(), &c, None, 1, NOW);
     let v = ov::chain(&c, &ChainOptions::default(), Some(&s), NOW);
     let row = &v["rows"][v["atmIndex"].as_u64().unwrap() as usize];
     assert_eq!(row["call"]["inStrategy"], true);
@@ -114,7 +114,7 @@ fn preset_shapes() {
     let build = |n: &str| ov::build_preset(presets::named(n).unwrap(), &c, None, 1, NOW);
     let atm = c.atm_strike().unwrap();
 
-    let lc = build("Long call");
+    let lc = build("Long Call");
     assert_eq!(lc.legs[0].strike, atm);
     assert_eq!(lc.legs[0].price, c.call(atm).unwrap().ask.unwrap(), "bought at the ask");
     let a = lc.analyze(c.underlying, NOW, 0.0, None, 241);
@@ -122,7 +122,7 @@ fn preset_shapes() {
     assert!((a.max_loss.unwrap() + a.cost).abs() < 1e-6);
     assert_eq!(a.breakevens.len(), 1);
 
-    let ic = build("Iron condor");
+    let ic = build("Iron Condor");
     let ks: Vec<f64> = ic.legs.iter().map(|l| l.strike).collect();
     assert!(ks.windows(2).all(|w| w[0] < w[1]), "{ks:?}");
     // The short strikes are near the 20 delta.
@@ -134,18 +134,18 @@ fn preset_shapes() {
     assert!(a.max_profit.is_some() && a.max_loss.is_some());
     assert_eq!(a.breakevens.len(), 2);
 
-    let cc = build("Covered call");
+    let cc = build("Covered Call");
     assert_eq!(cc.legs[0].kind, LegKind::Underlying);
     assert_eq!(cc.legs[0].quantity, 100);
     assert_eq!(cc.legs[0].strike, c.underlying);
 
-    let st = build("Long straddle");
+    let st = build("Long Straddle");
     let v = ov::strategy_json(&st);
     assert_eq!(v["legs"][0]["kind"], "C");
     assert_eq!(v["legs"][1]["kindName"], "Put");
     assert_eq!(v["legs"][0]["quantityText"], "+1");
     // Without the later chain, a calendar's back leg is priced by the model 28 days out.
-    let cal = build("Call calendar");
+    let cal = build("Call Calendar");
     assert_eq!(cal.legs[1].expiry, c.expiry + 28.0 * 86400.0);
 }
 
@@ -173,7 +173,7 @@ fn legs_from_json() {
 #[test]
 fn payoff_stats_and_draw_list() {
     let c = ov::demo("SPY", None, NOW);
-    let s = ov::build_preset(presets::named("Long straddle").unwrap(), &c, None, 1, NOW);
+    let s = ov::build_preset(presets::named("Long Straddle").unwrap(), &c, None, 1, NOW);
     let (v, ops) = ov::payoff(&s, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, Some(200.0));
     assert_eq!(v["costLabel"], "Net debit");
     assert!(v["costText"].as_str().unwrap().starts_with('$'));
@@ -203,7 +203,7 @@ fn payoff_stats_and_draw_list() {
     assert_eq!(v2["daysForward"], 10.0);
     assert_eq!(v2["ivShiftText"], "+20%");
     assert_ne!(v2["dateLabel"], "Today");
-    let bp = ov::build_preset(presets::named("Bull put spread (credit)").unwrap(), &c, None, 1, NOW);
+    let bp = ov::build_preset(presets::named("Bull Put Spread (Credit)").unwrap(), &c, None, 1, NOW);
     let (v3, _) = ov::payoff(&bp, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, None);
     assert_eq!(v3["costLabel"], "Net credit");
     assert!(v3["maxProfit"].as_f64().unwrap() > 0.0 && v3["maxLoss"].as_f64().unwrap() < 0.0);
@@ -216,7 +216,7 @@ fn presets_menu() {
     assert_eq!(groups.len(), presets::GROUPS.len());
     let n: usize = groups.iter().map(|g| g["presets"].as_array().unwrap().len()).sum();
     assert_eq!(n, presets::PRESETS.len());
-    assert_eq!(groups[0]["presets"][0]["name"], "Long call");
+    assert_eq!(groups[0]["presets"][0]["name"], "Long Call");
 }
 
 #[test]

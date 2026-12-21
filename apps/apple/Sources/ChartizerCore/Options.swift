@@ -352,23 +352,23 @@ extension OptionStrategy {
 /// Ready-made strategies built around the money of a chain, in groups (the Strategies menu and `list_strategy_presets`).
 enum StrategyPreset: String, CaseIterable, Identifiable {
     // Single legs
-    case longCall = "Long call", longPut = "Long put", shortCall = "Short call", shortPut = "Short put (cash-secured)"
+    case longCall = "Long Call", longPut = "Long Put", shortCall = "Short Call", shortPut = "Short Put (Cash-Secured)"
     // With shares
-    case coveredCall = "Covered call", protectivePut = "Protective put", collar = "Collar"
+    case coveredCall = "Covered Call", protectivePut = "Protective Put", collar = "Collar"
     // Vertical spreads
-    case bullCall = "Bull call spread", bearPut = "Bear put spread", bullPut = "Bull put spread (credit)", bearCall = "Bear call spread (credit)"
+    case bullCall = "Bull Call Spread", bearPut = "Bear Put Spread", bullPut = "Bull Put Spread (Credit)", bearCall = "Bear Call Spread (Credit)"
     // Volatility
-    case straddle = "Long straddle", strangle = "Long strangle", shortStraddle = "Short straddle", shortStrangle = "Short strangle"
+    case straddle = "Long Straddle", strangle = "Long Strangle", shortStraddle = "Short Straddle", shortStrangle = "Short Strangle"
     case strip = "Strip", strap = "Strap"
     // Butterflies and condors
-    case ironCondor = "Iron condor", reverseIronCondor = "Reverse iron condor", ironButterfly = "Iron butterfly"
-    case butterfly = "Call butterfly", putButterfly = "Put butterfly", brokenWing = "Broken-wing butterfly", condor = "Call condor"
+    case ironCondor = "Iron Condor", reverseIronCondor = "Reverse Iron Condor", ironButterfly = "Iron Butterfly"
+    case butterfly = "Call Butterfly", putButterfly = "Put Butterfly", brokenWing = "Broken-Wing Butterfly", condor = "Call Condor"
     // Ratios
-    case callRatio = "Call ratio spread", putRatio = "Put ratio spread", callBackspread = "Call backspread", putBackspread = "Put backspread"
+    case callRatio = "Call Ratio Spread", putRatio = "Put Ratio Spread", callBackspread = "Call Backspread", putBackspread = "Put Backspread"
     // Synthetics and combos
-    case syntheticLong = "Synthetic long", syntheticShort = "Synthetic short", riskReversal = "Risk reversal", jadeLizard = "Jade lizard"
+    case syntheticLong = "Synthetic Long", syntheticShort = "Synthetic Short", riskReversal = "Risk Reversal", jadeLizard = "Jade Lizard"
     // Time spreads
-    case calendar = "Call calendar", putCalendar = "Put calendar", diagonal = "Call diagonal"
+    case calendar = "Call Calendar", putCalendar = "Put Calendar", diagonal = "Call Diagonal"
     var id: String { rawValue }
 
     /// The core's table (presets.rs), read once.
@@ -417,7 +417,7 @@ enum StrategyPreset: String, CaseIterable, Identifiable {
     /// Without the target deltas (older callers).
     var shape: [(LegKind, Int, Int, Bool)] { legs.map { ($0.0, $0.1, $0.2, $0.3) } }
 
-    /// By name: exact ("Iron condor", "iron_condor"), then a prefix, then without "long " (presets.rs).
+    /// By name: exact ("Iron Condor", "iron_condor"), then a prefix, then without "long " (presets.rs).
     static func named(_ s: String) -> StrategyPreset? {
         (RustCore.call("optNamed", ["s": s])?["r"] as? String).flatMap(StrategyPreset.init(rawValue:))
     }

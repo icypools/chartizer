@@ -209,7 +209,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "export_theme" => return Ok(json!(theme_export(&t.custom[t.custom_index(&a.need("theme")?)?]))),
         "create_theme" => {
             let fam = a.str("from").and_then(|f| t.family(&f)).or_else(|| t.family(&t.showing())).or_else(|| first_builtin(&t)).ok_or("No theme")?;
-            let i = t.create(&a.str("name").unwrap_or_else(|| "My theme".into()), &fam);
+            let i = t.create(&a.str("name").unwrap_or_else(|| "My Theme".into()), &fam);
             let id = s(&t.custom[i]["id"]).to_string();
             t.pick_family(&id);
             let unknown = t.apply(i, a);

@@ -182,14 +182,14 @@ Desktop "options-chain" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options" }
 Desktop "options-columns" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_COLUMNS = "1" }
 Remove-Item "$env:APPDATA\Chartizer\prefs.json" -ErrorAction SilentlyContinue
 # An agent builds a strategy: the Options dialog shows it; saved, then listed in the Saved menu.
-Desktop "options-agent-built" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options-agent"; CHARTIZER_OPTIONS_PRESET = "Bull call spread"; CHARTIZER_OPTIONS_SAVE = "Test spread" }
+Desktop "options-agent-built" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options-agent"; CHARTIZER_OPTIONS_PRESET = "Bull Call Spread"; CHARTIZER_OPTIONS_SAVE = "Test spread" }
 Desktop "options-saved-menu" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_SAVED = "1" }
 if (-not ((Get-Content "$env:APPDATA\Chartizer\strategies.json" -Raw) -match 'Test spread')) { Write-Host "::error::strategy not saved"; $script:failed = $true }
 Remove-Item "$env:APPDATA\Chartizer\strategies.json" -ErrorAction SilentlyContinue
-Desktop "options-payoff-zoomed" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron condor"; CHARTIZER_PAYOFF_ZOOM = "5" }
+Desktop "options-payoff-zoomed" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron Condor"; CHARTIZER_PAYOFF_ZOOM = "5" }
 # A panel's title switches the symbol: the switcher open over Financials.
 Desktop "panel-switcher" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "financials"; CHARTIZER_PANEL_SWITCH = "1" }
-Desktop "options-condor-dark" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron condor"; CHARTIZER_DARK = "1" }
+Desktop "options-condor-dark" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron Condor"; CHARTIZER_DARK = "1" }
 Desktop "portfolios" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "portfolios" }
 Desktop "compare-flyout" @{ CHARTIZER_DEMO = "1"; CHARTIZER_COMPARE = "QQQ,AAPL/MSFT"; CHARTIZER_POPUP = "compare" }
 # Settings sync through a folder: on for this run (not saved), synced once with a temp folder.

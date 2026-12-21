@@ -647,9 +647,9 @@ impl CustomThemes {
         self.themes.iter().flat_map(|t| [&t.light, &t.dark]).find(|t| t.id == id)
     }
 
-    /// A unique name: "My theme", "My theme 2"… (also unlike the built-in families).
+    /// A unique name: "My Theme", "My theme 2"… (also unlike the built-in families).
     pub fn unique_name(&self, base: &str, except: Option<&str>) -> String {
-        let base = if base.trim().is_empty() { "My theme" } else { base.trim() };
+        let base = if base.trim().is_empty() { "My Theme" } else { base.trim() };
         let taken = |n: &str| {
             let l = n.to_lowercase();
             families().iter().any(|f| f.name.to_lowercase() == l) || self.themes.iter().any(|t| Some(t.id.as_str()) != except && t.name.to_lowercase() == l)

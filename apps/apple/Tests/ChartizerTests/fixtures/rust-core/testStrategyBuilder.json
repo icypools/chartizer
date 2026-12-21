@@ -17,19 +17,19 @@
       "n" : 27
     },
     "strat.futures.legs" : {
-      "h" : "bd5ccb28103e6a52",
+      "h" : "c73ecbc175a4a812",
       "n" : 315
     },
     "strat.groups" : {
-      "h" : "cc79ad2d02e9104f",
+      "h" : "67a94abf8a1930cf",
       "n" : 1
     },
     "strat.later" : {
-      "h" : "59a6d9fc0035e24d",
+      "h" : "8480832fc426d4cd",
       "n" : 4060
     },
     "strat.named" : {
-      "h" : "123c446f6444c693",
+      "h" : "4d8e9573ee90b053",
       "n" : 189
     },
     "strat.niceStep" : {
@@ -37,11 +37,11 @@
       "n" : 431
     },
     "strat.preset" : {
-      "h" : "51ad6b29b20fd7fc",
+      "h" : "7e479f2d98c3a8fc",
       "n" : 35
     },
     "strat.preset.legs" : {
-      "h" : "4ce007bada1cedb1",
+      "h" : "cd3c473fb1f11c2b",
       "n" : 8120
     },
     "strat.realizedVol" : {
@@ -61,14 +61,6 @@
       "n" : 1160
     }
   },
-  "changed" : {
-    "strat.preset.legs" : {
-      "commit" : "9989273",
-      "h" : "58d0c359e8c68dab",
-      "n" : 8120,
-      "why" : "Options presets keep all their legs on an overnight chain (9989273): the delta pick also counts contracts with a last trade, and strikes stay distinct"
-    }
-  },
-  "now" : 1797200267,
+  "now" : 1797822665,
   "zone" : "America\/New_York"
 }

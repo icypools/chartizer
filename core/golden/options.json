@@ -1,43 +1,43 @@
 {
   "lookups" : [
     {
-      "name" : "Iron condor",
+      "name" : "Iron Condor",
       "q" : "iron condor"
     },
     {
-      "name" : "Iron condor",
+      "name" : "Iron Condor",
       "q" : "Iron_Condor"
     },
     {
-      "name" : "Iron condor",
+      "name" : "Iron Condor",
       "q" : "iron-condor"
     },
     {
-      "name" : "Call butterfly",
+      "name" : "Call Butterfly",
       "q" : "call"
     },
     {
-      "name" : "Put butterfly",
+      "name" : "Put Butterfly",
       "q" : "put"
     },
     {
-      "name" : "Long straddle",
+      "name" : "Long Straddle",
       "q" : "straddle"
     },
     {
-      "name" : "Short call",
+      "name" : "Short Call",
       "q" : "short"
     },
     {
-      "name" : "Bull call spread",
+      "name" : "Bull Call Spread",
       "q" : "bull"
     },
     {
-      "name" : "Covered call",
+      "name" : "Covered Call",
       "q" : "covered call"
     },
     {
-      "name" : "Jade lizard",
+      "name" : "Jade Lizard",
       "q" : "jade"
     },
     {
@@ -45,11 +45,11 @@
       "q" : "nope"
     },
     {
-      "name" : "Long call",
+      "name" : "Long Call",
       "q" : ""
     },
     {
-      "name" : "Broken-wing butterfly",
+      "name" : "Broken-Wing Butterfly",
       "q" : "broken wing butterfly"
     },
     {
@@ -57,16 +57,16 @@
       "q" : "STRIP"
     },
     {
-      "name" : "Long call",
+      "name" : "Long Call",
       "q" : "long"
     },
     {
-      "name" : "Put calendar",
+      "name" : "Put Calendar",
       "q" : "put calendar"
     },
     {
-      "name" : "Short put (cash-secured)",
-      "q" : "Short put (cash-secured)"
+      "name" : "Short Put (Cash-Secured)",
+      "q" : "Short Put (Cash-Secured)"
     }
   ],
   "ncdf" : [
@@ -330,7 +330,7 @@
           null
         ]
       ],
-      "name" : "Long call"
+      "name" : "Long Call"
     },
     {
       "blurb" : "Bearish; risk limited to the premium",
@@ -345,7 +345,7 @@
           null
         ]
       ],
-      "name" : "Long put"
+      "name" : "Long Put"
     },
     {
       "blurb" : "Bearish to flat; collects premium, unlimited risk",
@@ -360,7 +360,7 @@
           0.29999999999999999
         ]
       ],
-      "name" : "Short call"
+      "name" : "Short Call"
     },
     {
       "blurb" : "Bullish to flat; collects premium, may buy the shares",
@@ -375,7 +375,7 @@
           0.29999999999999999
         ]
       ],
-      "name" : "Short put (cash-secured)"
+      "name" : "Short Put (Cash-Secured)"
     },
     {
       "blurb" : "Own the shares, sell an out-of-the-money call for income",
@@ -397,7 +397,7 @@
           0.29999999999999999
         ]
       ],
-      "name" : "Covered call"
+      "name" : "Covered Call"
     },
     {
       "blurb" : "Own the shares, buy a put as insurance",
@@ -419,7 +419,7 @@
           0.29999999999999999
         ]
       ],
-      "name" : "Protective put"
+      "name" : "Protective Put"
     },
     {
       "blurb" : "Shares with a bought put paid for by a sold call",
@@ -470,7 +470,7 @@
           0.29999999999999999
         ]
       ],
-      "name" : "Bull call spread"
+      "name" : "Bull Call Spread"
     },
     {
       "blurb" : "Moderately bearish debit spread",
@@ -492,7 +492,7 @@
           0.29999999999999999
         ]
       ],
-      "name" : "Bear put spread"
+      "name" : "Bear Put Spread"
     },
     {
       "blurb" : "Bullish credit spread below the price",
@@ -514,7 +514,7 @@
           0.14999999999999999
         ]
       ],
-      "name" : "Bull put spread (credit)"
+      "name" : "Bull Put Spread (Credit)"
     },
     {
       "blurb" : "Bearish credit spread above the price",
@@ -536,7 +536,7 @@
           0.14999999999999999
         ]
       ],
-      "name" : "Bear call spread (credit)"
+      "name" : "Bear Call Spread (Credit)"
     },
     {
       "blurb" : "A big move either way; buys both at the money",
@@ -558,7 +558,7 @@
           null
         ]
       ],
-      "name" : "Long straddle"
+      "name" : "Long Straddle"
     },
     {
       "blurb" : "A big move either way, cheaper than a straddle",
@@ -580,7 +580,7 @@
           0.25
         ]
       ],
-      "name" : "Long strangle"
+      "name" : "Long Strangle"
     },
     {
       "blurb" : "Price stays put; collects the most premium",
@@ -602,7 +602,7 @@
           null
         ]
       ],
-      "name" : "Short straddle"
+      "name" : "Short Straddle"
     },
     {
       "blurb" : "Price stays in a range; wider than a short straddle",
@@ -624,7 +624,7 @@
           0.20000000000000001
         ]
       ],
-      "name" : "Short strangle"
+      "name" : "Short Strangle"
     },
     {
       "blurb" : "A big move, more likely down (2 puts, 1 call)",
@@ -704,7 +704,7 @@
           0.10000000000000001
         ]
       ],
-      "name" : "Iron condor"
+      "name" : "Iron Condor"
     },
     {
       "blurb" : "A move out of the range, limited risk",
@@ -740,7 +740,7 @@
           0.10000000000000001
         ]
       ],
-      "name" : "Reverse iron condor"
+      "name" : "Reverse Iron Condor"
     },
     {
       "blurb" : "Pinned near the price, credit with limited risk",
@@ -776,7 +776,7 @@
           0.20000000000000001
         ]
       ],
-      "name" : "Iron butterfly"
+      "name" : "Iron Butterfly"
     },
     {
       "blurb" : "Pinned near the middle strike, cheap debit",
@@ -805,7 +805,7 @@
           null
         ]
       ],
-      "name" : "Call butterfly"
+      "name" : "Call Butterfly"
     },
     {
       "blurb" : "Same as a call butterfly, with puts",
@@ -834,7 +834,7 @@
           null
         ]
       ],
-      "name" : "Put butterfly"
+      "name" : "Put Butterfly"
     },
     {
       "blurb" : "Butterfly with a wider upper wing: little or no risk below",
@@ -863,7 +863,7 @@
           null
         ]
       ],
-      "name" : "Broken-wing butterfly"
+      "name" : "Broken-Wing Butterfly"
     },
     {
       "blurb" : "Range-bound debit spread with calls",
@@ -899,7 +899,7 @@
           null
         ]
       ],
-      "name" : "Call condor"
+      "name" : "Call Condor"
     },
     {
       "blurb" : "Mildly bullish; sells two calls for each one bought",
@@ -921,7 +921,7 @@
           0.25
         ]
       ],
-      "name" : "Call ratio spread"
+      "name" : "Call Ratio Spread"
     },
     {
       "blurb" : "Mildly bearish; sells two puts for each one bought",
@@ -943,7 +943,7 @@
           0.25
         ]
       ],
-      "name" : "Put ratio spread"
+      "name" : "Put Ratio Spread"
     },
     {
       "blurb" : "Strongly bullish; buys two calls for each one sold",
@@ -965,7 +965,7 @@
           0.25
         ]
       ],
-      "name" : "Call backspread"
+      "name" : "Call Backspread"
     },
     {
       "blurb" : "Strongly bearish; buys two puts for each one sold",
@@ -987,7 +987,7 @@
           0.25
         ]
       ],
-      "name" : "Put backspread"
+      "name" : "Put Backspread"
     },
     {
       "blurb" : "Acts like owning shares",
@@ -1009,7 +1009,7 @@
           null
         ]
       ],
-      "name" : "Synthetic long"
+      "name" : "Synthetic Long"
     },
     {
       "blurb" : "Acts like shorting shares",
@@ -1031,7 +1031,7 @@
           null
         ]
       ],
-      "name" : "Synthetic short"
+      "name" : "Synthetic Short"
     },
     {
       "blurb" : "Bullish: sells a put to buy a call",
@@ -1053,7 +1053,7 @@
           0.25
         ]
       ],
-      "name" : "Risk reversal"
+      "name" : "Risk Reversal"
     },
     {
       "blurb" : "Short put plus a bear call spread; no risk above",
@@ -1082,7 +1082,7 @@
           0.14999999999999999
         ]
       ],
-      "name" : "Jade lizard"
+      "name" : "Jade Lizard"
     },
     {
       "blurb" : "Price stays near the strike; sells near, buys later",
@@ -1104,7 +1104,7 @@
           null
         ]
       ],
-      "name" : "Call calendar"
+      "name" : "Call Calendar"
     },
     {
       "blurb" : "Same as a call calendar, with puts",
@@ -1126,7 +1126,7 @@
           null
         ]
       ],
-      "name" : "Put calendar"
+      "name" : "Put Calendar"
     },
     {
       "blurb" : "Calendar with a higher short strike: mildly bullish",
@@ -1148,7 +1148,7 @@
           null
         ]
       ],
-      "name" : "Call diagonal"
+      "name" : "Call Diagonal"
     }
   ],
   "pricing" : [
@@ -82310,7 +82310,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd66008e2503b9c",
-      "preset" : "Long call",
+      "preset" : "Long Call",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -82717,7 +82717,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd600bed6d0cef2",
-      "preset" : "Long call",
+      "preset" : "Long Call",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -82944,7 +82944,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe0e857e89e8f4b",
-      "preset" : "Long call",
+      "preset" : "Long Call",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -83171,7 +83171,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd2a65380aae99e",
-      "preset" : "Long call",
+      "preset" : "Long Call",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -83761,7 +83761,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd6955cf242dc6b",
-      "preset" : "Long put",
+      "preset" : "Long Put",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -84168,7 +84168,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd6a8342d31a2f6",
-      "preset" : "Long put",
+      "preset" : "Long Put",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -84395,7 +84395,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fbdd771da8f0fda",
-      "preset" : "Long put",
+      "preset" : "Long Put",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -84622,7 +84622,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd35037a2b667a4",
-      "preset" : "Long put",
+      "preset" : "Long Put",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -85212,7 +85212,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fec89bc0d10046c",
-      "preset" : "Short call",
+      "preset" : "Short Call",
       "prices" : [
         "4055400000000000",
         "40554aaaaaaaaaab",
@@ -85619,7 +85619,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fec7c490feeb8c6",
-      "preset" : "Short call",
+      "preset" : "Short Call",
       "prices" : [
         "4055400000000000",
         "40556aaaaaaaaaab",
@@ -85846,7 +85846,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fece0f66aa5305f",
-      "preset" : "Short call",
+      "preset" : "Short Call",
       "prices" : [
         "4055e33333333333",
         "40560ba06d3a06d3",
@@ -86073,7 +86073,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fee584d9bb5e75f",
-      "preset" : "Short call",
+      "preset" : "Short Call",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -86663,7 +86663,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fec7d6a84f7ef45",
-      "preset" : "Short put (cash-secured)",
+      "preset" : "Short Put (Cash-Secured)",
       "prices" : [
         "4052c00000000000",
         "4052caaaaaaaaaab",
@@ -87070,7 +87070,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fec323e26d8a740",
-      "preset" : "Short put (cash-secured)",
+      "preset" : "Short Put (Cash-Secured)",
       "prices" : [
         "4052c00000000000",
         "4052eaaaaaaaaaab",
@@ -87297,7 +87297,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fefa6e461db60bf",
-      "preset" : "Short put (cash-secured)",
+      "preset" : "Short Put (Cash-Secured)",
       "prices" : [
         "4052a33333333333",
         "4052d206d3a06d3a",
@@ -87524,7 +87524,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fee529d57e5f88c",
-      "preset" : "Short put (cash-secured)",
+      "preset" : "Short Put (Cash-Secured)",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -88122,7 +88122,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe08178e52d9dba",
-      "preset" : "Covered call",
+      "preset" : "Covered Call",
       "prices" : [
         "4055400000000000",
         "40554aaaaaaaaaab",
@@ -88537,7 +88537,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe02d5205bb3b6b",
-      "preset" : "Covered call",
+      "preset" : "Covered Call",
       "prices" : [
         "4055400000000000",
         "40556aaaaaaaaaab",
@@ -88772,7 +88772,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe828da855f2626",
-      "preset" : "Covered call",
+      "preset" : "Covered Call",
       "prices" : [
         "4055e33333333333",
         "40560ba06d3a06d3",
@@ -89007,7 +89007,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe084683e5c8d93",
-      "preset" : "Covered call",
+      "preset" : "Covered Call",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -89605,7 +89605,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fdf8b61eb66a04c",
-      "preset" : "Protective put",
+      "preset" : "Protective Put",
       "prices" : [
         "4052c00000000000",
         "4052caaaaaaaaaab",
@@ -90020,7 +90020,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdefcdbcd52c8b8",
-      "preset" : "Protective put",
+      "preset" : "Protective Put",
       "prices" : [
         "4052c00000000000",
         "4052eaaaaaaaaaab",
@@ -90255,7 +90255,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe642e10830fbac",
-      "preset" : "Protective put",
+      "preset" : "Protective Put",
       "prices" : [
         "4052a33333333333",
         "4052d206d3a06d3a",
@@ -90490,7 +90490,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fdf47986b08d6f2",
-      "preset" : "Protective put",
+      "preset" : "Protective Put",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -92603,7 +92603,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd71012c4e1e350",
-      "preset" : "Bull call spread",
+      "preset" : "Bull Call Spread",
       "prices" : [
         "4055400000000000",
         "40554c0000000000",
@@ -93018,7 +93018,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd6ccac4e8a78d8",
-      "preset" : "Bull call spread",
+      "preset" : "Bull Call Spread",
       "prices" : [
         "4055400000000000",
         "4055700000000000",
@@ -93253,7 +93253,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdf16e4827a6f94",
-      "preset" : "Bull call spread",
+      "preset" : "Bull Call Spread",
       "prices" : [
         "4055233333333333",
         "40555428f5c28f5c",
@@ -93488,7 +93488,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd3e2d3b350325e",
-      "preset" : "Bull call spread",
+      "preset" : "Bull Call Spread",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -94086,7 +94086,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd7899ced9030c0",
-      "preset" : "Bear put spread",
+      "preset" : "Bear Put Spread",
       "prices" : [
         "4051800000000000",
         "40518c0000000000",
@@ -94501,7 +94501,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd7a3efa57755da",
-      "preset" : "Bear put spread",
+      "preset" : "Bear Put Spread",
       "prices" : [
         "4051800000000000",
         "4051b00000000000",
@@ -94736,7 +94736,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fc539b84cf3d3ce",
-      "preset" : "Bear put spread",
+      "preset" : "Bear Put Spread",
       "prices" : [
         "4051633333333333",
         "4051975c28f5c28f",
@@ -94971,7 +94971,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd46a4a3c713a96",
-      "preset" : "Bear put spread",
+      "preset" : "Bear Put Spread",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -95569,7 +95569,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe9ebf9697b4715",
-      "preset" : "Bull put spread (credit)",
+      "preset" : "Bull Put Spread (Credit)",
       "prices" : [
         "4050400000000000",
         "40504d5555555555",
@@ -95984,7 +95984,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe98f8b7504a634",
-      "preset" : "Bull put spread (credit)",
+      "preset" : "Bull Put Spread (Credit)",
       "prices" : [
         "4050400000000000",
         "4050755555555555",
@@ -96219,7 +96219,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3feede9faa208656",
-      "preset" : "Bull put spread (credit)",
+      "preset" : "Bull Put Spread (Credit)",
       "prices" : [
         "4050233333333333",
         "40505cb17e4b17e4",
@@ -96454,7 +96454,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3febe2cb674c1310",
-      "preset" : "Bull put spread (credit)",
+      "preset" : "Bull Put Spread (Credit)",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -97052,7 +97052,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe978a9133c0bc2",
-      "preset" : "Bear call spread (credit)",
+      "preset" : "Bear Call Spread (Credit)",
       "prices" : [
         "4055400000000000",
         "40554d5555555555",
@@ -97467,7 +97467,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe981f733e11827",
-      "preset" : "Bear call spread (credit)",
+      "preset" : "Bear Call Spread (Credit)",
       "prices" : [
         "4055400000000000",
         "4055755555555555",
@@ -97702,7 +97702,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe75afd2fdb2ab6",
-      "preset" : "Bear call spread (credit)",
+      "preset" : "Bear Call Spread (Credit)",
       "prices" : [
         "4055e33333333333",
         "4056164b17e4b17e",
@@ -97937,7 +97937,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3febcab52b63fb81",
-      "preset" : "Bear call spread (credit)",
+      "preset" : "Bear Call Spread (Credit)",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -98536,7 +98536,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fdb79d8b43ed240",
-      "preset" : "Long straddle",
+      "preset" : "Long Straddle",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -98952,7 +98952,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdb31efff12c57b",
-      "preset" : "Long straddle",
+      "preset" : "Long Straddle",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -99188,7 +99188,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd3439b833cff22",
-      "preset" : "Long straddle",
+      "preset" : "Long Straddle",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -99424,7 +99424,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd1b24a09c7113e",
-      "preset" : "Long straddle",
+      "preset" : "Long Straddle",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -100023,7 +100023,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fc93a5454488a16",
-      "preset" : "Long strangle",
+      "preset" : "Long Strangle",
       "prices" : [
         "4052c00000000000",
         "4052cd5555555555",
@@ -100439,7 +100439,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fc95f5deb8270aa",
-      "preset" : "Long strangle",
+      "preset" : "Long Strangle",
       "prices" : [
         "4052c00000000000",
         "4052f55555555555",
@@ -100675,7 +100675,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fb8c740e9e6b43f",
-      "preset" : "Long strangle",
+      "preset" : "Long Strangle",
       "prices" : [
         "4052a33333333333",
         "4052d97e4b17e4b1",
@@ -100911,7 +100911,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fb706b7cbcf22e2",
-      "preset" : "Long strangle",
+      "preset" : "Long Strangle",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -101510,7 +101510,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe25bb6595f35d8",
-      "preset" : "Short straddle",
+      "preset" : "Short Straddle",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -101926,7 +101926,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe267be3bfd972d",
-      "preset" : "Short straddle",
+      "preset" : "Short Straddle",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -102162,7 +102162,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe727df9ff7efe5",
-      "preset" : "Short straddle",
+      "preset" : "Short Straddle",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -102398,7 +102398,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe71192640f1010",
-      "preset" : "Short straddle",
+      "preset" : "Short Straddle",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -102997,7 +102997,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3feab10389562eb2",
-      "preset" : "Short strangle",
+      "preset" : "Short Strangle",
       "prices" : [
         "4052c00000000000",
         "4052cd5555555555",
@@ -103413,7 +103413,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fea63117861dc88",
-      "preset" : "Short strangle",
+      "preset" : "Short Strangle",
       "prices" : [
         "4052c00000000000",
         "4052f55555555555",
@@ -103649,7 +103649,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fed4ec580e0fd44",
-      "preset" : "Short strangle",
+      "preset" : "Short Strangle",
       "prices" : [
         "4052a33333333333",
         "4052d97e4b17e4b1",
@@ -103885,7 +103885,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fedb7e9db1a6c3b",
-      "preset" : "Short strangle",
+      "preset" : "Short Strangle",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -107474,7 +107474,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3feacd915cf0a8f5",
-      "preset" : "Iron condor",
+      "preset" : "Iron Condor",
       "prices" : [
         "4046800000000000",
         "4046baaaaaaaaaab",
@@ -107906,7 +107906,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fea801bd23e2769",
-      "preset" : "Iron condor",
+      "preset" : "Iron Condor",
       "prices" : [
         "4046800000000000",
         "40476aaaaaaaaaab",
@@ -108158,7 +108158,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fed714ea4cc7cfe",
-      "preset" : "Iron condor",
+      "preset" : "Iron Condor",
       "prices" : [
         "4046800000000000",
         "40476aaaaaaaaaab",
@@ -108410,7 +108410,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fedb2e6938dde47",
-      "preset" : "Iron condor",
+      "preset" : "Iron Condor",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -109025,7 +109025,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fc70a0b97a76f0a",
-      "preset" : "Reverse iron condor",
+      "preset" : "Reverse Iron Condor",
       "prices" : [
         "4046800000000000",
         "4046baaaaaaaaaab",
@@ -109457,7 +109457,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fc7017ebe280009",
-      "preset" : "Reverse iron condor",
+      "preset" : "Reverse Iron Condor",
       "prices" : [
         "4046800000000000",
         "40476aaaaaaaaaab",
@@ -109709,7 +109709,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fb63f0a1e46a41c",
-      "preset" : "Reverse iron condor",
+      "preset" : "Reverse Iron Condor",
       "prices" : [
         "4046800000000000",
         "40476aaaaaaaaaab",
@@ -109961,7 +109961,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fb3bd8eb4839c1a",
-      "preset" : "Reverse iron condor",
+      "preset" : "Reverse Iron Condor",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -110576,7 +110576,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fdee8524741cadc",
-      "preset" : "Iron butterfly",
+      "preset" : "Iron Butterfly",
       "prices" : [
         "4050c00000000000",
         "4050d1999999999a",
@@ -111008,7 +111008,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fde46ad4b1494d2",
-      "preset" : "Iron butterfly",
+      "preset" : "Iron Butterfly",
       "prices" : [
         "4050c00000000000",
         "4051066666666666",
@@ -111260,7 +111260,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe30743dee742e8",
-      "preset" : "Iron butterfly",
+      "preset" : "Iron Butterfly",
       "prices" : [
         "4050c00000000000",
         "4051066666666666",
@@ -111512,7 +111512,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe3c79686c93548",
-      "preset" : "Iron butterfly",
+      "preset" : "Iron Butterfly",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -112119,7 +112119,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe0f1f39cb07660",
-      "preset" : "Call butterfly",
+      "preset" : "Call Butterfly",
       "prices" : [
         "4052c00000000000",
         "4052cd5555555555",
@@ -112543,7 +112543,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe09d9a0ffe46d6",
-      "preset" : "Call butterfly",
+      "preset" : "Call Butterfly",
       "prices" : [
         "4052c00000000000",
         "4052f55555555555",
@@ -112787,7 +112787,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe3f9eb9cd8ef88",
-      "preset" : "Call butterfly",
+      "preset" : "Call Butterfly",
       "prices" : [
         "4052a33333333333",
         "4052d97e4b17e4b1",
@@ -113031,7 +113031,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe5111305a5a91b",
-      "preset" : "Call butterfly",
+      "preset" : "Call Butterfly",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -113638,7 +113638,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe0811cc0fd572d",
-      "preset" : "Put butterfly",
+      "preset" : "Put Butterfly",
       "prices" : [
         "4052c00000000000",
         "4052cd5555555555",
@@ -114062,7 +114062,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe02d6879db9f04",
-      "preset" : "Put butterfly",
+      "preset" : "Put Butterfly",
       "prices" : [
         "4052c00000000000",
         "4052f55555555555",
@@ -114306,7 +114306,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe47147d35198e9",
-      "preset" : "Put butterfly",
+      "preset" : "Put Butterfly",
       "prices" : [
         "4052a33333333333",
         "4052d97e4b17e4b1",
@@ -114550,7 +114550,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe4dcab59e0b880",
-      "preset" : "Put butterfly",
+      "preset" : "Put Butterfly",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -115157,7 +115157,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe1606a2d1a85b2",
-      "preset" : "Broken-wing butterfly",
+      "preset" : "Broken-Wing Butterfly",
       "prices" : [
         "4052000000000000",
         "405211999999999a",
@@ -115581,7 +115581,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe147ba40fb0a85",
-      "preset" : "Broken-wing butterfly",
+      "preset" : "Broken-Wing Butterfly",
       "prices" : [
         "4052000000000000",
         "4052466666666666",
@@ -115825,7 +115825,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe5d45724ec421b",
-      "preset" : "Broken-wing butterfly",
+      "preset" : "Broken-Wing Butterfly",
       "prices" : [
         "4052000000000000",
         "4052466666666666",
@@ -116069,7 +116069,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe5c48d4eddf01c",
-      "preset" : "Broken-wing butterfly",
+      "preset" : "Broken-Wing Butterfly",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -116684,7 +116684,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe4c492d62fca5d",
-      "preset" : "Call condor",
+      "preset" : "Call Condor",
       "prices" : [
         "4050c00000000000",
         "4050d1999999999a",
@@ -117116,7 +117116,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe469c0fd14ff82",
-      "preset" : "Call condor",
+      "preset" : "Call Condor",
       "prices" : [
         "4050c00000000000",
         "4051066666666666",
@@ -117368,7 +117368,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe8a31ade5f4b41",
-      "preset" : "Call condor",
+      "preset" : "Call Condor",
       "prices" : [
         "4050c00000000000",
         "4051066666666666",
@@ -117620,7 +117620,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe8e61ea780d340",
-      "preset" : "Call condor",
+      "preset" : "Call Condor",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -118219,7 +118219,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd401553bb3d41e",
-      "preset" : "Call ratio spread",
+      "preset" : "Call Ratio Spread",
       "prices" : [
         "4055400000000000",
         "40554c0000000000",
@@ -118635,7 +118635,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd3c8787533e41e",
-      "preset" : "Call ratio spread",
+      "preset" : "Call Ratio Spread",
       "prices" : [
         "4055400000000000",
         "4055700000000000",
@@ -118871,7 +118871,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdb0408020bbd66",
-      "preset" : "Call ratio spread",
+      "preset" : "Call Ratio Spread",
       "prices" : [
         "4055233333333333",
         "40555428f5c28f5c",
@@ -119107,7 +119107,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd04cb0ef76a958",
-      "preset" : "Call ratio spread",
+      "preset" : "Call Ratio Spread",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -119706,7 +119706,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd6a0f7319a7e6c",
-      "preset" : "Put ratio spread",
+      "preset" : "Put Ratio Spread",
       "prices" : [
         "4051800000000000",
         "40518c0000000000",
@@ -120122,7 +120122,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd7669fcb437913",
-      "preset" : "Put ratio spread",
+      "preset" : "Put Ratio Spread",
       "prices" : [
         "4051800000000000",
         "4051b00000000000",
@@ -120358,7 +120358,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fbe7b44b9b6845a",
-      "preset" : "Put ratio spread",
+      "preset" : "Put Ratio Spread",
       "prices" : [
         "4051633333333333",
         "4051975c28f5c28f",
@@ -120594,7 +120594,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fd4434fe1f5ed87",
-      "preset" : "Put ratio spread",
+      "preset" : "Put Ratio Spread",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -121193,7 +121193,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe484750f303fdb",
-      "preset" : "Call backspread",
+      "preset" : "Call Backspread",
       "prices" : [
         "4055400000000000",
         "40554c0000000000",
@@ -121609,7 +121609,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe453d33d3585f3",
-      "preset" : "Call backspread",
+      "preset" : "Call Backspread",
       "prices" : [
         "4055400000000000",
         "4055700000000000",
@@ -121845,7 +121845,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdea9719df3e086",
-      "preset" : "Call backspread",
+      "preset" : "Call Backspread",
       "prices" : [
         "4055233333333333",
         "40555428f5c28f5c",
@@ -122081,7 +122081,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe5c0276e1838b5",
-      "preset" : "Call backspread",
+      "preset" : "Call Backspread",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -122680,7 +122680,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe42b51190595fd",
-      "preset" : "Put backspread",
+      "preset" : "Put Backspread",
       "prices" : [
         "4051800000000000",
         "40518c0000000000",
@@ -123096,7 +123096,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe4213a8931473a",
-      "preset" : "Put backspread",
+      "preset" : "Put Backspread",
       "prices" : [
         "4051800000000000",
         "4051b00000000000",
@@ -123332,7 +123332,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3feaf0cc0431d009",
-      "preset" : "Put backspread",
+      "preset" : "Put Backspread",
       "prices" : [
         "4051633333333333",
         "4051975c28f5c28f",
@@ -123568,7 +123568,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe5b2bfd3c0af55",
-      "preset" : "Put backspread",
+      "preset" : "Put Backspread",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -124166,7 +124166,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fdfb620860596a4",
-      "preset" : "Synthetic long",
+      "preset" : "Synthetic Long",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -124581,7 +124581,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdfcb4f1b6e16fc",
-      "preset" : "Synthetic long",
+      "preset" : "Synthetic Long",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -124816,7 +124816,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe5df7d12884062",
-      "preset" : "Synthetic long",
+      "preset" : "Synthetic Long",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -125051,7 +125051,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fdfc6c71bcab5a0",
-      "preset" : "Synthetic long",
+      "preset" : "Synthetic Long",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -125649,7 +125649,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fe27f6e73a0dc8a",
-      "preset" : "Synthetic short",
+      "preset" : "Synthetic Short",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -126064,7 +126064,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe2b1672484613b",
-      "preset" : "Synthetic short",
+      "preset" : "Synthetic Short",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -126299,7 +126299,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd94ae99adc2949",
-      "preset" : "Synthetic short",
+      "preset" : "Synthetic Short",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -126534,7 +126534,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe39af64c99c407",
-      "preset" : "Synthetic short",
+      "preset" : "Synthetic Short",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -127132,7 +127132,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fb39390b329ecc0",
-      "preset" : "Risk reversal",
+      "preset" : "Risk Reversal",
       "prices" : [
         "4052c00000000000",
         "4052cd5555555555",
@@ -127547,7 +127547,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fb3f37fd1a0e430",
-      "preset" : "Risk reversal",
+      "preset" : "Risk Reversal",
       "prices" : [
         "4052c00000000000",
         "4052f55555555555",
@@ -127782,7 +127782,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fb167c841bca1a0",
-      "preset" : "Risk reversal",
+      "preset" : "Risk Reversal",
       "prices" : [
         "4052a33333333333",
         "4052d97e4b17e4b1",
@@ -128017,7 +128017,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fa05b58ece46ae0",
-      "preset" : "Risk reversal",
+      "preset" : "Risk Reversal",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -128624,7 +128624,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fea26496aec243c",
-      "preset" : "Jade lizard",
+      "preset" : "Jade Lizard",
       "prices" : [
         "4052000000000000",
         "405211999999999a",
@@ -129048,7 +129048,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe9d5a77d164225",
-      "preset" : "Jade lizard",
+      "preset" : "Jade Lizard",
       "prices" : [
         "4052000000000000",
         "4052466666666666",
@@ -129292,7 +129292,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fece4ff7f1534a4",
-      "preset" : "Jade lizard",
+      "preset" : "Jade Lizard",
       "prices" : [
         "4052000000000000",
         "4052466666666666",
@@ -129536,7 +129536,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fed3ec9c60a324e",
-      "preset" : "Jade lizard",
+      "preset" : "Jade Lizard",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -130135,7 +130135,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd951e0071588cc",
-      "preset" : "Call calendar",
+      "preset" : "Call Calendar",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -130551,7 +130551,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fddc6b4342a4f2a",
-      "preset" : "Call calendar",
+      "preset" : "Call Calendar",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -130787,7 +130787,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd311a92eac3a85",
-      "preset" : "Call calendar",
+      "preset" : "Call Calendar",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -131023,7 +131023,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fdfc28b47778266",
-      "preset" : "Call calendar",
+      "preset" : "Call Calendar",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -131622,7 +131622,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fd98974f622b712",
-      "preset" : "Put calendar",
+      "preset" : "Put Calendar",
       "prices" : [
         "4055400000000000",
         "4055480000000000",
@@ -132038,7 +132038,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fddeb1ea22ac66f",
-      "preset" : "Put calendar",
+      "preset" : "Put Calendar",
       "prices" : [
         "4055400000000000",
         "4055600000000000",
@@ -132274,7 +132274,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fd48874be4805f6",
-      "preset" : "Put calendar",
+      "preset" : "Put Calendar",
       "prices" : [
         "4055233333333333",
         "4055475c28f5c28f",
@@ -132510,7 +132510,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fe001af42c4e821",
-      "preset" : "Put calendar",
+      "preset" : "Put Calendar",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",
@@ -133108,7 +133108,7 @@
       "multiplier" : "4059000000000000",
       "points" : 241,
       "pop" : "3fde4f28a20bfcda",
-      "preset" : "Call diagonal",
+      "preset" : "Call Diagonal",
       "prices" : [
         "4055400000000000",
         "40554aaaaaaaaaab",
@@ -133523,7 +133523,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fdfe06b617aa0a4",
-      "preset" : "Call diagonal",
+      "preset" : "Call Diagonal",
       "prices" : [
         "4055400000000000",
         "40556aaaaaaaaaab",
@@ -133758,7 +133758,7 @@
       "multiplier" : "4059000000000000",
       "points" : 61,
       "pop" : "3fe3b0514ed8649a",
-      "preset" : "Call diagonal",
+      "preset" : "Call Diagonal",
       "prices" : [
         "4055233333333333",
         "40554ed3a06d3a07",
@@ -133993,7 +133993,7 @@
       "multiplier" : "4049000000000000",
       "points" : 61,
       "pop" : "3fdeb471ed358af0",
-      "preset" : "Call diagonal",
+      "preset" : "Call Diagonal",
       "prices" : [
         "40a9000000000000",
         "40a9355555555555",

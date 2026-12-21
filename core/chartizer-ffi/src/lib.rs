@@ -816,7 +816,7 @@ fn portfolio_call(v: &serde_json::Value) -> serde_json::Value {
 /// `{"fn":"optionsView","symbol","expiry"?,"demo"?,"w","h","dark","strategy"?,"ivShift"?,"date"?,"daysForward"?,
 /// "hover"?,"columns"?,"strikes"?,"allStrikes"?,"twoSidedOnly"?}`.
 /// `expiry`: unix seconds or "YYYY-MM-DD" (nearest listed; none: the one about a month out). `strategy`:
-/// `{"preset":"Iron condor","width"?:1}` or `{"name"?,"legs":[{"kind":"C"|"P"|"U","quantity","strike","expiry"?,
+/// `{"preset":"Iron Condor","width"?:1}` or `{"name"?,"legs":[{"kind":"C"|"P"|"U","quantity","strike","expiry"?,
 /// "price"?,"iv"?}]}`, plus an optional `"view":{"lo","hi","pnlLo"?,"pnlHi"?}` (payoff zoom). `date`: unix seconds of
 /// the "on date" curve (or `daysForward` from now; default today). `hover`: x in points over the payoff chart.
 /// Answer: `{"chain","columnsCatalog","presets","strategy","payoff"}` where `payoff` is the stats with `"ops"` (the
@@ -1083,7 +1083,7 @@ mod tests {
             v
         };
         let v = call(serde_json::json!({"fn": "optionsView", "symbol": "SPY", "demo": true, "w": 420, "h": 250, "dark": true,
-            "strategy": {"preset": "Call calendar"}, "daysForward": 5, "ivShift": 0.1}));
+            "strategy": {"preset": "Call Calendar"}, "daysForward": 5, "ivShift": 0.1}));
         assert!(v["error"].is_null(), "{v}");
         assert_eq!(v["chain"]["rows"].as_array().unwrap().len(), 31);
         assert_eq!(v["strategy"]["legs"].as_array().unwrap().len(), 2);
@@ -1133,7 +1133,7 @@ fn themes_call(v: &serde_json::Value) -> serde_json::Value {
         }
         "themesList" => view(None),
         "themeCreate" => {
-            let t = theme::edit_custom(|c| c.create(v["name"].as_str().unwrap_or("My theme"), v["from"].as_str().unwrap_or("paper")));
+            let t = theme::edit_custom(|c| c.create(v["name"].as_str().unwrap_or("My Theme"), v["from"].as_str().unwrap_or("paper")));
             view(Some(t))
         }
         "themeDemo" => {

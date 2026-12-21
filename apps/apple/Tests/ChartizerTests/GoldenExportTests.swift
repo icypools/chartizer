@@ -370,7 +370,7 @@ final class GoldenExportTests: XCTestCase {
              "legs": p.legs.map { [$0.0.rawValue, $0.1, $0.2, $0.3, $0.4 ?? NSNull()] as [Any] }]
         }
         let lookups = ["iron condor", "Iron_Condor", "iron-condor", "call", "put", "straddle", "short", "bull", "covered call", "jade", "nope", "",
-                       "broken wing butterfly", "STRIP", "long", "put calendar", "Short put (cash-secured)"]
+                       "broken wing butterfly", "STRIP", "long", "put calendar", "Short Put (Cash-Secured)"]
             .map { ["q": $0, "name": StrategyPreset.named($0)?.rawValue ?? NSNull()] as [String: Any] }
         try write("options.json", ["pricing": pricing, "ncdf": ncdf, "years": years, "views": views, "strategies": strategies,
                                    "presets": presets, "lookups": lookups])

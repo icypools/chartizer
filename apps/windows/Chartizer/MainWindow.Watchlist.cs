@@ -570,7 +570,7 @@ public sealed partial class MainWindow
             // An agent's build_strategy (CHARTIZER_OPTIONS_PRESET), saved as CHARTIZER_OPTIONS_SAVE when set: the
             // Options dialog opens showing it.
             case "options-agent":
-                RunSession("build_strategy", new JsonObject { ["preset"] = Environment.GetEnvironmentVariable("CHARTIZER_OPTIONS_PRESET") ?? "Iron condor" }, toast: true);
+                RunSession("build_strategy", new JsonObject { ["preset"] = Environment.GetEnvironmentVariable("CHARTIZER_OPTIONS_PRESET") ?? "Iron Condor" }, toast: true);
                 if (Environment.GetEnvironmentVariable("CHARTIZER_OPTIONS_SAVE") is { Length: > 0 } save)
                     RunSession("save_strategy", new JsonObject { ["name"] = save }, toast: false);
                 break;

@@ -94,7 +94,7 @@ call() { printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name"
   call 46 set_preferences '{"drawing_tools_folded":true}'; sleep 1; call 47 screenshot '{}'
   call 48 set_preferences '{"drawing_tools_folded":false}'
   call 49 set_option_columns '{"columns":["bid","ask","iv","delta"]}'
-  call 50 build_strategy '{"symbol":"SPY","preset":"Bull call spread"}'; sleep 4; call 51 save_strategy '{"name":"Agent spread"}'
+  call 50 build_strategy '{"symbol":"SPY","preset":"Bull Call Spread"}'; sleep 4; call 51 save_strategy '{"name":"Agent spread"}'
   call 52 list_strategies '{}'
   call 53 new_window '{}'; sleep 3; call 54 list_windows '{}'; call 55 list_tabs '{}'; call 56 close_window '{"window":2}'; sleep 1
   call 57 list_windows '{}'; call 58 close_window '{"window":1}'
@@ -367,12 +367,12 @@ screen financials-statements CHARTIZER_DEMO=1 CHARTIZER_POPUP=financials CHARTIZ
 screen curve-crude CHARTIZER_DEMO=1 CHARTIZER_SYMBOL=CL1! CHARTIZER_POPUP=curve CHARTIZER_CURVE_OVERLAYS=1M,1Y
 screen options-chain CHARTIZER_DEMO=1 CHARTIZER_POPUP=options
 screen options-columns CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_COLUMNS=1
-screen options-saved CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_PRESET="Iron condor" CHARTIZER_OPTIONS_SAVE="Condor test"
+screen options-saved CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_PRESET="Iron Condor" CHARTIZER_OPTIONS_SAVE="Condor test"
 # The payoff zoomed in to 40 % of its price range around the middle (compare options-condor-dark).
-screen options-payoff-zoom CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_PRESET="Iron condor" CHARTIZER_PAYOFF_ZOOM=0.4
+screen options-payoff-zoom CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_PRESET="Iron Condor" CHARTIZER_PAYOFF_ZOOM=0.4
 # The Financials title's symbol switcher open (the current watchlist before typing).
 screen financials-switch CHARTIZER_DEMO=1 CHARTIZER_POPUP=financials CHARTIZER_PANEL_SWITCH=1
-screen options-condor-dark CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_PRESET="Iron condor" CHARTIZER_DARK=1
+screen options-condor-dark CHARTIZER_DEMO=1 CHARTIZER_POPUP=options CHARTIZER_OPTIONS_PRESET="Iron Condor" CHARTIZER_DARK=1
 screen portfolios CHARTIZER_DEMO=1 CHARTIZER_POPUP=portfolios
 run style-area CHARTIZER_DEMO=1 CHARTIZER_SETTINGS='{"chartStyle":{"type":"Area","areaOpacity":0.5,"lineColor":"#E91E63","lineWidth":3}}'
 # Wider screen: the header (and the Feed button at its end) is wider than 1440 points.
