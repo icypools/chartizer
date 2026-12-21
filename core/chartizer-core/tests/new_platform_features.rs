@@ -270,7 +270,7 @@ fn hidden_series() {
     assert_eq!(s.prefs.to_json()["chart.hidden"].as_array().unwrap().len(), 3);
     s.prefs.set_hidden("ma", false);
     s.recompute();
-    assert_eq!(s.chart.averages.len(), 8);
+    assert_eq!(s.chart.averages.len(), 1);
 }
 
 /// A click on a moving average, an overlay or the volume finds it (front to back); remove and the visual order.

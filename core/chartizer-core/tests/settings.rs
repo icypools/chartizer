@@ -21,7 +21,7 @@ fn study_settings_and_averages_round_trip() {
     let saved = s.settings_json();
     assert_eq!(saved["studies"][0]["kind"], "RSI");
     assert_eq!(saved["studies"][0]["style"]["source"], "hl2");
-    assert_eq!(saved["movingAverages"].as_array().unwrap().len(), 8);
+    assert_eq!(saved["movingAverages"].as_array().unwrap().len(), 1);
     let mut t = Session::new(false);
     t.apply_settings(&saved);
     assert_eq!(t.settings_json(), saved);
@@ -32,7 +32,7 @@ fn study_settings_and_averages_round_trip() {
     assert_eq!(r.as_array().unwrap().len(), 1, "invalid length dropped");
     assert!(!r[0]["id"].as_str().unwrap().is_empty());
     assert_eq!(s.chart.averages.len(), 1);
-    assert_eq!(s.command(&json!({"cmd":"resetAverages"})).as_array().unwrap().len(), 8);
+    assert_eq!(s.command(&json!({"cmd":"resetAverages"})).as_array().unwrap().len(), 1);
     // Unknown fields from other platforms survive.
     let mut u = Session::new(false);
     u.apply_settings(&json!({"studies":[{"id":"X","kind":"Bollinger Bands","params":[20,2],"colorHex":"#2962FF","paneHeight":120,"abovePrice":true,"style":{"lines":{"basis":{"width":2}}}}]}));

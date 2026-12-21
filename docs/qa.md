@@ -147,6 +147,7 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-21 | all | Watchlist after-hours line ran "post 728.41 +0.19%" under the price (wrapping on the iPhone); now "post 728.41" under the price and its % under the day's %. Android's price and change were at the list's small caption size, now body size | 84583cb |
 | 2026-12-21 | Linux, Windows, Android | Opening Portfolios saved a sample "Sixty forty" portfolio (the Mac saves nothing until you do); every app showed a portfolio row by its symbol ("SIXTY_FORTY"), now by its name | 25148a8 |
 | 2026-12-21 | all | Built-in names in sentence case ("Iron condor", "My theme"): now Title Case ("Iron Condor", "My Theme") | 7c17978 |
-| 2026-12-21 | all | A new chart opened with 8 moving averages; now candles and volume only (the set comes with "Moving averages") | this commit |
+| 2026-12-21 | all | A new chart opened with 8 moving averages; now candles and volume only (the set comes with "Moving averages") | 7aab87d |
+| 2026-12-21 | all | "Moving averages" added eight lines; now one 50 SMA in the theme's orange | this commit |
 | 2026-12-20 | Android | Drawing strip taller than an upright phone's chart: remove-all out of reach | fe62f16 |
 | 2026-12-20 | Windows | Esc in symbol search only closed the suggestions, leaving the typed text; toolbar icon buttons had no name for screen readers | this commit |

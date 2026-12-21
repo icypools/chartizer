@@ -59,12 +59,12 @@ fn volume_and_averages_through_the_indicator_tools() {
     let r = go(&mut s, "add_indicator", json!({"name": "Moving averages"}));
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(r["result"]["id"], "ma");
-    assert_eq!(r["result"]["moving_averages"].as_array().unwrap().len(), 8);
+    assert_eq!(r["result"]["moving_averages"].as_array().unwrap().len(), 1);
     assert_eq!(go(&mut s, "add_indicator", json!({"name": "MA"}))["ok"], false, "one set per chart");
     assert_eq!(go(&mut s, "undo", json!({}))["ok"], true);
     assert!(s.averages.is_empty());
     assert_eq!(go(&mut s, "undo", json!({}))["ok"], true);
-    assert_eq!(s.averages.len(), 8);
+    assert_eq!(s.averages.len(), 1);
 
     // Show / hide with update_indicator; their parameters aren't update_indicator's.
     let r = go(&mut s, "update_indicator", json!({"id": "volume", "visible": false}));
@@ -81,7 +81,7 @@ fn volume_and_averages_through_the_indicator_tools() {
     assert_eq!(r["result"]["indicators"], 0, "{r}");
     assert!(!s.volume && s.averages.is_empty() && s.studies.is_empty());
     go(&mut s, "undo", json!({}));
-    assert!(s.volume && s.averages.len() == 8 && s.studies.len() == 1);
+    assert!(s.volume && s.averages.len() == 1 && s.studies.len() == 1);
 
     // Volume back by add_indicator after a removal.
     go(&mut s, "remove_indicator", json!({"id": "vol"}));
@@ -93,6 +93,6 @@ fn volume_and_averages_through_the_indicator_tools() {
     go(&mut s, "remove_indicator", json!({"id": "volume"}));
     go(&mut s, "remove_indicator", json!({"id": "ma"}));
     assert_eq!(go(&mut s, "reset_to_defaults", json!({}))["ok"], true);
-    assert!(s.volume && s.averages.len() == 8 && s.studies.is_empty());
+    assert!(s.volume && s.averages.len() == 1 && s.studies.is_empty());
     assert_eq!(ids(&mut s), ["ma", "volume"]);
 }

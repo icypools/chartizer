@@ -665,7 +665,15 @@ final class FileModelTests: XCTestCase {
 }
 
 extension ChartLayout {
-    /// The default layout with the moving-average set on: the recorded inputs were built from it when it shipped
-    /// with the set (a new chart has none since 2026-12-21).
-    static var withAverageSet: ChartLayout { var l = builtInDefault; l.movingAverages = Defaults.averageSet; return l }
+    /// The default layout with the eight averages it shipped with until 2026-12-21: the recorded inputs were built
+    /// from it (a new chart has none now, and "Moving averages" adds one 50 SMA).
+    static var withAverageSet: ChartLayout { var l = builtInDefault; l.movingAverages = MovingAverage.formerSet; return l }
+}
+
+extension MovingAverage {
+    static var formerSet: [MovingAverage] {
+        [(Kind.ema, 20, "#7FE85A"), (.ema, 50, "#EE8E3C"), (.ema, 100, "#80EFF2"), (.ema, 200, "#8E8E8E"),
+         (.sma, 20, "#3A8A26"), (.sma, 50, "#DD3333"), (.sma, 100, "#14147F"), (.sma, 200, "#111111")]
+            .map { MovingAverage(kind: $0.0, length: $0.1, colorHex: $0.2) }
+    }
 }

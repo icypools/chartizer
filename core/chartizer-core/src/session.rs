@@ -36,16 +36,9 @@ pub mod defaults {
     /// A new chart has no moving averages: candles and volume only (the owner, 2026-12-21: "the 8 moving averages are
     /// my preference, but that's obviously very cluttered for most people"). Adding "Moving averages" brings this set.
     pub const AVERAGES_ON: bool = false;
-    pub const MOVING_AVERAGES: [(MaKind, usize, &str); 8] = [
-        (MaKind::Ema, 20, "#7FE85A"),
-        (MaKind::Ema, 50, "#EE8E3C"),
-        (MaKind::Ema, 100, "#80EFF2"),
-        (MaKind::Ema, 200, "#8E8E8E"),
-        (MaKind::Sma, 20, "#3A8A26"),
-        (MaKind::Sma, 50, "#DD3333"),
-        (MaKind::Sma, 100, "#14147F"),
-        (MaKind::Sma, 200, "#111111"),
-    ];
+    /// What "Moving averages" adds: one 50 SMA (the owner, 2026-12-21: "the default should be 1 and then people can
+    /// add more"), in the palette's second slot, which every theme maps to its own orange.
+    pub const MOVING_AVERAGES: [(MaKind, usize, &str); 1] = [(MaKind::Sma, 50, "#EE8E3C")];
 }
 
 /// Timeframes offered in the shells' pickers.

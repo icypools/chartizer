@@ -53,7 +53,7 @@ A line not yet seen working on every platform says where it was seen.
 **Indicators**
 - Indicators in their own panes or on the price chart, with every input, line style and level editable
 - A new chart shows candles and volume. Moving averages (8 types) and volume are indicators too: remove them or
-  add them (a set of EMA and SMA 20 / 50 / 100 / 200) *(seen on: Mac, Linux, Windows, Android)*
+  add them (one 50 SMA to start, more lines from its settings) *(seen on: Mac, Linux, Windows, Android)*
 - Anchored VWAP with standard-deviation bands
 - Volume profiles: visible range and fixed period *(seen on: Mac, Linux, Windows, Android)*
 - Net dollar volume, summed across crypto exchanges with a wash-trading filter

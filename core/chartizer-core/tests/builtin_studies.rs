@@ -44,15 +44,15 @@ fn a_new_chart_has_the_volume_only() {
     // Candles and volume: no moving averages until they are added.
     assert!(s.volume && s.has_builtin("volume") && !s.has_builtin("ma") && s.averages.is_empty());
     assert!(s.toggle_short("MA", true));
-    assert_eq!(s.averages.len(), 8);
+    assert_eq!(s.averages.len(), 1);
     let b = s.builtins_json();
     assert_eq!(b.as_array().unwrap().len(), BUILTIN_STUDIES.len());
-    assert_eq!(builtin(&s, "ma")["title"], "8 EMAs & MAs");
+    assert_eq!(builtin(&s, "ma")["title"], "1 SMA");
     assert_eq!(builtin(&s, "volume")["on"], true);
     // The shells' list: both, keyed by id.
     let l = s.builtins_json();
     assert_eq!(l.as_array().unwrap().iter().map(|x| x["id"].clone()).collect::<Vec<_>>(), [json!("ma"), json!("volume")]);
-    assert_eq!(s.averages.len(), 8);
+    assert_eq!(s.averages.len(), 1);
 }
 
 #[test]
@@ -111,8 +111,8 @@ fn removing_the_averages_removes_their_row_and_adding_them_back_gives_the_set() 
     s.command(&json!({"cmd": "removeStudy", "id": "ma"}));
     assert!(s.averages.is_empty());
     assert!(s.toggle_short("MA", true));
-    assert_eq!(s.averages.len(), 8);
-    assert_eq!(s.chart.averages.len(), 8);
+    assert_eq!(s.averages.len(), 1);
+    assert_eq!(s.chart.averages.len(), 1);
     // Taking the last average out in the editor takes the set off, as before.
     s.command(&json!({"cmd": "setAverages", "averages": []}));
     assert!(!s.has_builtin("ma"));
@@ -127,7 +127,7 @@ fn the_debug_hook_names_them_with_a_minus_to_take_them_off() {
     assert!(!s.volume && s.averages.is_empty());
     assert_eq!(s.studies.len(), 1);
     s.set_studies("Vol,MA");
-    assert!(s.volume && s.averages.len() == 8 && s.studies.is_empty());
+    assert!(s.volume && s.averages.len() == 1 && s.studies.is_empty());
 }
 
 #[test]
