@@ -296,7 +296,7 @@ fun LayoutMenu(model: ChartModel, demo: Boolean, expanded: Boolean, onDismiss: (
         }
     }
     ask?.let { (what, initial) ->
-        NameDialog(if (what == "saveAs") "Save layout as" else "Rename layout", initial, onDismiss = { ask = null }) { name ->
+        NameDialog(if (what == "saveAs") "Save Layout As" else "Rename Layout", initial, onDismiss = { ask = null }) { name ->
             ask = null
             if (what == "saveAs") model.editLayouts(JSONObject().put("op", "saveAs").put("layout", model.capture(name, include)))
             else model.editLayouts(JSONObject().put("op", "rename").put("id", current).put("name", name))

@@ -153,7 +153,7 @@ public sealed partial class MainWindow
         if ((string?)r?["text"] is not { } text) return false;
         var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = (string?)r["name"] ?? "Theme" };
         WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-        p.FileTypeChoices.Add("Chartizer theme (JSON)", new List<string> { ".json" });
+        p.FileTypeChoices.Add("Chartizer Theme (JSON)", new List<string> { ".json" });
         var f = await p.PickSaveFileAsync();
         if (f == null) return false;
         await Windows.Storage.FileIO.WriteTextAsync(f, text);
@@ -338,7 +338,7 @@ public sealed partial class MainWindow
             actions.Children.Add(use);
             actions.Children.Add(dup);
             actions.Children.Add(export);
-            actions.Children.Add(Confirm("Reset colors…", "Every color goes back to the theme it was made from.", "Reset", () =>
+            actions.Children.Add(Confirm("Reset Colors…", "Every color goes back to the theme it was made from.", "Reset", () =>
             {
                 if (ThemeEdit(new JsonObject { ["fn"] = "themeReset", ["id"] = id }, error) != null) DispatcherQueue.TryEnqueue(Fill);
             }));

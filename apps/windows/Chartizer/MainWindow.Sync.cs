@@ -248,7 +248,7 @@ public sealed partial class MainWindow
         {
             var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = "Chartizer settings" };
             WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-            p.FileTypeChoices.Add("Chartizer settings (JSON)", new List<string> { ".json" });
+            p.FileTypeChoices.Add("Chartizer Settings (JSON)", new List<string> { ".json" });
             var f = await p.PickSaveFileAsync();
             if (f == null) return;
             var r = SettingsBundle("export_settings", f.Path);

@@ -110,8 +110,8 @@ pub fn card(ui: &Rc<Ui>, spot: &Value, x: f64, y: f64) -> gtk::Popover {
         "dividend" => row("Amount per Share", value.map(|v| format!("{v:.4}").trim_end_matches('0').trim_end_matches('.').to_string()).unwrap_or("n/a".into()), None),
         "upcoming" => {}
         _ => {
-            row("EPS reported", value.map(fmt).unwrap_or("n/a".into()), None);
-            row("EPS estimate", est.map(fmt).unwrap_or("n/a".into()), None);
+            row("EPS Reported", value.map(fmt).unwrap_or("n/a".into()), None);
+            row("EPS Estimate", est.map(fmt).unwrap_or("n/a".into()), None);
             if let (Some(a), Some(e)) = (value, est) {
                 if e != 0.0 {
                     let d = a - e;

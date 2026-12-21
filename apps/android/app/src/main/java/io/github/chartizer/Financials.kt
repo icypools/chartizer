@@ -318,7 +318,7 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
             FinStats(m.optJSONArray("stats") ?: JSONArray())
             MetricCard(base, "dividends", startAnnual)
             FinCard {
-                Text("Recent dividends", style = MaterialTheme.typography.titleSmall)
+                Text("Recent Dividends", style = MaterialTheme.typography.titleSmall)
                 Row {
                     Text("Ex-Date", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Amount", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

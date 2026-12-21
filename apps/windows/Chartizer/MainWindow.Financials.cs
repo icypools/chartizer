@@ -470,7 +470,7 @@ public sealed partial class MainWindow
                         Child = new TextBlock { Text = "Special", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = HexBrush("#FF9800") },
                     }, r + 1, 2);
             }
-            stack.Children.Add(Card(CardTitle("Recent dividends"), recent));
+            stack.Children.Add(Card(CardTitle("Recent Dividends"), recent));
         }
         _ = Fill();
         return stack;

@@ -235,7 +235,7 @@ struct EventDetailView: View {
         else if let p = fin?.upcomingQuarter() {
             Text(quarterLabel(p.end)).font(.caption).foregroundStyle(.secondary)
             Divider()
-            Text("EPS estimate").font(.subheadline.weight(.semibold))
+            Text("EPS Estimate").font(.subheadline.weight(.semibold))
             estimate(p.epsEst, fmt: money)
             Divider()
             Text("Revenue estimate").font(.subheadline.weight(.semibold))

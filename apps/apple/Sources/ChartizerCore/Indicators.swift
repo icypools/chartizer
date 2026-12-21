@@ -178,28 +178,28 @@ struct IndicatorPicker: View {
                 }
             }
             phoneBuiltins()
-            phoneSection("On the price chart", matches.filter(\.overlay))
-            phoneSection("Below the chart", matches.filter { !$0.overlay })
+            phoneSection("On the Price Chart", matches.filter(\.overlay))
+            phoneSection("Below the Chart", matches.filter { !$0.overlay })
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search indicators")
         .navigationTitle("Indicators").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
     }
 
-    /// The moving averages and the volume, to add back once removed.
+    /// The moving averages, the volume and the bubbles, to add back once removed (on the chart, they are listed under
+    /// "On the Chart", with a swipe to remove).
     @ViewBuilder private func phoneBuiltins() -> some View {
-        if !builtinMatches.isEmpty {
+        let off = builtinMatches.filter { !store.hasBuiltin($0.key) }
+        if !off.isEmpty {
             Section("Moving Averages, Volume and Events") {
-                ForEach(builtinMatches, id: \.key) { b in
+                ForEach(off, id: \.key) { b in
                     Button { store.addBuiltin(b.key) } label: {
                         HStack {
                             Text(b.name).foregroundStyle(.primary)
                             Spacer()
-                            if store.hasBuiltin(b.key) { Text("added").font(.caption).foregroundStyle(.secondary) }
                             Image(systemName: "plus.circle").foregroundStyle(.tint)
                         }
                     }
-                    .disabled(store.hasBuiltin(b.key))
                 }
             }
         }
@@ -261,12 +261,12 @@ struct IndicatorPicker: View {
                         ForEach(builtins, id: \.key) { b in
                             // One wording for all three: "on chart", and a click takes it off again (undoable).
                             Button { if store.hasBuiltin(b.key) { store.removeBuiltin(b.key) } else { store.addBuiltin(b.key) } } label: {
-                                row(b.name, detail: store.hasBuiltin(b.key) ? "on chart · click to remove" : b.short)
+                                row(b.name, detail: store.hasBuiltin(b.key) ? "added · click to remove" : b.short)
                             }.buttonStyle(.plain)
                         }
                     }
-                    section("On the price chart", matches.filter(\.overlay))
-                    section("Below the chart", matches.filter { !$0.overlay })
+                    section("On the Price Chart", matches.filter(\.overlay))
+                    section("Below the Chart", matches.filter { !$0.overlay })
                 }
             }
             .frame(height: 380)

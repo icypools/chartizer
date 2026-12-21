@@ -41,8 +41,8 @@ fun EventCard(spot: JSONObject, onDismiss: () -> Unit) {
                 "dividend" -> rows += Triple("Amount per Share", value?.let { "%.4f".format(it).trimEnd('0').trimEnd('.') } ?: "n/a", null)
                 "upcoming" -> {}
                 else -> {
-                    rows += Triple("EPS reported", money(value), null)
-                    rows += Triple("EPS estimate", money(est), null)
+                    rows += Triple("EPS Reported", money(value), null)
+                    rows += Triple("EPS Estimate", money(est), null)
                     if (value != null && est != null && est != 0.0) {
                         val d = value - est
                         rows += Triple("Surprise", "%+.2f (%+.1f%%)".format(d, d / kotlin.math.abs(est) * 100), hex(if (d >= 0) "#089981" else "#F23645"))

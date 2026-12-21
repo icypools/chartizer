@@ -441,7 +441,7 @@ struct ChartTab: View {
                 // iPad: the chain, statements and curve need the room of a page sheet, not a narrow form.
                 .modifier(PageSheetSizing())
             }
-            .alert(layoutName?.rename == nil ? "Save layout as" : "Rename layout",
+            .alert(layoutName?.rename == nil ? "Save Layout As" : "Rename Layout",
                    isPresented: Binding(get: { layoutName != nil }, set: { if !$0 { layoutName = nil } })) {
                 TextField("Layout name", text: $nameText)
                 Button("Save") {

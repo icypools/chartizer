@@ -282,9 +282,9 @@ private fun NetVolumeRows(model: ChartModel, st: JSONObject, id: String) {
             modes.firstOrNull { it.second == t }?.let { nvSet("mode", it.first) }
         }
     }
-    OptionSwitch("All venues", nv.optBoolean("allVenues", true)) { nvSet("allVenues", it) }
+    OptionSwitch("All Venues", nv.optBoolean("allVenues", true)) { nvSet("allVenues", it) }
     OptionSwitch("Include Perpetuals", nv.optBoolean("perps")) { nvSet("perps", it) }
-    OptionSwitch("Drop outliers", nv.optBoolean("dropOutliers", true)) { nvSet("dropOutliers", it) }
+    OptionSwitch("Drop Outliers", nv.optBoolean("dropOutliers", true)) { nvSet("dropOutliers", it) }
     val excluded = nv.optJSONArray("excluded")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
     var text by remember(excluded) { mutableStateOf(excluded.joinToString(", ")) }
     OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Venues Left Out (Comma-Separated)") },

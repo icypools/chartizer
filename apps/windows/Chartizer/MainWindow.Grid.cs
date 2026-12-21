@@ -588,10 +588,10 @@ public sealed partial class MainWindow
         m.Items.Add(new MenuFlyoutSeparator());
         void Add(string text, Action a) { var i = new MenuFlyoutItem { Text = text }; i.Click += (_, _) => a(); m.Items.Add(i); }
         if (current != DefaultLayoutId) Add("Save", () => EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }));
-        Add("Save As…", async () => { if (await AskName("Save layout as") is { } n) EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) }); });
+        Add("Save As…", async () => { if (await AskName("Save Layout As") is { } n) EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) }); });
         if (current != DefaultLayoutId)
         {
-            Add("Rename…", async () => { if (await AskName("Rename layout", (string?)cur["name"] ?? "") is { } n) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = n }); });
+            Add("Rename…", async () => { if (await AskName("Rename Layout", (string?)cur["name"] ?? "") is { } n) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = n }); });
             Add("Delete", () => EditLayouts(new JsonObject { ["op"] = "delete", ["id"] = current }));
         }
         var inc = new ToggleMenuFlyoutItem { Text = "Include Symbol", IsChecked = include };

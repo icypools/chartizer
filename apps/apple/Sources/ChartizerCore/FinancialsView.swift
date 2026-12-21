@@ -222,7 +222,7 @@ struct FinancialsView: View {
                                return n
                            },
                            surprise: { _, _ in false })
-                card("Recent dividends") {
+                card("Recent Dividends") {
                     Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
                         GridRow { Text("Ex-Date").foregroundStyle(.secondary); Text("Amount").foregroundStyle(.secondary); Text("") }
                         let sp = Set(Self.specials(dividends).map(\.time))

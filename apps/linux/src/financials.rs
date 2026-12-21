@@ -531,7 +531,7 @@ fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>, dark: 
         let (f, data) = (f.clone(), data.clone());
         root.append(&bar_card("Dividends per Share", Rc::new(move |a, b, s, window, w, hover| fin_view::dividends_parts(&f, &data.0, &data.1, a, b, s, window, w, dark, hover, now))));
     }
-    let (c, inner) = card("Recent dividends");
+    let (c, inner) = card("Recent Dividends");
     let g = gtk::Grid::builder().column_spacing(24).row_spacing(4).build();
     for (i, h) in ["Ex-Date", "Amount"].iter().enumerate() {
         g.attach(&gtk::Label::builder().label(*h).xalign(0.0).css_classes(["dim-label"]).build(), i as i32, 0, 1, 1);

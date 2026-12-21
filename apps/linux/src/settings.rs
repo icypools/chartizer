@@ -494,9 +494,9 @@ fn net_volume_rows(state: &Shared, ui: &Rc<Ui>, id: &str, st: &Value, g: &adw::P
         }));
     }
     for (key, title, subtitle) in [
-        ("allVenues", "All venues", "Sum the coin's volume across exchanges"),
+        ("allVenues", "All Venues", "Sum the coin's volume across exchanges"),
         ("perps", "Include perpetual futures", ""),
-        ("dropOutliers", "Drop outliers", "Leave out a venue's bar far above the others (wash trading)"),
+        ("dropOutliers", "Drop Outliers", "Leave out a venue's bar far above the others (wash trading)"),
     ] {
         let row = adw::SwitchRow::builder().use_markup(false).title(title).subtitle(subtitle).active(nv[key].as_bool().unwrap_or(false)).build();
         let send = send.clone();

@@ -176,7 +176,7 @@ struct LayoutMenu: View {
         .borderlessMenu().fixedSize()
         .tip("Chart layouts: indicators, chart type, timeframe and options")
         .sheet(item: $nameEdit) { e in
-            SectionNameSheet(title: e.rename == nil ? "Save layout as" : "Rename layout", name: e.name, placeholder: "Layout name") { n in
+            SectionNameSheet(title: e.rename == nil ? "Save Layout As" : "Rename Layout", name: e.name, placeholder: "Layout name") { n in
                 if let id = e.rename { store.renameLayout(id, to: n) } else { store.saveLayoutAs(n) }
             }
         }

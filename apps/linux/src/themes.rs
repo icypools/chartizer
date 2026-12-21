@@ -137,7 +137,7 @@ fn swatch(b: &gtk::Box, bg: &str, up: &str) {
 
 fn json_filter() -> gio::ListStore {
     let f = gtk::FileFilter::new();
-    f.set_name(Some("Chartizer theme (JSON)"));
+    f.set_name(Some("Chartizer Theme (JSON)"));
     f.add_suffix("json");
     f.add_mime_type("application/json");
     let l = gio::ListStore::new::<gtk::FileFilter>();
@@ -257,7 +257,7 @@ pub fn editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: 
     {
         let (d, state, ui, id, content) = (dialog.clone(), state.clone(), ui.clone(), id.clone(), content.clone());
         item(
-            "Reset colors…",
+            "Reset Colors…",
             Box::new(move || {
                 let (d2, state, ui, id, content) = (d.clone(), state.clone(), ui.clone(), id.clone(), content.clone());
                 confirm(&d, "Reset colors?", "Every color goes back to the theme it was made from.", "Reset", move || {
@@ -271,7 +271,7 @@ pub fn editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: 
     {
         let (d, state, ui, id) = (dialog.clone(), state.clone(), ui.clone(), id.clone());
         item(
-            "Delete theme…",
+            "Delete Theme…",
             Box::new(move || {
                 let (d2, state, ui, id) = (d.clone(), state.clone(), ui.clone(), id.clone());
                 confirm(&d, "Delete this theme?", "Charts using it go back to Paper.", "Delete", move || {

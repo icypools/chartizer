@@ -66,8 +66,8 @@ public sealed partial class MainWindow
             case "dividend": Row("Amount per Share", value is { } a ? a.ToString("0.####") : "n/a"); break;
             case "upcoming": break;
             default:
-                Row("EPS reported", Money(value));
-                Row("EPS estimate", Money(est));
+                Row("EPS Reported", Money(value));
+                Row("EPS Estimate", Money(est));
                 if (value is { } r && est is { } e && e != 0)
                 {
                     var d = r - e;
