@@ -1,5 +1,7 @@
 package io.github.chartizer
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -128,7 +130,8 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
         return
     }
     Surface(modifier, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
-        Column(Modifier.padding(2.dp)) {
+        // Scrolls when the chart is shorter than the strip (a phone held upright), so remove-all stays reachable.
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(2.dp)) {
             IconButton(onClick = { model.setRailFolded(true) }, modifier = Modifier.height(28.dp)) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Hide drawing tools", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

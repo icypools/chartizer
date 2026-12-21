@@ -105,8 +105,8 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | Hover: toolbar buttons, watchlist rows, legend rows (eye, move, settings, remove), drawings, axes | – | n/a | – | – | n/a |
 | Focus: symbol search by click, Ctrl/⌘+K and typing; Esc or a choice goes back to the symbol | – | – | – | – | – |
 | Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘ elsewhere) | – | n/a | – | – | n/a |
-| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | – | chart 2026-12-20 | chart 2026-12-20 | – |
-| Tick flash: the price only, in a pill (watchlist and the top quote) | – | – | – | – | – |
+| Right-click / long-press menus: chart, legend row, watchlist row, section, tab, drawing | – | – | chart 2026-12-20 | chart 2026-12-20 | chart 2026-12-20 |
+| Tick flash: the price only, in a pill (watchlist and the top quote) | – | – | 2026-12-20 | 2026-12-20 | watchlist 2026-12-20 |
 | Empty states: empty watchlist, no financials, no option chain, no curve, no portfolio, no screener matches | – | – | – | – | – |
 | Error states: offline, a broker's sign-in ended, an unknown symbol | – | – | – | – | – |
 | HiDPI / Retina scale: text sharp, nothing overlaps, the first window a sensible size | – | – | 2026-12-20 | 2026-12-20 | – |
@@ -138,4 +138,5 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-20 | All | SPX and SPX500 (NDX and NAS100 …) as two rows of one index; search never offered the index names | 807b435 |
 | 2026-12-20 | All | Stock indices shown by broker codes (SPX500, NAS100) instead of their names; ^VIX and VIX (DX-Y.NYB and DXY …) as two rows | 5b617aa |
 | 2026-12-20 | All | One coin on several exchanges as identical "BTCUSD" rows; an index perpetual added as its own row showed only "XYZ100USD.P" | ade2044, 70613c7 |
-| 2026-12-20 | All | "Add one source as its own watchlist row" for the cash index added plain SPX, which folded into the index's own row | this commit |
+| 2026-12-20 | All | "Add one source as its own watchlist row" for the cash index added plain SPX, which folded into the index's own row | b541522 |
+| 2026-12-20 | Android | Drawing strip taller than an upright phone's chart: remove-all out of reach | this commit |
