@@ -287,7 +287,7 @@ fn show_empty(ui: &Ui, st: &State, failed: Option<&str>) {
             ui.empty.set_description(Some(&glib::markup_escape_text(why)));
         }
         None => {
-            ui.empty.set_icon_name(Some("utilities-system-monitor-symbolic"));
+            ui.empty.set_icon_name(Some("system-search-symbolic"));
             ui.empty.set_title("Type a symbol to start");
             ui.empty.set_description(None);
         }

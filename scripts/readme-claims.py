@@ -434,6 +434,15 @@ def main():
            "Hyperliquid": "HYPERLIQUID:BTCUSD.P", "CNBC": "US10Y", "Deribit": "DVOL", "FRED": "FRED:UNRATE"}
     for name, sym in src.items():
         def s1(sym=sym):
+            if sym.startswith("FRED:") and o.platform != "darwin" and o.platform != "mac":
+                # Linux and Windows have no public FRED download: without a key the answer asks for one (fred.rs NEED_KEY).
+                try:
+                    b = m.call("get_bars", {"symbol": sym, "timeframe": "D", "count": 3}, 120)
+                except Fail as e:
+                    need("FRED key" in str(e), str(e))
+                    return {"symbol": sym, "needs key": str(e)}
+                need(b.get("c"), short(b))
+                return {"symbol": sym, "close": b["c"][-1]}
             b = m.call("get_bars", {"symbol": sym, "timeframe": "D", "count": 3}, 120)
             need(b.get("c"), short(b))
             return {"symbol": sym, "close": b["c"][-1]}
