@@ -116,8 +116,8 @@ Where each platform stands: [parity.md](parity.md).
   chart and search show the index by its own name ("Nasdaq 100", "S&P 500", "Nikkei 225"), the source under it; a list
   shows each index once: its other names and its plain cash index (SPX, NDX, DJI, RUT, ^N225, ^KS200) fold into one row
   when a list loads, and search offers one hit per index found by any of those names; a row pinned to a source
-  (TVC:SPX, NQ1!, the perpetual) stays its own: the perpetual shows as the index with "Perp · pinned"
-  under it. A coin on an exchange names it under its ticker ("Kraken", "Binance · USDT"), so two rows of one
+  (TVC:SPX, NQ1!, the perpetual) stays its own: the perpetual shows as the index with "Pinned"
+  under it. A coin on an exchange names it under its ticker ("Kraken", "Binance"), so two rows of one
   instrument read apart. Yahoo's spellings fold the same way into the
   app's names (^VIX into VIX, DX-Y.NYB into DXY, EURUSD=X into EURUSD, GC=F into GC1!).
 - Nikkei 225 and KOSPI 200 index names the same way: JP225 (JPN225, NIKKEI225) and KR200 (KOSPI200). Their sources, in

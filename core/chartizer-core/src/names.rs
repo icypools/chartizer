@@ -42,19 +42,17 @@ pub fn futures_label(symbol: &str, now: Now) -> Option<String> {
 }
 
 /// The line under a row on one market, short enough for a narrow column so two rows of one instrument read apart,
-/// and the detail after it: a crypto pair on an exchange ("Kraken", "BTC/USD"; "Binance · USDT" for another quote),
-/// a stock index's perpetual added as its own row (it displays as the index: "Perp · pinned", "Hyperliquid perp
-/// (trade.xyz XYZ100)"). None for anything else.
+/// and the detail after it: a crypto pair on an exchange ("Kraken", "BTC/USD"), a stock index's perpetual
+/// added as its own row (it displays as the index: "Pinned", "Hyperliquid perp (trade.xyz XYZ100)"). None for anything else.
 pub fn market_label(symbol: &str) -> Option<(String, String)> {
     let u = symbol.trim().to_uppercase();
     if let Some(f) = symbols::INDEX_FAMILIES.iter().find(|f| f.perp == Some(u.as_str())) {
-        return Some(("Perp · pinned".to_string(), symbols::index_source_title(f, symbols::IndexKind::Perp)));
+        return Some(("Pinned".to_string(), symbols::index_source_title(f, symbols::IndexKind::Perp)));
     }
     let (exch, base, quote) = symbols::crypto_parts(&u)?;
     let venue = crate::crypto::Venue::from_code(&exch)?;
     let perp = if u.ends_with(".P") { " perp" } else { "" };
-    let other_quote = if quote == "USD" { String::new() } else { format!(" · {quote}") };
-    Some((format!("{}{perp}{other_quote}", venue.title()), format!("{base}/{quote}")))
+    Some((format!("{}{perp}", venue.title()), format!("{base}/{quote}")))
 }
 
 /// Name, exchange and contract month (futures) of a symbol, when known (SymbolNames.describe).

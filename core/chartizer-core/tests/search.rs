@@ -154,8 +154,8 @@ fn rows_on_one_market_read_apart() {
     let l = |s: &str| market_label(s).map(|(a, b)| format!("{a} | {b}"));
     assert_eq!(l("COINBASE:BTCUSD").as_deref(), Some("Coinbase | BTC/USD"));
     assert_eq!(l("KRAKEN:BTCUSD").as_deref(), Some("Kraken | BTC/USD"));
-    assert_eq!(l("BINANCE:BTCUSDT").as_deref(), Some("Binance · USDT | BTC/USDT"));
-    assert_eq!(l("HYPERLIQUID:XYZ100USD.P").as_deref(), Some("Perp · pinned | Hyperliquid perp (trade.xyz XYZ100)"));
+    assert_eq!(l("BINANCE:BTCUSDT").as_deref(), Some("Binance | BTC/USDT"));
+    assert_eq!(l("HYPERLIQUID:XYZ100USD.P").as_deref(), Some("Pinned | Hyperliquid perp (trade.xyz XYZ100)"));
     assert_eq!(chartizer_core::symbols::display("HYPERLIQUID:XYZ100USD.P"), "Nasdaq 100");
     assert_eq!((l("NAS100"), l("AAPL"), l("NQ1!")), (None, None, None));
 }
