@@ -27,6 +27,34 @@ pub fn clamp_offset(o: f64, count: f64, n: usize) -> f64 {
     min2(max2(o, -count * 0.8), max2(n as f64 - 5.0, 0.0))
 }
 
+/// The times of the first and last bars in view (`times`: the bars' times, oldest first), what a grid chart that
+/// follows the time range reports to the others.
+pub fn view_times(times: &[f64], count: f64, offset: f64) -> Option<(f64, f64)> {
+    let n = times.len();
+    if n == 0 {
+        return None;
+    }
+    let last = (n - 1) as f64 - offset;
+    let at = |x: f64| times[(x.round().max(0.0) as usize).min(n - 1)];
+    Some((at(last - count), at(last)))
+}
+
+/// The bars across and the offset that show `start`…`end` (another chart's range) on bars `times`; a change under
+/// half a bar keeps the current value, so two charts following each other settle.
+pub fn view_for_times(times: &[f64], start: f64, end: f64, count: f64, offset: f64, plot_width: f64) -> Option<(f64, f64)> {
+    let n = times.len();
+    if n < 2 {
+        return None;
+    }
+    let idx = |t: f64| times.iter().rposition(|x| *x <= t).unwrap_or(0);
+    let (a, b) = (idx(start), idx(end));
+    let want = clamp_count(((b as f64) - (a as f64)).max(10.0), plot_width, n);
+    let c = if (want - count).abs() > 0.5 { want } else { count };
+    let off = ((n - 1 - b) as f64).max(0.0);
+    let o = if (off - offset).abs() > 0.5 { clamp_offset(off, c, n) } else { offset };
+    Some((c, o))
+}
+
 /// A sideways scroll of `dx` points (positive: back in time).
 pub fn scroll_pan(offset: f64, dx: f64, plot_width: f64, count: f64, n: usize) -> f64 {
     let per_bar = max2(plot_width / count, 0.5);
@@ -173,6 +201,17 @@ pub fn fit(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn time_range_follow() {
+        let t: Vec<f64> = (0..200).map(|i| i as f64 * 60.0).collect();
+        let (s, e) = super::view_times(&t, 50.0, 10.0).unwrap();
+        assert_eq!((s, e), (139.0 * 60.0, 189.0 * 60.0));
+        let (c, o) = super::view_for_times(&t, s, e, 80.0, 0.0, 600.0).unwrap();
+        assert_eq!((c, o), (50.0, 10.0));
+        // Already there: unchanged.
+        assert_eq!(super::view_for_times(&t, s, e, 50.2, 10.3, 600.0).unwrap(), (50.2, 10.3));
+    }
+
     use super::*;
 
     #[test]

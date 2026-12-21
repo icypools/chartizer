@@ -871,14 +871,20 @@ struct GridPanel: View {
             .font(.callout)
             if rows * cols > GridPreset.maxCells { Text("Up to \(GridPreset.maxCells) charts").font(.caption).foregroundStyle(.red) }
             Divider()
-            Text("Sync between charts").font(.subheadline.weight(.semibold))
+            // What the charts follow, the core's toggles (menus.rs `grid_sync`).
             let s = st?.sync ?? GridSync()
+            let sync = RustCore.call("gridSyncItems", ["sync": ["symbol": s.symbol, "interval": s.interval, "crosshair": s.crosshair, "time": s.time]])
+            Text(sync?["title"] as? String ?? "").font(.subheadline.weight(.semibold))
             HStack(spacing: 14) {
-                Toggle("Symbol", isOn: Binding(get: { s.symbol }, set: { var n = s; n.symbol = $0; store.setSync(n, window: windowID) }))
-                Toggle("Same Timeframe", isOn: Binding(get: { s.interval }, set: { var n = s; n.interval = $0; store.setSync(n, window: windowID) }))
-                    .help("On: changing the timeframe changes every chart. Off: it changes only the active chart.")
-                Toggle("Crosshair", isOn: Binding(get: { s.crosshair }, set: { var n = s; n.crosshair = $0; store.setSync(n, window: windowID) }))
-                Toggle("Time Range", isOn: Binding(get: { s.time }, set: { var n = s; n.time = $0; store.setSync(n, window: windowID) }))
+                ForEach(Array((sync?["items"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, it in
+                    let key = String((it["id"] as? String ?? "").dropFirst(5))
+                    Toggle(it["label"] as? String ?? "", isOn: Binding(get: { it["checked"] as? Bool == true }, set: { on in
+                        var n = s
+                        switch key { case "symbol": n.symbol = on; case "interval": n.interval = on; case "crosshair": n.crosshair = on; default: n.time = on }
+                        store.setSync(n, window: windowID)
+                    }))
+                    .help(it["help"] as? String ?? "")
+                }
             }
             .checkboxStyle()
             if let st, st.cells.count > 1 {

@@ -27,8 +27,7 @@ Where each platform stands: [parity.md](parity.md).
 - The phones' chart menu (the iPhone's chart menu button, Android's overflow) is the core's (menus.rs `phone_chart`):
   Indicators, Chart Type, Charts (1, 2 or 3 stacked, 2 × 2, and on an iPad 2 side by side and 3 × 2; with several
   charts what they follow), Layout, Data Source (crypto), Compare With…, Portfolios, Screener, Options, Futures Curve,
-  Financials, Invert, Remove All Compares; each phone leaves out what its toolbar shows as buttons or chips. Following
-  the time range is on the Apple apps only so far
+  Financials, Invert, Remove All Compares; each phone leaves out what its toolbar shows as buttons or chips
 - The chart type menu is the core's (menus.rs `chart_type`): the types by their Title Case names ("Hollow Candles",
   "Line with Markers"; `ChartType::label`, the saved names unchanged), then Style Settings…; Linux and Windows show
   the same names in their type pickers
@@ -41,7 +40,7 @@ Where each platform stands: [parity.md](parity.md).
   Down and Remove All Compares, each only where it applies
 - Several charts per window (presets up to 16 and custom rows × columns; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
   Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
-  (marked with a pin, click it to go back). Sync options: symbol, same timeframe, crosshair, time range.
+  (marked with a pin, click it to go back). Sync Between Charts (the core's toggles, menus.rs `grid_sync`, on all five): Same Symbol, Same Timeframe, Crosshair, Time Range (scrolling or zooming the active chart shows the same dates on the others; viewport.rs `view_times` / `view_for_times`).
   The window grid is saved in windows.json and in saved layouts.
 - Dates are typed (1/15/2024, 2024-01-15, Jan 15 2024, 15 Jan 24, in your locale or ISO; ↑ / ↓ step a day), picked
   from a calendar that opens on the field's month, or set from presets (start of the year, 1 / 3 / 5 / 10 years ago):

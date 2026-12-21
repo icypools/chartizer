@@ -94,6 +94,14 @@ fun ChartModel.syncCrosshair() {
     cells.forEachIndexed { i, h -> commandOn(h, JSONObject().put("cmd", "syncTime").put("time", if (i == src || t == null) JSONObject.NULL else t)) }
 }
 
+/** Time-range sync: the other charts show the dates the active chart (the one panned or zoomed) shows. Call while drawing. */
+fun ChartModel.syncTimeRange() {
+    if (cells.size <= 1 || !gridSync.optBoolean("time")) return
+    val r = commandOn(handle, JSONObject().put("cmd", "viewTimes")) ?: return
+    if (!r.has("start")) return
+    cells.forEachIndexed { i, h -> if (i != active) commandOn(h, JSONObject().put("cmd", "showTimes").put("start", r.get("start")).put("end", r.get("end"))) }
+}
+
 /** Each chart's frame (x, y, w, h in dp) in a `w` × `h` area. */
 fun ChartModel.frames(w: Float, h: Float): List<FloatArray> {
     val n = cells.size

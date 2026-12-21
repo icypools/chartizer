@@ -957,6 +957,27 @@ impl Session {
                 let r = self.chart.plot_rect(self.size.0, self.size.1);
                 json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})
             }
+            // Time-range sync: the range in view, and showing another chart's range (viewport.rs).
+            "viewTimes" => {
+                let times: Vec<f64> = self.chart.bars.iter().map(|b| b.time).collect();
+                match crate::viewport::view_times(&times, self.chart.visible_count, self.chart.right_offset) {
+                    Some((s, e)) => json!({"start": s, "end": e}),
+                    None => json!({}),
+                }
+            }
+            "showTimes" => {
+                let times: Vec<f64> = self.chart.bars.iter().map(|b| b.time).collect();
+                let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
+                let (s, e) = (v["start"].as_f64().unwrap_or(f64::NAN), v["end"].as_f64().unwrap_or(f64::NAN));
+                let moved = match crate::viewport::view_for_times(&times, s, e, self.chart.visible_count, self.chart.right_offset, pw) {
+                    Some((c, o)) if !s.is_nan() && !e.is_nan() && (c, o) != (self.chart.visible_count, self.chart.right_offset) => {
+                        self.view_set(c, o);
+                        true
+                    }
+                    _ => false,
+                };
+                json!({"moved": moved})
+            }
             "syncTime" => {
                 self.chart.sync_time = v.get("time").and_then(Value::as_f64);
                 json!({"x": self.chart.sync_time.and_then(|t| self.chart.time_x(t, self.size.0, self.size.1))})

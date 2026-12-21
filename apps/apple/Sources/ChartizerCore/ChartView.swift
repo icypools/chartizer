@@ -489,18 +489,16 @@ struct ChartView: View {
     /// Time sync: tell the grid which time range is visible, and follow the range another chart reports.
     private func reportView() {
         guard let report = onViewChange, !bars.isEmpty else { return }
-        let last = Double(bars.count - 1) - rightOffset
-        let a = min(max(Int((last - viewCount).rounded()), 0), bars.count - 1), b = min(max(Int(last.rounded()), 0), bars.count - 1)
-        report(bars[a].time, bars[b].time)
+        let r = core.command(["cmd": "viewTimes"])
+        if let a = r["start"] as? Double, let b = r["end"] as? Double {
+            report(Date(timeIntervalSince1970: a), Date(timeIntervalSince1970: b))
+        }
     }
 
     private func applyView(_ v: ChartViewSync?) {
         guard let v, bars.count > 1 else { return }
-        let a = bars.lastIndex { $0.time <= v.start } ?? 0, b = bars.lastIndex { $0.time <= v.end } ?? 0
-        let count = clampCount(Double(max(b - a, 10))), off = Double(bars.count - 1 - b)
-        let c: Double = abs(count - visibleCount) > 0.5 ? count : visibleCount
-        let o: Double = abs(off - rightOffset) > 0.5 ? ChartViewport.clampOffset(off, count: c, n: bars.count) : rightOffset
-        setView(count: c, offset: o)
+        let r = core.command(["cmd": "showTimes", "start": v.start.timeIntervalSince1970, "end": v.end.timeIntervalSince1970])
+        if r["moved"] as? Bool == true { setView() }
     }
 
     /// Sets the zoom without saving it again (it's already the saved one).

@@ -631,7 +631,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                             val modified = call(JSONObject().put("fn", "sameSetup").put("a", commandOn(model.handle, JSONObject().put("cmd", "layout"))).put("b", curLayout)) != "true"
                             val v = JSONObject()
                                 .put("file", layoutFile)
-                                .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("sync", model.gridSync).put("timeSync", false))
+                                .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("sync", model.gridSync))
                                 .put("layout", JSONObject().put("name", curLayout.optString("name", "Default")).put("modified", modified))
                                 .put("panels", applies)
                                 .put("compares", model.compares.optJSONArray("compares")?.length() ?: 0)
@@ -738,6 +738,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     if (model.lock.tryLock()) {
                         try {
                             model.syncCrosshair()
+                            model.syncTimeRange()
                             model.cells.forEachIndexed { i, hd ->
                                 val f = frames.getOrNull(i) ?: return@forEachIndexed
                                 Core.lib.cz_chart_set_dark(hd, if (model.dark) 1 else 0)

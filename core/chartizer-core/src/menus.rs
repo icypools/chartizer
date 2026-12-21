@@ -215,7 +215,7 @@ const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
 ];
 
 /// The phones' chart menu (the iPhone's chart menu button, Android's overflow): what the Mac's toolbar holds, in one
-/// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "timeSync": bool, "sync": {"symbol","interval",
+/// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "sync": {"symbol","interval",
 /// "crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts` menu's input,
 /// "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
 /// "compares": n, "inverted": bool, "omit": [ids the phone shows elsewhere, as toolbar buttons or chips]}`.
@@ -245,13 +245,7 @@ pub fn phone_chart(v: &Value) -> Value {
         .collect();
     if n > 1 {
         grid.push(sep());
-        for (k, l) in [("symbol", "Same Symbol"), ("interval", "Same Timeframe"), ("crosshair", "Crosshair"), ("time", "Time Range")] {
-            // Following the time range is the Apple apps' only, so far ("timeSync": false where it isn't there).
-            if k == "time" && v["grid"]["timeSync"].as_bool() == Some(false) {
-                continue;
-            }
-            grid.push(json!({"id": format!("sync:{k}"), "label": l, "checked": v["grid"]["sync"][k].as_bool() == Some(true)}));
-        }
+        grid.extend(grid_sync(&v["grid"]["sync"]).as_array().cloned().unwrap_or_default());
     }
     push(json!({"id": "charts", "label": if n > 1 { format!("Charts: {n}") } else { "Charts".into() }, "icon": "charts", "items": grid}));
     let lname = v["layout"]["name"].as_str().unwrap_or("Default");
@@ -287,6 +281,21 @@ pub fn phone_chart(v: &Value) -> Value {
         tidy.pop();
     }
     Value::Array(tidy)
+}
+
+/// The title over what the charts of a window follow from each other (the desktops' grid menu).
+pub const GRID_SYNC_TITLE: &str = "Sync Between Charts";
+
+/// What the charts of a window follow from each other, as toggles ("sync:<key>", checked): `v` is the window's sync
+/// (`{"symbol","interval","crosshair","time"}`). Every app's grid menu shows these.
+pub fn grid_sync(v: &Value) -> Value {
+    let on = |k: &str| v[k].as_bool() == Some(true);
+    json!([
+        {"id": "sync:symbol", "label": "Same Symbol", "checked": on("symbol"), "help": "On: changing the symbol changes every chart. Off: it changes only the active chart."},
+        {"id": "sync:interval", "label": "Same Timeframe", "checked": on("interval"), "help": "On: changing the timeframe changes every chart. Off: it changes only the active chart."},
+        {"id": "sync:crosshair", "label": "Crosshair", "checked": on("crosshair"), "help": "The other charts show a line at the time under the pointer."},
+        {"id": "sync:time", "label": "Time Range", "checked": on("time"), "help": "Scrolling or zooming one chart shows the same dates on the others."},
+    ])
 }
 
 /// The four visual-order moves with their labels, front first.

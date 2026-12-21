@@ -164,6 +164,15 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
             s.chart.sync_time = if Some(i) == src { None } else { t };
         }
     }
+    // Time-range sync: the others show the dates the active chart (the one scrolled or zoomed) shows.
+    if n > 1 && st.grid.sync.time {
+        let r = st.s.command(&json!({"cmd": "viewTimes"}));
+        if r["start"].is_f64() {
+            for i in (0..n).filter(|&i| i != active) {
+                st.grid.cells[i].command(&json!({"cmd": "showTimes", "start": r["start"], "end": r["end"]}));
+            }
+        }
+    }
     for i in 0..n {
         let f = st.grid.frames[i];
         let s = if i == active { &mut st.s } else { &mut st.grid.cells[i] };
@@ -688,24 +697,28 @@ pub fn grid_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     }
     body.append(&flow);
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    body.append(&gtk::Label::builder().label("All Charts Follow").xalign(0.0).css_classes(["heading"]).build());
-    let sync = state.borrow().grid.sync;
-    let checks: Rc<std::cell::RefCell<Vec<(&str, gtk::CheckButton)>>> = Rc::default();
-    for (key, label, on) in [("symbol", "Symbol", sync.symbol), ("interval", "Timeframe", sync.interval), ("crosshair", "Crosshair", sync.crosshair)] {
-        let c = gtk::CheckButton::builder().label(label).active(on).build();
-        checks.borrow_mut().push((key, c.clone()));
+    // What the charts follow, the core's toggles (menus.rs `grid_sync`).
+    body.append(&gtk::Label::builder().label(chartizer_core::menus::GRID_SYNC_TITLE).xalign(0.0).css_classes(["heading"]).build());
+    let checks: Rc<std::cell::RefCell<Vec<(String, gtk::CheckButton)>>> = Rc::default();
+    for it in { let y = state.borrow().grid.sync; chartizer_core::menus::grid_sync(&json!({"symbol": y.symbol, "interval": y.interval, "crosshair": y.crosshair, "time": y.time})) }.as_array().cloned().unwrap_or_default() {
+        let key = it["id"].as_str().unwrap_or("").trim_start_matches("sync:").to_string();
+        let c = gtk::CheckButton::builder().label(it["label"].as_str().unwrap_or("")).active(it["checked"] == true).tooltip_text(it["help"].as_str().unwrap_or("")).build();
+        checks.borrow_mut().push((key.clone(), c.clone()));
         let (state, ui) = (state.clone(), ui.clone());
         c.connect_toggled(move |c| {
             {
                 let mut st = state.borrow_mut();
-                match key {
-                    "symbol" => st.grid.sync.symbol = c.is_active(),
-                    "crosshair" => st.grid.sync.crosshair = c.is_active(),
-                    _ => st.grid.sync.interval = c.is_active(),
+                let on = c.is_active();
+                match key.as_str() {
+                    "symbol" => st.grid.sync.symbol = on,
+                    "interval" => st.grid.sync.interval = on,
+                    "crosshair" => st.grid.sync.crosshair = on,
+                    _ => st.grid.sync.time = on,
                 }
             }
             follow(&state, &ui);
             save_window(&state);
+            ui.area.queue_draw();
         });
         body.append(&c);
     }
@@ -715,10 +728,11 @@ pub fn grid_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         pop.connect_show(move |_| {
             let y = state.borrow().grid.sync;
             for (key, c) in checks.borrow().iter() {
-                let on = match *key {
+                let on = match key.as_str() {
                     "symbol" => y.symbol,
+                    "interval" => y.interval,
                     "crosshair" => y.crosshair,
-                    _ => y.interval,
+                    _ => y.time,
                 };
                 if c.is_active() != on {
                     c.set_active(on);

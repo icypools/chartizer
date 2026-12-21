@@ -93,6 +93,7 @@ public sealed partial class MainWindow
         // The legend and the source label follow the active chart when the frames move (a resize, a divider drag).
         if (!before.SequenceEqual(frames)) DispatcherQueue.TryEnqueue(() => PlaceLegend());
         SyncCrosshair();
+        SyncTimeRange();
         for (var i = 0; i < cells.Count && i < frames.Count; i++)
         {
             var f = frames[i];
@@ -155,6 +156,19 @@ public sealed partial class MainWindow
                 Native.Command(cells[i], new JsonObject { ["cmd"] = "syncTime", ["time"] = i == src || t == null ? null : JsonValue.Create(t.Value) }.ToJsonString());
             // The source's time comes from its last drawn size: draw once more when it changed.
             if (t != lastSyncTime) { lastSyncTime = t; DispatcherQueue.TryEnqueue(() => Canvas.Invalidate()); }
+        }
+        finally { Monitor.Exit(chartLock); }
+    }
+
+    /// <summary>Time-range sync: the other charts show the dates the active chart (the one scrolled or zoomed) shows.</summary>
+    private void SyncTimeRange()
+    {
+        if (cells.Count <= 1 || (bool?)gridSync["time"] != true || !Monitor.TryEnter(chartLock)) return;
+        try
+        {
+            if (CommandOn(cells[active], new { cmd = "viewTimes" }) is JsonObject r && r["start"] != null)
+                for (var i = 0; i < cells.Count; i++)
+                    if (i != active) Native.Command(cells[i], new JsonObject { ["cmd"] = "showTimes", ["start"] = r["start"]!.DeepClone(), ["end"] = r["end"]!.DeepClone() }.ToJsonString());
         }
         finally { Monitor.Exit(chartLock); }
     }
@@ -511,10 +525,14 @@ public sealed partial class MainWindow
             panel.Children.Add(row);
         }
         panel.Children.Add(new MenuFlyoutSeparator());
-        panel.Children.Add(new TextBlock { Text = "All Charts Follow", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        foreach (var (key, label) in new[] { ("symbol", "Symbol"), ("interval", "Timeframe"), ("crosshair", "Crosshair") })
+        // What the charts follow, the core's toggles (menus.rs `grid_sync`).
+        var sync = Call(new JsonObject { ["fn"] = "gridSyncItems", ["sync"] = gridSync.DeepClone() });
+        panel.Children.Add(new TextBlock { Text = (string?)sync?["title"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        foreach (var it in sync?["items"]?.AsArray() ?? new JsonArray())
         {
-            var c = new CheckBox { Content = label, IsChecked = (bool?)gridSync[key] == true };
+            var key = ((string?)it!["id"] ?? "").Replace("sync:", "");
+            var c = new CheckBox { Content = (string?)it["label"], IsChecked = (bool?)it["checked"] == true };
+            ToolTipService.SetToolTip(c, (string?)it["help"]);
             c.Click += (_, _) => { gridSync[key] = c.IsChecked == true; FollowActive(); SaveGrid(); Canvas.Invalidate(); };
             panel.Children.Add(c);
         }
