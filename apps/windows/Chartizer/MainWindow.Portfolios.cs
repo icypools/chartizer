@@ -44,7 +44,6 @@ public sealed partial class MainWindow
         var sym = Native.Symbol(chart);
         if (sym.StartsWith("PF", StringComparison.OrdinalIgnoreCase))
             id = (string?)Call(new JsonObject { ["fn"] = "portfolioView", ["file"] = file, ["symbol"] = sym })?["id"];
-        if (file.Trim().Length == 0) Edit(new JsonObject { ["op"] = "new", ["name"] = "Sixty forty" });
 
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, Width = 220 };
         var editor = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 16, 8) };

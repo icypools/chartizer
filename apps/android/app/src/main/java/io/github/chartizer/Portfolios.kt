@@ -58,7 +58,6 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
         if (r.has("watchlists") && !r.isNull("watchlists")) model.replaceWatchlists(r.getString("watchlists"))
     }
     LaunchedEffect(Unit) {
-        if (text.isBlank()) edit(JSONObject().put("op", "new").put("name", "Sixty forty"))
         // Currencies and the value now need the network: fetch, then show again.
         Ci.io { call(JSONObject().put("fn", "portfolioView").put("file", text).put("fetch", true)) }
         tick++

@@ -293,6 +293,10 @@ pub fn display(raw: &str) -> String {
     if !raw.contains(':') {
         return raw.to_string();
     }
+    // A portfolio: the name the user gave it ("Sixty Forty", not SIXTY_FORTY).
+    if let Some((name, geo)) = crate::portfolio::name_of(raw) {
+        return if geo { name + " (geometric)" } else { name };
+    }
     if raw.to_uppercase().starts_with(GEO_PREFIX) {
         return drop_first(raw, count(GEO_PREFIX)) + " (geometric)";
     }

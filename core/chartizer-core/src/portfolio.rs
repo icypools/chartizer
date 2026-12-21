@@ -21,6 +21,31 @@ pub const PREFIX: &str = "PF:";
 pub const GEO_PREFIX: &str = "PFGEO:";
 pub const DEFAULT_START_VALUE: f64 = 10_000.0;
 
+fn names() -> &'static std::sync::RwLock<std::collections::HashMap<String, String>> {
+    static N: std::sync::OnceLock<std::sync::RwLock<std::collections::HashMap<String, String>>> = std::sync::OnceLock::new();
+    N.get_or_init(Default::default)
+}
+
+/// The names the user gave the portfolios, by their symbol name ("SIXTY_FORTY" -> "Sixty Forty"): rows and the
+/// chart show a portfolio by its own name, not its symbol (`symbols::display`). Set with the book
+/// (chartizer_data::set_portfolios).
+pub fn set_names<'a>(list: impl IntoIterator<Item = &'a str>) {
+    let m = list.into_iter().map(|n| (Portfolio::symbol_name(n), n.to_string())).collect();
+    if let Ok(mut w) = names().write() {
+        *w = m;
+    }
+}
+
+/// The name of the portfolio "PF:NAME" or "PFGEO:NAME" charts, when one by that name is known.
+pub fn name_of(symbol: &str) -> Option<(String, bool)> {
+    let u = symbol.trim().to_uppercase();
+    let (key, geo) = match u.strip_prefix(GEO_PREFIX) {
+        Some(k) => (k, true),
+        None => (u.strip_prefix(PREFIX)?, false),
+    };
+    names().read().ok()?.get(key).map(|n| (n.clone(), geo))
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Holding {
     pub symbol: String,

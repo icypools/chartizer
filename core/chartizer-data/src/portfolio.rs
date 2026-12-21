@@ -77,6 +77,7 @@ pub fn set_portfolios(f: &PortfoliosFile) {
     if let Ok(mut b) = book().lock() {
         *b = m;
     }
+    chartizer_core::portfolio::set_names(f.portfolios.iter().map(|p| p.name.as_str()));
     let live: HashMap<String, String> = f.portfolios.iter().map(|p| (p.id.clone(), p.fingerprint())).collect();
     if let Ok(mut c) = cache().lock() {
         c.retain(|k, v| live.get(&k.0).map_or(true, |fp| *fp == v.fp));

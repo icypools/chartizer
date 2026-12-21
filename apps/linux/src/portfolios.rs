@@ -37,10 +37,6 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         let v = chartizer_ffi::call(&json!({"fn": "portfolioView", "file": ed.borrow().file, "symbol": sym}));
         ed.borrow_mut().id = v["id"].as_str().map(String::from);
     }
-    if ed.borrow().file.trim().is_empty() {
-        // First use: one to start from (SPY 60 / TLT 40, a year back).
-        edit(state, ui, &ed, json!({"op": "new", "name": "Sixty forty"}));
-    }
     let win = crate::panel_dialog(ui, "Portfolios", 980, 720);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();

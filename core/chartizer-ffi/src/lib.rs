@@ -1055,6 +1055,9 @@ mod tests {
         assert_eq!(w["watchlists"][1]["symbols"], json!(["PF:SIXTY_FORTY"]));
         // The book is set: the symbol resolves (a clash of names is an error and changes nothing).
         assert!(chartizer_data::portfolio::portfolio("PF:SIXTY_FORTY").is_some());
+        // Rows and the chart show it by its own name.
+        assert_eq!(chartizer_core::symbols::display("PF:SIXTY_FORTY"), "Sixty Forty");
+        assert_eq!(chartizer_core::symbols::display("PFGEO:SIXTY_FORTY"), "Sixty Forty (geometric)");
         let r2 = call(&json!({"fn": "portfolioEdit", "file": file, "op": {"op": "new", "name": "x"}}));
         let r3 = call(&json!({"fn": "portfolioEdit", "file": r2["file"], "op": {"op": "rename", "id": r2["id"], "name": "sixty-forty"}}));
         assert_eq!(r3["changed"], false);
