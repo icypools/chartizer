@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -58,14 +59,20 @@ private fun ChartModel.editTimeframes(name: String, vararg args: Pair<String, An
     return null
 }
 
-/** The starred timeframes (and the current one when it isn't starred) as chips, then the button opening the picker. */
+/** The core's chips (the starred timeframes and the current one), then the button opening the picker. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Unit) {
     val tf = rememberTimeframes(model)
     // The core's chips: the starred timeframes and the current one, in order (the same on every platform).
     val shown = tf.optJSONArray("chips")?.let { a -> List(a.length()) { a.getJSONObject(it).optString("name") } } ?: emptyList()
+    // The current timeframe's chip scrolled into view, as on the iPhone (a timeframe from the sheet is the last chip).
+    val current = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(model.interval, shown.size) { runCatching { current.bringIntoView() } }
     shown.forEach { iv ->
-        FilterChip(selected = model.interval == iv, onClick = { if (iv != model.interval) onPick(iv) }, label = { Text(iv) })
+        val on = model.interval == iv
+        FilterChip(selected = on, onClick = { if (iv != model.interval) onPick(iv) }, label = { Text(iv) },
+            modifier = if (on) Modifier.bringIntoViewRequester(current) else Modifier)
     }
     AssistChip(onClick = onMore, label = { Text("More") }, trailingIcon = { Icon(Icons.Filled.ArrowDropDown, "All timeframes", Modifier.size(18.dp)) })
 }

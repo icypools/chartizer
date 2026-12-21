@@ -91,7 +91,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                     DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }) {
                         UndoRedoItems(model, onDone = { listMenu = false }) { op -> undoScope.launch { model.undoRedo(op, model.demoMode) } }
                         // The core's watchlists menu (menus.rs), the same items on every platform.
-                        CoreMenuItems(remember(model.lists, model.listId) { model.watchlistsMenu() }, run = { id -> listMenu = false; runListMenu(id, model.listId, model.listName) })
+                        CoreMenuItems(remember(model.lists, model.listId) { model.watchlistsMenu() }, close = { listMenu = false }, run = { id -> runListMenu(id, model.listId, model.listName) })
                     }
                 }
             },
@@ -108,7 +108,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             Text(name, maxLines = 1, modifier = Modifier.combinedClickable(onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, onLongClick = { tabMenu = id }))
                         })
                         DropdownMenu(expanded = tabMenu == id, onDismissRequest = { tabMenu = null }) {
-                            CoreMenuItems(remember(model.lists) { model.listTabMenu(id) }, run = { item -> tabMenu = null; runListMenu(item, id, name) })
+                            CoreMenuItems(remember(model.lists) { model.listTabMenu(id) }, close = { tabMenu = null }, run = { item -> runListMenu(item, id, name) })
                         }
                     }
                 }
@@ -150,8 +150,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                     DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
                         if (r.section) CoreMenuItems(remember(r.name, model.isCollapsed(r.name)) {
                             call(JSONObject().put("fn", "sectionMenu").put("name", r.name).put("collapsed", model.isCollapsed(r.name)))?.let { JSONArray(it) } ?: JSONArray()
-                        }, run = { id ->
-                            rowMenu = -1
+                        }, close = { rowMenu = -1 }, run = { id ->
                             when (id) {
                                 "toggle" -> model.toggleCollapsed(r.name)
                                 "rename" -> naming = Triple("Rename Section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) }
@@ -160,8 +159,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                                 "deleteSection" -> edit(op("deleteSection", "name" to r.name))
                             }
                         })
-                        else CoreMenuItems(remember(r.symbol, model.rows, model.flagView) { model.rowMenu(r.symbol) }, startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null, run = { id ->
-                            rowMenu = -1
+                        else CoreMenuItems(remember(r.symbol, model.rows, model.flagView) { model.rowMenu(r.symbol) }, startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null, close = { rowMenu = -1 }, run = { id ->
                             val head = id.substringBefore(':'); val arg = id.substringAfter(':', "")
                             when (head) {
                                 "open" -> open(r.symbol)

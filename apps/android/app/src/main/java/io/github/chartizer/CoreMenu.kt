@@ -25,9 +25,10 @@ import org.json.JSONObject
 // Menus the core defines (menus.rs): the items, their order, labels, checks and when they show are the same on every
 // platform. Material menus have no side submenus, so a submenu opens in the menu's place with a way back at its top.
 
-/** A menu from the core: `run(id)` for the item picked. `startIn` opens that submenu first (a debug hook's). */
+/** A menu from the core: `close()` then `run(id)` for the item picked (after its question, for one that asks first).
+ *  `startIn` opens that submenu first (a debug hook's). */
 @Composable
-fun CoreMenuItems(items: JSONArray, run: (String) -> Unit, startIn: String? = null) {
+fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, startIn: String? = null) {
     var path by remember(items.toString()) { mutableStateOf(listOfNotNull(startIn)) }
     var level = items
     var title: String? = null
@@ -41,6 +42,8 @@ fun CoreMenuItems(items: JSONArray, run: (String) -> Unit, startIn: String? = nu
             leadingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back") }, onClick = { path = path.dropLast(1) })
         HorizontalDivider()
     }
+    // Where some items have a leading icon, the others keep its space, so the labels line up.
+    val indent = (0 until level.length()).map { level.getJSONObject(it) }.any { it.has("swatch") || it.has("checked") || coreIcon(it.optString("icon")) != null }
     for (i in 0 until level.length()) {
         val it = level.getJSONObject(i)
         if (it.optBoolean("separator")) { HorizontalDivider(); continue }
@@ -57,6 +60,7 @@ fun CoreMenuItems(items: JSONArray, run: (String) -> Unit, startIn: String? = nu
                 swatch != null -> { { Box(Modifier.size(14.dp).background(hexColor(swatch), CircleShape)) } }
                 it.has("checked") -> { { CheckMark(it.optBoolean("checked")) } }
                 icon != null -> { { Icon(icon, null) } }
+                indent -> { { androidx.compose.foundation.layout.Spacer(Modifier.size(24.dp)) } }
                 else -> null
             },
             trailingIcon = if (sub != null) { { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) } } else if (swatch != null && it.optBoolean("checked")) { { CheckMark(true) } } else null,
@@ -64,8 +68,8 @@ fun CoreMenuItems(items: JSONArray, run: (String) -> Unit, startIn: String? = nu
                 val c = it.optJSONObject("confirm")
                 when {
                     sub != null -> path = path + id
-                    c != null -> CoreMenuConfirm.pending = c to { run(id) }
-                    else -> run(id)
+                    c != null -> { close(); CoreMenuConfirm.pending = c to { run(id) } }
+                    else -> { close(); run(id) }
                 }
             },
         )
