@@ -9,7 +9,7 @@ fn demo_curve_view() {
     let cs = curve_view::demo(&spec, now);
     assert_eq!(cs.len(), 24);
     let v = curve_view::view(Some(&spec), &cs, &parse_overlays("1Y,1M"), now, 860.0, 300.0, true, Some(3));
-    assert_eq!(v["title"], "WTI crude oil futures curve");
+    assert_eq!(v["title"], "WTI Crude Oil Futures Curve");
     assert_eq!(v["summary"][3][1], "Contango");
     assert_eq!(v["overlays"][1]["on"], true);
     assert_eq!(v["overlays"][0]["on"], false);

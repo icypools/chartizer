@@ -293,7 +293,7 @@ pub const SOURCE: &str = "Source: Yahoo Finance contract prices (delayed). Past 
 #[allow(clippy::too_many_arguments)]
 pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Value {
     json!({
-        "title": spec.map(|s| format!("{} futures curve", s.name)),
+        "title": spec.map(|s| format!("{} Futures Curve", s.name)),
         "subtitle": spec.map(|s| format!("{} · {}", s.root, s.exchange)),
         "count": cs.len(),
         "summary": summary(cs),

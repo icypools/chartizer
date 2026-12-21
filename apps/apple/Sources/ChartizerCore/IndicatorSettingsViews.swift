@@ -164,6 +164,7 @@ struct DefaultButtons: View {
             }
             .fixedSize()
         }
+        .buttonStyle(.borderless)   // in a List row on the phone, each control takes its own taps
         .font(.callout)
     }
 }

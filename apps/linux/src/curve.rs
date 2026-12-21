@@ -27,11 +27,11 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         ui.toast.add_toast(crate::toast("No futures curve for this symbol"));
         return;
     };
-    let win = crate::panel_dialog(ui, &format!("{} futures curve", spec.name), 900, 760);
+    let win = crate::panel_dialog(ui, &format!("{} Futures Curve", spec.name), 900, 760);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     // Click the title to switch the curve to another symbol.
-    let title = adw::WindowTitle::new(&format!("{} futures curve", spec.name), &format!("{} · {}", spec.root, spec.exchange));
+    let title = adw::WindowTitle::new(&format!("{} Futures Curve", spec.name), &format!("{} · {}", spec.root, spec.exchange));
     let switch = {
         let (state2, ui2, win2) = (state.clone(), ui.clone(), win.clone());
         crate::panel_symbol::switcher(state, ui, &symbol, &title, move |_| {

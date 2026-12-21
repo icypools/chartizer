@@ -31288,7 +31288,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "CL1!",
@@ -31443,7 +31443,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "CL2!",
@@ -32291,7 +32291,7 @@
           11,
           12
         ],
-        "name" : "Natural gas",
+        "name" : "Natural Gas",
         "root" : "NG"
       },
       "display" : "NG2!",
@@ -32855,7 +32855,7 @@
           9,
           12
         ],
-        "name" : "10-year T-note",
+        "name" : "10-Year T-Note",
         "root" : "ZN"
       },
       "display" : "ZN2!",
@@ -35133,7 +35133,7 @@
           10,
           12
         ],
-        "name" : "Live cattle",
+        "name" : "Live Cattle",
         "root" : "LE"
       },
       "display" : "LE2!",
@@ -36383,7 +36383,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "CL=F",
@@ -42998,7 +42998,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "CL2!",
@@ -43755,7 +43755,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "USOIL",
@@ -43902,7 +43902,7 @@
           11,
           12
         ],
-        "name" : "Brent crude oil",
+        "name" : "Brent Crude Oil",
         "root" : "BZ"
       },
       "display" : "UKOIL",
@@ -44049,7 +44049,7 @@
           11,
           12
         ],
-        "name" : "Brent crude oil",
+        "name" : "Brent Crude Oil",
         "root" : "BZ"
       },
       "display" : "SPOTBRENT",
@@ -44196,7 +44196,7 @@
           11,
           12
         ],
-        "name" : "Natural gas",
+        "name" : "Natural Gas",
         "root" : "NG"
       },
       "display" : "NATURALGAS",
@@ -45284,7 +45284,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "USOIL",
@@ -45836,7 +45836,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "WTI",
@@ -45982,7 +45982,7 @@
           11,
           12
         ],
-        "name" : "Brent crude oil",
+        "name" : "Brent Crude Oil",
         "root" : "BZ"
       },
       "display" : "BRENT",
@@ -46128,7 +46128,7 @@
           11,
           12
         ],
-        "name" : "Natural gas",
+        "name" : "Natural Gas",
         "root" : "NG"
       },
       "display" : "NATGAS",
@@ -65992,7 +65992,7 @@
           11,
           12
         ],
-        "name" : "WTI crude oil",
+        "name" : "WTI Crude Oil",
         "root" : "CL"
       },
       "display" : "cl=f",
