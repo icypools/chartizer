@@ -107,6 +107,22 @@ pub fn pick(candidates: &[Option<Quote>]) -> Option<usize> {
     strictly.or_else(|| candidates.iter().position(|c| c.is_some_and(|q| near(&q))))
 }
 
+/// During the US overnight session, whether Yahoo's overnight price (`yahoo`: ext labelled "night", first seen at
+/// its ext_time) beats a broker's quote that has nothing from that session: the broker's newest price is still the
+/// regular close Yahoo has, or its quote has no time to judge it by. A broker whose own timestamp is "now" while its
+/// price is Friday's close (a snapshot's update time, not a trade's) would otherwise win by the tolerance. A broker
+/// that trades overnight itself (a price that moved off the close) keeps the freshest-wins rule.
+pub fn overnight_wins(broker: &Quote, yahoo: &Quote) -> bool {
+    if yahoo.ext_label != Some("night") || yahoo.ext.is_none() {
+        return false;
+    }
+    let newest_price = match (broker.ext, broker.ext_time, broker.time) {
+        (Some(e), Some(et), t) if t.is_none_or(|t| et > t) => e,
+        _ => broker.price,
+    };
+    broker.newest().is_none() || newest_price == yahoo.price
+}
+
 /// One poll for a symbol that several sources serve, in priority order: each source's answer this poll is noted
 /// (`Some(Some(q))`: a quote; `Some(None)`: it failed or had nothing; `None`: not asked this poll, as while it backs
 /// off, its last quote standing in), then the freshest current quote wins (`pick`). Returns the winner's index.

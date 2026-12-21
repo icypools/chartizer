@@ -71,10 +71,13 @@ after hours · Yahoo history", "Yahoo · overnight"): E*TRADE's `quoteStatus`, Y
 the overnight price (Blue Ocean ATS, 8 pm–4 am New York time, Sunday to Thursday nights) is the chart answer's
 `meta.fulldayPrice`, without a trade time. During that window (a table of hours, the one exception:
 `symbols::us_overnight_periods`) it is the quote's extended-hours price, labelled "night", session "overnight",
-traded when the app first saw it at that price; symbols are asked at the open cadence through it. No overnight bar
-history exists for free, so the intraday charts' overnight candles are built from those prices (chartizer-data
-`overnight.rs`), clock-aligned at the chart's base interval, from the moment the app sees them; they last for the app's
-run. Chart history is never spliced from two sources otherwise: a series comes whole from the first broker that serves bars (or
+traded when the app first saw it at that price; symbols are asked at the open cadence through it. With a broker
+connected, Yahoo is still asked and the freshest quote wins as above; a broker with nothing from the overnight session
+(its newest price still the regular close, even under a fresh snapshot time, or no time at all) loses to Yahoo's
+overnight price (`fresh::overnight_wins`), while a broker that trades overnight itself keeps the freshest-wins rule.
+No overnight bar history exists for free, so the intraday charts' overnight candles are built from those prices
+(chartizer-data `overnight.rs`) after the newest bar of whichever source served the history, Yahoo or a broker,
+clock-aligned at the chart's timeframe, from the moment the app sees them; they last for the app's run. Chart history is never spliced from two sources otherwise: a series comes whole from the first broker that serves bars (or
 Yahoo), and only its newest bar moves with the shown quote between reloads (on the Mac and iPhone, the extended-hours
 price on the bar its trade falls in, by the trade's own time).
 

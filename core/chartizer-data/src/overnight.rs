@@ -3,8 +3,9 @@
 //! Yahoo's chart answers stop at 8 PM: the overnight price is only its `meta.fulldayPrice` (the price the website
 //! shows as "Overnight"), without a trade time and without bars. So during the session the quote's extended-hours
 //! price is that one, labelled "night", traded when the app first saw it at that level (`seen`); and the intraday
-//! charts get overnight candles built from those prices from the moment the app sees them (`bars`), at the chart's
-//! base interval, aligned to each period's clock start. No history before that exists anywhere free.
+//! charts get overnight candles built from those prices from the moment the app sees them (`bars`), whatever source
+//! the chart's history came from (router::stocks_bars), at the chart's timeframe, aligned to each period's clock
+//! start. No history before that exists anywhere free.
 
 use chartizer_core::Bar;
 use std::collections::HashMap;
@@ -33,23 +34,22 @@ pub fn seen(symbol: &str, price: f64, now: f64) -> f64 {
     }
 }
 
-/// The overnight candles of `symbol` from the prices seen after `after` (the end of the source's newest bar), at
-/// `secs` per bar, each at its period's clock start (whole multiples of `secs` since 1970: New York's offset is whole
-/// hours, so sub-day periods up to an hour start on its clock). A bar opens at its first price: no wick back to the
-/// close before it.
-pub fn bars(symbol: &str, secs: f64, after: f64) -> Vec<Bar> {
+/// The overnight candles of `symbol` from the prices seen after `after` (the end of the chart's newest bar), `mins`
+/// minutes per bar, each at its period's clock start in New York time (bars::period_start, as the chart's own bars).
+/// A bar opens at its first price: no wick back to the close before it.
+pub fn bars(symbol: &str, mins: i64, after: f64) -> Vec<Bar> {
     let ticks = table().lock().ok().and_then(|t| t.get(&symbol.trim().to_uppercase()).cloned()).unwrap_or_default();
-    candles(&ticks, secs, after)
+    candles(&ticks, mins, after)
 }
 
 /// `bars` on the ticks given (time, price), oldest first.
-pub fn candles(ticks: &[(f64, f64)], secs: f64, after: f64) -> Vec<Bar> {
+pub fn candles(ticks: &[(f64, f64)], mins: i64, after: f64) -> Vec<Bar> {
     let mut out: Vec<Bar> = vec![];
-    if !(secs > 0.0) {
+    if mins <= 0 {
         return out;
     }
     for &(t, p) in ticks.iter().filter(|(t, p)| *t >= after && p.is_finite() && *p > 0.0) {
-        let start = (t / secs).floor() * secs;
+        let start = chartizer_core::bars::period_start(t, mins, chrono_tz::America::New_York);
         match out.last_mut() {
             Some(b) if b.time == start => {
                 b.high = b.high.max(p);

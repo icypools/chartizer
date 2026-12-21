@@ -273,12 +273,6 @@ pub fn yahoo_raw(symbol: &str, interval: Interval, extended: bool) -> Result<(Ve
     if iv == "30m" && interval.minutes().is_some_and(|m| m % 60 == 0) {
         out = with_older_hours(symbol, extended, out);
     }
-    if interval.is_intraday() && extended && symbols::has_extended_session(symbol, now()) {
-        // The overnight candles the app built from the prices it saw (Yahoo has no overnight bars).
-        let secs = iv.trim_end_matches('m').parse::<f64>().unwrap_or(1.0) * 60.0;
-        let after = out.last().map_or(f64::NEG_INFINITY, |b| b.time + secs);
-        out.extend(overnight::bars(symbol, secs, after));
-    }
     if iv == "1d" && symbols::yahoo(symbol, now()).ends_with("=X") {
         out = fix_fx_daily_closes(&out, num(&r["meta"]["regularMarketPrice"]));
     }

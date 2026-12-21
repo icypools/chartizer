@@ -139,3 +139,26 @@ fn forgetting_a_source_drops_its_back_off_and_last_quote() {
     assert_eq!(t.cached("AAPL", BROKER), None);
     assert_eq!(t.stale_polls("AAPL", BROKER), 0);
 }
+
+/// Overnight, with a broker connected: Yahoo's overnight price wins over a broker that has nothing from the session
+/// (its price still the regular close, even with a fresh snapshot time; or no time at all), and loses to a broker
+/// that trades overnight itself and is newer.
+#[test]
+fn overnight_price_beats_a_broker_without_one() {
+    use chartizer_data::fresh::overnight_wins;
+    let mut yahoo = q(100.5, T0, "closed");
+    chartizer_data::with_overnight(&mut yahoo, 99.8, T0 + 5000.0);
+    // Pick alone: a broker stamped "now" at the close price is within the tolerance and would win.
+    let stale_now = q(100.5, T0 + 5030.0, "regular");
+    assert_eq!(pick(&[Some(stale_now), Some(yahoo)]), Some(0));
+    assert!(overnight_wins(&stale_now, &yahoo), "the close price with a fresh snapshot time is no overnight trade");
+    let untimed = Quote { price: 100.5, previous_close: 100.0, ..Default::default() };
+    assert!(overnight_wins(&untimed, &yahoo));
+    // A broker quoting the overnight session itself (moved off the close): the freshest-wins rule stands.
+    assert!(!overnight_wins(&q(99.7, T0 + 5030.0, "regular"), &yahoo));
+    // No overnight price on Yahoo's side: nothing changes.
+    assert!(!overnight_wins(&stale_now, &q(100.5, T0, "closed")));
+    // A broker stopped at 8 PM with its own post price: Yahoo's later overnight price is newer anyway.
+    let post = Quote { ext: Some(100.9), ext_time: Some(T0 + 1000.0), ext_label: Some("post"), ..q(100.5, T0, "post") };
+    assert_eq!(pick(&[Some(post), Some(yahoo)]), Some(1));
+}

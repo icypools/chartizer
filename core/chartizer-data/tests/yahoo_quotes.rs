@@ -92,7 +92,7 @@ fn overnight_price_is_the_night_line() {
 fn overnight_candles_from_ticks() {
     use chartizer_data::overnight::candles;
     let ticks = [(3500.0, 10.0), (3610.0, 11.0), (3700.0, 9.0), (4000.0, 10.5), (7300.0, 12.0)];
-    let b = candles(&ticks, 3600.0, 3600.0);
+    let b = candles(&ticks, 60, 3600.0);
     assert_eq!(b.len(), 2);
     assert_eq!((b[0].time, b[0].open, b[0].high, b[0].low, b[0].close), (3600.0, 11.0, 11.0, 9.0, 10.5));
     assert_eq!((b[1].time, b[1].open, b[1].high, b[1].low, b[1].close), (7200.0, 12.0, 12.0, 12.0, 12.0));
@@ -101,5 +101,5 @@ fn overnight_candles_from_ticks() {
     assert_eq!(chartizer_data::overnight::seen("ZZTEST", 5.0, 100.0), 100.0);
     assert_eq!(chartizer_data::overnight::seen("zztest", 5.0, 160.0), 100.0);
     assert_eq!(chartizer_data::overnight::seen("ZZTEST", 5.5, 220.0), 220.0);
-    assert_eq!(chartizer_data::overnight::bars("ZZTEST", 60.0, 0.0).len(), 2);
+    assert_eq!(chartizer_data::overnight::bars("ZZTEST", 1, 0.0).len(), 2);
 }

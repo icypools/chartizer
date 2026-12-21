@@ -140,6 +140,17 @@ fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) 
 /// Stocks, ETFs, indices, futures, FX: the first connected broker that has the symbol, else Yahoo (resampled, not
 /// yet cleaned).
 fn stocks_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+    let mut b = source_bars(symbol, interval, r, notes)?;
+    // The overnight candles the app built from the overnight prices it saw, after the source's newest bar: Yahoo
+    // has no overnight bars, and a broker's history may stop at 8 PM too (overnight.rs).
+    if let (Some(mins), true) = (interval.minutes(), r.extended && chartizer_core::symbols::has_extended_session(symbol, crate::now())) {
+        let after = b.last().map_or(f64::NEG_INFINITY, |l| l.time + (mins * 60) as f64);
+        b.extend(crate::overnight::bars(symbol, mins, after));
+    }
+    Ok(b)
+}
+
+fn source_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
     if r.brokers {
         if let Some(b) = broker::route_bars(symbol, interval) {
             return Ok(b);
@@ -328,6 +339,8 @@ fn stocks_quotes(syms: &[String], r: Route) -> (HashMap<String, Quote>, Notes) {
         let y = asked.contains(s).then(|| yahoo.get(s).copied());
         let (source, q) = match fresh::with(|t| fresh::decide(t, s, &[(b.title(), answer), (YAHOO, y)])) {
             Some((1, q)) => (YAHOO, q),
+            // A broker with nothing from the overnight session loses to Yahoo's overnight price (fresh::overnight_wins).
+            Some((_, q)) if fresh::with(|t| t.cached(s, YAHOO)).is_some_and(|y| fresh::overnight_wins(&q, &y)) => (YAHOO, fresh::with(|t| t.cached(s, YAHOO)).unwrap()),
             _ => (b.title(), bq),
         };
         // The day's change: a broker whose "previous close" is already today's close (price == previous close, the
