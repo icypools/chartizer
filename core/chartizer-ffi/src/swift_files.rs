@@ -23,7 +23,7 @@ const FNS: &[&str] = &[
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeColors",
     "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
-    "flags", "flagEdit", "tfEdit",
+    "flags", "flagEdit", "tfEdit", "tfView",
     "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
 
@@ -221,6 +221,8 @@ fn run(f: &str, v: &Value) -> R {
         // The timeframe picker's edits (chartizer_core::timeframes) and symbol flags (chartizer_core::flags):
         // `{"prefs": text of the keys}` → the flags' view; `{"prefs", "op"}` → `{"prefs"}` (the new text), or
         // `{"refused"}` with the sentence for the person (not "error": RustCore.call drops an answer that has one).
+        // The picker (timeframes.rs `view`): groups, chips, units, from prefs.json's text and the chart's timeframe.
+        "tfView" => Ok(chartizer_core::timeframes::view(st(&v["prefs"]), st(&v["current"]))),
         "tfEdit" => Ok(match chartizer_core::timeframes::edit(st(&v["prefs"]), &v["op"]) {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"refused": e}),

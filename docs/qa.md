@@ -155,4 +155,5 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-21 | all | Labels holding a value, and option lists from the core, stayed in sentence case ("Right margin: 6 bars", "Match system", "Bars in view", "AAPL options", "New portfolio", "High contrast (colorblind)"): now Title Case | c060ca7 |
 | 2026-12-21 | all | Futures curve names in sentence case ("WTI crude oil futures curve"); on the iPhone, a tap on "Save as My Default" in an indicator sheet could also fire "Reset" in the same row | 07543f2 |
 | 2026-12-21 | Linux | The empty chart named an icon Adwaita lacks (validation check); the FRED claim failed by design without a key on Linux and Windows | 195fe53 |
-| 2026-12-21 | all | A move that rounds to nothing showed "-0.00%" in red; each app formatted quotes itself | this commit |
+| 2026-12-21 | all | A move that rounds to nothing showed "-0.00%" in red; each app formatted quotes itself | 775c091 |
+| 2026-12-21 | iPhone | Starring timeframes, folding groups and Add Timeframe sat behind "Edit Timeframes…" at the bottom of a long menu, its button scrolled out of sight; desktops showed the current timeframe on the picker, the Mac and phones as a chip | this commit |

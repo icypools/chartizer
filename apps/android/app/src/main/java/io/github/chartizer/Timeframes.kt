@@ -62,8 +62,8 @@ private fun ChartModel.editTimeframes(name: String, vararg args: Pair<String, An
 @Composable
 fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Unit) {
     val tf = rememberTimeframes(model)
-    val fav = tf.optJSONArray("favorites")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList()
-    val shown = if (model.interval.isNotEmpty() && model.interval !in fav) fav + model.interval else fav
+    // The core's chips: the starred timeframes and the current one, in order (the same on every platform).
+    val shown = tf.optJSONArray("chips")?.let { a -> List(a.length()) { a.getJSONObject(it).optString("name") } } ?: emptyList()
     shown.forEach { iv ->
         FilterChip(selected = model.interval == iv, onClick = { if (iv != model.interval) onPick(iv) }, label = { Text(iv) })
     }

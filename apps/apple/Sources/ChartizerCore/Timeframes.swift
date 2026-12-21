@@ -16,11 +16,14 @@ struct TimeframeUnit: Identifiable, Hashable {
     let max: Int
     var id: String { suffix }
 
-    static let all: [TimeframeUnit] = [
-        TimeframeUnit(suffix: "m", name: "minutes", max: 1439), TimeframeUnit(suffix: "h", name: "hours", max: 23),
-        TimeframeUnit(suffix: "D", name: "days", max: 365), TimeframeUnit(suffix: "W", name: "weeks", max: 52),
-        TimeframeUnit(suffix: "M", name: "months", max: 12),
-    ]
+    /// The units "Add Timeframe" offers, and each one's limit (the core's).
+    static let all: [TimeframeUnit] = {
+        let v = RustCore.call("tfView", ["prefs": "{}", "current": "D"]) ?? [:]
+        return (v["units"] as? [[String: Any]] ?? []).compactMap { u in
+            guard let s = u["suffix"] as? String, let n = u["name"] as? String, let m = u["max"] as? Int else { return nil }
+            return TimeframeUnit(suffix: s, name: n, max: m)
+        }
+    }()
 }
 
 extension Store {
@@ -31,16 +34,21 @@ extension Store {
         return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
+    /// The picker as the core lays it out (timeframes.rs `view`), the same on every platform.
+    private var timeframeView: [String: Any] { RustCore.call("tfView", ["prefs": timeframePrefsText, "current": interval.rawValue]) ?? [:] }
+
     /// The picker's groups: the built-in timeframes with the person's own among them, in order.
     var timeframeGroups: [TimeframeGroup] {
-        Interval.groups.map { title, items in
-            let own: [Interval] = customIntervals.filter { $0.pickerGroup == title }
-            return TimeframeGroup(title: title, collapsed: collapsedTimeframeGroups.contains(title), intervals: Interval.ordered(items + own))
+        (timeframeView["groups"] as? [[String: Any]] ?? []).map { g in
+            TimeframeGroup(title: g["title"] as? String ?? "", collapsed: g["collapsed"] as? Bool ?? false,
+                           intervals: (g["intervals"] as? [[String: Any]] ?? []).compactMap { ($0["name"] as? String).flatMap(Interval.init(rawValue:)) })
         }
     }
 
     /// The top bar's chips: the starred timeframes and the current one, in the picker's order.
-    var shownIntervals: [Interval] { Interval.ordered(favoriteIntervals + [interval]) }
+    var shownIntervals: [Interval] {
+        (timeframeView["chips"] as? [[String: Any]] ?? []).compactMap { ($0["name"] as? String).flatMap(Interval.init(rawValue:)) }
+    }
 
     /// One edit (timeframes.rs `edit`); the core's message when it is refused.
     @discardableResult func editTimeframes(_ op: [String: Any]) -> String? {
@@ -72,16 +80,6 @@ extension Store {
     func addTimeframe(count: Int, unit: TimeframeUnit) -> String? { editTimeframes(["op": "add", "interval": "\(count)\(unit.suffix)"]) }
     func removeTimeframe(_ iv: Interval) { editTimeframes(["op": "remove", "interval": iv.rawValue]) }
     func toggleTimeframeGroup(_ title: String) { editTimeframes(["op": "fold", "group": title]) }
-}
-
-extension Interval {
-    /// The picker group a timeframe belongs to (model.rs `Interval::group`): whole hours under Hours, other sub-day
-    /// ones (90 minutes too) under Minutes.
-    var pickerGroup: String {
-        if let m = minutes { return m >= 60 && m % 60 == 0 ? "Hours" : "Minutes" }
-        if days != nil { return "Days" }
-        return weeks != nil ? "Weeks" : "Months"
-    }
 }
 
 /// "Add Timeframe": a count and a unit, under the picker's groups.

@@ -107,7 +107,8 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     while let Some(c) = chips.first_child() {
         chips.remove(&c);
     }
-    let favs: Vec<String> = tf["favorites"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(String::from)).collect();
+    // The core's chips (the starred timeframes and the current one, in order), as on every platform.
+    let favs: Vec<String> = tf["chips"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str().map(String::from)).collect();
     for f in &favs {
         let b = gtk::ToggleButton::builder().label(f.as_str()).active(*f == cur).visible(*f == cur || !ui.tf.compact.get()).tooltip_text(long(f)).build();
         b.add_css_class("numeric");

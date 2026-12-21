@@ -39,7 +39,8 @@ public sealed partial class MainWindow
             foreach (var iv in g?["intervals"]?.AsArray() ?? new JsonArray())
                 if ((string?)iv?["name"] is { } n) longNames[n] = (string?)iv?["long"] ?? n;
         IntervalChips.Children.Clear();
-        foreach (var name in (tf?["favorites"]?.AsArray() ?? new JsonArray()).Select(x => (string?)x ?? "").Where(x => x.Length > 0))
+        // The core's chips (the starred timeframes and the current one, in order), as on every platform.
+        foreach (var name in (tf?["chips"]?.AsArray() ?? new JsonArray()).Select(x => (string?)x?["name"] ?? "").Where(x => x.Length > 0))
         {
             var b = new ToggleButton
             {
@@ -66,7 +67,7 @@ public sealed partial class MainWindow
     /// the menu's text and what they open.</summary>
     private (Button Button, string Text, string Glyph, Action Open)[] OverflowItems() => new (Button, string, string, Action)[]
     {
-        (ChartSettingsButton, "Indicator settings", "\uE9E9", () => OpenChartSettings(0)),
+        (ChartSettingsButton, "Indicator Settings", "\uE9E9", () => OpenChartSettings(0)),
         (FinancialsButton, "Financials", "\uE9D2", () => _ = OpenFinancials()),
         (OptionsButton, "Options", "\uE8FD", () => _ = OpenOptions()),
         (PortfoliosButton, "Portfolios", "\uE821", () => _ = OpenPortfolios()),

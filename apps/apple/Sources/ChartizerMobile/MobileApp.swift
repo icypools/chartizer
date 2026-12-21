@@ -595,61 +595,43 @@ struct ChartTab: View {
     }
 
     private var timeframes: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    // Starred timeframes (shared with the Mac's favorites setting), the current one, and the rest in a menu.
-                    let shown = store.shownIntervals
-                    ForEach(shown) { iv in
-                        let on = store.interval == iv
-                        Button { store.interval = iv } label: {
-                            Text(iv.rawValue).font(.subheadline.weight(on ? .bold : .regular))
-                                .foregroundStyle(on ? Color.accentColor : .primary)
-                                .padding(.horizontal, 9).padding(.vertical, 5)
-                                .selectedHighlight(on)
-                        }
-                        .buttonStyle(.plain).id(iv)
-                    }
-                    Menu {
-                        // A folded group is a submenu; an open one lists its timeframes.
-                        ForEach(store.timeframeGroups) { g in
-                            if g.collapsed {
-                                Menu(g.title + (g.intervals.contains(store.interval) ? " · \(store.interval.rawValue)" : "")) {
-                                    ForEach(g.intervals) { iv in
-                                        MenuChoice(iv.longName, selected: store.interval == iv) { store.interval = iv }
-                                    }
-                                }
-                            } else {
-                                Section(g.title) {
-                                    ForEach(g.intervals) { iv in
-                                        MenuChoice(iv.longName, selected: store.interval == iv) { store.interval = iv }
-                                    }
-                                }
+        HStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        // The core's chips: the starred timeframes and the current one; the rest in the sheet.
+                        ForEach(store.shownIntervals) { iv in
+                            let on = store.interval == iv
+                            Button { store.interval = iv } label: {
+                                Text(iv.rawValue).font(.subheadline.weight(on ? .bold : .regular))
+                                    .foregroundStyle(on ? Color.accentColor : .primary)
+                                    .padding(.horizontal, 9).padding(.vertical, 5)
+                                    .selectedHighlight(on)
                             }
+                            .buttonStyle(.plain).id(iv)
                         }
-                        Divider()
-                        Button { timeframesShown = true } label: { Label("Edit Timeframes…", systemImage: "slider.horizontal.3") }
-                        Button { store.toggleFavorite(store.interval) } label: {
-                            Label(store.favoriteIntervals.contains(store.interval) ? "Unstar \(store.interval.longName)" : "Star \(store.interval.longName)",
-                                  systemImage: store.favoriteIntervals.contains(store.interval) ? "star.slash" : "star")
-                        }
-                    } label: {
-                        Image(systemName: "chevron.down.circle").font(.subheadline).padding(.horizontal, 6).padding(.vertical, 5)
-                            .accessibilityLabel("All timeframes")
                     }
+                    .padding(.horizontal, 6).padding(.vertical, 2)
                 }
-                .padding(.horizontal, 6).padding(.vertical, 2)
+                // Chips cut by the strip's ends fade instead of a hard clip.
+                .mask(EdgeFade(width: 8))
+                .onAppear { proxy.scrollTo(store.interval, anchor: .center) }
+                .onChange(of: store.interval) { _, iv in withAnimation { proxy.scrollTo(iv, anchor: .center) } }
             }
-            // Chips cut by the capsule's ends fade instead of a hard clip.
-            .mask(EdgeFade(width: 8))
-            // The capsule stays the width of what's visible and its contents scroll inside it, so the undo buttons
-            // beside it never cut its end off.
-            .clipShape(Capsule())
-            .glassCapsule()
-            .padding(.leading, 10).padding(.trailing, 6).padding(.bottom, 6)
-            .onAppear { proxy.scrollTo(store.interval, anchor: .center) }
-            .onChange(of: store.interval) { _, iv in withAnimation { proxy.scrollTo(iv, anchor: .center) } }
+            // Pinned at the strip's end, never scrolled out of sight: every timeframe in a sheet, as on Android and in
+            // the Mac's popover (groups that fold, a star per row for the chips, the person's own, "Add Timeframe").
+            Button { timeframesShown = true } label: {
+                Image(systemName: "chevron.down.circle").font(.subheadline).padding(.horizontal, 8).padding(.vertical, 5)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(.tint)
+            .accessibilityLabel("All Timeframes")
         }
+        // The capsule stays the width of what's visible and its chips scroll inside it, so the undo buttons beside it
+        // never cut its end off.
+        .clipShape(Capsule())
+        .glassCapsule()
+        .padding(.leading, 10).padding(.trailing, 6).padding(.bottom, 6)
     }
 }
 

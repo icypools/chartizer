@@ -559,6 +559,10 @@ impl Prefs {
                 })
             }).collect::<Vec<_>>(),
             "favorites": fav,
+            // The bar's chips, the same on every platform: the starred timeframes and the current one, in order.
+            "chips": crate::Interval::ordered(&fav.iter().map(String::as_str).chain(std::iter::once(current)).collect::<Vec<_>>())
+                .iter().map(|i| json!({"name": i.name(), "long": i.long_name(), "starred": fav.iter().any(|f| f == i.name())}))
+                .collect::<Vec<_>>(),
             "custom": self.custom_intervals,
             "collapsed": self.collapsed_tf_groups,
             "units": [{"suffix": "m", "name": "minutes", "max": 1439}, {"suffix": "h", "name": "hours", "max": 23},

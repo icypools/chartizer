@@ -113,15 +113,6 @@ struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
         return list.filter { seen.insert($0).inserted }.sorted { $0.sortKey < $1.sortKey }
     }
 
-    /// Groups for the timeframe picker, as a dropdown (the built-in ones; the picker adds the person's own).
-    static let groups: [(String, [Interval])] = [
-        ("Minutes", [.m1, .m2, .m3, .m5, .m10, .m15, .m30, .m45]),
-        ("Hours", [.h1, .h2, .h3, .h4, .h6, .h8, .h12]),
-        ("Days", [.d1, .d2, .d3]),
-        ("Weeks", [.w1, .w2]),
-        ("Months", [.mo1, .mo3, .mo6, .mo12]),
-    ]
-
     /// Long name for the picker ("6 hours", "90 minutes").
     var longName: String {
         if let m = minutes {
