@@ -225,24 +225,27 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
             if (q != null) {
                 val pc = if (q.second != 0.0) (q.first - q.second) / q.second * 100 else 0.0
                 val price = remember(q.first) { Core.take(Core.lib.cz_format_price(q.first)) ?: "" }
-                // As on the Mac: the price (which flashes, in its pill) and beside it the change as plain green / red text.
+                // As on the Mac: the price (which flashes, in its pill) with "post 814.25" under it, and beside it the
+                // change as plain green / red text with the after-hours move under it. Body size with even-width digits.
+                val up = Color(0xFF089981); val down = Color(0xFFF23645)
+                val digits = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum")
+                val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                val xc = ext?.let { (e, _) -> if (q.first != 0.0) (e - q.first) / q.first * 100 else 0.0 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(price, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier
-                            .background(tint.copy(alpha = (style.optDouble("strength", 0.35).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 5.dp))
-                    ext?.let { (e, l) ->
-                        // "post 814.25 +0.63%": the move against the day's close, colored.
-                        val xc = if (q.first != 0.0) (e - q.first) / q.first * 100 else 0.0
-                        Row {
-                            Text("$l ${Core.take(Core.lib.cz_format_price(e)) ?: ""} ", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("%+.2f%%".format(xc), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = if (xc >= 0) Color(0xFF089981) else Color(0xFFF23645))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(price, style = digits, maxLines = 1,
+                            modifier = Modifier
+                                .background(tint.copy(alpha = (style.optDouble("strength", 0.35).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 5.dp))
+                        ext?.let { (e, l) ->
+                            Text("$l ${Core.take(Core.lib.cz_format_price(e)) ?: ""}", style = small, maxLines = 1,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 5.dp))
                         }
                     }
-                }
-                Text("%+.2f%%".format(pc), fontFamily = FontFamily.Monospace, maxLines = 1, textAlign = TextAlign.End,
-                    color = if (pc >= 0) Color(0xFF089981) else Color(0xFFF23645), modifier = Modifier.width(76.dp))
+                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(80.dp)) {
+                        Text("%+.2f%%".format(pc), style = digits, maxLines = 1, textAlign = TextAlign.End, color = if (pc >= 0) up else down)
+                        xc?.let { Text("%+.2f%%".format(it), style = small, maxLines = 1, textAlign = TextAlign.End, color = if (it >= 0) up else down) }
+                    }
                 }
             } else if (why != null) {
                 // No quote, and the core says why (a FRED series without the key FRED needs here).

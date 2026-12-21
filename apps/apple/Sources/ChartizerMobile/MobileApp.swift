@@ -306,18 +306,22 @@ struct MobileWatchRow: View {
             VStack(alignment: .trailing, spacing: 1) {
                 Text(q.map { fmt($0.price) } ?? "–").font(.body.monospacedDigit()).tickFlash(cell.flash)
                 if let q, let e = q.ext, let l = q.extLabel {
-                    (Text("\(l) \(fmt(e)) ").foregroundStyle(.secondary)
-                     + Text(String(format: "%+.2f%%", q.extChangePercent ?? 0))
-                        .foregroundStyle((q.extChangePercent ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645")))
-                        .font(.caption2.monospacedDigit())
+                    // "post 814.25" under the price; its move against the day's close under the day's change.
+                    Text("\(l) \(fmt(e))").foregroundStyle(.secondary).font(.caption.monospacedDigit()).lineLimit(1)
                 }
             }
             // As on the Mac: the change as plain green / red text (only the price flashes, in its pill).
-            Text(q.map { String(format: "%+.2f%%", $0.changePercent) } ?? "")
-                .font(.body.monospacedDigit())
-                .foregroundStyle((q?.change ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: 76, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(q.map { String(format: "%+.2f%%", $0.changePercent) } ?? "")
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle((q?.change ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
+                if let q, q.ext != nil, q.extLabel != nil {
+                    Text(String(format: "%+.2f%%", q.extChangePercent ?? 0)).font(.caption.monospacedDigit())
+                        .foregroundStyle((q.extChangePercent ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(width: 76, alignment: .trailing)
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())

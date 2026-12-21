@@ -598,14 +598,12 @@ pub struct RowWidgets {
     pub ext: gtk::Label,
 }
 
-/// The pre / post-market or overnight line under the price ("pre 231.40", "night 231.40"), hidden when the quote has none.
-pub fn set_ext(l: &gtk::Label, q: &Quote, dark: bool) {
+/// The pre / post-market or overnight line under the price ("pre 231.40", "night 231.40"), hidden when the quote has
+/// none. Its move against the day's close goes under the day's change (change_markup), as on the Mac.
+pub fn set_ext(l: &gtk::Label, q: &Quote, _dark: bool) {
     match (q.ext, q.ext_label) {
         (Some(e), Some(label)) => {
-            // "post 814.25 +0.63%": the move against the day's close, in the up / down color.
-            let pc = if q.price != 0.0 { (e - q.price) / q.price * 100.0 } else { 0.0 };
-            let c = if pc >= 0.0 { if dark { "#4CC2A8" } else { "#089981" } } else if dark { "#F7707B" } else { "#F23645" };
-            l.set_markup(&format!("{label} {} <span foreground=\"{c}\">{pc:+.2}%</span>", fmt(e)));
+            l.set_label(&format!("{label} {}", fmt(e)));
             l.set_visible(true);
         }
         _ => l.set_visible(false),
@@ -672,7 +670,16 @@ pub fn register_row(symbol: &str, w: RowWidgets) {
 pub fn change_markup(q: &Quote, dark: bool) -> String {
     let pc = q.change_percent();
     let c = if pc >= 0.0 { if dark { "#4CC2A8" } else { "#089981" } } else if dark { "#F7707B" } else { "#F23645" };
-    format!("<span foreground=\"{c}\">{:+.2}%</span>", pc)
+    let day = format!("<span foreground=\"{c}\">{:+.2}%</span>", pc);
+    match (q.ext, q.ext_label) {
+        // The pre / post-market move under it, lined up with "post 814.25" under the price.
+        (Some(e), Some(_)) => {
+            let x = if q.price != 0.0 { (e - q.price) / q.price * 100.0 } else { 0.0 };
+            let xc = if x >= 0.0 { if dark { "#4CC2A8" } else { "#089981" } } else if dark { "#F7707B" } else { "#F23645" };
+            format!("{day}\n<span size=\"small\" foreground=\"{xc}\">{x:+.2}%</span>")
+        }
+        _ => day,
+    }
 }
 
 /// The line under a ticker: "Corn · Dec 2026" for futures (Settings > "Show futures names"), else the name the core

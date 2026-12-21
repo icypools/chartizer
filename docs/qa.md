@@ -143,6 +143,7 @@ yet, `n/a` doesn't apply there. A failure goes in the log below and its cell sta
 | 2026-12-21 | iPhone | Chart menu showed the chart type and its settings as two items with no text; a row's menu lacked "Add section above…" | this commit |
 | 2026-12-21 | Linux, Windows, Android | A watchlist row's menu lacked "Compare with current chart" | 6ecee6f |
 | 2026-12-21 | Mac, iPhone | A chart whose bars failed (offline) said "Type a symbol to start": the next quote refresh cleared the load error | c012700 |
-| 2026-12-21 | iPhone, Android | Watchlist change in a filled green / red box, not the Mac's plain green / red text (only the price flashes, in its pill) | this commit |
+| 2026-12-21 | iPhone, Android | Watchlist change in a filled green / red box, not the Mac's plain green / red text (only the price flashes, in its pill) | f757945 |
+| 2026-12-21 | all | Watchlist after-hours line ran "post 728.41 +0.19%" under the price (wrapping on the iPhone); now "post 728.41" under the price and its % under the day's %. Android's price and change were at the list's small caption size, now body size | this commit |
 | 2026-12-20 | Android | Drawing strip taller than an upright phone's chart: remove-all out of reach | fe62f16 |
 | 2026-12-20 | Windows | Esc in symbol search only closed the suggestions, leaving the typed text; toolbar icon buttons had no name for screen readers | this commit |

@@ -184,13 +184,15 @@
                                     <TextBlock Text="{x:Bind Price, Mode=OneWay}" />
                                 </Border>
                                 <!-- Pre- / post-market price under the last one. -->
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Visibility="{x:Bind ExtVisibility, Mode=OneWay}">
-                                    <TextBlock Text="{x:Bind Ext, Mode=OneWay}" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <!-- Its move against the day's close, colored. -->
-                                    <TextBlock Text="{x:Bind ExtChange, Mode=OneWay}" FontSize="10" Foreground="{x:Bind ExtBrush, Mode=OneWay}" />
-                                </StackPanel>
+                                <TextBlock Text="{x:Bind Ext, Mode=OneWay}" FontSize="10" HorizontalAlignment="Right" Visibility="{x:Bind ExtVisibility, Mode=OneWay}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
-                            <TextBlock Grid.Column="3" Text="{x:Bind Change, Mode=OneWay}" Foreground="{x:Bind ChangeBrush, Mode=OneWay}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind Change, Mode=OneWay}" Foreground="{x:Bind ChangeBrush, Mode=OneWay}" HorizontalAlignment="Right" />
+                                <!-- The pre / post-market move against the day's close, under the day's change (as on the Mac). -->
+                                <TextBlock Text="{x:Bind ExtChange, Mode=OneWay}" FontSize="10" HorizontalAlignment="Right" Visibility="{x:Bind ExtVisibility, Mode=OneWay}"
+                                           Foreground="{x:Bind ExtBrush, Mode=OneWay}" />
+                            </StackPanel>
                         </Grid>
                     </Grid>
                 </DataTemplate>

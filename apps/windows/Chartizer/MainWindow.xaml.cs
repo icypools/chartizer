@@ -309,7 +309,7 @@ public sealed partial class MainWindow : Window
             r.Ext = a > 3 && q[2].ValueKind == JsonValueKind.Number && q[3].ValueKind == JsonValueKind.String
                 ? $"{q[3].GetString()} {Native.FormatPrice(q[2].GetDouble())}" : "";
             var xc = r.Ext.Length > 0 && price != 0 ? (q[2].GetDouble() - price) / price * 100 : 0;
-            r.ExtChange = r.Ext.Length > 0 ? " " + (xc >= 0 ? "+" : "") + xc.ToString("0.00") + "%" : "";
+            r.ExtChange = r.Ext.Length > 0 ? (xc >= 0 ? "+" : "") + xc.ToString("0.00") + "%" : "";
             r.ExtBrush = xc >= 0 ? up : down;
         }
         ShowMissing();
