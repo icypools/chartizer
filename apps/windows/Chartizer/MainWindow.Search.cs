@@ -105,7 +105,8 @@ public sealed partial class MainWindow
             SymbolBox.Text = "";
             SymbolChip.Visibility = Visibility.Visible;
         });
-        SymbolBox.KeyDown += (_, e) =>
+        // Before the suggestion list takes it (it would only close the list), as on the Mac: one Escape leaves the search.
+        SymbolBox.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Escape) return;
             e.Handled = true;

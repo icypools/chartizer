@@ -50,46 +50,46 @@
                 </Button>
                 <!-- Starred timeframes as chips, then every timeframe in groups (stars there pick the chips). -->
                 <StackPanel x:Name="IntervalChips" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
-                <DropDownButton x:Name="IntervalMore" ToolTipService.ToolTip="All timeframes" MinWidth="0" Padding="8,4" />
+                <DropDownButton x:Name="IntervalMore" AutomationProperties.Name="All timeframes" ToolTipService.ToolTip="All timeframes" MinWidth="0" Padding="8,4" />
                 <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" ToolTipService.ToolTip="Chart type" />
-                <Button x:Name="StyleButton" Click="StyleButton_Click" ToolTipService.ToolTip="Chart style settings">
+                <Button x:Name="StyleButton" AutomationProperties.Name="Chart style settings" Click="StyleButton_Click" ToolTipService.ToolTip="Chart style settings">
                     <FontIcon Glyph="&#xE790;" FontSize="14" />
                 </Button>
-                <Button x:Name="LayoutButton" Content="Layout" Click="LayoutButton_Click" ToolTipService.ToolTip="Saved layouts" />
-                <Button x:Name="GridButton" Click="GridButton_Click" ToolTipService.ToolTip="Charts in the window">
+                <Button x:Name="LayoutButton" AutomationProperties.Name="Saved layouts" Content="Layout" Click="LayoutButton_Click" ToolTipService.ToolTip="Saved layouts" />
+                <Button x:Name="GridButton" AutomationProperties.Name="Charts in the window" Click="GridButton_Click" ToolTipService.ToolTip="Charts in the window">
                     <FontIcon Glyph="&#xF0E2;" FontSize="14" />
                 </Button>
                 <ToggleButton x:Name="WatchlistToggle" IsChecked="True" Click="WatchlistToggle_Click" ToolTipService.ToolTip="Show or hide the watchlist" AutomationProperties.Name="Watchlist panel">
                     <FontIcon Glyph="&#xE90D;" FontSize="14" />
                 </ToggleButton>
-                <DropDownButton x:Name="StudiesButton" Content="Indicators" ToolTipService.ToolTip="Indicators (Ctrl+/)">
+                <DropDownButton x:Name="StudiesButton" AutomationProperties.Name="Indicators" Content="Indicators" ToolTipService.ToolTip="Indicators (Ctrl+/)">
                     <DropDownButton.Flyout>
                         <MenuFlyout x:Name="StudiesMenu" Placement="Bottom" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <Button x:Name="ChartSettingsButton" Click="ChartSettings_Click" ToolTipService.ToolTip="Indicator and moving average settings">
+                <Button x:Name="ChartSettingsButton" AutomationProperties.Name="Indicator and moving average settings" Click="ChartSettings_Click" ToolTipService.ToolTip="Indicator and moving average settings">
                     <FontIcon Glyph="&#xE9E9;" FontSize="14" />
                 </Button>
-                <Button x:Name="FinancialsButton" Click="Financials_Click" ToolTipService.ToolTip="Financials (Ctrl+E)">
+                <Button x:Name="FinancialsButton" AutomationProperties.Name="Financials" Click="Financials_Click" ToolTipService.ToolTip="Financials (Ctrl+E)">
                     <FontIcon Glyph="&#xE9D2;" FontSize="14" />
                 </Button>
-                <Button x:Name="OptionsButton" Click="Options_Click" ToolTipService.ToolTip="Options (Ctrl+O)">
+                <Button x:Name="OptionsButton" AutomationProperties.Name="Options" Click="Options_Click" ToolTipService.ToolTip="Options (Ctrl+O)">
                     <FontIcon Glyph="&#xE8FD;" FontSize="14" />
                 </Button>
-                <Button x:Name="PortfoliosButton" Click="Portfolios_Click" ToolTipService.ToolTip="Portfolios">
+                <Button x:Name="PortfoliosButton" AutomationProperties.Name="Portfolios" Click="Portfolios_Click" ToolTipService.ToolTip="Portfolios">
                     <FontIcon Glyph="&#xE821;" FontSize="14" />
                 </Button>
-                <Button x:Name="ScreenerButton" Click="Screener_Click" ToolTipService.ToolTip="Screener">
+                <Button x:Name="ScreenerButton" AutomationProperties.Name="Screener" Click="Screener_Click" ToolTipService.ToolTip="Screener">
                     <FontIcon Glyph="&#xE71C;" FontSize="14" />
                 </Button>
-                <Button x:Name="CurveButton" Click="Curve_Click" ToolTipService.ToolTip="Futures curve">
+                <Button x:Name="CurveButton" AutomationProperties.Name="Futures curve" Click="Curve_Click" ToolTipService.ToolTip="Futures curve">
                     <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                 </Button>
-                <Button x:Name="PrefsButton" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
+                <Button x:Name="PrefsButton" AutomationProperties.Name="Settings" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
                 </Button>
                 <!-- Narrow windows: the buttons that don't fit move into this menu (FitHeader). -->
-                <DropDownButton x:Name="OverflowButton" Visibility="Collapsed" ToolTipService.ToolTip="More" MinWidth="0" Padding="8,4">
+                <DropDownButton x:Name="OverflowButton" AutomationProperties.Name="More" Visibility="Collapsed" ToolTipService.ToolTip="More" MinWidth="0" Padding="8,4">
                     <FontIcon Glyph="&#xE712;" FontSize="14" />
                     <DropDownButton.Flyout>
                         <MenuFlyout x:Name="OverflowMenu" Placement="Bottom" />
@@ -113,7 +113,7 @@
                 </Grid.ColumnDefinitions>
                 <Button x:Name="ListButton" Content="Watchlist" Click="ListButton_Click" Background="Transparent" BorderThickness="0"
                         FontWeight="SemiBold" HorizontalAlignment="Left" ToolTipService.ToolTip="Watchlists" />
-                <Button x:Name="AddButton" Grid.Column="1" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Add symbol">
+                <Button x:Name="AddButton" AutomationProperties.Name="Add symbol" Grid.Column="1" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Add symbol">
                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                     <Button.Flyout>
                         <Flyout x:Name="AddFlyout" Opening="AddFlyout_Opening" Placement="BottomEdgeAlignedRight">
