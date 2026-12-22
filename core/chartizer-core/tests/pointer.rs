@@ -117,3 +117,18 @@ fn a_price_scale_is_kept_with_the_zoom() {
     t.command(&json!({"cmd": "setScale", "autoScale": true}));
     assert!(t.command(&json!({"cmd": "candleWidth", "chart": "A1", "zoom": zoom}))["zoom"].get("A1|ps").is_none());
 }
+
+/// A saved zoom outlives new bars: a save that comes between the bars and their first draw keeps the width, and so does
+/// the chart when nobody hands the saved zooms over again.
+#[test]
+fn a_saved_zoom_survives_another_timeframe() {
+    let mut s = session();
+    s.command(&json!({"cmd": "setCandleWidth", "chart": "A1", "zoom": {"A1|w": 12.0}}));
+    s.render(1000.0, 700.0);
+    s.interval = Interval::W1;
+    s.set_bars(demo_bars(500, 3, Interval::W1));
+    let r = s.command(&json!({"cmd": "candleWidth", "chart": "A1", "zoom": {"A1|w": 12.0, "*|w": 12.0}}));
+    assert!(r["zoom"].is_null(), "{r}");
+    s.render(1000.0, 700.0);
+    assert!((s.candle_width().unwrap() - 12.0).abs() < 1e-6);
+}

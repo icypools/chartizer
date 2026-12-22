@@ -209,7 +209,9 @@ enum AppCommands {
 
 /// PNG of the main window's content.
 @MainActor func windowPNG() -> Data? {
-    guard let main = NSApp.windows.filter({ ($0.isVisible || $0.level.rawValue < 0) && $0.contentView != nil && $0.sheetParent == nil }).max(by: { $0.frame.width < $1.frame.width }) else { return nil }
+    // The live chart's window; a panel can be wider than it.
+    let shown = NSApp.windows.filter { ($0.isVisible || $0.level.rawValue < 0) && $0.contentView != nil && $0.sheetParent == nil }
+    guard let main = ControlServer.shared.store.flatMap({ WindowTracker.nsWindow($0.liveWindow) }) ?? shown.max(by: { $0.frame.width < $1.frame.width }) else { return nil }
     // An open panel (Financials, Options, curve) is what's on screen: capture it instead.
     // Otherwise the window's layer tree, which also holds the chart's canvas (cacheDisplay leaves it blank).
     // A sheet attached to the window, else another window of the app in front of it (the portfolio panel).

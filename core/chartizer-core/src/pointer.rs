@@ -383,11 +383,16 @@ impl Session {
         self.chart.options.auto_scale = false;
     }
 
+    /// The candle width to save: one still waiting for the new bars' first draw, else the one shown.
+    fn width_to_save(&self) -> Option<f64> {
+        self.unsaved_width.or(self.pending_width).or_else(|| self.candle_width())
+    }
+
     /// Saves this chart's zoom and hand-set price scale in the saved ones (`zoom`), for chart `chart`; None when
     /// nothing changed.
     pub(super) fn note_view(&mut self, zoom: &Value, chart: &str) -> Option<Value> {
         let mut m = zoom.as_object().cloned().unwrap_or_default();
-        if let Some(Value::Object(n)) = self.candle_width().and_then(|w| crate::ui_state::zoom_noted(zoom, chart, w)) {
+        if let Some(Value::Object(n)) = self.width_to_save().and_then(|w| crate::ui_state::zoom_noted(zoom, chart, w)) {
             m = n;
         }
         let plot = self.panes_now().0;

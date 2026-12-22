@@ -144,7 +144,7 @@ pub struct Session {
     /// A saved candle width to zoom to at the next render (its plot width known then): `setCandleWidth`.
     pub pending_width: Option<f64>,
     /// A zoom not saved yet when new bars came (another timeframe right after a pinch): goes before the saved one.
-    unsaved_width: Option<f64>,
+    pub(super) unsaved_width: Option<f64>,
     /// Drawings by symbol (Store.drawings); the chart holds the current symbol's.
     pub drawings: std::collections::BTreeMap<String, Vec<Drawing>>,
     drawings_symbol: String,
@@ -537,6 +537,9 @@ impl Session {
         let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
         if self.chart.zoomed && pw > 1.0 && self.chart.visible_count > 0.0 {
             self.unsaved_width = Some(pw / self.chart.visible_count);
+        } else if self.chart.visible_count != self.default_count {
+            // The width it was given (a saved zoom) stays with the chart until the shell hands it over again.
+            self.pending_width = self.pending_width.or_else(|| self.candle_width());
         }
         self.default_count = pointer::default_count(pw, pointer::PHONE, self.chart.bars.len());
         self.chart.visible_count = self.default_count;
