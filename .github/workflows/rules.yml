@@ -1,0 +1,15 @@
+# The repository's rules (CLAUDE.md): no logic in the apps, the parity table, AI control's tools documented.
+name: Rules
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-dod.sh

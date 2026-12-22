@@ -41,4 +41,12 @@ if [ "$n" -gt 0 ] && [ "$n" -lt 5 ]; then
     fi
   fi
 fi
+# New code in an app (ten lines or more): the message says where its logic is, so that nobody adds some unasked.
+added=$(git diff --cached --numstat -- 'apps/*.swift' 'apps/*.rs' 'apps/*.cs' 'apps/*.kt' ':!apps/apple/Tests' ':!apps/apple/ios/UITests' | awk '{ n += $1 } END { print n + 0 }')
+if [ "$added" -ge 10 ] && ! echo "$msg" | grep -qiE '^Logic: *[^ ].{7,}'; then
+  echo "Logic: this commit adds $added lines to the apps. All logic goes in the Rust core (CLAUDE.md, \"All logic goes in"
+  echo "the core\"). Read the lines again, move what isn't drawing or the system's own services, then add a line"
+  echo "'Logic: <the core functions that have it>' or 'Logic: none, <what the lines draw or connect>' to the message."
+  exit 1
+fi
 "$root/scripts/check-dod.sh" >/dev/null || { "$root/scripts/check-dod.sh"; exit 1; }

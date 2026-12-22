@@ -77,6 +77,7 @@ fn a_settings_save_from_older_values_keeps_what_a_sync_brought() {
 
 #[test]
 fn an_older_export_brings_its_theme() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("chartizer-oldexport-{}", std::process::id()));
     let export = json!({"chartizer": 1, "files": {"settings.json": {"locked": false, "appearance": "dark", "darkTheme": "midnight"}}}).to_string();
     sync::import_dir(&dir, &export, true).unwrap();

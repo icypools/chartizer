@@ -1,5 +1,5 @@
 #!/bin/sh
-# Definition-of-done checks (see CLAUDE.md): MCP tools documented in docs/mcp.md, the five-platform parity table.
+# Definition-of-done checks (see CLAUDE.md): no logic in the apps (scripts/check-app-logic.py), MCP tools documented in docs/mcp.md, the five-platform parity table.
 cd "$(dirname "$0")/.." || exit 1
 status=0
 # The MCP tools are the core's registry (every platform serves it).
@@ -33,5 +33,8 @@ fi
 # Indicators take their colors from the theme palette (Palette in Theme.swift), never literal colors.
 lit=$(grep -n '"#[0-9A-Fa-f]\{6\}"' apps/apple/Sources/ChartizerCore/Indicators.swift)
 if [ -n "$lit" ]; then echo "Literal colors in indicator code (use Palette):"; echo "$lit" | sed 's/^/  /'; status=1; fi
+# No logic in the apps: it goes in the core.
+python3 scripts/check-app-logic.py --test >/dev/null || { python3 scripts/check-app-logic.py --test; status=1; }
+python3 scripts/check-app-logic.py || status=1
 [ $status = 0 ] && echo "Definition of done: OK"
 exit $status

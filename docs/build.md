@@ -2,7 +2,7 @@
 
 Every app needs Rust ([rustup](https://rustup.rs)): the core is compiled into each of them. CI builds all five
 (`.github/workflows/`: `apple.yml`, `linux.yml`, `windows.yml`, `android.yml`, plus `core.yml` for the core's tests on
-Linux, Windows and macOS, and `chart-compare.yml`, run by hand, to compare two builds' charts). Linux, Windows and
+Linux and Windows, `rules.yml` for the repository's rules, and `chart-compare.yml`, run by hand, to compare two builds' charts). Linux, Windows and
 Android upload downloadable builds and screenshots; the Mac and iPhone jobs build unsigned and upload the iOS
 screenshots.
 
@@ -116,7 +116,12 @@ Android Studio's default SDK folder).
 
 Run `scripts/install-hooks.sh` once after cloning. The hooks enforce the definition of done (CLAUDE.md):
 a commit that changes the UI of some platforms but not all five needs a `Parity: …` line saying where else it lands
-(or the docs/parity.md exception), and `scripts/check-dod.sh` must pass before a commit or push. Tests: `cargo test --workspace` in `core/`,
+(or the docs/parity.md exception), one that adds ten lines or more to the apps needs a `Logic: …` line naming the core
+functions behind them, and `scripts/check-dod.sh` must pass before a commit or push. It runs
+`scripts/check-app-logic.py`: all logic goes in the core, so a line in an app that looks like some (text, formatting,
+requests, calculations, prices, dates, sorting, lists, rules, defaults) fails unless `scripts/app-logic-allowed.txt` has
+it with a reason. It sees signs, not meaning: state kept in an app or an odd calculation is for the review and the
+`Logic:` line. Tests: `cargo test --workspace` in `core/`,
 `CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple` (without the data folder
 some tests reach the real Keychain); `scripts/ios-smoke.sh` checks a fresh iOS install on a throwaway simulator
 (first-run defaults the same as the Mac, every tab opens) and `scripts/ios-ui-tests.sh` runs the iOS gesture tests.

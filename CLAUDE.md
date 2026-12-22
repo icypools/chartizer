@@ -28,8 +28,6 @@ workflows in step.
 - `apps/apple/Sources/ChartizerCore`: code shared by the Mac and iOS apps (data feeds, models, Store, charts, financials,
   options, curves, agent undo state). Must compile for both: platform differences go through `Platform.swift`
   or `#if os(macOS)`.
-  Logic that isn't UI belongs in the Rust core, not here: Swift keeps the views, the platform services and thin
-  wrappers over the core.
 - `apps/apple/Sources/Chartizer`: the Mac app's shell (windows, menus, settings) and the MCP server (Control.swift
   runs the commands that act on the app's own windows, panels and sync; CoreControl.swift serves the core's tool list,
   has the core check every call and say who runs it, and runs the rest there: the data commands (`runData`, with bars
@@ -45,13 +43,29 @@ workflows in step.
   Debug hooks: `CHARTIZER_TAB=chart|search|settings`, `CHARTIZER_SHEET=options|financials|curve|indicators|style|portfolio|ma|study`, `CHARTIZER_SETTINGS_PAGE=<section>`, `CHARTIZER_OPTIONS_PAGE=strategy`, `CHARTIZER_SCROLL=bottom`, `CHARTIZER_UITEST=<file>` (state probe for UI tests), `CHARTIZER_FAKE_TICKS=1` (pass them with
   `SIMCTL_CHILD_` in front to `xcrun simctl launch`). iOS has no MCP server.
 
+## All logic goes in the core
+
+The owner's rule (2026-12-21, made explicit 2026-12-22): **every piece of logic lives in the Rust core (`core/`), for new
+features and small fixes alike. No exceptions for size or hurry.** An app asks the core and draws the answer.
+
+- In the core, always: calculations; numbers, prices, dates and times as text; every word a person reads; menus, their
+  items, order, what is shown and what is enabled; defaults, limits and checks of what was typed; sorting, filtering,
+  searching, grouping; what a click, a drag or a key means; what to load, when, how often, and what to do when it fails;
+  file formats, sync, undo; what a symbol, a study or a timeframe is and which features it has; state that outlives a view.
+- In an app, only: the system's own controls, layout, fonts, icons, animation and colors on the screen; reading touch,
+  mouse and keys and handing them to the core; windows, pickers, dialogs, notifications; the system's services (secure
+  storage, file access, Apple's network transport, the clock's 12 or 24 hours); the call to the core and the drawing.
+- The test: would another app need the same lines, or could two apps answer differently? Then it is logic.
+- Order of work for a feature: the core function and its tests first, then the five apps' views. A fix that would be
+  made in more than one app is a core change. Existing logic found in an app moves in the same change.
+- What enforces it: `scripts/check-app-logic.py` flags the signs of logic in app code (text, formatting, requests,
+  calculations, prices, dates, sorting, lists, rules, defaults) that `scripts/app-logic-allowed.txt` doesn't allow with a
+  reason; `core/chartizer-ffi/tests/app_calls.rs` fails when an app asks for something the core doesn't have; the commit
+  hook wants a `Logic: …` line when a commit adds ten lines or more to the apps. The check sees signs, not meaning:
+  passing it doesn't make logic in an app right. Never reword a line to slip past it, and never allow one because it is small.
+
 ## Rules
 
-- Everything goes in the core unless it is specific to one platform's look or native UI (the owner's rule,
-  2026-12-21), new features and small fixes alike: text and labels, menus and their items, order and visibility,
-  defaults, formatting, behaviour rules and state live in `core/` (menus.rs, settings_ui.rs, session.rs, …), and each
-  shell only draws what the core gives it with its own controls. A fix that would otherwise be made in several shells
-  is a core change.
 - Keep every app small, on every platform (the owner's rule, 2026-12-22): weigh what a change adds to the download and
   the installed size. No new dependency, bundled asset or runtime where a little code or the system's own does, unused
   code and dependency features left out of release builds, and no size saved at the cost of speed or an easy install.
@@ -124,21 +138,24 @@ entry under "Open items" in the owner's words, not an exception.
 
 ## Definition of done
 
-A feature or fix counts as done only when all four hold:
+A feature or fix counts as done only when all five hold:
 
-1. **MCP:** matching `chartizer-mcp` tools exist (the core's registry, served by the Mac, Linux and Windows), state changes go through undo, and `docs/mcp.md`
+1. **Core:** all of its logic is in `core/`, with tests; the apps only draw and connect ("All logic goes in the core").
+2. **MCP:** matching `chartizer-mcp` tools exist (the core's registry, served by the Mac, Linux and Windows), state changes go through undo, and `docs/mcp.md`
    lists them.
-2. **Five-platform parity:** it works on the Mac, the iPhone, Linux, Windows and Android (or the platform is `n/a`
+3. **Five-platform parity:** it works on the Mac, the iPhone, Linux, Windows and Android (or the platform is `n/a`
    with its reason in docs/parity.md), checked in the running apps: the iPhone in the Simulator (screenshot or
    `scripts/ios-smoke.sh`), Linux, Windows and Android in their CI screenshots or tests. `docs/parity.md` gets the row
    (Feature | Mac | iPhone | Linux | Windows | Android | Verified | Notes) with the date it was verified. First-run
    defaults are identical on Mac and iPhone (`Store.firstRunReport`); the other shells take theirs from the core.
-3. **Settings:** any new setting has its shipped default in the core (prefs.rs), the user's change is saved locally, and
+4. **Settings:** any new setting has its shipped default in the core (prefs.rs), the user's change is saved locally, and
    "Reset to defaults" covers it.
-4. **Commit:** one logical commit, pushed. Its message ends with a `Parity: …` line saying where the change landed.
+5. **Commit:** one logical commit, pushed. Its message ends with a `Parity: …` line saying where the change landed and, when it
+   adds code to the apps, a `Logic: …` line naming the core functions behind it (or what the lines draw, when none).
 
 `scripts/check-dod.sh` checks the parity table (eight columns; every platform cell `✓`, `open` with an "Open: <n>"
-item, or `n/a` with an "n/a: <reason>") and flags MCP tools missing from `docs/mcp.md`. Run `scripts/install-hooks.sh`
+item, or `n/a` with an "n/a: <reason>"), flags MCP tools missing from `docs/mcp.md` and runs the app-logic check; the hooks, `scripts/validate-local.sh`
+and CI (`rules.yml`) run it. Run `scripts/install-hooks.sh`
 once per clone: the commit-msg hook refuses a commit that changes the UI of some shells but not all five
 (`apps/apple/Sources/Chartizer` other than the MCP server, `apps/apple/Sources/ChartizerCore` for Mac and iPhone, `apps/apple/Sources/ChartizerMobile`,
 `apps/linux`, `apps/windows`, `apps/android`) without a `Parity: …` line; when it touches one shell only, that line
