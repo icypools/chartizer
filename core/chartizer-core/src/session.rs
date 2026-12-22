@@ -56,6 +56,14 @@ pub const PICKER_INTERVALS: [Interval; 12] = [
     Interval::Mo12,
 ];
 
+/// What a built-in indicator's settings card says under its name.
+fn builtin_detail(key: &str) -> &'static str {
+    match key {
+        "ma" => "Each average is set on the Moving Averages page.",
+        _ => "Volume bars at the bottom of the price chart (removed, the price uses the space).",
+    }
+}
+
 /// The two indicators every chart starts with, as the indicator list shows them: their key (also their id, their
 /// legend / hidden / visual-order key), short name and name. The moving-average set ("ma") is on while it has
 /// averages (its parameters, saved as `movingAverages`); the volume ("volume") while `Session::volume` is (saved as
@@ -836,7 +844,7 @@ impl Session {
                         name.to_string()
                     };
                     json!({"key": k, "id": k, "short": short, "name": name, "builtin": true, "on": self.has_builtin(k),
-                           "hidden": self.prefs.is_hidden(k), "title": title, "pane": "price"})
+                           "hidden": self.prefs.is_hidden(k), "title": title, "pane": "price", "detail": builtin_detail(k)})
                 })
                 .collect(),
         )
@@ -862,20 +870,10 @@ impl Session {
         if let Some(r) = self.studies.iter_mut().find(|s| s.id == id) {
             if v.get("reset").and_then(Value::as_bool) == Some(true) {
                 r.reset();
-            } else if v["vwap"]["anchor"].as_str() == Some("date") {
+            } else {
                 // "From a Date…": the start of the latest bar's day, in the chart's time zone.
                 let t = self.chart.bars.last().map(|b| b.time).unwrap_or(0.0);
-                let day = chrono::DateTime::from_timestamp(t as i64, 0)
-                    .map(|d| d.with_timezone(&self.chart.tz).date_naive())
-                    .and_then(|d| d.and_hms_opt(0, 0, 0))
-                    .and_then(|d| d.and_local_timezone(self.chart.tz).earliest())
-                    .map(|d| d.timestamp())
-                    .unwrap_or(t as i64);
-                let mut v = v.clone();
-                v["vwap"]["anchor"] = json!(format!("t:{day}"));
-                r.update(&v);
-            } else {
-                r.update(v);
+                r.update(&crate::study_ui::from_date(v.clone(), crate::study_ui::day_start(t, self.chart.tz)));
             }
         }
         self.recompute();
@@ -1038,14 +1036,18 @@ impl Session {
             // edit goes through updateStudy; the answer is the page again.
             "studyPage" | "studyEdit" => {
                 if c == "studyEdit" {
-                    let params = self.studies.iter().find(|s| s.id == id).map(|s| s.study.params.clone()).unwrap_or_default();
-                    let e = crate::study_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"], v["field"].as_str(), &params);
-                    self.update_study(id, &e);
+                    if let Some(now) = self.studies.iter().find(|s| s.id == id) {
+                        let e = crate::study_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"], v["field"].as_str(), now);
+                        self.update_study(id, &e);
+                    }
                 }
                 let kind = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind);
                 let saved = kind.is_some_and(|k| self.study_default(k).is_some());
                 match self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()) {
-                    Some(d) => crate::study_ui::page(&d, saved),
+                    Some(d) => {
+                        let venues = kind.filter(|k| *k == StudyKind::NetVolume).map(|_| self.net_volume_json(Some(id)));
+                        crate::study_ui::page(&d, saved, self.interval, venues.as_ref().and_then(|x| x["detail"].as_str()))
+                    }
                     None => json!({"error": "no such indicator"}),
                 }
             }

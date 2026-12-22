@@ -415,7 +415,9 @@ struct RustFiles: FilesEngine {
     func newName(_ p: [Portfolio], _ base: String) -> String { PortfoliosFile.name(base, among: p) }
     func copyName(_ p: [Portfolio], _ of: Portfolio) -> String { PortfoliosFile.name(of.name, copyOf: of.name, among: p) }
     func themesText(_ f: [CustomTheme]) -> String { CustomThemes.text(f) ?? "?" }
-    func uniqueName(_ f: [CustomTheme], _ base: String) -> String { CustomThemes.uniqueName(base, among: f) }
+    func uniqueName(_ f: [CustomTheme], _ base: String) -> String {
+        RustCore.call("themeUniqueName", ["names": f.map(\.name), "base": base])?["r"] as? String ?? base
+    }
     func normalize(_ t: CustomTheme) -> CustomTheme { var x = t; x.normalize(); return x }
     func export(_ t: CustomTheme) -> String { String(decoding: CustomThemes.export(t), as: UTF8.self) }
 }

@@ -523,3 +523,10 @@ extension RustCore {
         return o
     }
 }
+
+/// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.
+func W(_ key: String) -> String { SharedWords.table[key] ?? "" }
+
+private enum SharedWords {
+    static let table = RustCore.call("words", ["platform": Platform.isMac ? "mac" : "ios"]) as? [String: String] ?? [:]
+}

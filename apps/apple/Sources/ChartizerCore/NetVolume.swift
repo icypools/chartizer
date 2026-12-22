@@ -15,7 +15,6 @@ struct NetVolumeOptions: Codable, Hashable, Sendable {
     enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
         case net, gross, holdings
         var id: String { rawValue }
-        var title: String { switch self { case .net: "Net (long − short)"; case .gross: "Gross"; case .holdings: "By Holding" } }
     }
     var mode: Mode = .net
     /// Crypto: sum every venue's volume (off: the chart's own feed only).

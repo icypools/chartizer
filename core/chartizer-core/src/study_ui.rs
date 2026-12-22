@@ -2,9 +2,13 @@
 //! rows in order with labels, values, ranges and hints, the default buttons and the footer. The shells draw the rows
 //! with their own controls and send a row's edit back as `updateStudy` (records.rs `update` applies the rules: the
 //! first line's color is the indicator's, a value back at its default is dropped, percentages stay within 1–100).
-//! Volume profiles, VWAP and net dollar volume add a panel of their own (`{"panel": "profile" | "vwap" | "netVolume"}`)
-//! that the shells fill from the description's `vp`, `vwap` and `nv`.
+//! Row kinds: number, percent, stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
+//! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value: seconds,
+//! time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two marks on a row:
+//! "redraw": other rows come or go with its value, so a shell that keeps its controls draws the page again; "loads":
+//! the edit may need other data (finer bars, venue sums). "pointer": for apps with a mouse only.
 
+use crate::{crypto::Venue, records::StudyRecord, volume_profile, Interval};
 use serde_json::{json, Value};
 
 /// "14", "2.5": a number as the hints and level lists show it.
@@ -29,9 +33,10 @@ pub fn default_buttons(saved: bool) -> Value {
 
 /// The page for one indicator, from its description (records.rs `describe`). `saved`: its kind has a default of the
 /// person's own ("To My Default" is offered).
-pub fn page(d: &Value, saved: bool) -> Value {
+/// `at`: the chart's timeframe; `venues`: what net volume counted and filtered, once it is in.
+pub fn page(d: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Value {
     let kind = d["kind"].as_str().unwrap_or("");
-    let profile = matches!(kind, "Volume Profile (Fixed Range)" | "Volume Profile (Visible Range)") || d["vp"].is_object();
+    let profile = d["vp"].is_object();
     let mut inputs = vec![];
     for (i, p) in d["params"].as_array().into_iter().flatten().enumerate() {
         let name = p["name"].as_str().unwrap_or("");
@@ -61,17 +66,12 @@ pub fn page(d: &Value, saved: bool) -> Value {
                            "text": format!("{o} {}", if o.abs() == 1 { "bar" } else { "bars" })}));
     }
     let mut sections = vec![json!({"title": "Inputs", "rows": inputs})];
-    let panel = if profile {
-        Some(("profile", "Profile"))
+    if profile {
+        sections.push(json!({"title": "Profile", "rows": profile_rows(d, at)}));
     } else if d["vwap"].is_object() {
-        Some(("vwap", "Anchor and Bands"))
+        sections.push(json!({"title": "Anchor and Bands", "rows": vwap_rows(&d["vwap"], at)}));
     } else if d["nv"].is_object() {
-        Some(("netVolume", "Volume"))
-    } else {
-        None
-    };
-    if let Some((id, title)) = panel {
-        sections.push(json!({"title": title, "panel": id, "rows": []}));
+        sections.push(json!({"title": "Volume", "rows": net_volume_rows(&d["nv"], venues)}));
     }
     if !profile {
         let mut style = vec![];
@@ -109,14 +109,111 @@ pub fn page(d: &Value, saved: bool) -> Value {
     })
 }
 
+fn choice(id: &str, label: &str, value: &str, options: &[(String, String)]) -> Value {
+    json!({"kind": "choice", "id": id, "label": label, "value": value,
+           "options": options.iter().map(|(v, t)| json!({"value": v, "title": t})).collect::<Vec<_>>()})
+}
+
+fn pairs(l: &[(&str, &str)]) -> Vec<(String, String)> {
+    l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+fn marked(mut row: Value, marks: &[&str]) -> Value {
+    for m in marks {
+        row[*m] = json!(true);
+    }
+    row
+}
+
+/// A volume profile: its period (fixed range), placement, how the rows are drawn and what is shown with them.
+fn profile_rows(d: &Value, at: Interval) -> Vec<Value> {
+    let o = crate::chart::VpOptions::from_json(&d["vp"]);
+    let fixed = d["kind"] == crate::indicators::StudyKind::VpFixed.name();
+    let mut rows = vec![];
+    if fixed {
+        let mut options = vec![(String::new(), format!("Auto ({})", volume_profile::default_period(at).long_name()))];
+        options.extend(volume_profile::PERIODS.iter().map(|p| (p.name().to_string(), p.long_name().to_string())));
+        rows.push(marked(choice("period", "Period", d["period"].as_str().unwrap_or(""), &options), &["loads"]));
+    }
+    rows.push(choice("vp:placement", "Placement", if o.left { "left" } else { "right" }, &pairs(&[("left", "Left"), ("right", "Right")])));
+    let style = o.style.as_deref().unwrap_or(if o.outline { "both" } else { "filled" });
+    rows.push(marked(choice("vp:style", "Style", style, &pairs(&[("filled", "Filled"), ("outline", "Outline Only"), ("both", "Outline and Fill")])), &["redraw"]));
+    if style != "filled" {
+        let w = o.outline_width.unwrap_or(1.0).clamp(0.5, 4.0);
+        rows.push(json!({"kind": "stepper", "id": "vp:outlineWidth", "label": "Outline Width", "value": w, "min": 0.5, "max": 4.0,
+                         "step": 0.5, "digits": 1, "text": format!("{} pt", num(w))}));
+    }
+    let mut flag = |id: &str, label: &str, on: bool| rows.push(json!({"kind": "toggle", "id": format!("vp:{id}"), "label": label, "value": on}));
+    flag("split", "Up / Down Colors", o.split);
+    flag("poc", "Point of Control", o.poc);
+    flag("valueArea", "Value Area Lines", o.value_area);
+    if fixed {
+        flag("extendPOC", "Extend POC until Revisited", o.extend_poc);
+        flag("extendVA", "Extend Value Area until Revisited", o.extend_va == Some(true));
+        flag("priorLevels", "Previous Period High / Low", o.prior_levels == Some(true));
+        flag("openLines", "Period Open Lines", o.open_lines == Some(true));
+        flag("stats", "Volume and Range under Each", o.stats == Some(true));
+    }
+    flag("labels", "Price Labels", o.labels);
+    rows.push(json!({"kind": "caption", "id": "vp:colors", "label": "Colors follow the chart theme."}));
+    rows
+}
+
+/// A VWAP's anchor (automatic, a period, the bars in view, or a date), its ±σ bands and their fill.
+fn vwap_rows(v: &Value, at: Interval) -> Vec<Value> {
+    let intraday = at.is_intraday();
+    let raw = v["anchor"].as_str().unwrap_or("");
+    let date = raw.strip_prefix("t:").and_then(|t| t.parse::<f64>().ok());
+    let mut anchors = vec![(String::new(), format!("Auto ({})", if intraday { "Session" } else { "Year" }))];
+    anchors.extend(pairs(&[("D", "Session (Day)"), ("W", "Week"), ("M", "Month"), ("3M", "Quarter"), ("6M", "Half Year"), ("12M", "Year"),
+                           ("visible", "Bars in View"), ("date", "From a Date…")]));
+    let mut rows = vec![marked(choice("vwap:anchor", "Anchor", if date.is_some() { "date" } else { raw }, &anchors), &["redraw"])];
+    if let Some(t) = date {
+        rows.push(json!({"kind": "date", "id": "vwap:date", "label": "From", "value": t, "time": intraday}));
+    }
+    let bands: Vec<Value> = (0..3)
+        .map(|k| {
+            let t = format!("±{}σ", num(v["multiples"][k].as_f64().unwrap_or(k as f64 + 1.0)));
+            json!({"id": format!("vwap:band:{k}"), "title": t, "long": format!("Band {t}"), "value": v["bands"][k] == true})
+        })
+        .collect();
+    rows.push(json!({"kind": "toggles", "id": "vwap:bands", "label": "Bands", "items": bands}));
+    rows.push(json!({"kind": "toggle", "id": "vwap:fill", "label": "Band Fill", "detail": "Inner Band", "value": v["fill"] != false}));
+    rows.push(marked(json!({"kind": "caption", "id": "vwap:hint", "label": "Right-click the chart for a VWAP anchored at that bar."}), &["pointer"]));
+    rows
+}
+
+/// Net dollar volume: what is added up, a coin's venues and the wash-trade filter, and which venues were counted.
+fn net_volume_rows(v: &Value, venues: Option<&str>) -> Vec<Value> {
+    let o = crate::net_volume::NetVolumeOptions::from_json(v);
+    let toggle = |id: &str, label: &str, on: bool| marked(json!({"kind": "toggle", "id": format!("nv:{id}"), "label": label, "value": on}), &["loads"]);
+    let mut rows = vec![
+        choice("nv:mode", "Show", o.mode.name(), &pairs(&[("net", "Net (Long − Short)"), ("gross", "Gross"), ("holdings", "By Holding")])),
+        marked(toggle("allVenues", "Crypto: Add Up Every Venue", o.all_venues), &["redraw"]),
+    ];
+    if o.all_venues {
+        rows.push(toggle("perps", "Include Perpetuals", o.perps));
+        rows.push(toggle("dropOutliers", "Filter Wash Trading (Outlier Venues)", o.drop_outliers));
+        rows.push(json!({"kind": "heading", "id": "nv:venues", "label": "Venues"}));
+        for x in Venue::ALL {
+            rows.push(toggle(&format!("venue:{}", x.code()), x.title(), !o.excluded.iter().any(|e| e == x.code())));
+        }
+    }
+    if let Some(t) = venues.filter(|t| !t.is_empty()) {
+        rows.push(json!({"kind": "caption", "id": "nv:counted", "label": t}));
+    }
+    rows.push(json!({"kind": "caption", "id": "nv:about", "label": "Dollar volume = volume × typical price. A venue's bar is filtered when its volume per unit of price range is far above the other venues' (3 robust standard deviations)."}));
+    rows
+}
+
 /// A row's edit as the `updateStudy` command it sends: `id` the row's id, `value` what the control holds (a number,
 /// the choice's value, the levels' text, true / false), `field` for a line row ("shown", "color", "width", "dashed").
-/// `params`: the indicator's current inputs (a param row replaces one of them).
-pub fn edit(row: &str, value: &Value, field: Option<&str>, params: &[f64]) -> Value {
+/// `now`: the indicator as it is (an input replaces one of its params, a band one of its three, a venue one of those left out).
+pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord) -> Value {
     let (head, arg) = row.split_once(':').unwrap_or((row, ""));
     match head {
         "param" => {
-            let mut p = params.to_vec();
+            let mut p = now.study.params.clone();
             if let (Ok(i), Some(v)) = (arg.parse::<usize>(), value.as_f64()) {
                 if i < p.len() {
                     p[i] = v;
@@ -130,6 +227,36 @@ pub fn edit(row: &str, value: &Value, field: Option<&str>, params: &[f64]) -> Va
         "levels" => match value {
             Value::Bool(b) => json!({"showLevels": b}),
             _ => json!({"levels": value.as_str().unwrap_or("").split(|c| c == ',' || c == ' ').filter_map(|x| x.trim().parse::<f64>().ok()).collect::<Vec<_>>()}),
+        },
+        "period" => json!({"period": value}),
+        "vp" => match arg {
+            "placement" => json!({"vp": {"left": value == "left"}}),
+            "style" => json!({"vp": {"style": value, "outline": value != "filled"}}),
+            k => json!({"vp": { k: value }}),
+        },
+        "vwap" => match arg {
+            "anchor" => json!({"vwap": {"anchor": if value == "" { &Value::Null } else { value }}}),
+            "date" => json!({"vwap": {"anchor": value.as_f64().map(|t| format!("t:{}", t as i64))}}),
+            "fill" => json!({"vwap": {"fill": value}}),
+            _ => {
+                let mut b = now.study.vwap_options().bands;
+                b.resize(3, false);
+                if let Some(x) = arg.strip_prefix("band:").and_then(|k| k.parse::<usize>().ok()).and_then(|k| b.get_mut(k)) {
+                    *x = value.as_bool().unwrap_or(false);
+                }
+                json!({"vwap": {"bands": b}})
+            }
+        },
+        "nv" => match arg.strip_prefix("venue:") {
+            Some(code) => {
+                let mut left = now.net_volume_options().excluded;
+                left.retain(|x| x != code);
+                if value == false {
+                    left.push(code.to_string());
+                }
+                json!({"nv": {"excluded": left}})
+            }
+            None => json!({"nv": { arg: value }}),
         },
         "levelFill" => json!({"levelFill": value.as_bool().unwrap_or(false)}),
         "line" => {
@@ -145,30 +272,96 @@ pub fn edit(row: &str, value: &Value, field: Option<&str>, params: &[f64]) -> Va
 
 /// The page for an indicator saved as JSON (the Swift app's Study, settings.json's shape), on sample bars: the Apple
 /// apps, which keep their indicators outside a session.
-pub fn page_for_saved(study: &Value, saved: bool) -> Option<Value> {
-    let r = crate::records::StudyRecord::from_json(study)?;
-    let bars = crate::session::demo_bars(120, 1, crate::Interval::D1);
-    Some(page(&r.describe(&bars, false), saved))
+pub fn page_for_saved(study: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Option<Value> {
+    let r = StudyRecord::from_json(study)?;
+    let bars = crate::session::demo_bars(120, 1, at);
+    Some(page(&r.describe(&bars, at.is_intraday()), saved, at, venues))
 }
 
 /// A row's edit on an indicator saved as JSON: the indicator as JSON again, with the edit and its rules applied.
-pub fn edit_saved(study: &Value, row: &str, value: &Value, field: Option<&str>) -> Option<Value> {
-    let mut r = crate::records::StudyRecord::from_json(study)?;
-    let e = edit(row, value, field, &r.study.params);
-    r.update(&e);
+/// `day`: the start of the latest bar's day, where "From a Date…" begins.
+pub fn edit_saved(study: &Value, row: &str, value: &Value, field: Option<&str>, day: i64) -> Option<Value> {
+    let mut r = StudyRecord::from_json(study)?;
+    let e = edit(row, value, field, &r);
+    r.update(&from_date(e, day));
     Some(r.to_json())
+}
+
+/// "From a Date…" as the date it starts with: `day` (seconds).
+pub fn from_date(mut e: Value, day: i64) -> Value {
+    if e["vwap"]["anchor"] == "date" {
+        e["vwap"]["anchor"] = json!(format!("t:{day}"));
+    }
+    e
+}
+
+/// The start of `t`'s day in `tz`, in seconds.
+pub fn day_start(t: f64, tz: chrono_tz::Tz) -> i64 {
+    chrono::DateTime::from_timestamp(t as i64, 0)
+        .and_then(|d| d.with_timezone(&tz).date_naive().and_hms_opt(0, 0, 0))
+        .and_then(|d| d.and_local_timezone(tz).earliest())
+        .map(|d| d.timestamp())
+        .unwrap_or(t as i64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn rec(params: &[f64]) -> StudyRecord {
+        StudyRecord::from_json(&json!({"id": "x", "kind": "RSI", "params": params, "colorHex": "#112233"})).unwrap()
+    }
+
+    /// Each panel's rows, and that every row's edit comes back in the next page.
+    #[test]
+    fn panels_take_their_edits() {
+        let labels = |p: &Value, k: usize| p["sections"][k]["rows"].as_array().unwrap().iter().map(|r| r["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let find = |p: &Value, id: &str| p["sections"].as_array().unwrap().iter().flat_map(|s| s["rows"].as_array().unwrap()).find(|r| r["id"] == id).cloned().unwrap_or_default();
+        let start = |kind: &str| StudyRecord::new(crate::indicators::StudyKind::from_name(kind).unwrap(), "s".into()).to_json();
+        let go = |st: &Value, row: &str, v: Value| edit_saved(st, row, &v, None, 432_000).unwrap();
+        let pg = |st: &Value, at: Interval| page_for_saved(st, false, at, Some("2 venues")).unwrap();
+
+        let mut st = start("Volume Profile (Fixed Period)");
+        assert_eq!(find(&pg(&st, Interval::D1), "period")["options"][0]["title"], format!("Auto ({})", Interval::W1.long_name()));
+        assert_eq!(find(&pg(&st, Interval::D1), "vp:outlineWidth"), Value::Null);
+        st = go(&st, "vp:style", json!("outline"));
+        st = go(&st, "vp:placement", json!("left"));
+        st = go(&st, "vp:stats", json!(true));
+        st = go(&st, "period", json!("M"));
+        let p = pg(&st, Interval::D1);
+        assert_eq!((find(&p, "vp:style")["value"].clone(), find(&p, "vp:placement")["value"].clone(), find(&p, "vp:stats")["value"].clone(), find(&p, "period")["value"].clone()),
+                   (json!("outline"), json!("left"), json!(true), json!("M")));
+        assert_eq!(find(&p, "vp:outlineWidth")["text"], "1 pt");
+        assert!(st["vp"]["poc"] == true && st["vp"]["split"] == true, "every option is saved with the first edit (the Swift app reads them all)");
+        assert_eq!(labels(&p, 1).len(), 14);
+
+        let mut st = start("VWAP");
+        st = go(&st, "vwap:anchor", json!("date"));
+        st = go(&st, "vwap:band:2", json!(true));
+        let p = pg(&st, Interval::H1);
+        assert_eq!(find(&p, "vwap:date"), json!({"kind": "date", "id": "vwap:date", "label": "From", "value": 432_000.0, "time": true}));
+        assert_eq!(find(&p, "vwap:bands")["items"][2]["value"], true);
+        st = go(&st, "vwap:anchor", json!(""));
+        assert_eq!(find(&pg(&st, Interval::H1), "vwap:anchor")["options"][0]["title"], "Auto (Session)");
+        assert_eq!(find(&pg(&st, Interval::H1), "vwap:date"), Value::Null);
+
+        let mut st = start("Net Dollar Volume");
+        let was = find(&pg(&st, Interval::D1), "nv:venue:KRAKEN")["value"] == true;
+        st = go(&st, "nv:venue:KRAKEN", json!(!was));
+        st = go(&st, "nv:mode", json!("gross"));
+        let p = pg(&st, Interval::D1);
+        assert_eq!((find(&p, "nv:venue:KRAKEN")["value"].clone(), find(&p, "nv:mode")["value"].clone()), (json!(!was), json!("gross")));
+        assert_eq!(find(&p, "nv:counted")["label"], "2 venues");
+        st = go(&st, "nv:allVenues", json!(false));
+        assert_eq!(find(&pg(&st, Interval::D1), "nv:perps"), Value::Null);
+    }
+
     #[test]
     fn rsi_page_and_edits() {
         let d = json!({"kind": "RSI", "params": [{"name": "Length", "value": 21.0, "default": 14.0, "integer": true}],
                        "source": "close", "lines": [{"name": "RSI", "color": "#7E57C2", "width": 1.5, "dashable": true, "sized": true}],
                        "levels": [30.0, 70.0], "shippedLevels": [30.0, 70.0], "showLevels": true, "levelFill": true});
-        let p = page(&d, false);
+        let p = page(&d, false, Interval::D1, None);
         let rows = p["sections"][0]["rows"].as_array().unwrap();
         assert_eq!(rows[0]["hint"], "Default 14");
         assert_eq!(rows[1]["label"], "Source");
@@ -176,9 +369,9 @@ mod tests {
         assert_eq!(style.iter().map(|r| r["label"].as_str().unwrap()).collect::<Vec<_>>(), ["RSI", "Levels", "Level Fill", "Decimals"]);
         assert_eq!(style[1]["text"], "30, 70");
         assert!(p["defaults"]["mine"].is_null());
-        assert_eq!(edit("param:0", &json!(9.0), None, &[21.0]), json!({"params": [9.0]}));
-        assert_eq!(edit("line:RSI", &json!(false), Some("shown"), &[]), json!({"lines": {"RSI": {"hidden": true}}}));
-        assert_eq!(edit("levels", &json!("20, 80"), None, &[]), json!({"levels": [20.0, 80.0]}));
-        assert_eq!(edit("precision", &json!("auto"), None, &[]), json!({"precision": null}));
+        assert_eq!(edit("param:0", &json!(9.0), None, &rec(&[21.0])), json!({"params": [9.0]}));
+        assert_eq!(edit("line:RSI", &json!(false), Some("shown"), &rec(&[])), json!({"lines": {"RSI": {"hidden": true}}}));
+        assert_eq!(edit("levels", &json!("20, 80"), None, &rec(&[])), json!({"levels": [20.0, 80.0]}));
+        assert_eq!(edit("precision", &json!("auto"), None, &rec(&[])), json!({"precision": null}));
     }
 }

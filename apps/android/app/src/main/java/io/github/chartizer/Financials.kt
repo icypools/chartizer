@@ -35,7 +35,7 @@ import org.json.JSONObject
 /// The window's words and tabs, the core's (fin_view.rs `words`); "tab" is the one to open on.
 private fun finWords(tab: String?): JSONObject = call(JSONObject().put("fn", "finWords").put("phone", true).put("tab", tab ?: JSONObject.NULL))?.let { JSONObject(it) } ?: JSONObject()
 private val words by lazy { finWords(null) }
-private fun w(key: String): String = words.optString(key, key)
+private fun finWord(key: String): String = words.optString(key, key)
 
 private fun finColor(h: String) = Color(android.graphics.Color.parseColor(h))
 
@@ -83,7 +83,7 @@ private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, sta
                 Text(ov?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" } ?: symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(w("title"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(finWord("title"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (refreshing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             }
             Spacer(Modifier.height(12.dp))
@@ -222,12 +222,12 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
         val m = v
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(m?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { m?.let { shift = it.optInt("earlier") } }, enabled = m != null && !m.isNull("earlier")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("earlier")) }
-            IconButton(onClick = { m?.let { shift = it.optInt("later") } }, enabled = m != null && !m.isNull("later")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, w("later")) }
+            IconButton(onClick = { m?.let { shift = it.optInt("earlier") } }, enabled = m != null && !m.isNull("earlier")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, finWord("earlier")) }
+            IconButton(onClick = { m?.let { shift = it.optInt("later") } }, enabled = m != null && !m.isNull("later")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, finWord("later")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                listOf(w("quarterly"), w("annual")).forEachIndexed { i, t ->
+                listOf(finWord("quarterly"), finWord("annual")).forEachIndexed { i, t ->
                     SegmentedButton(selected = annual == (i == 1), onClick = { annual = i == 1; shift = 0 }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(t, fontSize = 13.sp) }
                 }
             }
@@ -294,8 +294,8 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
     }
     FinCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Toggle(w("eps"), w("revenue"), revenue, Modifier.weight(1f)) { revenue = it }
-            Toggle(w("quarterly"), w("annual"), annual, Modifier.weight(1f)) { annual = it }
+            Toggle(finWord("eps"), finWord("revenue"), revenue, Modifier.weight(1f)) { revenue = it }
+            Toggle(finWord("quarterly"), finWord("annual"), annual, Modifier.weight(1f)) { annual = it }
         }
         val m = v
         val empty = m != null && !m.isNull("empty")
@@ -325,10 +325,10 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
             FinStats(m.optJSONArray("stats") ?: JSONArray())
             MetricCard(base, "dividends", startAnnual)
             FinCard {
-                Text(w("recent"), style = MaterialTheme.typography.titleSmall)
+                Text(finWord("recent"), style = MaterialTheme.typography.titleSmall)
                 Row {
-                    Text(w("exDate"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(w("amount"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(finWord("exDate"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(finWord("amount"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val recent = m.optJSONArray("recent") ?: JSONArray()
                 for (i in 0 until recent.length()) {
@@ -339,7 +339,7 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
                             Text(d.optString("amount"), style = MaterialTheme.typography.bodyMedium)
                             if (d.optBoolean("special")) {
                                 Surface(shape = RoundedCornerShape(50), color = finColor("#FF9800").copy(alpha = 0.15f)) {
-                                    Text(w("special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = finColor("#FF9800"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(finWord("special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = finColor("#FF9800"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -361,7 +361,7 @@ private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
     FinCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(v?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Toggle(w("quarterly"), w("annual"), annual, Modifier.width(200.dp)) { annual = it }
+            Toggle(finWord("quarterly"), finWord("annual"), annual, Modifier.width(200.dp)) { annual = it }
         }
         val m = v
         when {

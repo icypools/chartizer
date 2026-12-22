@@ -88,6 +88,12 @@ thread_local! {
 
 /// Text for a place GTK reads as Pango markup (preferences group titles and descriptions, a label's `set_markup`):
 /// "&", "<" and ">" escaped, so "8 EMAs & MAs" shows instead of a blank heading and a markup warning.
+/// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.
+pub(crate) fn w(key: &str) -> &'static str {
+    static TABLE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| chartizer_core::words::all("linux"))[key].as_str().unwrap_or_default()
+}
+
 pub(crate) fn esc(s: &str) -> String {
     glib::markup_escape_text(s).to_string()
 }

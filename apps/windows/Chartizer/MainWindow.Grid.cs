@@ -38,6 +38,11 @@ public sealed partial class MainWindow
 
     private static JsonNode? Call(object o) => JsonNode.Parse(Native.Call(JsonSerializer.Serialize(o)));
 
+    private static readonly JsonNode? Words = Call(new { fn = "words", platform = "windows" });
+
+    /// <summary>A label, tooltip or prompt from the core's table (words.rs), the same words in every app.</summary>
+    internal static string W(string key) => (string?)Words?[key] ?? "";
+
     private static JsonNode? CommandOn(IntPtr h, object o) => JsonNode.Parse(Native.Command(h, JsonSerializer.Serialize(o)));
 
     private void InitGrid()

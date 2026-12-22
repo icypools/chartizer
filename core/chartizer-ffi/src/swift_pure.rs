@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
+        "dateParse" => Ok(json!({"r": crate::date_parse(v)})),
+        "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
         "intervalBase" => interval_base(v),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
         "quoteText" => Ok(crate::quote_text_of(&v["q"])),
@@ -90,8 +92,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "studyKinds" => Ok(study_kinds()),
         // One indicator's settings page (study_ui.rs) for a saved Study, and a row's edit on it (the Study again).
         "studyDefaultButtons" => Ok(chartizer_core::study_ui::default_buttons(true)),
-        "studyUi" => chartizer_core::study_ui::page_for_saved(&v["study"], flag(&v["saved"])).ok_or_else(|| "study".into()),
-        "studyUiEdit" => chartizer_core::study_ui::edit_saved(&v["study"], st(&v["row"]), &v["value"], v["field"].as_str())
+        "studyUi" => chartizer_core::study_ui::page_for_saved(&v["study"], flag(&v["saved"]), study_at(v), v["venues"].as_str()).ok_or_else(|| "study".into()),
+        "studyUiEdit" => chartizer_core::study_ui::edit_saved(&v["study"], st(&v["row"]), &v["value"], v["field"].as_str(), study_day(v))
             .map(|s| json!({"study": s})).ok_or_else(|| "study".into()),
         // The moving averages' editor over the Store's list (averages_ui.rs): its page, an edit, an added average.
         "averagesUi" | "averagesUiEdit" | "averagesUiAdd" => {
@@ -456,4 +458,15 @@ fn layers(v: &Value) -> R {
         "title" => json!({ "r": lay::title(st(&v["key"]), &studies) }),
         o => return Err(format!("layers op {o}")),
     })
+}
+
+/// The chart's timeframe a saved indicator's page is for ("interval").
+fn study_at(v: &Value) -> chartizer_core::Interval {
+    v["interval"].as_str().and_then(chartizer_core::Interval::from_name).unwrap_or(chartizer_core::Interval::D1)
+}
+
+/// The start of the latest bar's day ("last", seconds) in the device's zone ("tz"): where a VWAP "From a Date…" begins.
+fn study_day(v: &Value) -> i64 {
+    let tz = v["tz"].as_str().and_then(|z| z.parse().ok()).unwrap_or(chrono_tz::America::New_York);
+    chartizer_core::study_ui::day_start(v["last"].as_f64().unwrap_or(0.0), tz)
 }

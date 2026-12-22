@@ -229,22 +229,20 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
         return families.first { $0.id == k || $0.name.lowercased() == k || $0.light.id == k || $0.dark.id == k }
     }
 
-    /// A unique name: "My Theme", "My Theme 2"…
-    func uniqueName(_ base: String) -> String { Self.uniqueName(base, among: families) }
-
-    static func uniqueName(_ base: String, among families: [CustomTheme]) -> String {
-        RustCore.call("themeUniqueName", ["names": families.map(\.name), "base": base])?["r"] as? String ?? base
+    /// One edit of the list by the core's rules (theme.rs CustomThemes): the theme it made, if any.
+    private func edit(_ op: String, _ args: [String: Any]) throws -> CustomTheme? {
+        var a = args
+        a["op"] = op; a["file"] = Self.text(families) ?? "[]"
+        let r = RustCore.call("themeEdit", a)
+        if let p = r?["problem"] as? String { throw ThemeImportError(errorDescription: p) }
+        guard let t = r?["file"] as? String, let list = try? JSONDecoder().decode([CustomTheme].self, from: Data(t.utf8)) else { return nil }
+        set(list)
+        return (r?["id"] as? String).flatMap { id in list.first { $0.id == id } }
     }
 
-    /// A new theme copying a family's two variants.
-    @discardableResult func create(name: String, from base: ThemeFamily) -> CustomTheme {
-        var t = CustomTheme(id: Self.prefix + UUID().uuidString.prefix(8).lowercased(), name: uniqueName(name), light: base.light, dark: base.dark,
-                            base: base.isCustom ? theme(base.id)?.base : base.id)
-        t.light.monospaced = base.light.monospaced; t.dark.monospaced = base.dark.monospaced
-        t.normalize()
-        set(families + [t])
-        return t
-    }
+    /// A new theme copying a family's two variants (Paper's when unknown).
+    @discardableResult func create(name: String, from base: String) -> CustomTheme? { try? edit("create", ["name": name, "from": base]) }
+    func duplicate(_ id: String) -> CustomTheme? { try? edit("duplicate", ["id": id]) }
 
     func update(_ t: CustomTheme) {
         var t = t; t.normalize()
@@ -252,7 +250,7 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
         var f = families; f[i] = t; set(f)
     }
 
-    func delete(_ id: String) { set(families.filter { $0.id != id }) }
+    func delete(_ id: String) { _ = try? edit("delete", ["id": id]) }
 
     // Export / import: one theme as JSON ({"name", "light": {colors}, "dark": {colors}, "chartizerTheme": 1}).
     func export(_ t: CustomTheme) -> Data { Self.export(t) }
@@ -263,23 +261,10 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// Reads an exported theme; missing colors come from Paper. Returns the new theme.
-    func importTheme(_ data: Data) throws -> CustomTheme {
-        guard let o = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let light = o["light"] as? [String: String], let dark = o["dark"] as? [String: String] else {
-            throw ThemeImportError()
-        }
-        var t = create(name: (o["name"] as? String) ?? "Imported theme", from: ChartTheme.builtInFamilies[0])
-        _ = CustomTheme.apply(light, to: &t.light)
-        _ = CustomTheme.apply(dark, to: &t.dark)
-        if let m = o["monospaced"] as? Bool { t.light.monospaced = m; t.dark.monospaced = m }
-        update(t)
-        return t
-    }
+    func importTheme(_ data: Data) throws -> CustomTheme? { try edit("import", ["text": String(decoding: data, as: UTF8.self)]) }
 }
 
-struct ThemeImportError: LocalizedError {
-    var errorDescription: String? { "That file isn't a Chartizer theme (it needs \"light\" and \"dark\" color sets)." }
-}
+struct ThemeImportError: LocalizedError { var errorDescription: String? }
 
 private extension Array {
     func cycled(_ n: Int) -> [Element] { isEmpty ? [] : (0..<n).map { self[$0 % count] } }
@@ -458,17 +443,17 @@ struct ThemePicker: View {
                     .contextMenu {
                         if f.isCustom {
                             Button(CustomTheme.word("editItem")) { store.pickFamily(f.id); editing = f.id }
-                            Button(CustomTheme.word("duplicate")) { editing = store.createCustomTheme(name: f.name, from: f.id).id }
+                            Button(CustomTheme.word("duplicate")) { editing = store.duplicateCustomTheme(f.id) }
                             Button(CustomTheme.word("deleteButton"), role: .destructive) { store.deleteCustomTheme(f.id) }
                         } else {
-                            Button(CustomTheme.word("customizeCopy")) { editing = store.createCustomTheme(name: f.name + " custom", from: f.id).id }
+                            Button(CustomTheme.word("customizeCopy")) { editing = store.createCustomTheme(name: f.name + " custom", from: f.id) }
                         }
                     }
                     .accessibilityLabel("\(f.name) theme")
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
                 // New theme: a copy of the current one, opened in the editor.
-                Button { editing = store.createCustomTheme().id } label: {
+                Button { editing = store.createCustomTheme() } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                             .frame(height: 56)
@@ -495,7 +480,7 @@ struct ThemePicker: View {
             do {
                 let t = try CustomThemes.shared.importTheme(try Data(contentsOf: u))
                 importError = nil
-                store.pickFamily(t.id)
+                if let t { store.pickFamily(t.id) }
             } catch { importError = error.localizedDescription }
         }
     }

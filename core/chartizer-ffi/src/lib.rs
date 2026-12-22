@@ -607,6 +607,10 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // `{"fn":"indexFeedSet","prefs","symbol","feed"}` (feed "automatic" for none) → `{"prefs"}` (the new prefs.json
         // text, picks loaded) or `{"error"}`. `{"fn":"perpStats","symbol","demo"?}` (blocks) → get_perp_stats' answer,
         // with "line" ("funding 0.0013%/1h · OI $1.24B"), or `{"error"}`.
+        // A typed date: {"text", "dayFirst"} → {"y", "m", "d", "minutes"} or null.
+        "dateParse" => date_parse(v),
+        // The apps' words (words.rs): {platform} → {key: text}.
+        "words" => chartizer_core::words::all(v["platform"].as_str().unwrap_or("")),
         // The date fields' quick dates (DateField.presetList) in the device's zone: {"zone"?: IANA id, "offset"?:
         // seconds east of UTC, "now"?: Unix seconds} → [{"short", "date" (Unix seconds), "title"}].
         "datePresets" => {
@@ -1252,4 +1256,13 @@ pub(crate) static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(
 #[cfg(test)]
 pub(crate) fn test_state() -> std::sync::MutexGuard<'static, ()> {
     TEST_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn date_parse(v: &serde_json::Value) -> serde_json::Value {
+    use chrono::Datelike;
+    use serde_json::{json, Value};
+    match chartizer_core::date_presets::parse(v["text"].as_str().unwrap_or(""), v["dayFirst"] == true) {
+        Some((d, m)) => json!({"y": d.year(), "m": d.month(), "d": d.day(), "minutes": m}),
+        None => Value::Null,
+    }
 }

@@ -31,7 +31,7 @@ struct DateField: View {
                 .onKeyPress(keys: [.upArrow, .downArrow]) { k in
                     step(k.key == .upArrow ? 1 : -1); return .handled
                 }
-                .help(invalid ? "Not a date: try 1/15/2024, 2024-01-15 or Jan 15 2024" : "Type a date, or pick one from the calendar")
+                .help(invalid ? W("notADate") : "Type a date, or pick one from the calendar")
             Button { calendar.toggle() } label: { Image(systemName: "calendar") }
                 .buttonStyle(.borderless)
                 .help("Calendar")
@@ -112,30 +112,13 @@ struct DateField: View {
         return f.string(from: d)
     }
 
-    /// Dates in the user's locale (short, medium, long), ISO, and common written forms; two-digit years are 19xx/20xx
-    /// as the system decides. nil when it isn't a date.
-    /// A four-digit-year pattern also reads "24" as the year 24: skip such matches so the two-digit pattern gets it.
-    private static func plausible(_ d: Date) -> Bool { (1900...2200).contains(Calendar.current.component(.year, from: d)) }
-
+    /// A typed date in ISO or a common written form (the core's date_presets.rs `parse`); nil when it isn't one.
+    /// `locale` decides whether 3/4 is 3 April or March 4.
     static func parse(_ raw: String, time: Bool = false, locale: Locale = .current) -> Date? {
-        let s = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "  ", with: " ")
-        guard !s.isEmpty else { return nil }
-        for style in [DateFormatter.Style.short, .medium, .long] {
-            let f = DateFormatter(); f.locale = locale; f.dateStyle = style; f.isLenient = false
-            for ts in time ? [DateFormatter.Style.short, .none] : [.none] {
-                f.timeStyle = ts
-                if let d = f.date(from: s), plausible(d) { return d }
-            }
-        }
-        let patterns = ["yyyy-MM-dd", "yyyy/MM/dd", "yyyyMMdd", "M/d/yyyy", "M/d/yy", "d.M.yyyy", "d.M.yy", "MMM d yyyy", "MMM d, yyyy",
-                        "MMMM d yyyy", "MMMM d, yyyy", "d MMM yyyy", "d MMM yy", "d MMMM yyyy", "MMM d yy", "MMM yyyy", "yyyy"]
-        let times = time ? [" HH:mm", " h:mm a", "'T'HH:mm", ""] : [""]
-        for p in patterns {
-            for t in times {
-                let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = p + t; f.isLenient = false
-                if let d = f.date(from: s), plausible(d) { return d }
-            }
-        }
-        return nil
+        let order = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) ?? "M/d/y"
+        let dayFirst = (order.firstIndex(of: "d") ?? order.endIndex) < (order.firstIndex(of: "M") ?? order.endIndex) && order.first != "y"
+        guard let r = RustCore.call("dateParse", ["text": raw, "dayFirst": dayFirst])?["r"] as? [String: Any],
+              let y = r["y"] as? Int, let m = r["m"] as? Int, let d = r["d"] as? Int, let min = r["minutes"] as? Int else { return nil }
+        return Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: time ? min / 60 : 0, minute: time ? min % 60 : 0))
     }
 }

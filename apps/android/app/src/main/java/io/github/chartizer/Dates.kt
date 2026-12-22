@@ -33,38 +33,37 @@ private val locale get() = Locale.getDefault()
 
 fun formatDate(d: LocalDate): String = d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
 
-/** The locale's short, medium and long forms, ISO, and common written ones; null when it isn't a date. */
-fun parseDate(raw: String): LocalDate? {
-    val s = raw.trim().replace("  ", " ")
-    if (s.isEmpty()) return null
-    val tries = FormatStyle.values().filter { it != FormatStyle.FULL }.map { DateTimeFormatter.ofLocalizedDate(it).withLocale(locale) } +
-        listOf("yyyy-MM-dd", "yyyy/MM/dd", "yyyyMMdd", "M/d/yyyy", "M/d/yy", "d.M.yyyy", "d.M.yy", "MMM d yyyy", "MMM d, yyyy", "MMMM d yyyy",
-            "MMMM d, yyyy", "d MMM yyyy", "d MMM yy", "d MMMM yyyy", "MMM d yy").map { DateTimeFormatter.ofPattern(it, Locale.US) }
-    for (f in tries) {
-        val d = runCatching { LocalDate.parse(s, f) }.getOrNull() ?: continue
-        if (d.year in 1900..2200) return d
-    }
-    return null
-}
+/** Whether this region writes the day before the month. */
+private val dayFirst get() = java.time.format.DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.SHORT, null, java.time.chrono.IsoChronology.INSTANCE, locale).let { p -> p.indexOf('d') < p.indexOf('M') && !p.startsWith("y") }
 
-/** A date field: text, calendar and quick dates. `max` is the latest date allowed (today by default). */
+/** A typed date and its minutes into the day (the core's date_presets.rs `parse`); null when it isn't a date. */
+fun parseDateTime(raw: String): Pair<LocalDate, Int>? =
+    call(org.json.JSONObject().put("fn", "dateParse").put("text", raw).put("dayFirst", dayFirst))
+        ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+        ?.let { LocalDate.of(it.getInt("y"), it.getInt("m"), it.getInt("d")) to it.getInt("minutes") }
+
+fun parseDate(raw: String): LocalDate? = parseDateTime(raw)?.first
+
+/** A date field: text, calendar and quick dates. `max` is the latest date allowed (today by default); `at`, the minutes
+ *  into the day, asks for a time too (`onPick`'s second value, else 0). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max: LocalDate = LocalDate.now(), presets: Boolean = true, onPick: (LocalDate) -> Unit) {
-    var text by remember(date) { mutableStateOf(formatDate(date)) }
+fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max: LocalDate = LocalDate.now(), presets: Boolean = true, at: Int? = null, onPick: (LocalDate, Int) -> Unit) {
+    fun shown(d: LocalDate, min: Int?) = formatDate(d) + (min?.let { " %02d:%02d".format(it / 60, it % 60) } ?: "")
+    var text by remember(date, at) { mutableStateOf(shown(date, at)) }
     var invalid by remember { mutableStateOf(false) }
     var calendar by remember { mutableStateOf(false) }
     var quick by remember { mutableStateOf(false) }
     fun set(d: LocalDate) {
         val c = if (d.isAfter(max)) max else d
-        text = formatDate(c); invalid = false
-        onPick(c)
+        text = shown(c, at); invalid = false
+        onPick(c, at ?: 0)
     }
     Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         OutlinedTextField(
-            text, { text = it; invalid = false; parseDate(it)?.let { d -> if (!d.isAfter(max)) onPick(d) } },
+            text, { text = it; invalid = false; parseDateTime(it)?.let { (d, min) -> if (!d.isAfter(max)) onPick(d, if (at == null) 0 else min) } },
             label = { Text(label) }, singleLine = true, isError = invalid || (text.isNotBlank() && parseDate(text) == null),
-            supportingText = if (text.isNotBlank() && parseDate(text) == null) { { Text("Not a date: try 2024-01-15 or Jan 15 2024") } } else null,
+            supportingText = if (text.isNotBlank() && parseDate(text) == null) { { Text(w("notADate")) } } else null,
             modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { calendar = true }) { Icon(Icons.Filled.CalendarMonth, "Calendar") }
@@ -105,3 +104,5 @@ fun LocalDate.startSeconds(): Long = atStartOfDay(ZoneId.systemDefault()).toEpoc
 
 fun localDateOf(seconds: Double): LocalDate = Instant.ofEpochSecond(seconds.toLong()).atZone(ZoneId.systemDefault()).toLocalDate()
 
+/** The minutes into its day of a time, on this device's clock. */
+fun minutesOf(seconds: Double): Int = Instant.ofEpochSecond(seconds.toLong()).atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }

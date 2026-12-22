@@ -47,9 +47,6 @@ struct VPOptions: Codable, Hashable {
 enum VPStyle: String, Codable, CaseIterable, Identifiable {
     case filled, outline, both
     var id: String { rawValue }
-    var label: String {
-        switch self { case .filled: "Filled"; case .outline: "Outline only"; case .both: "Outline and fill" }
-    }
 }
 
 struct VPRow: Hashable { var up: Double; var down: Double; var total: Double { up + down } }

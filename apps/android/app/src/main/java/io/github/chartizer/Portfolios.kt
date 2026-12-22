@@ -152,7 +152,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
             // Typed, from the calendar or a quick date (Dates.kt).
             // The start is a calendar day: the core's startDay (a start at midnight UTC is that day in every zone).
             val startDate = runCatching { java.time.LocalDate.parse(v.optString("startDay")) }.getOrNull() ?: java.time.LocalDate.now().minusYears(1)
-            DateField("Start Date", startDate, Modifier.fillMaxWidth()) { d -> if (d.toString() != v.optString("startDay")) edit(JSONObject().put("op", "set").put("id", pid).put("start", d.toString())) }
+            DateField("Start Date", startDate, Modifier.fillMaxWidth()) { d, _ -> if (d.toString() != v.optString("startDay")) edit(JSONObject().put("op", "set").put("id", pid).put("start", d.toString())) }
             var sv by remember(pid, v.optDouble("startValue")) { mutableStateOf(v.optDouble("startValue").toLong().toString()) }
             OutlinedTextField(sv, { sv = it; it.toDoubleOrNull()?.takeIf { x -> x > 0 }?.let { x -> edit(JSONObject().put("op", "set").put("id", pid).put("startValue", x)) } },
                 label = { Text("Starting Value") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))

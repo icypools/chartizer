@@ -171,8 +171,8 @@ public sealed partial class MainWindow
         if (settingsDialog != null) return;
         var study = only is { } key && key.StartsWith("st:") ? key[3..] : null;
         var bar = new SelectorBar();
-        bar.Items.Add(new SelectorBarItem { Text = "Indicators", Icon = new FontIcon { Glyph = "\uE9D9" } });
-        bar.Items.Add(new SelectorBarItem { Text = "Moving Averages", Icon = new FontIcon { Glyph = "\uE8FD" } });
+        bar.Items.Add(new SelectorBarItem { Text = W("indicators"), Icon = new FontIcon { Glyph = "\uE9D9" } });
+        bar.Items.Add(new SelectorBarItem { Text = W("movingAverages"), Icon = new FontIcon { Glyph = "\uE8FD" } });
         var body = new ScrollViewer { Height = 520, Padding = new Thickness(0, 0, 12, 0) };
         void Show()
         {
@@ -184,7 +184,7 @@ public sealed partial class MainWindow
         var root = new StackPanel { Spacing = 8, Width = 600 };
         if (only == null) root.Children.Add(bar);
         root.Children.Add(body);
-        var title = study != null ? (string?)Cmd(new { cmd = "studyPage", id = study })?["title"] ?? "" : only != null ? "Moving Averages" : "Chart Settings";
+        var title = study != null ? (string?)Cmd(new { cmd = "studyPage", id = study })?["title"] ?? "" : only != null ? W("movingAverages") : W("chartSettings");
         settingsDialog = new ContentDialog { Title = title, Content = root, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
         settingsDialog.Resources["ContentDialogMaxWidth"] = 720.0;
         await settingsDialog.ShowAsync();
@@ -233,12 +233,12 @@ public sealed partial class MainWindow
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             head.Children.Add(new TextBlock { Text = (string?)b["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(remove, "Remove Indicator");
+            ToolTipService.SetToolTip(remove, W("removeIndicator"));
             remove.Click += (_, _) => { RemoveSeries(key); Changed(true); rebuild(); };
             Grid.SetColumn(remove, 1);
             head.Children.Add(remove);
             card.Children.Add(head);
-            card.Children.Add(SettingsCaption(key == "ma" ? "Each average is set on the Moving Averages page." : "Volume bars at the bottom of the price chart (removed, the price uses the space)."));
+            card.Children.Add(SettingsCaption((string?)b["detail"] ?? ""));
             var shown = new ToggleSwitch { IsOn = (bool?)b["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
             shown.Toggled += (_, _) =>
             {
@@ -246,11 +246,11 @@ public sealed partial class MainWindow
                 ShowLegend();
                 Canvas.Invalidate();
             };
-            card.Children.Add(LabeledRow("Shown", shown));
+            card.Children.Add(LabeledRow(W("shown"), shown));
             panel.Children.Add(Card(card));
         }
         if (list.Count == 0 && builtins.Count == 0)
-            panel.Children.Add(new TextBlock { Text = "No indicators on the chart. Add them from the Indicators menu; their inputs, colors and sources are set here.", TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
+            panel.Children.Add(new TextBlock { Text = W("noIndicators"), TextWrapping = TextWrapping.Wrap, Opacity = 0.7 });
         foreach (var st in list)
         {
             var id = (string?)st!["id"] ?? "";
@@ -296,14 +296,14 @@ public sealed partial class MainWindow
             foreach (var sec in pg["sections"]?.AsArray() ?? new JsonArray())
             {
                 card.Children.Add(new TextBlock { Text = ((string?)sec?["title"] ?? "").ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.SemiBold, Opacity = 0.7, Margin = new Thickness(0, 6, 0, 0) });
-                switch ((string?)sec?["panel"])
-                {
-                    case "vwap": VwapRows(card, st, id, rebuild); break;
-                    case "profile": ProfileRows(card, st, id); break;
-                    case "netVolume": NetVolumeRows(card, st, id); break;
-                }
                 foreach (var r in sec?["rows"]?.AsArray() ?? new JsonArray())
-                    if (r != null) PageRow(card, id, r, ref firstLine);
+                    if (r != null) PageRow(card, id, r, rebuild, ref firstLine);
+            }
+            // Net volume says which venues were counted once they are in: drawn again when they come.
+            if ((string?)st["kind"] == "Net Dollar Volume")
+            {
+                extrasLoaded += rebuild;
+                card.Unloaded += (_, _) => extrasLoaded -= rebuild;
             }
             card.Children.Add(SettingsCaption((string?)pg["footer"] ?? ""));
             panel.Children.Add(Card(card));
@@ -311,12 +311,19 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>One row of the core's page with WinUI's controls; an edit goes back as the core's studyEdit.</summary>
-    private void PageRow(StackPanel card, string id, JsonNode r, ref bool firstLine)
+    /// <summary>One row of the core's page with WinUI's controls; an edit goes back as the core's studyEdit. `rebuild`
+    /// draws the page again, for a row others come and go with.</summary>
+    private void PageRow(StackPanel card, string id, JsonNode r, Action rebuild, ref bool firstLine)
     {
         var row = (string?)r["id"] ?? "";
         var label = (string?)r["label"] ?? "";
-        void Send(JsonNode? value, string? field = null) { Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = row, ["value"] = value, ["field"] = field }); Changed(); }
+        void Send(JsonNode? value, string? field = null, string? item = null)
+        {
+            Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = item ?? row, ["value"] = value, ["field"] = field });
+            Changed();
+            if ((bool?)r["loads"] == true) LoadExtras();
+            if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild());
+        }
         double N(string k, double d = 0) => (double?)r[k] ?? d;
         switch ((string?)r["kind"])
         {
@@ -345,16 +352,16 @@ public sealed partial class MainWindow
             case "line":
             {
                 var body = new StackPanel { Spacing = 4 };
-                body.Children.Add(LabeledRow("Color", ColorButton((string?)r["color"], c => Send(c, "color"))));
+                body.Children.Add(LabeledRow(W("color"), ColorButton((string?)r["color"], c => Send(c, "color"))));
                 if ((bool?)r["sized"] != false)
                 {
                     var w = new NumberBox { Value = N("width", 1.2), Minimum = N("minWidth", 0.5), Maximum = N("maxWidth", 6), SmallChange = N("widthStep", 0.5), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
                     w.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(e.NewValue, "width"); };
-                    body.Children.Add(LabeledRow("Width", w));
+                    body.Children.Add(LabeledRow(W("width"), w));
                 }
                 if ((bool?)r["dashable"] == true)
                 {
-                    var dashed = new CheckBox { Content = "Dashed", IsChecked = (bool?)r["dashed"] == true };
+                    var dashed = new CheckBox { Content = W("dashed"), IsChecked = (bool?)r["dashed"] == true };
                     dashed.Click += (_, _) => Send(dashed.IsChecked == true, "dashed");
                     body.Children.Add(dashed);
                 }
@@ -391,69 +398,67 @@ public sealed partial class MainWindow
             }
             case "toggle":
             {
-                var t = new CheckBox { Content = (string?)r["detail"], IsChecked = (bool?)r["value"] == true };
-                AutomationProperties.SetName(t, label);
-                t.Click += (_, _) => Send(t.IsChecked == true);
-                card.Children.Add(LabeledRow(label, t));
+                FrameworkElement control;
+                if ((string?)r["detail"] is { } detail)
+                {
+                    var t = new CheckBox { Content = detail, IsChecked = (bool?)r["value"] == true, MinWidth = 0 };
+                    t.Click += (_, _) => Send(t.IsChecked == true);
+                    control = t;
+                }
+                else
+                {
+                    var t = new ToggleSwitch { IsOn = (bool?)r["value"] == true, OnContent = "", OffContent = "", MinWidth = 0 };
+                    t.Toggled += (_, _) => Send(t.IsOn);
+                    control = t;
+                }
+                AutomationProperties.SetName(control, label);
+                card.Children.Add(LabeledRow(label, control));
                 break;
             }
+            case "toggles":
+            {
+                var boxes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                foreach (var it in r["items"]?.AsArray() ?? new JsonArray())
+                {
+                    var item = (string?)it?["id"];
+                    var cb = new CheckBox { Content = (string?)it?["title"], IsChecked = (bool?)it?["value"] == true, MinWidth = 0 };
+                    AutomationProperties.SetName(cb, (string?)it?["long"]);
+                    cb.Click += (_, _) => Send(cb.IsChecked == true, item: item);
+                    boxes.Children.Add(cb);
+                }
+                card.Children.Add(LabeledRow(label, boxes));
+                break;
+            }
+            case "date":
+            {
+                // The day (and time, on intraday charts) on this device's clock.
+                var at = DateTimeOffset.FromUnixTimeSeconds((long)N("value")).ToLocalTime();
+                var picker = new CalendarDatePicker { Date = at, Width = 150 };
+                var clock = new TimePicker { Time = at.TimeOfDay, Visibility = (bool?)r["time"] == true ? Visibility.Visible : Visibility.Collapsed };
+                void SendDate()
+                {
+                    if (picker.Date is not { } d) return;
+                    var time = (bool?)r["time"] == true ? clock.Time : TimeSpan.Zero;
+                    Send(new DateTimeOffset(DateTime.SpecifyKind(d.LocalDateTime.Date + time, DateTimeKind.Local)).ToUnixTimeSeconds());
+                }
+                picker.DateChanged += (_, _) => SendDate();
+                clock.TimeChanged += (_, _) => SendDate();
+                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                sp.Children.Add(WithDatePresets(picker));
+                sp.Children.Add(clock);
+                card.Children.Add(LabeledRow(label, sp));
+                break;
+            }
+            case "heading":
+                card.Children.Add(new TextBlock { Text = label, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) });
+                break;
+            case "caption":
+                card.Children.Add(SettingsCaption(label));
+                break;
             case "note":
                 card.Children.Add(new TextBlock { Text = label, Opacity = 0.7 });
                 break;
         }
-    }
-
-    /// <summary>VWAP's anchor (auto, a period, the bars in view or a date) and its ±σ bands with the inner band's fill
-    /// (VWAPSettings on the Mac); the core keeps them as the study's "vw".</summary>
-    private void VwapRows(StackPanel card, JsonNode st, string id, Action rebuild)
-    {
-        if (st["vwap"] is not JsonObject vw) return;
-        void Send(JsonObject o, bool again = false) { Cmd(new JsonObject { ["cmd"] = "updateStudy", ["id"] = id, ["vwap"] = o }); Changed(); if (again) rebuild(); }
-        var anchors = vw["anchors"]?.AsArray().Select(a => ((string?)a![0] ?? "", (string?)a[1] ?? "")).ToList() ?? new();
-        var anchor = (string?)vw["anchor"] ?? "";
-        var isDate = anchor.StartsWith("t:");
-        var box = new ComboBox { ItemsSource = anchors.Select(a => a.Item2).ToList(), Width = 150 };
-        box.SelectedIndex = Math.Max(0, anchors.FindIndex(a => a.Item1 == (isDate ? "date" : anchor)));
-        box.SelectionChanged += (_, _) =>
-        {
-            if (box.SelectedIndex < 0) return;
-            var v = anchors[box.SelectedIndex].Item1;
-            if (v == (isDate ? "date" : anchor)) return;
-            Send(new JsonObject { ["anchor"] = v.Length == 0 ? null : v }, again: true);
-        };
-        card.Children.Add(LabeledRow("Anchor", box));
-        if (isDate && (double?)vw["date"] is double t)
-        {
-            // The day it starts, in this device's calendar (as the Mac's DateField).
-            var picker = new CalendarDatePicker { Date = DateTimeOffset.FromUnixTimeSeconds((long)t).ToLocalTime(), Width = 150 };
-            picker.DateChanged += (_, e) =>
-            {
-                if (e.NewDate is not { } d) return;
-                var start = new DateTimeOffset(new DateTime(d.Year, d.Month, d.Day, 0, 0, 0, DateTimeKind.Local));
-                Send(new JsonObject { ["anchor"] = $"t:{start.ToUnixTimeSeconds()}" });
-            };
-            picker.Width = 150;
-            card.Children.Add(LabeledRow("From", WithDatePresets(picker)));
-        }
-        var bands = vw["bands"]?.AsArray().Select(b => (bool?)b == true).ToList() ?? new() { false, false, false };
-        var mult = vw["multiples"]?.AsArray().Select(m => (double?)m ?? 0).ToList() ?? new();
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        for (var k = 0; k < 3; k++)
-        {
-            var idx = k;
-            var cb = new CheckBox { Content = $"±{(k < mult.Count ? mult[k] : k + 1):0.##}σ", IsChecked = k < bands.Count && bands[k], MinWidth = 0 };
-            cb.Click += (_, _) =>
-            {
-                while (bands.Count < 3) bands.Add(false);
-                bands[idx] = cb.IsChecked == true;
-                Send(new JsonObject { ["bands"] = new JsonArray(bands.Select(b => (JsonNode?)b).ToArray()) });
-            };
-            row.Children.Add(cb);
-        }
-        card.Children.Add(LabeledRow("Bands", row));
-        var fill = new CheckBox { Content = "Inner Band", IsChecked = (bool?)vw["fill"] == true, MinWidth = 0 };
-        fill.Click += (_, _) => Send(new JsonObject { ["fill"] = fill.IsChecked == true });
-        card.Children.Add(LabeledRow("Band Fill", fill));
     }
 
     private static TextBlock SettingsCaption(string text) => new()
@@ -461,119 +466,6 @@ public sealed partial class MainWindow
         Text = text, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
     };
-
-    /// <summary>A volume profile's options (ProfileSettings): period (fixed range), placement, style, outline width and
-    /// the on / off parts. Colors follow the chart theme.</summary>
-    private void ProfileRows(StackPanel card, JsonNode st, string id)
-    {
-        if (st["vp"] is not JsonObject vp) return;
-        void Send(JsonObject v) { v["cmd"] = "updateStudy"; v["id"] = id; Cmd(v); Changed(); LoadExtras(); }
-        void SendVp(string key, JsonNode? value) => Send(new JsonObject { ["vp"] = new JsonObject { [key] = value } });
-        var isFixed = st["periods"] is JsonArray;
-        if (st["periods"] is JsonArray periods)
-        {
-            var items = new List<(string Name, string Title)> { ("", "Automatic") };
-            items.AddRange(periods.Select(p => ((string?)p?["name"] ?? "", (string?)p?["title"] ?? "")).Where(p => p.Item1.Length > 0));
-            var box = new ComboBox { ItemsSource = items.Select(i => i.Title).ToList(), Width = 150 };
-            box.SelectedIndex = Math.Max(0, items.FindIndex(i => i.Name == ((string?)st["period"] ?? "")));
-            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Send(new JsonObject { ["period"] = items[box.SelectedIndex].Name }); };
-            card.Children.Add(LabeledRow("Period", box));
-        }
-        var place = new ComboBox { ItemsSource = new List<string> { "Left", "Right" }, SelectedIndex = (bool?)vp["left"] == true ? 0 : 1, Width = 150 };
-        place.SelectionChanged += (_, _) => { if (place.SelectedIndex >= 0) SendVp("left", place.SelectedIndex == 0); };
-        card.Children.Add(LabeledRow("Placement", place));
-        var styles = new List<(string Name, string Title)> { ("filled", "Filled"), ("outline", "Outline only"), ("both", "Outline and fill") };
-        var curStyle = (string?)vp["style"] ?? ((bool?)vp["outline"] == true ? "both" : "filled");
-        var style = new ComboBox { ItemsSource = styles.Select(x => x.Title).ToList(), SelectedIndex = Math.Max(0, styles.FindIndex(x => x.Name == curStyle)), Width = 150 };
-        var width = new NumberBox
-        {
-            Value = (double?)vp["outlineWidth"] ?? 1, Minimum = 0.5, Maximum = 4, SmallChange = 0.5,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150,
-        };
-        var widthRow = LabeledRow("Outline Width", width);
-        widthRow.Visibility = curStyle == "filled" ? Visibility.Collapsed : Visibility.Visible;
-        style.SelectionChanged += (_, _) =>
-        {
-            if (style.SelectedIndex < 0) return;
-            var s = styles[style.SelectedIndex].Name;
-            widthRow.Visibility = s == "filled" ? Visibility.Collapsed : Visibility.Visible;
-            Send(new JsonObject { ["vp"] = new JsonObject { ["style"] = s, ["outline"] = s != "filled" } });
-        };
-        width.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) SendVp("outlineWidth", e.NewValue); };
-        card.Children.Add(LabeledRow("Style", style));
-        card.Children.Add(widthRow);
-        var flags = new List<(string Key, string Title)> { ("split", "Up / down colors"), ("poc", "Point of Control"), ("valueArea", "Value Area Lines") };
-        if (isFixed)
-            flags.AddRange(new[]
-            {
-                ("extendPOC", "Extend POC until Revisited"), ("extendVA", "Extend Value Area until Revisited"),
-                ("priorLevels", "Previous period high / low"), ("openLines", "Period Open Lines"), ("stats", "Volume and Range under Each"),
-            });
-        flags.Add(("labels", "Price Labels"));
-        foreach (var (key, title) in flags)
-        {
-            var t = new ToggleSwitch { IsOn = (bool?)vp[key] == true, OnContent = "", OffContent = "", MinWidth = 0 };
-            t.Toggled += (_, _) => SendVp(key, t.IsOn);
-            card.Children.Add(LabeledRow(title, t));
-        }
-        card.Children.Add(SettingsCaption("Colors follow the chart theme."));
-    }
-
-    /// <summary>Net dollar volume's options (NetVolumeSettings): what to show, every venue added up (crypto), perpetuals,
-    /// the wash-trading filter and the venues, with what was counted and filtered.</summary>
-    private void NetVolumeRows(StackPanel card, JsonNode st, string id)
-    {
-        if (st["nv"] is not JsonObject nv) return;
-        var note = SettingsCaption("");
-        void ShowNote()
-        {
-            var r = Cmd(new { cmd = "netVolume", id });
-            var parts = new[] { (string?)r?["note"], (string?)r?["detail"] }.Where(x => !string.IsNullOrEmpty(x)).ToList();
-            note.Text = string.Join(" · ", parts);
-            note.Visibility = parts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-        void Send(JsonObject v) { Cmd(new JsonObject { ["cmd"] = "updateStudy", ["id"] = id, ["nv"] = v }); Changed(); LoadExtras(); ShowNote(); }
-        static (string Name, string Title) Pair(JsonNode? n) =>
-            n is JsonArray a ? ((string?)a[0] ?? "", (string?)a[1] ?? "") : ((string?)n?["name"] ?? "", (string?)n?["title"] ?? "");
-        var modes = (st["nvModes"] as JsonArray ?? new JsonArray()).Select(Pair).Where(m => m.Name.Length > 0).ToList();
-        if (modes.Count > 0)
-        {
-            var box = new ComboBox { ItemsSource = modes.Select(m => m.Title).ToList(), Width = 150 };
-            box.SelectedIndex = Math.Max(0, modes.FindIndex(m => m.Name == (string?)nv["mode"]));
-            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Send(new JsonObject { ["mode"] = modes[box.SelectedIndex].Name }); };
-            card.Children.Add(LabeledRow("Show", box));
-        }
-        var venuesPanel = new StackPanel { Spacing = 4, Visibility = (bool?)nv["allVenues"] != false ? Visibility.Visible : Visibility.Collapsed };
-        var all = new ToggleSwitch { IsOn = (bool?)nv["allVenues"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
-        all.Toggled += (_, _) => { venuesPanel.Visibility = all.IsOn ? Visibility.Visible : Visibility.Collapsed; Send(new JsonObject { ["allVenues"] = all.IsOn }); };
-        card.Children.Add(LabeledRow("Crypto: Add Up Every Venue", all));
-        var perps = new ToggleSwitch { IsOn = (bool?)nv["perps"] == true, OnContent = "", OffContent = "", MinWidth = 0 };
-        perps.Toggled += (_, _) => Send(new JsonObject { ["perps"] = perps.IsOn });
-        venuesPanel.Children.Add(LabeledRow("Include Perpetuals", perps));
-        var outliers = new ToggleSwitch { IsOn = (bool?)nv["dropOutliers"] != false, OnContent = "", OffContent = "", MinWidth = 0 };
-        outliers.Toggled += (_, _) => Send(new JsonObject { ["dropOutliers"] = outliers.IsOn });
-        venuesPanel.Children.Add(LabeledRow("Filter Wash Trading (Outlier Venues)", outliers));
-        venuesPanel.Children.Add(SettingsCaption("Venues"));
-        var excluded = (nv["excluded"] as JsonArray ?? new JsonArray()).Select(x => (string?)x ?? "").ToHashSet();
-        foreach (var (venue, title) in new[] { ("COINBASE", "Coinbase"), ("KRAKEN", "Kraken"), ("BINANCE", "Binance"), ("OKX", "OKX"), ("HYPERLIQUID", "Hyperliquid") })
-        {
-            var t = new ToggleSwitch { IsOn = !excluded.Contains(venue), OnContent = "", OffContent = "", MinWidth = 0 };
-            t.Toggled += (_, _) =>
-            {
-                if (t.IsOn) excluded.Remove(venue); else excluded.Add(venue);
-                Send(new JsonObject { ["excluded"] = new JsonArray(excluded.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()) });
-            };
-            venuesPanel.Children.Add(LabeledRow(title, t));
-        }
-        card.Children.Add(venuesPanel);
-        card.Children.Add(note);
-        card.Children.Add(SettingsCaption("Dollar volume = volume × typical price. A venue's bar is filtered when its volume per unit of price range is far above the other venues' (3 robust standard deviations)."));
-        ShowNote();
-        // The venue sums may still be loading: the caption follows when they come.
-        Action refresh = ShowNote;
-        extrasLoaded += refresh;
-        note.Unloaded += (_, _) => extrasLoaded -= refresh;
-    }
 
     /// <summary>A combo box over the core's [{value, title}] options, showing the titles; changed gets the chosen value.</summary>
     private static ComboBox ChoiceBox(string? name, JsonNode? options, JsonNode? current, Action<JsonNode?> changed)
@@ -592,7 +484,7 @@ public sealed partial class MainWindow
     {
         var panel = new StackPanel { Spacing = 8 };
         var pg = Cmd(new { cmd = "averagesPage" }) ?? new JsonObject();
-        string W(string k) => (string?)pg["words"]?[k] ?? "";
+        string Word(string k) => (string?)pg["words"]?[k] ?? "";
         void Run(JsonObject c, bool structural)
         {
             var r = Cmd(c);
@@ -642,15 +534,15 @@ public sealed partial class MainWindow
             void Set(string field, JsonNode? v) => Run(new JsonObject { ["cmd"] = "averagesEdit", ["id"] = id, ["field"] = field, ["value"] = v }, field is "kind" or "length" or "source" or "offset");
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             var shown = new CheckBox { IsChecked = (bool?)ma["shown"] != false, MinWidth = 0, Padding = new Thickness(0) };
-            ToolTipService.SetToolTip(shown, W("show"));
-            AutomationProperties.SetName(shown, W("show"));
+            ToolTipService.SetToolTip(shown, Word("show"));
+            AutomationProperties.SetName(shown, Word("show"));
             shown.Click += (_, _) => Set("shown", shown.IsChecked == true);
             head.Children.Add(shown);
             head.Children.Add(ColorButton((string?)ma["color"], c => Set("color", c)));
             head.Children.Add(new TextBlock { Text = (string?)ma["title"], VerticalAlignment = VerticalAlignment.Center });
             var del = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(del, W("remove"));
-            AutomationProperties.SetName(del, W("remove"));
+            ToolTipService.SetToolTip(del, Word("remove"));
+            AutomationProperties.SetName(del, Word("remove"));
             del.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageRemove", ["id"] = id }, true);
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -659,25 +551,25 @@ public sealed partial class MainWindow
             Grid.SetColumn(del, 1);
             header.Children.Add(del);
             var body = new StackPanel { Spacing = 4 };
-            body.Children.Add(LabeledRow(W("type"), ChoiceBox(W("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
+            body.Children.Add(LabeledRow(Word("type"), ChoiceBox(Word("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
             NumberBox Num(string name, string k, double value, double step)
             {
                 var n = new NumberBox { Value = value, Minimum = R(k, 0), Maximum = R(k, 1), SmallChange = step, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 190 };
                 AutomationProperties.SetName(n, name);
                 return n;
             }
-            var len = Num(W("length"), "length", (double?)ma["length"] ?? 20, 1);
+            var len = Num(Word("length"), "length", (double?)ma["length"] ?? 20, 1);
             len.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("length", e.NewValue); };
-            body.Children.Add(LabeledRow(W("length"), len));
-            body.Children.Add(LabeledRow(W("source"), ChoiceBox(W("source"), pg["sources"], ma["source"], v => Set("source", v))));
-            var off = Num(W("offset"), "offset", (double?)ma["offset"] ?? 0, 1);
-            ToolTipService.SetToolTip(off, W("offsetHelp"));
+            body.Children.Add(LabeledRow(Word("length"), len));
+            body.Children.Add(LabeledRow(Word("source"), ChoiceBox(Word("source"), pg["sources"], ma["source"], v => Set("source", v))));
+            var off = Num(Word("offset"), "offset", (double?)ma["offset"] ?? 0, 1);
+            ToolTipService.SetToolTip(off, Word("offsetHelp"));
             off.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("offset", e.NewValue); };
-            body.Children.Add(LabeledRow(W("offset"), off));
-            var width = Num(W("width"), "width", (double?)ma["width"] ?? 1.2, R("width", 2));
+            body.Children.Add(LabeledRow(Word("offset"), off));
+            var width = Num(Word("width"), "width", (double?)ma["width"] ?? 1.2, R("width", 2));
             width.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("width", e.NewValue); };
-            body.Children.Add(LabeledRow(W("width"), width));
-            var dashed = new CheckBox { Content = W("dashed"), IsChecked = (bool?)ma["dashed"] == true };
+            body.Children.Add(LabeledRow(Word("width"), width));
+            var dashed = new CheckBox { Content = Word("dashed"), IsChecked = (bool?)ma["dashed"] == true };
             dashed.Click += (_, _) => Set("dashed", dashed.IsChecked == true);
             body.Children.Add(dashed);
             panel.Children.Add(new Expander

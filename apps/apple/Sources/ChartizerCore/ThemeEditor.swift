@@ -25,7 +25,7 @@ struct ThemeEditor: View {
                         .buttonStyle(.borderless)
                     Spacer()
                     Menu {
-                        Button(CustomTheme.word("duplicate")) { let c = store.createCustomTheme(name: t.name, from: t.id); _ = c }
+                        Button(CustomTheme.word("duplicate")) { _ = store.duplicateCustomTheme(t.id) }
                         Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t)); exporting = true }
                         Button(CustomTheme.word("reset")) { confirmReset = true }
                         Divider()

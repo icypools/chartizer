@@ -158,7 +158,8 @@ fn vwap_anchor_bands_and_fill_from_the_settings_sheet() {
     let id = s.command(&json!({"cmd":"addStudy","kind":"VWAP"}))["id"].as_str().unwrap().to_string();
     let d = &s.command(&json!({"cmd":"studies"}))[0]["vwap"];
     assert_eq!(d["anchor"], json!(null));
-    assert_eq!(d["anchors"][0][1], "Auto (year)");
+    let anchors = &s.command(&json!({"cmd":"studyPage","id":id}))["sections"][1]["rows"][0]["options"];
+    assert_eq!(anchors[0]["title"], "Auto (Year)");
     let lines0 = s.chart.overlays[0].lines.len();
     s.command(&json!({"cmd":"updateStudy","id":id,"vwap":{"anchor":"M","bands":[true,false,true],"fill":false}}));
     let d = &s.command(&json!({"cmd":"studies"}))[0]["vwap"];

@@ -216,13 +216,17 @@ struct StudySettings: View {
     }
     /// The core's page for the indicator as it is now.
     private var page: [String: Any] {
-        RustCore.call("studyUi", ["study": Self.json(study), "saved": IndicatorDefaults.template(study.kind) != nil]) ?? [:]
+        var args: [String: Any] = ["study": Self.json(study), "saved": IndicatorDefaults.template(study.kind) != nil, "interval": store.interval.rawValue]
+        // Which venues net volume counted and filtered, once they are in.
+        if study.kind == .netVolume { args["venues"] = CoreChart.live?.command(["cmd": "netVolume", "id": id.uuidString])["detail"] as? String }
+        return RustCore.call("studyUi", args) ?? [:]
     }
     private var sections: [[String: Any]] { page["sections"] as? [[String: Any]] ?? [] }
 
     /// A row's edit: the core applies it with its rules and hands the indicator back.
     private func edit(_ row: String, _ value: Any, field: String? = nil) {
-        var args: [String: Any] = ["study": Self.json(study), "row": row, "value": value]
+        var args: [String: Any] = ["study": Self.json(study), "row": row, "value": value, "tz": TimeZone.current.identifier,
+                                   "last": (store.bars.last?.time ?? Date()).timeIntervalSince1970]
         if let field { args["field"] = field }
         guard let s = RustCore.call("studyUiEdit", args)?["study"],
               let data = try? JSONSerialization.data(withJSONObject: s),
@@ -237,15 +241,6 @@ struct StudySettings: View {
         #else
         macBody
         #endif
-    }
-
-    @ViewBuilder private func panel(_ name: String?) -> some View {
-        switch name {
-        case "profile": ProfileSettings(id: id)
-        case "vwap": VWAPSettings(id: id)
-        case "netVolume": NetVolumeSettings(id: id)
-        default: EmptyView()
-        }
     }
 
     private var defaultButtons: some View {
@@ -263,7 +258,6 @@ struct StudySettings: View {
             Form {
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, sec in
                     Section(sec["title"] as? String ?? "") {
-                        panel(sec["panel"] as? String)
                         ForEach(Array((sec["rows"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, r in row(r) }
                     }
                 }
@@ -282,7 +276,6 @@ struct StudySettings: View {
                 Text(page["title"] as? String ?? "").font(.headline)
                 ForEach(Array(sections.enumerated()), id: \.offset) { _, sec in
                     Text((sec["title"] as? String ?? "").uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
-                    panel(sec["panel"] as? String)
                     ForEach(Array((sec["rows"] as? [[String: Any]] ?? []).enumerated()), id: \.offset) { _, r in row(r) }
                 }
                 Divider().padding(.vertical, 4)
@@ -322,15 +315,16 @@ struct StudySettings: View {
             }
         case "stepper":
             SettingRow(label) {
-                Stepper(r["text"] as? String ?? "", value: Binding(get: { Int(num("value")) }, set: { edit(rid, $0) }),
-                        in: Int(num("min"))...Int(num("max")))
+                Stepper(r["text"] as? String ?? "", value: Binding(get: { num("value") }, set: { edit(rid, $0) }),
+                        in: num("min")...num("max"), step: (r["step"] as? NSNumber)?.doubleValue ?? 1)
             }
         case "choice":
             let opts = r["options"] as? [[String: Any]] ?? []
             SettingRow(label) {
-                Picker("", selection: Binding(get: { "\(r["value"] ?? "")" }, set: { v in edit(rid, v) })) {
+                let picker = Picker("", selection: Binding(get: { "\(r["value"] ?? "")" }, set: { v in edit(rid, v) })) {
                     ForEach(Array(opts.enumerated()), id: \.offset) { _, o in Text(o["title"] as? String ?? "").tag("\(o["value"] ?? "")") }
                 }.labelsHidden()
+                if opts.count == 2 { picker.pickerStyle(.segmented) } else { picker }
             }
         case "line":
             lineRow(r, rid: rid, label: label)
@@ -341,15 +335,39 @@ struct StudySettings: View {
                     .help(r["help"] as? String ?? "")
             }
         case "toggle":
+            let on = Binding(get: { r["value"] as? Bool == true }, set: { edit(rid, $0) })
+            if let detail = r["detail"] as? String {
+                SettingRow(label) { Toggle(Platform.isMac ? detail : "", isOn: on).checkboxStyle() }
+            } else {
+                Toggle(label, isOn: on).checkboxStyle()
+            }
+        case "toggles":
+            let items = r["items"] as? [[String: Any]] ?? []
+            #if os(iOS)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, it in togglesItem(it, title: "long") }
+            #else
+            SettingRow(label) { ForEach(Array(items.enumerated()), id: \.offset) { _, it in togglesItem(it, title: "title") } }
+            #endif
+        case "date":
             SettingRow(label) {
-                Toggle(Platform.isMac ? (r["detail"] as? String ?? "") : "", isOn: Binding(get: { r["value"] as? Bool == true }, set: { edit(rid, $0) }))
-                    .checkboxStyle()
+                DateField(date: Binding(get: { Date(timeIntervalSince1970: num("value")) }, set: { edit(rid, $0.timeIntervalSince1970) }),
+                          time: r["time"] as? Bool == true)
+            }
+        case "heading":
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        case "caption":
+            if Platform.isMac || r["pointer"] as? Bool != true {
+                Text(label).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         case "note":
             Text(label).font(.callout).foregroundStyle(.secondary)
         default:
             EmptyView()
         }
+    }
+
+    private func togglesItem(_ it: [String: Any], title: String) -> some View {
+        Toggle(it[title] as? String ?? "", isOn: Binding(get: { it["value"] as? Bool == true }, set: { edit(it["id"] as? String ?? "", $0) })).checkboxStyle()
     }
 
     /// One output line: shown, color, width, dashed.
@@ -371,7 +389,7 @@ struct StudySettings: View {
                 HStack {
                     Stepper(r["widthText"] as? String ?? "", value: width, in: range, step: step)
                     Spacer(minLength: 12)
-                    if dashable { Toggle("Dashed", isOn: dashed).fixedSize() }
+                    if dashable { Toggle(W("dashed"), isOn: dashed).fixedSize() }
                 }
             }
         }
@@ -382,7 +400,7 @@ struct StudySettings: View {
             ColorPicker("", selection: color).labelsHidden()
             if sized {
                 Stepper(String(format: "%g", width.wrappedValue), value: width, in: range, step: step).fixedSize()
-                if dashable { Toggle("Dashed", isOn: dashed).checkboxStyle().fixedSize() }
+                if dashable { Toggle(W("dashed"), isOn: dashed).checkboxStyle().fixedSize() }
             }
         }
         .font(.callout)
@@ -424,39 +442,4 @@ private struct CommitField: View {
 
 extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
-}
-
-/// Net Dollar Volume: what's added up, crypto venues and the wash-trade filter, and which venues were counted.
-struct NetVolumeSettings: View {
-    @Environment(Store.self) private var store
-    let id: UUID
-    private var o: NetVolumeOptions { store.studies[id: id].netVolumeOptions }
-    private func set(_ f: (inout NetVolumeOptions) -> Void) {
-        var st = store.studies[id: id]; var v = st.netVolumeOptions; f(&v); st.nv = v; store.studies[id: id] = st
-    }
-
-    var body: some View {
-        SettingRow("Show") {
-            Picker("", selection: Binding(get: { o.mode }, set: { m in set { $0.mode = m } })) {
-                ForEach(NetVolumeOptions.Mode.allCases) { Text($0.title).tag($0) }
-            }.labelsHidden()
-        }
-        Toggle("Crypto: Add Up Every Venue", isOn: Binding(get: { o.allVenues }, set: { v in set { $0.allVenues = v } }))
-        if o.allVenues {
-            Toggle("Include Perpetuals", isOn: Binding(get: { o.perps }, set: { v in set { $0.perps = v } }))
-            Toggle("Filter Wash Trading (Outlier Venues)", isOn: Binding(get: { o.dropOutliers }, set: { v in set { $0.dropOutliers = v } }))
-            Text("Venues").font(.caption).foregroundStyle(.secondary)
-            ForEach(CryptoVenue.allCases, id: \.self) { v in
-                Toggle(v.title, isOn: Binding(get: { !o.excluded.contains(v.rawValue) }, set: { on in
-                    set { $0.excluded.removeAll { $0 == v.rawValue }; if !on { $0.excluded.append(v.rawValue) } }
-                }))
-            }
-        }
-        // Which venues were counted and filtered, once they are in.
-        if let detail = CoreChart.live?.command(["cmd": "netVolume", "id": id.uuidString])["detail"] as? String {
-            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        Text("Dollar volume = volume × typical price. A venue's bar is filtered when its volume per unit of price range is far above the other venues' (3 robust standard deviations).")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-    }
 }

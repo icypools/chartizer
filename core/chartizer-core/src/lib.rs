@@ -61,5 +61,6 @@ pub mod viewport;
 pub mod volume_profile;
 pub mod vwap;
 pub mod watchlist;
+pub mod words;
 
 pub use model::{Bar, Interval, Unit};

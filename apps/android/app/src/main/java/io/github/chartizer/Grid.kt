@@ -31,6 +31,11 @@ const val DEFAULT_LAYOUT_ID = "00000000-0000-0000-0000-000000000001"
 
 fun call(o: JSONObject): String? = Core.take(Core.lib.cz_call(o.toString()))
 
+private val words by lazy { call(JSONObject().put("fn", "words").put("platform", "android"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject() }
+
+/** A label, tooltip or prompt from the core's table (words.rs), the same words in every app. */
+fun w(key: String): String = words.optString(key)
+
 fun commandOn(h: Pointer, o: JSONObject): JSONObject? = Core.take(Core.lib.cz_chart_command(h, o.toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
 
 /** Each row's and cell's share (the dividers' places), saved with the grid as outer / inner; and the area's size. */

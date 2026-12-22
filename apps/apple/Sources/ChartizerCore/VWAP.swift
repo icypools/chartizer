@@ -43,7 +43,4 @@ enum VWAPAnchor: Equatable {
             "⚓ " + d.formatted(.dateTime.month(.abbreviated).day()) + " '" + String(Calendar.current.component(.year, from: d) % 100)
         }
     }
-
-    static let periods: [(Interval, String)] = [(.d1, "Session (day)"), (.w1, "Week"), (.mo1, "Month"), (.mo3, "Quarter"),
-                                                (.mo6, "Half Year"), (.mo12, "Year")]
 }

@@ -21,7 +21,7 @@ const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncPlan", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
     "layoutsText", "layoutsApply", "sameSetup", "gridNormalized", "gridMoved", "gridEqual", "gridPresets", "gridName",
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
-    "themesText", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
+    "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
     "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
     "flags", "flagEdit", "tfEdit", "tfView",
     "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
@@ -156,6 +156,25 @@ fn run(f: &str, v: &Value) -> R {
             Ok(json!({"r": match v["copyOf"].as_str() { Some(n) => f.copy_name(n), None => f.new_name(st(&v["base"])) }}))
         }
         "themesText" => Ok(json!({"text": chartizer_core::swift_json::encoder(&parsed(&v["list"])?, true)})),
+        // One edit of themes.json's text (`file`): "create" (`name`, `from`), "duplicate" and "delete" (`id`), "import"
+        // (`text`), with theme::CustomThemes' rules → {"file", "id" (the theme made)} or {"problem"}.
+        "themeEdit" => {
+            let mut c = theme::CustomThemes::parse(st(&v["file"]));
+            let made = match st(&v["op"]) {
+                "create" => Some(c.create(st(&v["name"]), v["from"].as_str().unwrap_or("paper"))),
+                "duplicate" => c.duplicate(st(&v["id"])),
+                "import" => match c.import(st(&v["text"])) {
+                    Ok(t) => Some(t),
+                    Err(e) => return Ok(json!({"problem": e})),
+                },
+                "delete" => {
+                    c.delete(st(&v["id"]));
+                    None
+                }
+                other => return Err(format!("themeEdit {other}")),
+            };
+            Ok(json!({"file": c.to_json(), "id": made.map(|t| t.id)}))
+        }
         "themeUniqueName" => Ok(json!({"r": theme_unique_name(&strings(&v["names"]), st(&v["base"]))})),
         "themeNormalize" => {
             let mut t = parsed(&v["theme"])?;

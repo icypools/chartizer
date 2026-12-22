@@ -42,3 +42,40 @@ pub fn presets_button(pick: impl Fn(i64) + 'static) -> gtk::MenuButton {
 pub fn format(t: i64, time: bool) -> String {
     glib::DateTime::from_unix_local(t).ok().and_then(|d| d.format(if time { "%Y-%m-%d %H:%M" } else { "%Y-%m-%d" }).ok()).map(|s| s.to_string()).unwrap_or_default()
 }
+
+/// A row for a date (and a time with `time`) to type, with the quick dates beside it; `changed` gets Unix seconds.
+pub fn row(title: &str, t: i64, time: bool, changed: impl Fn(i64) + 'static) -> adw::EntryRow {
+    let row = adw::EntryRow::builder().use_markup(false).title(title).text(format(t, time)).show_apply_button(true).build();
+    let changed = std::rc::Rc::new(changed);
+    {
+        let changed = changed.clone();
+        row.connect_apply(move |r| match parse(&r.text()) {
+            Some(t) => {
+                r.remove_css_class("error");
+                r.set_tooltip_text(None);
+                r.set_text(&format(t, time));
+                changed(t);
+            }
+            None => {
+                r.add_css_class("error");
+                r.set_tooltip_text(Some(crate::w("notADate")));
+            }
+        });
+    }
+    let r2 = row.clone();
+    row.add_suffix(&presets_button(move |t| {
+        r2.set_text(&format(t, time));
+        changed(t);
+    }));
+    row
+}
+
+/// A typed date as Unix seconds, local time (the core's date_presets.rs `parse`).
+pub fn parse(text: &str) -> Option<i64> {
+    // The region's order: how it writes 2 January.
+    let day_first = glib::DateTime::from_local(2001, 1, 2, 0, 0, 0.0).ok().and_then(|d| d.format("%x").ok()).is_some_and(|s| s.trim_start_matches('0').starts_with('2') && !s.starts_with("2001"));
+    let r = chartizer_ffi::call(&json!({"fn": "dateParse", "text": text, "dayFirst": day_first}));
+    let n = |k: &str| r[k].as_i64().map(|x| x as i32);
+    let mins = n("minutes")?;
+    glib::DateTime::from_local(n("y")?, n("m")?, n("d")?, mins / 60, mins % 60, 0.0).ok().map(|x| x.to_unix())
+}

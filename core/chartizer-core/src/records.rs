@@ -168,12 +168,8 @@ impl StudyRecord {
                 json!({
                     "anchor": o.anchor, "bands": (0..3).map(|i| o.bands.get(i) == Some(&true)).collect::<Vec<_>>(), "fill": o.fill,
                     "multiples": (0..3).map(|i| self.study.p(i)).collect::<Vec<_>>(),
-                    "date": o.anchor.as_deref().and_then(|a| a.strip_prefix("t:")).and_then(|t| t.parse::<f64>().ok()),
-                    "anchors": [["", if intraday { "Auto (session)" } else { "Auto (year)" }], ["D", "Session (day)"], ["W", "Week"], ["M", "Month"],
-                                ["3M", "Quarter"], ["6M", "Half Year"], ["12M", "Year"], ["visible", "Bars in View"], ["date", "From a Date…"]],
                 })
             } else { Value::Null },
-            "nvModes": if k == StudyKind::NetVolume { json!([["net", "Net (long − short)"], ["gross", "Gross"], ["holdings", "By Holding"]]) } else { Value::Null },
         })
     }
 
@@ -357,9 +353,11 @@ impl StudyRecord {
                 _ => {}
             }
         }
-        let merge = |extra: &mut Map<String, Value>, key: &str, patch: Option<&Value>| {
+        // The Swift app reads every option of an object that is there, so the first edit saves them all.
+        let merge = |extra: &mut Map<String, Value>, key: &str, all: Value, patch: Option<&Value>| {
             if let Some(o) = patch.and_then(Value::as_object) {
-                let mut cur = extra.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+                let mut cur = all.as_object().cloned().unwrap_or_default();
+                cur.extend(extra.get(key).and_then(Value::as_object).cloned().unwrap_or_default());
                 for (k, x) in o {
                     cur.insert(k.clone(), x.clone());
                 }
@@ -367,10 +365,12 @@ impl StudyRecord {
             }
         };
         if matches!(kind, StudyKind::VpFixed | StudyKind::VpVisible) {
-            merge(&mut self.extra, "vp", v.get("vp"));
+            let all = self.vp_options().to_json();
+            merge(&mut self.extra, "vp", all, v.get("vp"));
         }
         if kind == StudyKind::NetVolume {
-            merge(&mut self.extra, "nv", v.get("nv"));
+            let all = self.net_volume_options().to_json();
+            merge(&mut self.extra, "nv", all, v.get("nv"));
         }
         // VWAP (VWAPSettings): "vwap": {"anchor"?: "D" | "W" | "M" | "3M" | "6M" | "12M" | "visible" | "t:<seconds>" |
         // null (auto), "bands"?: [±1σ, ±2σ, ±3σ shown], "fill"?: the inner band shaded}, kept as the Swift Study.vw.
