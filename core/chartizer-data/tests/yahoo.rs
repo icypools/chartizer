@@ -87,3 +87,29 @@ fn live_curve_crude() {
     assert!(cs.len() >= 12, "{} contracts", cs.len());
     assert!(cs.windows(2).all(|w| w[0].month < w[1].month));
 }
+
+/// After the close Yahoo sends the running day, week and month without a close (MU, Dec 21 2026, after hours and
+/// overnight): the bar stays, closing at the regular price. During the session the row has its close.
+#[test]
+fn the_running_bar_keeps_its_place_without_a_close() {
+    let ask = |grain: &str, t: f64, close: serde_json::Value, price_at: f64| {
+        let v = serde_json::json!({
+            "meta": {"dataGranularity": grain, "regularMarketPrice": 800.0, "regularMarketTime": price_at},
+            "timestamp": [t - 259_200.0, t],
+            "indicators": {"quote": [{"open": [797.88, 803.55], "high": [812.74, 807.7], "low": [764.38, 781.66], "close": [806.37, close], "volume": [1, 2]}]}
+        });
+        parse_yahoo_bars(&v)
+    };
+    let (day, closed) = (1_797_863_400.0, 1_797_886_801.0);
+    let none = serde_json::Value::Null;
+    // Regular hours: as sent.
+    assert_eq!(ask("1d", day, serde_json::json!(795.5), day + 3600.0)[1].close, 795.5);
+    // After hours and overnight the answer is the same: no close, the regular price from 16:00.
+    for (grain, t) in [("1d", day), ("1wk", 1_797_829_200.0), ("1mo", 1_796_101_200.0)] {
+        let b = ask(grain, t, none.clone(), closed);
+        assert_eq!((b.len(), b[1].time, b[1].close, b[1].high, b[1].low), (2, t, 800.0, 807.7, 781.66), "{grain}");
+    }
+    // A price from another period is not this bar's close.
+    assert_eq!(ask("1d", day, none.clone(), closed + 86_400.0).len(), 1);
+    assert_eq!(ask("1d", day, none, day - 86_400.0).len(), 1);
+}

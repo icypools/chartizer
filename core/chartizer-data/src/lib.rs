@@ -138,7 +138,24 @@ pub fn yahoo_request(interval: Interval) -> (&'static str, &'static str) {
     }
 }
 
-/// Bars from a Yahoo v8 chart result (`chart.result[0]`): rows with a missing price are skipped.
+/// The close of a result's last row when Yahoo left it empty: after hours and overnight it sends the day's (week's,
+/// month's) open, high, low and volume without one. It is then the meta's regular price, when that traded in the row's
+/// own period.
+fn open_close(meta: &Value, t: f64) -> Option<f64> {
+    let span = match meta["dataGranularity"].as_str()? {
+        "1mo" => 31.0 * 86_400.0,
+        "3mo" => 92.0 * 86_400.0,
+        g if g.ends_with("wk") => 7.0 * 86_400.0,
+        g if g.ends_with('d') => 86_400.0,
+        g if g.ends_with('h') => g.trim_end_matches('h').parse::<f64>().ok()? * 3600.0,
+        g => g.trim_end_matches('m').parse::<f64>().ok()? * 60.0,
+    };
+    let at = num(&meta["regularMarketTime"])?;
+    num(&meta["regularMarketPrice"]).filter(|p| *p > 0.0 && at >= t && at <= t + span)
+}
+
+/// Bars from a Yahoo v8 chart result (`chart.result[0]`): rows with a missing price are skipped, except the last
+/// row's close (`open_close`).
 pub fn parse_yahoo_bars(result: &Value) -> Vec<Bar> {
     let ts = result["timestamp"].as_array().cloned().unwrap_or_default();
     let q = &result["indicators"]["quote"][0];
@@ -147,7 +164,10 @@ pub fn parse_yahoo_bars(result: &Value) -> Vec<Bar> {
     let mut out = Vec::with_capacity(ts.len());
     for i in 0..ts.len().min(c.len()) {
         let get = |a: &Vec<Value>| a.get(i).and_then(num);
-        let (Some(t), Some(oo), Some(hh), Some(ll), Some(cc)) = (num(&ts[i]), get(&o), get(&h), get(&l), get(&c)) else { continue };
+        let (Some(t), Some(oo), Some(hh), Some(ll)) = (num(&ts[i]), get(&o), get(&h), get(&l)) else { continue };
+        let last = || (i + 1 == ts.len()).then(|| open_close(&result["meta"], t)).flatten();
+        let (Some(cc), given) = (get(&c).or_else(last), get(&c).is_some()) else { continue };
+        let (hh, ll) = if given { (hh, ll) } else { (max2(hh, cc), min2(ll, cc)) };
         out.push(Bar { time: t, open: oo, high: hh, low: ll, close: cc, volume: get(&v).unwrap_or(0.0) });
     }
     out
