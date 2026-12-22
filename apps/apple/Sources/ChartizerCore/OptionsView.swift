@@ -26,7 +26,7 @@ struct OptionsView: View {
             GeometryReader { g in
                 if sizeClass == .compact || g.size.width < 1000 {
                     VStack(spacing: 0) {
-                        Picker("", selection: $page) { Text("Chain").tag(0); Text("Strategy (\(o.strategy.legs.count))").tag(1) }
+                        Picker("", selection: $page) { Text(OptionWords.w("chain")).tag(0); Text("\(OptionWords.w("strategy")) (\(o.strategy.legs.count))").tag(1) }
                             .pickerStyle(.segmented).padding(.horizontal, 12).padding(.vertical, 6)
                         if page == 0 { OptionChainView() } else { StrategyBuilderView() }
                     }
@@ -58,7 +58,7 @@ struct OptionsView: View {
             PanelCloseButton()
             PanelSymbolSwitcher(symbol: symbol) {
                 TickerLogo(symbol: symbol)
-                Text("\(SymbolMap.display(symbol)) Options").font(.title3.weight(.semibold)).lineLimit(1)
+                Text("\(SymbolMap.display(symbol)) \(OptionWords.w("title"))").font(.title3.weight(.semibold)).lineLimit(1)
             }
             if o.spot > 0 { Text(fmt(o.spot)).font(.title3.monospacedDigit()) }
             if !Platform.isMac {
@@ -70,7 +70,7 @@ struct OptionsView: View {
             if o.loading { ProgressView().controlSize(.small) }
             Spacer()
             Button { Task { await store.loadOptionChain(symbol: symbol, expiry: o.expiry, force: true) } } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.borderless).help("Reload the chain")
+                .buttonStyle(.borderless).help(OptionWords.w("reload")).accessibilityLabel(OptionWords.w("reload"))
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
@@ -200,20 +200,20 @@ struct OptionChainView: View {
             }
             }
             Divider().frame(height: 22)
-            Stepper("±\(o.strikeCount) strikes", value: Binding(get: { o.strikeCount }, set: { o.strikeCount = min(max($0, 3), 60) }), in: 3...60)
+            Stepper(OptionWords.strikes(o.strikeCount), value: Binding(get: { o.strikeCount }, set: { o.strikeCount = min(max($0, 3), 60) }), in: 3...60)
                 .font(.caption).fixedSize().disabled(o.allStrikes).opacity(o.allStrikes ? 0.5 : 1)
-            Toggle(Platform.isPhone ? "All" : "All strikes", isOn: Binding(get: { o.allStrikes }, set: { o.allStrikes = $0 }))
+            Toggle(OptionWords.w("allStrikes"), isOn: Binding(get: { o.allStrikes }, set: { o.allStrikes = $0 }))
                 .toggleStyle(.button).font(.caption).fixedSize()
-                .help("Show every listed strike (the table opens at the money)")
+                .help(OptionWords.w("allStrikesHint"))
             if Platform.isPhone {
-                Toggle("Greeks", isOn: Binding(get: { o.phoneGreeks }, set: { o.phoneGreeks = $0 }))
+                Toggle(OptionWords.w("greeks"), isOn: Binding(get: { o.phoneGreeks }, set: { o.phoneGreeks = $0 }))
                     .toggleStyle(.button).font(.caption).fixedSize()
             }
             Button { showColumns.toggle() } label: {
                 if Platform.isPhone { Image(systemName: "tablecells") }
-                else { Label("Columns", systemImage: "tablecells").labelStyle(.titleAndIcon).font(.caption) }
+                else { Label(OptionWords.w("columns"), systemImage: "tablecells").labelStyle(.titleAndIcon).font(.caption) }
             }
-                .buttonStyle(.borderless).help("Choose the columns, greeks included")
+                .buttonStyle(.borderless).help(OptionWords.w("columnsHint")).accessibilityLabel(OptionWords.w("columnsHint"))
                 .popover(isPresented: $showColumns, arrowEdge: .bottom) { columnsPicker(o) }
         }
         .padding(.horizontal, 10)
@@ -221,7 +221,7 @@ struct OptionChainView: View {
 
     private func columnsPicker(_ o: OptionsState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Columns (Each Side)").font(.headline)
+            Text(OptionWords.w("columnsTitle")).font(.headline)
             ForEach(OptionColumn.allCases) { col in
                 Toggle(col.title, isOn: Binding(get: { o.columns.contains(col) }, set: { on in
                     var c = o.columns
@@ -231,12 +231,12 @@ struct OptionChainView: View {
                 .checkboxStyle()
             }
             Divider()
-            Toggle("Only strikes with both a call and a put", isOn: Binding(get: { o.twoSidedOnly }, set: { o.twoSidedOnly = $0 }))
+            Toggle(OptionWords.w("twoSided"), isOn: Binding(get: { o.twoSidedOnly }, set: { o.twoSidedOnly = $0 }))
                 .checkboxStyle()
-                .help("Index weeklies list many strikes on one side only; hiding them keeps each row a call and a put")
-            Text("Empty columns (no volume or open interest from the source) are hidden.").font(.caption).foregroundStyle(.secondary)
+                .help(OptionWords.w("twoSidedHint"))
+            Text(OptionWords.w("emptyColumns")).font(.caption).foregroundStyle(.secondary)
             Divider()
-            Button("Reset to Defaults") {
+            Button(OptionWords.w("reset")) {
                 o.columns = OptionsState.defaultColumns; o.strikeCount = Defaults.optionStrikes; o.allStrikes = Defaults.optionAllStrikes
                 o.twoSidedOnly = Defaults.optionTwoSidedOnly; o.strategyWidth = Defaults.optionStrategyWidth
             }
@@ -251,14 +251,14 @@ struct OptionChainView: View {
         return ScrollView(.horizontal) { VStack(spacing: 0) {
             // Header: CALLS | strike | PUTS
             HStack(spacing: 0) {
-                Text("CALLS").font(.caption.weight(.semibold)).frame(width: sideW(cols))
+                Text(OptionWords.w("calls")).font(.caption.weight(.semibold)).frame(width: sideW(cols))
                 Text(OptionDays.label(c.expiry)).font(.caption2).foregroundStyle(.secondary).frame(width: strikeW)
-                Text("PUTS").font(.caption.weight(.semibold)).frame(width: sideW(cols))
+                Text(OptionWords.w("puts")).font(.caption.weight(.semibold)).frame(width: sideW(cols))
             }
             .padding(.top, 6)
             HStack(spacing: 0) {
                 ForEach(cols) { headerCell($0) }
-                Text("Strike").frame(width: strikeW)
+                Text(OptionWords.w("strike")).frame(width: strikeW)
                 ForEach(cols.reversed()) { headerCell($0) }
             }
             .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.vertical, 4)
@@ -355,7 +355,7 @@ struct StrategyBuilderView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(o.strategy.legs.isEmpty ? "Strategy" : o.strategy.name).font(.headline)
+                    Text(o.strategy.legs.isEmpty ? OptionWords.w("strategy") : o.strategy.name).font(.headline)
                     Spacer()
                     Menu {
                         ForEach(StrategyPreset.groups, id: \.0) { title, items in
@@ -367,39 +367,35 @@ struct StrategyBuilderView: View {
                                 }
                             }
                         }
-                    } label: { Label("Strategies", systemImage: "square.stack.3d.up") }
-                    .fixedSize().help("Ready-made strategies around the money; short strikes picked by delta")
-                    Menu("Saved") {
-                        if o.saved.isEmpty { Text("No saved strategies") }
+                    } label: { Label(OptionWords.w("strategies"), systemImage: "square.stack.3d.up") }
+                    .fixedSize().help(OptionWords.w("strategiesHint"))
+                    Menu(OptionWords.w("saved")) {
+                        if o.saved.isEmpty { Text(OptionWords.w("noSaved")) }
                         ForEach(o.saved) { st in
                             Menu("\(st.name) · \(SymbolMap.display(st.symbol))\(st.firstExpiry.map { " · " + OptionDays.label($0) } ?? "")") {
-                                Button("Load") { Task { await store.loadStrategy(st) } }
-                                Button("Delete", role: .destructive) { store.deleteStrategy(st.id) }
+                                Button(OptionWords.w("load")) { Task { await store.loadStrategy(st) } }
+                                Button(OptionWords.w("delete"), role: .destructive) { store.deleteStrategy(st.id) }
                             }
                         }
                     }
                     .fixedSize()
-                    .help("Strategies you saved: load or delete")
+                    .help(OptionWords.w("savedHint"))
                 }
                 legs(o)
                 HStack {
-                    Menu("Add Leg") {
-                        Button("Buy Call at the Money") { addATM(.call, 1) }
-                        Button("Buy Put at the Money") { addATM(.put, 1) }
-                        Button("Sell Call at the Money") { addATM(.call, -1) }
-                        Button("Sell Put at the Money") { addATM(.put, -1) }
-                        Button("Buy \(Int(o.strategy.multiplier)) shares") { addATM(.underlying, Int(o.strategy.multiplier)) }
+                    Menu(OptionWords.w("addLeg")) {
+                        ForEach(OptionWords.addLegs(multiplier: o.strategy.multiplier), id: \.title) { i in Button(i.title) { addATM(i.kind, i.quantity) } }
                     }
                     .fixedSize()
-                    .help("Add a call, a put or shares to the strategy")
+                    .help(OptionWords.w("addLegHint"))
                     Spacer()
                     if !o.strategy.legs.isEmpty {
-                        Button("Save…") { saveName = o.strategy.name; saving = true }.glassProminentButton()
-                        Button("Clear") { o.strategy.legs = [] }.glassButton()
+                        Button(OptionWords.w("save")) { saveName = o.strategy.name; saving = true }.glassProminentButton()
+                        Button(OptionWords.w("clear")) { o.strategy.legs = [] }.glassButton()
                     }
                 }
                 if o.strategy.legs.isEmpty {
-                    Text("Click a bid (sell) or an ask (buy) in the chain, or pick a preset.")
+                    Text(OptionWords.w("empty"))
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 30).frame(maxWidth: .infinity)
                 } else if let a {
                     PayoffChart(analysis: a, spot: o.spot, view: o.strategy.view, onView: { o.setPayoffView($0) }).frame(height: 250)
@@ -409,11 +405,11 @@ struct StrategyBuilderView: View {
             }
             .padding(12)
         }
-        .alert("Save Strategy", isPresented: $saving) {
-            TextField("Name", text: $saveName)
-            Button("Save") { if !saveName.isEmpty { store.saveStrategy(name: saveName) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { Text("Saved on this Mac, in strategies.json.") }
+        .alert(OptionWords.w("saveTitle"), isPresented: $saving) {
+            TextField(OptionWords.w("saveName"), text: $saveName)
+            Button(OptionWords.w("saveOk")) { if !saveName.isEmpty { store.saveStrategy(name: saveName) } }
+            Button(OptionWords.w("cancel"), role: .cancel) {}
+        } message: { Text(OptionWords.w("saveNote")) }
     }
 
     private func addATM(_ kind: LegKind, _ q: Int) {
@@ -433,22 +429,22 @@ struct StrategyBuilderView: View {
         let c = cols
         return VStack(spacing: 4) {
             HStack(spacing: 6) {
-                Text("Qty").frame(width: c.qty, alignment: .leading)
-                Text("Type").frame(width: c.type, alignment: .leading)
-                Text("Strike").frame(width: c.strike, alignment: .trailing)
-                Text("Expiry").frame(width: c.expiry, alignment: .trailing)
-                Text("Price").frame(width: c.price, alignment: .trailing)
-                Text("IV").frame(width: c.iv, alignment: .trailing)
+                Text(OptionWords.w("qty")).frame(width: c.qty, alignment: .leading)
+                Text(OptionWords.w("type")).frame(width: c.type, alignment: .leading)
+                Text(OptionWords.w("strike")).frame(width: c.strike, alignment: .trailing)
+                Text(OptionWords.w("expiry")).frame(width: c.expiry, alignment: .trailing)
+                Text(OptionWords.w("price")).frame(width: c.price, alignment: .trailing)
+                Text(OptionWords.w("iv")).frame(width: c.iv, alignment: .trailing)
                 Spacer()
             }
             .font(.caption).foregroundStyle(.secondary)
             ForEach(Array(o.strategy.legs.enumerated()), id: \.element.id) { i, l in
                 HStack(spacing: 6) {
                     HStack(spacing: 2) {
-                        Button { bump(i, -1) } label: { Image(systemName: "minus") }.buttonStyle(.borderless)
+                        Button { bump(i, -1) } label: { Image(systemName: "minus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("fewer"))
                         Text("\(l.quantity > 0 ? "+" : "")\(l.quantity)").monospacedDigit().lineLimit(1).fixedSize().frame(minWidth: 30)
                             .foregroundStyle(l.quantity > 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
-                        Button { bump(i, 1) } label: { Image(systemName: "plus") }.buttonStyle(.borderless)
+                        Button { bump(i, 1) } label: { Image(systemName: "plus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("more"))
                     }
                     .padding(.horizontal, 4).padding(.vertical, 1)
                     // Plain glass like the app's other controls (the quantity's color says long or short); wide enough
@@ -475,7 +471,7 @@ struct StrategyBuilderView: View {
                     Spacer()
                     Button { o.strategy.legs.remove(at: i) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .tip("Remove this leg").accessibilityLabel("Remove this leg")
+                        .tip(OptionWords.w("removeLeg")).accessibilityLabel(OptionWords.w("removeLeg"))
                 }
                 .font(.system(size: 12).monospacedDigit())
             }
@@ -498,7 +494,7 @@ struct StrategyBuilderView: View {
             }
         }
         .borderlessMenu().fixedSize()
-        .help("Strike: the strikes the chain shows")
+        .help(OptionWords.w("strikeHint"))
     }
 
     /// The leg's expiry, picked from the chain's expiries (a leg can sit on another expiry than the chain shown:
@@ -511,7 +507,7 @@ struct StrategyBuilderView: View {
             }
         }
         .borderlessMenu().fixedSize().disabled(exps.isEmpty)
-        .help("Expiry of this leg")
+        .help(OptionWords.w("expiryHint"))
     }
 
     private func setExpiry(_ i: Int, _ e: Date) {
@@ -541,57 +537,43 @@ struct StrategyBuilderView: View {
         let maxDays = max(Double(OptionDays.dte(a.expiry ?? Date())), 0)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Date").foregroundStyle(.secondary).frame(minWidth: 64, alignment: .leading)
+                Text(OptionWords.w("date")).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .leading)
                 Slider(value: Binding(get: { min(o.daysForward, maxDays) }, set: { o.daysForward = $0.rounded() }), in: 0...max(maxDays, 1))
                 Text(o.daysForward == 0 ? "Today" : OptionDays.label(o.evaluationDate)).monospacedDigit().lineLimit(1).frame(width: 70, alignment: .trailing)
             }
             HStack {
-                Text("IV change").foregroundStyle(.secondary).lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
+                Text(OptionWords.w("ivChange")).foregroundStyle(.secondary).lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
                 Slider(value: Binding(get: { o.ivShift }, set: { o.ivShift = ($0 * 20).rounded() / 20 }), in: -0.5...0.5)
-                // "0%" for none, never "-0%" (the core's iv_shift_text).
-                let pct = (o.ivShift * 100).rounded()
-                Text(pct == 0 ? "0%" : (pct < 0 ? "−" : "+") + String(format: "%.0f%%", abs(pct))).monospacedDigit().frame(width: 70, alignment: .trailing)
+                Text(OptionWords.shift(o.ivShift)).monospacedDigit().frame(width: 70, alignment: .trailing)
             }
         }
         .font(.callout)
     }
 
     private func stats(_ a: StrategyAnalysis, _ o: OptionsState) -> some View {
-        let money: (Double?) -> String = { v in v.map { String(format: "%@$%@", $0 < 0 ? "−" : "", compactMoney(abs($0))) } ?? "Unlimited" }
+        // The first five (cost to breakevens, which gets its own line), then the greeks two by two.
+        let money = Array(a.rows.prefix(4)), greeks = Array(a.rows.dropFirst(5))
         return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-            GridRow {
-                stat(a.cost >= 0 ? "Net debit" : "Net credit", money(abs(a.cost)))
-                stat("Prob. of profit", a.probProfit.map { String(format: "%.0f%%", $0 * 100) } ?? "–")
-            }
-            GridRow {
-                stat("Max profit", money(a.maxProfit), color: Color(hex: "#089981"))
-                stat("Max loss", money(a.maxLoss), color: Color(hex: "#F23645"))
-            }
-            GridRow {
-                stat("Breakevens", a.breakevens.isEmpty ? "None" : a.breakevens.map { fmt($0) }.joined(separator: ", "))
-                    .gridCellColumns(2)
-            }
+            pairs(money)
+            if a.rows.count > 4 { GridRow { stat(a.rows[4]).gridCellColumns(2) } }
             Divider().gridCellColumns(2)
-            GridRow {
-                stat("Delta", String(format: "%.2f", a.greeks.delta))
-                stat("Gamma", String(format: "%.4f", a.greeks.gamma))
-            }
-            GridRow {
-                stat("Theta / day", money(a.greeks.theta))
-                stat("Vega / vol pt", money(a.greeks.vega))
-            }
-            GridRow {
-                stat("Rho / rate pt", money(a.greeks.rho))
-                Color.clear.frame(height: 1)
-            }
-            Text("Position greeks in dollars per contract set (× \(Int(o.strategy.multiplier))). \(o.strategy.model == .black76 ? "Black-76" : "Black-Scholes") at \(String(format: "%.2f%%", o.strategy.rate * 100)) risk-free; probability log-normal at the legs' average IV.")
-                .font(.caption2).foregroundStyle(.secondary).gridCellColumns(2)
+            pairs(greeks)
+            Text(a.note).font(.caption2).foregroundStyle(.secondary).gridCellColumns(2)
         }
         .font(.callout)
     }
 
-    private func stat(_ title: String, _ value: String, color: Color = .primary) -> some View {
-        HStack { Text(title).foregroundStyle(.secondary); Spacer(); Text(value).monospacedDigit().foregroundStyle(color) }
+    private func pairs(_ r: [StrategyAnalysis.Row]) -> some View {
+        ForEach(Array(stride(from: 0, to: r.count, by: 2)), id: \.self) { i in
+            GridRow {
+                stat(r[i])
+                if i + 1 < r.count { stat(r[i + 1]) } else { Color.clear.frame(height: 1) }
+            }
+        }
+    }
+
+    private func stat(_ r: StrategyAnalysis.Row) -> some View {
+        HStack { Text(r.title).foregroundStyle(.secondary); Spacer(); Text(r.value).monospacedDigit().foregroundStyle(r.color.map { Color(hex: $0) } ?? .primary) }
             .frame(minWidth: Platform.isPhone ? 0 : 190)
     }
 }
@@ -730,8 +712,8 @@ struct PayoffChart: View {
         .onDisappear(perform: removeScroll)
         .overlay(alignment: .bottomTrailing) {
             HStack(spacing: 10) {
-                HStack(spacing: 3) { Rectangle().fill(.primary).frame(width: 14, height: 2); Text("At expiry") }
-                HStack(spacing: 3) { Rectangle().fill(Color(hex: "#EE8E3C")).frame(width: 14, height: 2); Text("On date") }
+                HStack(spacing: 3) { Rectangle().fill(.primary).frame(width: 14, height: 2); Text(OptionWords.w("atExpiry")) }
+                HStack(spacing: 3) { Rectangle().fill(Color(hex: "#EE8E3C")).frame(width: 14, height: 2); Text(OptionWords.w("onDate")) }
             }
             .font(.caption2).foregroundStyle(.secondary).padding(.trailing, 8).padding(.bottom, 26)
         }

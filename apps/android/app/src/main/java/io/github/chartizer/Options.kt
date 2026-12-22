@@ -1,15 +1,20 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,7 +29,13 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -35,9 +46,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-// The Options sheet (OptionsView on the phone): Chain (calls | strike | puts with the phone's columns; tap a side to
-// buy, long-press to sell) and Strategy (presets, legs, the payoff chart with days and IV sliders, stats). Everything
-// comes from the core's optionsView call.
+// The Options sheet (OptionsView on the phone): Chain (calls | strike | puts with the phone's columns; tap a bid to
+// sell, an ask to buy) and Strategy (presets, legs, the payoff chart with days and IV sliders, stats). What it shows, its
+// words and every edit come from the core's optionsView call.
 
 private fun optColor(h: String) = Color(android.graphics.Color.parseColor(h))
 
@@ -59,7 +70,7 @@ fun OptionsSheet(model: ChartModel, demo: Boolean, startPreset: String?, columns
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startStrategy: JSONObject?, columnsHook: Boolean, saveHook: String?, zoomHook: Double?, presetsHook: Boolean, switchTo: (String, JSONObject?) -> Unit) {
     var expiry by remember { mutableStateOf<Double?>(null) }
@@ -72,15 +83,23 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
     var v by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var presetMenu by remember { mutableStateOf(presetsHook) }
+    // Changes to the legs the core hasn't answered yet, and whether to ask the source again (Reload).
+    var edits by remember { mutableStateOf(listOf<JSONObject>()) }
+    var reload by remember { mutableIntStateOf(0) }
+    var reloaded by remember { mutableIntStateOf(0) }
+    fun edit(o: JSONObject) { edits = edits + o }
+    fun show(st: JSONObject?) { edits = emptyList(); strategy = st }
     // The chain's columns, strikes and two-sided filter (prefs.json, the phone's keys); Greeks swaps the columns for
     // the greeks while on (not saved), as on the iPhone.
     var prefsTick by remember { mutableIntStateOf(0) }
     var greeks by remember { mutableStateOf(false) }
     val chainOpts = remember(prefsTick, greeks) { chainOptions(model, greeks) }
-    LaunchedEffect(expiry, strategy, days, ivShift, hoverX, width, chainOpts.toString()) {
+    LaunchedEffect(expiry, strategy, days, ivShift, hoverX, width, chainOpts.toString(), edits, reload) {
         if (width == 0) return@LaunchedEffect
+        val sent = edits
+        val again = reload
         val r = Ci.io {
-            val o = JSONObject().put("fn", "optionsView").put("symbol", symbol).put("demo", demo).put("dark", model.dark)
+            val o = JSONObject().put("fn", "optionsView").put("phone", true).put("edits", JSONArray(sent)).put("reload", again != reloaded).put("symbol", symbol).put("demo", demo).put("dark", model.dark)
                 .put("w", width).put("h", 240).put("daysForward", days.toDouble()).put("ivShift", ivShift / 100.0)
                 .put("columns", chainOpts.getJSONArray("columns")).put("strikes", chainOpts.getInt("strikes"))
                 .put("allStrikes", chainOpts.getBoolean("allStrikes")).put("twoSidedOnly", chainOpts.getBoolean("twoSidedOnly"))
@@ -89,38 +108,22 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
             hoverX?.let { o.put("hover", it.toDouble()) }
             call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
         }
-        if (r == null || r.has("error")) { if (v == null) error = r?.optString("error") ?: "No data" }
+        reloaded = again
+        if (r == null || r.has("error")) { v = r; error = r?.optString("error") ?: "" }
         else {
             v = r
-            // A preset becomes its legs, so later edits keep them.
-            r.optJSONObject("strategy")?.optJSONArray("legs")?.let { legs ->
-                val out = JSONArray()
-                for (i in 0 until legs.length()) {
-                    val l = legs.getJSONObject(i)
-                    out.put(JSONObject().put("kind", l.get("kind")).put("quantity", l.get("quantity")).put("strike", l.get("strike"))
-                        .put("expiry", l.get("expiry")).put("price", l.get("price")).put("iv", l.get("iv")))
-                }
-                val next = JSONObject().put("name", r.getJSONObject("strategy").optString("name")).put("legs", out)
-                strategy?.optJSONObject("view")?.let { next.put("view", it) }
-                if (next.toString() != strategy?.toString()) strategy = next
+            error = null
+            // The core's strategy, edited: a preset becomes its legs.
+            val next = r.optJSONObject("state")
+            if (next?.toString() != strategy?.toString()) strategy = next
+            if (sent.isNotEmpty()) edits = edits.drop(sent.size)
+            // The builder AI control and Saved / Save… see is the one shown here.
+            val set = r.optJSONObject("strategy")?.takeIf { next != null }?.let {
+                JSONObject().put("strategy", JSONObject(it.toString()).put("view", next?.opt("view") ?: JSONObject.NULL))
+                    .put("spot", r.optDouble("underlying")).put("daysForward", days.toDouble()).put("ivShift", ivShift / 100.0)
             }
+            call(JSONObject().put("fn", "optionsBuilder").put("set", set ?: JSONObject.NULL))
         }
-    }
-    fun addLeg(kind: String, q: Int, strike: Double, exp: Double?) {
-        val s = strategy?.takeIf { it.has("legs") } ?: JSONObject().put("name", "Custom").put("legs", JSONArray())
-        val legs = s.getJSONArray("legs")
-        val out = JSONArray()
-        var found = false
-        for (i in 0 until legs.length()) {
-            val l = legs.getJSONObject(i)
-            if (l.optString("kind") == kind && l.optDouble("strike") == strike && (exp == null || l.optDouble("expiry") == exp)) {
-                found = true
-                val nq = l.optInt("quantity") + q
-                if (nq != 0) out.put(JSONObject(l.toString()).put("quantity", nq))
-            } else out.put(l)
-        }
-        if (!found) out.put(JSONObject().put("kind", kind).put("quantity", q).put("strike", strike).apply { exp?.let { put("expiry", it) } })
-        strategy = JSONObject().put("name", s.optString("name", "Custom")).put("legs", out)
     }
     val density = LocalDensity.current.density
     run {
@@ -131,19 +134,26 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
             }
             val m = v
             val c = m?.optJSONObject("chain")
-            PanelSymbolSwitcher(model, symbol, onPick = { switchTo(it, null) }) {
-                TickerLogo(symbol, 28.dp)
-                Text(c?.optString("title") ?: "Options", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            val words = m?.optJSONObject("words") ?: JSONObject()
+            fun w(k: String) = words.optString(k)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    PanelSymbolSwitcher(model, symbol, onPick = { switchTo(it, null) }) {
+                        TickerLogo(symbol, 28.dp)
+                        Text(m?.optString("title")?.ifEmpty { null } ?: Core.take(Core.lib.cz_display(symbol)) ?: symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, w("reload")) }
             }
-            if (c != null) Text("${c.optString("underlyingText")}  ·  ${c.optString("atmIvText")}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            m?.optString("subtitle")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
             Spacer(Modifier.height(8.dp))
             when {
-                m == null && error != null -> Text("No options for $symbol.\n$error", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-                m == null || c == null -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                error != null -> Text(error ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                m == null -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 else -> {
-                    // Expiry chips.
-                    val exps = c.optJSONArray("expiries") ?: JSONArray()
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Expiry chips (none for a future, which has no chain).
+                    val exps = c?.optJSONArray("expiries") ?: JSONArray()
+                    if (exps.length() > 0) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (i in 0 until exps.length()) {
                             val e = exps.getJSONObject(i)
                             FilterChip(selected = e.optBoolean("selected"), onClick = { expiry = e.getDouble("t") },
@@ -151,17 +161,19 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
                         }
                     }
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        listOf("Chain", "Strategy").forEachIndexed { i, t ->
+                        listOf(w("chain"), "${w("strategy")} (${m.optJSONObject("strategy")?.optJSONArray("legs")?.length() ?: 0})").forEachIndexed { i, t ->
                             SegmentedButton(selected = tab == i, onClick = { tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(t) }
                         }
                     }
-                    if (tab == 0) {
-                        ChainBar(model, m.optJSONObject("columnsCatalog") ?: JSONObject(), chainOpts, greeks, { greeks = it }, columnsHook) { prefsTick++ }
-                        Chain(c, dark = model.dark) { kind, q, strike -> addLeg(kind, q, strike, c.optJSONObject("expiry")?.optDouble("t")) }
+                    if (tab == 0 && c == null) Text(m.optString("note"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                    else if (tab == 0 && c != null) {
+                        ChainBar(model, words, m.optJSONObject("columnsCatalog") ?: JSONObject(), chainOpts, greeks, { greeks = it }, columnsHook) { prefsTick++ }
+                        Chain(c, words, dark = model.dark, all = chainOpts.getBoolean("allStrikes"), ::edit)
                     }
                     else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box {
-                            OutlinedButton(onClick = { presetMenu = true }) { Text("Strategies") }
+                            OutlinedButton(onClick = { presetMenu = true }) { Text(w("strategies")) }
                             DropdownMenu(presetMenu, { presetMenu = false }) {
                                 val groups = m.optJSONArray("presets") ?: JSONArray()
                                 if (presetsHook) LaunchedEffect(Unit) { android.util.Log.i("Chartizer", "strategy presets: " + (0 until groups.length()).sumOf { groups.getJSONObject(it).getJSONArray("presets").length() }) }
@@ -171,69 +183,36 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
                                     val ps = grp.getJSONArray("presets")
                                     for (k in 0 until ps.length()) {
                                         val name = ps.getJSONObject(k).optString("name")
-                                        DropdownMenuItem(text = { Text(name) }, onClick = { presetMenu = false; days = 0f; strategy = JSONObject().put("preset", name) })
+                                        DropdownMenuItem(text = {
+                                            Column {
+                                                Text(name)
+                                                Text(ps.getJSONObject(k).optString("blurb"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }, onClick = { presetMenu = false; days = 0f; show(JSONObject().put("preset", name)) })
                                     }
                                 }
                             }
                         }
-                        SavedStrategies(model, symbol, m.optJSONObject("strategy"), strategy?.optJSONObject("view"), saveHook,
-                            onLoad = { sym, st -> days = 0f; if (sym.isEmpty() || sym.equals(symbol, ignoreCase = true)) strategy = st else switchTo(sym, st) },
-                            onClear = { strategy = JSONObject().put("name", "Custom").put("legs", JSONArray()) })
+                        Box {
+                            var addMenu by remember { mutableStateOf(false) }
+                            OutlinedButton(onClick = { addMenu = true }) { Text(w("addLeg")) }
+                            DropdownMenu(addMenu, { addMenu = false }) {
+                                val items = words.optJSONArray("addLegItems") ?: JSONArray()
+                                for (k in 0 until items.length()) {
+                                    val it = items.getJSONArray(k)
+                                    DropdownMenuItem(text = { Text(it.getString(1)) }, onClick = { addMenu = false; edit(JSONObject().put("op", "add").put("id", it.getString(0))) })
+                                }
+                            }
+                        }
+                        }
+                        SavedStrategies(model, words, demo, m.optJSONObject("strategy"), saveHook,
+                            onLoad = { sym, st -> days = 0f; if (sym.isEmpty() || sym.equals(symbol, ignoreCase = true)) show(st) else switchTo(sym, st) },
+                            onClear = { edit(JSONObject().put("op", "clear")) })
                         val pay = m.optJSONObject("payoff")
                         val legs = m.optJSONObject("strategy")?.optJSONArray("legs") ?: JSONArray()
-                        if (pay == null) Text("No strategy yet. Pick one from Strategies, or tap a call or put in the chain to buy it (long-press to sell).", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        for (i in 0 until legs.length()) {
-                            val l = legs.getJSONObject(i)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(l.optString("quantityText"), Modifier.width(36.dp), color = optColor(l.optString("quantityColor")), fontWeight = FontWeight.SemiBold)
-                                Column(Modifier.weight(1f)) {
-                                    // Tap the strike or the expiry to move the leg: the strikes the chain shows, the
-                                    // chain's expiries. The core prices the leg again (no price or IV sent).
-                                    val opt = l.optString("kind") != "U"
-                                    var pick by remember(i, legs.length()) { mutableStateOf("") }
-                                    fun setLeg(key: String, v: Double) {
-                                        val out = JSONArray()
-                                        for (k in 0 until legs.length()) {
-                                            val from = legs.getJSONObject(k)
-                                            val o = JSONObject().put("kind", from.opt("kind")).put("quantity", from.opt("quantity")).put("strike", from.opt("strike")).put("expiry", from.opt("expiry"))
-                                            if (k == i) o.put(key, v) else o.put("price", from.opt("price")).put("iv", from.opt("iv"))
-                                            out.put(o)
-                                        }
-                                        strategy = JSONObject().put("name", m.optJSONObject("strategy")?.optString("name") ?: "Custom").put("legs", out)
-                                    }
-                                    Box {
-                                        TextButton(onClick = { pick = "strike" }, enabled = opt, contentPadding = PaddingValues(0.dp)) {
-                                            Text("${l.optString("kindName")} ${l.optString("strikeText")}", color = MaterialTheme.colorScheme.onSurface)
-                                        }
-                                        DropdownMenu(pick == "strike", { pick = "" }) {
-                                            val rows = c.optJSONArray("rows") ?: JSONArray()
-                                            for (k in 0 until rows.length()) {
-                                                val r = rows.getJSONObject(k)
-                                                DropdownMenuItem(text = { Text(r.optString("strikeText")) }, onClick = { pick = ""; setLeg("strike", r.optDouble("strike")) })
-                                            }
-                                        }
-                                    }
-                                    Box {
-                                        TextButton(onClick = { pick = "expiry" }, enabled = opt, contentPadding = PaddingValues(0.dp)) {
-                                            Text("${l.optString("expiryLabel")} · ${l.optString("priceText")}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                        DropdownMenu(pick == "expiry", { pick = "" }) {
-                                            val es = c.optJSONArray("expiries") ?: JSONArray()
-                                            for (k in 0 until es.length()) {
-                                                val e = es.getJSONObject(k)
-                                                DropdownMenuItem(text = { Text("${e.optString("label")} (${e.optString("dteText")})") }, onClick = { pick = ""; setLeg("expiry", e.optDouble("t")) })
-                                            }
-                                        }
-                                    }
-                                }
-                                IconButton(onClick = {
-                                    val s = strategy ?: return@IconButton
-                                    val a = s.getJSONArray("legs"); val out = JSONArray()
-                                    for (k in 0 until a.length()) if (k != i) out.put(a.get(k))
-                                    strategy = JSONObject().put("name", s.optString("name")).put("legs", out)
-                                }) { Icon(Icons.Filled.Delete, "Remove this leg") }
-                            }
-                        }
+                        if (pay == null) Text(w("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else Text(m.optJSONObject("strategy")?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium)
+                        for (i in 0 until legs.length()) Leg(i, legs.getJSONObject(i), words, ::edit)
                         if (pay != null) {
                             // Drag to pan, pinch to zoom, drag along the price axis (below) to zoom or the P&L axis (left)
                             // to stretch; a tap reads the P&L at that price, a double tap fits it again (PayoffChart).
@@ -258,9 +237,9 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
                                     JSONObject().put("lo", pr.optDouble(0)).put("hi", pr.optDouble(1)), pay.optDouble("spot"))?.let { setView(it) }
                             }
                             if (strategy?.has("view") == true) Text("Zoomed: double tap to fit", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("P&L on ${pay.optString("dateLabel")} (orange)", fontSize = 12.sp)
+                            Text("${w("date")}  ${pay.optString("dateLabel")}", fontSize = 12.sp)
                             Slider(days, { days = Math.round(it).toFloat() }, valueRange = 0f..maxOf(1f, pay.optDouble("maxDays", 30.0).toFloat()))
-                            Text("IV shift ${pay.optString("ivShiftText")}", fontSize = 12.sp)
+                            Text("${w("ivChange")}  ${pay.optString("ivShiftText")}", fontSize = 12.sp)
                             Slider(ivShift, { ivShift = Math.round(it).toFloat() }, valueRange = -50f..50f)
                             val rows = pay.optJSONArray("rows") ?: JSONArray()
                             for (r in 0 until (rows.length() + 2) / 3) {
@@ -270,7 +249,8 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
                                         Column(Modifier.weight(1f)) {
                                             if (i < rows.length()) {
                                                 Text(rows.getJSONArray(i).getString(0), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Text(rows.getJSONArray(i).getString(1), fontWeight = FontWeight.SemiBold)
+                                                Text(rows.getJSONArray(i).getString(1), fontWeight = FontWeight.SemiBold,
+                                                    color = if (rows.getJSONArray(i).isNull(2)) Color.Unspecified else optColor(rows.getJSONArray(i).getString(2)))
                                             }
                                         }
                                     }
@@ -285,9 +265,67 @@ private fun OptionsBody(model: ChartModel, demo: Boolean, symbol: String, startS
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** One leg: − quantity +, what it is, its strike and expiry (from what the chain lists), then its price and IV to type. */
 @Composable
-private fun Chain(c: JSONObject, dark: Boolean, add: (String, Int, Double) -> Unit) {
+private fun Leg(i: Int, l: JSONObject, words: JSONObject, edit: (JSONObject) -> Unit) {
+    fun send(op: String, key: String, v: Any) = edit(JSONObject().put("op", op).put("i", i).put(key, v))
+    val option = l.optString("kind") != "U"
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { send("bump", "d", -1) }) { Icon(Icons.Filled.Remove, words.optString("fewer")) }
+            Text(l.optString("quantityText"), color = optColor(l.optString("quantityColor")), fontWeight = FontWeight.SemiBold)
+            IconButton(onClick = { send("bump", "d", 1) }) { Icon(Icons.Filled.Add, words.optString("more")) }
+            Text(l.optString("kindName"))
+            Spacer(Modifier.weight(1f))
+            if (option) {
+                LegMenu(l, "strikes", l.optString("strikeText"), words.optString("strikeHint")) { send("strike", "v", it) }
+                LegMenu(l, "expiries", l.optString("expiryLabel"), words.optString("expiryHint")) { send("expiry", "v", it) }
+            }
+            IconButton(onClick = { edit(JSONObject().put("op", "remove").put("i", i)) }) { Icon(Icons.Filled.Delete, words.optString("removeLeg")) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LegField(words.optString("price"), "%.2f".format(java.util.Locale.US, l.optDouble("price")), "", Modifier.weight(1f)) { send("price", "v", it) }
+            if (option) LegField(words.optString("iv"), "%.1f".format(java.util.Locale.US, l.optDouble("iv") * 100), "%", Modifier.weight(1f)) { send("iv", "v", it) }
+            else Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** A leg's strike or expiry as a menu of the core's `[value, text]` choices; plain text without any. */
+@Composable
+private fun LegMenu(l: JSONObject, list: String, text: String, hint: String, pick: (Double) -> Unit) {
+    val items = l.optJSONArray(list) ?: JSONArray()
+    if (items.length() == 0) { Text(text, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 6.dp)); return }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.semantics { contentDescription = "$hint: $text" }) { Text(text, fontSize = 13.sp) }
+        DropdownMenu(open, { open = false }) {
+            for (k in 0 until items.length()) {
+                val it = items.getJSONArray(k)
+                DropdownMenuItem(text = { Text(it.getString(1)) }, onClick = { open = false; pick(it.getDouble(0)) })
+            }
+        }
+    }
+}
+
+/** A number to type in: applied with Done or on leaving the field. */
+@Composable
+private fun LegField(title: String, value: String, unit: String, modifier: Modifier, set: (Double) -> Unit) {
+    var text by remember(value) { mutableStateOf(value) }
+    var had by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    fun commit() {
+        if (text == value) return
+        val v = text.trim().replace(',', '.').toDoubleOrNull()
+        if (v == null) text = value else set(v)
+    }
+    OutlinedTextField(text, { text = it }, modifier.onFocusChanged { if (had && !it.isFocused) commit(); had = it.isFocused }, label = { Text(title) }, singleLine = true,
+        suffix = if (unit.isEmpty()) null else ({ Text(unit) }),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+}
+
+@Composable
+private fun Chain(c: JSONObject, words: JSONObject, dark: Boolean, all: Boolean, edit: (JSONObject) -> Unit) {
     val cols = c.optJSONArray("columns") ?: JSONArray()
     val n = cols.length()
     val tint = optColor(c.optString(if (dark) "itmTintDark" else "itmTint"))
@@ -296,15 +334,24 @@ private fun Chain(c: JSONObject, dark: Boolean, add: (String, Int, Double) -> Un
     val rows = c.optJSONArray("rows") ?: JSONArray()
     val spot = c.optInt("spotIndex")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    // Opens at the money, again on another expiry or with all strikes.
+    val scroll = rememberScrollState()
+    LaunchedEffect(c.optJSONObject("expiry")?.optDouble("t"), all, scroll.maxValue > 0) {
+        val max = scroll.maxValue
+        if (rows.length() > 0 && max > 0 && max < Int.MAX_VALUE) {
+            val total = max + scroll.viewportSize
+            scroll.scrollTo((total * (spot + 2) / (rows.length() + 3) - scroll.viewportSize / 2).coerceIn(0, max))
+        }
+    }
+    Column(Modifier.verticalScroll(scroll)) {
         Row {
-            Text("Calls", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(words.optString("calls"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Spacer(Modifier.width(72.dp))
-            Text("Puts", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(words.optString("puts"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         }
         Row {
             Row(Modifier.weight(1f)) { for (i in 0 until n) Text(cols.getJSONObject(i).optString("title"), Modifier.weight(1f), fontSize = 11.sp, color = dim, textAlign = TextAlign.End) }
-            Text("Strike", Modifier.width(72.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(words.optString("strike"), Modifier.width(72.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Row(Modifier.weight(1f)) { for (i in n - 1 downTo 0) Text(cols.getJSONObject(i).optString("title"), Modifier.weight(1f), fontSize = 11.sp, color = dim, textAlign = TextAlign.End) }
         }
         for (k in 0 until rows.length()) {
@@ -324,13 +371,19 @@ private fun Chain(c: JSONObject, dark: Boolean, add: (String, Int, Double) -> Un
                     val bg = when { cell?.optBoolean("inStrategy") == true -> held; itm -> tint; else -> Color.Transparent }
                     val order = if (side == "call") (0 until n) else (n - 1 downTo 0)
                     Row(
-                        Modifier.weight(1f).background(bg).padding(vertical = 5.dp)
-                            .then(if (cell != null) Modifier.combinedClickable(onClick = { add(kind, 1, row.getDouble("strike")) }, onLongClick = { add(kind, -1, row.getDouble("strike")) }) else Modifier),
+                        Modifier.weight(1f).background(bg),
                     ) {
                         for (i in order) {
-                            val key = cols.getJSONObject(i).optString("key")
-                            Text(cell?.optJSONObject("text")?.optString(key) ?: "", Modifier.weight(1f), fontSize = 12.sp, textAlign = TextAlign.End,
-                                color = if (key == "delta") dim else MaterialTheme.colorScheme.onSurface)
+                            val col = cols.getJSONObject(i)
+                            val key = col.optString("key")
+                            // A bid sells one, an ask buys one.
+                            val q = if (cell == null || col.isNull("tap")) 0 else col.optInt("tap")
+                            val color = optColor(col.optString("tapColor", "#089981"))
+                            val tap = if (q == 0) Modifier.padding(vertical = 5.dp) else Modifier.padding(horizontal = 1.dp).background(color.copy(alpha = 0.08f), RoundedCornerShape(3.dp))
+                                .clickable(onClickLabel = cell?.optString(if (q > 0) "buyHint" else "sellHint")) { edit(JSONObject().put("op", "quote").put("kind", kind).put("strike", row.getDouble("strike")).put("quantity", q)) }
+                                .padding(horizontal = 2.dp, vertical = 5.dp)
+                            Text(cell?.optJSONObject("text")?.optString(key) ?: "", Modifier.weight(1f).then(tap), fontSize = 12.sp, textAlign = TextAlign.End,
+                                color = when { q != 0 -> color; key == "change" && cell != null -> optColor(cell.optString("changeColor")); else -> MaterialTheme.colorScheme.onSurface })
                         }
                     }
                 }
@@ -355,31 +408,31 @@ private fun chainOptions(model: ChartModel, greeks: Boolean): JSONObject {
 
 /** ± strikes, All, Greeks and the Columns choice above the chain. */
 @Composable
-private fun ChainBar(model: ChartModel, catalog: JSONObject, opts: JSONObject, greeks: Boolean, setGreeks: (Boolean) -> Unit, openAtStart: Boolean, changed: () -> Unit) {
+private fun ChainBar(model: ChartModel, words: JSONObject, catalog: JSONObject, opts: JSONObject, greeks: Boolean, setGreeks: (Boolean) -> Unit, openAtStart: Boolean, changed: () -> Unit) {
     var columns by remember { mutableStateOf(openAtStart) }
     val n = opts.getInt("strikes")
     val all = opts.getBoolean("allStrikes")
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(enabled = !all && n > 3, onClick = { model.setRawPref("options.strikes", maxOf(3, n - 1)); changed() }) { Text("−") }
-        Text("±$n strikes", fontSize = 13.sp, color = if (all) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-        TextButton(enabled = !all && n < 60, onClick = { model.setRawPref("options.strikes", minOf(60, n + 1)); changed() }) { Text("+") }
-        FilterChip(selected = all, onClick = { model.setRawPref("options.allStrikes", !all); changed() }, label = { Text("All") })
-        FilterChip(selected = greeks, onClick = { setGreeks(!greeks) }, label = { Text("Greeks") })
-        IconButton(onClick = { columns = true }) { Icon(Icons.Filled.TableChart, "Choose the columns, greeks included") }
+        IconButton(enabled = !all && n > 3, onClick = { model.setRawPref("options.strikes", maxOf(3, n - 1)); changed() }) { Icon(Icons.Filled.Remove, words.optString("fewer")) }
+        Text(words.optString("strikesShown"), fontSize = 13.sp, color = if (all) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+        IconButton(enabled = !all && n < 60, onClick = { model.setRawPref("options.strikes", minOf(60, n + 1)); changed() }) { Icon(Icons.Filled.Add, words.optString("more")) }
+        FilterChip(selected = all, onClick = { model.setRawPref("options.allStrikes", !all); changed() }, label = { Text(words.optString("allStrikes")) })
+        FilterChip(selected = greeks, onClick = { setGreeks(!greeks) }, label = { Text(words.optString("greeks")) })
+        IconButton(onClick = { columns = true }) { Icon(Icons.Filled.TableChart, words.optString("columnsHint")) }
     }
     if (columns) {
         val list = catalog.optJSONArray("all") ?: JSONArray()
         val shown = prefStrings(model.rawPref("options.columns.phone")) ?: prefStrings(catalog.opt("defaultsPhone")) ?: emptyList()
         AlertDialog(
             onDismissRequest = { columns = false },
-            confirmButton = { TextButton(onClick = { columns = false }) { Text("Done") } },
+            confirmButton = { TextButton(onClick = { columns = false }) { Text(words.optString("done")) } },
             dismissButton = {
                 TextButton(onClick = {
                     for (k in listOf("options.columns.phone", "options.strikes", "options.allStrikes", "options.twoSided", "options.strategyWidth")) model.setRawPref(k, null)
                     changed()
-                }) { Text("Reset to Defaults") }
+                }) { Text(words.optString("reset")) }
             },
-            title = { Text("Columns (Each Side)") },
+            title = { Text(words.optString("columnsTitle")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     val keys = List(list.length()) { list.getJSONObject(it).optString("key") }
@@ -397,9 +450,9 @@ private fun ChainBar(model: ChartModel, catalog: JSONObject, opts: JSONObject, g
                     HorizontalDivider(Modifier.padding(vertical = 6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = opts.getBoolean("twoSidedOnly"), onCheckedChange = { model.setRawPref("options.twoSided", it); changed() })
-                        Text("Only strikes with both a call and a put")
+                        Text(words.optString("twoSided"))
                     }
-                    Text("Empty columns (no volume or open interest from the source) are hidden.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(words.optString("emptyColumns"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -410,57 +463,30 @@ private fun ChainBar(model: ChartModel, catalog: JSONObject, opts: JSONObject, g
 
 private fun ChartModel.strategiesFile() = java.io.File(filesDir, "strategies.json")
 
-private fun ChartModel.savedStrategies(): JSONArray {
-    val f = strategiesFile()
-    if (!f.exists()) return JSONArray()
-    val r = call(JSONObject().put("fn", "swift.strategiesLoad").put("text", readUser(f) ?: ""))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return JSONArray()
-    return r.optString("text").takeIf { it.isNotEmpty() && it != "null" }?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
+/** The Saved menu's rows: `{name, id, label}` each. */
+private fun ChartModel.savedStrategies(): JSONArray =
+    call(JSONObject().put("fn", "savedStrategies").put("text", strategiesFile().takeIf { it.exists() }?.let(::readUser) ?: ""))
+        ?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONArray("items") ?: JSONArray()
+
+/** save_strategy, load_strategy or delete_strategy on strategies.json (AI control's commands, the same on every app). */
+private fun ChartModel.strategyCommand(command: String, name: String, demo: Boolean): Boolean {
+    val state = JSONObject().put("strategies", strategiesFile().takeIf { it.exists() }?.let(::readUser) ?: "").put("demo", demo).put("shellUndo", true)
+    val r = Core.take(Core.lib.cz_control(null, JSONObject().put("command", command).put("args", JSONObject().put("name", name)).put("state", state).toString()))
+        ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return false
+    r.optJSONObject("changes")?.optString("strategies")?.takeIf { it.isNotEmpty() }?.let { writeUser(strategiesFile(), it) }
+    return r.optBoolean("ok")
 }
 
-private fun ChartModel.writeStrategies(list: JSONArray) {
-    val r = call(JSONObject().put("fn", "swift.strategiesText").put("list", list))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
-    r.optString("text").takeIf { it.isNotEmpty() }?.let { writeUser(strategiesFile(), it) }
-}
-
-private fun isoNow(t: Long = System.currentTimeMillis() / 1000): String = java.time.Instant.ofEpochSecond(t).toString()
-
-/** The strategy shown (optionsView's "strategy") as strategies.json keeps one, with its payoff zoom. */
-private fun ChartModel.toSaved(st: JSONObject, view: JSONObject?): JSONObject {
-    val legs = st.optJSONArray("legs") ?: JSONArray()
-    val out = JSONArray()
-    for (i in 0 until legs.length()) {
-        val l = legs.getJSONObject(i)
-        out.put(JSONObject().put("id", newId()).put("kind", l.optString("kind")).put("quantity", l.optInt("quantity")).put("strike", l.optDouble("strike"))
-            .put("expiry", isoNow(l.optDouble("expiry").toLong())).put("price", l.optDouble("price")).put("iv", l.optDouble("iv")))
-    }
-    return JSONObject().put("id", newId()).put("name", st.optString("name")).put("symbol", st.optString("symbol")).put("legs", out)
-        .put("multiplier", st.optDouble("multiplier", 100.0)).put("model", st.optString("model", "bsm")).put("rate", st.optDouble("rate"))
-        .put("yield", st.optDouble("yield")).put("created", isoNow()).apply { view?.let { put("view", it) } }
-}
-
-/** A saved strategy as optionsView takes one: `{name, legs:[{kind, quantity, strike, expiry, price, iv}], view?}`. */
-private fun fromSaved(s: JSONObject): JSONObject {
-    val legs = s.optJSONArray("legs") ?: JSONArray()
-    val out = JSONArray()
-    for (i in 0 until legs.length()) {
-        val l = legs.getJSONObject(i)
-        val t = runCatching { java.time.Instant.parse(l.optString("expiry")).epochSecond.toDouble() }.getOrDefault(0.0)
-        out.put(JSONObject().put("kind", l.optString("kind")).put("quantity", l.optInt("quantity")).put("strike", l.optDouble("strike"))
-            .put("expiry", t).put("price", l.optDouble("price")).put("iv", l.optDouble("iv")))
-    }
-    return JSONObject().put("name", s.optString("name")).put("legs", out).apply { s.optJSONObject("view")?.let { put("view", it) } }
-}
-
-/** Saves under `name` (replacing the one with that name and symbol), as Store.saveStrategy. */
-private fun save(model: ChartModel, shown: JSONObject, view: JSONObject?, name: String) {
-    val r = call(JSONObject().put("fn", "swift.strategySave").put("list", model.savedStrategies()).put("strategy", model.toSaved(shown, view).toString())
-        .put("name", name).put("created", isoNow()).put("id", model.newId()))?.let { runCatching { JSONObject(it) }.getOrNull() }
-    r?.optString("list")?.let { runCatching { JSONArray(it) }.getOrNull() }?.let { model.writeStrategies(it) }
+/** The strategy the builder holds after load_strategy, as optionsView takes one, with its symbol. */
+private fun builderStrategy(): Pair<String, JSONObject>? {
+    val st = call(JSONObject().put("fn", "optionsBuilder"))?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONObject("strategy") ?: return null
+    return st.optString("symbol") to JSONObject().put("name", st.optString("name")).put("legs", st.optJSONArray("legs") ?: JSONArray()).put("view", st.opt("view") ?: JSONObject.NULL)
 }
 
 /** Saved (load or delete), Save… and Clear, as the builder's header on the Mac and iPhone. */
 @Composable
-private fun SavedStrategies(model: ChartModel, symbol: String, shown: JSONObject?, view: JSONObject?, saveHook: String?, onLoad: (String, JSONObject) -> Unit, onClear: () -> Unit) {
+private fun SavedStrategies(model: ChartModel, words: JSONObject, demo: Boolean, shown: JSONObject?, saveHook: String?, onLoad: (String, JSONObject) -> Unit, onClear: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -472,35 +498,35 @@ private fun SavedStrategies(model: ChartModel, symbol: String, shown: JSONObject
     LaunchedEffect(hasLegs) {
         if (saveHook == null || hookDone || !hasLegs || shown == null) return@LaunchedEffect
         hookDone = true
-        save(model, shown, view, saveHook)
+        model.strategyCommand("save_strategy", saveHook, demo)
         tick++
         menu = true
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
-            OutlinedButton(onClick = { menu = true }) { Text("Saved") }
+            OutlinedButton(onClick = { menu = true }) { Text(words.optString("saved")) }
             DropdownMenu(menu, { menu = false }) {
-                if (saved.length() == 0) DropdownMenuItem(text = { Text("No saved strategies") }, onClick = {}, enabled = false)
+                if (saved.length() == 0) DropdownMenuItem(text = { Text(words.optString("noSaved")) }, onClick = {}, enabled = false)
                 for (i in 0 until saved.length()) {
                     val st = saved.getJSONObject(i)
-                    val sym = st.optString("symbol")
-                    val first = fromSaved(st).optJSONArray("legs")?.let { l -> (0 until l.length()).map { l.getJSONObject(it).optDouble("expiry") }.filter { it > 0 }.minOrNull() }
-                    val label = listOfNotNull(st.optString("name"), Core.take(Core.lib.cz_display(sym)) ?: sym,
-                        first?.let { java.time.Instant.ofEpochSecond(it.toLong()).atZone(java.time.ZoneOffset.UTC).toLocalDate().let { d -> formatDate(d) } }).joinToString(" · ")
-                    DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; onLoad(sym, fromSaved(st)) },
+                    val saved1 = st.optString("name")
+                    DropdownMenuItem(text = { Text(st.optString("label")) }, onClick = {
+                        menu = false
+                        // Its chain may have to be fetched.
+                        scope.launch { if (Ci.io { model.strategyCommand("load_strategy", saved1, demo) }) builderStrategy()?.let { (sym, s) -> onLoad(sym, s) } }
+                    },
                         trailingIcon = {
                             IconButton(onClick = {
-                                val r = call(JSONObject().put("fn", "swift.strategyDelete").put("list", saved).put("id", st.optString("id")))?.let { runCatching { JSONObject(it) }.getOrNull() }
-                                r?.optString("list")?.let { runCatching { JSONArray(it) }.getOrNull() }?.let { model.writeStrategies(it) }
+                                model.strategyCommand("delete_strategy", saved1, demo)
                                 tick++
-                            }) { Icon(Icons.Filled.Delete, "Delete") }
+                            }) { Icon(Icons.Filled.Delete, words.optString("delete")) }
                         })
                 }
             }
         }
         if (hasLegs) {
-            Button(onClick = { name = shown?.optString("name") ?: ""; saving = true }) { Text("Save…") }
-            OutlinedButton(onClick = onClear) { Text("Clear") }
+            Button(onClick = { name = shown?.optString("name") ?: ""; saving = true }) { Text(words.optString("save")) }
+            OutlinedButton(onClick = onClear) { Text(words.optString("clear")) }
         }
     }
     if (saving && shown != null) AlertDialog(
@@ -508,16 +534,16 @@ private fun SavedStrategies(model: ChartModel, symbol: String, shown: JSONObject
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 saving = false
-                save(model, shown, view, name.trim())
+                model.strategyCommand("save_strategy", name.trim(), demo)
                 tick++
-            }) { Text("Save") }
+            }) { Text(words.optString("saveOk")) }
         },
-        dismissButton = { TextButton(onClick = { saving = false }) { Text("Cancel") } },
-        title = { Text("Save Strategy") },
+        dismissButton = { TextButton(onClick = { saving = false }) { Text(words.optString("cancel")) } },
+        title = { Text(words.optString("saveTitle")) },
         text = {
             Column {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                Text("Saved on this device, in strategies.json (synced).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(name, { name = it }, label = { Text(words.optString("saveName")) }, singleLine = true)
+                Text(words.optString("saveNote"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )

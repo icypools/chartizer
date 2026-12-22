@@ -1341,15 +1341,39 @@ pub fn deribit_rows(cur: &str) -> Result<Vec<Value>, DataError> {
     Ok(rows)
 }
 
+type OptionCache = std::sync::Mutex<std::collections::HashMap<String, (f64, chartizer_core::option_chain::OptionChain)>>;
+
+fn option_cache() -> &'static OptionCache {
+    static CACHE: std::sync::OnceLock<OptionCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Forgets `symbol`'s chains, so the next `options` asks the source again (the window's Reload).
+pub fn forget_options(symbol: &str) {
+    if let Ok(mut g) = option_cache().lock() {
+        g.retain(|k, _| k.split('|').next() != Some(symbol));
+    }
+}
+
+/// What a future's strategies are priced from, having no free chain (Store.loadOptionChain): an empty Black-76
+/// strategy with its multiplier, its last daily close, and the volatility of its last 30 closes. Blocks.
+pub fn futures_options_base(symbol: &str) -> Result<(chartizer_core::options::OptionStrategy, f64, f64), String> {
+    use chartizer_core::options_view as ov;
+    let closes: Vec<f64> = bars(symbol, Interval::D1, false).map_err(|e| e.to_string())?.iter().map(|b| b.close).collect();
+    let spot = closes.last().copied().filter(|p| *p > 0.0).ok_or_else(|| format!("No price for {symbol}"))?;
+    let mut s = chartizer_core::options::OptionStrategy::new(symbol);
+    s.model = chartizer_core::options::OptionModel::Black76;
+    s.multiplier = chartizer_core::futures::multiplier(symbol, now());
+    s.rate = risk_free_rate();
+    Ok((s, spot, ov::realized_vol(&closes).unwrap_or(ov::DEFAULT_IV)))
+}
+
 /// The options chain of `symbol` for the expiry nearest `expiry` (unix seconds), priced (IV, greeks, theoretical
 /// value from the mids). Without an expiry: the one nearest a month out, as the Options window opens. Stocks, ETFs and
 /// indices from Yahoo (crumb session; ^GSPC as ^SPX), BTC and ETH from Deribit. Cached for 60 seconds. Blocks.
 pub fn options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::option_chain::OptionChain, DataError> {
-    use chartizer_core::option_chain::{nearest_expiry, parse_deribit, OptionChain, OptionVenue};
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<String, (f64, OptionChain)>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    use chartizer_core::option_chain::{nearest_expiry, parse_deribit, OptionVenue};
+    let cache = option_cache();
     let key = format!("{symbol}|{}", expiry.map(|e| e as i64).unwrap_or(0));
     if let Some((t, c)) = cache.lock().ok().and_then(|g| g.get(&key).cloned()) {
         if now().t - t < 60.0 {

@@ -64,7 +64,7 @@ fn chain_json_rows() {
     assert_eq!(cols, ov::DEFAULT_COLUMNS);
     assert_eq!(v["expiries"].as_array().unwrap().iter().filter(|e| e["selected"] == true).count(), 1);
     assert!(v["expiry"]["label"].as_str().unwrap().contains(" '2"));
-    assert_eq!(v["title"], "SPY options");
+    assert_eq!(v["title"], "SPY Options");
     // All strikes, and columns without data dropped.
     let mut c2 = c.clone();
     c2.calls.iter_mut().chain(c2.puts.iter_mut()).for_each(|q| q.volume = None);
@@ -175,7 +175,7 @@ fn payoff_stats_and_draw_list() {
     let c = ov::demo("SPY", None, NOW);
     let s = ov::build_preset(presets::named("Long Straddle").unwrap(), &c, None, 1, NOW);
     let (v, ops) = ov::payoff(&s, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, Some(200.0));
-    assert_eq!(v["costLabel"], "Net debit");
+    assert_eq!(v["costLabel"], "Net Debit");
     assert!(v["costText"].as_str().unwrap().starts_with('$'));
     assert_eq!(v["maxProfitText"], "Unlimited");
     assert!(v["maxLossText"].as_str().unwrap().starts_with("−$"));
@@ -186,10 +186,10 @@ fn payoff_stats_and_draw_list() {
     assert!(v["maxDays"].as_i64().unwrap() > 20);
     assert!(v["probProfit"].as_f64().unwrap() > 0.1 && v["probProfit"].as_f64().unwrap() < 0.7);
     assert!(v["note"].as_str().unwrap().contains("Black-Scholes at 4.00%"));
-    assert_eq!(v["rows"].as_array().unwrap().len(), 9);
+    assert_eq!(v["rows"].as_array().unwrap().len(), 10);
     let t = texts(&ops);
-    assert!(t.iter().any(|x| x == "At expiry") && t.iter().any(|x| x == "On date"));
-    assert!(t.iter().any(|x| x.starts_with("Price $") && x.contains(" · At expiry ") && x.contains(" · On date ")), "hover readout");
+    assert!(t.iter().any(|x| x == "At Expiry") && t.iter().any(|x| x == "On Date"));
+    assert!(t.iter().any(|x| x.starts_with("Price $") && x.contains(" · At Expiry ") && x.contains(" · On Date ")), "hover readout");
     assert!(t.iter().any(|x| x.starts_with('−')), "negative P&L labels");
     let strokes = ops.iter().filter(|o| matches!(o, Op::Stroke { .. })).count();
     assert!(strokes > 6);
@@ -205,7 +205,7 @@ fn payoff_stats_and_draw_list() {
     assert_ne!(v2["dateLabel"], "Today");
     let bp = ov::build_preset(presets::named("Bull Put Spread (Credit)").unwrap(), &c, None, 1, NOW);
     let (v3, _) = ov::payoff(&bp, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, None);
-    assert_eq!(v3["costLabel"], "Net credit");
+    assert_eq!(v3["costLabel"], "Net Credit");
     assert!(v3["maxProfit"].as_f64().unwrap() > 0.0 && v3["maxLoss"].as_f64().unwrap() < 0.0);
 }
 
@@ -394,11 +394,71 @@ fn every_preset_builds_from_an_overnight_chain() {
 #[test]
 fn readout_and_axis_labels_read_alike() {
     use chartizer_core::options_view::{pnl_labels, readout_text, signed_money};
-    assert_eq!(readout_text(3487.71, 97451.2, 135000.0), "Price $3,487.71 · At expiry +$97,451 · On date +$135,000");
+    assert_eq!(readout_text(3487.71, 97451.2, 135000.0), "Price $3,487.71 · At Expiry +$97,451 · On Date +$135,000");
     assert_eq!(signed_money(-12.5), "−$12.50");
     assert_eq!(signed_money(-0.0), "$0");
     assert_eq!(pnl_labels(&[-50.0, 0.0, 50.0, 100.0, 1500.0], 50.0), ["−50", "0", "50", "100", "1,500"]);
     assert_eq!(pnl_labels(&[-0.5, 0.0, 0.5], 0.5), ["−0.5", "0", "0.5"]);
     assert_eq!(pnl_labels(&[-250000.0, 0.0, 250000.0, 500000.0], 250000.0), ["−250K", "0", "250K", "500K"]);
     assert_eq!(pnl_labels(&[0.0, 50000.0, 100000.0], 50000.0), ["0", "50K", "100K"]);
+}
+
+#[test]
+fn edits_from_the_window() {
+    let c = ov::demo("SPY", None, NOW);
+    let d = ov::Desk::of(&c, NOW);
+    let atm = c.atm_strike().unwrap();
+    let mut s = d.base.clone();
+    let mut go = |s: &mut chartizer_core::options::OptionStrategy, e: serde_json::Value| ov::edit(s, &e, &d);
+    go(&mut s, json!({"op": "quote", "kind": "C", "strike": atm, "quantity": 1}));
+    assert_eq!((s.legs[0].quantity, s.legs[0].price), (1, c.call(atm).unwrap().ask.unwrap()));
+    // The bid of the same contract takes it away again.
+    go(&mut s, json!({"op": "quote", "kind": "C", "strike": atm, "quantity": -1}));
+    assert!(s.legs.is_empty());
+    for id in ["sellPut", "shares"] {
+        go(&mut s, json!({"op": "add", "id": id}));
+    }
+    assert_eq!((s.legs[0].quantity, s.legs[1].quantity, s.legs[1].strike), (-1, 100, c.underlying));
+    // − / + skip 0; shares go by 100.
+    go(&mut s, json!({"op": "bump", "i": 0, "d": 1}));
+    go(&mut s, json!({"op": "bump", "i": 1, "d": 1}));
+    assert_eq!((s.legs[0].quantity, s.legs[1].quantity), (1, 200));
+    go(&mut s, json!({"op": "strike", "i": 0, "v": atm + 5.0}));
+    assert_eq!((s.legs[0].strike, s.legs[0].price), (atm + 5.0, c.put(atm + 5.0).unwrap().ask.unwrap()));
+    let later = *c.expiries.last().unwrap();
+    let before = s.legs[0].price;
+    go(&mut s, json!({"op": "expiry", "i": 0, "v": later}));
+    assert!(s.legs[0].expiry == later && s.legs[0].price > before);
+    go(&mut s, json!({"op": "price", "i": 0, "v": 2.5}));
+    go(&mut s, json!({"op": "iv", "i": 0, "v": 40.0}));
+    assert_eq!((s.legs[0].price, s.legs[0].iv), (2.5, 0.4));
+    // What the window sends back is the same strategy; its menus point at the leg's strike and expiry.
+    let again = ov::strategy_from(&ov::strategy_state(&s)["legs"], &d, Some("Strategy"));
+    assert_eq!(again.legs, s.legs);
+    let v = ov::strategy_view(&s, &d, &ov::ChainOptions::default());
+    let l = &v["legs"][0];
+    assert_eq!(l["strikes"][l["strikeIndex"].as_u64().unwrap() as usize][0], atm + 5.0);
+    assert_eq!(l["expiryIndex"], c.expiries.len() - 1);
+    // A leg that isn't there and an unknown edit change nothing.
+    go(&mut s, json!({"op": "remove", "i": 9}));
+    go(&mut s, json!({"op": "nonsense", "i": 0}));
+    assert_eq!(s.legs.len(), 2);
+    go(&mut s, json!({"op": "remove", "i": 0}));
+    assert_eq!(s.legs.len(), 1);
+    go(&mut s, json!({"op": "clear"}));
+    assert!(s.legs.is_empty() && ov::strategy_state(&s).is_null());
+}
+
+#[test]
+fn a_future_is_priced_without_a_chain() {
+    let mut base = chartizer_core::options::OptionStrategy::new("CL1!");
+    base.model = chartizer_core::options::OptionModel::Black76;
+    base.multiplier = 1000.0;
+    let d = ov::Desk { chain: None, base, spot: 64.0, default_iv: 0.35, now: NOW };
+    let mut s = d.base.clone();
+    ov::edit(&mut s, &json!({"op": "add", "id": "buyCall"}), &d);
+    assert!(s.legs[0].price > 0.0 && s.legs[0].iv == 0.35);
+    let v = ov::strategy_view(&s, &d, &ov::ChainOptions::default());
+    assert!(v["legs"][0]["strikes"].as_array().unwrap().len() > 20 && v["legs"][0]["expiries"].as_array().unwrap().is_empty());
+    assert_eq!(ov::words(false, 1000.0)["addLegItems"][4][1], "Buy 1000 Shares");
 }

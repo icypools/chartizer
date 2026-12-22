@@ -632,6 +632,8 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // {name, symbol, multiplier, model, rate, yield, view, legs: [{kind, quantity, strike, expiry, price, iv}]}, "spot",
         // "daysForward", "ivShift"}` or null; `set` (that shape, or null) puts the window's strategy there first.
         "optionsBuilder" => control::options_builder(v),
+        // `{"fn":"savedStrategies","text"}` (strategies.json) → `{"items":[{"name","id","label"}]}`, the Saved menu.
+        "savedStrategies" => json!({"items": chartizer_core::strategies::menu_json(v["text"].as_str().unwrap_or(""))}),
         // Ticker logos: which one (logoKind), the disk copy, fetch / re-check, keep (swift_data.rs; chartizer_data::logos).
         f if f.starts_with("logo") => swift_call::call(v),
         // The Mac and iOS apps (swift_call.rs; they call it through cz_swift_call).
@@ -785,23 +787,30 @@ fn portfolio_call(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// `{"fn":"optionsView","symbol","expiry"?,"demo"?,"w","h","dark","strategy"?,"ivShift"?,"date"?,"daysForward"?,
-/// "hover"?,"columns"?,"strikes"?,"allStrikes"?,"twoSidedOnly"?}`.
-/// `expiry`: unix seconds or "YYYY-MM-DD" (nearest listed; none: the one about a month out). `strategy`:
-/// `{"preset":"Iron Condor","width"?:1}` or `{"name"?,"legs":[{"kind":"C"|"P"|"U","quantity","strike","expiry"?,
-/// "price"?,"iv"?}]}`, plus an optional `"view":{"lo","hi","pnlLo"?,"pnlHi"?}` (payoff zoom). `date`: unix seconds of
-/// the "on date" curve (or `daysForward` from now; default today). `hover`: x in points over the payoff chart.
-/// Answer: `{"chain","columnsCatalog","presets","strategy","payoff"}` where `payoff` is the stats with `"ops"` (the
-/// draw list, `session::ops_json`) or null without legs; `{"error"}` when the chain didn't load.
+/// `{"fn":"optionsView","symbol","expiry"?,"demo"?,"reload"?,"phone"?,"w","h","dark","strategy"?,"edits"?,"ivShift"?,
+/// "date"?,"daysForward"?,"hover"?,"columns"?,"strikes"?,"allStrikes"?,"twoSidedOnly"?}`.
+/// `expiry`: unix seconds or "YYYY-MM-DD" (nearest listed; none: the one about a month out). `reload`: ask the source
+/// again. `strategy`: `{"preset":"Iron Condor","width"?:1}`, the last answer's "state", or `{"name"?,"legs":[{"kind":
+/// "C"|"P"|"U","quantity","strike","expiry"?,"price"?,"iv"?}]}`, plus an optional `"view":{"lo","hi","pnlLo"?,
+/// "pnlHi"?}` (payoff zoom). `edits`: changes to its legs, in order (options_view.rs `edit`). `date`: unix seconds of the
+/// "on date" curve (or `daysForward` from now; default today). `hover`: x in points over the payoff chart.
+/// Answer: `{"title","chain","underlying","words","columnsCatalog","presets","strategy","state","payoff"}`: `state` goes
+/// back with the next request, `payoff` is the stats with `"ops"` (the draw list, `session::ops_json`) or null without
+/// legs. A future has no chain (null, with why in "note") and its legs are priced by the model. `{"error"}` when the
+/// chain didn't load.
 fn options_view_call(v: &serde_json::Value) -> serde_json::Value {
-    use chartizer_core::option_chain::{self as oc, OptionChain};
-    use chartizer_core::options::PayoffView;
+    use chartizer_core::option_chain::{self as oc, OptionChain, OptionVenue};
+    use chartizer_core::options::{OptionStrategy, PayoffView};
     use chartizer_core::options_view as ov;
     use serde_json::{json, Value};
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     let demo = v["demo"].as_bool() == Some(true);
+    let phone = v["phone"].as_bool() == Some(true);
     let sym = v["symbol"].as_str().unwrap_or("").trim().to_string();
     let expiry = oc::num(&v["expiry"]).filter(|t| *t > 1e8).or_else(|| v["expiry"].as_str().and_then(oc::parse_day));
+    if v["reload"].as_bool() == Some(true) {
+        chartizer_data::forget_options(&sym);
+    }
     let load = |e: Option<f64>| -> Result<OptionChain, String> {
         if demo {
             Ok(ov::demo(&sym, e, now))
@@ -809,21 +818,32 @@ fn options_view_call(v: &serde_json::Value) -> serde_json::Value {
             chartizer_data::options(&sym, e).map_err(|e| e.to_string())
         }
     };
-    let chain = match load(expiry) {
-        Ok(c) => c,
-        Err(e) => return json!({"error": e, "presets": ov::presets_json(), "columnsCatalog": ov::columns_catalog()}),
+    let at = chartizer_core::futures::Now::new(now, chrono_tz::America::New_York);
+    let future = !demo && matches!(OptionVenue::of(&sym, at), OptionVenue::Futures(_));
+    let loaded = if future { chartizer_data::futures_options_base(&sym).map(|b| (None, Some(b))) } else { load(expiry).map(|c| (Some(c), None)) };
+    let (chain, base) = match loaded {
+        Ok(x) => x,
+        Err(e) => return json!({"error": e, "words": ov::words(phone, 100.0), "presets": ov::presets_json(), "columnsCatalog": ov::columns_catalog()}),
+    };
+    let desk = match (&chain, base) {
+        (Some(c), _) => ov::Desk::of(c, now),
+        (None, Some((base, spot, default_iv))) => ov::Desk { chain: None, base, spot, default_iv, now },
+        (None, None) => return Value::Null,
     };
     let st = &v["strategy"];
     let mut strategy = if let Some(p) = st["preset"].as_str().and_then(chartizer_core::presets::named) {
-        let next = ov::later_expiry(p, &chain).and_then(|e| load(Some(e)).ok());
-        Some(ov::build_preset(p, &chain, next.as_ref(), st["width"].as_i64().unwrap_or(1).max(1), now))
-    } else if st["legs"].is_array() {
-        Some(ov::strategy_from_legs(&st["legs"], &chain, st["name"].as_str(), now))
+        let next = chain.as_ref().and_then(|c| ov::later_expiry(p, c)).and_then(|e| load(Some(e)).ok());
+        let mut s = OptionStrategy { name: p.name.to_string(), ..desk.base.clone() };
+        s.legs = ov::preset_legs(p, &s, desk.chain, next.as_ref(), desk.spot, desk.default_iv, st["width"].as_i64().unwrap_or(1).max(1), now);
+        s
     } else {
-        None
+        ov::strategy_from(&st["legs"], &desk, st["name"].as_str())
     };
-    if let (Some(s), Some(lo), Some(hi)) = (strategy.as_mut(), st["view"]["lo"].as_f64(), st["view"]["hi"].as_f64()) {
-        s.view = Some(PayoffView::clamped(lo, hi, chain.underlying, st["view"]["pnlLo"].as_f64(), st["view"]["pnlHi"].as_f64()));
+    if let (Some(lo), Some(hi)) = (st["view"]["lo"].as_f64(), st["view"]["hi"].as_f64()) {
+        strategy.view = Some(PayoffView::clamped(lo, hi, desk.spot, st["view"]["pnlLo"].as_f64(), st["view"]["pnlHi"].as_f64()));
+    }
+    for e in v["edits"].as_array().into_iter().flatten() {
+        ov::edit(&mut strategy, e, &desk);
     }
     let mut opts = ov::ChainOptions::default();
     if let Some(c) = v["columns"].as_array() {
@@ -833,17 +853,29 @@ fn options_view_call(v: &serde_json::Value) -> serde_json::Value {
     opts.all_strikes = v["allStrikes"].as_bool().unwrap_or(opts.all_strikes);
     opts.two_sided_only = v["twoSidedOnly"].as_bool().unwrap_or(opts.two_sided_only);
     let date = v["date"].as_f64().or_else(|| v["daysForward"].as_f64().map(|d| now + d * 86400.0)).unwrap_or(now).max(now);
-    let payoff = strategy.as_ref().filter(|s| !s.legs.is_empty() && chain.underlying > 0.0).map(|s| {
+    let payoff = (!strategy.legs.is_empty() && desk.spot > 0.0).then(|| {
         let (w, h) = (v["w"].as_f64().unwrap_or(400.0), v["h"].as_f64().unwrap_or(250.0));
-        let (mut stats, ops) = ov::payoff(s, chain.underlying, now, date, v["ivShift"].as_f64().unwrap_or(0.0).clamp(-0.5, 0.5), w, h, v["dark"].as_bool().unwrap_or(false), v["hover"].as_f64());
+        let (mut stats, ops) = ov::payoff(&strategy, desk.spot, now, date, v["ivShift"].as_f64().unwrap_or(0.0).clamp(-0.5, 0.5), w, h, v["dark"].as_bool().unwrap_or(false), v["hover"].as_f64());
         stats["ops"] = json!(session::ops_json(&ops));
         stats
     });
+    let mut words = ov::words(phone, strategy.multiplier);
+    words["strikesShown"] = json!(ov::strikes_text(opts.strikes));
     json!({
-        "chain": ov::chain(&chain, &opts, strategy.as_ref(), now),
+        "title": format!("{} {}", chartizer_core::symbols::display(&sym), words["title"].as_str().unwrap_or("")),
+        "underlying": desk.spot, "underlyingText": chartizer_core::format::fmt(desk.spot),
+        "chain": chain.as_ref().map(|c| ov::chain(c, &opts, Some(&strategy), now)),
+        // The line under the title: the price, the volatility at the money, the source.
+        "subtitle": match &chain {
+            Some(c) => ov::subtitle(c, phone),
+            None => chartizer_core::format::fmt(desk.spot),
+        },
+        "note": if future { words["noChain"].clone() } else { Value::Null },
+        "words": words,
         "columnsCatalog": ov::columns_catalog(),
         "presets": ov::presets_json(),
-        "strategy": strategy.as_ref().map(ov::strategy_json).unwrap_or(Value::Null),
+        "strategy": ov::strategy_view(&strategy, &desk, &opts),
+        "state": ov::strategy_state(&strategy),
         "payoff": payoff.unwrap_or(Value::Null),
     })
 }

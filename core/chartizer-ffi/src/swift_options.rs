@@ -35,6 +35,9 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "optCell" => cell(v),
         "optMoney" => num(&v["v"]).map(|x| json!({ "money": ov::compact_money(x), "signed": ov::compact_signed(x) })),
         "optPayoff" => payoff(v),
+        // {phone, multiplier} → the window's words; {strikes} → "±15 Strikes", {shift} → "+10%".
+        "optWords" => Ok(ov::words(v["phone"].as_bool().unwrap_or(false), v["multiplier"].as_f64().unwrap_or(100.0))),
+        "optText" => Ok(json!({ "r": v["strikes"].as_u64().map(|n| ov::strikes_text(n as usize)).or_else(|| v["shift"].as_f64().map(ov::iv_shift_text)) })),
         _ => return None,
     })
 }

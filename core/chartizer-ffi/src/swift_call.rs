@@ -301,6 +301,7 @@ fn analyze(v: &Value) -> R {
         "breakevens": enc(&a.breakevens), "pop": opt_hex(a.prob_profit),
         "greeks": [hex(g.delta), hex(g.gamma), hex(g.theta), hex(g.vega), hex(g.rho)], "expiry": opt_hex(a.expiry),
         "prices": enc(&a.prices), "atExpiry": enc(&a.at_expiry), "atDate": enc(&a.at_date),
+        "rows": chartizer_core::options_view::stat_rows(&a), "note": chartizer_core::options_view::stats_note(&stg),
     }))
 }
 

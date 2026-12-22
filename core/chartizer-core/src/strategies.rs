@@ -152,6 +152,16 @@ pub fn parse(text: &str) -> Option<Vec<SavedStrategy>> {
 }
 
 /// strategies.json's text, as `StrategiesFile.save` writes it.
+/// The Saved menu: each strategy's name and its line, "Iron Condor · SPY · Jan 16" (the first leg to expire).
+pub fn menu_json(text: &str) -> Value {
+    let list = parse(text).unwrap_or_default();
+    Value::Array(list.iter().map(|s| {
+        let first = s.legs.iter().filter(|l| l.kind != "U").map(|l| l.expiry).min();
+        let day = first.map(|t| format!(" · {}", crate::option_chain::label(t as f64))).unwrap_or_default();
+        serde_json::json!({"name": s.name, "id": s.id, "label": format!("{} · {}{day}", s.name, crate::symbols::display(&s.symbol))})
+    }).collect())
+}
+
 pub fn to_text(list: &[SavedStrategy]) -> String {
     swift_json::encoder(&Value::Array(list.iter().map(SavedStrategy::to_value).collect()), true)
 }

@@ -346,7 +346,11 @@ enum RustCore {
         guard gv.count == 5 else { return nil }
         return StrategyAnalysis(cost: cost, maxProfit: num(r["maxProfit"]), maxLoss: num(r["maxLoss"]), breakevens: be, probProfit: num(r["pop"]),
                                 greeks: OptionGreeks(delta: gv[0], gamma: gv[1], theta: gv[2], vega: gv[3], rho: gv[4]),
-                                expiry: num(r["expiry"]).map { Date(timeIntervalSince1970: $0) }, prices: prices, atExpiry: ae, atDate: ad)
+                                expiry: num(r["expiry"]).map { Date(timeIntervalSince1970: $0) }, prices: prices, atExpiry: ae, atDate: ad,
+                                rows: (r["rows"] as? [[Any]] ?? []).compactMap { x in
+                                    guard x.count == 3, let t = x[0] as? String, let v = x[1] as? String else { return nil }
+                                    return .init(title: t, value: v, color: x[2] as? String)
+                                }, note: r["note"] as? String ?? "")
     }
 
     // MARK: Portfolios

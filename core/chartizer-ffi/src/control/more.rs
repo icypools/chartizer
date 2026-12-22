@@ -1674,13 +1674,8 @@ fn start(sym: &str, expiry: Option<&str>, demo: bool) -> Result<Builder, String>
     let t = now();
     let at = chartizer_core::futures::Now::new(t, chrono_tz::America::New_York);
     if !demo && matches!(OptionVenue::of(sym, at), OptionVenue::Futures(_)) {
-        let closes: Vec<f64> = chartizer_data::bars(sym, Interval::D1, false).map_err(|e| e.to_string())?.iter().map(|b| b.close).collect();
-        let spot = closes.last().copied().filter(|p| *p > 0.0).ok_or_else(|| format!("No price for {sym}"))?;
-        let mut strategy = OptionStrategy::new(sym);
-        strategy.model = OptionModel::Black76;
-        strategy.multiplier = chartizer_core::futures::multiplier(sym, at);
-        strategy.rate = chartizer_data::risk_free_rate();
-        return Ok(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv: ov::realized_vol(&closes).unwrap_or(DEFAULT_IV) });
+        let (strategy, spot, default_iv) = chartizer_data::futures_options_base(sym)?;
+        return Ok(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv });
     }
     let chain = chain_for(sym, expiry, demo)?;
     if chain.underlying <= 0.0 {

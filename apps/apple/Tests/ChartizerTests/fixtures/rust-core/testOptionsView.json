@@ -69,10 +69,10 @@
       "why" : "Options presets keep all their legs on an overnight chain (9989273): the delta pick also counts contracts with a last trade, and strikes stay distinct"
     },
     "view.readout" : {
-      "commit" : "dev-2026-12-19",
-      "h" : "8e8baa859992caa4",
+      "commit" : "dev 2026-12-22",
+      "h" : "3143ee9d2731a1a4",
       "n" : 456,
-      "why" : "Payoff readout reads \"Price $3,487.71 · At expiry +$97,451 · On date +$135,000\" and the P&L axis labels share one form (2026-12-19)"
+      "why" : "Payoff readout in Title Case: \"Price $3,487.71 · At Expiry +$97,451 · On Date +$135,000\" (2026-12-22)"
     },
     "view.ticks" : {
       "commit" : "dev-2026-12-19",

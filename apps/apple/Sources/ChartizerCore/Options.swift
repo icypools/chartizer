@@ -317,6 +317,26 @@ struct StrategyAnalysis: Sendable {
     var prices: [Double]
     var atExpiry: [Double]
     var atDate: [Double]
+    /// The builder's figures (title, value, color) and the line under them, as the core writes them.
+    var rows: [Row] = []
+    var note = ""
+    struct Row: Hashable, Sendable { var title: String, value: String, color: String? }
+}
+
+/// The Options window's words (options_view.rs `words`).
+enum OptionWords {
+    private static let table = RustCore.call("optWords", ["phone": Platform.phoneIdiom]) ?? [:]
+    static func w(_ k: String) -> String { table[k] as? String ?? k }
+    /// The Add Leg menu: title, kind, quantity (shares: one contract's worth).
+    static func addLegs(multiplier: Double) -> [(title: String, kind: LegKind, quantity: Int)] {
+        let items = RustCore.call("optWords", ["multiplier": multiplier])?["addLegItems"] as? [[Any]] ?? []
+        return items.compactMap { i in
+            guard i.count == 4, let t = i[1] as? String, let k = (i[2] as? String).flatMap(LegKind.init(rawValue:)), let q = i[3] as? Int else { return nil }
+            return (t, k, q)
+        }
+    }
+    static func strikes(_ n: Int) -> String { RustCore.call("optText", ["strikes": n])?["r"] as? String ?? "" }
+    static func shift(_ v: Double) -> String { RustCore.call("optText", ["shift": v])?["r"] as? String ?? "" }
 }
 
 extension OptionStrategy {
@@ -473,13 +493,8 @@ enum StrategiesFile {
 enum OptionColumn: String, CaseIterable, Identifiable, Codable {
     case bid, ask, mid, last, change, volume, openInterest = "oi", iv, delta, gamma, theta, vega, rho, theo
     var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .bid: "Bid"; case .ask: "Ask"; case .mid: "Mid"; case .last: "Last"; case .change: "Chg"; case .volume: "Vol"
-        case .openInterest: "Open int"; case .iv: "IV"; case .delta: "Delta"; case .gamma: "Gamma"; case .theta: "Theta"
-        case .vega: "Vega"; case .rho: "Rho"; case .theo: "Theo"
-        }
-    }
+    var title: String { Self.titles[rawValue] ?? rawValue }
+    private static let titles = RustCore.call("optWords", [:])?["columnTitles"] as? [String: String] ?? [:]
 }
 
 @MainActor @Observable
@@ -578,7 +593,7 @@ extension Store {
             o.strategy.model = .black76; o.strategy.multiplier = SymbolMap.futuresMultiplier(sym)
             o.strategy.rate = await riskFreeRate()
             if let b, let hv = Self.realizedVol(b) { o.defaultIV = hv }
-            o.error = "No free source has futures options chains: add legs below and they're priced from the volatility you set (Black-76)."
+            o.error = OptionWords.w("noChain")
             return
         }
         do {
