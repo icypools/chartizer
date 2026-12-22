@@ -15,8 +15,6 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_search(string query, string watchlist, int online);
     [LibraryImport(Lib)] internal static partial void cz_chart_free(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_dark(IntPtr h, int dark);
-    [LibraryImport(Lib)] private static partial int cz_chart_events_wait(IntPtr h);
-    [LibraryImport(Lib)] private static partial int cz_chart_events_apply(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_type(IntPtr h, uint index);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial void cz_chart_set_studies(IntPtr h, string shorts);
     [LibraryImport(Lib)] internal static partial void cz_chart_pan(IntPtr h, double dx);
@@ -30,7 +28,6 @@ internal static partial class Native
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_render(IntPtr h, double width, double height);
     [LibraryImport(Lib)] private static partial IntPtr cz_catalog();
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_display(string symbol);
-    [LibraryImport(Lib)] private static partial IntPtr cz_format_price(double v);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlists(string json, string seed);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlist_apply(string json, string op);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_uuid(string seed);
@@ -43,23 +40,32 @@ internal static partial class Native
         return s;
     }
 
+    /// <summary>What one step of a load did. Stale: the chart moved on meanwhile (or there was nothing to do) and nothing
+    /// changed. More: a later part to run <see cref="More"/> for.</summary>
+    internal record struct Loaded(bool Stale, string? Error, JsonNode? More);
+
     /// <summary>Loads a chart in the core's three steps (load.rs): its lock <paramref name="gate"/> is held only to ask what
     /// to fetch and to take it, never while the network answers. <paramref name="only"/>: "compares" or "extras", the ones
-    /// not loaded yet. Stale: the chart moved on meanwhile and nothing changed. Blocks: call it off the UI thread.</summary>
-    internal static (bool Stale, string? Error) Load(object gate, IntPtr h, string symbol, string interval, bool demo, string only = "")
+    /// not loaded yet; "due", the bars when their time has come. Blocks: call it off the UI thread.</summary>
+    internal static Loaded Load(object gate, IntPtr h, string symbol, string interval, bool demo, string only = "")
     {
-        JsonNode? plan, taken;
+        JsonNode? plan;
         lock (gate) plan = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadPlan", ["symbol"] = symbol, ["interval"] = interval, ["demo"] = demo, ["only"] = only }.ToJsonString()));
-        if (plan is not JsonObject || plan["error"] != null || (bool?)plan["empty"] == true) return (true, null);
-        var ticket = JsonNode.Parse(Call(new JsonObject { ["fn"] = "loadFetch", ["plan"] = plan.DeepClone() }.ToJsonString()))?["ticket"]?.DeepClone();
-        lock (gate) taken = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadTake", ["ticket"] = ticket }.ToJsonString()));
-        return ((bool?)taken?["stale"] == true, (string?)taken?["error"]);
+        if (plan is not JsonObject || plan["error"] != null || (bool?)plan["empty"] == true) return new(true, null, null);
+        return Step(gate, h, "plan", plan);
     }
 
-    /// <summary>Waits (off the chart's lock) for the events a load left loading; true when there are some to apply.</summary>
-    internal static bool EventsWait(IntPtr h) => cz_chart_events_wait(h) != 0;
-    /// <summary>Shows them (under the chart's lock); true when the chart changed.</summary>
-    internal static bool EventsApply(IntPtr h) => cz_chart_events_apply(h) != 0;
+    /// <summary>The next part of a load: the bars an older copy stood in for, a new symbol's events. Blocks.</summary>
+    internal static Loaded More(object gate, IntPtr h, JsonNode more) => Step(gate, h, "more", more);
+
+    private static Loaded Step(object gate, IntPtr h, string key, JsonNode what)
+    {
+        var got = JsonNode.Parse(Call(new JsonObject { ["fn"] = "loadFetch", [key] = what.DeepClone() }.ToJsonString()));
+        JsonNode? taken;
+        lock (gate) taken = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadTake", ["ticket"] = got?["ticket"]?.DeepClone() }.ToJsonString()));
+        return new((bool?)taken?["stale"] == true, (string?)taken?["error"], taken?["more"]);
+    }
+
     /// <summary>A JSON command for the chart (Session::command in the core); returns its JSON answer.</summary>
     internal static string Command(IntPtr h, string json) => Take(cz_chart_command(h, json)) ?? "null";
     /// <summary>Crosshair and time-range sync of a grid's charts before they are drawn (the core's sync_grid): the time under
@@ -74,7 +80,6 @@ internal static partial class Native
     internal static string Render(IntPtr h, double w, double hgt) => Take(cz_chart_render(h, w, hgt)) ?? "[]";
     internal static string Catalog() => Take(cz_catalog()) ?? "{}";
     internal static string Display(string symbol) => Take(cz_display(symbol)) ?? symbol;
-    internal static string FormatPrice(double v) => Take(cz_format_price(v)) ?? v.ToString("0.00");
     internal static string Watchlists(string json, string seed) => Take(cz_watchlists(json, seed)) ?? "";
     /// <summary>Stateless core helpers, JSON in and out (grid presets and frames, layouts.json edits).</summary>
     internal static string Call(string json) => Take(cz_call(json)) ?? "null";

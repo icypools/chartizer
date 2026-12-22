@@ -254,6 +254,10 @@ pub fn refresh() -> Arc<Directory> {
     if d.is_loaded() {
         let t = now();
         write_cache(&d, t);
+        // The first lists: what was charted without them came from Coinbase.
+        if g.dir.is_none() {
+            crate::shelf::sources_changed();
+        }
         g.dir = Some(Arc::new(d));
         g.fetched = t;
     }
@@ -271,9 +275,14 @@ fn feeds() -> &'static Mutex<Value> {
 /// The feed choices, from prefs.json's text (call at start and after each change).
 pub fn load_feeds(prefs_file: &str) {
     let v: Value = serde_json::from_str(prefs_file).unwrap_or(Value::Null);
-    crate::index::load(&v);
+    let mut changed = crate::index::load(&v);
     if let Ok(mut f) = feeds().lock() {
-        *f = v.get("crypto.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
+        let picks = v.get("crypto.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
+        changed |= *f != picks;
+        *f = picks;
+    }
+    if changed {
+        crate::shelf::sources_changed();
     }
 }
 

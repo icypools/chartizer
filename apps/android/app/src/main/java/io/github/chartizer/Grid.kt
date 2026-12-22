@@ -130,10 +130,10 @@ fun ChartModel.activate(i: Int) {
 suspend fun ChartModel.loadCell(i: Int, demo: Boolean) {
     if (i == active) { load(null, null, demo); return }
     val h = cells.getOrNull(i) ?: return
-    Ci.io { loadChart(h, "", "", demo) }
+    val r = Ci.io { loadChart(h, "", "", demo) }
     restoreZoom(cells.indexOf(h), h)
     refresh()
-    loadEventsAfter(h)
+    loadRest(h, r.more)
 }
 
 /** Changes the grid: new charts copy the active one's setup and symbol (as setPreset). */

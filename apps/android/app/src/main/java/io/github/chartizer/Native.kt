@@ -11,8 +11,6 @@ interface CoreLib : Library {
     fun cz_chart_new(dark: Int): Pointer
     fun cz_chart_free(h: Pointer)
     fun cz_chart_set_dark(h: Pointer, dark: Int)
-    fun cz_chart_events_wait(h: Pointer): Int
-    fun cz_chart_events_apply(h: Pointer): Int
     fun cz_chart_set_type(h: Pointer, index: Int)
     fun cz_chart_set_studies(h: Pointer, shorts: String)
     fun cz_chart_pan(h: Pointer, dx: Double)
@@ -24,7 +22,6 @@ interface CoreLib : Library {
     fun cz_catalog(): Pointer?
     fun cz_quotes(symbols: String): Pointer?
     fun cz_display(symbol: String): Pointer?
-    fun cz_format_price(v: Double): Pointer?
     fun cz_watchlists(json: String, seed: String): Pointer?
     fun cz_chart_command(h: Pointer, json: String): Pointer?
     fun cz_grid_sync(charts: Array<Pointer>, n: com.sun.jna.NativeLong, active: com.sun.jna.NativeLong, crosshair: Int, time: Int): Double

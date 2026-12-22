@@ -73,7 +73,7 @@ fn run(id: &str, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>) {
             let Some(k) = chartizer_core::indicators::StudyKind::from_name(arg) else { return };
             state.borrow_mut().s.add_study(k);
             settings::save(state);
-            crate::extras::load_active(state, ui);
+            crate::load::active(state, ui, "extras");
         }
         _ => return,
     }

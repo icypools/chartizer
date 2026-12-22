@@ -1,42 +1,11 @@
 //! Earnings and dividend markers: the core draws the E / D bubbles; a click on one opens its card (ChartView
-//! eventCard), and a new symbol's events load in the background.
+//! eventCard).
 
 use crate::{env, grid, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-/// Loads the active chart's earnings and dividends when its symbol changed (CHARTIZER_EVENTS=demo: generated ones).
-pub fn fetch(state: &Shared, ui: &Rc<Ui>) {
-    // Debug hook: CHARTIZER_EXT_LINE=1 gives the chart an after-hours quote (the extended-hours price line, CI screenshots).
-    if env("CHARTIZER_EXT_LINE").is_some() {
-        state.borrow_mut().s.command(&json!({"cmd":"demoExtended"}));
-    }
-    let (symbol, have) = {
-        let st = state.borrow();
-        (st.s.symbol.clone(), st.s.events_symbol.clone())
-    };
-    if env("CHARTIZER_EVENTS").is_some() || env("CHARTIZER_DEMO").is_some() {
-        state.borrow_mut().s.command(&json!({"cmd":"demoEvents"}));
-        ui.area.queue_draw();
-        return;
-    }
-    if symbol == have {
-        return;
-    }
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::spawn_future_local(async move {
-        let s2 = symbol.clone();
-        let evs = crate::ci::blocking(move || chartizer_data::events(&s2)).await.unwrap_or_default();
-        let mut st = state.borrow_mut();
-        if st.s.symbol == symbol {
-            st.s.set_events(&symbol, evs, None);
-        }
-        drop(st);
-        ui.area.queue_draw();
-    });
-}
 
 /// Opens the card of the bubble at (x, y) of the drawing area, if there is one; true when it did.
 pub fn click(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64) -> bool {

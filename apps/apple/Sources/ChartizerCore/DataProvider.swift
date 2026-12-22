@@ -17,23 +17,15 @@ enum DataError: LocalizedError {
     }
 }
 
-// MARK: - Yahoo Finance's dividends, earnings and splits (chartizer-data; its bars and quotes go through the router).
-
-struct YahooProvider {
-    /// Dividends (and earnings, where Yahoo includes them), oldest first: chartizer-data's yahoo_events.
-    func events(symbol: String) async throws -> [ChartEvent] {
-        Self.events(try await RustData.call("yahooEvents", ["symbol": symbol]))
-    }
-
+extension ChartEvent {
     /// The events of a data call's answer (`{"events": [[kind, time, value, estimate]]}`).
-    static func events(_ r: [String: Any]) -> [ChartEvent] {
+    static func list(_ r: [String: Any]) -> [ChartEvent] {
         ((r["events"] as? [[Any]]) ?? []).compactMap { a -> ChartEvent? in
             guard a.count == 4, let kind = a[0] as? String, let t = RustCore.num(a[1]) else { return nil }
             return ChartEvent(time: Date(timeIntervalSince1970: t), kind: kind == "dividend" ? .dividend : .earnings,
                               value: RustCore.num(a[2]), estimate: RustCore.num(a[3]))
         }
     }
-
 }
 
 // MARK: - Router: crypto -> Coinbase/Kraken/Binance/OKX/Hyperliquid, everything else -> Yahoo.
@@ -54,7 +46,7 @@ struct RoutedProvider: DataProvider {
     /// The D / E markers of a symbol Yahoo serves: its dividends and earnings and SEC's earnings releases, from
     /// chartizer-data (events()).
     func events(symbol: String) async throws -> [ChartEvent] {
-        return YahooProvider.events(try await RustData.call("events", ["symbol": symbol]))
+        return ChartEvent.list(try await RustData.call("events", ["symbol": symbol]))
     }
 
 }

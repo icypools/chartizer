@@ -275,7 +275,7 @@ extension Store {
             let was = LocalPrefs.shared.stringMap(key)
             guard picks != was else { continue }
             LocalPrefs.shared.set(picks.isEmpty ? nil : picks, forKey: key)
-            feedsChanged(Set(picks.keys).union(was.keys))
+            feedsChanged()
         }
         let off = Set(s.brokersOff)
         if BrokerHub.shared.order != s.brokerOrder || BrokerHub.shared.disabled != off {

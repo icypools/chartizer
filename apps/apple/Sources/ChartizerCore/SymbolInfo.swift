@@ -82,14 +82,12 @@ extension Store {
         var m = LocalPrefs.shared.stringMap(key)
         m[symbol.uppercased()] = feed
         LocalPrefs.shared.set(m.isEmpty ? nil : m, forKey: key)
-        feedsChanged([symbol])
+        feedsChanged()
     }
 
-    /// After a change of picks: what the charts keep of these symbols is loaded again.
-    func feedsChanged(_ symbols: some Sequence<String>) {
-        for s in symbols { BarCache.shared.remove(symbol: s); BarCache.shared.remove(symbol: s.uppercased()) }
+    /// After a change of picks: the core has dropped the old source's bars; the charts load again.
+    func feedsChanged() {
         feedVersion += 1
-        showLive()
         Task { await reloadAll() }
     }
 

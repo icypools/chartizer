@@ -355,29 +355,23 @@ public sealed partial class MainWindow
         if (!flash) ClearFlashes();
     }
 
-    /// <summary>When the chart last took a full set of bars.</summary>
-    private DateTime barsLoadedAt = DateTime.UtcNow;
 
-    /// <summary>An intraday chart whose market is open takes fresh bars a minute after its last load (volumes,
-    /// corrections), without the "loading…" text and keeping the view. Called on a chart tick, so nothing runs while
-    /// prices stand still.</summary>
     private bool reloadAsked;
+
+    /// <summary>Bars whose time has come (the core's rule, pace.rs `bars_due`), on every chart of the window, without the
+    /// "loading…" text and keeping the view. Called on a chart tick, so nothing runs while prices stand still.</summary>
     private async void ReloadIfStale()
     {
-        var age = (DateTime.UtcNow - barsLoadedAt).TotalSeconds;
-        if (demo || reloadAsked || !Monitor.TryEnter(chartLock)) return;
-        string sym, iv;
-        try { sym = Native.Symbol(chart); iv = Native.Interval(chart); }
-        finally { Monitor.Exit(chartLock); }
-        var (token, handle) = (loadToken, chart);
-        // The core's rule (pace.rs `bars_due`): an intraday chart in an open market, a minute after its last load.
+        if (demo || reloadAsked) return;
         reloadAsked = true;
-        var due = await Task.Run(() => (double?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "swift.barsDue", ["symbol"] = sym, ["interval"] = iv, ["age"] = age }.ToJsonString()))?["in"]);
+        foreach (var h in cells.ToList())
+        {
+            var part = await Task.Run(() => Native.Load(chartLock, h, "", "", false, "due"));
+            if (part.Stale) continue;
+            Canvas.Invalidate();
+            await LoadRest(h, part.More);
+        }
         reloadAsked = false;
-        if (due is not 0 || token != loadToken || handle != chart) return;
-        barsLoadedAt = DateTime.UtcNow;
-        await Task.Run(() => Native.Load(chartLock, handle, "", "", false));
-        if (token == loadToken) Canvas.Invalidate();
     }
 
     private void ApplyStream(string text)

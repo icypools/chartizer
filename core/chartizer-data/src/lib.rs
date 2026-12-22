@@ -31,6 +31,7 @@ pub mod pace;
 pub mod portfolio;
 pub mod router;
 pub mod screener;
+pub mod shelf;
 pub mod source;
 pub mod stream;
 pub mod wti;

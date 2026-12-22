@@ -325,7 +325,7 @@ public sealed partial class MainWindow : Window
         shownLegendRows = null;
         Legend.Text = $"{Native.Display(symbol ?? Native.Symbol(chart))}  ·  {interval ?? Native.Interval(chart)}   {W("loading")}";
         var h = chart;
-        var (stale, err) = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
+        var (stale, err, more) = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (stale) return;
         RestoreZoom(cells.IndexOf(h));
@@ -333,7 +333,7 @@ public sealed partial class MainWindow : Window
         if (h != chart)
         {
             Canvas.Invalidate();
-            if (!demo) _ = LoadEventsAfter(h);
+            if (!demo) _ = LoadRest(h, more);
             return;
         }
         if (token != loadToken) return;
@@ -355,14 +355,12 @@ public sealed partial class MainWindow : Window
         if (tabGroup != null) RefreshTabStrips();
         Canvas.Invalidate();
         // The chart's symbol is kept live whether or not the watchlist has it.
-        barsLoadedAt = DateTime.UtcNow;
         RefreshQuotes();
         // Demo data has no fetched events: generated ones for the new bars, as at start (the same as Linux).
         if (demo) { lock (chartLock) CommandOn(chart, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
-        else _ = LoadEventsAfter(chart);
+        else _ = LoadRest(chart, more);
         RefreshDrawTools();
         RefreshCompares();
-        LoadMissingCompares();
         SyncFeedButton();
         BuildIntervalChips();
         if (symbol != null || interval != null) FollowActive();

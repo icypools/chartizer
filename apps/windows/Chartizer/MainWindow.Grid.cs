@@ -365,24 +365,27 @@ public sealed partial class MainWindow
     {
         if (i == active) { Load(null, null); return; }
         var h = cells[i];
-        await Ci.Run(() => Native.Load(chartLock, h, "", "", demo || cellDemo));
+        var part = await Ci.Run(() => Native.Load(chartLock, h, "", "", demo));
         RestoreZoom(cells.IndexOf(h));
         Canvas.Invalidate();
-        if (demo || cellDemo) { lock (chartLock) CommandOn(h, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
-        else await LoadEventsAfter(h);
+        if (demo) { lock (chartLock) CommandOn(h, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
+        else await LoadRest(h, part.More);
     }
 
-    private bool cellDemo;
-
-    /// <summary>A new symbol's earnings and dividends arrive after its bars (they never hold the chart back): waits
-    /// for them off the lock, shows them under it and redraws.</summary>
-    private async Task LoadEventsAfter(IntPtr h)
+    /// <summary>The parts of a load that come later (load.rs "more"): the bars an older copy stood in for, a new symbol's
+    /// earnings and dividends.</summary>
+    private async Task LoadRest(IntPtr h, JsonNode? more)
     {
-        var changed = await Ci.Run(() => Native.EventsWait(h) && Lock(() => Native.EventsApply(h)));
-        if (changed) Canvas.Invalidate();
+        while (more != null)
+        {
+            var ask = more;
+            var part = await Ci.Run(() => Native.More(chartLock, h, ask));
+            if (part.Stale) return;
+            if (h == chart) RefreshCompares();
+            Canvas.Invalidate();
+            more = part.More;
+        }
     }
-
-    private bool Lock(Func<bool> f) { lock (chartLock) return f(); }
 
     /// <summary>Changes the grid: new charts copy the active one's setup and symbol (as setPreset).</summary>
     private void SetPreset(JsonNode preset)
@@ -487,7 +490,6 @@ public sealed partial class MainWindow
     {
         if (Environment.GetEnvironmentVariable("CHARTIZER_GRID") is { Length: > 0 } g && Call(new { fn = "gridParse", text = g }) is JsonObject p)
         {
-            cellDemo = demo;
             SetPreset(p);
             var syms = rows.Where(r => !r.IsSection).Select(r => r.Symbol).ToList();
             for (var i = 1; i < cells.Count && i < syms.Count; i++)

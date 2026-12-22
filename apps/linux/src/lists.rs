@@ -882,7 +882,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, r: &Value) {
     if r["charts"].as_array().is_some_and(|c| !c.is_empty()) {
         for (st, u) in crate::windows::all() {
             u.area.queue_draw();
-            crate::reload_if_stale(&st, &u);
+            crate::load::due(&st, &u);
         }
     }
     if !changed.is_empty() {

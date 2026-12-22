@@ -26,7 +26,7 @@ fn cmd(state: &Shared, ui: &Rc<Ui>, v: Value) -> Value {
     let out = state.borrow_mut().s.command(&v);
     save(state);
     // A profile's period or net volume's venues may need data the chart doesn't have yet.
-    crate::extras::load_active(state, ui);
+    crate::load::active(state, ui, "extras");
     ui.area.queue_draw();
     out
 }

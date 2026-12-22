@@ -13,15 +13,14 @@ fn picks() -> &'static Mutex<Value> {
     P.get_or_init(|| Mutex::new(json!({})))
 }
 
-/// The picks from prefs.json's parsed text (crypto::load_feeds calls this).
-pub fn load(prefs: &Value) {
+/// The picks from prefs.json's parsed text (crypto::load_feeds calls this); whether they changed.
+pub(crate) fn load(prefs: &Value) -> bool {
     feeds::set_in_use(|raw| {
         let f = symbols::feed_family(raw)?;
         feeds::index_kind(raw, choice(raw).as_deref(), futures_broker(f).is_some())
     });
-    if let Ok(mut p) = picks().lock() {
-        *p = prefs.get("index.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
-    }
+    let new = prefs.get("index.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
+    picks().lock().is_ok_and(|mut p| std::mem::replace(&mut *p, new.clone()) != new)
 }
 
 /// The market picked for an index name, if any.

@@ -475,6 +475,22 @@ pub fn set_symbols_charts(symbols: &[String], charts: &[String], active: bool, v
     }
 }
 
+/// A chart is loading `symbol`: its price is asked for now, ahead of the shell's next list. False when nothing is kept
+/// live (a demo, no window shown).
+pub fn ahead(symbol: &str) -> bool {
+    let Ok(mut s) = shared().lock() else { return false };
+    if !s.visible || s.generation == 0 || !*started().lock().unwrap_or_else(|e| e.into_inner()) {
+        return false;
+    }
+    if !s.symbols.iter().any(|x| x == symbol) {
+        s.symbols.push(symbol.to_string());
+        s.charts.push(symbol.to_string());
+        s.generation += 1;
+        wake().notify_all();
+    }
+    true
+}
+
 /// Turns the tick flash on or off (Settings "Flash price changes", prefs.json "flashTicks").
 pub fn set_flash_enabled(on: bool) {
     if let Ok(mut s) = shared().lock() {
@@ -527,8 +543,10 @@ pub fn traded(symbol: &str) -> f64 {
     shared().lock().ok().and_then(|s| s.traded.get(symbol.trim()).copied()).unwrap_or(0.0)
 }
 
-/// Asks for every symbol again now (Reload, pull to refresh, another order of sources).
+/// Asks for every symbol again now (Reload, pull to refresh, another order of sources), and
+/// for every chart's bars when it next loads.
 pub fn refresh() {
+    crate::shelf::sources_changed();
     crate::pace::reset_asks();
     if let Ok(mut s) = shared().lock() {
         s.baseline_at = None;

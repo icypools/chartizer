@@ -94,10 +94,6 @@ actor FinancialsProvider {
         cache[sym] = (now, f)
         return f
     }
-
-    /// The next earnings date already known for a symbol (the copy in memory, else the core's disk copy), without the
-    /// network: what a chart opens with when its financials aren't fresh yet.
-    func knownNextEarnings(_ raw: String) async -> Date? { await cached(raw)?.nextEarnings }
 }
 
 // MARK: - E / D marker popovers

@@ -18,7 +18,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({}))
         }
         "events" => Ok(events(&chartizer_data::events(st(&v["symbol"])))),
-        "yahooEvents" => Ok(events(&chartizer_data::yahoo_events(st(&v["symbol"])))),
         "splits" => Ok(json!({ "splits": chartizer_data::splits(st(&v["symbol"])).iter().map(|s| json!([hex(s.date), hex(s.factor), s.ratio])).collect::<Vec<_>>() })),
         // A company's financials: Yahoo (crumb session), SEC filings and Nasdaq forecasts fetched and merged.
         "finLoad" => Ok(match chartizer_data::financials(st(&v["symbol"])) {
@@ -72,6 +71,11 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "cacheClear" => {
             let (n, b) = chartizer_data::cache::clear();
             Ok(json!({ "files": n, "bytes": b }))
+        }
+        // A chart's bars, compares and events (load.rs `answer`), with the broker hub's state.
+        "chartLoad" => {
+            let r = route_setup(&v);
+            Ok(route_reply(crate::load::answer(&v, r, route_tz(&v)), r))
         }
         // RoutedProvider's plain symbols, formulas and portfolios (router.rs): `{"symbol", "interval", "eth", "brokers",
         // "tz"}` → `{"bars"} | {"failed"}`, with the broker hub's state.
@@ -132,8 +136,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 
 /// `{"events": [[kind, time, value, estimate]]}` (numbers as bit patterns, null when missing).
 fn events(e: &[chartizer_core::events::ChartEvent]) -> Value {
-    let kind = |k| if k == chartizer_core::events::EventKind::Dividend { "dividend" } else { "earnings" };
-    json!({ "events": e.iter().map(|e| json!([kind(e.kind), hex(e.time), e.value.map(hex), e.estimate.map(hex)])).collect::<Vec<_>>() })
+    json!({ "events": e.iter().map(event_json).collect::<Vec<_>>() })
+}
+
+pub(crate) fn event_json(e: &chartizer_core::events::ChartEvent) -> Value {
+    let kind = if e.kind == chartizer_core::events::EventKind::Dividend { "dividend" } else { "earnings" };
+    json!([kind, hex(e.time), e.value.map(hex), e.estimate.map(hex)])
 }
 
 pub(crate) fn symbols(v: &Value) -> Vec<String> {

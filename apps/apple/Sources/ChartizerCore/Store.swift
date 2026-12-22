@@ -152,7 +152,7 @@ final class Store {
     var barsSymbol: String?
     /// The timeframe of `bars` (the chart keeps showing the previous one while a new timeframe loads).
     var barsInterval: Interval?
-    /// The next earnings date known when the shown symbol opened (FirstPaint): the chart opens with room for it.
+    /// The next earnings date of the shown symbol.
     var nextEarnings: Date?
     var error: String?
     var loading = false
@@ -587,11 +587,13 @@ final class Store {
     }
 
     func loadCompares() async {
-        let syms = compareSymbols, iv = interval, dp = dataProvider
-        var out: [String: [Bar]] = [:]
-        for s in syms { out[s] = (try? await BarCache.shared.bars(s, iv, maxAge: 15, provider: dp)) ?? [] }
-        guard syms == compareSymbols, iv == interval else { return }
-        compareBars = out
+        guard let sym = selectedSymbol, !compareSymbols.isEmpty else { compareBars = [:]; return }
+        let syms = compareSymbols, iv = interval
+        await ChartPart.load(sym, iv, bars: false, compares: syms) { p in
+            guard syms == compareSymbols, iv == interval else { return false }
+            compareBars = p.compares
+            return true
+        }
     }
 
     func addDrawing(_ d: Drawing) {
@@ -609,9 +611,11 @@ final class Store {
         drawings[s]?.removeAll { $0.id == id }
     }
 
+    /// Fresh prices and bars everywhere (Reload, other sources).
     func reloadAll() async {
-        BarCache.shared.trustedFrom = Date()
         refreshQuotes()
+        cellFeeds.values.forEach { $0.forget() }
+        refreshFeeds()
         await loadBars()
     }
 
@@ -620,65 +624,38 @@ final class Store {
 
     func loadBars() async {
         guard let sym = selectedSymbol else { if !bars.isEmpty { bars = [] }; return }
-        let iv = interval, dp = dataProvider
-        let newSymbol = sym != barsSymbol
+        let iv = interval, newSymbol = sym != barsSymbol
         let newView = newSymbol || iv != barsInterval || bars.isEmpty
         // The spinner is for a chart without bars yet; a refresh of the same chart changes nothing on screen.
         if newView, !loading { loading = true }
-        defer { if loading { loading = false } }
-        // A new symbol or timeframe paints once, from the final data (FirstPaint): the previous chart stays up while
-        // the bars load, and the live price, when it comes soon after them, goes in the same paint. The events and the
-        // next earnings date don't move the view: known ones are in it, the others follow.
-        let evTask: Task<[ChartEvent]?, Never>? = newSymbol ? Task { try? await dp.events(symbol: sym) } : nil
-        let quoteTask: Task<Quote?, Never>? = newView && quotes[sym] == nil ? Task { (try? await dp.quotes(symbols: [sym]))?[sym] } : nil
-        // Bars slower than holdLimit: an older copy in memory (another chart's, or this one's) shows meanwhile.
-        let early: Task<Void, Never>? = newView ? Task { [weak self] in
-            try? await Task.sleep(for: FirstPaint.holdLimit)
-            guard !Task.isCancelled, let cached = BarCache.shared.peek(sym, iv) else { return }
-            let known = await FinancialsProvider.shared.knownNextEarnings(sym)
-            guard !Task.isCancelled, let self, sym == self.selectedSymbol, iv == self.interval,
-                  sym != self.barsSymbol || iv != self.barsInterval else { return }
-            self.show(cached, sym, iv, nextEarnings: known, events: newSymbol ? BarCache.shared.knownEvents(sym) ?? [] : nil)
-        } : nil
-        do {
-            let b = try await BarCache.shared.bars(sym, iv, maxAge: 15, provider: dp)
-            early?.cancel()
-            guard sym == selectedSymbol, iv == interval else { return }   // user moved on
-            var ne = nextEarnings
-            var ev: [ChartEvent]? = nil
-            if sym != barsSymbol || iv != barsInterval {
-                let by = ContinuousClock.now + FirstPaint.extrasLimit
-                if let quoteTask, let q = await FirstPaint.value(of: quoteTask, by: by) { quotes[sym] = q }
-                ne = await FinancialsProvider.shared.knownNextEarnings(sym)
-                if newSymbol { ev = BarCache.shared.knownEvents(sym) }
-                guard sym == selectedSymbol, iv == interval else { return }
+        lastFullBarLoad = Date()
+        await ChartPart.load(sym, iv, new: newView, newSymbol: newSymbol, compares: compareSymbols) { p in
+            guard sym == selectedSymbol, iv == interval else { return false }   // the person moved on
+            let moved = sym != barsSymbol
+            if let b = p.bars {
+                show(b, sym, iv, nextEarnings: moved ? p.nextEarnings : nextEarnings, events: p.events ?? (moved ? [] : nil))
+                error = nil
+                Self.drawTestRanges(self, sym, b)
+            } else if let e = p.error {
+                // The last symbol's bars don't stay up under the new one's name.
+                if moved { show([], sym, iv, nextEarnings: nil, events: []) }
+                error = e
             }
-            show(b, sym, iv, nextEarnings: ne, events: ev ?? (newSymbol ? [] : nil))
-            // Debug: CHARTIZER_DRAW_RANGES=n draws n overlapping date & price ranges on the latest bars (label placement).
-            if let n = ProcessInfo.processInfo.environment["CHARTIZER_DRAW_RANGES"].flatMap(Int.init), drawings[sym]?.isEmpty ?? true, b.count > 60 {
-                for k in 0..<n {
-                    let i0 = b.count - 50 + k * 4, i1 = min(b.count - 1, i0 + 30)
-                    addDrawing(Drawing(tool: .priceRange, a: ChartPoint(time: b[i0].time, price: b[i0].close * (1 - 0.01 * Double(k))),
-                                       b: ChartPoint(time: b[i1].time, price: b[i1].close * (1.05 + 0.005 * Double(k)))))
-                }
-            }
-            // Events that weren't back in time come with their markers when they are (they don't move the view).
-            if let evTask {
-                Task { [weak self] in
-                    guard let e = await evTask.value else { return }
-                    BarCache.shared.note(events: e, sym)
-                    if let self, sym == self.barsSymbol, self.events != e { self.events = e }
-                }
-            }
-            error = nil
-            lastFullBarLoad = Date()
-            if !compareSymbols.isEmpty { Task { await loadCompares() } }
-        } catch {
-            early?.cancel()
-            guard sym == selectedSymbol, iv == interval else { return }   // user moved on: not this chart's error
-            // The last symbol's bars don't stay up under the new one's name.
-            if newSymbol { show([], sym, iv, nextEarnings: nil, events: []) }
-            self.error = error.localizedDescription
+            if let e = p.events { show(barStore, sym, iv, nextEarnings: p.nextEarnings, events: e) }
+            for (s, b) in p.compares where compareSymbols.contains(s) && compareBars[s] != b { compareBars[s] = b }
+            if loading, p.bars != nil || p.error != nil { loading = false }
+            return true
+        }
+        if loading, sym == selectedSymbol, iv == interval { loading = false }
+    }
+
+    /// Debug: CHARTIZER_DRAW_RANGES=n draws n overlapping date & price ranges on the latest bars (label placement).
+    private static func drawTestRanges(_ s: Store, _ sym: String, _ b: [Bar]) {
+        guard let n = ProcessInfo.processInfo.environment["CHARTIZER_DRAW_RANGES"].flatMap(Int.init), s.drawings[sym]?.isEmpty ?? true, b.count > 60 else { return }
+        for k in 0..<n {
+            let i0 = b.count - 50 + k * 4, i1 = min(b.count - 1, i0 + 30)
+            s.addDrawing(Drawing(tool: .priceRange, a: ChartPoint(time: b[i0].time, price: b[i0].close * (1 - 0.01 * Double(k))),
+                                 b: ChartPoint(time: b[i1].time, price: b[i1].close * (1.05 + 0.005 * Double(k)))))
         }
     }
 

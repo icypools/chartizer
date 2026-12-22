@@ -596,7 +596,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         crate::load(state, ui);
     } else if ch["extras"] == true {
         // A volume profile or net volume was added or changed (a reload fetches them after the bars anyway).
-        crate::extras::load_active(state, ui);
+        crate::load::active(state, ui, "extras");
     }
 }
 

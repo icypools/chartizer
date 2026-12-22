@@ -6,8 +6,7 @@
 use crate::{compare, env, load, paint, settings, Shared, Ui};
 use adw::prelude::*;
 use chartizer_core::layouts::{same_setup, GridDivider, GridPreset, GridShares, GridSync, LayoutFile, DEFAULT_LAYOUT_ID};
-use chartizer_core::session::{demo_bars, Session};
-use chartizer_core::{Bar, Interval};
+use chartizer_core::session::Session;
 use chartizer_core::theme::ChartType;
 use gtk::{cairo, gio, glib};
 use serde_json::{json, Value};
@@ -334,75 +333,13 @@ pub fn activate(state: &Shared, ui: &Rc<Ui>, i: usize) {
     crate::undo::rebase(state);
 }
 
-/// Loads chart `i`'s bars (the active chart goes through `load`).
+/// Loads chart `i` (the active chart goes through `load`).
 pub fn load_cell(state: &Shared, ui: &Rc<Ui>, i: usize) {
     if i == state.borrow().grid.active {
         load(state, ui);
-        return;
+    } else {
+        crate::load::chart(state, ui, i, "");
     }
-    let eth = state.borrow().s.prefs.extended_hours;
-    let (symbol, interval, need_events, compares) = {
-        let st = state.borrow();
-        let s = &st.grid.cells[i];
-        let compares = if s.chart.interval == s.interval { s.missing_compares() } else { s.compare_symbols.clone() };
-        (s.symbol.clone(), s.interval, s.events_symbol != s.symbol, compares)
-    };
-    let demo = env("CHARTIZER_DEMO").is_some();
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::spawn_future_local(async move {
-        let (s2, seed) = (symbol.clone(), 42 + i as u64);
-        // Its earnings and dividends too, when the symbol is new to it.
-        // The events load beside the bars and are shown when they arrive: they never hold the chart back.
-        if !demo && need_events {
-            let (state, ui, symbol, s3) = (state.clone(), ui.clone(), symbol.clone(), symbol.clone());
-            glib::spawn_future_local(async move {
-                let evs = crate::ci::blocking(move || chartizer_data::events(&s3)).await.unwrap_or_default();
-                let mut guard = state.borrow_mut();
-                let st = &mut *guard;
-                let a = st.grid.active;
-                let Some(s) = (if i == a { Some(&mut st.s) } else { st.grid.cells.get_mut(i) }) else { return };
-                if s.symbol == symbol {
-                    s.set_events(&symbol, evs, None);
-                    drop(guard);
-                    ui.area.queue_draw();
-                }
-            });
-        }
-        // Its compares with them, off the UI thread too.
-        let r = crate::ci::blocking(move || {
-            let bars = if demo { Ok(demo_bars(600, seed, interval)) } else { chartizer_data::bars(&s2, interval, eth) };
-            let compares = compares
-                .into_iter()
-                .enumerate()
-                .filter_map(|(k, c)| if demo { Some(demo_bars(600, 43 + k as u64, interval)) } else { chartizer_data::bars(&c, interval, eth).ok() }.map(|b| (c, b)))
-                .collect();
-            (bars, compares)
-        })
-        .await;
-        if let Ok((bars, compares)) = r {
-            take_bars(&state, &ui, i, &symbol, interval, Ok::<_, ()>(bars), compares);
-        }
-    });
-}
-
-/// Chart `i` takes the bars (and compares) it asked for, unless it shows another symbol or timeframe by now.
-pub fn take_bars<E, F>(state: &Shared, ui: &Rc<Ui>, i: usize, symbol: &str, interval: Interval, bars: Result<Result<Vec<Bar>, E>, F>, compares: Vec<(String, Vec<Bar>)>) {
-    let Ok(Ok(bars)) = bars else { return };
-    {
-        let mut guard = state.borrow_mut();
-        let st = &mut *guard;
-        let Some(s) = (if i == st.grid.active { Some(&mut st.s) } else { st.grid.cells.get_mut(i) }) else { return };
-        if s.symbol != symbol || s.interval != interval || bars.is_empty() {
-            return;
-        }
-        s.set_bars(bars);
-        crate::zoom::restore(s, i);
-        for (c, b) in compares {
-            s.set_compare_bars(&c, b);
-        }
-    }
-    ui.area.queue_draw();
-    crate::extras::load(state, ui, i);
 }
 
 /// Changes the grid: new charts copy the active one's setup and symbol (as setPreset).

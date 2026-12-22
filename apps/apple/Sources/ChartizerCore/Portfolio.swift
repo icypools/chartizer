@@ -124,7 +124,7 @@ extension Store {
     /// A unique name: "Portfolio", "Portfolio 2"…
     func newPortfolioName(_ base: String = W("portfolio")) -> String { PortfoliosFile.name(base, among: portfolios) }
 
-    /// After portfolios change: the book that data loading reads, cached bars, and a renamed portfolio's symbol wherever
+    /// After portfolios change: the book that data loading reads, and a renamed portfolio's symbol wherever
     /// it's in use.
     func portfoliosChanged(from old: [Portfolio]) {
         PortfolioBook.shared.set(portfolios)
@@ -132,7 +132,6 @@ extension Store {
         for o in old {
             let n = portfolios.first { $0.id == o.id }
             guard n != o else { continue }
-            for s in [o.symbol, o.geoSymbol] + (n.map { [$0.symbol, $0.geoSymbol] } ?? []) { BarCache.shared.remove(symbol: s) }
             if let n, n.symbol != o.symbol {
                 // Renamed: follow it on the chart, in compares and in watchlists.
                 if selectedSymbol == o.symbol { selectedSymbol = n.symbol }

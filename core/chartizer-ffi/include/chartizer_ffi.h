@@ -23,10 +23,6 @@ void cz_chart_free(CzChart *h);
 void cz_chart_set_dark(CzChart *h, int32_t dark);
 char *cz_chart_symbol(CzChart *h);
 char *cz_chart_interval(CzChart *h);
-char *cz_chart_load(CzChart *h, const char *symbol, const char *interval, int32_t demo);
-/* Events a load left loading: wait off the chart's lock (1: some to apply), then apply under it (1: redraw). */
-int32_t cz_chart_events_wait(CzChart *h);
-int32_t cz_chart_events_apply(CzChart *h);
 void cz_chart_set_type(CzChart *h, uint32_t index);
 void cz_chart_set_studies(CzChart *h, const char *shorts);
 void cz_chart_toggle_study(CzChart *h, const char *short_name, int32_t on);
@@ -163,7 +159,6 @@ char *cz_search(const char *query, const char *watchlist, int32_t online);
 char *cz_catalog(void);
 char *cz_quotes(const char *symbols);
 char *cz_display(const char *symbol);
-char *cz_format_price(double v);
 char *cz_watchlists(const char *json, const char *seed);
 char *cz_watchlist_apply(const char *json, const char *op);
 char *cz_uuid(const char *seed);

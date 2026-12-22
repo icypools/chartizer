@@ -10,7 +10,7 @@
 //! give every chart the same prefs), `"reload"` (fetch bars: the symbol or timeframe changed, or compares are
 //! missing), `"watchlists"` / `"layouts"` / `"portfolios"` (the new files' text), `"applyLayout"` (a layout the shell
 //! applies through its own path, grid included), `"extras"` (load what volume profiles / net dollar volume need:
-//! `chartizer_ffi::load_extras` or the `loadExtras` chart command), `"themes"` (themes.json's new text), `"sync"`
+//! `loadPlan` with `"only": "extras"`), `"themes"` (themes.json's new text), `"sync"`
 //! (`{"enabled"}` after set_sync_enabled, `{"reload":[files]}` after sync_now: re-read them), `"grid"` (`{"preset"}`,
 //! `{"select": index}` or `{"sync"}`, applied through the shell's grid). `state` may also carry `"localDir"` (the
 //! settings folder, for the sync tools) and `"grid": {"preset","sync"}` (the window's grid, for the grid tools).

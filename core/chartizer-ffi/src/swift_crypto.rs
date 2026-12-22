@@ -61,11 +61,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             stream::woke();
             Ok(json!({}))
         }
-        // Whether bars loaded `age` seconds ago are still what a new load would bring (pace.rs `bars_final`).
-        "barsFinal" => {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            Ok(json!({ "final": chartizer_data::pace::bars_final(st(&v["symbol"]), v["age"].as_f64().unwrap_or(f64::MAX), now) }))
-        }
         // Seconds until a chart's bars are loaded again ({symbol, interval, age: seconds since the last load}): 0 due,
         // null not at all (pace.rs `bars_due`).
         "barsDue" => {

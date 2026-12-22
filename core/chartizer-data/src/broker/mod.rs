@@ -1014,6 +1014,7 @@ pub fn set_credential(b: BrokerId, c: Option<Creds>) {
     // A new (or no) credential: what the broker answered before says nothing about it (no back-off carried over).
     crate::fresh::with(|t| t.forget(b.title()));
     tokens().clear_prefix(&format!("{}:", b.id()));
+    crate::shelf::sources_changed();
 }
 
 /// Forgets the credential, tokens and any sign-in under way. The shell deletes its secure-store item.
@@ -1092,6 +1093,7 @@ pub fn switch_on(b: BrokerId) {
         }
         h.version += 1;
     });
+    crate::shelf::sources_changed();
 }
 
 /// The brokers a connection switched on since the last call, for a shell that saves prefs.json itself.
@@ -1133,6 +1135,7 @@ pub fn set_order(o: Vec<BrokerId>, off: HashSet<BrokerId>) {
             h.order = o;
             h.off = off;
             h.version += 1;
+            crate::shelf::sources_changed();
         }
     });
 }

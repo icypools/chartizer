@@ -33,7 +33,11 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 ## Areas of the code
 
 - Chart grid (Grid.swift): the live chart (Store state) is the active cell of `liveWindow`; other cells render from
-  `CellFeed` and the shared `BarCache`. Debug hook `CHARTIZER_GRID=RxC`. Per-cell timeframes: `ownInterval`.
+  `CellFeed`. Debug hook `CHARTIZER_GRID=RxC`. Per-cell timeframes: `ownInterval`.
+- Loading a chart (core/chartizer-ffi/src/load.rs): `loadPlan`, `loadFetch`, `loadTake`, again for each `"more"`; the
+  Apple apps, which keep their charts' data in Swift, get the same parts from `chartLoad` (ChartLoad.swift). Bars go
+  through `shelf.rs` (chartizer-data), the one in-memory cache; whatever changes where prices come from calls its
+  `sources_changed`. When bars are due again is `pace::bars_due`.
 - Cache (core/chartizer-data/src/cache.rs, logos.rs): everything the feeds keep goes under `net::cache_dir()`
   (Platform.cacheDir on Apple; Android and Windows pass theirs with `cryptoFeedsLoad`), written with `cache::write`
   (a 200 MB cap, least recently used out, checked on writes) and marked used with `cache::touch`. Keep only what the

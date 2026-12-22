@@ -23,8 +23,8 @@ mod legend;
 mod search;
 mod dates;
 mod draw_tools;
-mod extras;
 mod lists;
+mod load;
 mod logos;
 mod paint;
 mod panel_symbol;
@@ -48,7 +48,7 @@ mod zoom;
 use adw::prelude::*;
 use chartizer_core::chart::AXIS_WIDTH;
 use chartizer_core::format::price_in;
-use chartizer_core::session::{demo_bars, Session};
+use chartizer_core::session::Session;
 use chartizer_core::symbols::display;
 use chartizer_core::theme::ChartType;
 use chartizer_core::watchlist::{self, WatchlistFile};
@@ -73,7 +73,6 @@ pub(crate) struct State {
     s: Session,
     lists: WatchlistFile,
     quotes: HashMap<String, Quote>,
-    loading: u64,
     drag_last: f64,
     /// The other charts in the window, and saved layouts.
     grid: grid::Grid,
@@ -254,157 +253,62 @@ impl Ui {
     }
 }
 
-thread_local! {
-    /// When each window's chart last took a full set of bars (by its state's address).
-    static LOADED_AT: RefCell<std::collections::HashMap<usize, std::time::Instant>> = RefCell::new(Default::default());
-}
-
-/// An intraday chart whose market is open takes fresh bars a minute after its last load (volumes, corrections and
-/// bars the live price didn't make), without the "loading…" text and keeping the view. Called on a chart tick, so
-/// nothing runs while prices stand still.
-pub(crate) fn reload_if_stale(state: &Shared, ui: &Rc<Ui>) {
-    let key = Rc::as_ptr(state) as usize;
-    let (symbol, interval, eth, token) = {
-        let st = state.borrow();
-        (st.s.symbol.clone(), st.s.interval, st.s.prefs.extended_hours, st.loading)
-    };
-    let Some(age) = LOADED_AT.with(|l| l.borrow().get(&key).map(|t| t.elapsed().as_secs_f64())) else { return };
-    if env("CHARTIZER_DEMO").is_some() || chartizer_data::pace::bars_due(&symbol, interval, age, chartizer_data::net::now()) != Some(0.0) {
-        return;
-    }
-    LOADED_AT.with(|l| l.borrow_mut().insert(key, std::time::Instant::now()));
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::spawn_future_local(async move {
-        let s2 = symbol.clone();
-        let Ok(Ok(bars)) = gio::spawn_blocking(move || chartizer_data::bars(&s2, interval, eth)).await else { return };
-        let mut st = state.borrow_mut();
-        if st.loading != token || st.s.symbol != symbol || st.s.interval != interval || bars.is_empty() {
-            return;
-        }
-        st.s.set_bars(bars);
-        drop(st);
-        ui.empty.set_visible(false);
-        ui.area.queue_draw();
-    });
-}
-
-/// The empty chart's message (the Mac's): shown only while the single chart has no bars.
-fn show_empty(ui: &Ui, st: &State, failed: Option<&str>) {
-    let none = st.s.chart.bars.is_empty() && st.grid.preset.count() <= 1;
-    match failed {
-        Some(why) => {
-            ui.empty.set_icon_name(Some("network-offline-symbolic"));
-            ui.empty.set_title(crate::w("couldntLoad"));
-            ui.empty.set_description(Some(&glib::markup_escape_text(why)));
-        }
-        None => {
-            ui.empty.set_icon_name(Some("system-search-symbolic"));
-            ui.empty.set_title(crate::w("typeASymbol"));
-            ui.empty.set_description(None);
-        }
-    }
-    ui.empty.set_visible(none && (failed.is_some() || st.s.symbol.is_empty()));
-}
-
 pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
     grid::follow(state, ui);
     feeds::sync(state);
     toolbar::refresh(state, ui);
     // The chart's symbol is kept live whether or not the watchlist has it.
     lists::stream_set(state, ui);
-    LOADED_AT.with(|l| l.borrow_mut().insert(Rc::as_ptr(state) as usize, std::time::Instant::now()));
-    let (symbol, interval, token, cell) = {
-        let mut st = state.borrow_mut();
-        st.loading += 1;
-        (st.s.symbol.clone(), st.s.interval, st.loading, st.grid.active)
+    let (symbol, interval) = {
+        let st = state.borrow();
+        (st.s.symbol.clone(), st.s.interval)
     };
     ui.legend.set_text(&format!("{}  ·  {}   {}", display(&symbol), interval.name(), w("loading")));
     ui.empty.set_visible(false);
     // The tab's title: its chart's symbol.
     ui.page().set_title(&display(&symbol));
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::spawn_future_local(async move {
-        let demo = env("CHARTIZER_DEMO").is_some();
-        let s2 = symbol.clone();
-        let eth = state.borrow().s.prefs.extended_hours;
-        let res = crate::ci::blocking(move || if demo { Ok(demo_bars(600, 42, interval)) } else { chartizer_data::bars(&s2, interval, eth) }).await;
-        // Another chart was made the active one meanwhile: the bars are for the one that asked.
-        if state.borrow().grid.active != cell {
-            grid::take_bars(&state, &ui, cell, &symbol, interval, res, vec![]);
-            return;
-        }
-        let mut st = state.borrow_mut();
-        if st.loading != token {
-            return; // another symbol or timeframe was picked meanwhile
-        }
-        let mut fetch_extras = false;
-        let mut failed = None;
-        match res {
-            Ok(Ok(bars)) if !bars.is_empty() => {
-                st.s.set_bars(bars);
-                let i = st.grid.active;
-                zoom::restore(&mut st.s, i);
-                fetch_extras = true;
+    load::active(state, ui, "");
+}
+
+/// Debug hooks and the screenshot once a chart is loaded (CI).
+fn debug_loaded(state: &Shared, ui: &Rc<Ui>) {
+    // CHARTIZER_EXT_LINE=1 gives the chart an after-hours quote (the extended-hours price line).
+    if env("CHARTIZER_EXT_LINE").is_some() {
+        state.borrow_mut().s.command(&json!({"cmd":"demoExtended"}));
+    }
+    scale::debug_hook(state, ui);
+    series::debug_hook(state, ui);
+    if env("CHARTIZER_EVENTS").as_deref() == Some("card") {
+        let (state, ui) = (state.clone(), ui.clone());
+        crate::ci::after(std::time::Duration::from_millis(900), move || events::debug_card(&state, &ui));
+    }
+    // Debug hook: CHARTIZER_DRAW_DEMO places one of each favorite drawing tool (CI screenshots).
+    if env("CHARTIZER_DRAW_DEMO").is_some() {
+        let (state, ui) = (state.clone(), ui.clone());
+        crate::ci::after(std::time::Duration::from_millis(800), move || {
+            state.borrow_mut().s.command(&json!({"cmd":"demoDrawings"}));
+            if let Some(f) = ui.refresh_tools.borrow().as_ref() {
+                f();
             }
-            Ok(Ok(_)) => {
-                ui.toast.add_toast(crate::toast(&chartizer_core::words::named("noDataFor", &display(&symbol))));
-                failed = Some(chartizer_core::words::named("noDataFor", &display(&symbol)));
-            }
-            Ok(Err(e)) => {
-                ui.toast.add_toast(crate::toast(&format!("{}: {e}", display(&symbol))));
-                failed = Some(e.to_string());
-                // Offline or blocked: show generated bars so the chart is never blank in a screenshot.
-                if env("CHARTIZER_SCREENSHOT").is_some() {
-                    st.s.set_bars(demo_bars(600, 42, interval));
-                    fetch_extras = true;
-                }
-            }
-            Err(_) => {}
+            ui.area.queue_draw();
+        });
+    }
+    ci::loaded();
+    if let Some(path) = env("CHARTIZER_SCREENSHOT") {
+        // Once settled (ci.rs: the loads and debug hooks started by this one done, then a second without any);
+        // CHARTIZER_SCREENSHOT_DELAY=ms: at least that long after the bars.
+        thread_local! {
+            static SCHEDULED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         }
-        legend::show(&ui, &st.s);
-        show_empty(&ui, &st, failed.as_deref());
-        drop(st);
-        ui.area.queue_draw();
-        if fetch_extras {
-            extras::load_active(&state, &ui);
-        }
-        scale::refresh(&state, &ui);
-        scale::debug_hook(&state, &ui);
-        series::debug_hook(&state, &ui);
-        compare::fetch(&state, &ui);
-        events::fetch(&state, &ui);
-        if env("CHARTIZER_EVENTS").as_deref() == Some("card") {
-            let (state, ui) = (state.clone(), ui.clone());
-            crate::ci::after(std::time::Duration::from_millis(900), move || events::debug_card(&state, &ui));
-        }
-        // Debug hook: CHARTIZER_DRAW_DEMO places one of each favorite drawing tool (CI screenshots).
-        if env("CHARTIZER_DRAW_DEMO").is_some() {
-            let (state, ui) = (state.clone(), ui.clone());
-            crate::ci::after(std::time::Duration::from_millis(800), move || {
-                state.borrow_mut().s.command(&json!({"cmd":"demoDrawings"}));
-                if let Some(f) = ui.refresh_tools.borrow().as_ref() {
-                    f();
-                }
-                ui.area.queue_draw();
+        if !SCHEDULED.with(|s| s.replace(true)) {
+            let min = std::time::Duration::from_millis(env("CHARTIZER_SCREENSHOT_DELAY").and_then(|d| d.parse().ok()).unwrap_or(0));
+            let (ui2, t0) = (ui.clone(), std::time::Instant::now());
+            ci::when_settled(std::time::Duration::from_millis(1000), std::time::Duration::from_secs(60), move || {
+                let rest = min.saturating_sub(t0.elapsed());
+                glib::timeout_add_local_once(rest, move || screenshot(&ui2, &path));
             });
         }
-        ci::loaded();
-        if let Some(path) = env("CHARTIZER_SCREENSHOT") {
-            // Once settled (ci.rs: the loads and debug hooks started by this one done, then a second without any);
-            // CHARTIZER_SCREENSHOT_DELAY=ms: at least that long after the bars.
-            thread_local! {
-                static SCHEDULED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-            }
-            if !SCHEDULED.with(|s| s.replace(true)) {
-                let min = std::time::Duration::from_millis(env("CHARTIZER_SCREENSHOT_DELAY").and_then(|d| d.parse().ok()).unwrap_or(0));
-                let (ui2, t0) = (ui.clone(), std::time::Instant::now());
-                ci::when_settled(std::time::Duration::from_millis(1000), std::time::Duration::from_secs(60), move || {
-                    let rest = min.saturating_sub(t0.elapsed());
-                    glib::timeout_add_local_once(rest, move || screenshot(&ui2, &path));
-                });
-            }
-        }
-    });
+    }
 }
 
 /// Saves the window as a PNG and quits. A capture that comes back empty (the window not mapped or not sized yet, no
@@ -573,7 +477,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     if let Some(i) = env("CHARTIZER_INTERVAL").and_then(|s| Interval::from_name(&s)) {
         s.interval = i;
     }
-    let state: Shared = Rc::new(RefCell::new(State { s, lists: load_lists(), quotes: HashMap::new(), loading: 0, drag_last: 0.0, drag_drawing: false, drag_scale: None, drag_pane: false, grid: grid::Grid::default() }));
+    let state: Shared = Rc::new(RefCell::new(State { s, lists: load_lists(), quotes: HashMap::new(), drag_last: 0.0, drag_drawing: false, drag_scale: None, drag_pane: false, grid: grid::Grid::default() }));
     settings::load(&state);
     prefs::load(&state);
     portfolios::init();

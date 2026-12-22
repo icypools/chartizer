@@ -172,7 +172,7 @@ pub struct Session {
     pub compare_bars: std::collections::HashMap<String, Vec<Bar>>,
     compare_interval: Option<Interval>,
     /// Compares whose bars failed to load at `compare_interval`, with the error (the chip says so, not "loading…").
-    pub(crate) compare_errors: std::collections::HashMap<String, String>,
+    pub compare_errors: std::collections::HashMap<String, String>,
     /// The % scale was switched on by the first compare (and goes off with the last).
     /// Comparing switched the scale to % (it goes back when the last compare goes).
     pub percent_from_compare: bool,
@@ -196,6 +196,8 @@ pub struct Session {
     pub(crate) net_volume_at: HashMap<String, f64>,
     /// A load under way: the chart's symbol and timeframe when it began, and the ones it brings (`wanted`).
     wants: Option<(String, Interval, String, Interval)>,
+    /// When its bars were last asked for (seconds since 1970).
+    pub asked_at: f64,
     /// The first bar in view the visible-range VWAPs were last computed from.
     pub(crate) vwap_from: Option<usize>,
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
@@ -275,6 +277,7 @@ impl Session {
             fine_at: HashMap::new(),
             net_volume_at: HashMap::new(),
             wants: None,
+            asked_at: 0.0,
             vwap_from: None,
             net_volume: HashMap::new(),
             scale_drag: None,
@@ -2062,6 +2065,11 @@ impl Session {
     }
 
     /// The symbol and timeframe bars belong to.
+    /// Whether the bars on the chart are `symbol`'s at `interval`.
+    pub fn shows(&self, symbol: &str, interval: Interval) -> bool {
+        !self.chart.bars.is_empty() && self.bars_for == format!("{symbol}|{}", interval.name())
+    }
+
     fn bars_key(&self) -> String {
         format!("{}|{}", self.symbol, self.interval.name())
     }

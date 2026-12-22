@@ -110,84 +110,6 @@ pub extern "C" fn cz_chart_interval(h: *mut Session) -> *mut c_char {
     out(with(h, |c| c.interval.name().to_string()).unwrap_or_default())
 }
 
-/// Fetches and shows `symbol` at `interval` ("D", "1h", …; empty keeps the current one). Blocks, the chart's lock held
-/// by the caller all the while: a shell with a window uses load.rs's three steps. Returns null on success, else an error
-/// message (to free). `demo`: generated bars instead of the network.
-#[no_mangle]
-pub extern "C" fn cz_chart_load(h: *mut Session, symbol: *const c_char, interval: *const c_char, demo: i32) -> *mut c_char {
-    let ask = serde_json::json!({"symbol": s(symbol), "interval": s(interval), "demo": demo != 0});
-    let r = with(h, |c| {
-        let plan = load::plan(c, &ask);
-        load::take(h as usize, c, &load::fetch(&serde_json::json!({"plan": plan})))
-    });
-    match r.as_ref().and_then(|r| r["error"].as_str()) {
-        None => std::ptr::null_mut(),
-        Some(e) => out(e.to_string()),
-    }
-}
-
-/// Events still loading when their chart took its bars: the shell picks them up with cz_chart_events_wait (off its
-/// lock) and cz_chart_events_apply (under it) and redraws.
-pub(crate) fn hold_events(h: usize, symbol: String, job: std::thread::JoinHandle<Vec<chartizer_core::events::ChartEvent>>) {
-    if let Ok(mut g) = PENDING_EVENTS.lock() {
-        g.put(h, (symbol, job));
-    }
-}
-
-type EventsJob = (String, std::thread::JoinHandle<Vec<chartizer_core::events::ChartEvent>>);
-static PENDING_EVENTS: std::sync::Mutex<Vec<(usize, EventsJob)>> = std::sync::Mutex::new(Vec::new());
-static READY_EVENTS: std::sync::Mutex<Vec<(usize, String, Vec<chartizer_core::events::ChartEvent>)>> = std::sync::Mutex::new(Vec::new());
-
-trait Keyed<V> {
-    fn put(&mut self, k: usize, v: V);
-    fn take_key(&mut self, k: usize) -> Option<V>;
-}
-
-impl Keyed<EventsJob> for Vec<(usize, EventsJob)> {
-    fn put(&mut self, k: usize, v: EventsJob) {
-        self.retain(|(x, _)| *x != k);
-        self.push((k, v));
-    }
-    fn take_key(&mut self, k: usize) -> Option<EventsJob> {
-        let i = self.iter().position(|(x, _)| *x == k)?;
-        Some(self.remove(i).1)
-    }
-}
-
-/// Waits for the events a load left loading (a new symbol's earnings and dividends), without touching the chart:
-/// call it off the chart's lock after cz_chart_load. 1 when there are events to apply, else 0.
-#[no_mangle]
-pub extern "C" fn cz_chart_events_wait(h: *mut Session) -> i32 {
-    let job = PENDING_EVENTS.lock().ok().and_then(|mut g| g.take_key(h as usize));
-    let Some((sym, t)) = job else { return 0 };
-    let ev = t.join().unwrap_or_default();
-    if let Ok(mut g) = READY_EVENTS.lock() {
-        g.retain(|(k, _, _)| *k != h as usize);
-        g.push((h as usize, sym, ev));
-    }
-    1
-}
-
-/// Shows the events cz_chart_events_wait waited for (under the chart's lock), if the chart still shows that symbol.
-/// 1 when they changed the chart (redraw), else 0.
-#[no_mangle]
-pub extern "C" fn cz_chart_events_apply(h: *mut Session) -> i32 {
-    let ready = READY_EVENTS.lock().ok().and_then(|mut g| {
-        let i = g.iter().position(|(k, _, _)| *k == h as usize)?;
-        Some(g.remove(i))
-    });
-    let Some((_, sym, ev)) = ready else { return 0 };
-    with(h, |c| {
-        if c.symbol == sym {
-            c.set_events(&sym, ev, None);
-            1
-        } else {
-            0
-        }
-    })
-    .unwrap_or(0)
-}
-
 #[no_mangle]
 pub extern "C" fn cz_chart_set_type(h: *mut Session, index: u32) {
     with(h, |c| {
@@ -259,25 +181,12 @@ pub unsafe extern "C" fn cz_grid_sync(charts: *const *mut Session, n: usize, act
 pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut c_char {
     let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
     out(with(h, |c| {
-        // Commands that fetch (and so block): the shells call them off the UI thread.
-        if v["cmd"] == "loadCompares" {
-            load::load_compares(c, v["demo"].as_bool().unwrap_or(false));
-            return c.command(&serde_json::json!({"cmd": "compares"})).to_string();
-        }
-        // What the volume profiles and net dollar volume need beyond the bars (after adding one of them).
-        if v["cmd"] == "loadExtras" {
-            if v["refresh"].as_bool() == Some(true) {
-                c.forget_extras();
-            }
-            let loaded = load_extras(c, v["demo"].as_bool().unwrap_or(false));
-            return serde_json::json!({"loaded": loaded}).to_string();
-        }
         // A load's first and last step (load.rs).
         if v["cmd"] == "loadPlan" {
             return load::plan(c, &v).to_string();
         }
         if v["cmd"] == "loadTake" {
-            return load::take(h as usize, c, &v).to_string();
+            return load::take(c, &v).to_string();
         }
         // What "fetchExtras" fetched off the UI thread.
         if v["cmd"] == "takeExtras" {
@@ -300,7 +209,6 @@ pub extern "C" fn cz_control(h: *mut Session, json: *const c_char) -> *mut c_cha
     out(control::run(session, &v).to_string())
 }
 
-/// Fetches the compare symbols not loaded for this timeframe yet, in parallel (generated bars for demos).
 static HELD_EXTRAS: std::sync::Mutex<std::collections::BTreeMap<u64, chartizer_core::session::Extras>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Keeps fetched extras for the chart that asked, by ticket (the last 16: a chart that closed never takes its own).
@@ -314,18 +222,6 @@ pub(crate) fn hold_extras(e: chartizer_core::session::Extras) -> u64 {
         }
     }
     t
-}
-
-/// Fetches what the chart's studies need beside the bars (`Session::extras_request`); false when nothing was needed.
-pub fn load_extras(c: &mut Session, demo: bool) -> bool {
-    match c.extras_request() {
-        Some(req) => {
-            let e = chartizer_data::extras::fetch(&req, demo);
-            c.set_extras(e);
-            true
-        }
-        None => false,
-    }
 }
 
 /// Stateless helpers as JSON in, JSON out, so new ones don't grow the ABI: `{"fn":"gridPresets"}`,
@@ -693,7 +589,7 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
 /// Portfolios (portfolios.json's text is `file`, in the Swift app's shape; see `chartizer_core::portfolios`).
 ///
 /// - `{"fn":"setPortfolios","file"}` → `{"count","symbols":["PF:…"]}`: the portfolios "PF:NAME" / "PFGEO:NAME" chart
-///   (through `cz_chart_load`, compares and `cz_quotes`). Call at launch and whenever the file changes.
+///   (through the charts' loads and `cz_quotes`). Call at launch and whenever the file changes.
 /// - `{"fn":"portfolioView","file","id"?|"symbol"?,"draft"?,"fetch"?}` → `portfolios::view` (the editor's content),
 ///   or `{"error"}`. `draft`: an unsaved portfolio in the Swift shape to show instead. `fetch` true blocks: builds the
 ///   daily series of every portfolio not built yet (gains, "now") and asks for quotes of holdings whose currency isn't
@@ -963,12 +859,6 @@ pub extern "C" fn cz_display(symbol: *const c_char) -> *mut c_char {
     out(chartizer_core::symbols::display(&s(symbol)))
 }
 
-/// A price formatted as the apps show it.
-#[no_mangle]
-pub extern "C" fn cz_format_price(v: f64) -> *mut c_char {
-    out(chartizer_core::format::fmt(v))
-}
-
 /// watchlists.json as stored (`json`, may be empty or invalid), or the first-run lists. `seed`: 16 random bytes
 /// for a new list's id, as 32 hex digits.
 #[no_mangle]
@@ -1073,17 +963,25 @@ mod tests {
 
     #[test]
     fn round_trip() {
+        use serde_json::{json, Value};
         let _state = crate::test_state();
         let h = cz_chart_new(0);
-        let iv = CString::new("D").unwrap();
-        let sym = CString::new("spy").unwrap();
-        assert!(cz_chart_load(h, sym.as_ptr(), iv.as_ptr(), 1).is_null());
+        let run = |v: Value| {
+            let t = CString::new(v.to_string()).unwrap();
+            let r = cz_chart_command(h, t.as_ptr());
+            let v: Value = serde_json::from_str(unsafe { CStr::from_ptr(r) }.to_str().unwrap()).unwrap();
+            cz_free(r);
+            v
+        };
+        let plan = run(json!({"cmd": "loadPlan", "symbol": "spy", "interval": "D", "demo": true}));
+        let got = call(&json!({"fn": "loadFetch", "plan": plan}));
+        assert_eq!(run(json!({"cmd": "loadTake", "ticket": got["ticket"]})), json!({"error": null}));
         let st = CString::new("BB,RSI").unwrap();
         cz_chart_set_studies(h, st.as_ptr());
         let r = cz_chart_render(h, 800.0, 500.0);
-        let json = unsafe { CStr::from_ptr(r) }.to_str().unwrap().to_string();
+        let ops = unsafe { CStr::from_ptr(r) }.to_str().unwrap().to_string();
         cz_free(r);
-        assert!(json.starts_with("[{\"k\":\"f\""));
+        assert!(ops.starts_with("[{\"k\":\"f\""));
         let w = cz_watchlists(std::ptr::null(), std::ptr::null());
         assert!(unsafe { CStr::from_ptr(w) }.to_str().unwrap().contains("###INDICES"));
         let op = CString::new(r#"{"op":"add","symbol":"intc"}"#).unwrap();

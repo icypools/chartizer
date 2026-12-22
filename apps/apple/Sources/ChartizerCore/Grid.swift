@@ -4,7 +4,7 @@ import SwiftUI
 // (symbol, timeframe, chart type, indicators, averages, compares, scale toggles), stored as a ChartLayout.
 // One cell in the app is "live": it is driven by the Store's chart state, so the top bar, watchlist clicks, the
 // drawing tools and AI control act on it. Clicking another cell (or focusing another window) makes that one live.
-// The other cells draw from a CellFeed. Every chart reads bars through one shared BarCache, so charts on the same
+// The other cells draw from a CellFeed. Every chart loads through the core (ChartLoad.swift), so charts on the same
 // symbol and timeframe share one bar array and one download, and crypto ticks come from the one shared websocket.
 // Saved in windows.json with the other local settings. The default is one window with one chart.
 
@@ -99,139 +99,6 @@ enum WindowsFile {
 // MARK: - Shared bar cache
 
 /// One download per symbol and timeframe, shared by every chart in every window.
-@MainActor final class BarCache {
-    static let shared = BarCache()
-    private struct Entry { var bars: [Bar]; var at: Date; var used: Date }
-    private var entries: [String: Entry] = [:]
-    private var inflight: [String: Task<[Bar], Error>] = [:]
-    private var eventCache: [String: [ChartEvent]] = [:]
-    private var eventsInflight: [String: Task<[ChartEvent], Never>] = [:]
-    private let limit = 80
-    /// Reload, or another data source: bars loaded before then aren't final whatever the market.
-    var trustedFrom = Date.distantPast
-
-    private func key(_ s: String, _ iv: Interval) -> String {
-        let eth = iv.isIntraday && LocalPrefs.shared.bool("chart.eth")
-        return "\(s)|\(iv.rawValue)|\(eth)"
-    }
-
-    func peek(_ s: String, _ iv: Interval) -> [Bar]? { entries[key(s, iv)]?.bars }
-
-    /// Forget every timeframe of a symbol (its data source changed).
-    func remove(symbol s: String) { entries = entries.filter { !$0.key.hasPrefix("\(s)|") } }
-
-    func put(_ s: String, _ iv: Interval, _ bars: [Bar]) {
-        entries[key(s, iv)] = Entry(bars: bars, at: Date(), used: Date())
-        trim()
-    }
-
-    /// Cached bars if younger than `maxAge`, else one fetch shared by everyone asking at the same time.
-    func bars(_ s: String, _ iv: Interval, maxAge: TimeInterval, provider: DataProvider) async throws -> [Bar] {
-        let k = key(s, iv)
-        if let e = entries[k], case let age = Date().timeIntervalSince(e.at),
-           age <= maxAge || maxAge > 0 && e.at > trustedFrom && RustCore.barsFinal(s, age: age) { entries[k]?.used = Date(); return e.bars }
-        if let t = inflight[k] { return try await t.value }
-        let t = Task { try await provider.bars(symbol: s, interval: iv) }
-        inflight[k] = t
-        defer { inflight[k] = nil }
-        let b = try await t.value
-        entries[k] = Entry(bars: b, at: Date(), used: Date())
-        trim()
-        return b
-    }
-
-    func knownEvents(_ s: String) -> [ChartEvent]? { eventCache[s] }
-    func note(events: [ChartEvent], _ s: String) { eventCache[s] = events }
-
-    func events(_ s: String, provider: DataProvider) async -> [ChartEvent] {
-        if let e = eventCache[s] { return e }
-        if let t = eventsInflight[s] { return await t.value }
-        let t = Task { (try? await provider.events(symbol: s)) ?? [] }
-        eventsInflight[s] = t
-        let e = await t.value
-        eventsInflight[s] = nil
-        eventCache[s] = e
-        return e
-    }
-
-    private func trim() {
-        guard entries.count > limit else { return }
-        for (k, _) in entries.sorted(by: { $0.value.used < $1.value.used }).prefix(entries.count - limit) { entries[k] = nil }
-    }
-}
-
-/// Data for a chart that isn't the live one.
-@MainActor @Observable final class CellFeed {
-    var bars: [Bar] = []
-    var events: [ChartEvent] = []
-    var compareBars: [String: [Bar]] = [:]
-    var symbol = ""
-    /// The timeframe of `bars`, and the next earnings date known when the symbol opened (FirstPaint).
-    var interval: Interval?
-    var nextEarnings: Date?
-    var error: String?
-    var loading = false
-    @ObservationIgnored var key = ""
-    @ObservationIgnored var loadedAt = Date.distantPast
-
-    func load(_ c: ChartLayout, provider: DataProvider, force: Bool = false) async {
-        guard let sym = c.symbol, !sym.isEmpty else { bars = []; return }
-        let iv = c.interval
-        let k = "\(sym)|\(iv.rawValue)|\((c.compares ?? []).joined(separator: ","))"
-        let fresh = Date().timeIntervalSince(loadedAt) < (iv.isIntraday ? 55 : 600)
-        if k == key && fresh && !force { return }
-        let newSymbol = sym != symbol
-        let newView = newSymbol || iv != interval || bars.isEmpty
-        if k != key {
-            key = k
-            if bars.isEmpty { loading = true }
-            compareBars = compareBars.filter { (c.compares ?? []).contains($0.key) }
-        }
-        loadedAt = Date()
-        defer { loading = false }
-        var ev: [ChartEvent]? = nil
-        // One paint for a new symbol or timeframe, as the live chart (FirstPaint).
-        let evTask: Task<[ChartEvent]?, Never>? = newSymbol ? Task { await BarCache.shared.events(sym, provider: provider) } : nil
-        let early: Task<Void, Never>? = newView ? Task { [weak self] in
-            try? await Task.sleep(for: FirstPaint.holdLimit)
-            guard !Task.isCancelled, let cached = BarCache.shared.peek(sym, iv) else { return }
-            let known = await FinancialsProvider.shared.knownNextEarnings(sym)
-            guard !Task.isCancelled, let self, self.key == k, sym != self.symbol || iv != self.interval else { return }
-            self.show(cached, sym, iv, nextEarnings: known, events: newSymbol ? BarCache.shared.knownEvents(sym) ?? [] : nil)
-        } : nil
-        do {
-            let b = try await BarCache.shared.bars(sym, iv, maxAge: force ? 0 : 50, provider: provider)
-            early?.cancel()
-            guard key == k else { return }
-            var ne = nextEarnings
-            if sym != symbol || iv != interval {
-                ne = await FinancialsProvider.shared.knownNextEarnings(sym)
-                if newSymbol { ev = BarCache.shared.knownEvents(sym) }
-                guard key == k else { return }
-            }
-            show(b, sym, iv, nextEarnings: ne, events: ev ?? (newSymbol ? [] : nil))
-            error = nil
-        } catch {
-            early?.cancel()
-            if key == k { self.error = error.localizedDescription }
-        }
-        if let evTask, ev == nil {
-            let e = await evTask.value ?? []
-            if key == k, symbol == sym { events = e }
-        }
-        for s in c.compares ?? [] {
-            let b = (try? await BarCache.shared.bars(s, iv, maxAge: 50, provider: provider)) ?? []
-            if key == k { compareBars[s] = b }
-        }
-    }
-
-    /// The cell's bars, symbol and opening extras in one change, so the chart draws them once.
-    private func show(_ b: [Bar], _ sym: String, _ iv: Interval, nextEarnings ne: Date?, events ev: [ChartEvent]?) {
-        bars = b; symbol = sym; interval = iv; nextEarnings = ne
-        if let ev { events = ev }
-    }
-}
-
 // MARK: - Store: windows, cells, sync
 
 extension Store {
@@ -278,7 +145,10 @@ extension Store {
         if let cs = c.compares, cs != compareSymbols { compareSymbols = cs; compareBars = [:] }
         logScale = c.logScale; percentScale = c.percentScale; inverted = c.inverted; autoScale = c.autoScale
         if let s = c.symbol, s != selectedSymbol {
-            if let b = BarCache.shared.peek(s, c.interval) { bars = b; barsSymbol = s; barsInterval = c.interval; events = []; nextEarnings = cellFeeds[c.id]?.nextEarnings }
+            // Its own bars stay up while they are loaded again.
+            if let w = windowIndex(liveWindow), let f = cellFeeds[chartWindows[w].cellIDs[chartWindows[w].active]], f.symbol == s, f.interval == c.interval {
+                bars = f.bars; barsSymbol = s; barsInterval = c.interval; events = f.events; nextEarnings = f.nextEarnings; compareBars = f.compareBars
+            }
             selectedSymbol = s
         }
         interval = c.interval
@@ -305,7 +175,7 @@ extension Store {
         (st.outer, st.inner) = ChartWindowState.equalShares(p)
         chartWindows[w] = st
         if id == liveWindow, st.active != oldActive { applyCell(st.cells[st.active]) }
-        for (k, cid) in st.cellIDs.enumerated() where !isLive(id, k) { Task { await feed(cid).load(st.cells[k], provider: dataProvider) } }
+        for (k, cid) in st.cellIDs.enumerated() where !isLive(id, k) { Task { await feed(cid).load(st.cells[k]) } }
         scheduleGridSave()
         showLive()
     }
@@ -334,7 +204,7 @@ extension Store {
         for k in chartWindows[w].cells.indices where k != chartWindows[w].active && chartWindows[w].cells[k].symbol != s {
             chartWindows[w].cells[k].symbol = s
             let c = chartWindows[w].cells[k], cid = chartWindows[w].cellIDs[k]
-            Task { await feed(cid).load(c, provider: dataProvider) }
+            Task { await feed(cid).load(c) }
         }
         scheduleGridSave()
     }
@@ -376,7 +246,7 @@ extension Store {
             applyingCell = true; interval = iv; applyingCell = false
         } else {
             let c = chartWindows[w].cells[k], cid = chartWindows[w].cellIDs[k]
-            Task { await feed(cid).load(c, provider: dataProvider) }
+            Task { await feed(cid).load(c) }
         }
     }
 
@@ -399,7 +269,7 @@ extension Store {
         if isLive(chartWindows[w].id, cell) { selectedSymbol = sym; return }
         chartWindows[w].cells[cell].symbol = sym
         let c = chartWindows[w].cells[cell], cid = chartWindows[w].cellIDs[cell]
-        Task { await feed(cid).load(c, provider: dataProvider) }
+        Task { await feed(cid).load(c) }
         showLive()
         scheduleGridSave()
     }
@@ -423,7 +293,7 @@ extension Store {
                 keep.insert(cid)
                 guard !isLive(st.id, k), !hiddenWindows.contains(st.id) else { continue }
                 let c = st.cells[k]
-                Task { await feed(cid).load(c, provider: dataProvider) }
+                Task { await feed(cid).load(c) }
             }
         }
         for k in cellFeeds.keys where !keep.contains(k) { cellFeeds[k] = nil }
@@ -492,7 +362,7 @@ extension Store {
         let own = Set((g.ownInterval ?? []).filter { st.cellIDs.indices.contains($0) }.map { st.cellIDs[$0] })
         st.ownInterval = own.isEmpty ? nil : own
         chartWindows[w] = st
-        for (k, cid) in st.cellIDs.enumerated() where k != st.active { Task { await feed(cid).load(st.cells[k], provider: dataProvider) } }
+        for (k, cid) in st.cellIDs.enumerated() where k != st.active { Task { await feed(cid).load(st.cells[k]) } }
         scheduleGridSave()
     }
 
@@ -756,7 +626,7 @@ struct GridCellView: View {
         }
         .simultaneousGesture(TapGesture().onEnded { store.activate(window: windowID, cell: index) })
         .task(id: "\(cellID)-\(cell?.symbol ?? "")-\((cell?.interval ?? store.interval).rawValue)-\(isLive)") {
-            if !isLive, let c = cell { await feed.load(c, provider: store.dataProvider) }
+            if !isLive, let c = cell { await feed.load(c) }
         }
     }
 

@@ -216,37 +216,27 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         refresh()
     }
 
-    /** Bumped when a chart's symbol ticks (Stream.kt), the symbols the charts show, and when the chart last took a
-     *  full set of bars. */
+    /** Bumped when a chart's symbol ticks (Stream.kt), and the symbols the charts show. */
     var chartTicks by mutableIntStateOf(0)
     var chartSymbols = listOf<String>()
-    private var barsLoadedAt = System.currentTimeMillis()
 
-    /** An intraday chart whose market is open takes fresh bars a minute after its last load, without the loading
-     *  state and keeping the view. */
+    /** Bars whose time has come (the core's rule, pace.rs `bars_due`), on every chart, without the loading state and
+     *  keeping the view. */
     private var reloadAsked = false
     suspend fun reloadIfStale() {
         if (loading || reloadAsked) return
-        val age = (System.currentTimeMillis() - barsLoadedAt) / 1000.0
-        val h = handle
-        val iv = interval
         reloadAsked = true
-        Ci.io {
-            val sym = lock.withLock { Core.take(Core.lib.cz_chart_symbol(h)) ?: "" }
-            // The core's rule (pace.rs `bars_due`): an intraday chart in an open market, a minute after its last load.
-            val due = call(JSONObject().put("fn", "swift.barsDue").put("symbol", sym).put("interval", iv).put("age", age))?.let { JSONObject(it) }
-            if (due != null && !due.isNull("in") && due.optDouble("in") == 0.0 && h == handle && !loading) {
-                barsLoadedAt = System.currentTimeMillis()
-                loadChart(h, "", "", false)
-            }
+        for (h in cells.toList()) {
+            val r = Ci.io { loadChart(h, "", "", false, "due") }
+            if (r.stale) continue
+            refresh()
+            loadRest(h, r.more)
         }
         reloadAsked = false
-        refresh()
     }
 
     suspend fun load(symbol: String?, iv: String?, demo: Boolean) {
         loading = true
-        barsLoadedAt = System.currentTimeMillis()
         if (symbol != null) selectedSeries = null
         if (iv != null) interval = iv
         val h = handle
@@ -258,7 +248,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         if (h != handle) {
             loading = false
             refresh()
-            loadEventsAfter(h)
+            loadRest(h, r.more)
             return
         }
         error = r.error
@@ -266,30 +256,42 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         cmd("compares")?.let { compares = JSONObject(it) }
         refresh()
         if (symbol != null || iv != null) followActive(demo, kotlinx.coroutines.MainScope())
-        loadEventsAfter(h)
+        loadRest(h, r.more)
     }
 
-    class LoadResult(val stale: Boolean, val error: String?)
+    /** What one step of a load did. Stale: the chart moved on meanwhile (or there was nothing to do) and nothing
+     *  changed. `more`: a later part to run `loadRest` for. */
+    class LoadResult(val stale: Boolean, val error: String? = null, val more: Long? = null)
 
     /** Loads a chart in the core's three steps (load.rs): the lock is held only to ask what to fetch and to take it, never
-     *  while the network answers. `only`: "compares" or "extras", the ones not loaded yet. Stale: the chart moved on
-     *  meanwhile and nothing changed. Blocks: call it off the UI thread. */
+     *  while the network answers. `only`: "compares" or "extras", the ones not loaded yet; "due", the bars when their
+     *  time has come. Blocks: call it off the UI thread. */
     suspend fun loadChart(h: com.sun.jna.Pointer, symbol: String, iv: String, demo: Boolean, only: String = ""): LoadResult {
-        suspend fun ask(o: JSONObject) = lock.withLock { Core.take(Core.lib.cz_chart_command(h, o.toString())) }?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val plan = ask(JSONObject().put("cmd", "loadPlan").put("symbol", symbol).put("interval", iv).put("demo", demo).put("only", only))
-        if (plan == null || plan.has("error") || plan.optBoolean("empty")) return LoadResult(true, null)
-        val got = Core.take(Core.lib.cz_call(JSONObject().put("fn", "loadFetch").put("plan", plan).toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
-        val r = ask(JSONObject().put("cmd", "loadTake").put("ticket", got?.opt("ticket"))) ?: return LoadResult(true, null)
-        return LoadResult(r.optBoolean("stale"), if (r.isNull("error")) null else r.optString("error"))
+        val plan = ask(h, JSONObject().put("cmd", "loadPlan").put("symbol", symbol).put("interval", iv).put("demo", demo).put("only", only))
+        if (plan == null || plan.has("error") || plan.optBoolean("empty")) return LoadResult(true)
+        return loadStep(h, "plan", plan)
     }
 
-    /** A new symbol's earnings and dividends arrive after its bars (they never hold the chart back): waited for off
-     *  the lock, shown under it, then redrawn. */
-    suspend fun loadEventsAfter(h: com.sun.jna.Pointer) {
-        val changed = Ci.io {
-            Core.lib.cz_chart_events_wait(h) != 0 && lock.withLock { Core.lib.cz_chart_events_apply(h) != 0 }
+    private suspend fun ask(h: com.sun.jna.Pointer, o: JSONObject) =
+        lock.withLock { Core.take(Core.lib.cz_chart_command(h, o.toString())) }?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    private suspend fun loadStep(h: com.sun.jna.Pointer, key: String, what: Any): LoadResult {
+        val got = Core.take(Core.lib.cz_call(JSONObject().put("fn", "loadFetch").put(key, what).toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val r = ask(h, JSONObject().put("cmd", "loadTake").put("ticket", got?.opt("ticket"))) ?: return LoadResult(true)
+        return LoadResult(r.optBoolean("stale"), if (r.isNull("error")) null else r.optString("error"), if (r.isNull("more")) null else r.getLong("more"))
+    }
+
+    /** The parts of a load that come later: the bars an older copy stood in for, a new symbol's earnings and dividends. */
+    suspend fun loadRest(h: com.sun.jna.Pointer, more: Long?) {
+        var next = more
+        while (next != null) {
+            val ask = next
+            val r = Ci.io { loadStep(h, "more", ask) }
+            if (r.stale) return
+            if (h == handle) cmd("compares")?.let { compares = JSONObject(it) }
+            refresh()
+            next = r.more
         }
-        if (changed) refresh()
     }
 
     /** Fallback for rows the live stream (Stream.kt) has no quote for yet: fetched once, merged in. True while some
@@ -303,7 +305,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         return rows.any { !it.section && it.symbol !in quotes }
     }
 
-    /** `extras` false: the bars aren't loaded yet (cz_chart_load fetches the extras with them). */
+    /** `extras` false: the bars aren't loaded yet (the load fetches the extras with them). */
     fun chooseStudies(s: Set<String>, extras: Boolean = true) {
         edit { Core.lib.cz_chart_set_studies(it, s.joinToString(",")) }
         afterSettingsChange()
@@ -467,7 +469,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
         extra("hover")?.split(",")?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 2 }?.let {
             Core.lib.cz_chart_hover(model.handle, it[0], it[1])
         }
-        // Debug hook: compare=QQQ,AAPL/MSFT adds compares (CI screenshots); cz_chart_load fetches them.
+        // Debug hook: compare=QQQ,AAPL/MSFT adds compares (CI screenshots); the first load fetches them.
         extra("compare")?.split(",")?.forEach { model.cmd("addCompare", "symbol" to it) }
         model.load(extra("symbol") ?: "SPY", extra("interval") ?: "W", demo)
         // Debug hook: draw_demo places one of each favorite drawing tool (CI screenshots).

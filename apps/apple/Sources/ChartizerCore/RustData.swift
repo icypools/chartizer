@@ -134,11 +134,6 @@ enum RustData {
 }
 
 extension RustCore {
-    /// Whether bars loaded `age` seconds ago can't have changed: the market was closed all along (pace.rs `bars_final`).
-    static func barsFinal(_ symbol: String, age: Double) -> Bool {
-        call("barsFinal", ["symbol": symbol, "age": max(age, 0)])?["final"] as? Bool ?? false
-    }
-
     /// Seconds until a chart's bars are loaded again, 0 when due, nil when they aren't (pace.rs `bars_due`).
     static func barsDue(_ symbol: String, _ interval: Interval, age: Double) -> Double? {
         call("barsDue", ["symbol": symbol, "interval": interval.rawValue, "age": min(max(age, 0), 1e9)])?["in"] as? Double

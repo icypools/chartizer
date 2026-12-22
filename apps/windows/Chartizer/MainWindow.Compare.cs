@@ -37,7 +37,7 @@ public sealed partial class MainWindow
             Placement = FlyoutPlacementMode.Bottom,
             Content = new StackPanel { Spacing = 8, Width = 380, Children = { row, hint, compareList, clear } },
         };
-        // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots); cz_chart_load fetches them.
+        // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots); the first load fetches them.
         if (Environment.GetEnvironmentVariable("CHARTIZER_COMPARE") is { Length: > 0 } list)
             foreach (var s in list.Split(',')) Cmd(new { cmd = "addCompare", symbol = s });
     }
@@ -50,15 +50,6 @@ public sealed partial class MainWindow
         Canvas.Invalidate();
         FetchCompares();
         return true;
-    }
-
-    /// <summary>After a load: compares still without bars and not failed (added while the chart was loading) are
-    /// fetched now; a fetch that fails marks the compare (the core), so this runs once per load.</summary>
-    private void LoadMissingCompares()
-    {
-        var v = Cmd(new { cmd = "compares" });
-        if (v?["compares"]?.AsArray().Any(c => (bool?)c?["loaded"] != true && c?["error"] == null) != true) return;
-        FetchCompares();
     }
 
     private async void FetchCompares()

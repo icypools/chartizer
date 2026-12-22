@@ -3,7 +3,6 @@
 
 use crate::{settings, Shared, Ui};
 use adw::prelude::*;
-use gtk::glib;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -44,52 +43,13 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     ui.compare_list.set_visible(ui.compare_list.first_child().is_some());
 }
 
-/// Fetches compare bars not loaded for this timeframe yet (generated ones offline in screenshots).
-pub fn fetch(state: &Shared, ui: &Rc<Ui>) {
-    let (missing, interval) = {
-        let st = state.borrow();
-        (st.s.missing_compares(), st.s.interval)
-    };
-    if missing.is_empty() {
-        refresh(state, ui);
-        return;
-    }
-    let demo = crate::env("CHARTIZER_DEMO").is_some();
-    let eth = state.borrow().s.prefs.extended_hours;
-    for (k, sym) in missing.into_iter().enumerate() {
-        let (state, ui) = (state.clone(), ui.clone());
-        glib::spawn_future_local(async move {
-            let s2 = sym.clone();
-            let res = crate::ci::blocking(move || {
-                if demo { Ok(chartizer_core::session::demo_bars(600, 43 + k as u64, interval)) } else { chartizer_data::bars(&s2, interval, eth) }
-            })
-            .await;
-            match res {
-                Ok(Ok(bars)) if !bars.is_empty() && state.borrow().s.interval == interval => {
-                    state.borrow_mut().s.set_compare_bars(&sym, bars);
-                }
-                Ok(Err(e)) => {
-                    if state.borrow().s.interval == interval {
-                        state.borrow_mut().s.set_compare_error(&sym, &e.to_string());
-                    }
-                    ui.toast.add_toast(crate::toast(&format!("{}: {e}", chartizer_core::symbols::display(&sym))));
-                }
-                Ok(Ok(_)) if state.borrow().s.interval == interval => state.borrow_mut().s.set_compare_error(&sym, crate::w("noData")),
-                _ => {}
-            }
-            refresh(&state, &ui);
-            ui.area.queue_draw();
-        });
-    }
-    refresh(state, ui);
-}
-
 pub fn add(state: &Shared, ui: &Rc<Ui>, sym: &str) -> bool {
     let r: Value = state.borrow_mut().s.command(&json!({"cmd":"addCompare","symbol":sym}));
     let ok = r["added"].as_bool() == Some(true);
     if ok {
         settings::save(state);
-        fetch(state, ui);
+        refresh(state, ui);
+        crate::load::active(state, ui, "compares");
         ui.area.queue_draw();
     }
     ok
