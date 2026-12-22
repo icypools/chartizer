@@ -138,7 +138,6 @@ fn a_saved_zoom_survives_another_timeframe() {
 #[test]
 fn a_waiting_save_keeps_a_zoom_set_meanwhile() {
     let mut s = session();
-    s.command(&json!({"cmd": "setCandleWidth", "chart": "A1", "zoom": {}}));
     s.command(&json!({"cmd": "setScale", "autoScale": true}));
     let agent = json!({"A1|w": 12.0, "*|w": 12.0});
     assert!(s.command(&json!({"cmd": "candleWidth", "chart": "A1", "zoom": agent}))["zoom"].is_null());
