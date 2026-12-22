@@ -165,7 +165,7 @@ final class GestureTests: XCTestCase {
         let magnetBefore = probe()["magnet"] as? Bool ?? false
         app.buttons["Magnet mode: snap to high, low, open or close"].firstMatch.tap()
         wait("magnet toggled") { ($0["magnet"] as? Bool) == !magnetBefore }
-        app.buttons["Trend line"].firstMatch.tap()
+        app.buttons["Trend Line"].firstMatch.tap()
         wait("trend line tool") { ($0["tool"] as? String) == "Trend line" }
         shot("trend line picked")
         XCTAssertTrue(chart.waitForExistence(timeout: 5))
