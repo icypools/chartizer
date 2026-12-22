@@ -102,7 +102,7 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(b.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { model.removeSeries(key) }) { Icon(Icons.Filled.Delete, w("removeIndicator")) }
+                        IconButton(onClick = { model.remove(key) }) { Icon(Icons.Filled.Delete, w("removeIndicator")) }
                     }
                     Text(b.optString("detail"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

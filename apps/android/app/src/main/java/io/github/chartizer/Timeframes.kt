@@ -190,6 +190,14 @@ fun ScaleChips(model: ChartModel, demo: Boolean) {
     }
 }
 
+/** Debug hooks: a finger down at (x, y) moved `dy` points; what it held. */
+fun ChartModel.dragAxis(x: Double, y: Double, dy: Double): String? {
+    val on = ask("pointerDown", "x" to x, "y" to y, "touch" to true)?.optString("on")
+    ask("pointerMove", "x" to x, "y" to y + dy)
+    ask("pointerUp")
+    return on
+}
+
 /** Debug hook `scale=invert,log,percent,noauto,stretch` (after the load; stretch drags the price axis by 120 points). */
 suspend fun ChartModel.applyScaleHook(spec: String, demo: Boolean, scope: CoroutineScope) {
     Ci.delay(600) // a first draw gives the chart its size
@@ -201,9 +209,7 @@ suspend fun ChartModel.applyScaleHook(spec: String, demo: Boolean, scope: Corout
             "noauto" -> setScaleOption("autoScale", false, demo, scope)
             "stretch" -> {
                 val f = lastFrames.getOrNull(active) ?: continue
-                cmd("scaleDragBegin", "x" to (f[2] - 10f).toDouble(), "y" to (f[3] / 2f).toDouble())
-                cmd("scaleDragTo", "dy" to 120.0)
-                cmd("scaleDragEnd")
+                dragAxis((f[2] - 10f).toDouble(), (f[3] / 2f).toDouble(), 120.0)
                 afterSettingsChange()
             }
         }

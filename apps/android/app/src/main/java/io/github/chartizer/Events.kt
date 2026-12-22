@@ -16,10 +16,6 @@ import org.json.JSONObject
 
 private fun hex(h: String?): Color = runCatching { Color(android.graphics.Color.parseColor(h ?: "#787B86")) }.getOrDefault(Color.Gray)
 
-/** The bubble under a tap of the active chart (its own coordinates), or null. */
-fun ChartModel.eventAt(x: Double, y: Double): JSONObject? =
-    cmd("eventAt", "x" to x, "y" to y, "touch" to true)?.let { runCatching { JSONObject(it) }.getOrNull() }
-
 /** The bubble's card: the core's words and numbers (fin_view.rs event_card), what is known at once, then with the
  * company's financials loaded. */
 @OptIn(ExperimentalMaterial3Api::class)

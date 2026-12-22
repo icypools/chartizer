@@ -4,9 +4,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -35,11 +35,8 @@ fun glyph(path: String): ImageVector =
         .addPath(PathParser().parsePathString(path).toNodes(), fill = SolidColor(Color.Black))
         .build()
 
-/**
- * One gesture on the chart: a drag that starts on the selected drawing moves it (a handle or the whole drawing);
- * otherwise one or two fingers pan and pinch-zoom the chart.
- */
-suspend fun PointerInputScope.chartGestures(model: ChartModel, demo: Boolean = false) {
+/** One gesture on the chart: what the fingers do is the core's (pointer.rs); this passes their points on. */
+suspend fun PointerInputScope.chartGestures(model: ChartModel) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         // A drag from a line between charts resizes them (Grid.kt).
@@ -47,68 +44,47 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel, demo: Boolean = f
         // A touch on another chart makes it active; points are then in its own coordinates.
         val (cell, x, y) = model.cellAt(down.position.x / density, down.position.y / density)
         model.activate(cell)
-        val f = model.lastFrames.getOrNull(cell)
-        val ox = if (model.cells.size > 1 && f != null) f[0] else 0f
-        val oy = if (model.cells.size > 1 && f != null) f[1] else 0f
-        // The same on an indicator pane's axis stretches that pane, saved with the indicator.
-        val onPane = model.cmd("paneAxisBegin", "x" to x, "y" to y)?.let { JSONObject(it).opt("pane") } is Int
-        if (onPane) {
-            val y0 = down.position.y
-            drag(down.id) { c ->
-                model.cmd("paneAxisTo", "dy" to ((c.position.y - y0) / density).toDouble())
-                model.refresh()
-                c.consume()
-            }
-            model.cmd("paneAxisEnd")
-            model.afterSettingsChange()
-            return@awaitEachGesture
-        }
-        // A vertical drag on the price axis stretches (up) or squeezes (down) the scale; auto-fit goes off.
-        val onAxis = model.cmd("scaleDragBegin", "x" to x, "y" to y)?.let { JSONObject(it).optBoolean("axis") } == true
-        if (onAxis) {
-            val y0 = down.position.y
-            var moved = false
-            drag(down.id) { c ->
-                moved = true
-                model.cmd("scaleDragTo", "dy" to ((c.position.y - y0) / density).toDouble())
-                model.refresh()
-                c.consume()
-            }
-            model.cmd("scaleDragEnd")
-            if (moved) model.afterSettingsChange()
-            return@awaitEachGesture
-        }
-        val onDrawing = model.cmd("dragBegin", "x" to x, "y" to y, "touch" to true)?.let { JSONObject(it).optBoolean("dragging") } == true
-        if (onDrawing) {
-            var moved = false
-            drag(down.id) { c ->
-                moved = true
-                model.cmd("dragTo", "x" to (c.position.x / density - ox).toDouble(), "y" to (c.position.y / density - oy).toDouble())
-                model.refresh()
-                c.consume()
-            }
-            model.cmd("dragEnd")
-            if (moved) model.afterSettingsChange()
-            return@awaitEachGesture
-        }
-        var zoomed = false
-        var panned = false
+        model.ask("pointerDown", "x" to x, "y" to y, "touch" to true)
+        var (dx, dy) = 0.0 to 0.0
+        var magnification = 1.0
+        var pinch: Pair<Double, Double>? = null
         do {
             val event = awaitPointerEvent()
+            // (Not the moves the crosshair's long press took.)
             if (event.changes.any { it.positionChanged() }) {
                 val pan = event.calculatePan()
-                val zoom = event.calculateZoom()
-                if (zoom != 1f) zoomed = true else panned = true
-                model.edit {
-                    Core.lib.cz_chart_pan(it, (pan.x / density).toDouble())
-                    if (zoom != 1f) Core.lib.cz_chart_zoom(it, (1.0 / zoom))
+                dx += pan.x / density
+                dy += pan.y / density
+                if (event.changes.count { it.pressed && it.previousPressed } > 1) {
+                    val at = pinch ?: event.calculateCentroid(useCurrent = false).let { c -> model.cellAt(c.x / density, c.y / density).let { it.second to it.third } }
+                    pinch = at
+                    magnification *= event.calculateZoom()
+                    model.ask("pinch", "x" to at.first, "y" to at.second, "magnification" to magnification)
                 }
-                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                val moved = model.ask("pointerMove", "x" to x + dx, "y" to y + dy)?.optBoolean("moved") == true
+                model.refresh()
+                if (moved || pinch != null) event.changes.forEach { if (it.positionChanged()) it.consume() }
             }
         } while (event.changes.any { it.pressed })
-        // The pinch is over: remember the zoom (Zoom.kt).
-        if (zoomed) model.saveZoom() else if (panned) model.keepMargin()
+        if (pinch != null) model.afterPointer(model.ask("pinchEnd"))
+        model.afterPointer(model.ask("pointerUp"))
     }
+}
+
+/** What a gesture on the chart changed (the core's answer, pointer.rs), saved. */
+fun ChartModel.afterPointer(r: JSONObject?) {
+    if (r == null) return
+    selectedSeries = if (r.isNull("series")) null else r.optString("series")
+    if (r.optBoolean("zoom")) ask("candleWidth", "chart" to active, "zoom" to zoom)?.optJSONObject("zoom")?.let { zoom = it }
+    if (r.optBoolean("save") || r.optBoolean("zoom")) afterSettingsChange()
+    // The empty bars a scroll left past the newest candle are the right margin of every chart, saved in prefs.json. A
+    // scroll is no edit: it makes no undo step.
+    if (r.optBoolean("margin")) ask("keepMargin")?.optJSONObject("prefs")?.let {
+        setFilePrefs(it)
+        lastSnap = snapNow()
+    }
+    ask("drawState")?.let { drawState = it }
+    refresh()
 }
 
 /** The pointer arrow of the strip's cursor button (16 × 16, as the tools' glyphs). */
@@ -174,7 +150,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     ColorChoicePublic(ds.optString("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
                 }
-                IconButton(onClick = { model.cmd("deleteSelected"); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
+                IconButton(onClick = { model.remove(null) }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
             IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }) {
                 Icon(Icons.Filled.DeleteSweep, w("removeDrawings"), tint = MaterialTheme.colorScheme.onSurfaceVariant)

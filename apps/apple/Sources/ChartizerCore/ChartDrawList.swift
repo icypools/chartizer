@@ -77,18 +77,12 @@ final class CoreChart {
         var events: [ChartEvent]
         var nextEarnings: Date?
         var quarterly: [FinPeriod]
-        var priceScale: PriceScale?
-        /// The selected series' legend key and the selected drawing.
-        var selectedSeries: String?
-        var selectedDrawing: UUID?
         /// The zone the chart labels its times in, and this device's when shown in a second row.
         var zone: TimeZone
         var secondZone: TimeZone?
-        /// Placing a drawing: the tool and the points placed so far; magnet as it is now (the setting, or ⌘ held).
+        /// Placing a drawing: the tool; magnet as it is now (the setting, or ⌘ held).
         var activeTool: DrawingTool?
-        var pending: [ChartPoint]
         var magnetActive: Bool
-        /// 24-hour markets start VWAP sessions at 00:00 UTC (crypto, market caps, perpetual-backed index names).
         /// The symbol's live quote (the extended-hours price line on daily and longer charts).
         var quote: Quote? = nil
     }
@@ -110,8 +104,8 @@ final class CoreChart {
         var symbol: String, interval: Interval, compares: [String], averages: [MovingAverage], studies: [Study]
         var drawings: [Drawing], options: ChartOptions, style: ChartStyle, theme: ChartTheme, layers: [String]
         var hidden: Set<String>, events: [Event], nextEarnings: Date?, quarterly: [Quarter]
-        var priceScale: PriceScale?, selectedSeries: String?, selectedDrawing: UUID?, zone: TimeZone, secondZone: TimeZone?
-        var activeTool: DrawingTool?, pending: [ChartPoint], magnetActive: Bool, prefs: Int
+        var zone: TimeZone, secondZone: TimeZone?
+        var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
         var quote: Quote?
 
         init(_ i: Input, prefs: Int) {
@@ -122,9 +116,8 @@ final class CoreChart {
             quarterly = i.quarterly.map { (p: FinPeriod) -> Quarter in
                 Quarter(end: p.end.timeIntervalSince1970, estimate: p.isEstimate, eps: p.eps, consensus: p.epsEst?.avg)
             }
-            priceScale = i.priceScale; selectedSeries = i.selectedSeries
-            selectedDrawing = i.selectedDrawing; zone = i.zone; secondZone = i.secondZone; activeTool = i.activeTool
-            pending = i.pending; magnetActive = i.magnetActive; self.prefs = prefs
+            zone = i.zone; secondZone = i.secondZone; activeTool = i.activeTool
+            magnetActive = i.magnetActive; self.prefs = prefs
             quote = i.quote
         }
     }
@@ -193,68 +186,20 @@ final class CoreChart {
             "[\(p.end.timeIntervalSince1970),\(p.isEstimate),\(p.eps.map { "\($0)" } ?? "null"),\(p.epsEst?.avg.map { "\($0)" } ?? "null")]"
         }
         s += "\"quarterly\":[\(quarters.joined(separator: ","))],"
-        s += "\"priceScale\":\(i.priceScale.map { json($0) } ?? "null"),"
-        s += "\"selectedSeries\":\(i.selectedSeries.map { json($0) } ?? "null"),"
-        s += "\"selectedDrawing\":\(i.selectedDrawing.map { json($0.uuidString) } ?? "null"),"
         s += "\"zone\":\(json(i.zone.identifier)),\"secondZone\":\(i.secondZone.map { json($0.identifier) } ?? "null"),\"clock12\":\(clock12),"
-        s += "\"activeTool\":\(i.activeTool.map { json($0.rawValue) } ?? "null"),\"pending\":\(json(i.pending)),"
+        s += "\"activeTool\":\(i.activeTool.map { json($0.rawValue) } ?? "null"),\"locked\":\(o.locked),"
         s += "\"magnetActive\":\(i.magnetActive),\"accent\":\(accent),"
         s += "\"quote\":\(quoteJSON(i.quote))}"
         return s
     }
 
-    /// The session's view (bars across, bars scrolled off the right) after `op` moved it (cz_view: 0 set, NaN keeps;
-    /// 1 scroll; 2 pinch; 3 drag; 4 end of a pinch or drag; 5 a zoom from outside); `moved` false when nothing did.
-    struct ViewState { var count: Double; var offset: Double; var moved: Bool }
-    @discardableResult
-    func viewOp(_ op: Int32, _ a: Double = .nan, _ b: Double = .nan, _ c: Double = 0, _ d: Double = 0) -> ViewState {
-        var out: (Double, Double) = (.nan, .nan)
-        let rc: Int32 = withUnsafeMutablePointer(to: &out) { (p: UnsafeMutablePointer<(Double, Double)>) -> Int32 in
-            p.withMemoryRebound(to: Double.self, capacity: 2) { (o: UnsafeMutablePointer<Double>) -> Int32 in cz_view(handle, op, a, b, c, d, o) }
-        }
-        return ViewState(count: out.0, offset: out.1, moved: rc == 1)
-    }
-
-    /// The session's hand-set price range (nil: auto-fitted) after `op` moved it (cz_price: 0 set, 1 price pinch,
-    /// 2 drag, 3 end of a pinch or drag).
-    func priceOp(_ op: Int32, _ a: Double = .nan, _ b: Double = .nan, _ c: Double = .nan, _ d: Double = 0, _ e: Double = 0) -> (lo: Double, hi: Double)? {
-        var out: (Double, Double) = (.nan, .nan)
-        _ = withUnsafeMutablePointer(to: &out) { (p: UnsafeMutablePointer<(Double, Double)>) -> Int32 in
-            p.withMemoryRebound(to: Double.self, capacity: 2) { (o: UnsafeMutablePointer<Double>) -> Int32 in cz_price(handle, op, a, b, c, d, e, o) }
-        }
-        return out.0.isNaN || out.1.isNaN ? nil : (out.0, out.1)
-    }
-
-    /// An indicator pane gesture on pane `k` (cz_pane: 0 axis pinch, 1 axis drag, 2 end of the stretch, 3 resize,
-    /// 4 end of the resize): the pane's stretch or height as the session has it now.
-    @discardableResult
-    func paneOp(_ op: Int32, _ k: Int = 0, _ a: Double = 0, _ b: Double = 0) -> Double { cz_pane(handle, op, k, a, b) }
-
-    /// The view for the next render (the bars in view and the hand-set range are the session's own, `viewOp`,
-    /// `priceOp`): size, crosshair, synced time, and the boxes drawing labels keep clear of (legend, tools over the chart).
-    func view(size: CGSize, hover: CGPoint?, sync: Date?,
-              keepouts: [CGRect]) {
-        let n = 13 + 4 * keepouts.count
-        withUnsafeTemporaryAllocation(of: Double.self, capacity: n) { (b: UnsafeMutableBufferPointer<Double>) -> Void in
-            let p = b.baseAddress!
-            p[0] = Double(size.width); p[1] = Double(size.height); p[2] = .nan; p[3] = .nan
-            p[4] = .nan; p[5] = .nan
-            p[6] = hover.map { Double($0.x) } ?? .nan; p[7] = hover.map { Double($0.y) } ?? .nan
-            p[8] = sync?.timeIntervalSince1970 ?? .nan
-            p[9] = .nan; p[10] = .nan; p[11] = .nan; p[12] = .nan
-            for (k, r) in keepouts.enumerated() {
-                p[13 + 4 * k] = Double(r.minX); p[14 + 4 * k] = Double(r.minY)
-                p[15 + 4 * k] = Double(r.width); p[16 + 4 * k] = Double(r.height)
-            }
-            _ = cz_mirror_view(handle, p, n)
-        }
-    }
-
-    /// The price chart's mapping at this size, as the session would draw it now (cz_mirror_frame).
-    func frame(size: CGSize) -> (start: Int, end: Int, lastIndexF: Double, perBar: CGFloat, lo: Double, hi: Double, base: Double, auto: (lo: Double, hi: Double))? {
-        var o = [Double](repeating: 0, count: 9)
-        guard cz_mirror_frame(handle, Double(size.width), Double(size.height), &o) == 1 else { return nil }
-        return (Int(o[0]), Int(o[1]), o[2], CGFloat(o[3]), o[4], o[5], o[6], (o[7], o[8]))
+    /// What the next render draws at: size, crosshair, another chart's crosshair time, and the boxes drawing labels keep
+    /// clear of (legend, tools over the chart).
+    func view(size: CGSize, hover: CGPoint?, sync: Date?, keepouts: [CGRect]) {
+        var p = [Double(size.width), Double(size.height), hover.map { Double($0.x) } ?? .nan, hover.map { Double($0.y) } ?? .nan,
+                 sync?.timeIntervalSince1970 ?? .nan]
+        for r in keepouts { p += [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)] }
+        _ = cz_mirror_view(handle, p, p.count)
     }
 
     /// Paints the session's draw list.

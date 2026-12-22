@@ -21,36 +21,36 @@ fn place_select_drag_delete() {
     let mut s = session();
     let n0 = s.render(1000.0, 700.0).len();
     s.command(&json!({"cmd":"setTool","tool":"Trend line"}));
-    assert_eq!(s.command(&json!({"cmd":"tap","x":300,"y":300}))["pending"], 1);
-    let r = s.command(&json!({"cmd":"tap","x":600,"y":200}));
+    assert_eq!(s.command(&json!({"cmd":"click","x":300,"y":300}))["pending"], 1);
+    let r = s.command(&json!({"cmd":"click","x":600,"y":200}));
     assert_eq!(r["placed"], true);
     let id = r["selected"].as_str().unwrap().to_string();
     assert!(s.render(1000.0, 700.0).len() > n0);
     assert_eq!(s.command(&json!({"cmd":"drawState"}))["tool"], serde_json::Value::Null);
     // Deselect by tapping empty space, select by tapping the line's middle.
-    assert_eq!(s.command(&json!({"cmd":"tap","x":900,"y":600}))["selected"], serde_json::Value::Null);
-    assert_eq!(s.command(&json!({"cmd":"tap","x":450,"y":250}))["selected"], id.as_str());
+    assert_eq!(s.command(&json!({"cmd":"click","x":900,"y":600}))["selected"], serde_json::Value::Null);
+    assert_eq!(s.command(&json!({"cmd":"click","x":450,"y":250}))["selected"], id.as_str());
     // Drag the second handle.
     let before = s.command(&json!({"cmd":"drawings"}))[0]["b"]["price"].as_f64().unwrap();
-    assert_eq!(s.command(&json!({"cmd":"dragBegin","x":600,"y":200}))["dragging"], true);
-    s.command(&json!({"cmd":"dragTo","x":600,"y":120}));
-    s.command(&json!({"cmd":"dragEnd"}));
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":600,"y":200}))["on"], "drawing");
+    s.command(&json!({"cmd":"pointerMove","x":600,"y":120}));
+    s.command(&json!({"cmd":"pointerUp"}));
     let after = s.command(&json!({"cmd":"drawings"}))[0]["b"]["price"].as_f64().unwrap();
     assert!(after > before);
     // Body drag moves both points by the same price.
     let d0 = s.command(&json!({"cmd":"drawings"}))[0].clone();
-    assert_eq!(s.command(&json!({"cmd":"dragBegin","x":450,"y":210}))["dragging"], true);
-    s.command(&json!({"cmd":"dragTo","x":450,"y":310}));
-    s.command(&json!({"cmd":"dragEnd"}));
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":450,"y":210}))["on"], "drawing");
+    s.command(&json!({"cmd":"pointerMove","x":450,"y":310}));
+    s.command(&json!({"cmd":"pointerUp"}));
     let d1 = s.command(&json!({"cmd":"drawings"}))[0].clone();
     let da = d1["a"]["price"].as_f64().unwrap() - d0["a"]["price"].as_f64().unwrap();
     let db = d1["b"]["price"].as_f64().unwrap() - d0["b"]["price"].as_f64().unwrap();
     assert!(da < 0.0 && (da - db).abs() < 1e-9);
     // Not on the drawing: the shell pans.
-    assert_eq!(s.command(&json!({"cmd":"dragBegin","x":900,"y":650}))["dragging"], false);
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":900,"y":650}))["on"], "plot");
     s.command(&json!({"cmd":"setDrawingColor","color":"#FF9800"}));
     assert_eq!(s.command(&json!({"cmd":"drawings"}))[0]["colorHex"], "#FF9800");
-    assert_eq!(s.command(&json!({"cmd":"deleteSelected"}))["count"], 0);
+    assert_eq!(s.command(&json!({"cmd":"deleteSelected"}))["removed"], true);
 }
 
 /// Lock chart in place: no tool, no drag of a drawing or the price axis; saved with the chart's settings.
@@ -63,14 +63,16 @@ fn a_locked_chart_refuses_the_gestures() {
     assert_eq!((ds["locked"].clone(), ds["tool"].clone()), (json!(true), json!(null)));
     assert_eq!(s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}))["tool"], json!(null));
     let x = s.size.0 - 20.0;
-    assert_eq!(s.command(&json!({"cmd":"scaleDragBegin","x":x,"y":300}))["axis"], false);
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":x,"y":300}))["on"], "none");
     assert_eq!(s.settings_json()["locked"], true);
     let mut other = session();
     other.apply_settings(&s.settings_json());
     assert!(other.locked);
     s.command(&json!({"cmd":"lock","on":false}));
     assert_eq!(s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}))["tool"], "Horizontal line");
-    assert_eq!(s.command(&json!({"cmd":"scaleDragBegin","x":x,"y":300}))["axis"], true);
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":x,"y":300}))["on"], "none", "a picked tool places points");
+    s.command(&json!({"cmd":"setTool","tool":null}));
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":x,"y":300}))["on"], "scale");
 }
 
 #[test]
@@ -78,7 +80,7 @@ fn magnet_snaps_to_ohlc() {
     let mut s = session();
     s.command(&json!({"cmd":"magnet","on":true}));
     s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}));
-    s.command(&json!({"cmd":"tap","x":500,"y":333}));
+    s.command(&json!({"cmd":"click","x":500,"y":333}));
     let d = &s.command(&json!({"cmd":"drawings"}))[0];
     let (t, p) = (d["a"]["time"].as_f64().unwrap() + SWIFT_EPOCH, d["a"]["price"].as_f64().unwrap());
     let b = s.chart.bars.iter().find(|b| b.time == t).expect("snapped to a bar's time");
@@ -91,12 +93,12 @@ fn every_tool_renders_and_saves_per_symbol() {
     for (k, t) in DrawingTool::ALL.iter().enumerate() {
         s.command(&json!({"cmd":"setTool","tool":t.name()}));
         for i in 0..t.clicks() {
-            s.command(&json!({"cmd":"tap","x":200 + 60 * i + 5 * k,"y":220 + 40 * i}));
+            s.command(&json!({"cmd":"click","x":200 + 60 * i + 5 * k,"y":220 + 40 * i}));
         }
         // A preview with the pointer over the plot, mid-placement.
         s.command(&json!({"cmd":"setTool","tool":t.name()}));
         if t.clicks() > 1 {
-            s.command(&json!({"cmd":"tap","x":250,"y":300}));
+            s.command(&json!({"cmd":"click","x":250,"y":300}));
         }
         s.chart.hover = Some((520.0, 260.0));
         assert!(finite(&s.render(1000.0, 700.0)), "{}", t.name());
@@ -151,8 +153,8 @@ fn fib_labels_clear_the_drawing_strip() {
     for (x0, inside) in [(40.0, true), (90.0, true), (500.0, false)] {
         let mut s = session();
         s.command(&json!({"cmd":"setTool","tool":"Fib retracement"}));
-        s.command(&json!({"cmd":"tap","x":x0,"y":200}));
-        s.command(&json!({"cmd":"tap","x":x0 + 200.0,"y":300}));
+        s.command(&json!({"cmd":"click","x":x0,"y":200}));
+        s.command(&json!({"cmd":"click","x":x0 + 200.0,"y":300}));
         let l = labels(&mut s);
         assert_eq!(l.len(), 2, "{x0}: {l:?}");
         for (x, a) in l {

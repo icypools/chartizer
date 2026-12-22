@@ -62,9 +62,8 @@ final class Store {
     /// Windows being opened as a tab of another (new id → the window it joins). macOS only.
     @ObservationIgnored var pendingTabParent: [UUID: UUID] = [:]
     var eventCardRequest: EventCardRequest?
-    var panRequest: PanRequest?
-    /// Bars hidden past the live chart's right edge (negative: empty space after the last bar), as last drawn.
-    var panOffset: Double = 0
+    /// Bumped when an agent moved the live chart's session.
+    var chartMoved = 0
     /// Bumped when a crypto symbol's data source changes (the Feed menu redraws).
     var feedVersion = 0
     /// Bumped to open the Mac's Settings window (agent commands).
@@ -215,7 +214,7 @@ final class Store {
         }
         // CHARTIZER_DO=a,b,c sets up states a tap would reach (Simulator checks without touch input):
         // lists (sample Futures / Crypto / Macro lists), collapse:SECTION, type:<chart type>, log, pct, invert, noauto,
-        // zoom:<bars>, layout:<name>, strategy:<preset>, undo (a change so undo shows; runs after load), redo (a change
+        // zoom:<points a bar>, layout:<name>, strategy:<preset>, undo (a change so undo shows; runs after load), redo (a change
         // undone, so redo shows), reset (Reset to defaults), magnet (magnet mode on), tool:<drawing tool prefix>,
         // cell:<k> (grid cell k live), tf:<interval> (the live chart's timeframe: its own in a grid), sync (sync on and
         // one pass, CHARTIZER_SYNC_DIR). Applied 3 s after launch, in order.
@@ -242,7 +241,7 @@ final class Store {
                     case "pct": self.percentScale = true
                     case "invert": self.inverted = true
                     case "noauto": self.autoScale = false
-                    case "zoom": if let z = Double(arg), let sym = self.selectedSymbol { self.zoomBars[sym] = z; self.priceScaleVersion += 1 }
+                    case "zoom": if let z = Double(arg), let c = self.activeCellID { self.zoomBars["\(c)|w"] = z }
                     case "undo": self.autoScale.toggle(); try? await Task.sleep(for: .seconds(1.2)); self.autoScale.toggle()
                     case "layout": self.runWindowMenu("saveAs", name: arg)
                     case "magnet": MagnetState.shared.mode = true
@@ -452,40 +451,14 @@ final class Store {
     /// Indicators from the library (Bollinger Bands, RSI, MACD…), in the order added.
     var studies: [Study] = [] { willSet { noteUserChange() } didSet { scheduleUISave() } }
 
-    /// Chart zoom as the number of bars across the chart, anchored to the latest bar: per chart and timeframe
-    /// ("<chart id>|<timeframe>"), plus the last zoom used on each timeframe ("*|<timeframe>") for charts that
-    /// have none of their own yet. Saved in settings.json; none means the shipped default.
+    /// Every chart's candle width and hand-set price scale ("<chart id>|w", "|ps", "|pc") and the last width used
+    /// ("*|w"), as the core's sessions read and write them (pointer.rs `note_view`). Saved in settings.json.
     var zoomBars: [String: Double] = [:] { didSet { scheduleUISave() } }
-    /// Bumped when the price scale is set from outside (agent, undo), so the live chart drops its dragged range.
-    var priceScaleVersion = 0
-    func zoom(_ cell: UUID, _ iv: Interval) -> Double? { zoomBars["\(cell)|\(iv.rawValue)"] ?? zoomBars["*|\(iv.rawValue)"] }
-    /// Zoom as candle width in points per bar ("<chart id>|w"), the same on every timeframe, plus the last width
-    /// used ("*|w") for charts that have none of their own yet. The per-timeframe bar counts above are older saves,
-    /// used once and then replaced by a width.
-    /// Fixed price scale (auto off) as stretch and shift, per chart ("<chart id>|ps", "|pc").
-    func priceScale(_ cell: UUID) -> PriceScale? {
-        zoomBars["\(cell)|ps"].map { PriceScale(stretch: $0, shift: zoomBars["\(cell)|pc"] ?? 0) }
-    }
-    func setPriceScale(_ p: PriceScale?, cell: UUID) {
-        let v = Self.clampedPriceScale(p)
-        guard zoomBars["\(cell)|ps"] != v.stretch || zoomBars["\(cell)|pc"] != v.shift else { return }
-        noteUserChange()
-        zoomBars["\(cell)|ps"] = v.stretch
-        zoomBars["\(cell)|pc"] = v.shift == 0 ? nil : v.shift
-    }
-    /// A fixed price scale as saved: stretch 0.05–20 and shift ±20, to three decimals.
-    /// ui_state.rs `price_scale` (the doubles cross as bit patterns, so NaN and infinities do too).
-    nonisolated static func clampedPriceScale(_ p: PriceScale?) -> (stretch: Double?, shift: Double?) {
-        guard let p, let r = RustCore.call("uiPriceScale", ["stretch": p.stretch.bitPattern, "shift": p.shift.bitPattern]),
-              let s = (r["stretch"] as? NSNumber)?.uint64Value, let c = (r["shift"] as? NSNumber)?.uint64Value else { return (nil, nil) }
-        return (Double(bitPattern: s), Double(bitPattern: c))
-    }
-    func zoomWidth(_ cell: UUID) -> Double? { zoomBars["\(cell)|w"] ?? zoomBars["*|w"] }
-    func setZoomWidth(_ w: Double, cell: UUID) {
-        guard let v = RustCore.call("uiZoomWidth", ["width": w])?["width"] as? Double else { return }
-        guard zoomBars["\(cell)|w"] != v || zoomBars["*|w"] != v else { return }
-        zoomBars["\(cell)|w"] = v
-        zoomBars["*|w"] = v
+    /// Takes the saved zooms after a chart moved; a hand-set price scale is an edit (undo), a zoom isn't.
+    func setZooms(_ z: [String: Double]) {
+        func scales(_ m: [String: Double]) -> [String: Double] { m.filter { !$0.key.hasSuffix("|w") } }
+        if scales(z) != scales(zoomBars) { noteUserChange() }
+        zoomBars = z
     }
     /// The active chart of the live window, which the top bar and agents act on.
     var activeCellID: UUID? {
@@ -537,8 +510,12 @@ final class Store {
         let new = studies.map { $0.kind.overlay ? $0 : (it.next() ?? $0) }
         if new != studies { studies = new }
     }
-    func setPaneHeight(_ id: UUID, _ h: Double) {
-        if let i = studies.firstIndex(where: { $0.id == id }) { studies[i].paneHeight = h }
+    func setPane(_ id: UUID, height: Double?, scale: Double?) {
+        guard let i = studies.firstIndex(where: { $0.id == id }) else { return }
+        var st = studies[i]
+        st.paneHeight = height
+        st.paneScale = scale
+        if st != studies[i] { studies[i] = st }
     }
     func removeStudy(_ id: UUID) { studies.removeAll { $0.id == id }; hiddenSeries.remove("st:\(id)") }
 

@@ -216,26 +216,6 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
                 hub_state(json!({}))
             }
             "brokerHubStatus" => hub_state(json!({})),
-            // {"broker", "status": {"kind", "until"?, "text"?}}: "connected" is a connection or sign-in the shell just
-            // finished, which switches the broker on.
-            "brokerHubSetStatus" => {
-                let st = &v["status"];
-                let text = st["text"].as_str().unwrap_or("").to_string();
-                let connected = st["kind"].as_str() == Some("connected");
-                broker::set_status(
-                    b()?,
-                    match st["kind"].as_str().unwrap_or("") {
-                        "connected" => broker::Status::Connected { until: st["until"].as_f64() },
-                        "needsSignIn" => broker::Status::NeedsSignIn(text),
-                        "failed" => broker::Status::Failed(text),
-                        _ => broker::Status::NotSetUp,
-                    },
-                );
-                if connected && broker::is_connected(b()?) {
-                    broker::switch_on(b()?);
-                }
-                hub_state(json!({}))
-            }
             // {"broker", "on"}: the person's switch; switching on one that isn't connected is refused.
             "brokerHubSetEnabled" => {
                 let on = v["on"].as_bool().unwrap_or(false);
@@ -251,23 +231,6 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
             "brokerHubActive" => json!({"brokers": broker::active(cap_of(v)?).iter().map(|(b, _)| b.id()).collect::<Vec<_>>()}),
             "brokerHubSources" => {
                 json!({"sources": broker::sources(&s("symbol")), "label": chartizer_data::source::label(&s("symbol"))})
-            }
-            "brokerHubNoteFallback" => {
-                broker::note_fallback(&s("symbol"), cap_of(v)?);
-                hub_state(json!({}))
-            }
-            "brokerHubQuotes" => {
-                let syms = ids(&v["symbols"]);
-                let q = broker::route_quotes(&syms);
-                hub_state(json!({"quotes": q.iter().map(|(k, q)| (k.clone(), json!({"p": hex(q.price), "c": hex(q.previous_close),
-                    "x": opt_hex(q.ext), "xl": q.ext_label, "t": q.time.map(hex), "xt": q.ext_time.map(hex), "s": q.session}))).collect::<serde_json::Map<_, _>>()}))
-            }
-            "brokerHubBars" => {
-                let i = Interval::from_name(&s("interval")).ok_or("interval")?;
-                hub_state(match broker::route_bars(&s("symbol"), i) {
-                    Some(x) => json!({"bars": enc_bars(&x)}),
-                    None => json!({}),
-                })
             }
             "brokerHubChain" => hub_state(match broker::route_option_chain(&s("symbol"), v["expiry"].as_f64(), v["rate"].as_f64().unwrap_or(0.0)) {
                 Some(c) => json!({"chain": chain_json(&c)}),
@@ -380,10 +343,6 @@ pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, 
             json!({"ok": true})
         }
         "brokerUsable" => json!({"usable": broker::usable(b()?, &creds(v))}),
-        "brokerSymbol" => {
-            let now = chartizer_core::futures::Now::new(v["now"].as_f64().unwrap_or(0.0), chrono_tz::America::New_York);
-            json!({"symbol": broker::broker_symbol(&s("symbol"), b()?, now)})
-        }
         "brokerInfo" => json!({"brokers": BrokerId::ALL.iter().map(|b| json!({
             "id": b.id(), "title": b.title(), "blurb": b.blurb_apple(), "steps": b.setup_steps_apple(), "url": b.setup_url(),
             "capabilities": b.capabilities().iter().map(|c| c.id()).collect::<Vec<_>>(), "testedLive": b.tested_live(),

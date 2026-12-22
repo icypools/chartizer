@@ -36,29 +36,8 @@ struct ChartOptions: Equatable {
     var autoScale = true
 }
 
-/// Values the AppKit scroll monitor reads; it outlives any single view value.
-/// Another symbol or timeframe (or a scale set by an agent / undo): the fixed range is rebuilt from the saved
-/// stretch, not kept in old prices.
-private struct DropRange: ViewModifier {
-    let keys: [String]
-    let drop: () -> Void
-    func body(content: Content) -> some View { content.onChange(of: keys) { _, _ in drop() } }
-}
-
-/// A fixed price range as a stretch and shift of the auto-fitted one (see ChartView.savedPriceScale).
-struct PriceScale: Codable, Equatable {
-    var stretch: Double
-    var shift: Double = 0
-    func apply(_ a: (lo: Double, hi: Double)) -> (lo: Double, hi: Double) { ChartViewport.apply(self, to: a) }
-}
-
+/// What a chart keeps between redraws beside its view state; it outlives any single view value.
 private final class ChartRef {
-    var plotWidth: CGFloat = 1
-    var plot: CGRect = .zero
-    var locked = false
-    var lastRange: (lo: Double, hi: Double)?   // most recent auto-fitted price range
-    var autoRange: (lo: Double, hi: Double)?   // the auto-fitted range, whether or not auto is on
-    var paneHs: [CGFloat] = []
     /// A context menu is open: the chart keeps what it showed when it opened, so the menu isn't rebuilt under the
     /// pointer (live ticks and pointer moves used to change its items and close the submenu).
     var menuOpen = false
@@ -67,11 +46,14 @@ private final class ChartRef {
     var core: CoreChart?
     /// The finer bars and venue sums being loaded for the session's indicators.
     var extras: Task<Void, Never>?
+    /// What a finished gesture has yet to save: the zoom and price scale, and the margin a scroll left.
+    var unsaved = (zoom: false, margin: false)
+    var saving: Task<Void, Never>?
+    /// The saved zooms as this chart last read or wrote them.
+    var zooms: [String: Double] = [:]
+    /// The pointer's cursor over the chart ("resize", "hand"), as the core names it.
+    var cursor: String?
 }
-
-private struct CaptureSize: Equatable { var size: CGSize; var plot: CGRect; var panes: [CGFloat] }
-
-
 
 #if os(macOS)
 @MainActor private var debugPreviewWindows: [NSWindow] = []
@@ -107,81 +89,38 @@ struct ChartView: View {
     var onRemoveStudy: (UUID) -> Void = { _ in }
     /// Pane order and heights can be changed (only on the live chart of a grid).
     var paneEditable = true
+    /// An indicator pane got another height or price stretch (nil: fitted).
+    var onPane: (UUID, Double?, Double?) -> Void = { _, _, _ in }
     /// Chart grid sync (Grid.swift): another chart's crosshair time, and the visible time range.
     var syncTime: Date? = nil
     var onHoverTime: ((Date?) -> Void)? = nil
     var syncView: ChartViewSync? = nil
     var onViewChange: ((Date, Date) -> Void)? = nil
-    /// Saved zoom as candle width (points per bar) for this chart, the same on every timeframe; reported back,
-    /// debounced, when the user zooms. `legacyBars`: a zoom saved the old way (bars across, per timeframe), used
-    /// until the first width is saved.
-    var savedZoom: Double? = nil
-    var legacyBars: Double? = nil
+    /// The saved zooms and hand-set price scales of every chart (Store.zoomBars) and this chart's key in them; what the
+    /// session makes of them after a zoom goes back whole, once the gesture has settled.
+    var chartID = ""
+    var zooms: [String: Double] = [:]
+    var onZoomChange: ([String: Double]) -> Void = { _ in }
     /// The next earnings date known when the chart opened (Store.nextEarnings, CellFeed.nextEarnings): its marker is
     /// placed from the first paint, past the last candle. The default view doesn't make room for it (the owner's rule:
     /// a future bubble shows when the chart is panned or zoomed out to it).
     var openingEarnings: Date? = nil
-    var onZoomChange: ((Double) -> Void)? = nil
-    /// Price scale with auto off, saved per chart: the range's height and middle relative to the auto-fitted range
-    /// (stretch 2 = twice the price span, shift 0.1 = middle raised by a tenth of it). Rebuilt from these after a
-    /// change of symbol or timeframe; reported when a drag or pinch on the price axis ends.
-    var savedPriceScale: PriceScale? = nil
     /// The symbol's live quote: the core draws its extended-hours price as a dotted line on daily and longer charts.
     var quote: Quote? = nil
-    var onPriceScaleChange: (PriceScale?) -> Void = { _ in }
-    /// Indicator panes stretched on their axis (Study.paneScale); `onPaneScale` saves a pane's.
-    var onPaneScale: (UUID, Double?) -> Void = { _, _ in }
-    @StateVar private var paneStretch: (id: UUID, k: Double)?
-    @StateVar private var paneDragStart: (id: UUID, k: Double)?
-    @StateVar private var pricePinchStart: (lo: Double, hi: Double)?
-    /// Bumped when the session took newly loaded finer bars or venue sums: the chart draws again.
-    @StateVar private var extrasTaken = 0
+    /// Bumped when the session moved, or took newly loaded finer bars or venue sums: the chart draws again.
+    @StateVar private var redraw = 0
     @StateVar private var studySettings: UUID?
     @Environment(Store.self) private var store
 
-    /// Indicator panes top to bottom: those above the price chart, then those below it.
-    private var paneStudies: [Study] {
-        let p = studies.filter { !$0.kind.overlay }
-        return p.filter { $0.abovePrice == true } + p.filter { $0.abovePrice != true }
-    }
-    private var panesAbove: Int { studies.filter { !$0.kind.overlay && $0.abovePrice == true }.count }
-    @StateVar private var paneDrag: (id: UUID, start: CGFloat, height: CGFloat)?
-    /// The price chart and the oscillator panes in a chart this size (ChartPanes: resized panes keep their height, all
-    /// shrink together if they'd leave the price chart under 120 pt).
-    private func paneLayout(_ size: CGSize) -> ChartPanes.Layout {
-        let sizes = paneStudies.map { (st: Study) -> Double? in
-            if let p = paneDrag, p.id == st.id { return Double(p.height) }
-            return st.paneHeight
-        }
-        return ChartPanes.layout(size: size, timeAxis: timeAxisHeight, axisWidth: axisWidth, sizes: sizes, above: panesAbove)
-    }
-
-    @StateVar private var visibleCount: Double = 150
-    @StateVar private var zoomSave: Task<Void, Never>?
-    @StateVar private var marginSave: Task<Void, Never>?
-    @StateVar private var restoringZoom = false
-    // Bars hidden past the right edge; negative leaves empty room after the last candle. Starts at the right margin.
-    @StateVar private var rightOffset: Double = -Double(LocalPrefs.shared.int("chart.rightMargin"))
-    @StateVar private var manualRange: (lo: Double, hi: Double)?   // fixed price range when auto is off
     @StateVar private var hover: CGPoint?
-    @StateVar private var dragStart: (offset: Double, range: (lo: Double, hi: Double), axis: Bool)?
-    @StateVar private var dragHandle: (id: UUID, which: Int, original: Drawing, startPoint: ChartPoint)?
-    @StateVar private var zoomStart: Double?
+    @StateVar private var pressed = false
     @StateVar private var scrollMonitor: Any?
-    @StateVar private var pending: [ChartPoint] = []
-    @StateVar private var selected: UUID?
-    /// A selected indicator, moving average or compare (legend key: "st:<id>", "ma:<id>", "cmp:<symbol>"):
-    /// drawn thicker, its legend line highlighted; Delete removes it.
-    @StateVar private var selectedSeries: String?
     @FocusState private var chartFocused: Bool
     @StateVar private var ref = ChartRef()
     @StateVar private var fin: Financials?
     @StateVar private var legendHover: String?
     @StateVar private var showMASettings = false
-    private var showVolume: Bool { volume && !hidden.contains("volume") }
-    private func maVisible(_ ma: MovingAverage) -> Bool { !hidden.contains("ma") && !hidden.contains("ma:\(ma.id)") }
     @StateVar private var eventPopover: EventPop?
-    @StateVar private var pointer = false
 
     /// An E / D bubble on screen, as the core placed it (events.rs Spot::to_json).
     struct EventPop: Equatable {
@@ -204,14 +143,11 @@ struct ChartView: View {
     private func legendInset(top: CGFloat, height: CGFloat) -> CGFloat {
         let r = legendClearance
         guard r != .zero else { return 0 }
-        let a = globalOrigin.y + top, b = a + height
-        guard b > r.minY - 2, a < r.maxY + 2 else { return 0 }
-        return max(0, r.maxX + 6 - globalOrigin.x - 8)
+        let a = core.command(["cmd": "legendInset", "tools": ["x": Double(r.minX), "y": Double(r.minY), "w": Double(r.width), "h": Double(r.height)],
+                              "x": Double(globalOrigin.x), "base": 8, "top": Double(globalOrigin.y + top), "height": Double(height)])
+        return CGFloat(a["left"] as? Double ?? 8) - 8
     }
 
-    private let axisWidth: CGFloat = 76
-    /// Taller with a second row of times in this device's zone.
-    private var timeAxisHeight: CGFloat { secondZone == nil ? 24 : 36 }
     /// This device's zone, when it's shown under the chart's own (see ChartTimeZone.second).
     private var secondZone: TimeZone? {
         let s: Store = store
@@ -233,38 +169,35 @@ struct ChartView: View {
     // The body is split in pieces so older compilers (Xcode 26) type-check it in time.
     private var chartContent: some View {
         GeometryReader { geo in
-            let layout = paneLayout(geo.size)
-            let paneHs = layout.heights, plot = layout.plot
-            let _ = { ref.plotWidth = plot.width; ref.plot = plot; ref.locked = options.locked; ref.paneHs = paneHs }()
-            let _ = registerCapture(CaptureSize(size: geo.size, plot: plot, panes: paneHs))
-            let _ = extrasTaken
-            let shown = legendData(plot)
+            let _ = redraw
+            let parts = parts(geo.size)
+            let plot = parts.plot
+            let _ = registerCapture(geo.size)
+            let shown = legendData(geo.size)
             ZStack(alignment: .topLeading) {
-                chartCanvas(plot: plot, panes: paneHs)
+                chartCanvas(size: geo.size)
                     .contentShape(Rectangle())
                     // Here, not on the whole stack: a button inside a double-click area waits out a possible second
                     // click (0.35 s), which the legend's arrow did.
                     // While a drawing tool is picked, two quick taps are two points, not "reset view".
-                    // On the price axis (the chart's or a pane's) it puts that scale back on auto.
                     .gesture(SpatialTapGesture(count: 2).onEnded { v in
-                        if v.location.x > plot.maxX { resetPriceScale(at: v.location.y, plot) } else { resetView() }
+                        gesture(["cmd": "doubleClick", "x": Double(v.location.x), "y": Double(v.location.y)])
                     }, including: activeTool == nil ? .all : .subviews)
                 legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mainLegendWidth = $0 }
                     .padding(8).padding(.leading, legendInset(top: plot.minY + 8, height: mainLegendHeight)).offset(y: plot.minY)
                 paneLegends(shown)
-                paneDividers(plot: plot, panes: paneHs, width: geo.size.width)
                 if let p = eventPopover { eventCard(p, plot: plot) }
                 #if os(iOS)
                 // The phone has no Delete key: the selected line gets a Remove button.
-                if let k = selectedSeries, paneEditable {
+                if paneEditable, case let sel = core.command(["cmd": "selection"]), let k = sel["series"] as? String {
                     HStack(spacing: 10) {
-                        Text(seriesName(k)).font(.callout.weight(.medium)).lineLimit(1)
-                        Button(role: .destructive) { selectedSeries = nil; removeSeries(k) } label: {
+                        Text(sel["title"] as? String ?? "").font(.callout.weight(.medium)).lineLimit(1)
+                        Button(role: .destructive) { select(nil); removeSeries(k) } label: {
                             Label(W("remove"), systemImage: "trash")
                         }
-                        Button { selectedSeries = nil } label: { Image(systemName: "xmark") }.accessibilityLabel(W("deselect"))
+                        Button { select(nil) } label: { Image(systemName: "xmark") }.accessibilityLabel(W("deselect"))
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .glassCapsule(interactive: true)
@@ -275,13 +208,13 @@ struct ChartView: View {
                 #endif
                 // The time zone, in the corner under the price axis.
                 TimeZoneCornerButton(symbol: symbol, color: T.textColor.opacity(0.8), second: secondZone)
-                    .frame(width: axisWidth - 4, height: timeAxisHeight - 4)
-                    .offset(x: plot.maxX + 2, y: geo.size.height - timeAxisHeight + 2)
+                    .frame(width: parts.axis - 4, height: parts.timeAxis - 4)
+                    .offset(x: plot.maxX + 2, y: geo.size.height - parts.timeAxis + 2)
             }
             .background(paper)
             // Where the floating source label (and the scale switches) sit: on the price chart, above indicator panes
             // and the time axis (the core's Chart::source_label_bottom).
-            .preference(key: SourceLabelBottomKey.self, value: geo.size.height - plot.maxY + SourceLabelBottomKey.clearance)
+            .preference(key: SourceLabelBottomKey.self, value: parts.labelBottom)
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { globalOrigin = $0 }
             .environment(\.colorScheme, T.dark ? .dark : .light)
             .contentShape(Rectangle())
@@ -289,40 +222,45 @@ struct ChartView: View {
                 guard !ref.menuOpen else { return }
                 if case .active(let p) = phase { hover = p } else { hover = nil }
                 if let report = onHoverTime {
-                    report(hover.flatMap { h in frame(plot).map { f in bars[min(max(f.index(atX: h.x), 0), bars.count - 1)].time } })
+                    let at: [String: Any] = ["cmd": "hoverTime", "x": hover.map { Double($0.x) } as Any? ?? NSNull(), "y": hover.map { Double($0.y) } as Any? ?? NSNull()]
+                    report((core.command(at)["time"] as? Double).map(Date.init(timeIntervalSince1970:)))
                 }
-                // Pointing-hand cursor over E / D markers.
-                let over = hover.flatMap { marker(at: $0) } != nil
-                if over != pointer {
-                    pointer = over
-                    #if os(macOS)
-                    if over { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-                    #endif
-                }
+                showCursor(hover.flatMap { core.command(["cmd": "cursorAt", "x": Double($0.x), "y": Double($0.y)])["cursor"] as? String })
             }
             .gesture(DragGesture(minimumDistance: 3)
-                .onChanged { g in eventPopover = nil; drag(g, plot: plot) }
-                .onEnded { _ in
-                    let moved = dragStart != nil && !options.autoScale
-                    if let s = dragStart, !s.axis { keepMargin() }
-                    dragStart = nil; dragHandle = nil; core.viewOp(4, 1); _ = core.priceOp(3, 1)
-                    if moved { reportPriceScale() }
-                    endPaneStretch()
-                })
+                .onChanged { g in
+                    if !pressed {
+                        pressed = true
+                        eventPopover = nil
+                        gesture(["cmd": "pointerDown", "x": Double(g.startLocation.x), "y": Double(g.startLocation.y), "touch": !Platform.isMac])
+                    }
+                    gesture(["cmd": "pointerMove", "x": Double(g.location.x), "y": Double(g.location.y)])
+                }
+                .onEnded { _ in pressed = false; gesture(["cmd": "pointerUp"]) })
             .simultaneousGesture(MagnifyGesture()
-                .onChanged { g in pinch(g, plot: plot) }
-                .onEnded { _ in
-                    if pricePinchStart != nil { pricePinchStart = nil; _ = core.priceOp(3, 0); reportPriceScale() }
-                    zoomStart = nil; core.viewOp(4, 0); endPaneStretch()
-                })
-            .onTapGesture { loc in tap(at: loc, plot: plot) }
+                .onChanged { g in
+                    gesture(["cmd": "pinch", "x": Double(g.startLocation.x), "y": Double(g.startLocation.y), "magnification": Double(g.magnification)])
+                }
+                .onEnded { _ in gesture(["cmd": "pinchEnd"]) })
+            .onTapGesture { p in
+                // The point is placed where the preview showed it.
+                view(geo.size)
+                gesture(["cmd": "click", "x": Double(p.x), "y": Double(p.y), "touch": !Platform.isMac, "editable": paneEditable,
+                         "card": eventPopover?.spot as Any? ?? NSNull()])
+            }
             .focusable()
             .focused($chartFocused)
             .focusEffectDisabled()
             #if os(macOS)
             .onDeleteCommand { deleteSelection() }
             #endif
-            .onKeyPress(.escape) { eventPopover = nil; pending = []; selected = nil; selectedSeries = nil; onToolFinished(); return .handled }
+            .onKeyPress(.escape) {
+                eventPopover = nil
+                _ = core.command(["cmd": "setTool"])
+                select(nil)
+                onToolFinished()
+                return .handled
+            }
             .stableContextMenu { chartMenu() }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chart")
@@ -332,46 +270,24 @@ struct ChartView: View {
 
     private func observersA<V: View>(_ v: V) -> some View {
         v
-        .task {
-            // Phones without a saved zoom: start at about 5 points per bar rather than the Mac's 150 bars.
-            guard !Platform.isMac, savedZoom == nil, legacyBars == nil else { return }
-            try? await Task.sleep(for: .milliseconds(60))
-            if ref.plotWidth > 0, ref.plotWidth < 700 { applyZoom(defaultCount) }
-        }
-        // Zoom set from outside (an agent's set_zoom, undo).
-        .onChange(of: savedZoom) { _, z in
-            if let z, ref.plotWidth > 1, abs(clampCount(Double(ref.plotWidth) / z) - visibleCount) > 0.5 { applyZoom(Double(ref.plotWidth) / z) }
-        }
-        // Another timeframe: same candle width.
-        .onChange(of: interval) { _, _ in restoreZoom() }
-        .onChange(of: visibleCount) { _, v in
-            reportView()
-            // Save the user's zoom once they stop pinching or scrolling (not restores of a saved one).
-            if restoringZoom { restoringZoom = false; return }
-            zoomSave?.cancel()
-            zoomSave = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
-                if !Task.isCancelled, ref.plotWidth > 1 { onZoomChange?(Double(ref.plotWidth) / v) }
-            }
+        .onChange(of: syncView) { _, v in applyView(v) }
+        // An agent moved the live chart's session (pan_chart, set_zoom).
+        .onChange(of: store.chartMoved) { _, _ in if paneEditable { moved() } }
+        // Turning auto off keeps the prices the chart shows; that is saved like a hand-set scale.
+        .onChange(of: options.autoScale) { _, _ in recompute(); settle(zoom: true) }
+        // Another kind of scale fits itself again (the session's rule).
+        .onChange(of: [options.log, options.percent]) { _, _ in
+            recompute()
+            takeAuto(core.command(["cmd": "scale"])["autoScale"])
         }
     }
 
     private func observersB<V: View>(_ v: V) -> some View {
         v
-        .onChange(of: rightOffset) { _, _ in reportView() }
-        .onChange(of: syncView) { _, v in applyView(v) }
-        .onChange(of: store.panRequest) { _, r in
-            guard paneEditable, let r else { return }
-            setView(offset: r.latest ? homeOffset : clampOffset(rightOffset + r.bars))
-        }
-        .onChange(of: rightOffset) { _, o in if paneEditable { store.panOffset = o } }
-        // A chart sitting at the latest bar follows a new right margin.
-        .onChange(of: store.rightMargin) { old, new in if abs(rightOffset + Double(old)) < 0.5 { setView(offset: -Double(new)) } }
         // Event cards opened or closed by an AI agent (show_event_card), on the live chart.
         .onChange(of: store.eventCardRequest) { _, r in
             guard paneEditable, let r else { return }
             if r.hide { eventPopover = nil; return }
-            guard frame(ref.plot) != nil else { store.eventCardReply = ["missing": "The chart isn't drawn yet: try again"]; return }
             // The core picks the bubble (control::event_card, as on Linux and Windows): of the type asked, the nearest
             // to the date within 4 days; next_earnings without a date: that bubble wherever it is in view.
             let pick = RustCore.call("eventCard", ["spots": markerSpots().map(\.spot), "args": r.args])
@@ -379,13 +295,13 @@ struct ChartView: View {
                 eventPopover = EventPop(spot: spot)
                 store.eventCardReply = ["shown": pick?["shown"] as? String ?? ""]
             } else {
-                store.eventCardReply = ["missing": pick?["missing"] as? String ?? "No earnings or dividend bubble in view"]
+                store.eventCardReply = ["missing": pick?["missing"] as? String ?? ""]
             }
         }
         // The card open now (get_state's event_card): closed by a click or Esc too.
         .onChange(of: eventPopover) { _, p in
             guard paneEditable else { return }
-            store.eventCardShown = p.map { "\($0.kind == "upcoming" ? "next earnings" : $0.kind) \($0.date.formatted(.iso8601.year().month().day()))" }
+            store.eventCardShown = p?.spot["shown"] as? String
         }
     }
 
@@ -406,68 +322,6 @@ struct ChartView: View {
         .onChange(of: ThemeState.shared.id) { _, _ in recompute() }
         .onChange(of: events.count) { _, _ in recompute() }
         .onChange(of: compares) { _, _ in recompute() }
-        .onChange(of: options.log) { _, _ in setRange(nil); onSetAutoScale(true) }
-        .onChange(of: options.percent) { _, _ in setRange(nil); onSetAutoScale(true) }
-        .onChange(of: options.autoScale) { _, auto in autoScaleChanged(auto) }
-        .onChange(of: activeTool) { _, _ in pending = [] }
-        .modifier(DropRange(keys: [symbol, interval.rawValue, paneEditable ? String(store.priceScaleVersion) : ""], drop: { setRange(nil) }))
-    }
-
-    /// Pinch: time zoom, or over the price axis a stretch of prices (that pane's, or the chart's).
-    private func pinch(_ g: MagnifyGesture.Value, plot: CGRect) {
-                    guard !options.locked else { return }
-                    // A pinch that starts over the price axis stretches prices (that pane's, or the chart's), not time.
-                    if zoomStart == nil, g.startLocation.x > plot.maxX {
-                        if let id = paneAt(g.startLocation.y, plot) {
-                            if paneDragStart == nil { paneDragStart = (id, paneScale(id)) }
-                            stretchPane(id, pinch: true, Double(g.magnification))
-                            return
-                        }
-                        guard let f = frame(plot) else { return }
-                        if pricePinchStart == nil { pricePinchStart = (f.lo, f.hi) }
-                        manualRange = core.priceOp(1, Double(g.magnification), pricePinchStart!.lo, pricePinchStart!.hi)
-                        if options.autoScale { onSetAutoScale(false) }
-                        return
-                    }
-                    if zoomStart == nil { zoomStart = visibleCount }
-                    adopt(core.viewOp(2, Double(g.magnification), .nan, 0, Double(ref.plotWidth)))
-    }
-
-    // MARK: Price axis stretch
-
-    private func paneScale(_ id: UUID) -> Double { studies.first { $0.id == id }?.paneScale ?? 1 }
-
-    /// The indicator pane at a y, if any.
-    private func paneAt(_ y: CGFloat, _ plot: CGRect) -> UUID? {
-        let ps = paneStudies
-        guard let k = ChartPanes.pane(atY: y, plot: plot, heights: ref.paneHs, above: panesAbove), k < ps.count else { return nil }
-        return ps[k].id
-    }
-
-    /// The session stretches the pane from the stretch it began with (`paneDragStart`); ChartView's copy follows.
-    private func stretchPane(_ id: UUID, pinch: Bool, _ amount: Double) {
-        guard let k = paneStudies.firstIndex(where: { (s: Study) -> Bool in s.id == id }), let start = paneDragStart?.k else { return }
-        paneStretch = (id, core.paneOp(pinch ? 0 : 1, k, amount, start))
-    }
-
-    private func endPaneStretch() {
-        core.paneOp(2)
-        guard let p = paneStretch else { paneDragStart = nil; return }
-        onPaneScale(p.id, abs(p.k - 1) < 0.02 ? nil : p.k)
-        paneStretch = nil; paneDragStart = nil
-    }
-
-    private func resetPriceScale(at y: CGFloat, _ plot: CGRect) {
-        if let id = paneAt(y, plot) { onPaneScale(id, nil); return }
-        setRange(nil)
-        onSetAutoScale(true)
-        onPriceScaleChange(nil)
-    }
-
-    /// Saves the fixed range as a stretch and shift of the auto-fitted one.
-    private func reportPriceScale() {
-        guard let m = manualRange, let a = ref.autoRange, let ps = ChartViewport.priceScale(manual: m, auto: a) else { return }
-        onPriceScaleChange(ps)
     }
 
     // MARK: Interaction
@@ -484,57 +338,63 @@ struct ChartView: View {
     private func applyView(_ v: ChartViewSync?) {
         guard let v, bars.count > 1 else { return }
         let r = core.command(["cmd": "showTimes", "start": v.start.timeIntervalSince1970, "end": v.end.timeIntervalSince1970])
-        if r["moved"] as? Bool == true { setView() }
+        if r["moved"] as? Bool == true { redraw += 1; settle(zoom: true) }
     }
 
-    /// Sets the zoom without saving it again (it's already the saved one).
-    /// The saved candle width (or an old-style saved bar count) as the bars across this chart.
+    /// This chart's saved candle width and price scale: the first time, and when set from outside (an agent, undo, sync).
     private func restoreZoom() {
-        if let w = savedZoom, w > 0 {
-            if ref.plotWidth > 1 { applyZoom(Double(ref.plotWidth) / w) }
-        } else if let b = legacyBars {
-            applyZoom(b)
-            // Save it as a width, so it holds on every timeframe from now on.
-            if ref.plotWidth > 1 { onZoomChange?(Double(ref.plotWidth) / clampCount(b)) }
+        guard zooms != ref.zooms, !ref.unsaved.zoom else { return }
+        ref.zooms = zooms
+        _ = core.command(["cmd": "setCandleWidth", "chart": chartID, "zoom": zooms])
+    }
+
+    /// The session's view moved: the chart draws again, and a synced grid follows.
+    private func moved() { redraw += 1; reportView() }
+
+    /// A gesture's command (pointer.rs) and what it changed that the Store keeps.
+    private func gesture(_ command: [String: Any]) {
+        core.mirror(coreInput)
+        let r = core.command(command)
+        if r["closeCard"] as? Bool == true { eventPopover = nil }
+        if let spot = r["event"] as? [String: Any] { eventPopover = EventPop(spot: spot) }
+        if let v = r["drawing"] as? [String: Any], let d = (try? JSONSerialization.data(withJSONObject: v)).flatMap({ try? JSONDecoder().decode(Drawing.self, from: $0) }) {
+            if r["placed"] as? Bool == true { onAddDrawing(d) } else { onUpdateDrawing(d) }
+        }
+        if r["placed"] as? Bool == true { onToolFinished() }
+        if let p = r["pane"] as? [String: Any], let id = (p["id"] as? String).flatMap(UUID.init(uuidString:)) {
+            onPane(id, p["height"] as? Double, p["scale"] as? Double)
+        }
+        takeAuto(r["auto"])
+        settle(zoom: r["zoom"] as? Bool == true, margin: r["margin"] as? Bool == true)
+        moved()
+    }
+
+    private func takeAuto(_ v: Any?) {
+        if let auto = v as? Bool, auto != options.autoScale { onSetAutoScale(auto) }
+    }
+
+    /// Saves the zoom, the price scale and the margin a scroll left once the gestures pause.
+    private func settle(zoom: Bool = false, margin: Bool = false) {
+        guard zoom || margin else { return }
+        ref.unsaved = (ref.unsaved.zoom || zoom, ref.unsaved.margin || margin)
+        ref.saving?.cancel()
+        ref.saving = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { save() }
         }
     }
 
-    private func applyZoom(_ z: Double) {
-        // Room left past the last bar (for the next earnings date) shrinks with the zoom, so the candles stay in view.
-        let v: CoreChart.ViewState = core.viewOp(5, z, .nan, 0, Double(ref.plotWidth))
-        guard v.moved else { return }
-        restoringZoom = true
-        adopt(v)
-    }
-
-    /// The shipped zoom: 150 bars on a Mac, about 5 points per bar on a phone.
-    private var defaultCount: Double {
-        Platform.isMac || ref.plotWidth >= 700 || ref.plotWidth <= 1 ? 150 : clampCount(max(40, ref.plotWidth / 5))
-    }
-    private func resetView() { setView(count: defaultCount, offset: homeOffset); setRange(nil); onSetAutoScale(true) }
-    /// Fixes the session's price range (nil: auto-fitted); ChartView's copy follows.
-    private func setRange(_ r: (lo: Double, hi: Double)?) { manualRange = core.priceOp(0, r?.lo ?? .nan, r?.hi ?? .nan) }
-    /// The session's view after it moved: ChartView's copies follow (they redraw the chart and run the observers).
-    private func adopt(_ v: CoreChart.ViewState) {
-        if v.count != visibleCount { visibleCount = v.count }
-        if v.offset != rightOffset { rightOffset = v.offset }
-    }
-    /// Moves the session's view (NaN keeps that number).
-    private func setView(count: Double = .nan, offset: Double = .nan) { adopt(core.viewOp(0, count, offset)) }
-    /// Where the chart sits at the latest bar: the right margin's empty bars after the last candle.
-    private var homeOffset: Double { -Double(store.rightMargin) }
-    /// Candles between about 60 px wide (zoomed in) and 1 px (zoomed out), whatever the length of the history.
-    private func clampCount(_ c: Double) -> Double { ChartViewport.clampCount(c, plotWidth: ref.plotWidth, n: bars.count) }
-    private func clampOffset(_ o: Double) -> Double { ChartViewport.clampOffset(o, count: visibleCount, n: bars.count) }
-
-    /// Trackpad / mouse wheel: scroll down zooms in, scroll up zooms out; sideways scroll pans.
-
-    /// A scroll is over: the empty bars it left past the newest candle are the right margin of every chart (the core's
-    /// `keepMargin`), a stored setting.
-    private func keepMargin() {
-        guard paneEditable, let p = core.command(["cmd": "keepMargin", "margin": store.rightMargin])["prefs"] as? [String: Any],
-              let m = p["chart.rightMargin"] as? Int else { return }
-        store.keepMargin(m)
+    private func save() {
+        let what = ref.unsaved
+        ref.unsaved = (false, false)
+        if what.zoom, let z = core.command(["cmd": "candleWidth", "chart": chartID, "zoom": store.zoomBars])["zoom"] as? [String: Double] {
+            ref.zooms = z
+            onZoomChange(z)
+        }
+        // The empty bars left past the newest candle are the right margin of every chart, a stored setting.
+        if what.margin, paneEditable, let p = core.command(["cmd": "keepMargin"])["prefs"] as? [String: Any], let m = p["chart.rightMargin"] as? Int {
+            store.keepMargin(m)
+        }
     }
 
     private func installScrollMonitor() {
@@ -543,126 +403,43 @@ struct ChartView: View {
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
             // Only scrolls aimed at a chart window: the hover point can be stale while another window (Settings, a
             // sheet) lies over the chart, and the wheel over that window must scroll that window.
-            guard hover != nil, !ref.locked, WindowTracker.id(of: e.window) != nil else { return e }
-            let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
-            // Sideways pans; dy > 0 zooms in, dy < 0 zooms out.
-            adopt(core.viewOp(1, Double(dx), Double(dy), e.hasPreciseScrollingDeltas ? 1 : 0, Double(ref.plotWidth)))
-            if abs(dx) > abs(dy) {
-                marginSave?.cancel()
-                marginSave = Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(400))
-                    if !Task.isCancelled { keepMargin() }
-                }
-            }
-            return nil
+            guard hover != nil, WindowTracker.id(of: e.window) != nil else { return e }
+            let r = core.command(["cmd": "wheel", "dx": Double(e.scrollingDeltaX), "dy": Double(e.scrollingDeltaY), "precise": e.hasPreciseScrollingDeltas])
+            settle(zoom: r["zoom"] as? Bool == true, margin: r["margin"] as? Bool == true)
+            if r["moved"] as? Bool == true { moved() }
+            return r["moved"] as? Bool == true ? nil : e
         }
         #endif
     }
 
-    private func chartPoint(_ loc: CGPoint, _ f: Frame) -> ChartPoint {
-        // Magnet mode (or ⌘ held) snaps to the nearest wick end or body end (high, low, open, close) of the bar under
-        // the cursor, so measured percentages are exact. One function for the preview, clicks and handle drags.
-        if MagnetState.shared.active, !bars.isEmpty {
-            let b = bars[Magnet.barIndex(fIndex: f.fIndex(atX: loc.x), count: bars.count)]
-            return ChartPoint(time: b.time, price: Magnet.snapPrice(b, pointerY: loc.y, y: { f.y($0) }))
-        }
-        return ChartPoint(time: time(atIndex: f.fIndex(atX: loc.x)), price: f.price(atY: loc.y))
+    /// Selects an indicator, moving average or compare by its legend key (nil: none).
+    private func select(_ key: String?) {
+        _ = core.command(["cmd": "selectSeries", "key": key as Any? ?? NSNull()])
+        redraw += 1
     }
 
-    private func drag(_ g: DragGesture.Value, plot: CGRect) {
-        guard !options.locked, activeTool == nil, let f = frame(plot) else { return }
-        // Dragging a handle of the selected drawing moves that point (or the whole drawing from its body).
-        if dragHandle == nil, dragStart == nil, let id = selected, let d = drawings.first(where: { $0.id == id }) {
-            if let k = ChartDrawings.handle(at: g.startLocation, in: handles(d, f), reach: Platform.isMac ? 9 : 24) {
-                dragHandle = (id, k, d, chartPoint(g.startLocation, f))
-            } else if hitTest(d, g.startLocation, f) {
-                dragHandle = (id, -1, d, chartPoint(g.startLocation, f))
-            }
-        }
-        if let h = dragHandle {
-            // A handle moves its point; the body moves the whole drawing by the drag delta (in bars and price).
-            onUpdateDrawing(ChartDrawings.dragged(h.original, handle: h.which, from: h.startPoint, to: chartPoint(g.location, f), bars: bars))
-            return
-        }
-        // Dragging an indicator pane's axis stretches that pane only.
-        if dragStart == nil, g.startLocation.x > plot.maxX, let id = paneDragStart?.id ?? paneAt(g.startLocation.y, plot) {
-            if paneDragStart == nil { paneDragStart = (id, paneScale(id)) }
-            stretchPane(id, pinch: false, Double(g.translation.height))
-            return
-        }
-        if dragStart == nil { dragStart = (rightOffset, (f.lo, f.hi), g.startLocation.x > plot.maxX) }
-        let s = dragStart!
-        // Fixes the price scale (the session moves it from the range the drag began with) and turns "auto" off:
-        // `how` 2 on the price axis, else 0 or 1 (inverted) over the plot.
-        func setManual(_ how: Double) {
-            manualRange = core.priceOp(2, Double(g.translation.height), s.range.lo, s.range.hi, Double(plot.height), how)
-            if options.autoScale { onSetAutoScale(false) }
-        }
-        if s.axis {
-            // Dragging the price axis stretches (up) or squeezes (down) the scale around its middle.
-            setManual(2)
-            return
-        }
-        adopt(core.viewOp(3, Double(g.translation.width), Double(f.perBar)))
-        // While auto is on, small vertical wobble during a sideways pan doesn't unfix the scale.
-        guard !options.autoScale || abs(g.translation.height) > 12 else { return }
-        setManual(options.inverted ? 1 : 0)
+    private func showCursor(_ kind: String?) {
+        #if os(macOS)
+        guard kind != ref.cursor else { return }
+        if ref.cursor != nil { NSCursor.pop() }
+        ref.cursor = kind
+        if let kind { (kind == "resize" ? NSCursor.resizeUpDown : NSCursor.pointingHand).push() }
+        #endif
     }
 
-    private func tap(at loc: CGPoint, plot: CGRect) {
-        // A click in an indicator pane selects its indicator.
-        if activeTool == nil, let k = ChartPanes.pane(at: loc, plot: plot, heights: ref.paneHs, above: panesAbove), k < paneStudies.count {
-            selected = nil
-            selectedSeries = paneEditable ? "st:\(paneStudies[k].id)" : nil
-            return
-        }
-        guard plot.contains(loc), let f = frame(plot) else { return }
-        if activeTool == nil, let m = marker(at: loc) {
-            // A second click on the same bubble closes its card.
-            eventPopover = eventPopover.map { $0.date == m.date && $0.kind == m.kind } == true ? nil : m
-            return
-        }
-        if eventPopover != nil { eventPopover = nil; return }   // a click elsewhere closes the card
-        if let tool = activeTool, !options.locked {
-            pending.append(chartPoint(Magnet.clickLocation(loc, hover: hover), f))
-            guard pending.count >= tool.clicks else { return }
-            var d = Drawing(tool: tool, a: pending[0], b: pending.count > 1 ? pending[1] : pending[0])
-            if tool == .parallelChannel { d.c = pending[2] }
-            if tool == .longPosition || tool == .shortPosition {
-                // Second click sets the target; the stop starts at half the distance on the other side (2R).
-                d.c = ChartPoint(time: d.b.time, price: d.a.price - (d.b.price - d.a.price) / 2)
-            }
-            onAddDrawing(d)
-            selected = d.id
-            pending = []
-            onToolFinished()
-            return
-        }
-        selected = drawings.first { hitTest($0, loc, f) }?.id
-        selectedSeries = selected == nil && paneEditable ? seriesHit(loc) : nil
-    }
-
-    /// The front-most line (moving average, overlay indicator, compare, volume or profile) within a few points of a click.
-    private func seriesHit(_ loc: CGPoint) -> String? {
-        core.command(["cmd": "seriesAt", "x": Double(loc.x), "y": Double(loc.y)])["key"] as? String
-    }
-
-    /// Delete / Backspace: the selected drawing, or the selected indicator, moving average or compare.
     /// Closes the indicator's settings if they're open and ends any edit, then removes it.
     private func removeStudySafely(_ id: UUID) {
         if studySettings == id { studySettings = nil }
         removeAfterEditing { onRemoveStudy(id) }
     }
 
+    /// Delete / Backspace: the selected drawing, or the selected indicator, moving average or compare.
     private func deleteSelection() {
-        if let s = selected { onDeleteDrawing(s); selected = nil; return }
-        guard paneEditable, let k = selectedSeries else { return }
-        selectedSeries = nil
+        let sel = core.command(["cmd": "selection"])
+        if let d = (sel["drawing"] as? String).flatMap(UUID.init(uuidString:)) { onDeleteDrawing(d); redraw += 1; return }
+        guard paneEditable, let k = sel["series"] as? String else { return }
+        select(nil)
         removeSeries(k)
-    }
-
-    private func seriesName(_ k: String) -> String {
-        core.command(["cmd": "seriesTitle", "key": k])["title"] as? String ?? k
     }
 
     private func removeSeries(_ k: String) {
@@ -688,91 +465,29 @@ struct ChartView: View {
             let ticket = await RustRoute.extras(request, symbol: sym)
             ref.extras = nil
             guard let ticket, !Task.isCancelled else { return }
-            if core.command(["cmd": "takeExtras", "ticket": ticket])["ok"] as? Bool == true { extrasTaken += 1 }
+            if core.command(["cmd": "takeExtras", "ticket": ticket])["ok"] as? Bool == true { redraw += 1 }
             // The chart may have moved on to another symbol or timeframe meanwhile.
             loadExtras()
         }
     }
 
-    // MARK: Time <-> index
-
-    private func time(atIndex x: Double) -> Date { ChartDrawings.time(atIndex: x, bars: bars) }
-
-    /// The fractional bar index of a time (past either end by the bar spacing).
-    private func index(of t: Date) -> Double { ChartDrawings.index(of: t, bars: bars) }
-
-    // MARK: Geometry
-
-    private struct Frame {
-        let start: Int, end: Int          // visible bar indices [start, end)
-        let lastIndexF: Double            // fractional index at the right edge
-        let perBar: CGFloat
-        let lo: Double, hi: Double        // in scale units
-        let plot: CGRect
-        let opts: ChartOptions
-        let base: Double                  // percent-mode reference price (main series)
-
-        func x(_ i: Double) -> CGFloat { plot.maxX - CGFloat(lastIndexF - i + 0.5) * perBar }
-        func x(_ i: Int) -> CGFloat { x(Double(i)) }
-        func fIndex(atX x: CGFloat) -> Double { lastIndexF + 0.5 - Double((plot.maxX - x) / perBar) }
-        /// Bars are centred on their index, so the bar under x is the nearest index.
-        func index(atX x: CGFloat) -> Int { safeInt(fIndex(atX: x).rounded()) }
-
-        /// price -> scale units (log and/or percent aware)
-        func v(_ p: Double, base b: Double? = nil) -> Double {
-            let b = b ?? base
-            if opts.percent { return opts.log ? log(max(p / b, 1e-9)) : (p / b - 1) * 100 }
-            return opts.log ? log(max(p, 1e-9)) : p
-        }
-        func price(fromV u: Double) -> Double {
-            if opts.percent { return opts.log ? exp(u) * base : (u / 100 + 1) * base }
-            return opts.log ? exp(u) : u
-        }
-        /// scale units -> axis label value (price, or percent in percent mode)
-        func label(fromV u: Double) -> Double {
-            if opts.percent { return opts.log ? (exp(u) - 1) * 100 : u }
-            return opts.log ? exp(u) : u
-        }
-        func yV(_ u: Double) -> CGFloat {
-            let t = CGFloat((u - lo) / (hi - lo))
-            return opts.inverted ? plot.minY + t * plot.height : plot.maxY - t * plot.height
-        }
-        func y(_ p: Double, base b: Double? = nil) -> CGFloat { yV(v(p, base: b)) }
-        func price(atY y: CGFloat) -> Double {
-            var t = Double((plot.maxY - y) / plot.height)
-            if opts.inverted { t = 1 - t }
-            return price(fromV: lo + t * (hi - lo))
-        }
-    }
-
-    private func frame(_ plot: CGRect) -> Frame? {
-        core.mirror(coreInput)
-        guard let fit = core.frame(size: chartSize(plot)) else { return nil }
-        ref.autoRange = fit.auto
-        if options.autoScale { ref.lastRange = fit.auto }
-        return Frame(start: fit.start, end: fit.end, lastIndexF: fit.lastIndexF, perBar: fit.perBar,
-                     lo: fit.lo, hi: fit.hi, plot: plot, opts: options, base: fit.base)
-    }
-
-    /// The whole chart's size around its price plot.
-    private func chartSize(_ plot: CGRect) -> CGSize {
-        CGSize(width: plot.maxX + axisWidth, height: plot.height + ref.paneHs.reduce(0, +) + timeAxisHeight)
-    }
-
     // MARK: Drawing
 
-    /// The chart: the core session's draw list (ChartDrawList.swift), painted with this platform's text and paths.
-    private func draw(_ ctx: GraphicsContext, plot: CGRect, panes: [CGFloat] = []) {
-        drawCore(ctx, plot: plot, panes: panes)
+    /// The chart's parts at this size, as the session lays them out ("parts").
+    private struct Parts { var plot: CGRect, axis: CGFloat, timeAxis: CGFloat, labelBottom: CGFloat }
+    private func parts(_ size: CGSize) -> Parts {
+        core.mirror(coreInput)
+        restoreZoom()
+        let r = core.command(["cmd": "parts", "w": Double(size.width), "h": Double(size.height)])
+        let p = r["plot"] as? [Double] ?? [0, 0, 0, 0]
+        func n(_ k: String) -> CGFloat { CGFloat(r[k] as? Double ?? 0) }
+        return Parts(plot: CGRect(x: p[0], y: p[1], width: p[2], height: p[3]), axis: n("axis"), timeAxis: n("timeAxis"), labelBottom: n("sourceLabelBottom"))
     }
 
-    /// The core session's draw list for this chart (ChartDrawList.swift).
     /// The chart's core session (made on first use).
     private var core: CoreChart {
         if let c = ref.core { return c }
         let c = CoreChart(dark: T.dark)
-        c.viewOp(0, visibleCount, rightOffset)
-        _ = c.priceOp(0, manualRange?.lo ?? .nan, manualRange?.hi ?? .nan)
         ref.core = c
         return c
     }
@@ -782,8 +497,7 @@ struct ChartView: View {
         CoreChart.Input(symbol: symbol, interval: interval, bars: bars, compares: compares, averages: averages, studies: studies,
                         drawings: drawings, options: options, style: style, theme: T, layers: layers, hidden: hidden, volume: volume,
                         events: events, nextEarnings: nextEarnings, quarterly: fin?.quarterly ?? [],
-                        priceScale: savedPriceScale, selectedSeries: selectedSeries, selectedDrawing: selected,
-                        zone: chartCalendar.timeZone, secondZone: secondZone, activeTool: activeTool, pending: pending,
+                        zone: chartCalendar.timeZone, secondZone: secondZone, activeTool: activeTool,
                         magnetActive: MagnetState.shared.active, quote: liveQuote)
     }
 
@@ -797,22 +511,21 @@ struct ChartView: View {
     }
     private static let fakeExt: Double? = ProcessInfo.processInfo.environment["CHARTIZER_FAKE_EXT"].flatMap(Double.init)
 
-    private func drawCore(_ ctx: GraphicsContext, plot: CGRect, panes: [CGFloat]) {
-        let core: CoreChart = core
+    /// The chart: the core session's draw list, painted with this platform's text and paths (ChartDrawList.swift).
+    private func draw(_ ctx: GraphicsContext, size: CGSize) {
         core.mirror(coreInput)
         if paneEditable { CoreChart.live = core }
-        let size = CGSize(width: plot.maxX + axisWidth, height: plot.height + panes.reduce(0, +) + timeAxisHeight)
-        // What drawing labels keep clear of: the legend, and the floating drawing tools (Mac) in this chart's coordinates.
-        let inset: CGFloat = legendInset(top: plot.minY + 8, height: mainLegendHeight)
-        var keepouts: [CGRect] = [CGRect(x: plot.minX + 8 + inset, y: plot.minY + 8, width: mainLegendWidth, height: mainLegendHeight)]
-        if legendClearance != .zero { keepouts.append(legendClearance.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y)) }
-        core.view(size: size, hover: hover, sync: hover == nil ? syncTime : nil, keepouts: keepouts)
+        view(size)
         core.paint(ctx)
     }
 
-    /// Oscillator panes under the price chart, each with its own scale, guide levels and last-value tag.
-    private func paneTop(_ plot: CGRect, _ panes: [CGFloat], _ k: Int) -> CGFloat {
-        ChartPanes.top(k, plot: plot, heights: panes, above: panesAbove)
+    /// Hands the session the view it draws next: its size, the crosshair, and what drawing labels keep clear of (the
+    /// legend, and the Mac's floating drawing tools, in this chart's coordinates).
+    private func view(_ size: CGSize) {
+        let top = CGFloat((core.command(["cmd": "plotRect"])["y"] as? Double) ?? 0) + 8
+        var keepouts = [CGRect(x: 8 + legendInset(top: top, height: mainLegendHeight), y: top, width: mainLegendWidth, height: mainLegendHeight)]
+        if legendClearance != .zero { keepouts.append(legendClearance.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y)) }
+        core.view(size: size, hover: hover, sync: hover == nil ? syncTime : nil, keepouts: keepouts)
     }
 
     /// An indicator's legend row (inside the main legend, or at the top of its pane), with its settings popover.
@@ -833,31 +546,6 @@ struct ChartView: View {
         }
     }
 
-    /// Drag the line above a pane to resize it.
-    @ViewBuilder private func paneDividers(plot: CGRect, panes: [CGFloat], width: CGFloat) -> some View {
-        ForEach(Array(paneStudies.enumerated()), id: \.element.id) { k, st in
-            if k < panes.count {
-                Color.clear
-                    .frame(width: width, height: 7)
-                    .contentShape(Rectangle())
-                    .hoverCursor(true)
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .local)
-                        .onChanged { v in
-                            let start = paneDrag?.id == st.id ? paneDrag!.start : panes[k]
-                            // Above the price chart the handle is the pane's bottom edge, below it its top edge.
-                            let dh = k < panesAbove ? v.translation.height : -v.translation.height
-                            paneDrag = (st.id, start, CGFloat(core.paneOp(3, k, Double(dh), Double(start))))
-                        }
-                        .onEnded { _ in
-                            if let p = paneDrag, paneEditable { store.setPaneHeight(p.id, Double(p.height)) }
-                            paneDrag = nil; core.paneOp(4)
-                        })
-                    .offset(y: paneTop(plot, panes, k) + (k < panesAbove ? panes[k] : 0) - 3)
-                    .help("Drag to resize")
-            }
-        }
-    }
-
     /// Each indicator pane's row, at the top of its pane.
     private func paneLegends(_ v: [String: Any]) -> some View {
         ForEach(Array(Self.rows(v["panes"]).enumerated()), id: \.offset) { _, r in
@@ -869,7 +557,6 @@ struct ChartView: View {
         }
     }
 
-    /// Date labels along the bottom, years, months, days or times depending on zoom.
     /// Calendar for chart times: the chosen zone intraday; daily and longer bars in exchange time, so each keeps
     /// its session's date.
     private var chartCalendar: Calendar {
@@ -916,27 +603,18 @@ struct ChartView: View {
         }
         debugSelectHooks()
         recompute(); installScrollMonitor(); watchMenus()
-        restoreZoom()
-        // The plot's width is known after the first layout.
-        DispatchQueue.main.async { restoreZoom() }
     }
 
     /// Debug hooks for captures without clicks, 5 s after the chart appears (it has its data then):
-    /// CHARTIZER_SELECT=line|volume selects what a click would (the front-most line found scanning down at a recent
-    /// bar, or the volume bars), as Linux's CHARTIZER_CHART_MENU=line and Android's select_series do;
+    /// CHARTIZER_SELECT=line|volume selects the front-most line, or the volume bars, as Linux's CHARTIZER_CHART_MENU=line and Android's select_series do;
     /// CHARTIZER_CARD=earnings|dividend|upcoming opens the card of the latest bubble of that kind in view.
     private func debugSelectHooks() {
         let env = ProcessInfo.processInfo.environment
         guard paneEditable, env["CHARTIZER_SELECT"] != nil || env["CHARTIZER_CARD"] != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            let plot = ref.plot
-            guard let f = frame(plot), !bars.isEmpty else { return }
             if let what = env["CHARTIZER_SELECT"] {
-                let x = f.x(max(f.end - 6, f.start))
-                let ys = stride(from: plot.minY + 4, to: plot.maxY - 2, by: 2)
-                let hit = what == "volume" ? seriesHit(CGPoint(x: x, y: plot.maxY - 2))
-                    : ys.lazy.compactMap { seriesHit(CGPoint(x: x, y: $0)) }.first { $0 != "volume" }
-                if let hit { selected = nil; selectedSeries = hit; chartFocused = true }
+                let keys = Self.rows(core.command(["cmd": "layers"])["items"]).compactMap { $0["key"] as? String }
+                if let k = keys.first(where: { ($0 == "volume") == (what == "volume") }) { select(k); chartFocused = true }
             }
             if let kind = env["CHARTIZER_CARD"] {
                 eventPopover = markerSpots().filter { $0.kind == kind }.max { $0.date < $1.date }
@@ -944,46 +622,37 @@ struct ChartView: View {
         }
     }
 
-    private func autoScaleChanged(_ auto: Bool) {
-        if auto {
-            setRange(nil)
-            if savedPriceScale != nil { onPriceScaleChange(nil) }
-            return
-        }
-        let noRange: Bool = manualRange == nil
-        let noSaved: Bool = savedPriceScale == nil
-        if noRange && noSaved { setRange(ref.lastRange) }
-    }
-
     /// The chart itself, in one Canvas (timed with CHARTIZER_FRAME_BENCH).
-    private func chartCanvas(plot: CGRect, panes: [CGFloat]) -> some View {
+    private func chartCanvas(size: CGSize) -> some View {
         Canvas(rendersAsynchronously: false) { (ctx: inout GraphicsContext, _: CGSize) in
-            ChartCaptures.shared.timed { draw(ctx, plot: plot, panes: panes) }
+            ChartCaptures.shared.timed { draw(ctx, size: size) }
             if !bars.isEmpty { ChartCaptures.shared.notePaint() }
         }
     }
 
     /// Lets window captures draw this chart's canvas offscreen (ChartCaptures): the same `draw`, at the view's size.
-    private func registerCapture(_ c: CaptureSize) {
+    private func registerCapture(_ size: CGSize) {
         let view = self
         ChartCaptures.shared.set(ref) { (scale: CGFloat) -> (image: CGImage, frame: CGRect)? in
-            let canvas = Canvas(rendersAsynchronously: false) { ctx, _ in ChartCaptures.shared.timed { view.draw(ctx, plot: c.plot, panes: c.panes) } }
-                .frame(width: c.size.width, height: c.size.height)
+            let canvas = Canvas(rendersAsynchronously: false) { ctx, _ in ChartCaptures.shared.timed { view.draw(ctx, size: size) } }
+                .frame(width: size.width, height: size.height)
                 .background(paper)
                 .environment(\.colorScheme, T.dark ? .dark : .light)
             let r = ImageRenderer(content: canvas)
             r.scale = scale
             guard let img = r.cgImage else { return nil }
-            return (img, CGRect(origin: view.globalOrigin, size: c.size))
+            return (img, CGRect(origin: view.globalOrigin, size: size))
         }
     }
 
     private func tearDown() {
+        ref.saving?.cancel()
+        save()
         ChartCaptures.shared.remove(ref)
         ref.menuObservers.forEach { NotificationCenter.default.removeObserver($0) }; ref.menuObservers = []
         #if os(macOS)
         if let m = scrollMonitor { NSEvent.removeMonitor(m); scrollMonitor = nil }
-        if pointer { NSCursor.pop(); pointer = false }
+        showCursor(nil)
         #endif
     }
 
@@ -1026,37 +695,15 @@ struct ChartView: View {
             .transition(.opacity)
     }
 
-    /// The bubble nearest the point, within reach: the bubble, or a finger's width on a touch screen.
-    private func marker(at p: CGPoint) -> EventPop? {
-        let spot = core.command(["cmd": "eventAt", "x": Double(p.x), "y": Double(p.y), "touch": !Platform.isMac])
-        return spot.isEmpty ? nil : EventPop(spot: spot)
-    }
-
-    // MARK: User drawings
-
-    private func point(_ p: ChartPoint, _ f: Frame) -> CGPoint { CGPoint(x: f.x(index(of: p.time)), y: f.y(p.price)) }
-
-    private func handles(_ d: Drawing, _ f: Frame) -> [CGPoint] {
-        var pts = [point(d.a, f), point(d.b, f)]
-        if let c = d.c { pts.append(point(c, f)) }
-        return pts
-    }
-
-    private func hitTest(_ d: Drawing, _ pt: CGPoint, _ f: Frame) -> Bool {
-        ChartDrawings.hit(d.tool, a: point(d.a, f), b: point(d.b, f), c: d.c.map { point($0, f) }, plot: f.plot, at: pt,
-                          width: Platform.isMac ? 10 : 28)
-    }
-
     // MARK: Legend
 
     static func rows(_ v: Any?) -> [[String: Any]] { v as? [[String: Any]] ?? [] }
 
     /// The legend as the core words it (legend_rows.rs): the first line, the rows with their values and buttons, the
     /// panes', the compared symbols and the events of the bar under the pointer.
-    private func legendData(_ plot: CGRect) -> [String: Any] {
+    private func legendData(_ size: CGSize) -> [String: Any] {
         guard !bars.isEmpty else { return [:] }
         core.mirror(coreInput)
-        let size = chartSize(plot)
         var req: [String: Any] = ["cmd": "legendRows", "size": [Double(size.width), Double(size.height)], "editable": paneEditable]
         if let h = hover { req["hover"] = [Double(h.x), Double(h.y)] }
         return core.command(req)
@@ -1169,7 +816,7 @@ struct ChartView: View {
         // A click selects the line (Delete removes it); the buttons on the row still work.
         .simultaneousGesture(TapGesture().onEnded {
             guard paneEditable, key.hasPrefix("st:") || key.hasPrefix("cmp:") || key == "volume" else { return }
-            selected = nil; selectedSeries = key; chartFocused = true
+            select(key); chartFocused = true
         })
         #endif
         #if os(iOS)
@@ -1229,13 +876,13 @@ struct ChartView: View {
         let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
         let arg = parts.count > 1 ? parts[1] : ""
         switch parts[0] {
-        case "deleteDrawing": if let s = selected { onDeleteDrawing(s); selected = nil }
+        case "deleteDrawing": deleteSelection()
         case "layer":
             let mk = arg.split(separator: ":", maxSplits: 1).map(String.init)
             if mk.count == 2, let mv = LayerMove(rawValue: mk[0]) { store.moveLayer(mk[1], mv) }
         case "layerReset": store.layerOrder = []
         case "remove": removeSeries(arg)
-        case "resetView": resetView()
+        case "resetView": gesture(["cmd": "resetView"])
         case "anchorVwap": if let t = Double(arg) { store.addAnchoredVWAP(at: Date(timeIntervalSince1970: t)) }
         case "priceUp": withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: -1) }
         case "priceDown": withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: 1) }
@@ -1286,12 +933,6 @@ func compact(_ v: Double) -> String {
 /// The Command Line Tools toolchain on this Mac lacks the SwiftUI @State macro plugin; this alias avoids it.
 typealias StateVar<Value> = SwiftUI.State<Value>
 
-/// Int(Double) traps on NaN/±∞ or out-of-range values; chart math can produce those (empty ranges, log of ≤0).
-@inline(__always) func safeInt<T: BinaryFloatingPoint>(_ d: T) -> Int {
-    guard d.isFinite else { return 0 }
-    return Int(Swift.max(Swift.min(Double(d), 1e12), -1e12))
-}
-
 /// Card with a tail at the bottom (`tailX` from the left) pointing down at an event bubble.
 struct EventCardShape: Shape {
     var tailX: CGFloat
@@ -1308,13 +949,10 @@ struct EventCardShape: Shape {
     }
 }
 
-/// How far above a chart's bottom edge the floating source label's bottom sits: the price chart's bottom (above any
-/// indicator pane and the time axis, one or two rows) plus the core's events.rs LABEL_CLEARANCE (the lowest row of
-/// event bubbles stays uncovered), as Chart::source_label_bottom gives the other shells. In a grid the last chart's
-/// value wins (the bottom-right one, whose row has the window's scale switches).
+/// How far above a chart's bottom edge the floating source label's bottom sits (the core's
+/// Chart::source_label_bottom). In a grid the last chart's value wins (the bottom-right one, whose row has the window's
+/// scale switches).
 struct SourceLabelBottomKey: PreferenceKey {
-    /// events.rs LABEL_CLEARANCE: 3 + 2 × MARKER_R (8) + 3.
-    static let clearance: CGFloat = 22
     static let defaultValue: CGFloat? = nil
     static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
 }

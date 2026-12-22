@@ -46,7 +46,6 @@ mod windows;
 mod zoom;
 
 use adw::prelude::*;
-use chartizer_core::chart::AXIS_WIDTH;
 use chartizer_core::format::price_in;
 use chartizer_core::session::Session;
 use chartizer_core::symbols::display;
@@ -64,16 +63,9 @@ use std::rc::Rc;
 const APP_ID: &str = "io.github.chartizer.Chartizer";
 
 pub(crate) struct State {
-    /// A drag is moving a drawing (not panning).
-    drag_drawing: bool,
-    /// A drag on the price axis is stretching the scale (and whether it has moved yet).
-    drag_scale: Option<bool>,
-    /// A drag on an indicator pane's axis is stretching that pane.
-    drag_pane: bool,
     s: Session,
     lists: WatchlistFile,
     quotes: HashMap<String, Quote>,
-    drag_last: f64,
     /// The other charts in the window, and saved layouts.
     grid: grid::Grid,
 }
@@ -477,7 +469,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     if let Some(i) = env("CHARTIZER_INTERVAL").and_then(|s| Interval::from_name(&s)) {
         s.interval = i;
     }
-    let state: Shared = Rc::new(RefCell::new(State { s, lists: load_lists(), quotes: HashMap::new(), drag_last: 0.0, drag_drawing: false, drag_scale: None, drag_pane: false, grid: grid::Grid::default() }));
+    let state: Shared = Rc::new(RefCell::new(State { s, lists: load_lists(), quotes: HashMap::new(), grid: grid::Grid::default() }));
     settings::load(&state);
     prefs::load(&state);
     portfolios::init();
@@ -830,7 +822,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (state, ui2, list, pop, search) = (state.clone(), ui.clone(), ind_list.clone(), ind_pop.clone(), ind_search.clone());
         *ui.refresh_studies.borrow_mut() = Some(Rc::new(move || picker::fill(&list, &search.text(), &pop, &state, &ui2)));
     }
-    // Interactions: drag pans, scroll zooms (sideways scroll pans), the pointer shows the crosshair.
+    // The pointer on the chart: the core decides what each gesture does (pointer.rs).
     let tools = draw_tools::build(&state, &ui);
     overlay.add_overlay(&tools.widget);
     let refresh_tools = tools.refresh.clone();
@@ -849,22 +841,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             }
             let mut st = state.borrow_mut();
             let (x, y) = grid::local(&st, x, y);
-            st.drag_last = 0.0;
-            // On an indicator pane's axis: the drag stretches that pane.
-            st.drag_pane = st.s.chart.active_tool.is_none() && st.s.command(&json!({"cmd":"paneAxisBegin","x":x,"y":y}))["pane"].is_u64();
-            if st.drag_pane {
-                st.drag_scale = None;
-                st.drag_drawing = false;
-                return;
-            }
-            // On the price axis: the drag stretches the scale instead of panning.
-            if st.s.chart.active_tool.is_none() && st.s.command(&json!({"cmd":"scaleDragBegin","x":x,"y":y}))["axis"] == true {
-                st.drag_scale = Some(false);
-                st.drag_drawing = false;
-                return;
-            }
-            st.drag_scale = None;
-            st.drag_drawing = st.s.drag_begin(x, y, false);
+            st.s.pointer_down(x, y, false);
         });
     }
     {
@@ -873,38 +850,11 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if grid::divider_update(&state, &ui, dx, dy) {
                 return;
             }
-            let mut st = state.borrow_mut();
-            if st.drag_pane {
-                st.s.command(&json!({"cmd":"paneAxisTo","dy":dy}));
-                drop(st);
-                ui.area.queue_draw();
-                return;
+            if let Some((x0, y0)) = g.start_point() {
+                let mut st = state.borrow_mut();
+                let (x, y) = grid::local(&st, x0 + dx, y0 + dy);
+                st.s.pointer_move(x, y);
             }
-            if let Some(moved) = st.drag_scale {
-                // A few points of travel first, so a click on the axis doesn't turn auto-fit off.
-                if moved || dy.abs() > 3.0 {
-                    st.drag_scale = Some(true);
-                    st.s.command(&json!({"cmd":"scaleDragTo","dy":dy}));
-                    drop(st);
-                    ui.area.queue_draw();
-                }
-                return;
-            }
-            if st.drag_drawing {
-                if let Some((x0, y0)) = g.start_point() {
-                    let (x, y) = grid::local(&st, x0 + dx, y0 + dy);
-                    st.s.drag_to(x, y);
-                }
-            } else {
-                let step = dx - st.drag_last;
-                st.drag_last = dx;
-                let pw = st.s.size.0 - AXIS_WIDTH;
-                // A locked chart stays in place (the toolbar's lock).
-                if !st.s.locked {
-                    st.s.chart.pan(step, pw);
-                }
-            }
-            drop(st);
             ui.area.queue_draw();
         });
     }
@@ -914,30 +864,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if grid::divider_end(&state) {
                 return;
             }
-            if std::mem::take(&mut state.borrow_mut().drag_pane) {
-                let r = state.borrow_mut().s.command(&json!({"cmd":"paneAxisEnd"}));
-                if !r["stretch"].is_null() {
-                    settings::save(&state);
-                }
-                ui.area.queue_draw();
-                return;
-            }
-            let scaled = state.borrow_mut().drag_scale.take();
-            if let Some(moved) = scaled {
-                state.borrow_mut().s.command(&json!({"cmd":"scaleDragEnd"}));
-                if moved {
-                    settings::save(&state);
-                    scale::refresh(&state, &ui);
-                }
-                return;
-            }
-            let was = std::mem::replace(&mut state.borrow_mut().drag_drawing, false);
-            if was {
-                state.borrow_mut().s.drag_end();
-                settings::save(&state);
-            } else {
-                zoom::remember_margin(&state);
-            }
+            let r = state.borrow_mut().s.pointer_up();
+            zoom::after(&state, &ui, &r);
         });
     }
     area.add_controller(drag);
@@ -952,36 +880,39 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if let Some(i) = under {
                 grid::activate(&state, &ui, i);
             }
-            let mut st = state.borrow_mut();
-            let pw = st.s.size.0 - AXIS_WIDTH;
-            let precise = c.unit() == gdk::ScrollUnit::Surface;
-            if st.s.locked {
-                return glib::Propagation::Stop;
-            }
-            if dx.abs() > dy.abs() {
-                let per_bar = (pw / st.s.chart.visible_count).max(0.5);
-                st.s.chart.pan(-dx * if precise { 1.0 } else { 40.0 } / per_bar * per_bar, pw);
-                zoom::remember_margin(&state);
-            } else {
-                st.s.chart.zoom(1.0 + dy * if precise { 0.01 } else { 0.1 }, pw);
-                drop(st);
-                zoom::remember(&state);
-                ui.area.queue_draw();
-                return glib::Propagation::Stop;
-            }
-            drop(st);
-            ui.area.queue_draw();
+            let r = state.borrow_mut().s.wheel(-dx, -dy, c.unit() == gdk::ScrollUnit::Surface);
+            zoom::after(&state, &ui, &r);
             glib::Propagation::Stop
         });
     }
     area.add_controller(scroll);
+    // Two fingers on a touchpad or a touchscreen.
+    let pinch = gtk::GestureZoom::new();
+    {
+        let (state, ui, from) = (state.clone(), ui.clone(), std::cell::Cell::new((0.0, 0.0)));
+        let from = Rc::new(from);
+        let start = from.clone();
+        let st = state.clone();
+        pinch.connect_begin(move |g, _| start.set(g.bounding_box_center().map(|(x, y)| grid::local(&st.borrow(), x, y)).unwrap_or_default()));
+        let (st, u) = (state.clone(), ui.clone());
+        pinch.connect_scale_changed(move |_, m| {
+            let (x, y) = from.get();
+            st.borrow_mut().s.pinch_to(x, y, m);
+            u.area.queue_draw();
+        });
+        pinch.connect_end(move |_, _| {
+            let r = state.borrow_mut().s.pinch_end();
+            zoom::after(&state, &ui, &r);
+        });
+    }
+    area.add_controller(pinch);
     let motion = gtk::EventControllerMotion::new();
     {
         let (state, ui) = (state.clone(), ui.clone());
         motion.connect_motion(move |_, x, y| {
             let mut st = state.borrow_mut();
             grid::hover(&mut st, Some((x, y)));
-            grid::set_cursor(&ui.area, &st, x, y);
+            grid::set_cursor(&ui.area, &mut st, x, y);
             legend::show(&ui, &st.s);
             drop(st);
             ui.area.queue_draw();
@@ -1004,20 +935,14 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         click.connect_released(move |_, n, x, y| {
             if n == 1 && grid::divider_at(&state.borrow(), x, y).is_none() {
                 ui.area.grab_focus();
-                if state.borrow().s.chart.active_tool.is_none() && events::click(&state, &ui, x, y) {
-                    return;
+                let (lx, ly) = grid::local(&state.borrow(), x, y);
+                let r = state.borrow_mut().s.click(lx, ly, false, &serde_json::Value::Null, true);
+                if r["event"].is_object() {
+                    let symbol = state.borrow().s.symbol.clone();
+                    events::card(&ui, &symbol, &r["event"], x - lx, y - ly);
                 }
-                let (x, y) = grid::local(&state.borrow(), x, y);
-                let r = state.borrow_mut().s.tap(x, y, false);
-                if r["placed"].as_bool() == Some(true) {
-                    settings::save(&state);
-                }
-                // No drawing hit: a line, the volume or a profile, selected (Delete removes it).
-                if r["consumed"] != true {
-                    series::click(&state, x, y);
-                }
+                zoom::after(&state, &ui, &r);
                 refresh_tools();
-                ui.area.queue_draw();
             }
         });
     }
@@ -1027,29 +952,10 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if n == 2 && grid::divider_even(&state, &ui, x, y) {
                 return;
             }
-            // A double-click on an indicator pane's axis: that pane fitted again.
             if n == 2 {
-                let hit = {
-                    let mut st = state.borrow_mut();
-                    let (lx, ly) = grid::local(&st, x, y);
-                    st.s.command(&json!({"cmd":"paneAxisReset","x":lx,"y":ly}))["pane"].is_u64()
-                };
-                if hit {
-                    settings::save(&state);
-                    ui.area.queue_draw();
-                    return;
-                }
-            }
-            // A double-click on the price axis: auto-fit back on.
-            if n == 2 && scale::on_axis(&state.borrow(), x, y) {
-                scale::reset(&state, &ui);
-                return;
-            }
-            if n == 2 && state.borrow().s.chart.active_tool.is_none() {
-                let mut st = state.borrow_mut();
-                st.s.reset_view();
-                drop(st);
-                ui.area.queue_draw();
+                let (lx, ly) = grid::local(&state.borrow(), x, y);
+                let r = state.borrow_mut().s.double_click(lx, ly);
+                zoom::after(&state, &ui, &r);
             }
         });
     }

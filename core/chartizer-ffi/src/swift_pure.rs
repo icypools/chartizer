@@ -3,12 +3,11 @@
 //! zones, futures names, option days, indicator metadata, moving averages, formulas and option strategies. The ones
 //! called on every frame or bar have direct calls in swift_fast.rs instead.
 
-use crate::swift_call::{dec, flag, hex, int, interval, num, opt_hex, opt_num, output_json, st, strategy_from, tree_from, zone, R};
-use chartizer_core::futures::{self, FuturesInfo, Now};
+use crate::swift_call::{dec, flag, hex, int, interval, num, opt_hex, output_json, st, strategy_from, zone, R};
+use chartizer_core::futures::{self, Now};
 use chartizer_core::indicators::{self as ind, LineOverride, LineStyle, MaKind, Study, StudyKind, StudyLine, StudyOutput, StudyStyle};
-use chartizer_core::instrument::{self as ins, AssetClass, Instrument};
-use chartizer_core::options::OptionRight;
-use chartizer_core::{option_chain, portfolio, theme, timezones as tzs, volume_profile as vp, Interval};
+use chartizer_core::instrument::Instrument;
+use chartizer_core::{option_chain, portfolio, timezones as tzs};
 use serde_json::{json, Map, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
@@ -19,7 +18,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "styleEdit" => Ok(chartizer_core::style_ui::edit(st(&v["row"]), &v["value"])),
         "dateParse" => Ok(json!({"r": crate::date_parse(v)})),
         "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
-        "intervalBase" => interval_base(v),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
         "quoteText" => Ok(crate::quote_text_of(v["symbol"].as_str().unwrap_or(""), &v["q"])),
         // A watchlist row's menu (menus.rs `row`).
@@ -28,8 +26,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "watchlistsMenu" => Ok(json!({"items": chartizer_core::menus::watchlists(v)})),
         "listTabMenu" => Ok(json!({"items": chartizer_core::menus::list_tab(v)})),
         "chartTypeMenu" => Ok(json!({"items": chartizer_core::menus::chart_type(v)})),
-        "cryptoFeedMenu" => Ok(json!({"items": chartizer_core::menus::crypto_feed(v)})),
-        "indexFeedMenu" => Ok(json!({"items": chartizer_core::menus::index_feed(v)})),
         "indicatorPicker" => Ok(json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)})),
         // The iCloud sync's status line (CloudSync.swift's state): {"state","synced","changes","error"}.
         "syncStatusText" => {
@@ -44,13 +40,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "settingsUi" => Ok(chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"])),
         "screenLayout" => Ok(chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0))),
         "chartTypeLabels" => Ok(json!(chartizer_core::theme::ChartType::ALL.iter().map(|t| (t.name(), t.label())).collect::<std::collections::BTreeMap<_, _>>())),
-        // The price for the chart's newest bar between reloads (symbols.rs `live_close`):
-        // {"time","barSecs","price","priceTime"?,"ext"?,"extTime"?}.
-        "liveClose" => (|| {
-            let r = chartizer_core::symbols::live_close(num(&v["time"])?, num(&v["barSecs"]).unwrap_or(0.0), num(&v["price"])?, opt_num(&v["priceTime"])?,
-                opt_num(&v["ext"])?, opt_num(&v["extTime"])?);
-            Ok(json!({ "r": hex(r) }))
-        })(),
         // What a live quote does to a chart's newest bar (live.rs, with the symbol's trading periods from pace.rs):
         // {"bar": one bar, "symbol", "interval", "eth", "quote": {"price","time"?,"ext"?,"extTime"?,"session"?},
         // "volume"?, "now"?} → {"r": null} (nothing), {"move": bar} or {"add": bar}.
@@ -74,15 +63,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "r": chartizer_core::search::pick_after_update(v["moved"].as_str(), &syms) }))
         }
         "tzZone" => tz_zone(v),
-        "tzValid" => Ok(json!({ "r": tzs::is_valid(st(&v["setting"])) })),
         "tzOffset" => Ok(json!({ "r": tzs::offset_label(int(&v["secs"]).unwrap_or(0)) })),
         "tzAbbr" => Ok(json!({ "r": st(&v["id"]).parse::<chrono_tz::Tz>().ok().map(|z| tzs::abbr(z, num(&v["t"]).unwrap_or(0.0))) })),
         "tzSearch" => Ok(json!({ "r": tzs::search(st(&v["query"])) })),
         "datePresets" => Ok(json!({ "r": crate::call(&json!({"fn": "datePresets", "zone": v["zone"], "offset": v["offset"], "now": v["now"]})) })),
         // Each drawing tool's title and the clicks it takes, by name.
         "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks()}))).collect::<serde_json::Map<_, _>>().into()),
-        // A crypto market-cap series' name.
-        "capName" => Ok(json!({ "r": chartizer_core::symbols::cap_name(st(&v["id"])) })),
         // {"flat": [whether each of the last bars has no range], "symbol"}.
         "closeOnly" => Ok(json!({ "r": chartizer_core::theme::mostly_flat(v["flat"].as_array().into_iter().flatten().map(|f| f == true), chartizer_core::feeds::around_the_clock(st(&v["symbol"]))) })),
         "studyValid" => {
@@ -93,29 +79,17 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "r": r }))
         }
         "intervalName" => Ok(json!({ "r": chartizer_core::model::Interval::from_name(st(&v["interval"])).map(|i| i.long_name()) })),
-        "tzCity" => Ok(json!({ "r": tzs::city(st(&v["id"])) })),
         "tzTitle" => Ok(json!({ "r": tzs::title_with(st(&v["setting"]), st(&v["zone"]), int(&v["secs"]).unwrap_or(0)) })),
         "tzRecent" => {
             let rec: Vec<String> = v["recents"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
             Ok(json!({ "r": tzs::note_recent(&rec, st(&v["id"])) }))
         }
-        "instrumentParse" => now(v).map(|n| json!({ "r": Instrument::parse(st(&v["raw"]), n).map(|i| inst_json(&i)).unwrap_or(Value::Null) })),
-        "instrumentSymbol" => inst_from(&v["i"]).map(|i| json!({ "r": i.symbol() })),
-        "occParse" => Ok(json!({ "r": ins::occ_parse(st(&v["s"])).map(|i| inst_json(&i)).unwrap_or(Value::Null) })),
-        "occSymbol" => inst_from(&v["i"]).map(|i| json!({ "r": ins::occ_symbol(&i, flag(&v["padded"])) })),
-        "translator" => translator(v),
-        "futuresInfo" => now(v).map(|n| json!({ "r": FuturesInfo::of(st(&v["raw"]), n).map(|f| futures_json(&f)).unwrap_or(Value::Null) })),
         "contractChoices" => now(v).map(|n| json!({ "r": futures::contract_choices_json(st(&v["raw"]), n) })),
-        "futuresRoot" => Ok(json!({ "r": futures::root(st(&v["root"])).map(|(n, e)| json!([n, e])).unwrap_or(Value::Null) })),
-        "intervalTable" => Ok(interval_table()),
-        "vpSource" => vp_source(v),
         "optionDays" => option_days(v),
         "currencyMajor" => {
             let (c, k) = portfolio::major_currency(st(&v["raw"]));
             Ok(json!({ "r": [c, hex(k)] }))
         }
-        "normalizedHex" => Ok(json!({ "r": theme::normalized_hex(st(&v["s"])) })),
-        "exprEval" => expr_eval(v),
         "strategyEval" => strategy_eval(v),
         "studyKinds" => Ok(study_kinds()),
         // One indicator's settings page (study_ui.rs) for a saved Study, and a row's edit on it (the Study again).
@@ -156,12 +130,6 @@ fn now(v: &Value) -> Result<Now, String> {
     Ok(Now::new(num(&v["t"])?, zone(&v["tz"])?))
 }
 
-fn interval_base(v: &Value) -> R {
-    let iv = interval(&v["interval"])?;
-    let sup: Vec<i64> = v["supported"].as_array().ok_or("supported")?.iter().map(int).collect::<Result<_, _>>()?;
-    Ok(json!({ "r": iv.base(&sup) }))
-}
-
 // MARK: - Time zones
 
 /// `{"setting","symbol","perp":[symbols shown from a perpetual],"t","tz"}` → the zone's id (ChartTimeZone.zone).
@@ -187,10 +155,6 @@ fn opt_str(v: &Value) -> Option<String> {
     v.as_str().map(String::from)
 }
 
-fn opt_int(v: &Value) -> Option<i64> {
-    v.as_i64()
-}
-
 pub(crate) fn inst_json(i: &Instrument) -> Value {
     let mut m = Map::new();
     m.insert("assetClass".into(), json!(i.asset_class.name()));
@@ -212,75 +176,7 @@ pub(crate) fn inst_json(i: &Instrument) -> Value {
     Value::Object(m)
 }
 
-pub(crate) fn inst_from(v: &Value) -> Result<Instrument, String> {
-    let class = AssetClass::from_name(st(&v["assetClass"])).ok_or("assetClass")?;
-    let mut i = Instrument::new(class, st(&v["root"]));
-    i.venue = opt_str(&v["venue"]);
-    i.currency = opt_str(&v["currency"]);
-    i.continuous = opt_int(&v["continuous"]);
-    i.contract_month = opt_int(&v["contractMonth"]);
-    i.contract_year = opt_int(&v["contractYear"]);
-    i.expiry = opt_str(&v["expiry"]);
-    i.right = match v["right"].as_str() {
-        Some("C") => Some(OptionRight::Call),
-        Some("P") => Some(OptionRight::Put),
-        Some(_) => return Err("right".into()),
-        None => None,
-    };
-    i.strike = if v["strike"].is_null() { None } else { Some(num(&v["strike"])?) };
-    i.perp = flag(&v["perp"]);
-    // Month numbers index the month letters: out of range would panic there, so refuse them here.
-    if i.contract_month.is_some_and(|m| !(1..=12).contains(&m)) {
-        return Err("contractMonth".into());
-    }
-    Ok(i)
-}
-
-/// `{"provider","op":"symbol"|"instrument"|"needsLookup"|"searchKey","i"|"s","t","tz"}`.
-fn translator(v: &Value) -> R {
-    let t = ins::translator_named(st(&v["provider"])).ok_or("provider")?;
-    let n = now(v)?;
-    let r = match st(&v["op"]) {
-        "symbol" => json!(t.symbol(&inst_from(&v["i"])?, n)),
-        "instrument" => t.instrument(st(&v["s"]), n).map(|i| inst_json(&i)).unwrap_or(Value::Null),
-        "needsLookup" => json!(t.needs_lookup(&inst_from(&v["i"])?)),
-        "searchKey" => {
-            if t.provider() != "IBKR" {
-                return Err("searchKey: IBKR only".into());
-            }
-            json!(ins::IbkrTranslator.search_key(&inst_from(&v["i"])?))
-        }
-        other => return Err(format!("translator op {other}")),
-    };
-    Ok(json!({ "r": r }))
-}
-
-fn futures_json(f: &FuturesInfo) -> Value {
-    json!({
-        "root": f.root, "name": f.name, "exchange": f.exchange, "month": f.month, "nth": f.nth,
-        "contract": f.contract.map(|(m, y)| json!([m, y])), "label": f.label(),
-    })
-}
-
 // MARK: - Volume profiles
-
-/// Per timeframe: the volume profile's level name, default period and span (VolumeProfile.levelName / defaultPeriod
-/// / span), read once by the app.
-fn interval_table() -> Value {
-    let mut m = Map::new();
-    for iv in Interval::ALL {
-        m.insert(
-            iv.name().into(),
-            json!({"levelName": vp::level_name(*iv), "defaultPeriod": vp::default_period(*iv).name(), "span": hex(vp::span(*iv))}),
-        );
-    }
-    json!({ "r": m, "periods": vp::PERIODS.iter().map(|p| p.name()).collect::<Vec<_>>() })
-}
-
-fn vp_source(v: &Value) -> R {
-    let (p, c) = (interval(&v["period"])?, interval(&v["chart"])?);
-    Ok(json!({ "r": vp::source(p, c).map(|i| i.name()) }))
-}
 
 // MARK: - Options
 
@@ -314,14 +210,6 @@ fn strategy_eval(v: &Value) -> R {
 }
 
 // MARK: - Formulas
-
-/// `{"tree","values":{ticker: hex | null}}` → the formula's value (null where a ticker has none, or on ÷ 0).
-fn expr_eval(v: &Value) -> R {
-    let e = tree_from(&v["tree"])?;
-    let vals = v["values"].as_object().cloned().unwrap_or_default();
-    let get = |s: &str| vals.get(s).filter(|x| !x.is_null()).and_then(|x| num(x).ok());
-    Ok(json!({ "r": opt_hex(e.eval(&get)) }))
-}
 
 // MARK: - Indicators
 

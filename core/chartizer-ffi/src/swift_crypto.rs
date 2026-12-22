@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
-        "cryptoLoaded" => Ok(json!({ "loaded": crypto::directory_cached().is_some_and(|d| d.is_loaded()) })),
         // The lists, downloaded when there are none (or, with "wait", when they're a day old); "changed" when new
         // lists arrived.
         "cryptoEnsure" => {

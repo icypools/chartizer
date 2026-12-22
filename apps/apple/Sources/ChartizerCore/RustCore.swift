@@ -39,17 +39,6 @@ enum RustCore {
         b.withUnsafeBytes { f($0.baseAddress?.assumingMemoryBound(to: Double.self)) }
     }
 
-    /// Bars from a Rust buffer (released here).
-    static func bars(_ v: CzF64s) -> [Bar] {
-        defer { cz_f64s_free(v) }
-        let n = v.len / 6
-        guard n > 0, let p = v.ptr else { return [] }
-        return [Bar](unsafeUninitializedCapacity: n) { buf, count in
-            UnsafeMutableRawPointer(buf.baseAddress!).copyMemory(from: p, byteCount: n * 48)
-            count = n
-        }
-    }
-
     static func call(_ fn: String, _ args: [String: Any]) -> [String: Any]? {
         var req = args
         req["fn"] = "swift." + fn

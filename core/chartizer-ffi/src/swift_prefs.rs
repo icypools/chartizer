@@ -33,13 +33,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let (l, d, m) = ui_state::resolved_appearance(o("lightTheme"), o("darkTheme"), old, o("appearance"), v["families"].as_bool().unwrap_or(false));
             Ok(json!({"light": l, "dark": d, "mode": m}))
         }
-        "uiZoomWidth" => Ok(json!({"width": ui_state::zoom_width(v["width"].as_f64().unwrap_or(0.0))})),
-        // Doubles as their bit patterns (NaN and infinities too).
-        "uiPriceScale" => {
-            let b = |k: &str| f64::from_bits(v[k].as_u64().unwrap_or(0));
-            let (s, c) = ui_state::price_scale(b("stretch"), b("shift"));
-            Ok(json!({"stretch": s.to_bits(), "shift": c.to_bits()}))
-        }
         "uiSavedWidth" => Ok(json!({"width": ui_state::saved_width(v["width"].as_u64().map(f64::from_bits)).map(f64::to_bits)})),
         // {study: a Study as encoded text, id: its new id} → {json: the template's text}
         "indicatorTemplate" => serde_json::from_str::<Value>(st(&v["study"])).map(|s| json!({"json": ui_state::indicator_template(&s, st(&v["id"]))})).map_err(|e| e.to_string()),

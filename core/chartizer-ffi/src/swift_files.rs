@@ -113,13 +113,6 @@ fn run(f: &str, v: &Value) -> R {
             let w = Watchlist { id: String::new(), name: String::new(), symbols: strings(&v["symbols"]) };
             Ok(json!({"sections": w.sections(), "of": v["of"].as_str().map(|s| w.section_of(s))}))
         }
-        "syncMerge" => {
-            let lo = strings(&v["localOnly"]);
-            let lo: Vec<&str> = lo.iter().map(String::as_str).collect();
-            sync::merge_json(v["base"].as_str(), st(&v["local"]), st(&v["remote"]), v["localNewer"].as_bool().unwrap_or(true), &lo)
-                .map(|t| json!({"text": t}))
-                .map_err(|e| e.to_string())
-        }
         "syncExport" => {
             let files: Vec<(String, String)> = v["files"].as_array().map(|a| a.iter().filter_map(|f| Some((f[0].as_str()?.to_string(), f[1].as_str()?.to_string()))).collect()).unwrap_or_default();
             Ok(json!({"text": sync::export_bundle(&files)}))
@@ -160,11 +153,6 @@ fn run(f: &str, v: &Value) -> R {
             let saved = stg::save_as(&mut l, s, st(&v["name"]), created, st(&v["id"]));
             Ok(json!({"list": to_list(&l), "strategy": saved.to_value().to_string()}))
         }
-        "strategyDelete" => {
-            let mut l = strategies(&v["list"])?;
-            stg::delete(&mut l, st(&v["id"]));
-            Ok(json!({"list": to_list(&l)}))
-        }
         "portfoliosLoad" => Ok(json!({"text": pfs::PortfoliosFile::parse_swift(st(&v["text"])).map(|f| f.to_value().to_string())})),
         "portfoliosText" => {
             let f = pfs::PortfoliosFile::parse_swift(&parsed(&v["list"])?.to_string()).ok_or("portfolios")?;
@@ -196,7 +184,6 @@ fn run(f: &str, v: &Value) -> R {
             };
             Ok(json!({"file": c.to_json(), "id": made.map(|t| t.id)}))
         }
-        "themeUniqueName" => Ok(json!({"r": theme_unique_name(&strings(&v["names"]), st(&v["base"]))})),
         "themeNormalize" => {
             let mut t = parsed(&v["theme"])?;
             theme_normalize(&mut t);
@@ -282,7 +269,6 @@ fn run(f: &str, v: &Value) -> R {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"refused": e}),
         }),
-        "pfBook" => Ok(json!({"name": pf::book_name(st(&v["symbol"]))})),
         "pfSymbolName" => Ok(json!({"r": pf::Portfolio::symbol_name(st(&v["name"]))})),
         other => Err(format!("unknown fn swift.{other}")),
     }

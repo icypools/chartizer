@@ -21,21 +21,13 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Lines, volume, profiles and panes can be tapped and removed, and the price chart's visual order changed (ChartView:
-// a tap selects the line under it, drawn stronger; on the phone the selection gets a Remove bar; Visual order and
-// Arrange all, front to back). The hit test and the order are the core's (seriesAt, paneAt, layers, moveLayer).
+// What a tap selected on the chart gets a bar with its menu and Remove; the price chart's visual order can be changed
+// (Visual Order and Arrange All, front to back). The order is the core's (layers, moveLayer).
 
 /** The four moves, in the Mac's words. */
 val layerMoves = listOf("front" to w("bringToFront"), "forward" to w("bringForward"), "backward" to w("sendBackward"), "back" to w("sendToBack"))
 
 fun ChartModel.layers(): JSONObject = cmd("layers")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-
-/** A tap that hit no drawing: the indicator pane, else the line, volume or profile under it, selected (or nothing). */
-fun ChartModel.selectSeriesAt(x: Double, y: Double) {
-    val pane = cmd("paneAt", "x" to x, "y" to y)?.let { JSONObject(it) }?.let { if (it.isNull("key")) null else it.optString("key") }
-    val key = pane ?: cmd("seriesAt", "x" to x, "y" to y)?.let { JSONObject(it) }?.let { if (it.isNull("key")) null else it.optString("key") }
-    selectSeries(key)
-}
 
 fun ChartModel.selectSeries(key: String?) {
     cmd("selectSeries", "key" to (key ?: JSONObject.NULL))
@@ -46,10 +38,10 @@ fun ChartModel.selectSeries(key: String?) {
 /** The name the legend gives it: "8 MAs", "VWAP Session", "Compare MSFT", "Volume", an indicator's name. */
 fun ChartModel.seriesTitle(key: String): String = cmd("seriesTitle", "key" to key)?.let { JSONObject(it).optString("title") } ?: key
 
-/** Removes it (the volume and the moving averages are indicators: removed too), saving the chart and, when it was
- *  hidden, prefs.json. */
-fun ChartModel.removeSeries(key: String) {
-    val r = cmd("removeSeries", "key" to key)?.let { JSONObject(it) } ?: return
+/** Removes it (the volume and the moving averages are indicators: removed too), or without a key what is selected (a
+ *  drawing too), saving the chart and, when it was hidden, prefs.json. */
+fun ChartModel.remove(key: String?) {
+    val r = (if (key == null) ask("deleteSelected") else ask("removeSeries", "key" to key)) ?: return
     selectedSeries = null
     if (r.optBoolean("prefs")) setPref(JSONObject().put("chart.hidden", hiddenNow()))
     afterSettingsChange()
@@ -94,11 +86,11 @@ fun ChartModel.runChartMenu(id: String) {
     val head = id.substringBefore(':')
     val arg = id.substringAfter(':', "")
     when (head) {
-        "deleteDrawing" -> { cmd("deleteSelected"); afterSettingsChange() }
+        "deleteDrawing" -> remove(null)
         "layer" -> moveLayer(arg.substringAfter(':'), arg.substringBefore(':'))
         "layerReset" -> moveLayer(null, null)
-        "remove" -> removeSeries(arg)
-        "resetView" -> { edit { Core.lib.cz_chart_reset_view(it) }; saveZoom() }
+        "remove" -> remove(arg)
+        "resetView" -> afterPointer(ask("resetView"))
         "anchorVwap" -> menuTool("add_indicator", JSONObject().put("name", "VWAP").put("anchor", arg))
         "priceUp", "priceDown" -> menuTool("move_pane", JSONObject().put("id", "price").put("direction", if (head == "priceUp") "up" else "down"))
         "clearCompares" -> { cmd("clearCompares"); afterSettingsChange() }
@@ -115,7 +107,7 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, tonalElevation = 4.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
-            TextButton(onClick = { model.removeSeries(key) }) {
+            TextButton(onClick = { model.remove(key) }) {
                 Icon(Icons.Filled.Delete, null)
                 Spacer(Modifier.width(4.dp))
                 Text(w("remove"))

@@ -8,8 +8,6 @@ struct PanelRequest: Equatable { let name: String; let id = UUID() }
 /// An agent's request to open (or close) the card of an event bubble on the live chart.
 /// `args`: show_event_card's own (date YYYY-MM-DD, type), for the core to pick the bubble (control::event_card).
 struct EventCardRequest: Equatable { var args: [String: String] = [:]; var hide = false; let id = UUID() }
-/// An agent's request to scroll the live chart: by `bars` (positive shows older bars), or back to the latest.
-struct PanRequest: Equatable { var bars: Double; var latest = false; let id = UUID() }
 struct AgentToast: Equatable { let text: String; let id = UUID() }
 
 /// What an undo snapshot holds beside the chart (the chart goes back through `take`, as an AI command's change does).
@@ -150,10 +148,8 @@ extension Store {
                 LocalPrefs.shared.set(averages, forKey: "indicator.movingAverages")
             }
         }
-        // The grid's saved zoom and price scales; the live chart drops a dragged range, or scrolls to the latest bar.
+        // The grid's saved zoom and price scales.
         if let z = changes["zoomBars"] as? [String: Double], z != zoomBars { zoomBars = z }
-        if changes["priceScale"] as? Bool == true { priceScaleVersion += 1 }
-        if changes["panLatest"] as? Bool == true { panRequest = PanRequest(bars: 0, latest: true) }
         // Last: setting the % scale clears the Store's "comparing switched it" flag.
         if let v = at(after, ["options", "fromCompare"]) as? Bool { percentFromCompare = v }
     }
@@ -265,7 +261,7 @@ extension Store {
         if watchlists != s.watchlists { watchlists = s.watchlists }
         selectedListID = s.selectedList
         options.strategy = s.strategy
-        if zoomBars != s.zoomBars { zoomBars = s.zoomBars; priceScaleVersion += 1 }
+        if zoomBars != s.zoomBars { zoomBars = s.zoomBars }
         if s.customThemes != CustomThemes.shared.families {
             CustomThemes.shared.set(s.customThemes)
             dropMissingCustomThemes()

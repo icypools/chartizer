@@ -85,10 +85,8 @@ public sealed partial class MainWindow : Window
     private readonly List<string> intervals = new();
     /// <summary>The chart types' saved names, in the type picker's order (it shows their labels).</summary>
     private readonly List<string> typeNames = new();
-    private string lastOps = "[]";
     private int loadToken;
     private bool dragging;
-    private double dragX;
     private readonly bool demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
     /// <summary>CHARTIZER_SCREENSHOT (the main window only): capture there once settled (Ci.cs), then quit.</summary>
     private readonly string? screenshot;
@@ -387,7 +385,7 @@ public sealed partial class MainWindow : Window
         var raw = e.GetCurrentPoint(Canvas).Position;
         if (DividerMove(raw)) return;
         var p = Local(raw);
-        if (AxisDragMove(p)) return;
+        if (fingers.ContainsKey(e.Pointer.PointerId)) fingers[e.Pointer.PointerId] = p;
         // The crosshair shows in the chart under the pointer.
         if (cells.Count > 1 && !dragging)
         {
@@ -395,18 +393,14 @@ public sealed partial class MainWindow : Window
             lock (chartLock)
                 for (var i = 0; i < cells.Count; i++)
                     if (i != active) Native.cz_chart_hover(cells[i], i == under ? raw.X - frames[i].X : -1, i == under ? raw.Y - frames[i].Y : -1);
-            if (under != active) { lock (chartLock) Native.cz_chart_hover(chart, -1, -1); Canvas.Invalidate(); return; }
+            if (under != active) { lock (chartLock) Native.cz_chart_hover(chart, -1, -1); SetChartCursor(null); Canvas.Invalidate(); return; }
         }
         if (!Monitor.TryEnter(chartLock)) return;
         try
         {
-            if (dragging && Math.Abs(p.X - pressX) + Math.Abs(p.Y - pressY) > 3) moved = true;
-            if (dragging && drawingDrag) Cmd(new { cmd = "dragTo", x = p.X, y = p.Y });
-            else if (dragging)
-            {
-                Native.cz_chart_pan(chart, p.X - dragX);
-                dragX = p.X;
-            }
+            if (pinch is { } z) Cmd(new { cmd = "pinch", x = z.X, y = z.Y, magnification = Spread() / z.Spread });
+            if (dragging) SyncScaleButtons(Cmd(new { cmd = "pointerMove", x = p.X, y = p.Y }));
+            else SetChartCursor((string?)Cmd(new { cmd = "cursorAt", x = p.X, y = p.Y })?["cursor"]);
             Native.cz_chart_hover(chart, p.X, p.Y);
             ShowLegend();
         }
@@ -427,51 +421,63 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private bool drawingDrag, moved;
-    private double pressX, pressY;
+    /// <summary>The fingers on the chart, and two of them as a pinch: where it began and how far apart they were.</summary>
+    private readonly Dictionary<uint, Windows.Foundation.Point> fingers = new();
+    private (double X, double Y, double Spread)? pinch;
 
+    private double Spread()
+    {
+        var f = fingers.Values.ToArray();
+        return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(Math.Pow(f[0].X - f[1].X, 2) + Math.Pow(f[0].Y - f[1].Y, 2)));
+    }
+
+    /// <summary>What the pointer does on the chart is the core's (pointer.rs); this passes it on and does what the
+    /// answer asks: the chart's settings saved, its zoom and margin saved once the person stops, an event's card.</summary>
     private void Canvas_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         var p = e.GetCurrentPoint(Canvas);
-        if (!p.Properties.IsLeftButtonPressed && e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse) return;
-        if (DividerPress(p.Position, e)) return;
-        Activate(CellAt(p.Position));
-        var lp = Local(p.Position);
-        if (AxisDragBegin(lp, e)) return;
-        dragging = true;
-        moved = false;
-        (pressX, pressY, dragX) = (lp.X, lp.Y, lp.X);
         var touch = e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse;
-        drawingDrag = (bool?)Cmd(new { cmd = "dragBegin", x = pressX, y = pressY, touch })?["dragging"] == true;
+        if (!p.Properties.IsLeftButtonPressed && !touch) return;
+        if (DividerPress(p.Position, e)) return;
+        if (fingers.Count == 0) Activate(CellAt(p.Position));
+        var at = Local(p.Position);
         Canvas.CapturePointer(e.Pointer);
+        if (touch) fingers[e.Pointer.PointerId] = at;
+        if (fingers.Count == 2)
+        {
+            var f = fingers.Values.ToArray();
+            pinch = ((f[0].X + f[1].X) / 2, (f[0].Y + f[1].Y) / 2, Spread());
+        }
+        if (fingers.Count > 1) return;
+        dragging = true;
+        press = at;
+        Cmd(new { cmd = "pointerDown", x = at.X, y = at.Y, touch });
     }
+
+    private Windows.Foundation.Point press;
 
     private void Canvas_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (DividerRelease(e)) return;
-        if (AxisDragEnd(e)) return;
-        if (!dragging) return;
-        dragging = false;
         Canvas.ReleasePointerCapture(e.Pointer);
+        var pinched = pinch != null;
+        fingers.Remove(e.Pointer.PointerId);
+        if (pinched && fingers.Count < 2) { pinch = null; AfterPointer(Cmd(new { cmd = "pinchEnd" })); }
+        if (!dragging || (pinched && fingers.Count > 0)) return;
+        dragging = false;
         var touch = e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse;
-        if (drawingDrag)
-        {
-            Cmd(new { cmd = "dragEnd" });
-            drawingDrag = false;
-            if (moved) { SaveChartSettings(); return; }
-        }
-        else if (moved) NoteScroll();
-        if (!moved)
-        {
-            if (Cmd(new { cmd = "drawState" })?["tool"] is null && EventClick(pressX, pressY, touch)) { Canvas.Invalidate(); return; }
-            var r = Cmd(new { cmd = "tap", x = pressX, y = pressY, touch });
-            if ((bool?)r?["placed"] == true) SaveChartSettings();
-            // No drawing placed or picked: the line, volume, profile or compare under the click (or none).
-            var ds = Cmd(new { cmd = "drawState" });
-            if ((bool?)r?["placed"] != true && ds?["tool"] is null && ds?["selected"] is null) SelectSeriesAt(pressX, pressY);
-            else if (ds?["selected"] is not null) selectedSeries = null;
-            RefreshDrawTools();
-        }
+        var r = Cmd(new { cmd = "pointerUp" });
+        AfterPointer(r);
+        if ((bool?)r?["moved"] != true && !pinched) AfterPointer(Cmd(new { cmd = "click", x = press.X, y = press.Y, touch }));
+    }
+
+    private void AfterPointer(JsonNode? r)
+    {
+        if ((bool?)r?["save"] == true) { SaveChartSettings(); SyncScaleButtons(); }
+        if ((bool?)r?["zoom"] == true || (bool?)r?["margin"] == true) NoteView();
+        if (r?["event"] is JsonObject spot) EventCard(spot);
+        ShowLegend();
+        RefreshDrawTools();
         Canvas.Invalidate();
     }
 
@@ -479,25 +485,17 @@ public sealed partial class MainWindow : Window
     {
         var pt = e.GetCurrentPoint(Canvas);
         Activate(CellAt(pt.Position));
-        var delta = pt.Properties.MouseWheelDelta;
-        lock (chartLock)
-        {
-            if (pt.Properties.IsHorizontalMouseWheel) Native.cz_chart_pan(chart, -delta / 2.0);
-            else Native.cz_chart_zoom(chart, delta > 0 ? 0.9 : 1.1);
-        }
-        if (pt.Properties.IsHorizontalMouseWheel) NoteScroll(); else NoteZoom(active);
-        Canvas.Invalidate();
+        var notches = pt.Properties.MouseWheelDelta / 120.0;
+        var sideways = pt.Properties.IsHorizontalMouseWheel;
+        AfterPointer(Cmd(new { cmd = "wheel", dx = sideways ? -notches : 0, dy = sideways ? 0 : notches }));
         e.Handled = true;
     }
 
     private void Canvas_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (DividerEven(e.GetPosition(Canvas))) return;
-        if (AxisDoubleClick(Local(e.GetPosition(Canvas)))) return;
-        if ((string?)Cmd(new { cmd = "drawState" })?["tool"] != null) return;
-        lock (chartLock) Native.cz_chart_reset_view(chart);
-        NoteZoom(active);
-        Canvas.Invalidate();
+        var p = Local(e.GetPosition(Canvas));
+        AfterPointer(Cmd(new { cmd = "doubleClick", x = p.X, y = p.Y }));
     }
 
     // MARK: Controls

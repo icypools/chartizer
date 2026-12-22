@@ -43,137 +43,24 @@ pub extern "C" fn cz_mirror_state(h: *mut Session, json: *const c_char) -> i32 {
     })
 }
 
-/// Moves the session's view and gives it back (`out`: bars across, bars scrolled off the right). `op` 0 sets them
-/// (`a`, `b`; NaN keeps one), 1 a scroll (`a` dx, `b` dy, `c` precise, `d` plot width), 2 a pinch (`a`
-/// magnification, `d` plot width), 3 a drag (`a` points sideways, `b` points a bar), 4 ends the pinch (`a` 0) or the drag (1), 5 a zoom
-/// from outside (`a` bars, `d` plot width; returns 0 when nothing moves). -1 on a bad call.
-#[no_mangle]
-pub extern "C" fn cz_view(h: *mut Session, op: i32, a: f64, b: f64, c: f64, d: f64, out: *mut f64) -> i32 {
-    guarded(|| {
-        let Some(s) = session(h) else { return -1 };
-        let moved = match op {
-            0 => {
-                s.view_set(a, b);
-                true
-            }
-            1 => {
-                s.view_scroll(a, b, c != 0.0, d);
-                true
-            }
-            2 => {
-                s.view_pinch(a, d);
-                true
-            }
-            3 => {
-                s.view_drag(a, b);
-                true
-            }
-            4 => {
-                s.view_end(a != 0.0);
-                true
-            }
-            5 => s.view_zoom(a, d),
-            _ => return -1,
-        };
-        if !out.is_null() {
-            let o = unsafe { std::slice::from_raw_parts_mut(out, 2) };
-            o[0] = s.chart.visible_count;
-            o[1] = s.chart.right_offset;
-        }
-        moved as i32
-    })
-}
-
-/// Moves the session's hand-set price range and gives it back (`out`: low, high; NaN when the range is auto-fitted).
-/// `op` 0 sets it (`a`, `b`; NaN: auto), 1 a pinch over the price axis (`a` magnification; `b`, `c` the range in view
-/// when it began), 2 a drag (`a` points down; `b`, `c` the range in view when it began; `d` the plot's height; `e` 0
-/// over the plot, 1 over an inverted plot, 2 on the price axis), 3 ends the pinch (`a` 0) or the drag (1). -1 on a
-/// bad call.
-#[no_mangle]
-pub extern "C" fn cz_price(h: *mut Session, op: i32, a: f64, b: f64, c: f64, d: f64, e: f64, out: *mut f64) -> i32 {
-    guarded(|| {
-        let Some(s) = session(h) else { return -1 };
-        match op {
-            0 => s.price_set((!a.is_nan() && !b.is_nan()).then_some((a, b))),
-            1 => s.price_pinch(a, (b, c)),
-            2 => s.price_drag(a, (b, c), e == 2.0, d, e == 1.0),
-            3 => s.price_end(a != 0.0),
-            _ => return -1,
-        }
-        if !out.is_null() {
-            let o = unsafe { std::slice::from_raw_parts_mut(out, 2) };
-            let r = s.chart.manual_range.unwrap_or((f64::NAN, f64::NAN));
-            (o[0], o[1]) = r;
-        }
-        1
-    })
-}
-
-/// An indicator pane gesture on pane `k` (its place top to bottom); returns the pane's stretch or height (NaN for an
-/// end, -1 on a bad call). `op` 0 a pinch on its axis (`a` magnification, `b` its stretch when it began), 1 a drag on
-/// its axis (`a` points down, `b` the same), 2 ends the stretch, 3 a resize (`a` points taller, `b` its height when it
-/// began), 4 ends the resize.
-#[no_mangle]
-pub extern "C" fn cz_pane(h: *mut Session, op: i32, k: usize, a: f64, b: f64) -> f64 {
-    let Some(s) = session(h) else { return -1.0 };
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match op {
-        0 | 1 => s.pane_stretch(k, op == 0, a, b),
-        2 | 4 => {
-            s.pane_end(op == 4);
-            f64::NAN
-        }
-        3 => s.pane_resize(k, a, b),
-        _ => -1.0,
-    }))
-    .unwrap_or(-1.0)
-}
-
-/// The view (`v`, `n` ≥ 9 numbers): width, height, right offset, bars across, manual range low and high, crosshair x
-/// and y, another chart's crosshair time (unix seconds); NaN for none. Then (n ≥ 13) the pane being resized and its
-/// height, the pane being stretched and its stretch (NaN for none), then x, y, w, h of each box drawing labels keep
-/// clear of (the legend, tools over the chart).
+/// The view for the next render (`v`, `n` ≥ 5 numbers): width, height, crosshair x and y, another chart's crosshair time
+/// (unix seconds); NaN for none. Then x, y, w, h of each box drawing labels keep clear of (the legend, tools over the
+/// chart).
 #[no_mangle]
 pub extern "C" fn cz_mirror_view(h: *mut Session, v: *const f64, n: usize) -> i32 {
     guarded(|| {
         let Some(s) = session(h) else { return -1 };
-        if v.is_null() || n < 9 {
+        if v.is_null() || n < 5 {
             return -1;
         }
         let v = unsafe { std::slice::from_raw_parts(v, n) };
-        let pane = |k: f64, x: f64| (!k.is_nan() && k >= 0.0 && !x.is_nan()).then_some((k as usize, x));
-        let (pane_drag, pane_stretch) = if n >= 13 { (pane(v[9], v[10]), pane(v[11], v[12])) } else { (None, None) };
-        let keepouts = v[13.min(n)..].chunks_exact(4).map(|r| chartizer_core::chart::Rect { x: r[0], y: r[1], w: r[2], h: r[3] }).collect();
-        let opt2 = |a: f64, b: f64| (!a.is_nan() && !b.is_nan()).then_some((a, b));
         s.mirror_view(&MirrorView {
             width: v[0],
             height: v[1],
-            right_offset: v[2],
-            visible_count: v[3],
-            manual_range: opt2(v[4], v[5]),
-            hover: opt2(v[6], v[7]),
-            sync_time: (!v[8].is_nan()).then_some(v[8]),
-            keepouts,
-            pane_drag,
-            pane_stretch,
+            hover: (!v[2].is_nan() && !v[3].is_nan()).then_some((v[2], v[3])),
+            sync_time: (!v[4].is_nan()).then_some(v[4]),
+            keepouts: v[5..].chunks_exact(4).map(|r| chartizer_core::chart::Rect { x: r[0], y: r[1], w: r[2], h: r[3] }).collect(),
         });
-        1
-    })
-}
-
-/// The price chart's mapping at (`w`, `ht`) as the session would draw it now: `out` 9 numbers: first bar in view, one
-/// past the last, the fractional bar at the right edge, points a bar, low and high in scale units, percent mode's
-/// reference price, then the auto-fitted low and high. 0 without bars, -1 on a bad call.
-#[no_mangle]
-pub extern "C" fn cz_mirror_frame(h: *mut Session, w: f64, ht: f64, out: *mut f64) -> i32 {
-    guarded(|| {
-        let Some(s) = session(h) else { return -1 };
-        if out.is_null() {
-            return -1;
-        }
-        let Some(f) = s.chart.fit(s.chart.plot_rect(w, ht)) else { return 0 };
-        let o = unsafe { std::slice::from_raw_parts_mut(out, 9) };
-        let g = &f.frame;
-        o.copy_from_slice(&[g.start as f64, g.end as f64, g.last_index, g.per_bar, g.lo, g.hi, g.base, f.auto.0, f.auto.1]);
         1
     })
 }
@@ -345,7 +232,7 @@ mod tests {
         assert_eq!(cz_mirror_bars(h, bars.as_ptr(), 50, std::ptr::null()), 1);
         let state = std::ffi::CString::new(r#"{"symbol":"AAPL","interval":"D","settings":{"studies":[],"movingAverages":[],"drawings":[],"compareSymbols":[],"logScale":false,"percentScale":false,"inverted":false,"autoScale":true}}"#).unwrap();
         assert_eq!(cz_mirror_state(h, state.as_ptr()), 1);
-        let view = [800.0, 500.0, 0.0, 40.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN];
+        let view = [800.0, 500.0, f64::NAN, f64::NAN, f64::NAN];
         assert_eq!(cz_mirror_view(h, view.as_ptr(), view.len()), 1);
         let s = unsafe { &*h };
         assert_eq!(s.chart.bars.len(), 50);
@@ -355,92 +242,6 @@ mod tests {
         let mut n = 0;
         assert!(!cz_drawlist_nums(d, &mut n).is_null() && n > 0);
         cz_drawlist_free(d);
-        cz_chart_free_for_test(h);
-    }
-
-    #[test]
-    fn moves_the_view() {
-        use chartizer_core::viewport::{drag_pan, pinch_zoom, scroll_pan};
-        let h = crate::cz_chart_new(0);
-        let bars: Vec<f64> = (0..500).flat_map(|i| [i as f64 * 86_400.0, 100.0, 101.0, 99.0, 100.5, 1000.0]).collect();
-        assert_eq!(cz_mirror_bars(h, bars.as_ptr(), 500, std::ptr::null()), 1);
-        let mut o = [0.0; 2];
-        assert_eq!(cz_view(h, 0, 100.0, -5.0, 0.0, 0.0, o.as_mut_ptr()), 1);
-        assert_eq!(o, [100.0, -5.0]);
-        // NaN in the mirrored view keeps the session's own.
-        let view = [800.0, 500.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN];
-        assert_eq!(cz_mirror_view(h, view.as_ptr(), view.len()), 1);
-        assert_eq!(cz_view(h, 0, f64::NAN, f64::NAN, 0.0, 0.0, o.as_mut_ptr()), 1);
-        assert_eq!(o, [100.0, -5.0]);
-        cz_view(h, 1, 30.0, 2.0, 1.0, 700.0, o.as_mut_ptr());
-        assert_eq!(o, [100.0, scroll_pan(-5.0, 30.0, 700.0, 100.0, 500)]);
-        let off = o[1];
-        // A pinch measures from the count it began with, until it ends; a drag from its own start meanwhile.
-        cz_view(h, 2, 2.0, f64::NAN, 0.0, 700.0, o.as_mut_ptr());
-        cz_view(h, 3, 40.0, 7.0, 0.0, 0.0, o.as_mut_ptr());
-        cz_view(h, 4, 1.0, f64::NAN, 0.0, 0.0, o.as_mut_ptr());
-        cz_view(h, 2, 4.0, f64::NAN, 0.0, 700.0, o.as_mut_ptr());
-        assert_eq!(o[0], pinch_zoom(100.0, 4.0, 700.0, 500));
-        assert_eq!(o[1], drag_pan(off, 40.0, 7.0, pinch_zoom(100.0, 2.0, 700.0, 500), 500));
-        cz_view(h, 4, 0.0, f64::NAN, 0.0, 0.0, o.as_mut_ptr());
-        cz_view(h, 2, 0.5, f64::NAN, 0.0, 700.0, o.as_mut_ptr());
-        assert_eq!(o[0], pinch_zoom(pinch_zoom(100.0, 4.0, 700.0, 500), 0.5, 700.0, 500));
-        // A zoom from outside that hardly changes the count moves nothing.
-        assert_eq!(cz_view(h, 5, o[0], f64::NAN, 0.0, 700.0, o.as_mut_ptr()), 0);
-        assert_eq!(cz_view(h, 9, 0.0, 0.0, 0.0, 0.0, o.as_mut_ptr()), -1);
-        cz_chart_free_for_test(h);
-    }
-
-    #[test]
-    fn moves_the_price_range() {
-        use chartizer_core::viewport::{axis_stretch, drag_price, pinch_price};
-        let h = crate::cz_chart_new(0);
-        let mut o = [0.0; 2];
-        assert_eq!(cz_price(h, 0, 10.0, 20.0, f64::NAN, 0.0, 0.0, o.as_mut_ptr()), 1);
-        assert_eq!(o, [10.0, 20.0]);
-        // NaN in the mirrored view keeps the session's range.
-        let view = [800.0, 500.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN];
-        assert_eq!(cz_mirror_view(h, view.as_ptr(), view.len()), 1);
-        assert_eq!(unsafe { &*h }.chart.manual_range, Some((10.0, 20.0)));
-        // A pinch and a drag each measure from the range they began with, until each ends.
-        cz_price(h, 1, 2.0, 10.0, 20.0, 0.0, 0.0, o.as_mut_ptr());
-        cz_price(h, 1, 4.0, 0.0, 0.0, 0.0, 0.0, o.as_mut_ptr());
-        assert_eq!(o, <[f64; 2]>::from(pinch_price((10.0, 20.0), 4.0)));
-        cz_price(h, 3, 0.0, 0.0, 0.0, 0.0, 0.0, o.as_mut_ptr());
-        cz_price(h, 2, 30.0, 12.0, 18.0, 400.0, 2.0, o.as_mut_ptr());
-        assert_eq!(o, <[f64; 2]>::from(axis_stretch((12.0, 18.0), 30.0)));
-        cz_price(h, 2, 60.0, 0.0, 0.0, 400.0, 1.0, o.as_mut_ptr());
-        assert_eq!(o, <[f64; 2]>::from(drag_price((12.0, 18.0), 60.0, 400.0, true)));
-        cz_price(h, 3, 1.0, 0.0, 0.0, 0.0, 0.0, o.as_mut_ptr());
-        cz_price(h, 0, f64::NAN, f64::NAN, 0.0, 0.0, 0.0, o.as_mut_ptr());
-        assert!(o[0].is_nan() && o[1].is_nan());
-        assert_eq!(cz_price(h, 7, 0.0, 0.0, 0.0, 0.0, 0.0, o.as_mut_ptr()), -1);
-        cz_chart_free_for_test(h);
-    }
-
-    #[test]
-    fn moves_panes() {
-        let h = crate::cz_chart_new(0);
-        // A stretch measures from the stretch it began with until it ends, within 0.05 and 20.
-        assert_eq!(cz_pane(h, 0, 1, 2.0, 1.5), 0.75);
-        assert_eq!(cz_pane(h, 0, 1, 4.0, 9.0), 0.375);
-        assert_eq!(cz_pane(h, 0, 1, 1000.0, 9.0), 0.05);
-        assert_eq!(unsafe { &*h }.chart.pane_stretch, Some((1, 0.05)));
-        // NaN in the mirrored view keeps the session's own.
-        let view = [800.0, 500.0, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN, f64::NAN];
-        assert_eq!(cz_mirror_view(h, view.as_ptr(), view.len()), 1);
-        assert_eq!(unsafe { &*h }.chart.pane_stretch, Some((1, 0.05)));
-        assert!(cz_pane(h, 2, 0, 0.0, 0.0).is_nan());
-        assert_eq!(unsafe { &*h }.chart.pane_stretch, None);
-        assert_eq!(cz_pane(h, 1, 0, 150.0, 2.0), 2.0 * 1f64.exp());
-        cz_pane(h, 2, 0, 0.0, 0.0);
-        // A resize from the height it began with, within 40 and 600.
-        assert_eq!(cz_pane(h, 3, 2, 30.0, 100.0), 130.0);
-        assert_eq!(cz_pane(h, 3, 2, -90.0, 500.0), 40.0);
-        assert_eq!(unsafe { &*h }.chart.pane_drag, Some((2, 40.0)));
-        cz_pane(h, 4, 0, 0.0, 0.0);
-        assert_eq!(unsafe { &*h }.chart.pane_drag, None);
-        assert_eq!(cz_pane(h, 9, 0, 0.0, 0.0), -1.0);
         cz_chart_free_for_test(h);
     }
 

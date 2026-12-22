@@ -6,60 +6,44 @@ using Microsoft.UI.Xaml.Input;
 
 namespace Chartizer;
 
-/// <summary>Lines, volume, profiles and compares on the price chart (ChartView's seriesHit and its menus): a click
-/// selects what's under it (drawn stronger), Delete removes it (the volume and the moving averages too); the chart's
-/// right-click menu is the core's (menus.rs `chart`). The hit test, the
-/// order and the moves are the core's (seriesAt, selectSeries, removeSeries, layers, moveLayer); the order is
+/// <summary>The chart's right-click menu (the core's: menus.rs `chart`) and what its items and Delete do to a line, the
+/// volume, a profile, a compare or a pane (selectSeries, removeSeries, deleteSelected, moveLayer); the visual order is
 /// prefs.json "chart.layers", as on the Mac.</summary>
 public sealed partial class MainWindow
 {
-    private string? selectedSeries;
-
     private void InitSeriesMenu()
     {
+        Canvas.PointerCanceled += Canvas_PointerReleased;
         Canvas.RightTapped += (_, e) =>
         {
             var raw = e.GetPosition(Canvas);
             Activate(CellAt(raw));
+            Canvas.Invalidate();
             ChartMenu(Local(raw)).ShowAt(Canvas, raw);
             e.Handled = true;
         };
     }
 
-    /// <summary>After a click that placed or picked no drawing: select the series under it (or none).</summary>
-    private void SelectSeriesAt(double x, double y)
-    {
-        // Not on a line of the price chart: a click in an indicator pane selects that indicator (ChartView.tap).
-        var key = (string?)Cmd(new { cmd = "seriesAt", x, y })?["key"] ?? (string?)Cmd(new { cmd = "paneAt", x, y })?["key"];
-        SelectSeries(key);
-    }
-
     private void SelectSeries(string? key)
     {
-        if (key == null && selectedSeries == null) return;
         Cmd(new JsonObject { ["cmd"] = "selectSeries", ["key"] = key });
-        selectedSeries = key;
         ShowLegend();
         Canvas.Invalidate();
     }
 
-    /// <summary>Removes a series (the volume and the moving averages are indicators: removed too); false when nothing
-    /// was removed.</summary>
-    private bool RemoveSeries(string key)
+    /// <summary>Removes a series (the volume and the moving averages are indicators: removed too); without a key, what
+    /// is selected, a drawing too.</summary>
+    private void Remove(string? key)
     {
-        var r = Cmd(new { cmd = "removeSeries", key });
-        if ((bool?)r?["removed"] != true) return false;
-        if (selectedSeries == key) selectedSeries = null;
+        var r = key == null ? Cmd(new { cmd = "deleteSelected" }) : Cmd(new { cmd = "removeSeries", key });
+        if ((bool?)r?["removed"] != true) return;
         if ((bool?)r?["prefs"] == true && Cmd(new { cmd = "prefs" })?["chart.hidden"] is JsonNode hidden)
             SetPref(new JsonObject { ["chart.hidden"] = hidden.DeepClone() });
         SaveChartSettings();
         SyncHeader();
+        RefreshDrawTools();
         Canvas.Invalidate();
-        return true;
     }
-
-    /// <summary>Delete with a selected series: removes it (true), else the drawing's Delete runs.</summary>
-    private bool DeleteSelectedSeries() => selectedSeries is { } k && RemoveSeries(k);
 
     private void MoveLayer(JsonObject move)
     {
@@ -93,14 +77,14 @@ public sealed partial class MainWindow
         var (head, arg) = i < 0 ? (id, "") : (id[..i], id[(i + 1)..]);
         switch (head)
         {
-            case "deleteDrawing": DeleteSelectedDrawing(); break;
+            case "deleteDrawing": Remove(null); break;
             case "layer":
                 var j = arg.IndexOf(':');
                 if (j > 0) MoveLayer(new JsonObject { ["key"] = arg[(j + 1)..], ["move"] = arg[..j] });
                 break;
             case "layerReset": MoveLayer(new JsonObject { ["reset"] = true }); break;
-            case "remove": RemoveSeries(arg); break;
-            case "resetView": lock (chartLock) Native.cz_chart_reset_view(chart); NoteZoom(active); Canvas.Invalidate(); break;
+            case "remove": Remove(arg); break;
+            case "resetView": AfterPointer(Cmd(new { cmd = "resetView" })); break;
             case "anchorVwap": MenuTool("add_indicator", new JsonObject { ["name"] = "VWAP", ["anchor"] = arg }); break;
             case "priceUp": MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = "up" }); break;
             case "priceDown": MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = "down" }); break;
@@ -136,7 +120,8 @@ public sealed partial class MainWindow
         if (At("CHARTIZER_SELECT_SERIES") is { } s)
         {
             lock (chartLock) Native.Render(chart, Canvas.ActualWidth, Canvas.ActualHeight);
-            SelectSeriesAt(s.X, s.Y);
+            Cmd(new { cmd = "click", x = s.X, y = s.Y });
+            Canvas.Invalidate();
         }
         else if (Environment.GetEnvironmentVariable("CHARTIZER_SELECT_SERIES") is { Length: > 0 } key) SelectSeries(key);
         // =scanpane: the menu over the first indicator pane found up from the bottom of the chart.
@@ -152,10 +137,9 @@ public sealed partial class MainWindow
             var x = Canvas.ActualWidth * 0.4;
             for (var y = Canvas.ActualHeight - 40; y > 40; y -= 2)
             {
-                if ((string?)Cmd(new { cmd = "paneAt", x, y })?["key"] is { Length: > 0 })
+                if ((string?)Cmd(new { cmd = "click", x, y })?["on"] == "pane")
                 {
                     var at = new Windows.Foundation.Point(x, y);
-                    SelectSeriesAt(x, y);
                     ChartMenu(at).ShowAt(Canvas, at);
                     break;
                 }
@@ -168,7 +152,7 @@ public sealed partial class MainWindow
             var x = Canvas.ActualWidth * 0.6;
             for (var y = 30.0; y < Canvas.ActualHeight - 120; y += 1)
             {
-                if ((string?)Cmd(new { cmd = "seriesAt", x, y })?["key"] is { Length: > 0 } k && k != "volume")
+                if ((string?)Cmd(new { cmd = "click", x, y })?["series"] is { Length: > 0 } k && k != "volume")
                 {
                     var at = new Windows.Foundation.Point(x, y);
                     ChartMenu(at).ShowAt(Canvas, at);

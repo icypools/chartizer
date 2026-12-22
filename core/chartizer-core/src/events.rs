@@ -79,8 +79,14 @@ impl Spot {
             "kind": self.kind.name(), "time": self.time, "date": day_label(self.time), "value": self.value,
             "estimate": self.estimate, "x": self.x, "y": self.y, "color": format!("#{:02X}{:02X}{:02X}",
                 (self.color.r * 255.0).round() as u8, (self.color.g * 255.0).round() as u8, (self.color.b * 255.0).round() as u8),
-            "title": self.title(), "merged": self.merged, "ahead": self.kind == EventKind::Dividend && self.time > now_secs(),
+            "title": self.title(), "shown": self.shown(), "merged": self.merged, "ahead": self.kind == EventKind::Dividend && self.time > now_secs(),
         })
+    }
+
+    /// "next earnings 2026-01-29", as AI control names the bubble.
+    pub fn shown(&self) -> String {
+        let kind = if self.kind == EventKind::Upcoming { "next earnings" } else { self.kind.name() };
+        format!("{kind} {}", &crate::strategies::iso(self.time.floor() as i64)[..10])
     }
 
     /// "Dividend · ex Mar 3 '25", as the tip above the bubble under the pointer.

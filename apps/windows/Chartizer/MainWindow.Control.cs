@@ -351,7 +351,7 @@ public sealed partial class MainWindow
         if ((bool?)ch["chart"] == true)
         {
             // set_zoom (and undo of it): remembered like a zoom by hand, so the next timeframe keeps it.
-            NoteZoom(active);
+            SaveView();
             SaveChartSettings();
             SyncHeader();
         }

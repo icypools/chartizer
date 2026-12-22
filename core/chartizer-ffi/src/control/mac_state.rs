@@ -1,6 +1,5 @@
 //! get_state as the Mac answers it (Control.swift's `state`), for a shell that sends `state.macShell`: what only its
-//! windows know (`grid`: the live window's grid as get_grid shows it, `event_card`, `windows`, `zoom_bars`: the
-//! active chart's saved width, `options`: the Options panel's summary). The chart's part is the live session's (after
+//! windows know (`grid`: the live window's grid as get_grid shows it, `event_card`, `windows`, `options`: the Options panel's summary). The chart's part is the live session's (after
 //! it took the Store's settings), the rest comes from the shell's files in the request (`macThemes`, `layouts`,
 //! `watchlists`). Without `state.macShell` get_state is the core's own (control.rs).
 
@@ -75,7 +74,7 @@ fn state(ctx: &mut Ctx) -> R {
         "layout": layout, "layout_modified": modified, "layouts": layouts,
         "watchlist": lists.0, "watchlists": lists.1,
         "drawings": s.chart.drawings.len(),
-        "grid": shell["grid"], "event_card": shell["event_card"], "windows": shell["windows"], "zoom_bars": shell["zoom_bars"],
+        "grid": shell["grid"], "event_card": shell["event_card"], "windows": shell["windows"], 
         "options": shell["options"],
         "last_bar": last,
         "extended_price": s.extended_json(),

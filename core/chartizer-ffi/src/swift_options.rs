@@ -4,22 +4,16 @@
 //! come back as `swiftChain` arrays, legs as `strategyJSON`'s.
 
 use crate::swift_call::{dec, hex, int, num, st, strategy_from, R};
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
-use chartizer_core::option_chain::{self as oc, OptionChain, OptionContract, OptionVenue};
+use chartizer_core::option_chain::{OptionChain, OptionContract, OptionVenue};
 use chartizer_core::options::{Greeks, LegKind, OptionLeg, OptionModel, OptionRight};
 use chartizer_core::options_view::{self as ov, LegEdit};
 use chartizer_core::presets;
-use chartizer_core::swift_json;
 use serde_json::{json, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
-        "optYahoo" => yahoo(v),
-        "optDeribit" => deribit(v),
         "optPrice" => price(v),
         "optVenue" => venue(v),
-        "optDay" => day(v),
         "optPresets" => Ok(presets_table()),
         "optNamed" => Ok(json!({ "r": presets::named(st(&v["s"])).map(|p| p.name) })),
         "optLater" => later(v),
@@ -30,20 +24,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "optAtm" => atm(v),
         "optNum" => numbers(v),
         "optTable" => table(v),
-        "optCell" => cell(v),
-        "optMoney" => num(&v["v"]).map(|x| json!({ "money": ov::compact_money(x), "signed": ov::compact_signed(x) })),
         "optPayoff" => payoff(v),
         // {phone, multiplier} → the window's words; {strikes} → "±15 Strikes", {shift} → "+10%".
         "optWords" => Ok(ov::words(v["phone"].as_bool().unwrap_or(false), v["multiplier"].as_f64().unwrap_or(100.0))),
         "optText" => Ok(json!({ "r": v["strikes"].as_u64().map(|n| ov::strikes_text(n as usize)).or_else(|| v["shift"].as_f64().map(ov::iv_shift_text)) })),
         _ => return None,
     })
-}
-
-/// Bytes Swift fetched (base64) read as `JSONSerialization` reads them.
-fn body(v: &Value) -> Option<Value> {
-    let bytes = B64.decode(v.as_str()?).ok()?;
-    swift_json::parse_serialization(std::str::from_utf8(&bytes).ok()?)
 }
 
 fn opt(x: Option<f64>) -> Value {
@@ -86,27 +72,6 @@ fn chain_json(c: &OptionChain) -> Value {
         "rate": hex(c.rate), "yield": hex(c.yield_), "model": if c.model == OptionModel::Black76 { "black76" } else { "bsm" },
         "multiplier": hex(c.multiplier),
     })
-}
-
-fn chain_or_error(r: Result<OptionChain, String>) -> R {
-    Ok(match r {
-        Ok(c) => json!({ "chain": chain_json(&c) }),
-        Err(e) => json!({ "failed": e }),
-    })
-}
-
-/// `{"body", "symbol", "rate", "t"}` → `{"chain"}` (not priced) or `{"failed"}` (the message).
-fn yahoo(v: &Value) -> R {
-    let o = body(&v["body"]).unwrap_or(Value::Null);
-    chain_or_error(oc::parse_yahoo(&o, v["symbol"].as_str().unwrap_or(""), num(&v["rate"])?, num(&v["t"])?))
-}
-
-/// `{"body", "symbol", "cur", "expiry"?, "t"}` → `{"chain"}` (not priced) or `{"failed"}`.
-fn deribit(v: &Value) -> R {
-    let o = body(&v["body"]).unwrap_or(Value::Null);
-    let rows: &[Value] = o.get("result").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let cur = v["cur"].as_str().unwrap_or("");
-    chain_or_error(oc::parse_deribit(rows, v["symbol"].as_str().unwrap_or(""), cur, opt_num(&v["expiry"])?, num(&v["t"])?))
 }
 
 /// `{"underlying", "rate", "carry", "t", "contracts": [[right "C"/"P", strike, expiry, bid, ask, last, sourceIV]]}` →
@@ -169,18 +134,6 @@ fn venue(v: &Value) -> R {
         OptionVenue::Futures(s) => json!({ "kind": "futures", "value": s }),
         OptionVenue::None => json!({ "kind": "none" }),
     })
-}
-
-/// `{"op": "closeOf"|"closeOfNy"|"utcDay", "t"}`.
-fn day(v: &Value) -> R {
-    let t = num(&v["t"])?;
-    let r = match v["op"].as_str().unwrap_or("") {
-        "closeOf" => oc::close_of(t),
-        "closeOfNy" => oc::close_of_ny_day(t),
-        "utcDay" => oc::utc_day(t),
-        other => return Err(format!("optDay op {other}")),
-    };
-    Ok(json!({ "r": hex(r) }))
 }
 
 // MARK: - Strategy builder
@@ -361,14 +314,6 @@ fn table(v: &Value) -> R {
         "cols": cols, "shown": crate::swift_call::enc(&shown), "atm": hex(atm), "above": above,
         "scale": hex(ov::fit_scale(&cols, num(&v["width"])?, v["fill"] == true)), "calls": calls, "puts": puts,
     }))
-}
-
-/// `{col, contract}` → `{r}`: one cell's text.
-fn cell(v: &Value) -> R {
-    let one = json!({ "symbol": "", "underlying": hex(0.0), "expiries": [], "expiry": hex(0.0), "calls": [v["contract"].clone()], "puts": [],
-                      "rate": hex(0.0), "yield": hex(0.0), "model": "bsm", "multiplier": hex(1.0) });
-    let c = swift_chain(&one)?.ok_or("contract")?.calls.remove(0);
-    Ok(json!({ "r": ov::cell_text(st(&v["col"]), &c) }))
 }
 
 fn view_of(v: &Value) -> Result<chartizer_core::options::PayoffView, String> {

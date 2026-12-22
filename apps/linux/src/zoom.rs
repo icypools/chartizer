@@ -1,17 +1,17 @@
 //! Each chart's zoom, remembered as a candle width (points per bar), the same on every timeframe and across restarts
-//! (Store.zoomWidth): saved in zoom.json, this device's own (the core's keys, ui_state.rs `zoom_noted`: "<chart>|w", and "*|w" for a chart without one of its own),
+//! with its hand-set price scale: saved in zoom.json, this device's own (the core's keys, ui_state.rs `zoom_noted`: "<chart>|w", and "*|w" for a chart without one of its own),
 //! once the person stops zooming; put back whenever a chart gets new bars (another symbol or timeframe, a restart).
 //! The core converts (`candleWidth`, `setCandleWidth`, applied at the next render when the plot's width is known).
 
-use crate::{config_dir, Shared};
+use crate::{config_dir, Shared, Ui};
 use chartizer_core::session::Session;
-use gtk::glib;
+use gtk::{glib, prelude::*};
 use serde_json::{json, Value};
 use std::cell::RefCell;
+use std::rc::Rc;
 
 thread_local! {
     static PENDING: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
-    static MARGIN: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
 }
 
 fn path() -> std::path::PathBuf {
@@ -41,35 +41,33 @@ pub fn save_now(state: &Shared) {
     crate::user_write(path(), v.to_string());
 }
 
-/// Saves the zoom once the person has stopped zooming for a moment.
-pub fn remember(state: &Shared) {
-    PENDING.with(|p| {
-        if let Some(id) = p.borrow_mut().take() {
-            id.remove();
-        }
-        let state = state.clone();
-        *p.borrow_mut() = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
-            PENDING.with(|p| p.borrow_mut().take());
-            save_now(&state);
-        }));
-    });
+/// What a gesture on the chart changed (the core's answer, pointer.rs): the chart's settings are saved at once, its
+/// zoom and the right margin once the person has stopped for a moment.
+pub fn after(state: &Shared, ui: &Rc<Ui>, r: &Value) {
+    if r["save"] == true {
+        crate::settings::save(state);
+        crate::scale::refresh(state, ui);
+    }
+    if r["zoom"] == true || r["margin"] == true {
+        remember(state);
+    }
+    ui.area.queue_draw();
 }
 
-/// Once a scroll has ended, the empty bars it left past the newest candle are the right margin of every chart (the
-/// core's `keepMargin`), saved in prefs.json. A scroll is no edit: it makes no undo step.
-pub fn remember_margin(state: &Shared) {
-    MARGIN.with(|p| {
-        if let Some(id) = p.borrow_mut().take() {
-            id.remove();
+/// The empty bars a scroll left past the newest candle are the right margin of every chart (the core's `keepMargin`),
+/// saved in prefs.json. A scroll is no edit: it makes no undo step.
+fn remember(state: &Shared) {
+    let state = state.clone();
+    let id = glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+        PENDING.with(|p| p.borrow_mut().take());
+        save_now(&state);
+        let r = state.borrow_mut().s.command(&json!({"cmd": "keepMargin"}));
+        if r["prefs"].is_object() {
+            crate::prefs::set_file_prefs(&state, &r["prefs"]);
+            crate::undo::rebase(&state);
         }
-        let state = state.clone();
-        *p.borrow_mut() = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
-            MARGIN.with(|p| p.borrow_mut().take());
-            let r = state.borrow_mut().s.command(&json!({"cmd": "keepMargin"}));
-            if r["prefs"].is_object() {
-                crate::prefs::set_file_prefs(&state, &r["prefs"]);
-                crate::undo::rebase(&state);
-            }
-        }));
     });
+    if let Some(was) = PENDING.with(|p| p.borrow_mut().replace(id)) {
+        was.remove();
+    }
 }

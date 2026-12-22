@@ -1,9 +1,8 @@
 //! The zoom and fixed price scale a shell saves per chart of its grid (the Mac's Store.zoomBars, kept in
 //! settings.json): `"<chart id>|w"` the candle width, `"*|w"` the last width used (for charts with none of their own),
-//! `"<chart id>|ps"` / `"|pc"` a fixed price scale's stretch and shift, and older per-timeframe bar counts. A shell that
+//! `"<chart id>|ps"` / `"|pc"` a fixed price scale's stretch and shift. A shell that
 //! keeps them sends `state.cells` = `{zoom, ids, active}` (the map, the live window's chart ids, the active one's index);
-//! the commands edit the map and hand it back as `changes.zoomBars` (with `changes.priceScale` when the shell's live
-//! chart should drop a dragged price range, `changes.panLatest` when it should scroll to the latest bar). Without
+//! the commands edit the map and hand it back as `changes.zoomBars`. Without
 //! `state.cells` the commands act on the session's own view (control.rs), but for an indicator pane's stretch (here).
 
 use super::*;
@@ -59,9 +58,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "set_zoom" => {
             let (mut m, cell) = target(ctx, a)?;
             if let Some(r) = a.f64("right_margin") {
-                ctx.s()?.apply_prefs(&json!({"chart.rightMargin": r.round() as i64}));
+                let s = ctx.s()?;
+                s.apply_prefs(&json!({"chart.rightMargin": r.round() as i64}));
+                s.chart.right_offset = -(s.prefs.right_margin as f64);
                 ctx.prefs_changed();
-                ctx.changes.insert("panLatest".into(), json!(true));
                 if a.f64("width").is_none() && a.bool("reset") != Some(true) {
                     let margin = ctx.s()?.prefs.right_margin;
                     return Ok(json!({"candle_width": width(&m, &cell), "right_margin": margin}));
@@ -127,7 +127,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             ctx.s()?.set_auto_scale(auto);
             let (stretch, shift) = scale(&m, &cell);
             ctx.changes.insert("zoomBars".into(), Value::Object(m));
-            ctx.changes.insert("priceScale".into(), json!(true));
             ctx.chart_changed();
             Ok(json!({"auto": auto, "stretch": stretch, "shift": shift}))
         }
@@ -160,7 +159,6 @@ mod tests {
         assert_eq!((r["result"]["stretch"].clone(), r["result"]["shift"].clone()), (json!(2.0), json!(0.0)), "{r}");
         let r = go("set_price_scale", json!({"stretch": 1.4, "shift": 5}));
         assert_eq!(r["result"], json!({"auto": false, "stretch": 1.4, "shift": 5.0}));
-        assert_eq!(r["changes"]["priceScale"], true);
         let r = go("set_price_scale", json!({"chart": 2, "auto": true}));
         assert_eq!(r["changes"]["zoomBars"], json!({"*|w": 5.0}));
         let r = go("get_zoom", json!({"chart": 3}));

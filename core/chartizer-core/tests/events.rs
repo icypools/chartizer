@@ -30,9 +30,9 @@ fn bubbles_stack_and_hit_test() {
     let y0 = spots[0]["y"].as_f64().unwrap();
     assert!(spots.iter().filter(|s| s["kind"] != "upcoming").all(|s| (s["y"].as_f64().unwrap() - y0).abs() < 1e-9 || s["y"].as_f64().unwrap() < y0));
     let first = &spots[0];
-    let hit = s.command(&json!({"cmd":"eventAt","x":first["x"],"y":first["y"]}));
+    let hit = s.command(&json!({"cmd":"click","x":first["x"],"y":first["y"]}))["event"].clone();
     assert_eq!(hit["time"], first["time"]);
-    assert!(s.command(&json!({"cmd":"eventAt","x":5.0,"y":5.0})).is_null());
+    assert!(s.command(&json!({"cmd":"click","x":5.0,"y":5.0}))["event"].is_null());
     // A beat is green, a miss red.
     let colors: Vec<_> = spots.iter().filter(|s| s["kind"] == "earnings").map(|s| s["color"].as_str().unwrap().to_string()).collect();
     assert!(colors.contains(&"#089981".to_string()) && colors.contains(&"#F23645".to_string()), "{colors:?}");
@@ -98,7 +98,7 @@ fn dense_dividends_merge_into_one_row() {
     assert!(spots.iter().any(|x| x["title"].as_str().unwrap().contains("earlier")));
     // A click on a merged bubble opens its latest event.
     let last = spots.last().unwrap();
-    assert_eq!(s.command(&json!({"cmd":"eventAt","x":last["x"],"y":last["y"]}))["time"], last["time"]);
+    assert_eq!(s.command(&json!({"cmd":"click","x":last["x"],"y":last["y"]}))["event"]["time"], last["time"]);
 
     // The rule itself: same kind within a bubble's width merge into the latest; other kinds and the guide never.
     let d = EventKind::Dividend;

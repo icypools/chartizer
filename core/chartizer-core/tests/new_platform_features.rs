@@ -76,14 +76,13 @@ fn scale_switches_axis_stretch_and_saving() {
     s.command(&json!({"cmd": "setScale", "autoScale": true}));
     assert_eq!(s.chart.manual_range, None);
     // Dragging the price axis: down squeezes (a taller range), auto goes off.
-    assert_eq!(s.command(&json!({"cmd": "scaleDragBegin", "x": 100.0, "y": 200.0}))["axis"], false);
-    assert_eq!(s.command(&json!({"cmd": "scaleDragBegin", "x": plot.max_x() + 10.0, "y": 200.0}))["axis"], true);
-    let r = s.command(&json!({"cmd": "scaleDragTo", "dy": 150.0}));
-    assert_eq!(r["autoScale"], false);
-    assert_eq!(r["stretched"], true);
+    assert_eq!(s.command(&json!({"cmd": "pointerDown", "x": 100.0, "y": 200.0}))["on"], "plot");
+    assert_eq!(s.command(&json!({"cmd": "pointerDown", "x": plot.max_x() + 10.0, "y": 200.0}))["on"], "scale");
+    let r = s.command(&json!({"cmd": "pointerMove", "x": plot.max_x() + 10.0, "y": 350.0}));
+    assert_eq!(r["auto"], false);
     let (lo, hi) = s.chart.manual_range.unwrap();
     assert!(((hi - lo) / (fitted.1 - fitted.0) - std::f64::consts::E).abs() < 1e-9);
-    s.command(&json!({"cmd": "scaleDragEnd"}));
+    assert_eq!(s.command(&json!({"cmd": "pointerUp"}))["save"], true);
     // The same chart reloaded keeps the stretch; another symbol fits again.
     s.set_bars(demo_bars(400, 8, Interval::D1));
     assert!(s.chart.manual_range.is_some());
@@ -288,13 +287,13 @@ fn series_hits_removal_and_visual_order() {
     // The first average's line at that bar.
     let ma = s.chart.averages.iter().position(|a| a.values.len() == s.chart.bars.len() && !a.values[i].is_nan()).unwrap();
     let y = f.y(s.chart.averages[ma].values[i], None);
-    let key = s.command(&json!({"cmd":"seriesAt","x":x,"y":y}))["key"].as_str().map(String::from).unwrap();
+    let key = s.command(&json!({"cmd":"click","x":x,"y":y}))["series"].as_str().map(String::from).unwrap();
     assert!(key.starts_with("ma:") || key.starts_with("st:"), "{key}");
     // The volume: the bottom of the plot under a bar.
-    let vol = s.command(&json!({"cmd":"seriesAt","x":x,"y":plot.max_y() - 1.0}));
-    assert_eq!(vol["key"], "volume", "{vol}");
+    let vol = s.command(&json!({"cmd":"click","x":x,"y":plot.max_y() - 1.0}));
+    assert_eq!(vol["series"], "volume", "{vol}");
     // Off the plot: nothing.
-    assert!(s.command(&json!({"cmd":"seriesAt","x":plot.max_x() + 5.0,"y":y}))["key"].is_null());
+    assert!(s.command(&json!({"cmd":"click","x":plot.max_x() + 5.0,"y":y}))["on"] == "none");
     // Visual order: front to back with the moves each item can make.
     let l = s.command(&json!({"cmd":"layers"}));
     let items = l["items"].as_array().unwrap();
@@ -305,7 +304,7 @@ fn series_hits_removal_and_visual_order() {
     let r = s.command(&json!({"cmd":"moveLayer","key":"volume","move":"front"}));
     assert_eq!(r["ok"], true);
     assert_eq!(s.command(&json!({"cmd":"layers"}))["items"][0]["key"], "volume");
-    assert_eq!(s.command(&json!({"cmd":"seriesAt","x":x,"y":plot.max_y() - 1.0}))["key"], "volume");
+    assert_eq!(s.command(&json!({"cmd":"click","x":x,"y":plot.max_y() - 1.0}))["series"], "volume");
     assert_eq!(s.command(&json!({"cmd":"moveLayer","key":"volume","move":"front"}))["ok"], false);
     s.command(&json!({"cmd":"moveLayer","reset":true}));
     assert_eq!(s.command(&json!({"cmd":"layers"}))["custom"], false);
@@ -320,22 +319,6 @@ fn series_hits_removal_and_visual_order() {
     assert_eq!(s.command(&json!({"cmd":"removeSeries","key":key}))["removed"], true);
     assert!(s.chart.selected_series.is_none());
     assert!(s.averages.len() < n || s.studies.is_empty());
-}
-
-/// A tap in an indicator pane finds its indicator; on the price chart, none.
-#[test]
-fn pane_under_a_tap() {
-    let mut s = session(Interval::D1);
-    s.set_bars(demo_bars(300, 7, Interval::D1));
-    let id = s.command(&json!({"cmd":"addStudy","kind":"RSI"}))["id"].as_str().unwrap().to_string();
-    let (w, h) = (900.0, 600.0);
-    s.render(w, h);
-    let plot = s.chart.plot_rect(w, h);
-    let hs = s.chart.pane_heights(h - s.chart.time_axis_height());
-    let r = chartizer_core::panes::rect(plot, &hs, s.chart.panes_above, 0);
-    let k = s.command(&json!({"cmd":"paneAt","x": r.x + r.w / 2.0, "y": r.y + r.h / 2.0}));
-    assert_eq!(k["key"], format!("st:{id}"), "{k}");
-    assert!(s.command(&json!({"cmd":"paneAt","x": plot.x + 10.0, "y": plot.y + 10.0}))["key"].is_null());
 }
 
 /// One venue rule on every platform: a venue is left out when an excluded entry matches its code or its title in any

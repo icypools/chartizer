@@ -1,30 +1,12 @@
-//! Lines, volume, profiles and panes on the chart as things to click (ChartView's seriesHit, legend and chart menus):
-//! a click selects what it hits (drawn stronger; Delete removes it, the volume and the moving averages too), and the
-//! chart's right-click menu is the core's (menus.rs `chart`, the session's "chartMenu"). The core does the hit test
-//! and the order (`seriesAt`, `layers`, `moveLayer`, `removeSeries`); the order is saved in prefs.json "chart.layers".
+//! The chart's and the legend's right-click menus (the core's: menus.rs `chart`, the session's "chartMenu"), and what
+//! their items and Delete do to a line, the volume, a profile or a pane (`layers`, `moveLayer`, `removeSeries`); the
+//! visual order is saved in prefs.json "chart.layers".
 
 use crate::{config_dir, settings, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-/// Selects what a click at (x, y) (the chart's own coordinates) hits, when it hit no drawing.
-pub fn click(state: &Shared, x: f64, y: f64) {
-    let mut st = state.borrow_mut();
-    if st.s.chart.active_tool.is_some() || st.s.chart.selected.is_some() {
-        if st.s.chart.selected.is_some() {
-            st.s.command(&json!({"cmd":"selectSeries","key":null}));
-        }
-        return;
-    }
-    let mut key = st.s.command(&json!({"cmd":"seriesAt","x":x,"y":y}))["key"].clone();
-    // A click in an indicator pane (not on a line of the price chart) selects that indicator (ChartView.tap).
-    if key.is_null() {
-        key = st.s.command(&json!({"cmd":"paneAt","x":x,"y":y}))["key"].clone();
-    }
-    st.s.command(&json!({"cmd":"selectSeries","key":key}));
-}
 
 /// Delete: the selected series, if any (true when one was removed).
 pub fn delete_selected(state: &Shared, ui: &Rc<Ui>) -> bool {
@@ -91,9 +73,8 @@ fn run(state: &Shared, ui: &Rc<Ui>, id: &str) {
         }
         "remove" => return remove(state, ui, arg),
         "resetView" => {
-            state.borrow_mut().s.reset_view();
-            ui.area.queue_draw();
-            return;
+            let r = state.borrow_mut().s.home();
+            return crate::zoom::after(state, ui, &r);
         }
         // The core's own tools, run as the person's change (saved, and a step of their undo).
         "anchorVwap" => {
@@ -157,17 +138,7 @@ fn run_legend(state: &Shared, ui: &Rc<Ui>, arg: &str) {
 /// The chart's menu at (x, y) (the drawing area's coordinates; `lx`, `ly` the active chart's own).
 pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
     let items = {
-        let mut st = state.borrow_mut();
-        let items = st.s.command(&json!({"cmd":"chartMenu","x":lx,"y":ly}))["items"].clone();
-        // A right-click selects the line or pane it's on, as a click would (drawn stronger).
-        if st.s.chart.selected.is_none() {
-            let hit = st.s.command(&json!({"cmd":"seriesAt","x":lx,"y":ly}))["key"].as_str().map(String::from)
-                .or_else(|| st.s.command(&json!({"cmd":"paneAt","x":lx,"y":ly}))["key"].as_str().map(String::from));
-            if let Some(k) = hit {
-                st.s.command(&json!({"cmd":"selectSeries","key":k}));
-            }
-        }
-        items
+        state.borrow_mut().s.command(&json!({"cmd":"chartMenu","x":lx,"y":ly}))["items"].clone()
     };
     ui.area.queue_draw();
     let menu = crate::lists::core_menu(&items, &|id| Some(("win.chart-menu", id.to_string())));
@@ -201,7 +172,7 @@ pub fn debug_hook(state: &Shared, ui: &Rc<Ui>) {
     let (state, ui) = (state.clone(), ui.clone());
     crate::ci::after(std::time::Duration::from_millis(2500), move || {
         let p = {
-            let mut st = state.borrow_mut();
+            let st = state.borrow_mut();
             let plot = st.s.chart.plot_rect(st.s.size.0, st.s.size.1);
             // "pane": in the bottom indicator pane, just above the time axis.
             let y = if which == "pane" { st.s.size.1 - st.s.chart.time_axis_height() - 25.0 } else { plot.max_y() - 2.0 };
@@ -211,7 +182,7 @@ pub fn debug_hook(state: &Shared, ui: &Rc<Ui>) {
                 Some((x, _)) if which == "line" => {
                     let (top, bottom) = (plot.y as i64, plot.max_y() as i64);
                     (top..bottom).map(|y| y as f64).find(|&y| {
-                        st.s.command(&json!({"cmd":"seriesAt","x":x,"y":y}))["key"].as_str().is_some_and(|k| !k.is_empty() && k != "volume")
+                        st.s.chart.series_at(x, y, st.s.size.0, st.s.size.1).is_some_and(|k| k != "volume")
                     }).map(|y| (x, y))
                 }
                 p => p,

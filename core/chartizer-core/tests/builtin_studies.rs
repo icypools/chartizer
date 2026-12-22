@@ -72,7 +72,7 @@ fn removing_the_volume_frees_its_band_and_adding_it_back_takes_it_again() {
     assert!(!items.contains(&"volume".into()), "{items:?}");
     // Nothing to hit there.
     let plot = s.chart.plot_rect(1000.0, 700.0);
-    assert_ne!(s.command(&json!({"cmd": "seriesAt", "x": plot.x + plot.w / 2.0, "y": plot.max_y() - 1.0}))["key"], "volume");
+    assert_ne!(s.command(&json!({"cmd": "click", "x": plot.x + plot.w / 2.0, "y": plot.max_y() - 1.0}))["series"], "volume");
     // Back from the picker (by name or short name): the band again.
     let r = s.command(&json!({"cmd": "addStudy", "kind": "Volume"}));
     assert_eq!((r["id"].as_str(), r["added"].as_bool()), (Some("volume"), Some(true)));

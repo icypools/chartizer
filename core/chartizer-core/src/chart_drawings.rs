@@ -66,7 +66,7 @@ impl Chart {
         Some(crate::drawings::channel_offset(a, b, self.drawing_xy(d.c?, f)))
     }
 
-    fn outline(&self, d: &Drawing, f: &Frame, plot: Rect) -> Outline {
+    pub(crate) fn outline(&self, d: &Drawing, f: &Frame, plot: Rect) -> Outline {
         let (a, b) = (self.drawing_xy(d.a, f), self.drawing_xy(d.b, f));
         crate::drawings::outline(d.tool, a, b, d.c.map(|c| self.drawing_xy(c, f)), plot)
     }

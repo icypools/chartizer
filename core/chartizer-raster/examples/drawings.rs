@@ -16,7 +16,7 @@ fn main() {
     let place = |s: &mut Session, tool: DrawingTool, pts: &[(f64, f64)]| {
         s.command(&json!({"cmd":"setTool","tool":tool.name()}));
         for (x, y) in pts {
-            s.command(&json!({"cmd":"tap","x":x,"y":y}));
+            s.command(&json!({"cmd":"click","x":x,"y":y}));
         }
     };
     place(&mut s, DrawingTool::TrendLine, &[(120.0, 520.0), (420.0, 330.0)]);
@@ -26,7 +26,7 @@ fn main() {
     place(&mut s, DrawingTool::FibRetracement, &[(160.0, 160.0), (380.0, 260.0)]);
     place(&mut s, DrawingTool::HorizontalRay, &[(600.0, 200.0)]);
     place(&mut s, DrawingTool::Rectangle, &[(520.0, 520.0), (640.0, 600.0)]);
-    s.command(&json!({"cmd":"tap","x":270,"y":425}));
+    s.command(&json!({"cmd":"click","x":270,"y":425}));
     let ops = s.render(w, h);
     let mut p = Painter::new(w, h, 2.0, &font, None);
     p.paint(&ops);

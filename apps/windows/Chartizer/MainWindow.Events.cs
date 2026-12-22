@@ -12,15 +12,6 @@ namespace Chartizer;
 /// bars); a click on one opens its card (ChartView eventCard).</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>Opens the card of the bubble under a press of the active chart, if any; true when it did.</summary>
-    private bool EventClick(double x, double y, bool touch)
-    {
-        if (Cmd(new { cmd = "eventAt", x, y, touch }) is not JsonObject spot) return false;
-        var off = cells.Count > 1 && active < frames.Count ? frames[active] : new Windows.Foundation.Rect();
-        EventCard(spot, (double)spot["x"]! + off.X, (double)spot["y"]! + off.Y);
-        return true;
-    }
-
     private static Windows.UI.Color Hex(string? h)
     {
         h = (h ?? "#787B86").TrimStart('#');
@@ -29,8 +20,10 @@ public sealed partial class MainWindow
 
     /// <summary>The event's card over its bubble: the core's words and numbers (fin_view.rs event_card), what is known
     /// at once, then with the company's financials loaded.</summary>
-    private Flyout EventCard(JsonObject spot, double x, double y)
+    private Flyout EventCard(JsonObject spot)
     {
+        var off = cells.Count > 1 && active < frames.Count ? frames[active] : new Windows.Foundation.Rect();
+        double x = (double)spot["x"]! + off.X, y = (double)spot["y"]! + off.Y;
         string sym;
         lock (chartLock) sym = Native.Symbol(chart);
         JsonObject Ask(bool load) => new() { ["fn"] = "eventDetail", ["symbol"] = sym, ["spot"] = spot.DeepClone(), ["demo"] = demo, ["load"] = load };
@@ -100,6 +93,6 @@ public sealed partial class MainWindow
         Canvas.Invalidate();
         if (hook != "card") return;
         if (Cmd(new { cmd = "eventSpots" }) is JsonArray spots && spots.LastOrDefault(s => (string?)s!["kind"] == "earnings") is JsonObject s)
-            EventCard(s, (double)s["x"]!, (double)s["y"]!);
+            EventCard(s);
     }
 }

@@ -41,7 +41,7 @@ fn frame_bench() {
     let pan = time(200, || {
         dx = -dx;
         grid.iter_mut().for_each(|s| {
-            s.view_scroll(dx, 0.0, true, w - chartizer_core::chart::AXIS_WIDTH);
+            s.wheel(dx, 0.0, true);
             drop(s.render(w, h));
         })
     });

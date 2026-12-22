@@ -192,32 +192,6 @@ pub extern "C" fn cz_chart_set_studies(h: *mut Session, shorts: *const c_char) {
     with(h, |c| c.set_studies(&v));
 }
 
-#[no_mangle]
-pub extern "C" fn cz_chart_pan(h: *mut Session, dx: f64) {
-    with(h, |c| {
-        let pw = c.size.0 - chartizer_core::chart::AXIS_WIDTH;
-        // A locked chart stays in place (the toolbar's lock).
-        if !c.locked {
-            c.chart.pan(dx, pw)
-        }
-    });
-}
-
-#[no_mangle]
-pub extern "C" fn cz_chart_zoom(h: *mut Session, factor: f64) {
-    with(h, |c| {
-        let pw = c.size.0 - chartizer_core::chart::AXIS_WIDTH;
-        if !c.locked {
-            c.chart.zoom(factor, pw)
-        }
-    });
-}
-
-#[no_mangle]
-pub extern "C" fn cz_chart_reset_view(h: *mut Session) {
-    with(h, |c| c.reset_view());
-}
-
 /// The crosshair at (x, y); negative x hides it.
 #[no_mangle]
 pub extern "C" fn cz_chart_hover(h: *mut Session, x: f64, y: f64) {
@@ -811,25 +785,6 @@ fn options_view_call(v: &serde_json::Value) -> serde_json::Value {
         "state": ov::strategy_state(&strategy),
         "payoff": payoff.unwrap_or(Value::Null),
     })
-}
-
-/// OptionMath for the Swift apps (RustCore.swift), without text in between: `op` 0 price, 1 greeks
-/// (delta, gamma, theta, vega, rho into `out[0..5]`), 2 implied volatility (`x` the price; returns 0 when there is none),
-/// 3 ncdf(`s`), 4 npdf(`s`), 5 years(expiry `s`, from `k`). `x` is the volatility for 0 and 1. Returns 1, or -1 for an
-/// unknown op.
-#[no_mangle]
-pub extern "C" fn cz_option_math(op: i32, call: i32, s: f64, k: f64, t: f64, r: f64, q: f64, x: f64, out: *mut f64) -> i32 {
-    if out.is_null() {
-        return -1;
-    }
-    let (rc, o) = std::panic::catch_unwind(|| {
-        let mut o = [0.0; 5];
-        (swift_call::option_math(op, call != 0, [s, k, t, r, q, x, 0.0], &mut o), o)
-    })
-    .unwrap_or((-1, [0.0; 5]));
-    let dst = unsafe { std::slice::from_raw_parts_mut(out, 5) };
-    dst.copy_from_slice(&o);
-    rc
 }
 
 /// Symbol search: `[{"symbol","display","name","exchange","kind"}, …]`. `watchlist`: a JSON array of the watchlists'

@@ -112,10 +112,16 @@ pub fn divider_at(st: &crate::State, x: f64, y: f64) -> Option<GridDivider> {
     st.grid.preset.divider_at(w, h, GAP, &st.grid.shares, x, y, GAP / 2.0 + 3.0)
 }
 
-/// The resize cursor over a divider.
-pub fn set_cursor(area: &gtk::DrawingArea, st: &crate::State, x: f64, y: f64) {
-    let name = divider_at(st, x, y).map(|d| if st.grid.preset.divider_is_vertical(d) { "col-resize" } else { "row-resize" });
-    area.set_cursor_from_name(name.or(st.grid.dragging.map(|(d, _)| if st.grid.preset.divider_is_vertical(d) { "col-resize" } else { "row-resize" })));
+/// The cursor over a divider, the edge between panes or an event bubble.
+pub fn set_cursor(area: &gtk::DrawingArea, st: &mut crate::State, x: f64, y: f64) {
+    let resize = |d| if st.grid.preset.divider_is_vertical(d) { "col-resize" } else { "row-resize" };
+    let name = divider_at(st, x, y).or(st.grid.dragging.map(|d| d.0)).map(resize);
+    let (lx, ly) = local(st, x, y);
+    area.set_cursor_from_name(name.or_else(|| match st.s.cursor_at(lx, ly) {
+        Some("hand") => Some("pointer"),
+        Some(_) => Some("row-resize"),
+        None => None,
+    }));
 }
 
 /// A drag that starts on a divider moves it (true: the drag is the divider's).

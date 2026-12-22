@@ -166,20 +166,14 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     place(c, right, bottom);
 }
 
-/// Whether a point of the area is on the active chart's price axis (beside the price chart).
-pub fn on_axis(st: &crate::State, x: f64, y: f64) -> bool {
-    let (x, y) = crate::grid::local(st, x, y);
-    let p = st.s.chart.plot_rect(st.s.size.0, st.s.size.1);
-    x >= p.max_x() && y >= p.y && y <= p.max_y()
-}
-
-/// Double-click on the price axis: auto-fit back on.
-pub fn reset(state: &Shared, ui: &Rc<Ui>) {
-    set(state, ui, json!({"cmd":"resetScale"}));
-}
-
 thread_local! {
     static HOOK_DONE: Cell<bool> = const { Cell::new(false) };
+}
+
+fn drag(s: &mut chartizer_core::session::Session, x: f64, y: f64) {
+    s.pointer_down(x, y, false);
+    s.pointer_move(x, y + 120.0);
+    s.pointer_up();
 }
 
 /// Debug hook CHARTIZER_SCALE (once, after the first load): the switches named, and `stretch` (an axis drag).
@@ -210,20 +204,14 @@ pub fn debug_hook(state: &Shared, ui: &Rc<Ui>) {
                     let p = st.s.chart.plot_rect(w, h);
                     let x = p.max_x() + AXIS_WIDTH / 2.0;
                     let y = p.y + p.h / 2.0;
-                    if st.s.command(&json!({"cmd":"scaleDragBegin","x":x,"y":y}))["axis"] == true {
-                        st.s.command(&json!({"cmd":"scaleDragTo","dy":120}));
-                    }
-                    st.s.command(&json!({"cmd":"scaleDragEnd"}));
+                    drag(&mut st.s, x, y);
                 }
                 // The first indicator pane under the chart squeezed on its axis (a drag 120 points down).
                 "pane" => {
                     let (w, h) = st.s.size;
                     let p = st.s.chart.plot_rect(w, h);
                     let (x, y) = (p.max_x() + AXIS_WIDTH / 2.0, p.max_y() + 20.0);
-                    if st.s.command(&json!({"cmd":"paneAxisBegin","x":x,"y":y}))["pane"].is_u64() {
-                        st.s.command(&json!({"cmd":"paneAxisTo","dy":120}));
-                        st.s.command(&json!({"cmd":"paneAxisEnd"}));
-                    }
+                    drag(&mut st.s, x, y);
                 }
                 _ => {}
             }

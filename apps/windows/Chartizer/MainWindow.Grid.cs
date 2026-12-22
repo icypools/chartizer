@@ -246,12 +246,20 @@ public sealed partial class MainWindow
         return Call(o);
     }
 
-    private void SetResizeCursor(bool? vertical)
+    /// <summary>"resize" (between panes or charts, up and down), "resizeSideways", "hand" (an event bubble) or null.</summary>
+    private void SetChartCursor(string? kind)
     {
         // UIElement.ProtectedCursor is protected: set through reflection on the canvas.
         try
         {
-            var cursor = vertical is bool v ? Microsoft.UI.Input.InputSystemCursor.Create(v ? Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast : Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth) : null;
+            Microsoft.UI.Input.InputSystemCursorShape? shape = kind switch
+            {
+                "resize" => Microsoft.UI.Input.InputSystemCursorShape.SizeNorthSouth,
+                "resizeSideways" => Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast,
+                "hand" => Microsoft.UI.Input.InputSystemCursorShape.Hand,
+                _ => null,
+            };
+            var cursor = shape is { } at ? Microsoft.UI.Input.InputSystemCursor.Create(at) : null;
             typeof(UIElement).GetProperty("ProtectedCursor", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.SetValue(Canvas, cursor);
         }
         catch (Exception) { }
@@ -273,8 +281,9 @@ public sealed partial class MainWindow
     {
         if (dividerDrag == null)
         {
-            if (!dragging) SetResizeCursor(DividerAt(p) is JsonObject h ? (bool?)h["vertical"] == true : null);
-            return false;
+            if (dragging || DividerAt(p) is not JsonObject h) return false;
+            SetChartCursor((bool?)h["vertical"] == true ? "resizeSideways" : "resize");
+            return true;
         }
         var along = (dividerVertical ? p.X : p.Y) - dividerStart;
         var o = GridCall("gridDrag");

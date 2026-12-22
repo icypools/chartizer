@@ -115,13 +115,7 @@ enum CoreControl {
             store.take(b, a, changes: r["changes"] as? [String: Any] ?? [:])
         }
         if changing { takeFiles(r["changes"] as? [String: Any] ?? [:], into: store) }
-        // A scroll (pan_chart, not an undo step): the live chart's view follows the session's.
-        let ch: [String: Any] = r["changes"] as? [String: Any] ?? [:]
-        if ch["viewLatest"] as? Bool == true {
-            store.panRequest = PanRequest(bars: 0, latest: true)
-        } else if let o = ch["viewOffset"] as? Double, o != store.panOffset {
-            store.panRequest = PanRequest(bars: o - store.panOffset)
-        }
+        if changing || name == "pan_chart" { store.chartMoved += 1 }
         guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
         return r["result"] ?? NSNull()
     }
@@ -194,15 +188,14 @@ enum CoreControl {
     }
 
     /// What get_state reads from the app's windows (control/mac_state.rs): the live window's grid, the event card,
-    /// the windows, the active chart's saved width and the Options panel.
+    /// the windows and the Options panel.
     @MainActor static func shell(_ s: Store) -> [String: Any] {
-        let zoom: Any = s.activeCellID.flatMap { s.zoom($0, s.interval) } as Any? ?? NSNull()
         let o = s.options
         let expiry: Any = o.chain.map { OptionDays.day($0.expiry) } ?? NSNull()
         let options: [String: Any] = ["symbol": o.strategy.symbol, "expiry": expiry, "strategy_legs": o.strategy.legs.count,
                                       "saved_strategies": o.saved.count, "payoff_range": OptionsCommands.payoffRange(s)]
         return ["grid": s.readWindow("info") ?? NSNull(), "event_card": s.eventCardShown ?? NSNull(),
-                "windows": s.chartWindows.count, "zoom_bars": zoom, "options": options]
+                "windows": s.chartWindows.count, "options": options]
     }
 
     /// The settings get_settings lists and set_preferences answers, as the app reads them (control/mac_settings.rs).

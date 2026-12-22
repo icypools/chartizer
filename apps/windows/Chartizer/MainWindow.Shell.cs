@@ -116,10 +116,7 @@ public sealed partial class MainWindow
                 var spots = Cmd(new { cmd = "eventSpots" }) ?? new JsonArray();
                 var pick = Call(new JsonObject { ["fn"] = "controlEventCard", ["spots"] = spots.DeepClone(), ["args"] = args.DeepClone() });
                 if (pick?["spot"] is JsonObject spot)
-                {
-                    var off = cells.Count > 1 && active < frames.Count ? frames[active] : new Windows.Foundation.Rect();
-                    eventFly = EventCard(spot, (double)spot["x"]! + off.X, (double)spot["y"]! + off.Y);
-                }
+                    eventFly = EventCard(spot);
                 // None meant: the core says why and which bubbles are in view.
                 if ((string?)pick?["missing"] is string why) return ControlError(why);
                 return ShellOk(pick?["shown"]?.DeepClone() ?? "");

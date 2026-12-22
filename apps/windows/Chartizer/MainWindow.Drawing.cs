@@ -141,7 +141,7 @@ public sealed partial class MainWindow
         drawColorButton = Plain(new Border(), W("drawingColor"));
         bar.Children.Add(drawColorButton);
         deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, W("deleteDrawingHelp"));
-        deleteDrawingButton.Click += (_, _) => DeleteSelectedDrawing();
+        deleteDrawingButton.Click += (_, _) => Remove(null);
         bar.Children.Add(deleteDrawingButton);
         var clear = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
         clear.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
@@ -162,20 +162,12 @@ public sealed partial class MainWindow
             if (e.Key == Windows.System.VirtualKey.Escape) { SetTool(null); SelectSeries(null); e.Handled = true; }
             else if (e.Key is Windows.System.VirtualKey.Delete or Windows.System.VirtualKey.Back)
             {
-                if (!DeleteSelectedSeries()) DeleteSelectedDrawing();
+                Remove(null);
                 e.Handled = true;
             }
         };
         RefreshDrawTools();
         InitSeriesMenu();
-    }
-
-    private void DeleteSelectedDrawing()
-    {
-        Cmd(new { cmd = "deleteSelected" });
-        SaveChartSettings();
-        RefreshDrawTools();
-        Canvas.Invalidate();
     }
 
     /// <summary>Syncs the toolbar with the core: the tool being placed, magnet, the selection's color and delete.</summary>

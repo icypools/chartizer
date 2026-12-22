@@ -76,7 +76,7 @@ fn smin(x: f64, y: f64) -> f64 {
     if y < x { y } else { x }
 }
 
-/// A fixed price scale as saved (Store.clampedPriceScale): stretch 0.05–20 and shift ±20, to three decimals.
+/// A fixed price scale as saved: stretch 0.05–20 and shift ±20, to three decimals.
 pub fn price_scale(stretch: f64, shift: f64) -> (f64, f64) {
     let s = (smin(smax(stretch, 0.05), 20.0) * 1000.0).round() / 1000.0;
     let c = (smin(smax(shift, -20.0), 20.0) * 1000.0).round() / 1000.0;
@@ -106,6 +106,22 @@ pub fn zoom_noted(zoom: &serde_json::Value, chart: &str, w: f64) -> Option<serde
 /// The candle width saved for chart `chart`, else the last one saved for any chart.
 pub fn zoom_saved(zoom: &serde_json::Value, chart: &str) -> Option<f64> {
     [format!("{chart}|w"), "*|w".to_string()].iter().find_map(|k| zoom[k.as_str()].as_f64()).filter(|w| *w > 0.0)
+}
+
+/// Chart `chart`'s hand-set price scale (stretch, shift) in the saved zooms ("<chart>|ps", "<chart>|pc"); None: fitted.
+pub fn scale_noted(zoom: &mut serde_json::Map<String, serde_json::Value>, chart: &str, scale: Option<(f64, f64)>) {
+    let v = scale.map(|(a, b)| price_scale(a, b));
+    for (k, x) in [("ps", v.map(|v| v.0)), ("pc", v.map(|v| v.1).filter(|c| *c != 0.0))] {
+        match x {
+            Some(x) => zoom.insert(format!("{chart}|{k}"), serde_json::json!(x)),
+            None => zoom.remove(&format!("{chart}|{k}")),
+        };
+    }
+}
+
+pub fn scale_saved(zoom: &serde_json::Value, chart: &str) -> Option<(f64, f64)> {
+    let n = |k: &str| zoom[format!("{chart}|{k}").as_str()].as_f64();
+    Some((n("ps")?, n("pc").unwrap_or(0.0)))
 }
 
 /// A saved watchlist width that can be used: a number, at least 150.

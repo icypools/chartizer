@@ -369,6 +369,9 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun cmd(name: String, vararg kv: Pair<String, Any?>): String? =
         command(JSONObject().apply { put("cmd", name); kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } })
 
+    /** The same with the answer read. */
+    fun ask(name: String, vararg kv: Pair<String, Any?>): JSONObject? = cmd(name, *kv)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
     /** One of the core's tools on this chart, as a change of the person's (`shellUndo`: not an agent's step); saved
      *  and noted for undo unless it only reads. */
     fun menuTool(name: String, args: JSONObject, save: Boolean = true): JSONObject? {
@@ -486,7 +489,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
         extra("scale")?.let { model.applyScaleHook(it, demo, this) }
         // Debug hooks: pan=<points> scrolls the chart as a finger dragging that far (positive shows older bars);
         // cell_tf=<k>:<interval> makes grid chart k live and gives it that timeframe (its own in a grid).
-        extra("pan")?.toDoubleOrNull()?.let { dx -> Ci.delay(800); model.edit { Core.lib.cz_chart_pan(it, dx) }; model.saveZoom() }
+        extra("pan")?.toDoubleOrNull()?.let { dx -> Ci.delay(800); model.afterPointer(model.ask("wheel", "dx" to dx, "precise" to true)) }
         extra("cell_tf")?.split(":")?.takeIf { it.size == 2 }?.let { (k, iv) -> Ci.delay(1500); k.toIntOrNull()?.let { model.activate(it) }; model.load(null, iv, demo) }
         // Debug hook: pane_drag=<dy> drags the first indicator pane's price axis by dy points (down squeezes), as a
         // finger would, once the chart is drawn.
@@ -499,14 +502,11 @@ fun App(model: ChartModel, extra: (String) -> String?) {
                 val f = model.lastFrames.getOrNull(model.active) ?: continue
                 if (model.loading) continue
                 x = f[2] - 20.0
-                y = generateSequence(f[3] - 40.0) { it - 5.0 }.takeWhile { it > 0 }
-                    .firstOrNull { yy -> model.cmd("paneAxisBegin", "x" to x, "y" to yy)?.let { JSONObject(it).opt("pane") }.let { it is Number } }
+                y = generateSequence(f[3] - 40.0) { it - 5.0 }.takeWhile { it > 0 }.firstOrNull { yy -> model.dragAxis(x, yy, 0.0) == "paneAxis" }
                 if (y != null) break
             }
             val yy = y ?: return@let
-            model.cmd("paneAxisBegin", "x" to x, "y" to yy)
-            val r = model.cmd("paneAxisTo", "dy" to dy)
-            model.cmd("paneAxisEnd")
+            val r = model.dragAxis(x, yy, dy)
             android.util.Log.i("Chartizer", "pane_drag at $x,$yy: $r")
             model.afterSettingsChange()
         }
@@ -757,33 +757,20 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
                 Canvas(
                     Modifier.fillMaxSize()
-                        .pointerInput(Unit) { chartGestures(model, demo) }
+                        .pointerInput(Unit) { chartGestures(model) }
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onDoubleTap = { p ->
                                     if (model.dividerEven(p.x / density, p.y / density)) return@detectTapGestures
-                                    // On the price axis: back to auto-fit (an indicator pane's: fitted again).
-                                    val (_, ax, ay) = model.cellAt(p.x / density, p.y / density)
-                                    if (model.cmd("paneAxisReset", "x" to ax, "y" to ay)?.let { JSONObject(it).opt("pane") } is Int) {
-                                        model.afterSettingsChange()
-                                        return@detectTapGestures
-                                    }
-                                    if (model.cmd("scaleDragBegin", "x" to ax, "y" to ay)?.let { JSONObject(it).optBoolean("axis") } == true) {
-                                        model.cmd("scaleDragEnd"); model.cmd("resetScale"); model.afterSettingsChange()
-                                        return@detectTapGestures
-                                    }
-                                    if (model.drawState.isNull("tool") || !model.drawState.has("tool")) { model.edit { Core.lib.cz_chart_reset_view(it) }; model.saveZoom() } },
+                                    val (_, lx, ly) = model.cellAt(p.x / density, p.y / density)
+                                    model.afterPointer(model.ask("doubleClick", "x" to lx, "y" to ly))
+                                },
                                 onTap = { p ->
                                     val (_, lx, ly) = model.cellAt(p.x / density, p.y / density)
-                                    if (!model.drawState.has("tool") || model.drawState.isNull("tool")) {
-                                        model.eventAt(lx, ly)?.let { eventCard = it; return@detectTapGestures }
-                                    }
-                                    val r = model.cmd("tap", "x" to lx, "y" to ly, "touch" to true)?.let { JSONObject(it) }
-                                    if (r?.optBoolean("consumed") != true) model.edit { Core.lib.cz_chart_hover(it, -1.0, -1.0) }
-                                    // No drawing hit (and no tool): the pane, line, volume or profile under the tap.
-                                    if (r?.optBoolean("consumed") != true && (!model.drawState.has("tool") || model.drawState.isNull("tool"))) model.selectSeriesAt(lx, ly)
-                                    else if (r?.optBoolean("consumed") == true && model.selectedSeries != null) model.selectSeries(null)
-                                    model.afterSettingsChange()
+                                    val r = model.ask("click", "x" to lx, "y" to ly, "touch" to true)
+                                    model.edit { Core.lib.cz_chart_hover(it, -1.0, -1.0) }
+                                    r?.optJSONObject("event")?.let { eventCard = it }
+                                    model.afterPointer(r)
                                 },
                                 onLongPress = { p -> val (_, lx, ly) = model.cellAt(p.x / density, p.y / density); model.edit { Core.lib.cz_chart_hover(it, lx, ly) } },
                             )

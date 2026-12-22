@@ -558,21 +558,19 @@ struct GridCellView: View {
             style: isLive ? store.chartStyle : (cell?.chartStyle ?? Defaults.chartStyle),
             onRemoveStudy: { id in if isLive { store.removeStudy(id) } },
             paneEditable: isLive,
+            onPane: { id, h, k in if isLive { store.setPane(id, height: h, scale: k) } },
             syncTime: sync && syncFlags.crosshair && live.crossSource != index ? live.crossTime : nil,
             onHoverTime: sync && syncFlags.crosshair ? { t in
                 if t != nil || live.crossSource == index { live.crossTime = t; live.crossSource = t == nil ? nil : index }
             } : nil,
             syncView: sync && syncFlags.time && live.view?.source != index ? live.view : nil,
             onViewChange: sync && syncFlags.time ? { s, e in live.view = ChartViewSync(start: s, end: e, source: index) } : nil,
-            savedZoom: store.zoomWidth(cellID),
-            legacyBars: store.zoom(cellID, iv),
+            chartID: cellID.uuidString,
+            zooms: store.zoomBars,
+            onZoomChange: { z in store.setZooms(z) },
             openingEarnings: isLive ? store.nextEarnings : feed.nextEarnings,
-            onZoomChange: { w in store.setZoomWidth(w, cell: cellID) },
-            savedPriceScale: store.priceScale(cellID),
             // Only where the core can draw its extended-hours line: an intraday chart isn't redrawn on every quote.
-            quote: iv.isIntraday ? nil : store.cell(sym).quote,
-            onPriceScaleChange: { p in store.setPriceScale(p, cell: cellID) },
-            onPaneScale: { id, k in if isLive, let i = store.studies.firstIndex(where: { $0.id == id }) { store.studies[i].paneScale = k } })
+            quote: iv.isIntraday ? nil : store.cell(sym).quote)
     }
 }
 

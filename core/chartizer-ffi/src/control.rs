@@ -766,8 +766,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(json!(i.name()))
         }
         "pan_chart" => {
-            // By bars, kept within the history (viewport.rs, as a drag ends), or back to the latest bar; the shell's
-            // chart view follows `changes.viewOffset` (`viewLatest`: its own latest-bar spot).
+            // By bars, kept within the history (viewport.rs, as a drag ends), or back to the latest bar.
             let s = ctx.s()?;
             let (n, count, off) = (s.chart.bars.len(), s.chart.visible_count, s.chart.right_offset);
             let latest = a.bool("latest") == Some(true);
@@ -777,10 +776,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 chartizer_core::viewport::clamp_offset(off + a.f64("bars").unwrap_or(0.0), count, n)
             };
             s.chart.right_offset = to;
-            ctx.changes.insert("viewOffset".into(), json!(to));
-            if latest {
-                ctx.changes.insert("viewLatest".into(), json!(true));
-            }
             ctx.chart_changed();
             Ok(json!({"bars_hidden_right": to, "bars": n}))
         }
@@ -797,16 +792,15 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     s.chart.right_offset = -(s.prefs.right_margin as f64);
                     prefs = true;
                 }
-                let pw = (s.size.0 - AXIS_WIDTH).max(50.0);
                 if a.bool("reset") == Some(true) {
-                    s.reset_view();
+                    s.home();
                 } else if let Some(w) = a.f64("width") {
                     if w.is_nan() || w <= 0.0 {
                         return Err("width: points per bar, e.g. 6".into());
                     }
                     let w = w.clamp(0.2, 80.0);
-                    let target = pw / w;
-                    s.chart.zoom(target / s.chart.visible_count, pw);
+                    s.set_candle_width(w);
+                    s.chart.zoomed = true;
                 } else if !prefs {
                     return Err("Give width, reset or right_margin".into());
                 }

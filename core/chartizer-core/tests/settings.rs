@@ -134,17 +134,17 @@ fn indicator_pane_axis_stretch_is_saved_with_the_indicator() {
     let plot = s.chart.plot_rect(800.0, 600.0);
     // Beside the RSI pane (below the price chart), on the axis.
     let (x, y) = (plot.max_x() + 10.0, plot.max_y() + 30.0);
-    assert_eq!(s.command(&json!({"cmd":"paneAxisBegin","x":x,"y":y}))["pane"], 0);
-    let v = s.command(&json!({"cmd":"paneAxisTo","dy":60.0}))["stretch"].as_f64().unwrap();
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":x,"y":y}))["on"], "paneAxis");
+    s.command(&json!({"cmd":"pointerMove","x":x,"y":y + 60.0}));
+    let v = s.command(&json!({"cmd":"pointerUp"}))["pane"]["scale"].as_f64().unwrap();
     assert!(v > 1.3, "down squeezes: {v}");
-    assert!((s.command(&json!({"cmd":"paneAxisEnd"}))["stretch"].as_f64().unwrap() - v).abs() < 1e-12);
     let saved = s.settings_json();
     let rec = saved["studies"].as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).unwrap().clone();
     assert!((rec["paneScale"].as_f64().unwrap() - v).abs() < 1e-12);
     assert!((s.chart.panes[0].scale - v).abs() < 1e-12);
     // Over the price chart's axis it is no pane; a double tap on the pane's axis fits it again.
-    assert_eq!(s.command(&json!({"cmd":"paneAxisBegin","x":x,"y":plot.y + 20.0}))["pane"], json!(null));
-    assert_eq!(s.command(&json!({"cmd":"paneAxisReset","x":x,"y":y}))["pane"], 0);
+    assert_eq!(s.command(&json!({"cmd":"pointerDown","x":x,"y":plot.y + 20.0}))["on"], "scale");
+    assert_eq!(s.command(&json!({"cmd":"doubleClick","x":x,"y":y}))["on"], "paneAxis");
     assert_eq!(s.chart.panes[0].scale, 1.0);
 }
 

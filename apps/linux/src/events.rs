@@ -1,27 +1,16 @@
 //! Earnings and dividend markers: the core draws the E / D bubbles; a click on one opens its card (ChartView
 //! eventCard).
 
-use crate::{env, grid, Shared, Ui};
+use crate::{env, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// Opens the card of the bubble at (x, y) of the drawing area, if there is one; true when it did.
-pub fn click(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64) -> bool {
-    let (lx, ly) = grid::local(&state.borrow(), x, y);
-    let spot = state.borrow_mut().s.command(&json!({"cmd":"eventAt","x":lx,"y":ly}));
-    if spot.is_null() {
-        return false;
-    }
-    let symbol = state.borrow().s.symbol.clone();
-    card(ui, &symbol, &spot, x + spot["x"].as_f64().unwrap_or(lx) - lx, y + spot["y"].as_f64().unwrap_or(ly) - ly);
-    true
-}
-
 /// The event's card, pointing at its bubble: the core's words and numbers (fin_view.rs event_card), what is known at
-/// once, then with the company's financials loaded.
-pub fn card(ui: &Rc<Ui>, symbol: &str, spot: &Value, x: f64, y: f64) -> gtk::Popover {
+/// once, then with the company's financials loaded. `x0`, `y0`: the chart's top left corner in the area.
+pub fn card(ui: &Rc<Ui>, symbol: &str, spot: &Value, x0: f64, y0: f64) -> gtk::Popover {
+    let (x, y) = (x0 + spot["x"].as_f64().unwrap_or(0.0), y0 + spot["y"].as_f64().unwrap_or(0.0));
     let pop = gtk::Popover::new();
     pop.set_parent(&ui.area);
     pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32 - 8, y as i32 - 8, 16, 16)));
@@ -91,6 +80,6 @@ pub fn debug_card(state: &Shared, ui: &Rc<Ui>) {
     let spots = state.borrow_mut().s.command(&json!({"cmd":"eventSpots"}));
     if let Some(s) = spots.as_array().and_then(|a| a.iter().rev().find(|s| s["kind"] == "earnings")) {
         let symbol = state.borrow().s.symbol.clone();
-        card(ui, &symbol, s, s["x"].as_f64().unwrap_or(0.0), s["y"].as_f64().unwrap_or(0.0));
+        card(ui, &symbol, s, 0.0, 0.0);
     }
 }

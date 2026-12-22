@@ -16,9 +16,8 @@ use crate::{Bar, Interval};
 #[path = "session_mirror.rs"]
 mod mirror;
 pub use mirror::MirrorView;
-
-/// A price range: low, high.
-pub type PriceRange = (f64, f64);
+#[path = "pointer.rs"]
+mod pointer;
 
 /// Defaults.swift: symbol, timeframe, themes and the moving averages.
 pub mod defaults {
@@ -134,12 +133,11 @@ pub struct Session {
     pub study_outputs: Vec<(String, crate::indicators::StudyOutput)>,
     /// The hidden indicators' lines as they'd be drawn, by key ("st:<id>"), for their legend rows.
     pub(crate) hidden_outputs: Vec<(String, crate::indicators::StudyOutput)>,
-    /// A pinch's starting count and a drag's starting offset, while one is under way.
-    pub view_gesture: (Option<f64>, Option<f64>),
-    /// A price pinch's and a price drag's starting range, while one is under way.
-    pub price_gesture: (Option<PriceRange>, Option<PriceRange>),
-    /// A pane stretch's starting stretch and a pane resize's starting height, while one is under way.
-    pub pane_gesture: (Option<f64>, Option<f64>),
+    /// A press and a pinch under way (pointer.rs).
+    press: Option<pointer::Press>,
+    pinch: Option<pointer::Pinch>,
+    /// The bars across that the chart opened with, until it is zoomed.
+    default_count: f64,
     /// From the last recompute, for a shell's legend and hit tests: the hidden averages' values by id and hidden
     /// compare lines (lined up with the bars) by symbol (the shown ones are the chart's), and each event marker's bar
     /// and place in `events`.
@@ -157,8 +155,6 @@ pub struct Session {
     pub volume: bool,
     /// Last size rendered, for hit testing and pane heights.
     pub size: (f64, f64),
-    /// An indicator pane axis drag under way: the pane and the stretch it began with.
-    pane_axis: Option<(usize, f64)>,
     /// A saved candle width to zoom to at the next render (its plot width known then): `setCandleWidth`.
     pub pending_width: Option<f64>,
     /// A zoom not saved yet when new bars came (another timeframe right after a pinch): goes before the saved one.
@@ -202,8 +198,6 @@ pub struct Session {
     pub(crate) vwap_from: Option<usize>,
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
     pub net_volume: HashMap<String, NetVolumeData>,
-    /// The price range when a drag on the price axis began (it stretches around the middle).
-    scale_drag: Option<(f64, f64)>,
     /// "SYMBOL|interval" of the bars shown (a stretched price scale survives reloads of the same chart).
     bars_for: String,
     /// The latest quote of a symbol (the shell's live quote: the stream's on Linux, Windows and Android, the Store's
@@ -248,7 +242,6 @@ impl Session {
             size: (1000.0, 700.0),
             pending_width: None,
             unsaved_width: None,
-            pane_axis: None,
             drawings: Default::default(),
             drawings_symbol: String::new(),
             drag: None,
@@ -264,9 +257,9 @@ impl Session {
             prefs: Default::default(),
             study_outputs: vec![],
             hidden_outputs: vec![],
-            view_gesture: (None, None),
-            price_gesture: (None, None),
-            pane_gesture: (None, None),
+            press: None,
+            pinch: None,
+            default_count: defaults::VISIBLE_BARS,
             ma_values: vec![],
             compare_values: vec![],
             event_slots: vec![],
@@ -280,7 +273,6 @@ impl Session {
             asked_at: 0.0,
             vwap_from: None,
             net_volume: HashMap::new(),
-            scale_drag: None,
             bars_for: String::new(),
             live_quote: None,
             live_traded: Default::default(),
@@ -462,7 +454,7 @@ impl Session {
 
     /// A click or tap at (x, y): places a point of the tool being drawn, else selects the drawing there (or clears
     /// the selection). `touch` widens the hit area.
-    pub fn tap(&mut self, x: f64, y: f64, touch: bool) -> Value {
+    fn tap(&mut self, x: f64, y: f64, touch: bool) -> Value {
         self.sync_drawings();
         let Some(f) = self.frame() else { return json!({"consumed": false}) };
         if let Some(tool) = self.chart.active_tool {
@@ -489,7 +481,7 @@ impl Session {
 
     /// Starts dragging a handle of the selected drawing, or its body; false when (x, y) is on neither, so the
     /// shell pans instead.
-    pub fn drag_begin(&mut self, x: f64, y: f64, touch: bool) -> bool {
+    fn drag_begin(&mut self, x: f64, y: f64, touch: bool) -> bool {
         if self.locked {
             return false;
         }
@@ -499,7 +491,7 @@ impl Session {
         let Some(d) = self.chart.drawings.iter().find(|d| d.id == id).cloned() else { return false };
         // ChartView.drag: a handle within 9 points (24 on touch), else the drawing's stroke.
         let handle = crate::drawings::handle_at(&self.chart.handles(&d, &f), (x, y), if touch { 24.0 } else { 9.0 });
-        let on_body = self.chart.hit_drawing(x, y, &f, if touch { 28.0 } else { 10.0 }).map(|i| self.chart.drawings[i].id == id).unwrap_or(false);
+        let on_body = crate::drawings::hit(&self.chart.outline(&d, &f, f.plot), (x, y), if touch { 28.0 } else { 10.0 });
         if handle.is_none() && !on_body {
             return false;
         }
@@ -508,7 +500,7 @@ impl Session {
         true
     }
 
-    pub fn drag_to(&mut self, x: f64, y: f64) {
+    fn drag_to(&mut self, x: f64, y: f64) {
         let (Some(dr), Some(f)) = (self.drag.clone(), self.frame()) else { return };
         let Some(i) = self.chart.drawings.iter().position(|d| d.id == dr.id) else { return };
         let mut d = dr.original.clone();
@@ -518,7 +510,7 @@ impl Session {
         self.chart.drawings[i] = d;
     }
 
-    pub fn drag_end(&mut self) {
+    fn drag_end(&mut self) {
         if self.drag.take().is_some() {
             self.store_drawings();
         }
@@ -554,50 +546,6 @@ impl Session {
         self.recompute();
     }
 
-    /// Sets the bars across the plot and the bars scrolled off the right as they are (NaN: keeps that one); the
-    /// shell's own moves (a restored zoom, a synced range, a reset) come in here.
-    pub fn view_set(&mut self, count: f64, offset: f64) {
-        if !count.is_nan() {
-            self.chart.visible_count = count;
-        }
-        if !offset.is_nan() {
-            self.chart.right_offset = offset;
-        }
-    }
-
-    /// A wheel or trackpad scroll over a plot `plot_width` wide: sideways pans, otherwise `dy` > 0 zooms in
-    /// (`precise`: a trackpad's deltas).
-    pub fn view_scroll(&mut self, dx: f64, dy: f64, precise: bool, plot_width: f64) {
-        let (n, c) = (self.chart.bars.len(), &mut self.chart);
-        if dx.abs() > dy.abs() {
-            c.right_offset = crate::viewport::scroll_pan(c.right_offset, dx, plot_width, c.visible_count, n);
-        } else if dy != 0.0 {
-            c.visible_count = crate::viewport::scroll_zoom(c.visible_count, dy, precise, plot_width, n);
-        }
-    }
-
-    /// A pinch over the plot, `magnification` since it began (the count it began with is kept until `view_end`).
-    pub fn view_pinch(&mut self, magnification: f64, plot_width: f64) {
-        let start = *self.view_gesture.0.get_or_insert(self.chart.visible_count);
-        self.chart.visible_count = crate::viewport::pinch_zoom(start, magnification, plot_width, self.chart.bars.len());
-    }
-
-    /// A drag `tx` points sideways since it began, at `per_bar` points a bar (the offset it began with is kept until
-    /// `view_end`).
-    pub fn view_drag(&mut self, tx: f64, per_bar: f64) {
-        let start = *self.view_gesture.1.get_or_insert(self.chart.right_offset);
-        self.chart.right_offset = crate::viewport::drag_pan(start, tx, per_bar, self.chart.visible_count, self.chart.bars.len());
-    }
-
-    /// The pinch (`drag` false) or the drag is over.
-    pub fn view_end(&mut self, drag: bool) {
-        if drag {
-            self.view_gesture.1 = None;
-        } else {
-            self.view_gesture.0 = None;
-        }
-    }
-
     /// The person's scroll is over: the empty bars left past the newest candle become the right margin, which every
     /// chart opens with. `{"prefs": {"chart.rightMargin": n}}` for the shell to save, or `{}` when nothing changed (the
     /// newest candle is off screen, or the margin is the same).
@@ -616,95 +564,13 @@ impl Session {
         true
     }
 
-    /// Fixes the price range (None: auto-fitted again).
-    pub fn price_set(&mut self, range: Option<(f64, f64)>) {
-        self.chart.manual_range = range;
-    }
-
-    /// A pinch over the price axis, `magnification` since it began, around the middle of the range it began with
-    /// (`start`, the range in view then; kept until `price_end`).
-    pub fn price_pinch(&mut self, magnification: f64, start: (f64, f64)) {
-        let s = *self.price_gesture.0.get_or_insert(start);
-        self.chart.manual_range = Some(crate::viewport::pinch_price(s, magnification));
-    }
-
-    /// A drag `ty` points down since it began, from the range in view then (`start`, kept until `price_end`): on the
-    /// price axis it stretches the range around its middle, over the plot (`plot_h` tall) it moves with the pointer.
-    pub fn price_drag(&mut self, ty: f64, start: (f64, f64), axis: bool, plot_h: f64, inverted: bool) {
-        let s = *self.price_gesture.1.get_or_insert(start);
-        self.chart.manual_range = Some(if axis { crate::viewport::axis_stretch(s, ty) } else { crate::viewport::drag_price(s, ty, plot_h, inverted) });
-    }
-
-    /// The price pinch (`drag` false) or drag is over.
-    pub fn price_end(&mut self, drag: bool) {
-        if drag {
-            self.price_gesture.1 = None;
-        } else {
-            self.price_gesture.0 = None;
-        }
-    }
-
-    /// Stretches indicator pane `k` on its axis from the stretch it began with (`start`, kept until `pane_end`): a
-    /// pinch by `amount` (its magnification) or a drag of `amount` points down. Between 0.05 and 20.
-    pub fn pane_stretch(&mut self, k: usize, pinch: bool, amount: f64, start: f64) -> f64 {
-        let s = *self.pane_gesture.0.get_or_insert(start);
-        let v = if pinch { s / amount } else { s * (amount / 150.0).exp() };
-        let v = v.clamp(0.05, 20.0);
-        self.chart.pane_stretch = Some((k, v));
-        v
-    }
-
-    /// Resizes indicator pane `k` from the height it began with (`start`, kept until `pane_end`) by `dh` points:
-    /// between 40 and 600.
-    pub fn pane_resize(&mut self, k: usize, dh: f64, start: f64) -> f64 {
-        let s = *self.pane_gesture.1.get_or_insert(start);
-        let h = (s + dh).clamp(40.0, 600.0);
-        self.chart.pane_drag = Some((k, h));
-        h
-    }
-
-    /// The indicator pane whose price axis is at (x, y) (beside the pane, right of the plots), by index.
-    pub fn pane_axis_at(&self, x: f64, y: f64) -> Option<usize> {
-        let (w, h) = self.size;
-        let plot = self.chart.plot_rect(w, h);
-        if x < plot.max_x() || x > w {
-            return None;
-        }
-        let hs = self.chart.pane_heights(h - self.chart.time_axis_height());
-        crate::panes::at_y(plot, &hs, self.chart.panes_above, y)
-    }
-
-    /// Saves pane `k`'s stretch with its indicator ("paneScale", as the Mac's Study.paneScale; None or about 1: fitted).
-    fn set_pane_scale(&mut self, k: usize, v: Option<f64>) {
-        let Some(id) = self.chart.pane_keys.get(k).and_then(|key| key.strip_prefix("st:")).map(str::to_string) else { return };
-        if let Some(r) = self.studies.iter_mut().find(|r| r.id == id) {
-            match v.filter(|v| (v - 1.0).abs() >= 0.02) {
-                Some(v) => {
-                    r.extra.insert("paneScale".into(), json!(v));
-                }
-                None => {
-                    r.extra.remove("paneScale");
-                }
-            }
-        }
-        self.recompute();
-    }
-
-    /// The pane stretch (`resize` false) or resize is over.
-    pub fn pane_end(&mut self, resize: bool) {
-        if resize {
-            (self.pane_gesture.1, self.chart.pane_drag) = (None, None);
-        } else {
-            (self.pane_gesture.0, self.chart.pane_stretch) = (None, None);
-        }
-    }
-
     pub fn reset_view(&mut self) {
         let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
         if self.chart.zoomed && pw > 1.0 && self.chart.visible_count > 0.0 {
             self.unsaved_width = Some(pw / self.chart.visible_count);
         }
-        self.chart.visible_count = defaults::VISIBLE_BARS;
+        self.default_count = pointer::default_count(pw, pointer::PHONE, self.chart.bars.len());
+        self.chart.visible_count = self.default_count;
         self.chart.right_offset = -(self.prefs.right_margin as f64);
         self.chart.manual_range = None;
     }
@@ -1042,6 +908,7 @@ impl Session {
     pub fn command(&mut self, v: &Value) -> Value {
         let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
         let c = v.get("cmd").and_then(Value::as_str).unwrap_or_default();
+        let at = |k: &str| v[k].as_f64().unwrap_or(-1.0);
         match c {
             "studies" => self.studies_json(),
             "builtins" => self.builtins_json(),
@@ -1113,7 +980,12 @@ impl Session {
             "averagesPage" | "averagesEdit" | "averageAdd" | "averageRemove" | "saveAveragesDefault" | "resetAverages" => self.averages_command(c, v),
             // Grid crosshair sync: the time under this chart's crosshair (at its last rendered size), and another
             // chart's time to show as a vertical line here (null clears it).
-            "hoverTime" => json!({"time": self.chart.hover_time(self.size.0, self.size.1)}),
+            "hoverTime" => {
+                if v.get("x").is_some() {
+                    self.chart.hover = v["x"].as_f64().zip(v["y"].as_f64());
+                }
+                json!({"time": self.chart.hover_time(self.size.0, self.size.1)})
+            }
             // Where the floating source label's bottom sits above the chart's bottom edge at the last drawn size: on
             // the price chart, above indicator panes and the time axis (Chart::source_label_bottom).
             "sourceLabelBottom" => json!({"bottom": self.chart.source_label_bottom(self.size.0, self.size.1)}),
@@ -1122,6 +994,17 @@ impl Session {
             "plotRect" => {
                 let r = self.chart.plot_rect(self.size.0, self.size.1);
                 json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})
+            }
+            // "parts": the chart's in a view {w, h}, for a shell that lays its own views over them: the price chart's
+            // rectangle, the indicator panes' tops and heights, the axes, and where the source label sits.
+            "parts" => {
+                self.size = (at("w"), at("h"));
+                self.fit_zoom();
+                let (r, h) = (self.chart.plot_rect(self.size.0, self.size.1), self.size.1);
+                json!({
+                    "plot": [r.x, r.y, r.w, r.h], "axis": crate::chart::AXIS_WIDTH, "timeAxis": self.chart.time_axis_height(),
+                    "sourceLabelBottom": self.chart.source_label_bottom(self.size.0, h),
+                })
             }
             // Time-range sync: the range in view, and showing another chart's range (viewport.rs).
             "viewTimes" => {
@@ -1168,7 +1051,7 @@ impl Session {
                 })
             }
             // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the gestures' entry points
-            // check it: `drag_begin`, `scale_drag_begin`, the pane axis, `setTool`, the shells' pan and zoom).
+            // check it: pointer.rs, `setTool`).
             "lock" => {
                 if let Some(on) = v.get("on").and_then(Value::as_bool) {
                     self.locked = on;
@@ -1192,26 +1075,33 @@ impl Session {
                 }
                 json!({"magnet": self.chart.magnet})
             }
-            "tap" => {
-                let (x, y) = (v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0));
-                self.tap(x, y, v["touch"].as_bool().unwrap_or(false))
-            }
-            "dragBegin" => json!({"dragging": self.drag_begin(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0), v["touch"].as_bool().unwrap_or(false))}),
-            "dragTo" => {
-                self.drag_to(v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0));
-                json!({})
-            }
-            "dragEnd" => {
-                self.drag_end();
-                json!({})
-            }
+            // What the pointer does (pointer.rs), in the chart's coordinates: "pointerDown" {x, y, touch}, "pointerMove"
+            // {x, y}, "pointerUp", "pinch" {x, y, magnification}, "pinchEnd", "wheel" {dx, dy, precise}, "click" {x, y,
+            // touch, card, editable}, "doubleClick" {x, y}, "resetView"; all answer `done`'s JSON. "cursorAt" {x, y} →
+            // {"cursor": "resize" | "hand" | null}.
+            "pointerDown" => self.pointer_down(at("x"), at("y"), v["touch"] == true),
+            "pointerMove" => self.pointer_move(at("x"), at("y")),
+            "pointerUp" => self.pointer_up(),
+            "pinch" => self.pinch_to(at("x"), at("y"), v["magnification"].as_f64().unwrap_or(1.0)),
+            "pinchEnd" => self.pinch_end(),
+            "wheel" => self.wheel(v["dx"].as_f64().unwrap_or(0.0), v["dy"].as_f64().unwrap_or(0.0), v["precise"] == true),
+            "click" => self.click(at("x"), at("y"), v["touch"] == true, &v["card"], v["editable"] != false),
+            "doubleClick" => self.double_click(at("x"), at("y")),
+            "resetView" => self.home(),
+            "cursorAt" => json!({"cursor": self.cursor_at(at("x"), at("y"))}),
+            // Delete: the selected line, volume, profile, compare or pane, else the drawing → {"removed", "prefs"} as
+            // "removeSeries".
             "deleteSelected" => {
+                if let Some(k) = self.chart.selected_series.take() {
+                    return self.command(&json!({"cmd": "removeSeries", "key": k}));
+                }
                 self.sync_drawings();
-                if let Some(sel) = self.chart.selected.take() {
-                    self.chart.drawings.retain(|d| d.id != sel);
+                let sel = self.chart.selected.take();
+                if let Some(sel) = &sel {
+                    self.chart.drawings.retain(|d| d.id != *sel);
                     self.store_drawings();
                 }
-                json!({"count": self.chart.drawings.len()})
+                json!({"removed": sel.is_some(), "prefs": false})
             }
             "clearDrawings" => {
                 self.sync_drawings();
@@ -1315,14 +1205,6 @@ impl Session {
                 let spots = self.chart.frame(plot).map(|f| self.chart.marker_spots(&f, plot)).unwrap_or_default();
                 Value::Array(spots.iter().map(|s| s.to_json()).collect())
             }
-            // The bubble at a point (for its card), or null.
-            "eventAt" => {
-                let (w, h) = self.size;
-                self.chart
-                    .marker_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0), w, h, v["touch"].as_bool().unwrap_or(false))
-                    .map(|s| s.to_json())
-                    .unwrap_or(Value::Null)
-            }
             // Quarterly earnings (beats and misses) and dividends on the loaded bars, for offline screenshots.
             "demoEvents" => {
                 let b = &self.chart.bars;
@@ -1377,50 +1259,6 @@ impl Session {
             // Scale switches and the price axis stretch.
             "scale" => self.scale_json(),
             "setScale" => self.set_scale_options(v),
-            "scaleDragBegin" => json!({"axis": self.scale_drag_begin(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0))}),
-            "scaleDragTo" => {
-                self.scale_drag_to(v["dy"].as_f64().unwrap_or(0.0));
-                self.scale_json()
-            }
-            "scaleDragEnd" => {
-                self.scale_drag_end();
-                self.scale_json()
-            }
-            // An indicator pane's price axis (ChartView's pane stretch): a drag from (x, y) on it stretches the pane
-            // (up) or squeezes it (down), saved with the indicator when it ends; a double tap fits it again.
-            // "paneAxisBegin" {x, y} → {"pane": k | null}; "paneAxisTo" {dy} (points down since it began) →
-            // {"stretch"}; "paneAxisEnd" → {"stretch" | null}; "paneAxisReset" {x, y} → {"pane": k | null}.
-            "paneAxisBegin" => {
-                let k = if self.locked { None } else { self.pane_axis_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0)) };
-                self.pane_axis = k.map(|k| (k, self.chart.panes.get(k).map(|p| p.scale).unwrap_or(1.0)));
-                self.pane_gesture.0 = None;
-                json!({"pane": k})
-            }
-            "paneAxisTo" => match self.pane_axis {
-                Some((k, start)) => json!({"stretch": self.pane_stretch(k, false, v["dy"].as_f64().unwrap_or(0.0), start)}),
-                None => json!({"stretch": null}),
-            },
-            "paneAxisEnd" => {
-                let st = self.chart.pane_stretch;
-                self.pane_end(false);
-                if let (Some((k, _)), Some((_, v))) = (self.pane_axis.take(), st) {
-                    self.set_pane_scale(k, Some(v));
-                    json!({"stretch": v})
-                } else {
-                    json!({"stretch": null})
-                }
-            }
-            "paneAxisReset" => {
-                let k = if self.locked { None } else { self.pane_axis_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0)) };
-                if let Some(k) = k {
-                    self.set_pane_scale(k, None);
-                }
-                json!({"pane": k})
-            }
-            "resetScale" => {
-                self.set_auto_scale(true);
-                self.scale_json()
-            }
             // Timeframes: picker groups, stars (prefs.json "tf.favorites": save prefs after a change).
             "timeframes" => self.timeframes_json(),
             // The legend's indicator rows at the crosshair (legend_rows.rs).
@@ -1483,28 +1321,22 @@ impl Session {
             // The zoom as a candle width (points per bar; the Mac saves it per chart, the same on every timeframe):
             // "candleWidth" → {"width": n | null}; "setCandleWidth" {width} zooms to it at the next render, when the
             // plot's width is known (call it after new bars).
-            // The price chart's series under a click and their visual order (ChartView's seriesHit, legend and chart
-            // menus): "seriesAt" {x, y} → {"key": "ma:<id>" | "cmp:<symbol>" | "st:<id>" | "volume" | null};
+            // A chart's series:
             // "selectSeries" {key | null} draws it stronger (and unselects the drawing); "removeSeries" {key} removes
             // it ("volume" and "ma": the built-in indicators) → {"removed", "prefs"}: prefs changed (save them); "layers" → {"items":
             // front to back [{key, title, moves: {front, forward, backward, back}}], "custom"}; "moveLayer" {key, move}
             // or {reset: true} → {"ok", "prefs"}.
-            "seriesAt" => json!({"key": self.chart.series_at(v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0), self.size.0, self.size.1)}),
-            // An indicator pane under a tap (ChartView.tap: a click in a pane selects its indicator): {x, y} →
-            // {"key": "st:<id>" | null}.
-            "paneAt" => {
-                let (w, h) = self.size;
-                let plot = self.chart.plot_rect(w, h);
-                let hs = self.chart.pane_heights(h - self.chart.time_axis_height());
-                let k = crate::panes::at_point(plot, &hs, self.chart.panes_above, (v["x"].as_f64().unwrap_or(-1.0), v["y"].as_f64().unwrap_or(-1.0)));
-                json!({"key": k.and_then(|k| self.chart.pane_keys.get(k).cloned())})
-            }
             "selectSeries" => {
                 self.chart.selected_series = v["key"].as_str().map(String::from);
                 if self.chart.selected_series.is_some() {
                     self.chart.selected = None;
                 }
                 json!({"key": self.chart.selected_series})
+            }
+            // What is selected: a drawing's id, or a series by its key and title.
+            "selection" => {
+                let series = self.chart.selected_series.clone();
+                json!({"drawing": self.chart.selected, "series": series, "title": series.map(|k| self.series_title(&k))})
             }
             "removeSeries" => {
                 let k = v["key"].as_str().unwrap_or("").to_string();
@@ -1547,10 +1379,14 @@ impl Session {
                 let plot = self.chart.plot_rect(w, h);
                 // No point at all (a phone's long-press without the crosshair): the price chart.
                 let in_plot = pt.is_none_or(|(x, y)| plot.contains(x, y));
-                let pane = pt.and_then(|(x, y)| self.command(&json!({"cmd": "paneAt", "x": x, "y": y}))["key"].as_str().map(String::from));
+                let pane = pt.and_then(|(x, y)| self.pane_at(x, y));
                 // A click picks the series under it; at the crosshair, the one already selected.
                 let hit = if v["x"].is_f64() { pt.and_then(|(x, y)| self.chart.series_at(x, y, w, h)).or(pane.clone()) } else { self.chart.selected_series.clone() };
                 let drawing = self.chart.selected.is_some();
+                // A right-click selects the line or pane it is on, as a click would.
+                if v["x"].is_f64() && !drawing && hit.is_some() && v["editable"] != false {
+                    self.chart.selected_series = hit.clone();
+                }
                 let target = if drawing { "drawings".to_string() } else { hit.clone().map(|k| if k.starts_with("ma:") { "ma".into() } else { k }).unwrap_or_else(|| "price".into()) };
                 let remove = hit.as_ref().filter(|k| k.starts_with("cmp:") || k.starts_with("st:") || k.starts_with("ma:") || *k == "volume").map(|k| {
                     let title = match k.strip_prefix("st:") {
@@ -1625,24 +1461,28 @@ impl Session {
             // With `chart` (its place in the grid) and `zoom` (the saved zooms, ui_state.rs `zoom_noted`): what to save
             // now, null when nothing changed; and the way back.
             "keepMargin" => {
-                // The Mac's session doesn't keep the setting: it gives the one it has.
-                if let Some(m) = v["margin"].as_i64() {
-                    self.prefs.right_margin = m;
-                }
                 self.keep_margin()
             }
             "candleWidth" => {
                 let w = self.candle_width();
+                let noted = chart_key(&v["chart"]).and_then(|k| self.note_view(&v["zoom"], &k));
                 if !v["chart"].is_null() {
                     (self.chart.zoomed, self.unsaved_width) = (false, None);
                 }
-                let noted = w.filter(|_| !v["chart"].is_null()).and_then(|w| crate::ui_state::zoom_noted(&v["zoom"], &v["chart"].to_string(), w));
                 json!({"width": w, "zoom": noted})
             }
             "setCandleWidth" => {
-                self.pending_width = match &v["chart"] {
-                    Value::Null => v["width"].as_f64().filter(|w| *w > 0.0),
-                    chart => self.unsaved_width.take().or_else(|| crate::ui_state::zoom_saved(&v["zoom"], &chart.to_string())),
+                self.pending_width = match chart_key(&v["chart"]) {
+                    None => v["width"].as_f64().filter(|w| *w > 0.0),
+                    Some(k) => {
+                        self.restore_scale(&v["zoom"], &k);
+                        let w = self.unsaved_width.take().or_else(|| crate::ui_state::zoom_saved(&v["zoom"], &k));
+                        // None saved (any more): the zoom a chart opens with.
+                        if w.is_none() && !self.chart.zoomed {
+                            self.chart.visible_count = self.default_count;
+                        }
+                        w
+                    }
                 };
                 // At once where the plot's width is known, so a command right after new bars reads this zoom; the next
                 // render does it again with the size it draws at.
@@ -2343,43 +2183,13 @@ impl Session {
         if on {
             self.chart.manual_range = None;
             self.chart.price_scale = None;
-        } else if self.chart.options.auto_scale && self.chart.manual_range.is_none() {
+        } else if self.chart.options.auto_scale && self.chart.manual_range.is_none() && self.chart.price_scale.is_none() {
             let plot = self.chart.plot_rect(self.size.0, self.size.1);
             if let Some(f) = self.chart.frame(plot) {
                 self.chart.manual_range = Some((f.lo, f.hi));
             }
         }
         self.chart.options.auto_scale = on;
-    }
-
-    /// A drag starting at (x, y): over the price axis (beside the price chart) it stretches the price scale. Returns
-    /// whether it does; the shell sends `scale_drag_to` with the drag's vertical travel then, instead of panning.
-    pub fn scale_drag_begin(&mut self, x: f64, y: f64) -> bool {
-        let plot = self.chart.plot_rect(self.size.0, self.size.1);
-        self.scale_drag = None;
-        if self.locked {
-            return false;
-        }
-        if x < plot.max_x() || y < plot.y || y > plot.max_y() {
-            return false;
-        }
-        let Some(f) = self.chart.frame(plot) else { return false };
-        self.scale_drag = Some((f.lo, f.hi));
-        true
-    }
-
-    /// The axis drag's vertical travel since it began (points, down positive): down squeezes, up stretches, around the
-    /// middle of the range; auto-fit goes off.
-    pub fn scale_drag_to(&mut self, dy: f64) {
-        if let Some((lo, hi)) = self.scale_drag {
-            let (mid, half, k) = ((lo + hi) / 2.0, (hi - lo) / 2.0, (dy / 150.0).exp());
-            self.chart.manual_range = Some((mid - half * k, mid + half * k));
-            self.chart.options.auto_scale = false;
-        }
-    }
-
-    pub fn scale_drag_end(&mut self) {
-        self.scale_drag = None;
     }
 
     /// The timeframe picker: groups with each timeframe's long name and star, the starred ones (chips) and the current.
@@ -2437,6 +2247,15 @@ impl Session {
         }
     }
 
+    /// The saved candle width, or the zoom a chart opens with, now that the plot's width is known.
+    fn fit_zoom(&mut self) {
+        self.fit_default_zoom();
+        if let Some(cw) = self.pending_width.filter(|_| !self.chart.bars.is_empty()) {
+            self.pending_width = None;
+            self.set_candle_width(cw);
+        }
+    }
+
     pub fn render(&mut self, w: f64, h: f64) -> Vec<crate::chart::Op> {
         self.chart.ext_price = self.extended_quote().filter(|_| self.prefs.ext_price_line).map(|e| e.0);
         self.sync_drawings();
@@ -2444,10 +2263,7 @@ impl Session {
         if !self.second_zone_mirrored {
             self.chart.second_zone = self.own_second_zone();
         }
-        if let Some(cw) = self.pending_width.filter(|_| !self.chart.bars.is_empty()) {
-            self.pending_width = None;
-            self.set_candle_width(cw);
-        }
+        self.fit_zoom();
         self.fit_visible_vwap();
         self.chart.render(w, h)
     }
@@ -2487,8 +2303,16 @@ impl Session {
         if !(width > 0.0) || pw <= 1.0 {
             return false;
         }
-        self.view_zoom(pw / width, pw)
+        let c = &mut self.chart;
+        let Some((count, offset)) = crate::viewport::apply_zoom(pw / width, c.visible_count, c.right_offset, pw, c.bars.len()) else { return false };
+        (c.visible_count, c.right_offset) = (count, offset);
+        true
     }
+}
+
+/// A chart's key in the saved zooms: its place in the grid, or its id.
+fn chart_key(v: &Value) -> Option<String> {
+    v.as_str().map(String::from).or_else(|| (!v.is_null()).then(|| v.to_string()))
 }
 
 /// Generated bars (a seeded random walk) for offline demos and screenshots.

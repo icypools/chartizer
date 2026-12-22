@@ -78,7 +78,7 @@ if [ -n "$KEEP_SCREENS" ]; then
   shot c3-scale-inverted CHARTIZER_TAB=chart CHARTIZER_DO=invert
   shot c3-auto-off CHARTIZER_TAB=chart CHARTIZER_DO=noauto
   shot c4-crosshair CHARTIZER_TAB=chart CHARTIZER_HOVER=200,300
-  shot c4-zoomed CHARTIZER_TAB=chart CHARTIZER_DO=zoom:40
+  shot c4-zoomed CHARTIZER_TAB=chart CHARTIZER_DO=zoom:8
   shot c5-grid-2x2 CHARTIZER_TAB=chart CHARTIZER_GRID=2x2
   shot c10-formula-label CHARTIZER_TAB=chart "CHARTIZER_SYMBOL=(NVDA+AMD)/2" CHARTIZER_INTERVAL=D
   shot c10-label-price-pane CHARTIZER_TAB=chart CHARTIZER_SYMBOL=AAPL CHARTIZER_INTERVAL=D CHARTIZER_STUDIES=RSI,MACD

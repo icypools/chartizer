@@ -29,9 +29,6 @@ fn a_scroll_becomes_the_margin_of_the_next_chart() {
     s.view_set(f64::NAN, 40.0);
     assert_eq!(s.command(&json!({"cmd": "keepMargin"})), json!({}));
     assert_eq!(s.prefs.right_margin, 14);
-    // The Mac's session is told the setting.
-    s.view_set(f64::NAN, -14.0);
-    assert_eq!(s.command(&json!({"cmd": "keepMargin", "margin": 6})), json!({"prefs": {"chart.rightMargin": 14}}));
 }
 
 #[test]

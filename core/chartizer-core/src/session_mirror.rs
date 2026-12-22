@@ -1,6 +1,6 @@
 //! The Mac's chart mirrored into a session: the Swift ChartView hands over what it
 //! shows (its bars, the Store's settings and prefs, the theme and style it draws with) and the view it is at, and
-//! paints the session's draw list. Nothing here fetches or resets the view: the Swift side owns both for now.
+//! paints the session's draw list. The bars in view, the price range and what is selected are the session's own (pointer.rs).
 
 use super::Session;
 use crate::Bar;
@@ -12,17 +12,10 @@ use serde_json::Value;
 pub struct MirrorView {
     pub width: f64,
     pub height: f64,
-    pub right_offset: f64,
-    pub visible_count: f64,
-    /// A hand-set price range to take (None keeps the session's own: a shell that sets it through `price_*`).
-    pub manual_range: Option<(f64, f64)>,
     pub hover: Option<(f64, f64)>,
     pub sync_time: Option<f64>,
     /// Boxes drawing labels keep clear of: the legend, tools over the chart.
     pub keepouts: Vec<crate::chart::Rect>,
-    /// During a gesture: the pane being resized (index, height), the pane being stretched (index, stretch).
-    pub pane_drag: Option<(usize, f64)>,
-    pub pane_stretch: Option<(usize, f64)>,
 }
 
 impl Session {
@@ -44,12 +37,14 @@ impl Session {
     /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches), `theme` (the
     /// ChartTheme drawn with), `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
 /// `quarterly` ([[end, is estimate, eps, consensus]]),
-/// `priceScale` (the saved stretch and shift of a fixed price range, or null), `selectedSeries` (its key, or null),
-/// `selectedDrawing` (its id, or null), `zone` / `secondZone` (zone ids the times are labelled in), `clock12`,
-/// `activeTool` / `pending` (placing a drawing), `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
+/// `zone` / `secondZone` (zone ids the times are labelled in), `clock12`,
+/// `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
 /// `quote` (the chart symbol's live quote, `{price, time, ext, extTime, session}` or null).
     /// Then recomputes once.
     pub fn mirror(&mut self, v: &Value) {
+        let was = (self.bars_key(), self.prefs.right_margin);
+        // The zones come with the whole state, first.
+        let first = !self.second_zone_mirrored;
         if let Some(s) = v["symbol"].as_str() {
             self.symbol = s.to_string();
         }
@@ -58,8 +53,19 @@ impl Session {
             self.chart.interval = i;
             self.compare_interval = Some(i);
         }
+        // Another symbol or timeframe: the range is worked out from the saved price scale again, for its prices.
+        if self.bars_key() != was.0 {
+            self.chart.manual_range = None;
+            if v["symbol"].is_string() && !was.0.starts_with(&format!("{}|", self.symbol)) {
+                (self.chart.selected, self.chart.selected_series) = (None, None);
+            }
+        }
         if v["prefs"].is_object() {
             self.prefs.apply(&v["prefs"]);
+            // A chart at the latest bar follows a new right margin.
+            if self.prefs.right_margin != was.1 && self.chart.right_offset == -(was.1 as f64) {
+                self.chart.right_offset = -(self.prefs.right_margin as f64);
+            }
             self.chart.tz = crate::timezones::zone(&self.prefs.time_zone, &self.symbol);
         }
         // The Mac keeps these beside prefs.json (UserDefaults "chart.hidden", Store.layerOrder).
@@ -108,9 +114,6 @@ impl Session {
                 })
                 .collect();
         }
-        if let Some(d) = v.get("selectedDrawing") {
-            self.chart.selected = d.as_str().map(str::to_string);
-        }
         // The zones the Swift chart labels its times in, and its clock.
         if let Some(z) = v["zone"].as_str().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
             self.chart.tz = z;
@@ -128,22 +131,17 @@ impl Session {
         if let Some(c) = v["clock12"].as_bool() {
             self.chart.clock12 = c;
         }
-        // Placing a drawing: the tool and the points placed so far; magnet as it is now (the setting, or ⌘ held).
+        // The tool picked to draw with; another one starts over.
         if let Some(t) = v.get("activeTool") {
-            self.chart.active_tool = t.as_str().and_then(crate::drawings::DrawingTool::from_name);
-        }
-        if let Some(a) = v["pending"].as_array() {
-            self.chart.pending = a.iter().filter_map(crate::drawings::ChartPoint::from_json).collect();
+            let t = t.as_str().and_then(crate::drawings::DrawingTool::from_name);
+            if t != self.chart.active_tool {
+                self.chart.active_tool = t;
+                self.chart.pending.clear();
+            }
         }
         if let Some(c) = v["accent"].as_array() {
             let f = |k: usize| c.get(k).and_then(|x| x.as_f64()).unwrap_or(1.0) as f32;
             self.chart.accent = Some(crate::chart::Rgba { r: f(0), g: f(1), b: f(2), a: f(3) });
-        }
-        if let Some(k) = v.get("selectedSeries") {
-            self.chart.selected_series = k.as_str().map(str::to_string);
-        }
-        if let Some(ps) = v.get("priceScale") {
-            self.chart.price_scale = serde_json::from_value(ps.clone()).ok();
         }
         if v.get("nextEarnings").is_some() {
             self.chart.next_earnings = v["nextEarnings"].as_f64();
@@ -164,6 +162,10 @@ impl Session {
             }
             if let Some(d) = s["drawings"].as_array() {
                 self.chart.drawings = d.iter().filter_map(crate::drawings::Drawing::from_json).collect();
+                let c = &mut self.chart;
+                if !c.drawings.iter().any(|d| Some(&d.id) == c.selected.as_ref()) {
+                    c.selected = None;
+                }
                 self.drawings.insert(self.symbol.clone(), self.chart.drawings.clone());
                 self.drawings_symbol = self.symbol.clone();
             }
@@ -174,11 +176,17 @@ impl Session {
                 self.compare_symbols = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
                 self.compare_bars.retain(|k, _| self.compare_symbols.contains(k));
             }
-            let o = &mut self.chart.options;
-            for (k, x) in [("logScale", &mut o.log), ("percentScale", &mut o.percent), ("inverted", &mut o.inverted), ("autoScale", &mut o.auto_scale)] {
-                if let Some(b) = s[k].as_bool() {
-                    *x = b;
-                }
+            let b = |k: &str, was: bool| s[k].as_bool().unwrap_or(was);
+            let o = self.chart.options;
+            let from_compare = self.percent_from_compare;
+            self.set_scale(b("logScale", o.log), b("percentScale", o.percent));
+            let refitted = !first && (o.log, o.percent) != (self.chart.options.log, self.chart.options.percent);
+            self.percent_from_compare = from_compare;
+            self.chart.options.inverted = b("inverted", o.inverted);
+            let auto = b("autoScale", o.auto_scale);
+            // A new kind of scale has just fitted itself: the shell learns it from "scale".
+            if auto != self.chart.options.auto_scale && !refitted {
+                self.set_auto_scale(auto);
             }
         }
         // The Store's live quote of the chart's symbol (null: none), for the extended-hours price line.
@@ -195,20 +203,8 @@ impl Session {
     /// The view the Swift chart is at (viewport, crosshair, another chart's crosshair time) for the next render.
     pub fn mirror_view(&mut self, m: &MirrorView) {
         self.size = (m.width, m.height);
-        // NaN: the session's own (a shell that moves the view through `view_*`).
-        self.view_set(m.visible_count, m.right_offset);
-        if m.manual_range.is_some() {
-            self.chart.manual_range = m.manual_range;
-        }
         self.chart.hover = m.hover;
         self.chart.sync_time = m.sync_time;
         self.chart.label_keepouts = Some(m.keepouts.clone());
-        // None: the session's own (a shell that resizes and stretches panes through `pane_*`).
-        if m.pane_drag.is_some() {
-            self.chart.pane_drag = m.pane_drag;
-        }
-        if m.pane_stretch.is_some() {
-            self.chart.pane_stretch = m.pane_stretch;
-        }
     }
 }
