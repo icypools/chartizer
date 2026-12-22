@@ -23,6 +23,9 @@ import org.json.JSONObject
 
 private val moveColors: JSONObject by lazy { call(JSONObject().put("fn", "moveColors"))?.let { JSONObject(it) } ?: JSONObject() }
 
+/** The orange of small marks (a special dividend). */
+val markColor: Color by lazy { hexColor(moveColors.optString("mark")) }
+
 /** A move's green or red, the core's (format.rs `move_colors`); `flat` when it is neither. */
 fun moveColor(dir: Int, flat: Color = Color.Gray): Color =
     if (dir > 0) hexColor(moveColors.optString("up")) else if (dir < 0) hexColor(moveColors.optString("down")) else flat

@@ -36,7 +36,7 @@ public sealed partial class MainWindow
         var prefs = Cmd(new { cmd = "prefs" })!;
         var choices = Cmd(new { cmd = "choices" })!;
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "Theme", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        panel.Children.Add(new TextBlock { Text = W("theme"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         foreach (var a in choices["appearances"]!.AsArray())
         {
@@ -168,7 +168,7 @@ public sealed partial class MainWindow
     {
         panel.Children.Add(new TextBlock { Text = TW("customThemes"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
         panel.Children.Add(Caption(TW("customHelp")));
-        var error = new TextBlock { Foreground = new SolidColorBrush(ParseColor("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var error = new TextBlock { Foreground = Of("down"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var list = ThemeCall(new JsonObject { ["fn"] = "themesList" });
         foreach (var t in list?["themes"]?.AsArray() ?? new JsonArray())
         {
@@ -262,7 +262,7 @@ public sealed partial class MainWindow
             XamlRoot = Root.XamlRoot,
         };
         dlg.Resources["ContentDialogMaxWidth"] = 620.0;
-        var error = new TextBlock { Foreground = new SolidColorBrush(ParseColor("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var error = new TextBlock { Foreground = Of("down"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
 
         Button Confirm(string label, string title, string body, string action, Action then)
         {

@@ -325,20 +325,6 @@ fn series_hits_removal_and_visual_order() {
 /// case, and two markets of one venue (USD and USDT) add up under its name.
 #[test]
 fn net_volume_venue_rule() {
-    let pair = |venue: &'static str, title: &'static str, quote: &'static str, symbol: &'static str| nv::PairRef { venue, title, base: "BTC", quote, perp: false, symbol };
-    let pairs = [
-        pair("COINBASE", "Coinbase", "USD", "COINBASE:BTCUSD"),
-        pair("KRAKEN", "Kraken", "USD", "KRAKEN:BTCUSD"),
-        pair("KRAKEN", "Kraken", "USDT", "KRAKEN:BTCUSDT"),
-        pair("OKX", "OKX", "USDT", "OKX:BTCUSDT"),
-        pair("BINANCE", "Binance", "USDT", "BINANCE:BTCUSDT"),
-    ];
-    let with = |x: &[&str]| NetVolumeOptions { excluded: x.iter().map(|s| s.to_string()).collect(), ..Default::default() };
-    for ex in [&["okx", "coinbase"][..], &["Okx", "COINBASE"], &["OKX", "Coinbase"]] {
-        let (fetch, left) = nv::venue_plan(&pairs, "BTC", &with(ex));
-        assert_eq!(left, vec!["Coinbase", "OKX"], "{ex:?}");
-        assert_eq!(fetch.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(), vec!["KRAKEN:BTCUSD", "KRAKEN:BTCUSDT", "BINANCE:BTCUSDT"]);
-    }
     assert!(nv::is_excluded(&["kraken".into()], "KRAKEN", "Kraken"));
     assert!(nv::is_excluded(&["KRAKEN".into()], "kraken", "Kraken"));
     assert!(!nv::is_excluded(&["Krak".into()], "KRAKEN", "Kraken"));

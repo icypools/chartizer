@@ -22,7 +22,6 @@ mod swift_fast;
 mod swift_files;
 mod swift_prefs;
 mod swift_pure;
-mod swift_fin;
 mod swift_data;
 mod swift_crypto;
 mod swift_feeds;

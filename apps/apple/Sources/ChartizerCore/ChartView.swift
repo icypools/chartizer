@@ -92,7 +92,7 @@ struct ChartView: View {
     /// The next earnings date known when the chart opened (Store.nextEarnings, CellFeed.nextEarnings): its marker is
     /// placed from the first paint, past the last candle. The default view doesn't make room for it (the owner's rule:
     /// a future bubble shows when the chart is panned or zoomed out to it).
-    var openingEarnings: Date? = nil
+    var nextEarnings: Date? = nil
     /// The symbol's live quote: the core draws its extended-hours price as a dotted line on daily and longer charts.
     var quote: Quote? = nil
     /// Bumped when the session moved, or took newly loaded finer bars or venue sums: the chart draws again.
@@ -105,7 +105,6 @@ struct ChartView: View {
     @StateVar private var scrollMonitor: Any?
     @FocusState private var chartFocused: Bool
     @StateVar private var ref = ChartRef()
-    @StateVar private var fin: Financials?
     @StateVar private var legendHover: String?
     @StateVar private var showMASettings = false
     @StateVar private var eventPopover: EventPop?
@@ -296,8 +295,6 @@ struct ChartView: View {
     private func observersC<V: View>(_ v: V) -> some View {
         v
         .onDisappear { tearDown() }
-        .task(id: symbol) { await loadFinancials() }
-        .onChange(of: events.count) { _, _ in Task { await loadFinancials() } }
         .onChange(of: bars.count) { _, _ in recompute() }
         .onChange(of: bars.last?.close) { _, _ in recompute() }
         .onChange(of: averages) { _, _ in recompute() }
@@ -460,7 +457,7 @@ struct ChartView: View {
     private var coreInput: CoreChart.Input {
         CoreChart.Input(symbol: symbol, interval: interval, bars: bars, compares: compares, averages: averages, studies: studies,
                         drawings: drawings, options: options, style: style, theme: T, layers: layers, hidden: hidden, volume: volume,
-                        events: events, nextEarnings: nextEarnings, quarterly: fin?.quarterly ?? [],
+                        events: events, nextEarnings: store.showEvents ? nextEarnings : nil,
                         zone: chartCalendar.timeZone, secondZone: secondZone, activeTool: activeTool,
                         magnetActive: MagnetState.shared.active, quote: liveQuote)
     }
@@ -530,8 +527,6 @@ struct ChartView: View {
 
     private static let markerR: CGFloat = 8
 
-    /// Earnings data for marker colors and the upcoming-earnings marker. Only for symbols that have E/D events
-    /// (stocks); FinancialsProvider caches per symbol.
     private func appeared() {
         // Debug hook for window captures: CHARTIZER_POPOVER=ma opens the moving-average settings, or an indicator's
         // short name (RSI, MACD…) opens its settings, a few seconds after launch.
@@ -623,14 +618,6 @@ struct ChartView: View {
         showCursor(nil)
         #endif
     }
-
-    private func loadFinancials() async {
-        guard fin == nil, !symbol.isEmpty, !events.isEmpty else { return }
-        fin = try? await FinancialsProvider.shared.load(symbol)
-    }
-
-    /// The next earnings date: the financials' once loaded, else the one the chart opened with.
-    private var nextEarnings: Date? { store.showEvents ? fin.map(\.nextEarnings) ?? openingEarnings : nil }
 
     /// Every E / D bubble on screen, as the core draws them.
     private func markerSpots() -> [EventPop] {
@@ -856,31 +843,6 @@ struct ChartView: View {
         #endif
     }
 
-}
-
-func fmt(_ v: Double) -> String {
-    // Below 1, keep about 4 significant digits (0.02384, 0.00001234), like a typical tick size.
-    let a = abs(v)
-    // Market caps and other huge values: 1.726T, 312.4B.
-    if a >= 1e9, a.isFinite {
-        let (div, unit) = a >= 1e12 ? (1e12, "T") : (1e9, "B")
-        return (v < 0 ? "-" : "") + String(format: a / div >= 100 ? "%.1f%@" : "%.3f%@", a / div, unit)
-    }
-    let d = a >= 1 || a == 0 || !a.isFinite ? 2 : min(10, max(4, 3 - Int(floor(log10(a)))))
-    return v.formatted(.number.precision(.fractionLength(d)))
-}
-
-func pct(_ v: Double) -> String { String(format: "%+.2f%%", v) }
-
-func compact(_ v: Double) -> String {
-    let a = abs(v), sign = v < 0 ? "-" : ""
-    switch a {
-    case 1e12...: return sign + String(format: "%.2fT", a / 1e12)
-    case 1e9...: return sign + String(format: "%.2fB", a / 1e9)
-    case 1e6...: return sign + String(format: "%.2fM", a / 1e6)
-    case 1e3...: return sign + String(format: "%.1fK", a / 1e3)
-    default: return String(format: "%.0f", v)
-    }
 }
 
 /// The Command Line Tools toolchain on this Mac lacks the SwiftUI @State macro plugin; this alias avoids it.

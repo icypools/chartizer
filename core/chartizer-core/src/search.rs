@@ -154,12 +154,6 @@ fn fred_hits(raw: &str, lq: &str, prefix: impl Fn(&str, &str) -> bool, long_enou
     out
 }
 
-/// A curated FRED series' name ("FRED:UNRATE" → "Unemployment Rate").
-pub fn fred_name(symbol: &str) -> Option<&'static str> {
-    let id = symbols::fred_series(symbol)?;
-    FRED_SERIES.iter().find(|r| r.0 == id).map(|r| r.1)
-}
-
 pub(crate) const BY_CODE: &[(&str, &str, &str)] = &[
     ("NMS", "🇺🇸", "NASDAQ"),
     ("NGM", "🇺🇸", "NASDAQ"),
@@ -627,20 +621,6 @@ pub fn local(builtin: Vec<SearchHit>, watchlist: Vec<SearchHit>) -> Vec<SearchHi
         }
     }
     out
-}
-
-/// Yahoo's chart answer for a continuous future as its hit: its short name (else "CL continuous futures") and the
-/// exchange it names. None when the answer has no result.
-pub fn continuous_hit(uq: &str, chart: &Value, now: Now) -> Option<SearchHit> {
-    let res = chart.get("chart")?.as_object()?.get("result")?.as_array()?;
-    if !res.iter().all(Value::is_object) {
-        return None;
-    }
-    let meta = res.first()?.get("meta").filter(|m| m.is_object());
-    let field = |k: &str| meta.and_then(|m| m[k].as_str());
-    let root: String = { let mut c: Vec<char> = uq.chars().collect(); c.truncate(c.len().saturating_sub(2)); c.into_iter().collect() };
-    let name = field("shortName").map(str::to_string).unwrap_or_else(|| format!("{root} continuous futures"));
-    Some(SearchHit { symbol: uq.to_string(), name, exchange: exchange_name(uq, field("exchangeName"), None, now), kind: "futures".into() })
 }
 
 /// Orders search results (the owner's rule, 2026-12-19): the symbol typed exactly first, then stocks and ETFs, then

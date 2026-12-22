@@ -419,7 +419,6 @@ public sealed partial class MainWindow
             ["futuresNames"] = show,
         };
         if (JsonNode.Parse(Native.Call(req.ToJsonString())) is not JsonObject names) return;
-        var orange = new SolidColorBrush(ParseColor("#FF9800"));
         foreach (var row in rows)
         {
             if (row.IsSection) continue;
@@ -427,7 +426,7 @@ public sealed partial class MainWindow
             var d = names[row.Symbol]?["delay"];
             row.Delay = (string?)d?["badge"] ?? "";
             row.DelayTip = (string?)d?["tooltip"] ?? "";
-            row.DelayBrush = (string?)d?["kind"] == "delayed" ? orange : Secondary;
+            row.DelayBrush = (string?)d?["color"] is { } late ? new SolidColorBrush(ParseColor(late)) : Secondary;
         }
     }
 

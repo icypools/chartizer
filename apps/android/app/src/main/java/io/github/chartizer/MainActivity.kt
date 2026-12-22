@@ -103,7 +103,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var subtitles by mutableStateOf(mapOf<String, String>())
     /** Pre / post-market or overnight price and its label ("pre", "post", "night") per symbol, and the D / EOD badge of delayed feeds. */
     var extQuotes by mutableStateOf(mapOf<String, Pair<Double, String>>())
-    var delays by mutableStateOf(mapOf<String, String>())
+    var delays by mutableStateOf(mapOf<String, Pair<String, String?>>())
     /** Rows with no quote and the core's reason to show instead ("FRED key needed"; streamPoll's "missing"). */
     var missingQuotes by mutableStateOf(mapOf<String, String>())
     /** The scale switches as the core reports them (Session::command "scale"), refreshed with every redraw. */

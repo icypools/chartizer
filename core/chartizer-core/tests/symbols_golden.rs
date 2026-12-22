@@ -1,7 +1,7 @@
 mod common;
 use chartizer_core::futures::{self, CurveSpec, CurveStructure, FuturesInfo, Now};
 use chartizer_core::instrument::{
-    occ_parse, swift_description, translator_named, translators, ETradeTranslator, IbkrTranslator, Instrument,
+    occ_parse, swift_description, translators, ETradeTranslator, IbkrTranslator, Instrument,
 };
 use chartizer_core::symbols::{self as sm, IndexFamily, IndexKind, UsSession, INDEX_FAMILIES};
 use common::*;
@@ -165,9 +165,4 @@ fn symbols_match_swift() {
         })
         .collect();
     check("families", Value::Array(fams), &g["families"]);
-
-    for n in g["named"].as_array().unwrap() {
-        let name = n["name"].as_str().unwrap();
-        check(&format!("named {name:?}"), opt(translator_named(name).map(|t| t.provider())), &n["provider"]);
-    }
 }

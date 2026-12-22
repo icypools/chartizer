@@ -251,8 +251,8 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         bar.logo.append(&logos::widget(&symbol, 18));
         bar.name.set_label(&display(&symbol));
         match lists::delay_badges(std::slice::from_ref(&symbol)).get(&symbol) {
-            Some((b, delayed, tip)) => {
-                bar.badge.set_markup(&format!("<span size='x-small' weight='bold'{}>{b}</span>", if *delayed { " foreground='#FF9800'" } else { "" }));
+            Some((b, color, tip)) => {
+                bar.badge.set_markup(&format!("<span size='x-small' weight='bold'{}>{b}</span>", color.as_ref().map(|c| format!(" foreground='{c}'")).unwrap_or_default()));
                 bar.badge.set_tooltip_text(Some(tip));
                 bar.badge.set_visible(true);
             }

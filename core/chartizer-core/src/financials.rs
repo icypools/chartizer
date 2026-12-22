@@ -1,4 +1,4 @@
-//! Financials and earnings data (Financials.swift): the model, the parsers for each free source and the logic that
+//! Financials and earnings data: the model, the parsers for each free source and the logic that
 //! merges them. No network here; `chartizer-data` fetches and calls these.
 //!
 //! Sources (all free):

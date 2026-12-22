@@ -1,14 +1,7 @@
 import Foundation
-import ChartizerFFI
 
-/// The small pure functions the app keeps no Swift copy of (symbols and instruments, time zones, futures names, option
-/// days, indicator metadata, moving averages, formulas, option strategies). Those called per bar or per frame
-/// are direct C calls (swift_fast.rs); the rest JSON (swift_pure.rs), with the tables read once.
+/// Small functions the app calls the core for.
 extension RustCore {
-    // MARK: Per bar, per frame
-
-    static func usSession(_ t: Date) -> Int32 { cz_us_session(t.timeIntervalSince1970) }
-
     /// What a live quote does to a chart's newest bar (the core's live.rs, one rule on every platform): nothing, the
     /// bar moved, or the next bar started. A price never goes into a bar that has ended.
     enum LiveStep { case none, move(Bar), add(Bar) }
@@ -33,13 +26,6 @@ extension RustCore {
     }
 
     static func string(_ fn: String, _ args: [String: Any]) -> String? { r(fn, args) as? String }
-
-    /// `.some(nil)` for an answer of none.
-    static func optString(_ fn: String, _ args: [String: Any]) -> String?? {
-        guard let reply = call(fn, args) else { return nil }
-        if reply["r"] == nil || reply["r"] is NSNull { return .some(nil) }
-        return (reply["r"] as? String).map { .some($0) }
-    }
 
     static func clock(_ now: Date) -> [String: Any] { ["t": hex(now.timeIntervalSince1970), "tz": deviceZone] }
 

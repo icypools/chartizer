@@ -38,12 +38,8 @@ char *cz_control(CzChart *h, const char *json);
  * (core/chartizer-ffi/src/swift_call.rs). */
 char *cz_call(const char *json);
 
-/* Direct calls for the Swift apps' hot paths (swift_fast.rs): no JSON on the way. */
-/* SymbolMap: op 0 yahoo, 1 display, 2 fred, 3 cnbc, 4 dvol, 6 isPerp, 7 unsupported, 8 hasFinancials, 9 hasExtended,
- * 10 multiplier, 11 cap, 12 yahooContract, 13 cryptoParts (exchange, base, quote joined by U+001F). Returns 0 none, 1 a
- * string in *str (cz_free), 2 a flag in *num, 3 a number in *num, -1 failed. */
-int32_t cz_symbol(int32_t op, const char *raw, double now, const char *tz, char **str, double *num);
-int32_t cz_us_session(double t); /* 0 regular, 1 pre, 2 post, 3 overnight */
+/* A symbol's short name (cz_free), for the Swift apps (swift_fast.rs). */
+char *cz_symbol_name(const char *raw);
 
 /* The Swift apps' chart (swift_chart.rs): the bars, the settings (JSON) and the view (width, height, pointer x and y,
  * another chart's crosshair time, NaN for none, then x, y, w, h of each box labels keep clear of) go to the session,

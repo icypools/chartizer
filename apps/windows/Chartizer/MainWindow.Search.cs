@@ -192,7 +192,7 @@ public sealed partial class MainWindow
         if ((string?)d?["badge"] is { Length: > 0 } badge)
         {
             var mark = new TextBlock { Text = badge, FontSize = 8, FontWeight = Microsoft.UI.Text.FontWeights.Bold, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 2, 0, 0) };
-            mark.Foreground = (string?)d["kind"] == "delayed" ? new SolidColorBrush(ParseColor("#FF9800")) : Secondary;
+            mark.Foreground = (string?)d["color"] is { } late ? new SolidColorBrush(ParseColor(late)) : Secondary;
             row.Children.Add(mark);
         }
         SymbolChip.Content = row;

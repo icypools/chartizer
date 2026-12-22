@@ -7,7 +7,7 @@
 
 use crate::format::printf_f;
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, Rebalance, CURRENCIES, DEFAULT_START_VALUE};
-use crate::watchlist::{self, WatchlistFile};
+use crate::watchlist;
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use serde_json::{json, Map, Value};
 
@@ -372,11 +372,6 @@ pub fn follow(old: &PortfoliosFile, new: &PortfoliosFile, layouts: &str) -> Valu
     }
     json!({"listEdit": {"op": "syncPortfolios", "symbols": symbols, "renames": renames}, "layouts": (text != layouts).then_some(text),
            "chart": (!changed.is_empty()).then(|| json!({"renames": renames, "changed": changed}))})
-}
-
-/// `follow`'s watchlist edit on the watchlists' file. Returns whether they changed.
-pub fn sync_watchlists(old: &PortfoliosFile, new: &PortfoliosFile, wl: &mut WatchlistFile) -> bool {
-    wl.apply(&follow(old, new, "")["listEdit"])
 }
 
 /// "Long 60 % · Short 0 % · Cash 40 %": the editor's line under the holdings.

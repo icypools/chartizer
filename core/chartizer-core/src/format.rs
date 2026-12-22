@@ -277,9 +277,13 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
 }
 
 /// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color.
+/// `mark`: a delayed feed's "D" and a special dividend.
 pub fn move_colors() -> serde_json::Value {
-    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED})
+    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED, "mark": MARK})
 }
+
+/// The orange of small marks.
+pub const MARK: &str = "#FF9800";
 
 #[cfg(test)]
 mod quote_tests {

@@ -1,4 +1,4 @@
-//! Financials (Financials.swift): parsers for each source and the merge rules, on small hand-written responses.
+//! Financials: parsers for each source and the merge rules, on small hand-written responses.
 
 use chartizer_core::financials::*;
 use serde_json::json;

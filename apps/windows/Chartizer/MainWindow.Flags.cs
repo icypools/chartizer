@@ -62,7 +62,7 @@ public sealed partial class MainWindow
     {
         var panel = new StackPanel { Spacing = 8, Width = 320 };
         var list = new StackPanel { Spacing = 4 };
-        var error = new TextBlock { Foreground = new SolidColorBrush(Hex("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        var error = new TextBlock { Foreground = Of("down"), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         var reset = new Button { Content = W("resetToDefaults") };
         ToolTipService.SetToolTip(reset, W("flagResetHelp"));
         void Fill()

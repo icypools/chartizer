@@ -30,25 +30,14 @@ struct Quote: Sendable, Equatable {
     var time: Double? = nil
     var extTime: Double? = nil
     var session: String? = nil
-    var extChangePercent: Double? { ext.map { price == 0 ? 0 : ($0 - price) / price * 100 } }
-}
-
-/// US stock session for a bar time: regular 9:30–16:00 ET, pre 4:00–9:30, post 16:00–20:00, else overnight.
-enum USSession { case regular, pre, post, overnight
-    static func of(_ t: Date) -> USSession {
-        switch RustCore.usSession(t) { case 0: .regular; case 1: .pre; case 2: .post; default: .overnight }
-    }
 }
 
 extension SymbolMap {
-    /// US-listed stock or ETF on Yahoo (has pre/post-market sessions), as opposed to futures, indices, FX, crypto, bonds.
     /// Whether a symbol panel ("financials", "options", "curve", "portfolio") applies to `raw`.
     static func has(_ panel: String, _ raw: String?) -> Bool { raw.flatMap { RustCore.call("panelsFor", ["symbol": $0])?[panel] as? Bool } ?? false }
 
     /// The panels of a chart on `raw` in order (menus.rs `panels`).
     static func panels(_ raw: String?) -> [[String: Any]] { (RustCore.call("panelsFor", ["symbol": raw ?? ""]) ?? [:]).list("items") }
-
-    static func hasExtendedSession(_ raw: String) -> Bool { RustCore.flag("hasExtended", raw) ?? false }
 }
 
 /// Timeframe range (seconds left out). Raw values are what the toolbar shows.
@@ -165,16 +154,9 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable {
 
 // MARK: - Symbols
 
-/// Exchange-prefixed symbols ("NASDAQ:AAPL", "COINBASE:BTCUSD") -> what each data source expects.
 enum SymbolMap {
-    /// Yahoo ticker for a stock / ETF / index symbol.
-    static func yahoo(_ raw: String) -> String { RustCore.string("yahoo", raw) ?? raw.uppercased() }
-
-    /// Symbols with no free data source yet (computed crypto market caps, China 10Y).
-    static func unsupported(_ raw: String) -> Bool { RustCore.flag("unsupported", raw) ?? false }
-
     /// Short name for display.
-    static func display(_ raw: String) -> String { RustCore.string("display", raw) ?? raw }
+    static func display(_ raw: String) -> String { RustCore.symbolName(raw) }
 }
 
 extension [String: Any] {

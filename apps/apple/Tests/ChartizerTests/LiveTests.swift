@@ -26,8 +26,9 @@ final class LiveTests: XCTestCase {
 
     /// Yahoo's crumb session through URLSession's jar, SEC filings, Deribit, a futures curve and the search.
     func testSessionFetches() async throws {
-        let f = try await FinancialsProvider.shared.load("AAPL")
-        XCTAssertGreaterThan(f.marketCap ?? 0, 1e11)
+        let f = await RustData.reply("finView", ["symbol": "AAPL", "tab": "overview", "w": 800.0, "h": 600.0])
+        XCTAssertNotNil(f)
+        XCTAssertNil(f?["none"])
         for s in ["AAPL", "COINBASE:BTCUSD", "CL1!"] {
             _ = RustCore.call("optionsDo", ["desk": s, "op": "open", "symbol": s])
             _ = await RustData.reply("optionsLoad", ["desk": s])

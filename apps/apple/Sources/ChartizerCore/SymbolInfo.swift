@@ -42,7 +42,7 @@ struct DelayBadge: View {
     let symbol: String
     var body: some View {
         if let d = SymbolInfo.of(symbol).delay {
-            Text(d.badge).foregroundStyle(d.late ? Color(hex: "#FF9800") : .secondary)
+            Text(d.badge).foregroundStyle(d.late ? Color.mark : .secondary)
                 .font(.system(size: 8, weight: .bold))
                 .baselineOffset(6)
                 .lineLimit(1).fixedSize()

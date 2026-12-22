@@ -321,21 +321,6 @@ pub fn is_excluded(excluded: &[String], code: &str, title: &str) -> bool {
     excluded.iter().any(|x| x.eq_ignore_ascii_case(code) || x.eq_ignore_ascii_case(title))
 }
 
-/// Which markets to read for a coin (USD and dollar-stablecoin markets, perpetuals if asked), named "Kraken" /
-/// "OKX perp", and the venues left out by hand (`is_excluded`: code or title, any case).
-pub fn venue_plan(pairs: &[PairRef], base: &str, o: &NetVolumeOptions) -> (Vec<(String, String)>, Vec<String>) {
-    let (mut fetch, mut left_out) = (vec![], vec![]);
-    for p in pairs.iter().filter(|p| p.base == base && ["USD", "USDT", "USDC"].contains(&p.quote) && (o.perps || !p.perp)) {
-        let name = format!("{}{}", p.title, if p.perp { " perp" } else { "" });
-        if is_excluded(&o.excluded, p.venue, p.title) {
-            left_out.push(name);
-        } else {
-            fetch.push((name, p.symbol.to_string()));
-        }
-    }
-    (fetch, left_out)
-}
-
 /// The venues' bars (None: the fetch failed) summed per time with the wash-trade filter: the sum, the venues
 /// counted (any bars at all), and the bars dropped per venue. Two markets of one venue (USD and USDT, both named
 /// "Kraken") add up under that name; the venue's range at a time is its first market's (the filter's input).

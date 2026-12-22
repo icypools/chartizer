@@ -520,7 +520,7 @@ fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>, dark: 
         g.attach(&gtk::Label::builder().label(d["date"].as_str().unwrap_or("")).xalign(0.0).build(), 0, row, 1, 1);
         g.attach(&gtk::Label::builder().label(d["amount"].as_str().unwrap_or("")).xalign(1.0).css_classes(["numeric"]).build(), 1, row, 1, 1);
         if d["special"].as_bool() == Some(true) {
-            g.attach(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='#FF9800' weight='bold' size='small'>{}</span>", crate::esc(&w("special")))).xalign(0.0).build(), 2, row, 1, 1);
+            g.attach(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}' weight='bold' size='small'>{}</span>", chartizer_core::format::MARK, crate::esc(&w("special")))).xalign(0.0).build(), 2, row, 1, 1);
         }
     }
     inner.append(&g);

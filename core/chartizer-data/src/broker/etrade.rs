@@ -32,13 +32,6 @@ pub fn et_day(t: f64) -> String {
     New_York.timestamp_opt(t as i64, 0).single().map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
-/// The next midnight in New York.
-pub fn next_midnight_et(t: f64) -> f64 {
-    let Some(d) = New_York.timestamp_opt(t as i64, 0).single() else { return t + 86400.0 };
-    let next = d.date_naive().succ_opt().unwrap_or(d.date_naive());
-    New_York.from_local_datetime(&next.and_hms_opt(0, 0, 0).unwrap()).earliest().map(|x| x.timestamp() as f64).unwrap_or(t + 86400.0)
-}
-
 fn last_use_key(token: &str) -> String {
     // Keyed by a hash so the token itself isn't a map key anyone could print.
     let h = ring::digest::digest(&ring::digest::SHA256, token.as_bytes());

@@ -9,6 +9,6 @@ final class CoreWordsTests: XCTestCase {
         func eq(_ k: String, _ v: [String]) { XCTAssertEqual(e[k] as? [String], v, k) }
         eq("DrawingTool", DrawingTool.allCases.map(\.rawValue))
         eq("ChartType", ChartType.allCases.map(\.rawValue)); eq("Interval", Interval.allCases.map(\.rawValue))
-        eq("ProviderKind", ProviderKind.allCases.map(\.rawValue)); eq("AppearanceMode", AppearanceMode.allCases.map(\.rawValue))
+        eq("AppearanceMode", AppearanceMode.allCases.map(\.rawValue))
     }
 }

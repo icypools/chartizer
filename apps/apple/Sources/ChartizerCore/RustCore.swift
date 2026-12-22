@@ -1,40 +1,17 @@
 import Foundation
 import ChartizerFFI
 
-/// The Rust core (core/: chartizer-core, chartizer-data, through chartizer-ffi's C ABI): the app's platform-neutral
-/// logic. Required (Package.swift, build.sh, build-ios.sh and ios/project.yml all link it). Most of that logic has no
-/// Swift copy any more: bars (clean, resample, aggregate, Heikin-Ashi), indicators, moving averages, VWAP, symbol rules
-/// and instruments, time zones, futures names, option math and strategies, formulas' values, magnet, the visual order, the chart's viewport; the Swift
-/// functions are thin wrappers over the calls here (RustCorePure.swift has the small ones). Formula parsing and
-/// combining, volume profiles, portfolios, financials keys and quarter labels, the futures curve and the Yahoo chart
-/// parse have no Swift copy left either, nor any data feed's fetch or routing (chartizer-data does them).
-///
-/// The hot paths (bars, indicators, moving averages, symbols, option math, the Yahoo parse, per-bar sessions and
-/// buckets, magnet) are direct C calls (core/chartizer-ffi/src/swift_fast.rs): a `[Bar]` crosses as its own storage
-/// (six doubles a bar), results come back in one buffer, and a chart's studies are computed in one call. The rest goes
-/// as JSON (`cz_swift_call`, `{"fn":"swift.<name>"}`, swift_call.rs and swift_pure.rs) where numbers never go through
-/// decimal text: scalars cross as their bit pattern (16 hex digits), arrays as base64 of their bytes.
+/// The Rust core (core/, through chartizer-ffi's C ABI): the app's platform-neutral logic. The calls are JSON
+/// (`cz_swift_call`, `{"fn":"swift.<name>"}`, swift_call.rs), where bars and exact numbers never go through decimal text:
+/// scalars cross as their bit pattern (16 hex digits), arrays as base64 of their bytes. A chart's bars and draw list
+/// cross as plain memory (ChartDrawList.swift).
 enum RustCore {
-    /// The device's zone (what ExpressionProvider.bucket and a default Calendar use), for the functions that read one.
+    /// The device's zone, for the functions that read one.
     static var deviceZone: String { TimeZone.current.identifier }
 
     // MARK: Transport
 
-    /// A `[Bar]`'s storage is what the direct calls read and write: six doubles a bar, the time being `Date`'s seconds
-    /// since 2001 (`refOffset` turns them into seconds since 1970 on the Rust side, the same addition
-    /// `timeIntervalSince1970` makes). Checked once; if Swift ever laid them out otherwise, the direct calls would answer
-    /// nil (and RustCoreTests fail).
-    static let rawBars: Bool = {
-        let d = Date(timeIntervalSinceReferenceDate: 12.5)
-        return MemoryLayout<Bar>.size == 48 && MemoryLayout<Bar>.stride == 48 && MemoryLayout<Date>.size == 8
-            && MemoryLayout<Bar>.offset(of: \Bar.time) == 0 && MemoryLayout<Bar>.offset(of: \Bar.open) == 8
-            && MemoryLayout<Bar>.offset(of: \Bar.high) == 16 && MemoryLayout<Bar>.offset(of: \Bar.low) == 24
-            && MemoryLayout<Bar>.offset(of: \Bar.close) == 32 && MemoryLayout<Bar>.offset(of: \Bar.volume) == 40
-            && withUnsafeBytes(of: d) { $0.load(as: Double.self) } == 12.5
-    }()
-    static let refOffset = Date.timeIntervalBetween1970AndReferenceDate
-
-    /// `f` with the bars' storage as doubles (nil for none).
+    /// `f` with the bars' storage as doubles (nil for none): six a bar, the time as `Date`'s seconds since 2001.
     @inline(__always) static func withBars<R>(_ b: [Bar], _ f: (UnsafePointer<Double>?) -> R) -> R {
         b.withUnsafeBytes { f($0.baseAddress?.assumingMemoryBound(to: Double.self)) }
     }
@@ -70,8 +47,6 @@ enum RustCore {
         return (v as? NSNumber)?.doubleValue
     }
 
-    static func opt(_ x: Double?) -> Any { x.map(hex) ?? NSNull() }
-
     static func enc(_ x: [Double]) -> String {
         x.withUnsafeBufferPointer { Data(buffer: $0) }.base64EncodedString()
     }
@@ -95,74 +70,18 @@ enum RustCore {
         }
     }
 
-    static func bars(_ fn: String, _ args: [String: Any]) -> [Bar]? { call(fn, args).flatMap { bars($0["bars"]) } }
+    private static let nameLock = NSLock()
+    nonisolated(unsafe) private static var names: [String: String] = [:]
 
-    // MARK: Bars
-
-    // MARK: Indicators
-
-    // MARK: Formulas
-
-    // MARK: Volume profiles
-
-    // MARK: Symbols, curves, financials
-
-    private static let symbolOps: [String: Int32] = [
-        "yahoo": 0, "display": 1, "fred": 2, "cnbc": 3, "dvol": 4, "cryptoProduct": 5, "isPerp": 6, "unsupported": 7,
-        "hasExtended": 9, "multiplier": 10, "cap": 11, "yahooContract": 12, "cryptoParts": 13,
-        "marketLabel": 14,
-    ]
-    /// The ops that read only the symbol, whose answers are kept (the charts ask for the same few on every redraw).
-    private static let pureOps: Set<Int32> = [1, 2, 3, 4, 5, 6, 7, 11, 13, 14]
-    private struct SymbolKey: Hashable { let op: Int32; let raw: String }
-    private static let memoLock = NSLock()
-    nonisolated(unsafe) private static var memo: [SymbolKey: Any] = [:]
-
-    /// SymbolMap's translations: the answer is a string, a flag, a number or NSNull (none); nil when Rust can't answer.
-    static func symbol(_ op: String, _ raw: String, now: Date = Date()) -> Any? {
-        guard let code = symbolOps[op] else { return nil }
-        let pure = pureOps.contains(code)
-        if pure {
-            memoLock.lock()
-            let hit = memo[SymbolKey(op: code, raw: raw)]
-            memoLock.unlock()
-            if let hit { return hit }
-        }
-        var str: UnsafeMutablePointer<CChar>?
-        var x = 0.0
-        let rc = raw.withCString { r in deviceZone.withCString { z in cz_symbol(code, r, now.timeIntervalSince1970, z, &str, &x) } }
-        let answer: Any
-        switch rc {
-        case 0: answer = NSNull()
-        case 1:
-            guard let str else { return nil }
-            answer = String(cString: str)
-            cz_free(str)
-        case 2: answer = x != 0
-        case 3: answer = x
-        default: return nil
-        }
-        if pure {
-            memoLock.lock()
-            if memo.count >= 4096 { memo.removeAll(keepingCapacity: true) }
-            memo[SymbolKey(op: code, raw: raw)] = answer
-            memoLock.unlock()
-        }
-        return answer
+    /// A symbol's short name, kept: the charts ask for the same few on every redraw.
+    static func symbolName(_ raw: String) -> String {
+        nameLock.lock(); defer { nameLock.unlock() }
+        if let hit = names[raw] { return hit }
+        guard let p = raw.withCString({ cz_symbol_name($0) }) else { return raw }
+        defer { cz_free(p) }
+        if names.count >= 4096 { names.removeAll(keepingCapacity: true) }
+        let name = String(cString: p)
+        names[raw] = name
+        return name
     }
-
-    static func string(_ op: String, _ raw: String, now: Date = Date()) -> String? { symbol(op, raw, now: now) as? String }
-
-    /// `.some(nil)` when the translation is none.
-    static func optString(_ op: String, _ raw: String, now: Date = Date()) -> String?? {
-        guard let r = symbol(op, raw, now: now) else { return nil }
-        return r is NSNull ? .some(nil) : (r as? String).map { .some($0) }
-    }
-
-    static func flag(_ op: String, _ raw: String) -> Bool? { symbol(op, raw) as? Bool }
-
-    static func number(_ op: String, _ raw: String) -> Double? { symbol(op, raw) as? Double }
-
-    // MARK: Data
-
 }

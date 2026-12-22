@@ -111,9 +111,9 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   iCloud Drive).
 - A mouse or finger on any app's chart goes to the core's session as it is (`pointerDown`, `pointerMove`, `pointerUp`,
   `pinch`, `wheel`, `click`, `doubleClick`: pointer.rs), which decides what it does and answers what changed.
-- Hot paths are direct C calls (`core/chartizer-ffi/src/swift_fast.rs`: a `[Bar]`'s storage crosses as is, symbols
-  memoized); cold ones are JSON through `cz_swift_call` (swift_call.rs,
-  swift_pure.rs). The apps reference only those, so the linker drops the rest of the C ABI.
+- The apps' calls are JSON through `cz_swift_call` (swift_call.rs, swift_pure.rs, …); a chart's bars and draw list cross
+  as plain memory (swift_chart.rs), and a symbol's short name is a direct call whose answers Swift keeps (swift_fast.rs).
+  The apps reference only those, so the linker drops the rest of the C ABI.
 - The core's results are tested in the core (`core/golden`: fixed reference answers, not regenerated). The Swift tests
   cover what is Swift's: files on disk, sync folders, the control server, and that Swift's enums and defaults agree
   with the core's. `CHARTIZER_LIVE=1 … --filter LiveTests` runs every feed over the app's own networking.

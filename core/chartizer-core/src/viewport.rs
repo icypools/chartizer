@@ -1,8 +1,6 @@
 //! The chart's viewport: which bars are in view and the price range (auto-fitted, fixed by hand, or a saved stretch
-//! and shift of the auto range), and how zoom, pan and price-axis gestures change them. The Mac and iOS apps' chart
-//! (ChartView.swift) moves its view through the session (`Session::view_*`, chartizer-ffi `cz_view`) and asks the rest
-//! through direct C calls (swift_fast.rs `cz_chart_frame`, `cz_viewport`);
-//! `Chart` uses them for the other platforms' draw list.
+//! and shift of the auto range), and how zoom, pan and price-axis
+//! gestures change them.
 
 use crate::chart::{ChartOptions, Frame, Rect};
 use crate::theme::PriceScale;

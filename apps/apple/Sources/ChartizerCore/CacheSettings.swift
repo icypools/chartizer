@@ -67,7 +67,6 @@ enum AppCache {
 
     static func clear() async {
         _ = try? await RustData.call("cacheClear", [:])
-        await FinancialsProvider.shared.forget()
         await LogoStore.shared.forget()
     }
 }

@@ -3,21 +3,6 @@ import Foundation
 import Observation
 import Security
 
-enum ProviderKind: String, Codable, CaseIterable, Identifiable {
-    case yahoo = "Yahoo Finance (free, unofficial)"
-    case tradier = "Tradier (real-time, needs token)"
-    var id: String { rawValue }
-}
-
-private struct Settings: Codable {
-    var watchlists: [Watchlist]
-    var selectedListID: UUID?
-    var selectedSymbol: String?
-    var interval: Interval
-    var movingAverages: [CoreRecord]
-    var provider: ProviderKind
-}
-
 /// The live chart's bars with the newest bar's every move (Store.bars changes only with their shape). Only the live
 /// chart reads it (LiveBarsReader), so a price tick redraws the chart alone.
 @MainActor @Observable final class LiveBars {
@@ -118,7 +103,6 @@ final class Store {
         guard let t = RustCore.encoded(list), let keep = RustCore.call("uiDedupe", ["averages": t])?["keep"] as? [Int] else { return list }
         return keep.filter { $0 < list.count }.map { list[$0] }
     }
-    var provider: ProviderKind = .yahoo { didSet { if loaded { save(); Task { await reloadAll() } } } }
 
     /// Latest quotes. Not observed as a whole: each symbol's row observes only its own `QuoteCell`, so a tick on
     /// BTC redraws one row instead of re-laying out the whole watchlist (that cost 10–17% CPU while streaming).
@@ -181,16 +165,6 @@ final class Store {
         selectedSymbol = Defaults.symbol
         interval = Defaults.interval
         movingAverages = Defaults.movingAverages
-        // Earlier versions kept these in the app's preferences; settings.json (read below) wins when present.
-        if let data = Platform.defaults.data(forKey: "settings.v3"),
-           let s = try? JSONDecoder().decode(Settings.self, from: data) {
-            watchlists = s.watchlists
-            selectedListID = s.selectedListID
-            selectedSymbol = s.selectedSymbol
-            interval = s.interval
-            movingAverages = s.movingAverages
-            provider = s.provider
-        }
         // Watchlists come from the local config file when present (they never live in the source tree).
         if let local = LocalWatchlists.load() {
             watchlists = local.lists
@@ -672,7 +646,6 @@ final class Store {
         var symbol: String?
         var interval: Interval?
         var movingAverages: [CoreRecord]?
-        var provider: ProviderKind?
         var chartStyle: CoreRecord?
         /// The theme showing when saved (before light and dark themes, the only one).
         var theme: String?
@@ -701,7 +674,6 @@ final class Store {
             if let v = u.symbol { selectedSymbol = v }
             if let v = u.interval { interval = v }
             if let v = u.movingAverages { movingAverages = Self.dedupedAverages(v) }
-            if let v = u.provider { provider = v }
             chartStyle = u.chartStyle ?? Defaults.chartStyle
             applyAppearance(u)
             zoomBars = u.zoom ?? [:]
@@ -792,7 +764,7 @@ final class Store {
         let u = UIState(locked: locked, logScale: logScale, percentScale: percentScale, inverted: inverted, autoScale: autoScale,
                         compareSymbols: compareSymbols, drawings: drawings, watchlistWidth: savedWatchlistWidth.map(Double.init),
                         studies: studies, symbol: selectedSymbol, interval: interval, movingAverages: movingAverages,
-                        provider: provider, chartStyle: chartStyle, theme: chartTheme,
+                        chartStyle: chartStyle, theme: chartTheme,
                         appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme, zoom: zoomBars.isEmpty ? nil : zoomBars,
                         volume: volumeOn ? nil : false)
         guard let t = Self.settingsText(u) else { return }

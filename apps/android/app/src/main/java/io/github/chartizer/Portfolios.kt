@@ -32,7 +32,6 @@ import java.io.File
 // rules, the weights check and what it's worth now. Its state and every rule are the core's (portfolio_desk.rs): the sheet
 // sends what was done and draws the answer. portfolios.json is in the shape every platform shares.
 
-private val ERROR = Color(0xFFF23645)
 
 private fun ChartModel.portfoliosFile() = File(filesDir, "portfolios.json")
 private fun ChartModel.portfoliosText() = readUser(portfoliosFile()) ?: ""
@@ -228,7 +227,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
             }
             Text(e.text("weightSummary"), fontSize = 12.sp, color = dim)
             val problems = e.optJSONArray("problems") ?: JSONArray()
-            for (t in (listOf(p.text("problem")) + (0 until problems.length()).map { problems.getString(it) }).filter { it.isNotEmpty() }.distinct()) Text(t, fontSize = 12.sp, color = ERROR)
+            for (t in (listOf(p.text("problem")) + (0 until problems.length()).map { problems.getString(it) }).filter { it.isNotEmpty() }.distinct()) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             Text(w("holdingsNote"), fontSize = 12.sp, color = dim)
             e.optJSONObject("now")?.let { now ->
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.

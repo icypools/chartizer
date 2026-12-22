@@ -5,10 +5,12 @@
 //!
 //! A chart paints a new symbol or timeframe once, from the final data: the previous chart stays up while the bars load,
 //! and the live price, back within `QUOTE_WAIT` of them, goes into the same paint. A load that has more to come answers
-//! `loadTake` with `"more"`: the shell runs `loadFetch` and `loadTake` for the rest, until nothing is left. That is an older copy of the bars when the source takes longer than `HOLD`, and a new symbol's earnings and
-//! dividends, which never hold the chart back.
+//! `loadTake` with `"more"`: the shell runs `loadFetch` and `loadTake` for the rest, until nothing is left. That is
+//! an older copy of the bars when the source takes longer than `HOLD`, and a new symbol's earnings and dividends, which
+//! never hold the chart back: as soon as they are known, then once more with what the company's financials add.
 
-use chartizer_core::events::ChartEvent;
+use chartizer_core::events::{fill_reported, ChartEvent};
+use chartizer_core::financials::Financials;
 use chartizer_core::session::{self, Extras, ExtrasRequest, Session};
 use chartizer_core::{symbols, Bar, Interval};
 use chartizer_data::{router::Route, shelf};
@@ -37,11 +39,13 @@ struct Loaded {
     /// A new symbol's events (None: still loading, or not a new symbol) and its next earnings date, as known.
     events: Option<Vec<ChartEvent>>,
     next_earnings: Option<f64>,
+    /// The events come once more, with the company's financials (their beat or miss, the next date).
+    again: bool,
 }
 
 impl Loaded {
     fn new(symbol: &str, interval: Interval, extended: bool) -> Loaded {
-        Loaded { symbol: symbol.into(), interval, extended, bars: None, compares: vec![], extras: None, events: None, next_earnings: None }
+        Loaded { symbol: symbol.into(), interval, extended, bars: None, compares: vec![], extras: None, events: None, next_earnings: None, again: false }
     }
 }
 
@@ -158,7 +162,12 @@ fn next(rx: Receiver<(Loaded, Option<Receiver<Loaded>>)>) -> Option<(Loaded, Opt
 
 fn events_later(rx: Receiver<Loaded>) -> u64 {
     let (tx, out) = channel();
-    std::thread::spawn(move || rx.recv().map(|l| tx.send((l, None))));
+    std::thread::spawn(move || {
+        if let Ok(l) = rx.recv() {
+            let rest = l.again.then_some(rx);
+            let _ = tx.send((l, rest));
+        }
+    });
     hold(&COMING, out)
 }
 
@@ -201,9 +210,23 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<L
     let events = (p["events"].as_bool() == Some(true)).then(|| {
         let ((tx, rx), mut l) = (channel(), blank());
         std::thread::spawn(move || {
-            l.events = Some(chartizer_data::events(&l.symbol));
-            l.next_earnings = known_earnings(&l.symbol);
-            tx.send(l)
+            let mut events = chartizer_data::events(&l.symbol);
+            let known = chartizer_data::financials_cached(&l.symbol);
+            l.again = !events.is_empty() && known.as_ref().is_none_or(|(_, age)| *age > 30.0 * 60.0);
+            let (symbol, more) = (l.symbol.clone(), l.again);
+            let mut give = |f: Option<&Financials>, mut l: Loaded| {
+                if let Some(f) = f {
+                    fill_reported(&mut events, f);
+                }
+                l.next_earnings = f.and_then(|f| f.next_earnings);
+                l.events = Some(events.clone());
+                tx.send(l)
+            };
+            let _ = give(known.as_ref().map(|k| &k.0), l);
+            if more {
+                let fresh = chartizer_data::financials(&symbol).ok().or(known.map(|k| k.0));
+                let _ = give(fresh.as_ref(), Loaded::new(&symbol, interval, route.extended));
+            }
         });
         rx
     });
@@ -230,16 +253,16 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<L
         l.compares = c.join().unwrap_or_default();
         l.extras = x.join().ok().flatten();
     });
-    match events.as_ref().map(|rx| rx.try_recv()) {
-        Some(Ok(e)) => {
+    let Some(rx) = events else { return (l, None) };
+    match rx.try_recv() {
+        Ok(e) => {
             (l.events, l.next_earnings) = (e.events, e.next_earnings);
-            (l, None)
+            (l, e.again.then_some(rx))
         }
-        Some(Err(_)) => {
+        Err(_) => {
             l.next_earnings = known_earnings(&symbol);
-            (l, events)
+            (l, Some(rx))
         }
-        None => (l, None),
     }
 }
 

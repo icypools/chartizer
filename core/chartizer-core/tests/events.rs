@@ -43,21 +43,15 @@ fn bubbles_stack_and_hit_test() {
 }
 
 #[test]
-fn markers_stack_in_rows_and_take_the_reported_quarter() {
-    use chartizer_core::events::{layout_markers, marker_hit, MarkerItem, Tone};
-    use chartizer_core::financials::{Estimate, FinPeriod};
+fn earnings_take_the_numbers_of_the_quarter_they_report() {
+    use chartizer_core::events::fill_reported;
+    use chartizer_core::financials::{Estimate, FinPeriod, Financials};
     let q = FinPeriod { end: 1_000_000.0, eps_gaap: Some(1.0), eps_est: Some(Estimate { avg: Some(1.2), ..Default::default() }), ..Default::default() };
-    let item = |x: f64, kind: EventKind, value: Option<f64>| MarkerItem { x, kind, value, estimate: None, time: 1_000_000.0 + 30.0 * 86400.0 };
-    let items = vec![item(50.0, EventKind::Dividend, Some(0.2)), item(50.0, EventKind::Earnings, None), item(52.0, EventKind::Upcoming, None), item(100.0, EventKind::Earnings, Some(2.0))];
-    let spots = layout_markers(&items, &[q], 300.0, 8.0);
-    // Earnings before the dividend on the same x; the overlapping ones go up a row each.
-    assert_eq!(spots.iter().map(|s| s.0).collect::<Vec<_>>(), vec![1, 0, 2, 3]);
-    assert_eq!(spots.iter().map(|s| s.1).collect::<Vec<_>>(), vec![289.0, 271.0, 253.0, 289.0]);
-    // GAAP 1.0 against 1.2: a miss; 2.0 against 1.2 a beat.
-    assert_eq!(spots.iter().map(|s| s.2).collect::<Vec<_>>(), vec![Tone::Down, Tone::Blue, Tone::Guide, Tone::Up]);
-    let pts: Vec<(f64, f64)> = spots.iter().map(|s| (items[s.0].x, s.1)).collect();
-    assert_eq!(marker_hit(&pts, 51.0, 272.0, 10.0), Some(1));
-    assert_eq!(marker_hit(&pts, 200.0, 272.0, 10.0), None);
+    let f = Financials { quarterly: vec![q], ..Default::default() };
+    let e = |kind: EventKind, value: Option<f64>| ChartEvent { time: 1_000_000.0 + 30.0 * 86400.0, kind, value, estimate: None };
+    let mut evs = vec![e(EventKind::Dividend, Some(0.2)), e(EventKind::Earnings, None), e(EventKind::Earnings, Some(2.0))];
+    fill_reported(&mut evs, &f);
+    assert_eq!(evs.iter().map(|e| (e.value, e.estimate)).collect::<Vec<_>>(), [(Some(0.2), None), (Some(1.0), Some(1.2)), (Some(2.0), Some(1.2))]);
 }
 
 /// A 12M chart of a long dividend payer (validation 2026-12-16: ~40 D bubbles piled up three rows deep over the

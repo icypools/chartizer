@@ -1,6 +1,6 @@
 //! The Swift apps' bridge (`apps/apple/Sources/ChartizerCore/RustCore.swift`, on by default): the
 //! platform-neutral functions the Mac and iOS apps run on the Rust core instead of their own Swift copies, one
-//! `cz_swift_call` each (`{"fn":"swift.<name>", …}`; the hot paths have direct calls in swift_fast.rs).
+//! `cz_swift_call` each (`{"fn":"swift.<name>", …}`).
 //!
 //! Numbers never go through decimal text, so nothing is lost on the way: a scalar is its bit pattern as 16 hex digits
 //! (as in the golden files), an array of numbers is base64 of its little-endian bytes, and bars are base64 of six
@@ -9,9 +9,7 @@
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use chartizer_core::futures::{self, Now};
-use chartizer_core::indicators::MaKind;
-use chartizer_core::{symbols as sm, Bar, Interval};
+use chartizer_core::{Bar, Interval};
 use chrono_tz::Tz;
 use serde_json::{json, Value};
 
@@ -30,16 +28,11 @@ fn dispatch(f: &str, v: &Value) -> R {
     match f {
         f if f.starts_with("broker") || f == "sourceLabel" => Ok(crate::swift_broker::call(f, v)),
         "fredSetKey" | "fredStatus" => Ok(crate::fred_call::call(f, v)),
-        "ma" => {
-            let k = MaKind::from_name(st(&v["kind"])).ok_or("kind")?;
-            Ok(json!({ "out": enc(&k.compute(&dec(&v["x"])?, usize_of(&v["n"])?, &dec(&v["volume"])?)) }))
-        }
         // show_event_card: the bubble meant among the chart's (control::event_card, as Linux and Windows pick it).
         "eventCard" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
             Ok(crate::control::event_card(&v["spots"], &v["args"], now))
         }
-        "symbol" => symbol(v),
         "syncExport" | "syncImport" => Ok(crate::sync_call::call(v)),
         other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
     }
@@ -66,10 +59,6 @@ pub(crate) fn num(v: &Value) -> Result<f64, String> {
 
 pub(crate) fn int(v: &Value) -> Result<i64, String> {
     v.as_i64().ok_or_else(|| format!("integer expected, got {v}"))
-}
-
-pub(crate) fn usize_of(v: &Value) -> Result<usize, String> {
-    v.as_u64().map(|n| n as usize).ok_or_else(|| format!("count expected, got {v}"))
 }
 
 pub(crate) fn flag(v: &Value) -> bool {
@@ -119,31 +108,6 @@ pub(crate) fn dec_bars(v: &Value) -> Result<Vec<Bar>, String> {
         return Err("bars: length".into());
     }
     Ok(x.chunks_exact(6).map(|c| Bar { time: c[0], open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] }).collect())
-}
-
-// MARK: - Symbols
-
-/// `{"op","raw","t","tz"}`: SymbolMap's translations (`t`, `tz`: the clock and the device's zone, for futures years).
-fn symbol(v: &Value) -> R {
-    let raw = st(&v["raw"]);
-    let now = || -> Result<Now, String> { Ok(Now::new(num(&v["t"])?, zone(&v["tz"])?)) };
-    let opt = |s: Option<String>| s.map(Value::String).unwrap_or(Value::Null);
-    let r = match st(&v["op"]) {
-        "yahoo" => json!(sm::yahoo(raw, now()?)),
-        "display" => json!(sm::display(raw)),
-        "fred" => opt(sm::fred_series(raw)),
-        "cnbc" => opt(sm::cnbc_symbol(raw)),
-        "dvol" => opt(sm::dvol_currency(raw).map(String::from)),
-        "cryptoProduct" => opt(sm::crypto_product(raw)),
-        "isPerp" => json!(sm::is_perp(raw)),
-        "unsupported" => json!(sm::unsupported(raw)),
-        "hasExtended" => json!(sm::has_extended_session(raw, now()?)),
-        "multiplier" => hex(futures::multiplier(raw, now()?)),
-        "cap" => opt(sm::cap_series(raw).map(String::from)),
-        "yahooContract" => opt(futures::yahoo_contract(raw, now()?)),
-        other => return Err(format!("symbol op {other}")),
-    };
-    Ok(json!({ "r": r }))
 }
 
 #[cfg(test)]

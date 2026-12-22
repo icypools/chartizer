@@ -1,7 +1,6 @@
 //! More of the Swift bridge's JSON functions (`cz_swift_call`, `{"fn":"swift.<name>", …}`; swift_call.rs has the
 //! encoding): the small pure functions the Mac and iOS apps keep no Swift copy of. Symbols and instruments, time
-//! zones, futures names, option days, indicator metadata, moving averages, formulas and option strategies. The ones
-//! called on every frame or bar have direct calls in swift_fast.rs instead.
+//! zones, futures names, option days, indicator metadata, moving averages, formulas and option strategies.
 
 use crate::swift_call::{flag, int, interval, num, opt_hex, st, zone, R};
 use chartizer_core::futures::Now;

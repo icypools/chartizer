@@ -1001,7 +1001,7 @@ pub fn fill_reported_eps(events: &mut [chartizer_core::events::ChartEvent], eps:
     }
 }
 
-// MARK: Financials (FinancialsProvider)
+// MARK: Financials
 
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
 
@@ -1011,7 +1011,7 @@ fn yahoo_crumb_state() -> &'static std::sync::Mutex<Option<String>> {
     &S
 }
 
-/// A GET in the Yahoo session with Safari's User-Agent (FinancialsProvider.get): status and body.
+/// A GET in the Yahoo session with Safari's User-Agent: status and body.
 fn yahoo_session_get(url: &str, reset: bool, accept_json: bool) -> Result<(u16, Vec<u8>), DataError> {
     let mut headers = vec![("User-Agent", SAFARI_UA)];
     if accept_json {
@@ -1109,7 +1109,7 @@ fn fin_summary(sym: &str) -> Result<chartizer_core::financials::Financials, Data
         "https://query2.finance.yahoo.com/v10/finance/quoteSummary/{}?modules=price,summaryDetail,defaultKeyStatistics,earningsTrend,earningsHistory,calendarEvents,earnings",
         encode(sym)
     );
-    // An answer without a result is asked again with a new session (FinancialsProvider.quoteSummary).
+    // An answer without a result is asked again with a new session.
     for attempt in 0..2 {
         let v = yahoo_crumb(attempt > 0).and_then(|c| session_json(&format!("{url}&crumb={}", encode(&c))));
         if let Ok(v) = v {
@@ -1243,13 +1243,18 @@ pub fn financials_cached(symbol: &str) -> Option<(chartizer_core::financials::Fi
     Some((f, now().t - v["fetched"].as_f64().unwrap_or(0.0)))
 }
 
-/// A company's financials (FinancialsProvider.load): Yahoo timeseries and quoteSummary, SEC filings and Nasdaq
+/// A company's financials: Yahoo timeseries and quoteSummary, SEC filings and Nasdaq
 /// forecasts fetched in parallel and merged; cached in memory for 30 minutes and kept on disk as the compact
 /// `to_json` (net::cache_dir()/fin, what the window shows, for `financials_cached`).
 pub fn financials(symbol: &str) -> Result<chartizer_core::financials::Financials, DataError> {
     use chartizer_core::financials::assemble;
     let cache = fin_mem();
     let sym = symbols::yahoo(symbol, now());
+    // A chart and its Financials window asking at once share one fetch.
+    type Turns = std::collections::BTreeMap<String, std::sync::Arc<Mutex<()>>>;
+    static BUSY: Mutex<Turns> = Mutex::new(Turns::new());
+    let turn = BUSY.lock().map(|mut m| m.entry(sym.clone()).or_default().clone()).unwrap_or_default();
+    let _turn = turn.lock();
     if let Some((t, f)) = cache.lock().ok().and_then(|g| g.get(&sym).cloned()) {
         if now().t - t < 30.0 * 60.0 {
             return Ok(f);

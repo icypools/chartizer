@@ -514,13 +514,13 @@ pub fn show_missing(sym: &str, price: &gtk::Label, ext: &gtk::Label) {
 
 /// The "D" (delayed, orange) / "EOD" (end of day, dim) badge after each ticker, with its tooltip (FeedDelay.swift's
 /// DelayBadge; the core's feed delays in symbolNames).
-pub fn delay_badges(symbols: &[String]) -> HashMap<String, (String, bool, String)> {
+pub fn delay_badges(symbols: &[String]) -> HashMap<String, (String, Option<String>, String)> {
     let r = chartizer_ffi::call(&json!({"fn":"symbolNames","symbols":symbols,"futuresNames":true}));
     let mut out = HashMap::new();
     for (sym, e) in r.as_object().into_iter().flatten() {
         let d = &e["delay"];
         if let Some(b) = d["badge"].as_str() {
-            out.insert(sym.clone(), (b.to_string(), d["kind"] == "delayed", d["tooltip"].as_str().unwrap_or("").to_string()));
+            out.insert(sym.clone(), (b.to_string(), d["color"].as_str().map(String::from), d["tooltip"].as_str().unwrap_or("").to_string()));
         }
     }
     out

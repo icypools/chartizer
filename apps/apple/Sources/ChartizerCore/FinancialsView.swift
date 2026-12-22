@@ -471,8 +471,8 @@ private struct DividendsTab: View {
                         Text(d.string("date") ?? "")
                         Text(d.string("amount") ?? "").monospacedDigit()
                         if d.bool("special") {
-                            Text(FinancialsView.w("special")).font(.caption2.weight(.semibold)).foregroundStyle(.orange)
-                                .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.orange.opacity(0.15)))
+                            Text(FinancialsView.w("special")).font(.caption2.weight(.semibold)).foregroundStyle(Color.mark)
+                                .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.mark.opacity(0.15)))
                         } else { Text("") }
                     }
                 }

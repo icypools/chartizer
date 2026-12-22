@@ -177,7 +177,6 @@ fn etrade_parsers() {
     assert_eq!(c.puts[0].right, OptionRight::Put);
     assert_eq!(etrade::parse_lookup(&fx("etrade_lookup.json"))[0].symbol, "AAPL");
     assert_eq!(etrade::et_day(NOW), "2026-12-13");
-    assert_eq!(etrade::next_midnight_et(NOW), NOW + 12.0 * 3600.0);
 }
 
 #[test]

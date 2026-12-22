@@ -18,11 +18,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({}))
         }
         "events" => Ok(events(&chartizer_data::events(st(&v["symbol"])))),
-        // A company's financials: Yahoo (crumb session), SEC filings and Nasdaq forecasts fetched and merged.
-        "finLoad" => Ok(match chartizer_data::financials(st(&v["symbol"])) {
-            Ok(f) => json!({ "r": crate::swift_fin::fin_json(&f) }),
-            Err(e) => json!({ "failed": e.to_string() }),
-        }),
         // The Financials window: its words and a tab's content, as the other apps' (lib.rs `fin_view_call`); a failure
         // comes back as "none" with its heading.
         "finWords" => Ok(chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str())),
@@ -38,11 +33,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => Ok(crate::options_call::dispatch(f, v).unwrap_or_default()),
         "panelsFor" => Ok(crate::panels_for(v)),
         "shortcuts" => Ok(chartizer_core::shortcuts::all()),
-        // The financials last loaded, from the disk copy (the window shows them at once while finLoad refreshes).
-        "finCached" => Ok(match chartizer_data::financials_cached(st(&v["symbol"])) {
-            Some((f, age)) => json!({ "r": crate::swift_fin::fin_json(&f), "age": age }),
-            None => json!({}),
-        }),
         // The Portfolios window (see `portfolio_desk_call`).
         "portfolioDo" | "portfolioRun" | "portfoliosChanged" => {
             let (r, tz) = (route_setup(v), route_tz(v));

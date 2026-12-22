@@ -139,21 +139,6 @@ fn quotes_from_each_venue() {
     assert_eq!((o.price, o.previous_close), (102490.1, 101795.0));
 }
 
-#[test]
-fn stitches_older_history_where_it_agrees() {
-    let _serial = serial();
-    use chartizer_core::Bar;
-    let day = |d: f64, c: f64| Bar { time: 1_700_000_000.0 - 1_700_000_000.0 % 86_400.0 + d * 86_400.0, open: c, high: c, low: c, close: c, volume: 1.0 };
-    let main: Vec<Bar> = (30..40).map(|d| day(d as f64, 100.0)).collect();
-    let older: Vec<Bar> = (0..35).map(|d| day(d as f64, 100.4)).collect();
-    let s = stitch(&main, &older, Interval::D1).unwrap();
-    assert_eq!(s.len(), 40);
-    assert_eq!(s[29].close, 100.4);
-    assert_eq!(s[30].close, 100.0);
-    let far: Vec<Bar> = (0..35).map(|d| day(d as f64, 103.0)).collect();
-    assert!(stitch(&main, &far, Interval::D1).is_none(), "more than 1% apart");
-}
-
 // MARK: Live (public market data, no keys)
 
 fn live(symbol: &str) {

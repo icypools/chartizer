@@ -255,8 +255,6 @@ private fun Choice(label: String, value: String, options: List<String>, modifier
     }
 }
 
-private fun JSONArray.strings() = List(length()) { getString(it) }
-
 /** The moving averages' editor from the core (averages_ui.rs): the Mac's rows, words and rules; each change goes back
  *  as a command and the page is read again. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

@@ -56,7 +56,7 @@ public sealed partial class MainWindow
         JsonObject last = new();
         bool syncing = false;
         Action<JsonNode>? refresh = null;
-        var error = HexBrush("#F23645");
+        var error = Of("down");
 
         Button Icon(string glyph, string tip)
         {

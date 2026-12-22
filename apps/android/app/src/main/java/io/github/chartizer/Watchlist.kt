@@ -232,9 +232,9 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
             Row(verticalAlignment = Alignment.Top) {
                 Text(r.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 // Small orange superscript "D" (or grey "EOD") right of the name: a delayed feed (FeedDelay.swift).
-                badge?.let { b ->
+                badge?.let { (b, late) ->
                     Text(b, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 3.dp),
-                        color = if (b == "D") Color(0xFFFF9800) else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = late?.let { hexColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },

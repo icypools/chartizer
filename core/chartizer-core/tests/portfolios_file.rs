@@ -1,7 +1,6 @@
 //! portfolios.json in the Swift app's shape, the editor's edits and its view.
 use chartizer_core::portfolio::{build, Input, Rebalance};
 use chartizer_core::portfolios::*;
-use chartizer_core::watchlist::{Watchlist, WatchlistFile, PORTFOLIOS_ID};
 use chartizer_core::{Bar, Interval};
 use serde_json::json;
 
@@ -55,31 +54,12 @@ fn lookup_and_names() {
 }
 
 #[test]
-fn portfolios_watchlist_follows() {
+fn layouts_follow_a_renamed_portfolio() {
     let old = PortfoliosFile::parse(SWIFT);
-    let mut wl = WatchlistFile {
-        version: 1,
-        watchlists: vec![Watchlist { id: "L1".into(), name: "Watchlist".into(), symbols: vec!["SPY".into(), "PF:INCOME_GROWTH".into()] }],
-        selected_list_id: Some("L1".into()),
-    };
-    // Created once a portfolio exists.
-    assert!(sync_watchlists(&PortfoliosFile::default(), &old, &mut wl));
-    assert_eq!(wl.watchlists[1].id, PORTFOLIOS_ID);
-    assert_eq!(wl.watchlists[1].symbols, ["PF:INCOME_GROWTH", "PF:CAFÉ_2"]);
-    assert!(!sync_watchlists(&old, &old, &mut wl), "unchanged");
-    // A rename follows into other lists.
     let mut new = old.clone();
     new.portfolios[0].name = "Core".into();
     let layouts = r#"{"symbol" : "PF:INCOME_GROWTH","compares":["PFGEO:INCOME_GROWTH","PF:INCOME_GROWTH_2"]}"#;
     assert_eq!(follow(&old, &new, layouts)["layouts"], r#"{"symbol" : "PF:CORE","compares":["PFGEO:CORE","PF:INCOME_GROWTH_2"]}"#);
-    assert!(sync_watchlists(&old, &new, &mut wl));
-    assert_eq!(wl.watchlists[0].symbols, ["SPY", "PF:CORE"]);
-    assert_eq!(wl.watchlists[1].symbols, ["PF:CORE", "PF:CAFÉ_2"]);
-    // Gone with the last portfolio (and the selection moves off it).
-    wl.selected_list_id = Some(PORTFOLIOS_ID.into());
-    assert!(sync_watchlists(&new, &PortfoliosFile::default(), &mut wl));
-    assert_eq!(wl.watchlists.len(), 1);
-    assert_eq!(wl.selected_list_id.as_deref(), Some("L1"));
 }
 
 fn walk(n: usize, start: f64, drift: f64) -> Vec<Bar> {

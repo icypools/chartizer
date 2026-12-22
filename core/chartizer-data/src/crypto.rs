@@ -481,17 +481,6 @@ pub fn seam(main: &[Bar], older: &[Bar], interval: Interval) -> Option<(Vec<Bar>
     Some((prefix, day, (twin.close / first.close - 1.0) * 100.0))
 }
 
-/// Older daily history from another exchange put in front of `main`, when the two agree within 1% on the day `main`
-/// starts. None when there's nothing older or they don't agree.
-pub fn stitch(main: &[Bar], older: &[Bar], interval: Interval) -> Option<Vec<Bar>> {
-    let (mut out, _, _) = seam(main, older, interval)?;
-    if out.is_empty() {
-        return None;
-    }
-    out.extend_from_slice(main);
-    Some(out)
-}
-
 /// The lists in memory (else the cache file, else a download): what a symbol resolves to right away. A symbol the
 /// cached lists don't know waits for a fresh download (it may be new).
 pub fn pair_now(raw: &str) -> Option<Pair> {

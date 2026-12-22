@@ -76,7 +76,6 @@ final class CoreChart {
         var volume: Bool = true
         var events: [ChartEvent]
         var nextEarnings: Date?
-        var quarterly: [FinPeriod]
         /// The zone the chart labels its times in, and this device's when shown in a second row.
         var zone: TimeZone
         var secondZone: TimeZone?
@@ -100,10 +99,9 @@ final class CoreChart {
     /// first, so an unchanged input is cheap); prefs by LocalPrefs' change count.
     private struct Key: Equatable {
         struct Event: Equatable { let t: Double, dividend: Bool, value: Double?, estimate: Double? }
-        struct Quarter: Equatable { let end: Double, estimate: Bool, eps: Double?, consensus: Double? }
         var symbol: String, interval: Interval, compares: [String], averages: [CoreRecord], studies: [CoreRecord]
         var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, layers: [String]
-        var hidden: Set<String>, events: [Event], nextEarnings: Date?, quarterly: [Quarter]
+        var hidden: Set<String>, events: [Event], nextEarnings: Date?
         var zone: TimeZone, secondZone: TimeZone?
         var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
         var quote: Quote?
@@ -113,9 +111,6 @@ final class CoreChart {
             studies = i.studies; drawings = i.drawings; options = i.options; style = i.style; theme = i.theme
             layers = i.layers; hidden = i.hidden; nextEarnings = i.nextEarnings
             events = i.events.map { (e: ChartEvent) -> Event in Event(t: e.time.timeIntervalSince1970, dividend: e.kind == .dividend, value: e.value, estimate: e.estimate) }
-            quarterly = i.quarterly.map { (p: FinPeriod) -> Quarter in
-                Quarter(end: p.end.timeIntervalSince1970, estimate: p.isEstimate, eps: p.eps, consensus: p.epsEst?.avg)
-            }
             zone = i.zone; secondZone = i.secondZone; activeTool = i.activeTool
             magnetActive = i.magnetActive; self.prefs = prefs
             quote = i.quote
@@ -192,10 +187,6 @@ final class CoreChart {
         s += "\"settings\":\(settings),\"theme\":\(json(i.theme)),\"style\":\(json(i.style)),\"layers\":\(json(i.layers)),"
         s += "\"hidden\":\(json(i.hidden.sorted())),\"events\":[\(events.joined(separator: ","))],"
         s += "\"nextEarnings\":\(i.nextEarnings.map { "\($0.timeIntervalSince1970)" } ?? "null"),"
-        let quarters = i.quarterly.map { (p: FinPeriod) -> String in
-            "[\(p.end.timeIntervalSince1970),\(p.isEstimate),\(p.eps.map { "\($0)" } ?? "null"),\(p.epsEst?.avg.map { "\($0)" } ?? "null")]"
-        }
-        s += "\"quarterly\":[\(quarters.joined(separator: ","))],"
         s += "\"zone\":\(json(i.zone.identifier)),\"secondZone\":\(i.secondZone.map { json($0.identifier) } ?? "null"),\"clock12\":\(clock12),"
         s += "\"activeTool\":\(i.activeTool.map { json($0.rawValue) } ?? "null"),\"locked\":\(o.locked),"
         s += "\"magnetActive\":\(i.magnetActive),\"accent\":\(accent),"

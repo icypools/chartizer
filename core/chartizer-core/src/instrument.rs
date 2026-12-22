@@ -646,8 +646,3 @@ pub fn translators() -> Vec<Box<dyn SymbolTranslator>> {
     ]
 }
 
-/// The translator of a provider, by name, any case.
-pub fn translator_named(p: &str) -> Option<Box<dyn SymbolTranslator>> {
-    let p = p.to_lowercase();
-    translators().into_iter().find(|t| t.provider().to_lowercase() == p)
-}

@@ -17,7 +17,6 @@ interface CoreLib : Library {
     fun cz_chart_render(h: Pointer, width: Double, height: Double): Pointer?
     fun cz_catalog(): Pointer?
     fun cz_quotes(symbols: String): Pointer?
-    fun cz_display(symbol: String): Pointer?
     fun cz_watchlists(json: String, seed: String): Pointer?
     fun cz_chart_command(h: Pointer, json: String): Pointer?
     fun cz_grid_sync(charts: Array<Pointer>, n: com.sun.jna.NativeLong, active: com.sun.jna.NativeLong, crosshair: Int, time: Int): Double

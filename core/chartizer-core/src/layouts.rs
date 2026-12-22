@@ -168,13 +168,6 @@ impl GridShares {
         }
     }
 
-    pub fn is_even(&self, p: &GridPreset) -> bool {
-        let e = GridShares::even(p);
-        let f = self.fit(p);
-        let close = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9);
-        close(&f.outer, &e.outer) && f.inner.iter().zip(&e.inner).all(|(a, b)| close(a, b))
-    }
-
     /// `outer` and `inner` of a GridSnapshot (fitted to its preset).
     pub fn from_json(p: &GridPreset, v: &Value) -> GridShares {
         let nums = |a: &Value| -> Vec<f64> { a.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default() };

@@ -21,7 +21,6 @@ struct CommandArgs {
     func double(_ k: String) -> Double? { (raw[k] as? NSNumber)?.doubleValue ?? (raw[k] as? String).flatMap(Double.init) }
     func int(_ k: String) -> Int? { double(k).map { Int($0) } }
     func bool(_ k: String) -> Bool? { (raw[k] as? Bool) ?? (raw[k] as? NSNumber)?.boolValue }
-    func array(_ k: String) -> [Any]? { raw[k] as? [Any] }
     func object(_ k: String) -> [String: Any]? { raw[k] as? [String: Any] }
 }
 

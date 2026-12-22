@@ -294,8 +294,6 @@ pub struct Chart {
     pub pane_keys: Vec<String>,
     /// Boxes drawing labels keep clear of (the platform's legend and tools over the chart); `None`: the legend's line.
     pub label_keepouts: Option<Vec<Rect>>,
-    /// Quarterly financials, for the earnings bubbles' beat or miss when an event has no numbers of its own.
-    pub quarterly: Vec<crate::financials::FinPeriod>,
 }
 
 /// Visible bars and the mappings between bars, prices and points.
@@ -459,7 +457,6 @@ impl Chart {
             clock12: false,
             average_keys: vec![],
             pane_keys: vec![],
-            quarterly: vec![],
             sync_time: None,
             drawings: vec![],
             selected: None,
@@ -551,16 +548,6 @@ impl Chart {
     pub fn fit(&self, plot: Rect) -> Option<crate::viewport::Fit> {
         let lines: Vec<&[f64]> = self.compares.iter().map(|c| &c.values[..]).collect();
         crate::viewport::fit(&self.bars, &lines, self.right_offset, self.visible_count, plot, self.options, self.show_volume, self.manual_range, self.price_scale)
-    }
-
-    /// The bar under x (for legends), or the last bar.
-    pub fn bar_at(&self, x: Option<f64>, width: f64, height: f64) -> Option<usize> {
-        let plot = self.plot_rect(width, height);
-        let f = self.frame(plot)?;
-        match x {
-            Some(x) if x < plot.max_x() => Some(f.index(x).clamp(0, self.bars.len() as i64 - 1) as usize),
-            _ => Some(self.bars.len() - 1),
-        }
     }
 
     /// The bar the legend reads (crate::legend::index): under the pointer, else the latest.

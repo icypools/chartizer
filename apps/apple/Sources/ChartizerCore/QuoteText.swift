@@ -29,7 +29,7 @@ final class QuoteTextCache: @unchecked Sendable {
         var args: [Any] = [q.price, q.previousClose]
         if let e = q.ext, let l = q.extLabel { args += [e, l] }
         let r = RustCore.call("quoteText", ["q": args, "symbol": symbol]) ?? [:]
-        let t = QuoteText(price: r["price"] as? String ?? fmt(q.price), change: r["change"] as? String ?? "",
+        let t = QuoteText(price: r["price"] as? String ?? "", change: r["change"] as? String ?? "",
                           move: r["move"] as? String ?? "", dir: r["dir"] as? Int ?? 0,
                           extLabel: r["extLabel"] as? String, extPrice: r["extPrice"] as? String,
                           extChange: r["extChange"] as? String, extDir: r["extDir"] as? Int ?? 0)
@@ -40,8 +40,8 @@ final class QuoteTextCache: @unchecked Sendable {
 }
 
 extension Color {
-    /// The core's green and red for a move (format.rs `move_colors`).
-    static let up = moveColor("up"), down = moveColor("down")
+    /// The core's green and red for a move, and the orange of small marks (format.rs `move_colors`).
+    static let up = moveColor("up"), down = moveColor("down"), mark = moveColor("mark")
     private static func moveColor(_ k: String) -> Color { Color(hex: RustCore.call("moveColors", [:])?[k] as? String ?? "#787B86") }
 
     /// A move's color: the up green, the down red, or the secondary color when flat.

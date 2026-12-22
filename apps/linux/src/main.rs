@@ -390,11 +390,10 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         // The ticker, then its "D" / "EOD" badge when the feed is delayed or end of day.
         let top = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(3).build();
         top.append(&name);
-        if let Some((b, delayed, tip)) = badges.get(s) {
-            let color = if *delayed { "#FF9800" } else { "alpha(currentColor, 0.55)" };
+        if let Some((b, color, tip)) = badges.get(s) {
             let l = gtk::Label::builder().use_markup(true).valign(gtk::Align::Start).tooltip_text(tip.as_str()).build();
-            l.set_markup(&format!("<span size='x-small' weight='bold'{}>{b}</span>", if *delayed { format!(" foreground='{color}'") } else { String::new() }));
-            if !*delayed {
+            l.set_markup(&format!("<span size='x-small' weight='bold'{}>{b}</span>", color.as_ref().map(|c| format!(" foreground='{c}'")).unwrap_or_default()));
+            if color.is_none() {
                 l.add_css_class("dim-label");
             }
             top.append(&l);

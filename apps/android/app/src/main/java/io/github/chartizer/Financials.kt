@@ -338,8 +338,8 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(d.optString("amount"), style = MaterialTheme.typography.bodyMedium)
                             if (d.optBoolean("special")) {
-                                Surface(shape = RoundedCornerShape(50), color = finColor("#FF9800").copy(alpha = 0.15f)) {
-                                    Text(finWord("special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = finColor("#FF9800"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                Surface(shape = RoundedCornerShape(50), color = markColor.copy(alpha = 0.15f)) {
+                                    Text(finWord("special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = markColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

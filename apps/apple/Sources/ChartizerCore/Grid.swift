@@ -560,7 +560,7 @@ struct GridCellView: View {
             chartID: cellID.uuidString,
             zooms: store.zoomBars,
             onZoomChange: { z in store.setZooms(z) },
-            openingEarnings: isLive ? store.nextEarnings : feed.nextEarnings,
+            nextEarnings: isLive ? store.nextEarnings : feed.nextEarnings,
             // Only where the core can draw its extended-hours line: an intraday chart isn't redrawn on every quote.
             quote: iv.isIntraday ? nil : store.cell(sym).quote)
     }

@@ -1,25 +1,10 @@
-//! Direct C functions for the Swift apps' hot paths (`apps/apple/Sources/ChartizerCore/RustCore.swift`): bars and series cross as
-//! pointers and lengths, with no JSON or base64 on the way. The cold, rarely called functions stay on `cz_swift_call`
-//! (swift_call.rs).
-//!
-//! Bars are six doubles each, in the order of Swift's `Bar` (time, open, high, low, close, volume), so the Swift side
-//! hands its `[Bar]` storage over as it is. `off` is added to each time: Swift's `Date` keeps seconds
-//! since 2001 (`off` = 978307200), or 0 when the caller already passes 1970 times.
-//!
-//! Every function catches panics. Return codes: 1 an answer, 0 none (where "none" is an answer), -1 failed: the Swift
-//! side then keeps its own result.
+//! The Swift apps' direct C calls: a symbol's short name, asked for on every redraw, and `cz_swift_call`, the JSON
+//! functions of swift_call.rs.
 
-use crate::swift_call::{self, zone};
-use chartizer_core::futures::{self, Now};
-use chartizer_core::symbols::UsSession;
-use chartizer_core::symbols as sm;
-use serde_json::{json, Value};
+use crate::swift_call;
+use serde_json::Value;
 use std::ffi::{c_char, CStr, CString};
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
-fn guarded(f: impl FnOnce() -> i32) -> i32 {
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or(-1)
-}
+use std::panic::catch_unwind;
 
 fn text<'a>(p: *const c_char) -> &'a str {
     if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
@@ -31,65 +16,10 @@ fn string_out(s: &str) -> *mut c_char {
 
 // MARK: - Symbols
 
-/// SymbolMap's translations. `op`: 0 yahoo, 1 display, 2 fred, 3 cnbc, 4 dvol, 6 isPerp, 7 unsupported,
-/// 8 hasFinancials, 9 hasExtended, 10 multiplier, 11 cap, 12 yahooContract, 13 cryptoParts (exchange, base and quote
-/// joined by U+001F), 14 marketLabel (names::market_label: name and market joined by U+001F). `now` (seconds since 1970) and `tz` (an IANA
-/// zone) are read by 0, 8, 9, 10 and 12. Returns 0 none, 1 a string in `*str` (free with cz_free), 2 a flag in `*num`
-/// (0 / 1), 3 a number in `*num`, -1 failed.
+/// A symbol's short name (free with cz_free).
 #[no_mangle]
-pub extern "C" fn cz_symbol(op: i32, raw: *const c_char, now: f64, tz: *const c_char, str: *mut *mut c_char, num: *mut f64) -> i32 {
-    guarded(|| {
-        if str.is_null() || num.is_null() {
-            return -1;
-        }
-        let raw = text(raw);
-        let t = || zone(&json!(text(tz))).ok().map(|z| Now::new(now, z));
-        let s = |x: String| {
-            unsafe { *str = string_out(&x) };
-            1
-        };
-        let o = |x: Option<String>| x.map(s).unwrap_or(0);
-        let f = |x: bool| {
-            unsafe { *num = if x { 1.0 } else { 0.0 } };
-            2
-        };
-        match op {
-            0 => t().map(|n| s(sm::yahoo(raw, n))).unwrap_or(-1),
-            1 => s(sm::display(raw)),
-            2 => o(sm::fred_series(raw)),
-            3 => o(sm::cnbc_symbol(raw)),
-            4 => o(sm::dvol_currency(raw).map(String::from)),
-            6 => f(sm::is_perp(raw)),
-            7 => f(sm::unsupported(raw)),
-            8 => t().map(|n| f(sm::has_financials(raw, n))).unwrap_or(-1),
-            9 => t().map(|n| f(sm::has_extended_session(raw, n))).unwrap_or(-1),
-            10 => t()
-                .map(|n| {
-                    unsafe { *num = futures::multiplier(raw, n) };
-                    3
-                })
-                .unwrap_or(-1),
-            11 => o(sm::cap_series(raw).map(String::from)),
-            12 => t().map(|n| o(futures::yahoo_contract(raw, n))).unwrap_or(-1),
-            // Exchange, base and quote joined by U+001F.
-            13 => o(sm::crypto_parts(raw).map(|(e, b, q)| format!("{e}\u{1f}{b}\u{1f}{q}"))),
-            14 => o(chartizer_core::names::market_label(raw).map(|(n, m)| format!("{n}\u{1f}{m}"))),
-            _ => -1,
-        }
-    })
-}
-
-// MARK: - Per bar and per frame
-
-/// The US stock session of a time (seconds since 1970): 0 regular, 1 pre, 2 post, 3 overnight (USSession.of).
-#[no_mangle]
-pub extern "C" fn cz_us_session(t: f64) -> i32 {
-    guarded(|| match UsSession::of(t) {
-        UsSession::Regular => 0,
-        UsSession::Pre => 1,
-        UsSession::Post => 2,
-        UsSession::Overnight => 3,
-    })
+pub extern "C" fn cz_symbol_name(raw: *const c_char) -> *mut c_char {
+    catch_unwind(|| string_out(&chartizer_core::symbols::display(text(raw)))).unwrap_or(std::ptr::null_mut())
 }
 
 // MARK: - Data
@@ -107,13 +37,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn symbols() {
-        let (mut s, mut n) = (std::ptr::null_mut(), 0.0);
+    fn symbol_names() {
         let sym = CString::new("NASDAQ:AAPL").unwrap();
-        assert_eq!(cz_symbol(1, sym.as_ptr(), 0.0, std::ptr::null(), &mut s, &mut n), 1);
+        let s = cz_symbol_name(sym.as_ptr());
         assert_eq!(unsafe { CStr::from_ptr(s) }.to_str().unwrap(), "AAPL");
         crate::cz_free(s);
-        assert_eq!(cz_symbol(0, sym.as_ptr(), 0.0, std::ptr::null(), &mut s, &mut n), -1); // no zone
-        assert_eq!(cz_symbol(99, sym.as_ptr(), 0.0, std::ptr::null(), &mut s, &mut n), -1);
     }
 }

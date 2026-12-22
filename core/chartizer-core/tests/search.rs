@@ -56,7 +56,7 @@ fn futures_names_lose_their_contract_month_as_swift_cut_it() {
 
 #[test]
 fn the_swift_search_steps_keep_swifts_order() {
-    use chartizer_core::search::{assemble, local, matches};
+    use chartizer_core::search::{local, matches};
     let m = matches("cl1!", &["CL1!".into(), "###x".into(), "CL1!".into()], now());
     assert_eq!(m.builtin.len(), 1);
     assert_eq!(m.watchlist.len(), 2);
@@ -66,10 +66,6 @@ fn the_swift_search_steps_keep_swifts_order() {
     assert_eq!(m.continuous.as_deref(), Some("6E2!"));
     assert!(matches("CL2!\n", &[], now()).continuous.is_none());
     assert!(matches(" \t ", &["A".into()], now()).watchlist.is_empty());
-    let c = chartizer_core::search::continuous_hit("6E2!", &json!({"chart": {"result": [{"meta": {"exchangeName": "CME"}}]}}), now()).unwrap();
-    assert_eq!(c.name, "6E continuous futures");
-    let out = assemble(vec![], Some(c), vec![], vec![], vec![], vec![], "6E2!");
-    assert_eq!(out[0].symbol, "6E2!");
 }
 
 /// Economic data (validation 2026-12-16: nothing found on all five): the curated FRED series by id, by `FRED:` symbol
@@ -93,11 +89,10 @@ fn economic_data_found_offline() {
     assert_eq!(matches("economics:dexjpus", &[], now()).builtin[0].symbol, "FRED:DEXJPUS");
     assert!(!search_local("FRED:", &[], now()).iter().any(|h| h.symbol == "FRED:"));
     // Each curated series charts as FRED (the symbol routes there) and names itself.
-    for (id, name, _) in FRED_SERIES {
+    for (id, _, _) in FRED_SERIES {
         let s = format!("FRED:{id}");
         assert_eq!(chartizer_core::symbols::fred_series(&s).as_deref(), Some(*id));
         assert_eq!(instrument_kind(&s, now()), "econ");
-        assert_eq!(fred_name(&s), Some(*name));
     }
     // Stocks are unaffected.
     assert!(!search_local("aapl", &[], now()).iter().any(|h| h.kind == "econ"));

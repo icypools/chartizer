@@ -28,11 +28,11 @@ fun ChartModel.refreshNames() {
             .put("futuresNames", prefs.optBoolean("watchlist.futuresNames", true)).put("full", true)
     ) ?: return
     val m = HashMap<String, String>()
-    val d = HashMap<String, String>()
+    val d = HashMap<String, Pair<String, String?>>()
     r.keys().forEach { k ->
         val o = r.optJSONObject(k) ?: return@forEach
         if (!o.isNull("subtitle")) o.optString("subtitle").takeIf { it.isNotEmpty() }?.let { m[k] = it }
-        o.optJSONObject("delay")?.optString("badge")?.takeIf { it.isNotEmpty() }?.let { d[k] = it }
+        o.optJSONObject("delay")?.let { d[k] = it.optString("badge") to if (it.isNull("color")) null else it.optString("color") }
     }
     if (m != subtitles) subtitles = m
     if (d != delays) delays = d

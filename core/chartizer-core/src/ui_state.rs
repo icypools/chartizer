@@ -281,9 +281,6 @@ fn chart_types() -> Vec<&'static str> {
 fn intervals() -> Vec<&'static str> {
     crate::Interval::ALL.iter().map(|k| k.name()).collect()
 }
-fn providers() -> Vec<&'static str> {
-    vec!["Yahoo Finance (free, unofficial)", "Tradier (real-time, needs token)"]
-}
 fn appearances() -> Vec<&'static str> {
     vec!["system", "light", "dark"]
 }
@@ -298,7 +295,7 @@ fn nv_modes() -> Vec<&'static str> {
 pub fn enum_values() -> Value {
     json!({
         "StudyKind": study_kinds(), "MovingAverage.Kind": ma_kinds(), "PriceSource": sources(), "DrawingTool": tools(),
-        "ChartType": chart_types(), "Interval": intervals(), "ProviderKind": providers(), "AppearanceMode": appearances(),
+        "ChartType": chart_types(), "Interval": intervals(), "AppearanceMode": appearances(),
         "VPStyle": vp_styles(), "NetVolumeOptions.Mode": nv_modes(),
     })
 }
@@ -339,7 +336,7 @@ static UI_STATE: T = T::Obj(&[
     ("locked", T::Bool, REQ), ("logScale", T::Bool, REQ), ("percentScale", T::Bool, REQ), ("inverted", T::Bool, REQ),
     ("autoScale", T::Bool, REQ), ("compareSymbols", T::Arr(&STR), REQ), ("drawings", T::Map(&DRAWINGS), REQ),
     ("watchlistWidth", T::Double, OPT), ("studies", T::Arr(&STUDY), OPT), ("symbol", T::Str, OPT), ("interval", T::Interval, OPT),
-    ("movingAverages", T::Arr(&AVERAGE), OPT), ("provider", T::Enum(providers), OPT), ("chartStyle", T::Lenient, OPT),
+    ("movingAverages", T::Arr(&AVERAGE), OPT), ("chartStyle", T::Lenient, OPT),
     ("theme", T::Str, OPT), ("appearance", T::Enum(appearances), OPT), ("lightTheme", T::Str, OPT), ("darkTheme", T::Str, OPT),
     ("zoom", T::Map(&DOUBLE), OPT), ("volume", T::Bool, OPT),
 ]);

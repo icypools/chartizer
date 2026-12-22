@@ -132,15 +132,3 @@ struct SettingRow<Content: View>: View {
         #endif
     }
 }
-
-/// A column of settings: a VStack on the Mac, and on the phone a Group, so each control is its own Form row.
-struct FormStack<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        #if os(iOS)
-        Group { content }
-        #else
-        VStack(alignment: .leading, spacing: 6) { content }
-        #endif
-    }
-}

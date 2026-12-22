@@ -474,8 +474,8 @@ public sealed partial class MainWindow
                     Cell(new Border
                     {
                         CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center,
-                        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(38, 0xFF, 0x98, 0x00)),
-                        Child = new TextBlock { Text = Fw("special"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = HexBrush("#FF9800") },
+                        Background = new SolidColorBrush(((SolidColorBrush)Of("mark")).Color) { Opacity = 0.15 },
+                        Child = new TextBlock { Text = Fw("special"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Of("mark") },
                     }, r + 1, 2);
             }
             stack.Children.Add(Card(CardTitle(Fw("recent")), recent));
