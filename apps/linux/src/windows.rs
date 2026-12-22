@@ -198,9 +198,10 @@ pub fn layouts_changed(from: &Shared) {
 /// The watchlists changed in one tab: the others show them too.
 pub fn lists_changed(from: &Shared) {
     for (s, u) in others(from) {
+        // At once: an undo step may be measured before they are drawn.
         let f = from.borrow().lists.clone();
+        s.borrow_mut().lists = f;
         glib::idle_add_local_once(move || {
-            s.borrow_mut().lists = f;
             crate::fill_list(&s, &u);
             crate::lists::rebuild_menu(&s, &u);
             crate::lists::rebuild_tabs(&s, &u);

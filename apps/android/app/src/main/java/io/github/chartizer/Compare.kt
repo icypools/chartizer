@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import kotlinx.coroutines.MainScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -33,12 +34,14 @@ fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.p
 val swatches: List<String> by lazy { moveColors.optJSONArray("swatches")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList() }
 
 /** Adds a compare symbol or formula and fetches its bars off the main thread; the reason when the core refuses it. */
-fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.CoroutineScope): String? {
+fun ChartModel.addCompare(sym: String, demo: Boolean): String? {
     val r = ask("addCompare", "symbol" to sym) ?: return null
     if (!r.optBoolean("added")) return if (r.isNull("problem")) null else r.optString("problem")
     afterSettingsChange()
-    scope.launch {
-        Ci.io { loadChart(handle, "", "", demo, "compares") }
+    val h = handle
+    // (The screen it was picked on may close.)
+    MainScope().launch {
+        Ci.io { loadChart(h, "", "", demo, "compares") }
         afterSettingsChange()
     }
     return null
@@ -47,12 +50,11 @@ fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.
 /** The Compare dialog: a symbol or formula field with suggestions, and the compares with remove buttons. */
 @Composable
 fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var why by remember { mutableStateOf<String?>(null) }
     val view = searchView(model, text)
     val list = model.compares.optJSONArray("compares").objects()
-    fun add(sym: String) { why = model.addCompare(sym, demo, scope); if (why == null) text = "" }
+    fun add(sym: String) { why = model.addCompare(sym, demo); if (why == null) text = "" }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("compare")) },

@@ -131,7 +131,7 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
         crate::options::refresh();
     }
     // What came in is no edit of the person's, and older steps keep it.
-    chartizer_ffi::call(&json!({"fn": "syncShown"}));
+    chartizer_ffi::call(&json!({"fn": "syncShown", "names": names}));
     for (s, _) in crate::windows::all() {
         crate::undo::rebase(&s);
     }

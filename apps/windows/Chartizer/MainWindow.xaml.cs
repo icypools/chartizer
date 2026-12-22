@@ -307,19 +307,24 @@ public sealed partial class MainWindow : Window
     private bool drawDemoDone;
     private bool screenshotScheduled;
 
+    /// <summary>Counts the symbols and timeframes picked in the window.</summary>
+    private int pickToken;
+
     private async void Load(string? symbol, string? interval)
     {
         var token = ++loadToken;
         shownLegendRows = null;
         Legend.Text = (string?)Call(new { fn = "windowTitle", symbol = symbol ?? Native.Symbol(chart), interval = interval ?? Native.Interval(chart) })?["loading"] ?? "";
+        var picked = symbol != null || interval != null;
+        var pick = picked ? ++pickToken : 0;
         var h = chart;
         var part = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (part.Stale) return;
         var at = cells.IndexOf(h);
         RestoreZoom(at);
-        // Linked charts follow the one that changed, which may no longer be the active one.
-        if (at >= 0 && (symbol != null || interval != null)) EditWindow(new JsonObject { ["op"] = "follow", ["cell"] = at });
+        // Linked charts follow the one that changed, which may no longer be the active one; a later pick in the window wins.
+        if (at >= 0 && picked && pick == pickToken) EditWindow(new JsonObject { ["op"] = "follow", ["cell"] = at });
         // Another chart of the grid was made the active one: this one is done, the header and panels are the other's.
         if (h != chart)
         {
@@ -367,9 +372,19 @@ public sealed partial class MainWindow : Window
     /// itself); gone once they do.</summary>
     private void ShowLoadError(IntPtr h, Native.Loaded part)
     {
-        if (h != chart || !part.Bars) return;
-        Error.Message = part.Error ?? "";
-        Error.IsOpen = part.Error != null && Cmd(new { cmd = "viewTimes" })?["start"] != null;
+        if (!part.Bars) return;
+        if (part.Error != null && cells.Contains(h)) failed[h] = part.Error;
+        else failed.Remove(h);
+        if (h == chart) ShowFailed();
+    }
+
+    /// <summary>Each chart's reason, until its bars come.</summary>
+    private readonly Dictionary<IntPtr, string> failed = new();
+
+    private void ShowFailed()
+    {
+        Error.Message = failed.GetValueOrDefault(chart) ?? "";
+        Error.IsOpen = Error.Message.Length > 0 && Cmd(new { cmd = "viewTimes" })?["start"] != null;
     }
 
     private void Canvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)

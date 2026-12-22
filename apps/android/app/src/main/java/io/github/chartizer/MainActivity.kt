@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import kotlinx.coroutines.MainScope
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -179,21 +180,36 @@ class ChartModel(dark: Boolean, val filesDir: File) {
      *  keeping the view. */
     private var reloadAsked = false
     suspend fun reloadIfStale() {
-        if (loading || reloadAsked) return
+        if (loading || reloadAsked) { reloadMissed = true; return }
         reloadAsked = true
         try {
-            for (h in cells.toList()) {
-                val r = Ci.io { loadChart(h, "", "", false, "due") }
-                if (r.stale) continue
-                took(h, r)
-                refresh()
-                loadRest(h, r.more)
-            }
+            do {
+                reloadMissed = false
+                for (h in cells.toList()) {
+                    val r = Ci.io { loadChart(h, "", "", false, "due") }
+                    if (r.stale) continue
+                    took(h, r)
+                    refresh()
+                    loadRest(h, r.more)
+                }
+            } while (reloadMissed)
         } finally { reloadAsked = false }
     }
 
+    /** `reloadIfStale` was asked during a load: looked at once that is over. */
+    private var reloadMissed = false
+    /** Counts the symbols and timeframes picked. */
+    private var picks = 0
+
     suspend fun load(symbol: String?, iv: String?, demo: Boolean) {
+        try { loadActive(symbol, iv, demo) } catch (e: kotlinx.coroutines.CancellationException) { loading = false; throw e }
+        if (reloadMissed && !loading && !demo) MainScope().launch { reloadIfStale() }
+    }
+
+    private suspend fun loadActive(symbol: String?, iv: String?, demo: Boolean) {
         loading = true
+        val picked = symbol != null || iv != null
+        val pick = if (picked) ++picks else 0
         if (symbol != null) selectedSeries = null
         if (iv != null) interval = iv
         val h = handle
@@ -203,8 +219,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         took(h, r)
         val at = cells.indexOf(h)
         restoreZoom(at, h)
-        // Linked charts follow the one that changed, which may no longer be the active one.
-        if (at >= 0 && (symbol != null || iv != null)) editWindow(JSONObject().put("op", "follow").put("cell", at))
+        // Linked charts follow the one that changed, which may no longer be the active one; a later pick wins.
+        if (at >= 0 && picked && pick == picks) editWindow(JSONObject().put("op", "follow").put("cell", at))
         // Another chart was made the active one: this one is done, the header is the other's.
         if (h != handle) {
             loading = false

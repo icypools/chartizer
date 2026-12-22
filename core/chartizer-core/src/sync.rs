@@ -350,8 +350,36 @@ pub(crate) fn keep_local_only(remote: &str, local: Option<&str>, keys: &[&str]) 
 
 /// `text`, made from `base`, with what a sync has changed since (`synced`) merged in; None when that changes nothing.
 pub fn rebased(name: &str, base: Option<&str>, synced: &str, text: &str) -> Option<String> {
-    let v = Versions { local: Some(text.into()), remote: Some(synced.into()), base: base.map(String::from), local_newer: true };
+    let (base, text) = same_items(base, synced, text);
+    let v = Versions { local: Some(text), remote: Some(synced.into()), base, local_newer: true };
     plan(name, &v).ok()?.local
+}
+
+/// `base` and `text` with the ids a first sync gave this device's items (`merge_by_id`: an item takes the id of the
+/// folder's of the same name): an id `synced` no longer has, for an item it has by name under one `base` hasn't.
+fn same_items(base: Option<&str>, synced: &str, text: &str) -> (Option<String>, String) {
+    fn items(v: &Value) -> Vec<(String, &str, &str)> {
+        let lists: Vec<(String, &Value)> = match v {
+            Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), v)).collect(),
+            v => vec![(String::new(), v)],
+        };
+        lists.into_iter().flat_map(|(k, l)| l.as_array().into_iter().flatten().filter_map(move |x| Some((k.clone(), x["id"].as_str()?, x["name"].as_str()?)))).collect()
+    }
+    let (mut b, mut t) = (base.unwrap_or("").to_string(), text.to_string());
+    if let (Ok(was), Ok(now)) = (serde_json::from_str::<Value>(&b), serde_json::from_str::<Value>(synced)) {
+        let (was, now) = (items(&was), items(&now));
+        for (k, id, name) in was.iter().filter(|w| !now.iter().any(|n| n.1 == w.1)) {
+            if let Some((_, new, _)) = now.iter().find(|n| n.0 == *k && n.2 == *name && !was.iter().any(|w| w.1 == n.1)) {
+                let (from, to) = (json_text(id), json_text(new));
+                (b, t) = (b.replace(&from, &to), t.replace(&from, &to));
+            }
+        }
+    }
+    (base.map(|_| b), t)
+}
+
+fn json_text(s: &str) -> String {
+    Value::from(s).to_string()
 }
 
 /// The three-way sync of one file, as CloudSync.syncNow: unchanged on both sides (base refreshed); changed in the
@@ -362,13 +390,15 @@ pub fn plan(name: &str, v: &Versions) -> Result<Plan, String> {
     // A copy that doesn't read (half written, cut short) is never taken, sent or merged: nothing is written until it
     // is whole again, so neither side's good copy is replaced by it. A damaged base only loses the merge's memory.
     let json = |t: &str| serde_json::from_str::<Value>(t).is_ok();
-    if v.local.as_deref().is_some_and(|t| !json(t)) {
+    // (A blank file is none, as in userfile.rs `load`.)
+    let local = v.local.as_deref().filter(|t| !t.trim().is_empty());
+    if local.is_some_and(|t| !json(t)) {
         return Err(format!("{name}: this device's copy doesn't read, so it isn't synced"));
     }
     if v.remote.as_deref().is_some_and(|t| !json(t)) {
         return Err(format!("{name}: the sync folder's copy doesn't read, so it isn't taken"));
     }
-    let (l, r) = (v.local.as_deref(), v.remote.as_deref());
+    let (l, r) = (local, v.remote.as_deref());
     let b = v.base.as_deref().filter(|t| json(t));
     let (lr, lb, rb) = (same_shared(l, r, keys), same_shared(l, b, keys), same_shared(r, b, keys));
     let mut p = Plan::default();
@@ -455,6 +485,18 @@ pub fn base_dir(local_dir: &Path) -> PathBuf {
 
 fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
+}
+
+/// The text of a shared file that is there but couldn't be read (a cloud app has it locked, or it isn't downloaded and
+/// the computer is offline): it reads as damaged, so it is told and left alone, never taken for missing.
+pub const UNREADABLE: &str = "unreadable";
+
+fn read_shared(p: &Path) -> Option<String> {
+    match std::fs::read_to_string(p) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some(UNREADABLE.into()),
+    }
 }
 
 /// The whole sync in one file (`export_bundle`'s document), kept in the folder next to `FILES`: on a phone most cloud
@@ -650,7 +692,7 @@ pub fn sync_folder(dev: &Device, folder: &Path) -> Report {
     if let Err(e) = setup {
         return Report { error: Some(e.to_string()), ..Default::default() };
     }
-    let at = |n: &str| (read(&folder.join(n)), modified(&folder.join(n)));
+    let at = |n: &str| (read_shared(&folder.join(n)), modified(&folder.join(n)));
     let shared: Shared = FILES.iter().map(|(n, _)| (n.to_string(), at(n))).collect();
     let mut write = |n: &str, t: &str| write_remote(&folder.join(n), t);
     let first = pass_files(dev, &dev.base, &shared, Some(&mut write));
@@ -914,11 +956,24 @@ pub fn import_dir(dir: &Path, text: &str, own_names: bool) -> Result<Vec<String>
     let mut changed = vec![];
     for (name, remote) in files {
         let p = dir.join(if own_names { &name } else { local_name(&name) });
-        let local = crate::userfile::read(&p);
-        let Some(merged) = import_file(&name, local.as_deref(), &remote).map_err(|e| e.to_string())? else { continue };
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        crate::userfile::save(&p, &merged).map_err(|e| e.to_string())?;
-        changed.push(name);
+        // Written as a sync's (the app reads it back in), again when something was saved here meanwhile.
+        let mut tries = 0;
+        loop {
+            let local = crate::userfile::read(&p);
+            let Some(merged) = import_file(&name, local.as_deref(), &remote).map_err(|e| e.to_string())? else { break };
+            if crate::userfile::replace(&p, local.as_deref(), &merged).map_err(|e| e.to_string())? {
+                changed.push(name);
+                break;
+            }
+            tries += 1;
+            if tries == 5 {
+                return Err(format!("{name}: this device's copy doesn't read, so it is left as it is"));
+            }
+        }
+    }
+    if !changed.is_empty() {
+        crate::userfile::bump();
     }
     Ok(changed)
 }

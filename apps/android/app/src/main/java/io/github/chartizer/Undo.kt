@@ -10,6 +10,7 @@ import org.json.JSONObject
 private fun ChartModel.edit(command: String, redo: Boolean = false): JSONObject? {
     val state = JSONObject().put("localDir", filesDir.path).put("writeFiles", true).put("watchlists", watchlistJson)
         .put("grid", JSONObject().put("active", active).put("cells", cells.size))
+    if (command == "undo_edit" || command == "redo_edit") state.put("window", windowCall(JSONObject().put("op", "snapshot")).opt("result"))
     val q = JSONObject().put("command", command).put("args", JSONObject().put("redo", redo)).put("state", state)
     val r = locked { Core.take(Core.lib.cz_control(handle, q.toString())) }?.let { runCatching { JSONObject(it) }.getOrNull() }
     r?.optJSONObject("result")?.takeIf { it.has("can_undo") }?.let { canUndo = it.optBoolean("can_undo"); canRedo = it.optBoolean("can_redo") }
@@ -48,6 +49,8 @@ private suspend fun ChartModel.takeChanges(answer: JSONObject?, demo: Boolean) {
     val files = changes.optJSONArray("files")
     reloadSynced((0 until (files?.length() ?: 0)).map { files!!.getString(it) }.toSet())
     selectedSeries = null
+    // An applied layout undone: the grid and every chart as they were.
+    changes.optJSONObject("window")?.let { editWindow(JSONObject().put("op", "restore").put("snapshot", it), note = false) }
     afterSettingsChange()
     if (changes.optBoolean("reload")) load(null, null, demo)
     else if (changes.optBoolean("extras")) { val h = handle; Ci.io { loadChart(h, "", "", demo, "extras") }; afterSettingsChange() }

@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import kotlinx.coroutines.MainScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -49,19 +50,19 @@ fun ChartModel.listMenu(menu: String, about: JSONObject = JSONObject()): JSONArr
 /** Runs a watchlist menu's item for the `about` row, section or list: what it does is the core's answer (list_ui.rs
  *  `run`), given back for what only the caller can do ("panel": "search", "done"). `open` shows a symbol on the
  *  chart's screen. */
-fun ChartModel.runListItem(id: String, about: JSONObject, scope: CoroutineScope, open: (String) -> Unit): JSONObject {
+fun ChartModel.runListItem(id: String, about: JSONObject, open: (String) -> Unit): JSONObject {
     val r = listCall("listRun", about.put("id", id).put("charted", Core.take(Core.lib.cz_chart_symbol(handle))))
     r.optString("problem").takeIf { it.isNotEmpty() }?.let { notice = it }
     r.optJSONObject("edit")?.let { e -> r.optJSONObject("ask")?.let { listAsk = it to e } ?: editList(e) }
     r.optJSONObject("flag")?.let { flagEdit(it) }
     r.optString("toggle").takeIf { it.isNotEmpty() }?.let { toggleCollapsed(it) }
-    r.optString("compare").takeIf { it.isNotEmpty() }?.let { notice = addCompare(it, demoMode, scope) }
+    r.optString("compare").takeIf { it.isNotEmpty() }?.let { notice = addCompare(it, demoMode) }
     r.optString("open").takeIf { it.isNotEmpty() }?.let(open)
     val show = r.optString("show").takeIf { it.isNotEmpty() }
     when (r.optString("panel")) {
         "portfolio" -> { portfoliosRequested = if (show == null) "new" else "open"; show?.let(open) }
         "flagColors" -> flagColorsShown = true
-        else -> if (show != null) scope.launch { load(show, null, demoMode) }
+        else -> if (show != null) MainScope().launch { load(show, null, demoMode) }   // (The screen it was picked on may close.)
     }
     return r
 }
@@ -93,7 +94,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     var tabMenu by remember { mutableStateOf<String?>(null) }
     /** The item picked in the menu of the `about` row, section or list. */
     fun run(id: String, vararg about: Pair<String, String>) {
-        val r = model.runListItem(id, JSONObject().apply { about.forEach { (k, v) -> put(k, v) } }, undoScope, open)
+        val r = model.runListItem(id, JSONObject().apply { about.forEach { (k, v) -> put(k, v) } }, open)
         if (r.optString("panel") == "search") adding = true
     }
 
@@ -111,7 +112,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         CoreMenuItems(
                             remember(model.listView, model.canUndo, model.canRedo) { model.listMenu("lists", JSONObject().put("choices", true).put("undo", model.canUndo).put("redo", model.canRedo)) },
                             close = { listMenu = false },
-                            run = { id -> if (id == "undo" || id == "redo") undoScope.launch { model.undoRedo(id, model.demoMode) } else run(id) },
+                            run = { id -> if (id == "undo" || id == "redo") MainScope().launch { model.undoRedo(id, model.demoMode) } else run(id) },
                         )
                     }
                 }
@@ -195,7 +196,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
         }
     }
     if (model.flagColorsShown) FlagColorsDialog(model) { model.flagColorsShown = false }
-    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> model.runListItem("add:${model.listId}|${sec ?: ""}", JSONObject().put("symbol", sym), undoScope, open) }
+    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> model.runListItem("add:${model.listId}|${sec ?: ""}", JSONObject().put("symbol", sym), open) }
     model.listAsk?.let { (ask, edit) ->
         NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = { model.listAsk = null }) { name -> model.editList(edit.put("name", name)) }
     }

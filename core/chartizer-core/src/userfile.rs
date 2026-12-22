@@ -264,23 +264,41 @@ pub fn read(path: &Path) -> Option<String> {
 /// sync wrote. A save meanwhile is merged with it, or the app's older copy would delete what the sync brought.
 static UNREAD: Mutex<Option<std::collections::HashMap<PathBuf, (Option<String>, String)>>> = Mutex::new(None);
 
-/// The app has what the last sync brought in memory now: each such file's sync name, what the app had before and what
-/// the sync wrote.
-pub fn shown() -> Vec<(&'static str, Option<String>, String)> {
-    let all = UNREAD.lock().unwrap().take().unwrap_or_default();
-    all.into_iter().filter_map(|(p, (from, synced))| Some((sync_name(p.file_name()?.to_str()?)?, from, synced))).collect()
+/// Each write of a sync the app doesn't show yet (`shown`): the file, its text before and after. A save doesn't touch it.
+static BROUGHT: Mutex<Vec<(PathBuf, Option<String>, String)>> = Mutex::new(Vec::new());
+
+/// The app has these files (by name; None: every one) in memory as they are now: what syncs changed in them since the
+/// last call, in order, as their sync name and the text before and after.
+pub fn shown(names: Option<&[String]>) -> Vec<(&'static str, Option<String>, String)> {
+    let read = |p: &Path| names.is_none_or(|n| p.file_name().and_then(|f| f.to_str()).is_some_and(|f| n.iter().any(|x| x == f)));
+    if let Some(u) = UNREAD.lock().unwrap().as_mut() {
+        u.retain(|p, _| !read(p));
+    }
+    let mut all = BROUGHT.lock().unwrap();
+    let (out, left) = std::mem::take(&mut *all).into_iter().partition(|b| read(&b.0));
+    *all = left;
+    out.into_iter().filter_map(|(p, from, synced): (PathBuf, _, _)| Some((sync_name(p.file_name()?.to_str()?)?, from, synced))).collect()
 }
 
 /// A sync's write of a local file: `text` in the place of `was`, the text it was made from. False, and nothing
-/// written, when the file has changed since.
+/// written, when the file has changed since; an error when it is there and can't be read.
 pub fn replace(path: &Path, was: Option<&str>, text: &str) -> std::io::Result<bool> {
     let mut unread = UNREAD.lock().unwrap();
-    if std::fs::read_to_string(path).ok().as_deref() != was {
+    let now = match std::fs::read_to_string(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    // (A blank file is none, as in `load`.)
+    let some = |t: Option<&str>| t.filter(|t| !t.trim().is_empty()).map(String::from);
+    let was = some(was);
+    if some(now.as_deref()) != was {
         return Ok(false);
     }
     crate::sync::write_atomic(path, text)?;
     let all = unread.get_or_insert_with(Default::default);
-    let from = all.remove(path).map_or_else(|| was.map(String::from), |u| u.0);
+    let from = all.remove(path).map_or_else(|| was.clone(), |u| u.0);
+    BROUGHT.lock().unwrap().push((path.to_path_buf(), was, text.to_string()));
     all.insert(path.to_path_buf(), (from, text.to_string()));
     Ok(true)
 }
@@ -332,7 +350,7 @@ fn notice(text: String) {
     bump();
 }
 
-fn bump() {
+pub(crate) fn bump() {
     *EVENTS.lock().unwrap_or_else(|e| e.into_inner()) += 1;
     EVENT.notify_all();
 }

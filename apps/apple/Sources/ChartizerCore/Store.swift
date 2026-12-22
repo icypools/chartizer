@@ -288,7 +288,7 @@ final class Store {
         didSet {
             guard oldValue != extendedHours else { return }
             LocalPrefs.shared.set(extendedHours, forKey: "chart.eth")
-            for f in cellFeeds.values where f.interval?.isIntraday == true { f.forget() }
+            for f in cellFeeds.values where f.interval?.isIntraday != false { f.forget() }
             refreshFeeds()
             if interval.isIntraday { Task { await loadBars() } }
         }
@@ -486,6 +486,8 @@ final class Store {
             if p.settled { error = p.error; Self.drawTestRanges(self, sym, barStore) }
             for (s, b) in p.compares where compareSymbols.contains(s) && compareBars[s] != b { compareBars[s] = b }
             if loading, p.settled { loading = false }
+            // Tried again when the core says, not at the refresh planned before it failed.
+            if p.settled, p.error != nil { wakeRefresh() }
             return true
         }
         if loading, sym == selectedSymbol, iv == interval { loading = false }
@@ -680,6 +682,7 @@ final class Store {
         if inverted != u.inverted { inverted = u.inverted }
         if autoScale != u.autoScale { autoScale = u.autoScale }
         if percentScale != u.percentScale { percentScale = u.percentScale }
+        percentFromCompare = u.percentFromCompare == true
         if drawings != u.drawings { drawings = u.drawings }
         if let v = u.studies, studies != v { studies = v }
         if volumeOn != (u.volume ?? true) { volumeOn = u.volume ?? true }
@@ -713,11 +716,19 @@ final class Store {
         uiSaveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
+            self?.uiSaveTask = nil
             self?.saveUIStateNow()
             // The live chart's cell too: on launch it is read back from windows.json, so a change saved only to
             // settings.json was lost if the app didn't quit normally.
             self?.saveGridNow()
         }
+    }
+
+    func saveWaitingUIState() {
+        guard let t = uiSaveTask else { return }
+        t.cancel(); uiSaveTask = nil
+        saveUIStateNow()
+        saveGridNow()
     }
 
     /// The person's "Reset to Defaults": the core's reset, and the grid, the zooms, sync and every broker (Settings turns

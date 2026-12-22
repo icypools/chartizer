@@ -439,6 +439,10 @@ fn show(state: &Shared, ui: &Rc<Ui>, done: &Done) {
     }
     if let Some(p) = &done.prefs {
         crate::prefs::write_keys(p);
+        if p["chart.eth"].is_boolean() {
+            // Every window's charts take the hours; hidden parts and order are the active chart's.
+            crate::prefs::apply_all(state, &json!({"chart.eth": p["chart.eth"]}));
+        }
         settings::save(state);
     }
     let a = state.borrow().grid.active;

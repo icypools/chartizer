@@ -74,7 +74,9 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
             let (was, extra, is) = with_desk(id, |d| (d.snapshot(), d.act(v, now(), chartizer_core::watchlist::new_id), d.snapshot()));
             let mut out = with_desk(id, |d| d.view(v["have"].as_str(), now()));
             // The strategy as it was, when this changed it: a step to undo.
-            if was != is && !matches!(v["op"].as_str(), Some("open" | "close") | None) {
+            if matches!(v["op"].as_str(), Some("open" | "close") | None) {
+                crate::control::builder_moved(id, &was, &is);
+            } else if was != is {
                 out["was"] = was;
             }
             for (k, x) in extra {
@@ -84,7 +86,9 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
         }
         "optionsLoad" => {
             let r = crate::swift_data::route_setup(v);
+            let was = with_desk(id, |d| d.snapshot());
             load_desk(id);
+            crate::control::builder_moved(id, &was, &with_desk(id, |d| d.snapshot()));
             crate::swift_data::route_reply(json!({}), r)
         }
         "optionsWords" => json!({"words": ov::words(v["phone"] == true, 100.0), "presets": ov::presets_json()}),

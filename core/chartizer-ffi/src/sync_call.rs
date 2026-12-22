@@ -60,10 +60,18 @@ fn arrived(place: &Path) -> bool {
 static LAST_PASS: Mutex<(u64, Option<Instant>)> = Mutex::new((0, None));
 
 /// The saves there had been when the pass under way started: one made during it is due after it.
-static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// (`NONE`: no pass is under way.)
+static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(NONE);
+const NONE: u64 = u64::MAX;
 
 fn pass_started() {
     STARTED.store(userfile::events(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The pass under way is over, or couldn't start.
+fn pass_done() {
+    let n = STARTED.swap(NONE, std::sync::atomic::Ordering::Relaxed);
+    pass_ended(if n == NONE { userfile::events() } else { n });
 }
 
 /// `saves`: how many the pass has synced.
@@ -116,11 +124,13 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>)
     }
 }
 
-/// The shared place's files as the app read them: `{name: {"text": or null, "modified": ms since 1970}}`.
+/// The shared place's files as the app read them: `{name: {"text": or null, "modified": ms since 1970,
+/// "unread"?: it is there but couldn't be read}}`.
 fn shared(v: &Value) -> Option<sync::Shared> {
     Some(v.as_object()?.iter().map(|(k, x)| {
         let t = SystemTime::UNIX_EPOCH + Duration::from_millis(x["modified"].as_f64().unwrap_or(0.0).max(0.0) as u64);
-        (k.clone(), (x["text"].as_str().map(String::from), t))
+        let text = if x["unread"] == true { Some(sync::UNREADABLE) } else { x["text"].as_str() };
+        (k.clone(), (text.map(String::from), t))
     }).collect())
 }
 
@@ -146,7 +156,7 @@ fn apple(f: &str, v: &Value) -> Value {
     if f == "syncPassDone" {
         let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == base);
         let e = pending.filter(|_| !v["failed"].is_string()).and_then(|(_, p)| sync::save_bases(&p.bases).err());
-        pass_ended(STARTED.load(std::sync::atomic::Ordering::Relaxed));
+        pass_done();
         return e.map(|e| json!({"failed": e.to_string()})).unwrap_or(json!({}));
     }
     pass_started();
@@ -212,9 +222,11 @@ pub fn call(v: &Value) -> Value {
         let place = v["place"].as_str().map(String::from).or_else(picked).filter(|p| p.starts_with('/') || Path::new(p).is_absolute());
         return wait(SETTLE, EVERY, LOOK, place.as_deref().map(Path::new));
     }
-    // The app has read what a pass (or an import) changed: later saves are its own again, and older undo steps keep it.
+    // The app has read these files (`names`) after a pass or an import changed them: later saves are its own again, and
+    // older undo steps keep what came in.
     if f == "syncShown" {
-        crate::control::synced(&userfile::shown());
+        let names: Vec<String> = v["names"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
+        crate::control::synced(&userfile::shown(Some(&names)));
         return json!({});
     }
     if f == "syncOverlay" {
@@ -305,9 +317,10 @@ pub fn call(v: &Value) -> Value {
             s["changes"] = json!(rep.changes);
             feeds_follow(&dir, &rep.reload);
             s["reload"] = json!(rep.reload);
-            pass_ended(STARTED.load(std::sync::atomic::Ordering::Relaxed));
-            if let Some(w) = out_writes {
-                s["writeRemote"] = w;
+            match out_writes {
+                // (`syncCommit` ends it.)
+                Some(w) => s["writeRemote"] = w,
+                None => pass_done(),
             }
             s
         }
@@ -323,7 +336,7 @@ pub fn call(v: &Value) -> Value {
             }
             st.finish(&rep, sync::now_secs());
             let _ = keep(&st).save(&dir);
-            pass_ended(STARTED.load(std::sync::atomic::Ordering::Relaxed));
+            pass_done();
             status(&dir, &st)
         }
         other => json!({"error": format!("unknown fn {other}")}),

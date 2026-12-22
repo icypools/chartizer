@@ -46,7 +46,6 @@ fun ChartModel.searchChoice(q: String, view: JSONObject): String? {
  */
 @Composable
 fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Modifier = Modifier, onView: (JSONObject) -> Unit, onDone: (String?) -> Unit) {
-    val scope = rememberCoroutineScope()
     val view = searchView(model, query)
     val hits = remember(view) { view.optJSONArray("hits").objects() }
     val searching = !view.optBoolean("done")
@@ -97,11 +96,11 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                                 }
                                 DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
                                     CoreMenuItems(add.optJSONArray("items") ?: JSONArray(), close = { adding = false }, run = { id ->
-                                        if (model.runListItem(id, JSONObject().put("symbol", sym), scope, open = {}).optBoolean("done")) onDone(null)
+                                        if (model.runListItem(id, JSONObject().put("symbol", sym), open = {}).optBoolean("done")) onDone(null)
                                     })
                                 }
                             }
-                            IconButton(onClick = { model.notice = model.addCompare(sym, demo, scope); onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
+                            IconButton(onClick = { val why = model.addCompare(sym, demo); model.notice = why; if (why == null) onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
                         }
                     },
                 )

@@ -325,7 +325,7 @@ struct ThemePicker: View {
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
             do {
-                _ = try store.editTheme("themeImport", ["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)])
+                editing = try store.editTheme("themeImport", ["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)])
                 importError = nil
             } catch { importError = error.localizedDescription }
         }

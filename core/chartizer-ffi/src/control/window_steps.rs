@@ -52,8 +52,10 @@ pub fn note_windows(before: &Value, after: &Value, target: &str, mark: usize) {
     push(undo_mark() > mark, steps);
 }
 
-/// The zoom or price scale of a chart other than the active one changed (`before`: the core's snapshot of it).
+/// The zoom or price scale of a chart other than the active one changed (`before`: the core's snapshot of it, of which
+/// only those are put back: the rest may have changed since, by a sync too).
 pub fn note_cell(id: &str, cell: usize, before: &Value) {
+    let before = json!({"options": before["options"], "view": before["view"], "range": before["range"]});
     push(false, vec![json!({"kind": "cell", "id": id, "cell": cell, "before": before})]);
 }
 

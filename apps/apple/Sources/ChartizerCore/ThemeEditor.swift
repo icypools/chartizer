@@ -32,7 +32,12 @@ struct ThemeEditor: View {
                         .buttonStyle(.borderless)
                     Spacer()
                     Menu {
-                        Button(CustomTheme.word("duplicate")) { if let copy = try? store.editTheme("themeDuplicate", ["id": id]) { open(copy) } }
+                        Button(CustomTheme.word("duplicate")) {
+                            guard let copy = try? store.editTheme("themeDuplicate", ["id": id]) else { return }
+                            // Back to the person's appearance, which the copy's editor starts from.
+                            if let a = savedAppearance { savedAppearance = nil; store.appearance = a }
+                            open(copy)
+                        }
                         Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t.id)); exporting = true }
                         Button(CustomTheme.word("reset")) { confirmReset = true }
                         Divider()

@@ -166,7 +166,11 @@ import SwiftUI
         let url = { (n: String) in one ? at : at.appendingPathComponent(n) }
         var remote: [String: Any] = [:]
         for n in one ? [bundle] : files + [bundle] {
-            guard let d = coordinatedRead(url(n)) else { continue }
+            guard let d = coordinatedRead(url(n)) else {
+                // There, but not to be read now (not downloaded and offline): left alone, not taken for missing.
+                if exists(url(n)) { remote[n] = ["unread": true] }
+                continue
+            }
             remote[n] = ["text": String(decoding: d, as: UTF8.self), "modified": max(0, modified(url(n)).timeIntervalSince1970 * 1000)] as [String: Any]
         }
         guard let p = RustCore.call("syncPass", ["local": localDir.path, "base": baseDir.path, "place": at.path, "remote": remote, "fileOnly": one]) else {
@@ -178,6 +182,11 @@ import SwiftUI
         } catch { failed = error.localizedDescription }
         let done = RustCore.call("syncPassDone", ["base": baseDir.path, "failed": failed ?? NSNull()])
         return (p["changes"] as? [String] ?? [], Set(p["reload"] as? [String] ?? []), failed ?? done?["failed"] as? String ?? p["failed"] as? String)
+    }
+
+    nonisolated private static func exists(_ u: URL) -> Bool {
+        let placeholder = u.deletingLastPathComponent().appendingPathComponent(".\(u.lastPathComponent).icloud")
+        return [u, placeholder].contains { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     nonisolated private static func modified(_ u: URL) -> Date {
@@ -249,9 +258,11 @@ import SwiftUI
 extension Store {
     /// Reads synced files back in after a merge brought in changes from another device.
     func reloadSynced(_ names: Set<String>) {
+        // A change still waiting to be saved goes in with what came (userfile.rs `save`), before the file is read.
+        saveWaitingUIState()
         // What came in is no edit of the person's, and older steps keep it.
         takingSync = true
-        defer { takingSync = false; _ = RustCore.call("syncShown", [:]) }
+        defer { takingSync = false; _ = RustCore.call("syncShown", ["names": Array(names)]) }
         if names.contains("watchlists.json"), let w = LocalWatchlists.load() {
             if watchlists != w.lists { watchlists = w.lists }
             if let id = selectedListID, !w.lists.contains(where: { $0.id == id }) { selectedListID = w.lists.first?.id }

@@ -36,17 +36,29 @@ public sealed partial class MainWindow
     private void SaveChartSettings()
     {
         // Another window's charts are kept with its grid (chart.json is the first window's chart).
-        if (!IsMainWindow) { SaveGrid(); NoteEdit(); return; }
         Directory.CreateDirectory(ConfigDir);
+        if (!IsMainWindow)
+        {
+            // The zooms are every window's.
+            if (zoomNoted != null) WriteChartFile(new JsonObject { ["zoom"] = zoomNoted.DeepClone() }, ReadUser(ChartSettingsPath) ?? "");
+            SaveGrid();
+            NoteEdit();
+            return;
+        }
         // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
         var file = ReadUser(ChartSettingsPath) ?? "";
         var value = Cmd(new { cmd = "settings" }) as JsonObject ?? new JsonObject();
         value["zoom"] = ZoomJson(file);
-        var merged = Native.Call(new JsonObject { ["fn"] = "syncOverlay", ["file"] = file, ["value"] = value }.ToJsonString());
-        WriteUser(ChartSettingsPath, (string?)JsonNode.Parse(merged)?["text"] ?? "{}");
+        WriteChartFile(value, file);
         // chart.json is the active chart: the others, and what this one looks like among them, are the grid's.
         if (cells.Count > 1) SaveGrid();
         NoteEdit();
+    }
+
+    private static void WriteChartFile(JsonObject value, string file)
+    {
+        var merged = Native.Call(new JsonObject { ["fn"] = "syncOverlay", ["file"] = file, ["value"] = value }.ToJsonString());
+        WriteUser(ChartSettingsPath, (string?)JsonNode.Parse(merged)?["text"] ?? "{}");
     }
 
     private readonly TextBox indicatorSearch = new() { PlaceholderText = W("searchIndicators") };

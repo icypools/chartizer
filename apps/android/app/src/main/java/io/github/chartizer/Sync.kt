@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import org.json.JSONArray
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -166,7 +167,7 @@ fun ChartModel.reloadSynced(names: Set<String>) {
     // layouts.json is read when the layouts menu opens.
     refresh()
     // What came in is no edit of the person's, and older steps keep it.
-    callJson(JSONObject().put("fn", "syncShown"))
+    callJson(JSONObject().put("fn", "syncShown").put("names", JSONArray(names)))
     rebaseEdits()
 }
 

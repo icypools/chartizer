@@ -90,7 +90,7 @@ public sealed partial class MainWindow
         }
         if (names.Contains("prefs.json") || names.Contains("strategies.json")) foreach (var w in OpenWindows) w.refreshOptions?.Invoke();
         // What came in is no edit of the person's, and older steps keep it.
-        Call(new { fn = "syncShown" });
+        Call(new { fn = "syncShown", names });
         foreach (var w in OpenWindows) w.ResetUndoBase();
         main.Canvas.Invalidate();
     }

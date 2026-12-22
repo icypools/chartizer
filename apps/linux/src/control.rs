@@ -306,6 +306,9 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
         let card = EVENT_CARD.with(|c| c.borrow().as_ref().filter(|(w, _)| w.upgrade().is_some_and(|p| p.is_visible())).map(|(_, shown)| shown.clone()));
         q["state"]["shell"] = json!({"grid": window_info(state), "event_card": card, "windows": crate::windows::all().len()});
     }
+    if matches!(q["command"].as_str(), Some("undo_edit" | "redo_edit")) {
+        q["state"]["window"] = crate::grid::snapshot(state);
+    }
     if control::info(q["command"].as_str().unwrap_or(""))["capture"] == true {
         q["state"]["layoutCapture"] = crate::grid::with_window(&mut state.borrow_mut(), |w, cells| w.capture(cells, "", true));
     }
@@ -412,6 +415,10 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     }
     if ch["applyLayout"].is_object() {
         let _ = crate::grid::run(state, ui, json!({"op": "layout", "layout": ch["applyLayout"]}));
+    }
+    if ch["window"].is_object() {
+        // An applied layout undone: the grid and every chart as they were.
+        let _ = crate::grid::run(state, ui, json!({"op": "restore", "snapshot": ch["window"]}));
     }
     // The options builder's commands show the Options window, as on the Mac.
     if ch["panel"] == "options" {

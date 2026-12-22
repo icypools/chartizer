@@ -22,7 +22,7 @@ undo puts back what was done on this device and leaves what the others changed. 
 AI-control switch and the sync settings. AI control can turn sync on and off, but not choose the folder. No paid
 developer account is needed. **Export settings…** / **Import…** (on all five) do the same once, through a single file.
 
-A copy that doesn't read (cut short by a crash or a full disk, half synced) is never taken from the folder or sent to
+A copy that doesn't read (cut short by a crash or a full disk, half synced, locked or not downloaded) is never taken from the folder or sent to
 it. If one of your own files doesn't read when Chartizer opens it and sync is on, it is restored from the folder's
 copy when that copy reads; your device's own keys (the selected watchlist and layout, the screen's symbol and
 timeframe, column widths) are not taken from it. You are told ("restored from your sync folder"), and the damaged file

@@ -266,14 +266,13 @@ private fun ColumnScope.Matches(model: ChartModel, p: JSONObject, table: JSONObj
             Text(cols[c].optString("label"), fontSize = 11.sp, color = dim, maxLines = 1)
         }
     }
-    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf<String?>(null) }
     for (row in rows) Column(Modifier.fillMaxWidth().combinedClickable(onClickLabel = row.optString("chartHelp"), onLongClick = { menu = row.optString("symbol") }) { onChart(row.optString("symbol")) }.padding(vertical = 6.dp)) {
         val sym = row.optString("symbol")
         DropdownMenu(menu == sym, { menu = null }) {
             CoreMenuItems(remember(sym, model.listView) { model.listMenu("match", JSONObject().put("symbol", sym)) }, close = { menu = null },
                 run = { id ->
-                    val r = model.runListItem(id, JSONObject().put("symbol", sym), scope, onChart)
+                    val r = model.runListItem(id, JSONObject().put("symbol", sym), onChart)
                     if (r.optBoolean("close") && !r.has("open")) onDismiss()
                 })
         }

@@ -243,6 +243,23 @@ fn ported_commands() {
     assert_eq!(depth(&mut s, &other), true, "another chart came to the front");
     s.prefs.right_margin = 12;
     edit(&mut s, &state, "edit_base");
+    // An applied layout is a step also when it makes another chart the active one: undo and redo hand back the window.
+    let chart = |sym: &str| json!({"symbol": sym, "interval": "1 day", "studies": []});
+    let (mut win, mut cells) = (chartizer_core::window::Window::default(), vec![chart("AAPL")]);
+    win.run(&mut cells, &json!({"op": "preset", "preset": {"groups": [2]}})).unwrap();
+    win.run(&mut cells, &json!({"op": "activate", "cell": 1})).unwrap();
+    let before = win.snapshot(&cells);
+    win.run(&mut cells, &json!({"op": "layout", "layout": chart("NVDA")})).unwrap();
+    let after = win.snapshot(&cells);
+    assert_eq!((cells.len(), before["cells"].as_array().unwrap().len()), (1, 2));
+    edit(&mut s, &other, "edit_changed");
+    let mut now = state.clone();
+    now["window"] = after.clone();
+    let r = go(&mut s, &now, "undo_edit", json!({}));
+    assert_eq!(r["changes"]["window"], before, "{r}");
+    now["window"] = before;
+    assert_eq!(go(&mut s, &now, "redo_edit", json!({}))["changes"]["window"], after);
+    edit(&mut s, &state, "edit_base");
     // Undoing a visual-order change puts the live chart's order back too (it lives in prefs.json).
     let v = go(&mut s, &state, "set_visual_order", json!({"item": "volume", "move": "front"}));
     keep(&mut state, &v);

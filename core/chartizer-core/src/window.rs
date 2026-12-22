@@ -51,7 +51,7 @@ impl ChartCell for Session {
         }
     }
     fn set_extended_hours(&mut self, on: bool) {
-        self.prefs.extended_hours = on;
+        self.apply_prefs(&json!({"chart.eth": on}));
     }
     fn incomplete(&self) -> bool {
         !self.missing_compares().is_empty()
@@ -62,6 +62,14 @@ impl ChartCell for Session {
         s.apply_layout(&self.setup());
         s
     }
+}
+
+/// The window as it was before the layout applied last: the undo step of that has it (`before_layout`).
+static BEFORE_LAYOUT: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
+/// The snapshot of the window from before a layout was applied since the last call.
+pub fn before_layout() -> Option<Value> {
+    BEFORE_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// A chart kept as its saved setup.
@@ -393,6 +401,7 @@ impl Window {
 
     /// A layout applied: its grid, or back to one chart, then the active chart's setup. Extended hours go to every chart.
     fn apply_layout<C: ChartCell>(&mut self, cells: &mut Vec<C>, l: &Value) -> Done {
+        *BEFORE_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.snapshot(cells));
         let was = (cells[self.active].symbol(), cells[self.active].interval());
         let mut load = if l["grid"].is_object() {
             let mut g = l["grid"].clone();

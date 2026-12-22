@@ -18,7 +18,7 @@ fn symbols(text: &str) -> Vec<String> {
 #[test]
 fn a_save_from_older_memory_keeps_what_a_sync_brought() {
     let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-    userfile::shown();
+    userfile::shown(None);
     let dir = std::env::temp_dir().join(format!("chartizer-unread-{}", std::process::id()));
     let (here, folder) = (dir.join("here"), dir.join("folder"));
     std::fs::create_dir_all(&here).unwrap();
@@ -40,7 +40,7 @@ fn a_save_from_older_memory_keeps_what_a_sync_brought() {
     // The next pass takes it there too, and once the app has read the file, what it removes is removed.
     sync::sync_folder(&dev, &folder);
     assert_eq!(symbols(&std::fs::read_to_string(folder.join("watchlists.json")).unwrap()).len(), 3);
-    assert_eq!(userfile::shown().len(), 1);
+    assert_eq!(userfile::shown(None).len(), 1);
     userfile::save(&file, &lists(&["AAPL"])).unwrap();
     sync::sync_folder(&dev, &folder);
     assert_eq!(symbols(&std::fs::read_to_string(folder.join("watchlists.json")).unwrap()), ["AAPL"]);
@@ -54,7 +54,7 @@ fn a_save_from_older_memory_keeps_what_a_sync_brought() {
 #[test]
 fn a_settings_save_from_older_values_keeps_what_a_sync_brought() {
     let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
-    userfile::shown();
+    userfile::shown(None);
     let dir = std::env::temp_dir().join(format!("chartizer-unread-prefs-{}", std::process::id()));
     let (here, folder) = (dir.join("here"), dir.join("folder"));
     std::fs::create_dir_all(&here).unwrap();
@@ -83,4 +83,45 @@ fn an_older_export_brings_its_theme() {
     let prefs: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
     assert_eq!((&prefs["appearance"], &prefs["darkTheme"]), (&json!("dark"), &json!("midnight")));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The app writes the file it has just read back, before it says that it shows it; and it says so only of what it read.
+#[test]
+fn what_a_sync_brought_outlives_a_save_and_another_files_reload() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    userfile::shown(None);
+    let dir = std::env::temp_dir().join(format!("chartizer-unread-shown-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("portfolios.json");
+    userfile::save(&file, "[]").unwrap();
+    assert!(userfile::replace(&file, Some("[]"), r#"[{"id":"P"}]"#).unwrap());
+    userfile::save(&file, r#"[{"id":"P"}]"#).unwrap();
+    assert!(userfile::shown(Some(&["prefs.json".into()])).is_empty());
+    assert_eq!(userfile::shown(Some(&["portfolios.json".into()])), [("portfolios.json", Some("[]".to_string()), r#"[{"id":"P"}]"#.to_string())]);
+    assert!(userfile::shown(None).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A shared file that is there but doesn't open (here: a folder of that name) isn't missing.
+#[test]
+fn a_shared_file_that_cant_be_read_is_left_alone() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("chartizer-unread-locked-{}", std::process::id()));
+    let (here, folder) = (dir.join("here"), dir.join("folder"));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(folder.join("portfolios.json")).unwrap();
+    userfile::save(&here.join("portfolios.json"), r#"[{"id":"P"}]"#).unwrap();
+    let rep = sync::sync_folder(&sync::Device::new(&here), &folder);
+    assert!(rep.error.unwrap().contains("portfolios.json"));
+    assert!(folder.join("portfolios.json").is_dir());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_step_follows_an_item_the_first_sync_gave_another_id() {
+    let list = |id: &str, s: Value| json!({"watchlists": [{"id": id, "name": "Watchlist", "symbols": s}]}).to_string();
+    let t = sync::rebased("watchlists.json", Some(&list("MINE", json!(["AAPL", "AMD"]))), &list("THEIRS", json!(["AAPL", "AMD", "NVDA"])), &list("MINE", json!(["AAPL"]))).unwrap();
+    let v: Value = serde_json::from_str(&t).unwrap();
+    assert_eq!(v["watchlists"].as_array().unwrap().len(), 1);
+    assert_eq!((&v["watchlists"][0]["id"], &v["watchlists"][0]["symbols"]), (&json!("THEIRS"), &json!(["AAPL", "NVDA"])));
 }

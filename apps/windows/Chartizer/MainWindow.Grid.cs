@@ -76,10 +76,9 @@ public sealed partial class MainWindow
         var r = WindowCall(op);
         if (r["grid"] is not JsonObject g) return r;
         grid = Detached(g);
-        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); }
-        // The message under another chart was about that one.
-        if (chart != cells[active]) Error.IsOpen = false;
-        chart = cells[active];
+        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); failed.Remove(h); }
+        // The message is about the chart it is under.
+        if (chart != cells[active]) { chart = cells[active]; ShowFailed(); }
         if (watchlistShown != shown) ShowWatchlistPanel();
         if ((string?)r["file"] is { } file)
         {
@@ -93,6 +92,8 @@ public sealed partial class MainWindow
         {
             // A layout was applied: what it hides and its order are saved, and what its indicators need is fetched.
             WriteKeys(prefs);
+            // Every window's charts take the hours; hidden parts and order are the active chart's.
+            if (prefs["chart.eth"] is JsonValue eth) ApplyPrefsAll(new JsonObject { ["chart.eth"] = eth.DeepClone() });
             SaveChartSettings();
             if (!load.Contains(active)) LoadExtras();
         }
@@ -499,6 +500,7 @@ public sealed partial class MainWindow
         if (i == active) { Load(null, null); return; }
         var h = cells[i];
         var part = await Ci.Run(() => Native.Load(chartLock, h, "", "", demo));
+        ShowLoadError(h, part);
         RestoreZoom(cells.IndexOf(h));
         Canvas.Invalidate();
         RefreshQuotes();

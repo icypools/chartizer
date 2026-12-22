@@ -437,6 +437,7 @@ struct SymbolField: View {
                         Button { choose(h.symbol) } label: {
                             HStack(spacing: 6) {
                                 Text(h.display).fontWeight(.medium)
+                                DelayBadge(h.delay)
                                 Text(h.name).foregroundStyle(.secondary).lineLimit(1)
                                 Spacer(minLength: 4)
                                 Text(h.exchange).font(.caption).foregroundStyle(.tertiary).lineLimit(1)

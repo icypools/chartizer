@@ -243,6 +243,7 @@ public sealed partial class MainWindow
         }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
         if (name == "get_state") q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
+        if (name is "undo_edit" or "redo_edit") q["state"]!["window"] = WindowCall(new JsonObject { ["op"] = "snapshot" })["result"]?.DeepClone();
         if ((bool?)Call(new { fn = "controlInfo", command = name })?["capture"] == true) q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
@@ -320,6 +321,8 @@ public sealed partial class MainWindow
         }
         var layout = ch["applyLayout"] as JsonObject;
         if (layout != null) EditWindow(new JsonObject { ["op"] = "layout", ["layout"] = layout.DeepClone() });
+        // An applied layout undone: the grid and every chart as they were.
+        if (ch["window"] is JsonObject before) EditWindow(new JsonObject { ["op"] = "restore", ["snapshot"] = before.DeepClone() });
         if ((bool?)ch["chart"] == true)
         {
             // set_zoom (and undo of it): remembered like a zoom by hand, so the next timeframe keeps it.

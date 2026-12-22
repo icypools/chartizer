@@ -288,7 +288,7 @@ extension Store {
         if portfolios != s.portfolios { portfolios = s.portfolios }
         if layoutsFile != s.layouts { setLayouts(s.layouts) }
         OptionsDesk.prefs = s.optionPrefs
-        if StrategiesFile.text != s.strategies { StrategiesFile.save(s.strategies.isEmpty ? "[]" : s.strategies) }
+        if StrategiesFile.text != s.strategies { StrategiesFile.save(s.strategies) }
         options.refresh()
     }
 }
