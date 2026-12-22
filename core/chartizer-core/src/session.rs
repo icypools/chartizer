@@ -916,7 +916,7 @@ impl Session {
                 self.studies_json()
             }
             // One indicator's settings page (study_ui.rs), and a row's edit on it ({id, row, value, field?}): the
-            // edit goes through updateStudy; the answer is the page again.
+            // edit goes through `update_study`; the answer is the page again.
             "studyPage" | "studyEdit" => {
                 if c == "studyEdit" {
                     let d = self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()).unwrap_or_default();

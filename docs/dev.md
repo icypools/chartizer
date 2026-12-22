@@ -22,13 +22,13 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   work its new data cost: the core session's recompute in the draw, ChartView's `recompute` before it).
   `scripts/chart-compare.sh <old app> <new app>` runs the same chart steps in two test copies and compares the pixels
   after each (exit 1 on a difference), then the frame times on live BTC-USD ticks: run it for every chart change (old app
-  built from the commit before; build both into scratch folders with `CHARTIZER_DIST`); `CHART_COMPARE_ENV="CHARTIZER_HOVER=420,180"` runs every step with the crosshair. The chart is the core session's draw list (ChartDrawList.swift: ChartView mirrors its state into a `Session`, `DrawListPainter` paints the list, measuring text with the platform's fonts through `cz_set_text_measure`); ChartView keeps the gestures, the legend and the menus, and reads the session's study outputs (`cz_mirror_studies`), averages, compare lines and event markers (`cz_mirror_series`) for them; the bars in view, the hand-set price range and the pane stretch / resize under way are the session's (`cz_view`, `cz_price`, `cz_pane`: scroll, pinch, drag, price-axis and pane gestures run there, ChartView's copies follow its answers).
+  built from the commit before; build both into scratch folders with `CHARTIZER_DIST`); `CHART_COMPARE_ENV="CHARTIZER_HOVER=420,180"` runs every step with the crosshair. The chart is the core session's draw list (ChartDrawList.swift: ChartView mirrors its state into a `Session`, `DrawListPainter` paints the list, measuring text with the platform's fonts through `cz_set_text_measure`); ChartView hands the gestures to the session (pointer.rs) and draws the legend and menus from its `legendRows`, `legendMenu` and `chartMenu`.
 - AI-control answers: `scripts/control-compare.py both <socket a> <socket b> <dir>` drives two test copies (old and new
   build, started at the same time) through the same ~270 calls (every command, bad and missing arguments, errors) and
   compares the answers (numbers within 2 % for live data; run-to-run ids masked); `record` / `compare` keep one run.
 - Data check: `scripts/test-copy.sh run v -- CHARTIZER_VALIDATE=1` prints bar counts, spacing, flat bars,
   bad candles, out-of-order times and spikes for every feed and timeframe (Validate.swift);
-  `CHARTIZER_VALIDATE="SYMBOL|tf|time"` prints the bars around a time. Every series goes through `BarCleaner`.
+  `CHARTIZER_VALIDATE="SYMBOL|tf|time"` prints the bars around a time. Every series goes through `bars::clean`.
 
 ## Areas of the code
 
@@ -65,8 +65,8 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   filters on price history, on a year of daily bars for the first 300 candidates (cached 10 minutes); a watchlist
   or basket screen quotes the list's symbols (baskets.rs: the S&P 500 with each stock's sector fund and the
   Nasdaq-100, in baskets.txt, rewritten from Wikipedia's tables by `scripts/update-baskets.py`). A screen's
-  `timeframe` (1h, 1d, 1w) picks the bars for the fields in `TIMEFRAMED`: three months of hours or five years of
-  weeks instead of the year of days, which performance always uses. The window itself is screener_desk.rs, one desk per app window: the apps send each step
+  `timeframe` (1h, 1d, 1w, 1q, 1y) picks the bars for the fields in `TIMEFRAMED`: three months of hours, five years of
+  weeks, or quarters and years from every month of history instead of the year of days, which performance always uses. The window itself is screener_desk.rs, one desk per app window: the apps send each step
   (`screenerDo`), save the files the answer names, draw the answer, and when it says `load` run `screenerRun` in the
   background and ask again. `screenerWords` has the labels.
   Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with

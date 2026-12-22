@@ -15,7 +15,6 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 
 - Linux, Windows and Android hold a new symbol's bars back until its extras and compares are in (load.rs).
 - Linux and Windows poll some state every 2 to 5 seconds; Windows and Android read each drawn frame as JSON.
-- The Mac's BarCache has no size limit.
 
 ## Cache
 

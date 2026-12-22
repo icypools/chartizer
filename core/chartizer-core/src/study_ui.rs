@@ -1,6 +1,6 @@
 //! One indicator's settings as every app shows them (the Mac's StudySettings is the reference): the sections, their
 //! rows in order with labels, values, ranges and hints, the default buttons and the footer. The shells draw the rows
-//! with their own controls and send a row's edit back as `updateStudy` (records.rs `update` applies the rules: the
+//! with their own controls and send a row's edit back as `studyEdit` (records.rs `update` applies the rules: the
 //! first line's color is the indicator's, a value back at its default is dropped, percentages stay within 1–100).
 //! Row kinds: number, percent, stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
 //! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value, min, max: seconds,
@@ -222,7 +222,7 @@ pub fn clamped(page: &Value, row: &str, field: Option<&str>, value: &Value) -> V
     }
 }
 
-/// A row's edit as the `updateStudy` command it sends: `id` the row's id, `value` what the control holds (a number,
+/// A row's edit as `Session::update_study` takes it: `id` the row's id, `value` what the control holds (a number,
 /// the choice's value, the levels' text, true / false), `field` for a line row ("shown", "color", "width", "dashed").
 /// `tz`: the chart's time zone. `now`: the indicator as it is (an input replaces one of its params, a band one of its three, a venue one of those left out).
 pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord, tz: chrono_tz::Tz) -> Value {

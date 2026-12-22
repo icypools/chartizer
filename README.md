@@ -26,8 +26,8 @@ exception (all of them on the phones, listed under [Features](#features)).
 
 Every feature is meant to be on all five apps: Mac, iPhone and iPad, Linux, Windows and Android. The deliberate
 exceptions, all on the phones: no several windows or window tabs, no keyboard shortcuts, no AI control, no Interactive
-Brokers (its gateway runs on a computer), up to 4 charts per window on the iPhone (6 on the iPad), and on the iPhone
-the drawing tools don't fold to one button. Each app uses its platform's own design.
+Brokers or moomoo (their gateways run on a computer), up to 4 charts per window (6 on a tablet or an open foldable), and
+on the iPhone the drawing tools don't fold to one button. Each app uses its platform's own design.
 
 [docs/parity.md](docs/parity.md) has the full table; [docs/features.md](docs/features.md) has the details.
 
@@ -130,7 +130,8 @@ What each platform needs, how to put the app on your iPhone, and the tests and h
 
 All free; quotes may be delayed depending on the exchange: Yahoo Finance, SEC EDGAR, Nasdaq, CNBC, EIA, FRED,
 Coinbase, Kraken, OKX, Binance, Hyperliquid, Deribit, and optionally your own brokerage accounts for live quotes
-(read-only, market data only). What each one serves, the cache and the brokers in detail:
+(read-only, market data only); and for market caps and logos CoinMarketCap, CoinGecko, DefiLlama, Financial Modeling
+Prep, Parqet and CoinCap. What each one serves, the cache and the brokers in detail:
 [docs/data-sources.md](docs/data-sources.md).
 
 Chartizer is a personal tool, not financial advice. Respect each source's terms of use.
@@ -153,8 +154,9 @@ account, and every change is undoable. Setup and every tool: [docs/mcp.md](docs/
 - API keys, broker sign-ins and the FRED key are kept only in the operating system's secure store: the Keychain on
   the Mac and iPhone, the Secret Service (GNOME Keyring, KWallet) on Linux, Credential Manager on Windows, an Android
   Keystore key on Android. Never in settings files, sync, exports, AI control or the repository.
-- Market data only: Chartizer never calls a broker's order, trade, position or balance endpoints (IBKR's gateway
-  needs its account list read first; nothing else of the account is asked).
+- Market data only: Chartizer never calls a broker's order, trade, position or balance endpoints (two reads
+  of an account list, nothing kept but the account's ID: IBKR's gateway requires it first, and Public's quote addresses
+  need the ID unless you type it).
 - AI control is off by default and local to your user account; nothing listens on the network.
 - Settings, watchlists and layouts stay on the device unless you turn on sync (your own cloud folder).
 - A damaged settings file is restored only from your own sync folder, and only while sync is on.

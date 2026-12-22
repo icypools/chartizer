@@ -78,7 +78,7 @@ overnight price (`fresh::overnight_wins`), while a broker that trades overnight 
 No overnight bar history exists for free, so the intraday charts' overnight candles are built from those prices
 (chartizer-data `overnight.rs`) after the newest bar of whichever source served the history, Yahoo or a broker,
 clock-aligned at the chart's timeframe, from the moment the app sees them; they last for the app's run. Chart history is never spliced from two sources otherwise: a series comes whole from the first broker that serves bars (or
-Yahoo), and only its newest bar moves with the shown quote between reloads (on the Mac and iPhone, the extended-hours
+Yahoo), and only its newest bar moves with the shown quote between reloads (the extended-hours
 price on the bar its trade falls in, by the trade's own time).
 
 Outside the regular session a broker's quote is settled against Yahoo's (`fresh::settle`): the price is the exchange's

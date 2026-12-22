@@ -1198,8 +1198,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "set_magnet_mode" => {
             let on = a.bool("on").unwrap_or(false);
-            ctx.s()?.chart.magnet = on;
+            ctx.s()?.command(&json!({"cmd": "magnet", "on": on}));
             ctx.chart_changed();
+            ctx.prefs_changed();
             Ok(json!({"magnet_mode": on}))
         }
         "get_time_zone" => {

@@ -30,6 +30,11 @@ Where each platform stands: [parity.md](parity.md).
   Indicators, Chart Type, Charts (1, 2 or 3 stacked, 2 × 2, and on an iPad 2 side by side and 3 × 2; with several
   charts what they follow), Layout, Compare With…, Portfolios, Screener, Options, Futures Curve,
   Financials, Invert, Remove All Compares; each phone leaves out what its toolbar shows as buttons or chips
+- Timeframes of your own: Add Timeframe in the picker takes a count and a unit (minutes to 1439, hours to 23, days to
+  365, weeks to 52, months to 12); a group's heading folds it. The chevron under the legend folds its rows to a count, for every chart
+- Undo and redo cover the chart, watchlists, layouts, portfolios, option strategies and preferences, and show the
+  chart or window the step was made in. Reload asks for every chart's prices again (the desktops' toolbar and key, the phones'
+  chart menu or a pull on the watchlist)
 - The chart type menu is the core's (menus.rs `chart_type`): the types by their Title Case names ("Hollow Candles",
   "Line with Markers"; `ChartType::label`, the saved names unchanged), then Style Settings…; Linux and Windows show
   the same names in their type pickers
@@ -42,13 +47,34 @@ Where each platform stands: [parity.md](parity.md).
 - The chart's menu is the core's (menus.rs `chart`) on every platform: Delete Drawing, Visual Order, Arrange All
   (Front to Back), Remove <what's under the pointer>, then Reset Chart View, Anchor VWAP Here, Move Price Chart Up /
   Down and Remove All Compares, each only where it applies
-- Several charts per window (presets up to 16, custom rows × columns up to 32; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
+- Several charts per window (presets up to 16, custom rows × columns up to 32; on the phones up to 4, on a tablet or open foldable 6; draggable dividers, a double-click makes the charts beside one even) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
   Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
   (marked with a pin, click it to go back). Sync Between Charts (the core's toggles, menus.rs `grid_sync`, on all five): Same Symbol, Same Timeframe, Crosshair, Time Range (scrolling or zooming the active chart shows the same dates on the others; viewport.rs `view_times` / `view_for_times`).
-  The window grid is saved in windows.json and in saved layouts.
+  The grid is saved with the window and in saved layouts.
 - Dates are typed (1/15/2024, 2024-01-15, Jan 15 2024, 15 Jan 24, in your locale or ISO; ↑ / ↓ step a day), picked
   from a calendar that opens on the field's month, or set from presets (start of the year, 1 / 3 / 5 / 10 years ago):
   the portfolio start and the VWAP anchor.
+
+## Keyboard shortcuts
+
+On the Mac, Linux and Windows (⌘ is Ctrl off the Mac, ⌥ is Alt); ⌘? lists them in the app. Typing a letter or digit opens search.
+
+| | |
+|---|---|
+| ⌘N, ⌘T | New window, new tab |
+| ⌘Z, ⇧⌘Z (⌘Y) | Undo, redo |
+| ⌘, | Settings |
+| ⌘K, ⇧⌘K | Search, compare a symbol |
+| ⌘/ | Indicators |
+| ⌘R | Reload |
+| ⌘S | Save the layout |
+| Esc | Stop drawing, deselect |
+| Delete | Delete what is selected on the chart |
+| ↑ / ↓ | The previous or next symbol of the watchlist |
+| ⌥Return | Flag the symbol; in search, add the result to the watchlist |
+| ⌘Return | In search, compare the result |
+| ⌘⌫ | Remove the watchlist's selected row |
+| ⌘E, ⌘O, ⇧⌘S | Financials, Options, Screener |
 
 ## Look and themes
 
@@ -130,6 +156,8 @@ Where each platform stands: [parity.md](parity.md).
   Rename Watchlist…, Delete This Watchlist; a tab's Move Left, Move Right, Rename…, Delete. Deleting a list asks
   first everywhere. Right-click below the rows on the desktops: Add Symbol…, Add Section…, New Watchlist…, Rename
   Watchlist…. A new symbol goes to the section picked or the end, and an empty list says how to fill it
+- Flags: Flag in a row's menu marks a symbol in every list with a bar in one of seven colors, or up to 12 of your own
+  (Flag Colors…); ⌥Return / Alt+Enter flags with the last color; Unflag All clears them (`flag_symbol`, `list_flags`)
 - A future is one row under its contract symbol: USOIL, UKOIL, SILVER or WHEAT, typed or in a saved list, shows as
   CL1!, BZ1!, SI1! or ZW1! (its flag too); the old names still find it in search. A name that is also a listed
   ticker is the ticker: GOLD is Gold.com's stock and CORN Teucrium's corn ETF (a list or flag saved before
@@ -170,6 +198,8 @@ Where each platform stands: [parity.md](parity.md).
   the index with "Pinned" under it. A coin on an exchange names it under its ticker ("Kraken", "Binance"), so two rows of one
   instrument read apart. Yahoo's spellings fold the same way into the
   app's names (^VIX into VIX, DX-Y.NYB into DXY, EURUSD=X into EURUSD, GC=F into GC1!).
+- Oil, Brent, natural gas, gold, silver, copper, platinum, palladium and heating oil have the same choice: the
+  front-month future (automatic) or trade.xyz's perpetual on Hyperliquid (`set_index_feed`)
 - Nikkei 225 and KOSPI 200 index names the same way: JP225 (JPN225, NIKKEI225) and KR200 (KOSPI200). Their sources, in
   that order and automatic first: the Hyperliquid perpetual (trade.xyz JP225 / KR200, live around the clock; they trade
   only a few times an hour, so the quote and the last bar are the venue's mark price, the history its trade candles),
@@ -185,9 +215,7 @@ Where each platform stands: [parity.md](parity.md).
   and 2–4 fiscal years ahead (Yahoo, plus Nasdaq for EPS further out when the two agree). Quarters reported but not
   filed yet take revenue from the earnings release
 - Dividends tab: dividends per share by quarter or by year (the current year marked YTD), special dividends flagged.
-  Adjusted (per today's share) or As Paid; the note names the splits, including spinoffs the data books as splits.
-  `get_financials` returns `dividends_by_quarter`, `dividends_by_year`, `dividends_by_year_as_paid`, `splits` and
-  `special_dividends`. Estimates show every
+  Adjusted (per today's share) or As Paid; the note names the splits, including spinoffs the data books as splits. Estimates show every
   period with a published consensus (about five quarters and four years of EPS, two of revenue) and never extrapolate.
 - Financials, Options and the futures curve: click the panel's title (company name ⌄) to switch to another symbol in
   place: type to search, or pick from the current watchlist. The chart follows. `open_panel` takes a `symbol`.
