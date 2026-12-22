@@ -144,7 +144,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 if (!t.optBoolean("favorite")) continue
                 val name = t.getString("name")
                 IconToggleButton(checked = ds.optString("tool") == name, onCheckedChange = { setTool(if (it) name else null) }) {
-                    Icon(glyph(t.getString("icon")), name)
+                    Icon(glyph(t.getString("icon")), t.optString("title"))
                 }
             }
             Box {
@@ -153,7 +153,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                     for (i in 0 until tools.length()) {
                         val t = tools.getJSONObject(i)
                         if (t.optBoolean("favorite")) continue
-                        DropdownMenuItem(text = { Text(t.getString("name")) }, leadingIcon = { Icon(glyph(t.getString("icon")), null) },
+                        DropdownMenuItem(text = { Text(t.optString("title")) }, leadingIcon = { Icon(glyph(t.getString("icon")), null) },
                             trailingIcon = { if (ds.optString("tool") == t.getString("name")) Icon(Icons.Filled.Check, "Selected") },
                             onClick = { more = false; setTool(t.getString("name")) })
                     }

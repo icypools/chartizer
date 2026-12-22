@@ -103,8 +103,8 @@ public sealed partial class MainWindow
         {
             var name = (string?)t!["name"] ?? "";
             var b = new ToggleButton { Content = Glyph((string?)t["icon"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-            ToolTipService.SetToolTip(b, name);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, name);
+            ToolTipService.SetToolTip(b, (string?)t["title"]);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)t["title"] ?? name);
             b.Click += (_, _) => { if (!syncingTools) SetTool(b.IsChecked == true ? name : null); };
             toolButtons.Add((name, b));
             bar.Children.Add(b);
@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         {
             var name = (string?)t!["name"] ?? "";
             // The tool being placed is checked (MenuChoice on the Mac).
-            var item = new ToggleMenuFlyoutItem { Text = name, Icon = Glyph((string?)t["icon"] ?? "") };
+            var item = new ToggleMenuFlyoutItem { Text = (string?)t["title"] ?? name, Icon = Glyph((string?)t["icon"] ?? "") };
             item.Click += (_, _) => SetTool(item.IsChecked ? name : null);
             menu.Items.Add(item);
             moreItems.Add((name, item));

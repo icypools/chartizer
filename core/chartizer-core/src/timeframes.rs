@@ -96,8 +96,8 @@ mod tests {
         for bad in ["0m", "1440m", "24h", "366D", "53W", "13M", "5x", "m", "", "5", "-3m", "1.5h", "30s"] {
             assert_eq!(Interval::from_name(bad), None, "{bad}");
         }
-        assert_eq!(Interval::from_name("90m").map(|i| i.long_name()), Some("90 minutes".into()));
-        assert_eq!(Interval::from_name("5h").map(|i| i.long_name()), Some("5 hours".into()));
+        assert_eq!(Interval::from_name("90m").map(|i| i.long_name()), Some("90 Minutes".into()));
+        assert_eq!(Interval::from_name("5h").map(|i| i.long_name()), Some("5 Hours".into()));
         assert_eq!(Interval::from_name("90m").map(|i| i.group()), Some("Minutes"));
         assert_eq!(Interval::from_name("5h").map(|i| i.group()), Some("Hours"));
         // Every built-in keeps its name through a round trip.

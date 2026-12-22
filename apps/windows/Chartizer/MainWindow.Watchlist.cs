@@ -523,6 +523,7 @@ public sealed partial class MainWindow
         switch (Environment.GetEnvironmentVariable("CHARTIZER_POPUP"))
         {
             case "lists": ListMenu().ShowAt(ListButton); break;
+            case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); break;
             case "studies": OpenChartSettings(0); break;
             case "averages": OpenChartSettings(1); break;
             case "add": AddButton.Flyout?.ShowAt(AddButton); break;

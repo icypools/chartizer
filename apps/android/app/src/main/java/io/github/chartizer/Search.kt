@@ -42,12 +42,15 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
         searching = false
     }
     LaunchedEffect(hits) { onFirst(hits.firstOrNull()?.getString("symbol")) }
+    // New results are read from the top (the list would otherwise stay on the row it had, with better hits above it).
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(hits) { list.scrollToItem(0) }
     ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(max = 480.dp)) {
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (hits.isEmpty() && !searching) {
             Text(w("noMatches"), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
-        LazyColumn {
+        LazyColumn(state = list) {
             items(hits, key = { it.getString("symbol") }) { h ->
                 val sym = h.getString("symbol")
                 val inList = model.rows.any { !it.section && it.symbol.equals(sym, ignoreCase = true) }

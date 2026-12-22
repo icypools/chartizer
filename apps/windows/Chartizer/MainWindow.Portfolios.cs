@@ -105,6 +105,38 @@ public sealed partial class MainWindow
             name.LostFocus += (_, _) => { if (name.Text != (string?)view["name"]) { Edit(new JsonObject { ["op"] = "rename", ["id"] = id, ["name"] = name.Text }); Render(); } };
             editor.Children.Add(name);
 
+            editor.Children.Add(new TextBlock { Text = W("startAndRules"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+            var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
+            rules.ColumnDefinitions.Add(new ColumnDefinition());
+            rules.ColumnDefinitions.Add(new ColumnDefinition());
+            rules.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            rules.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            // The start is a calendar day (the core's startDay: a start at midnight UTC is that day in every zone),
+            // shown at this machine's midnight so the picker doesn't move it to the day before west of UTC.
+            var startDay = ((string?)v["startDay"] ?? "");
+            var start = new CalendarDatePicker { Header = W("startDate"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            if (DateTime.TryParseExact(startDay, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var sd)) start.Date = new DateTimeOffset(sd);
+            start.DateChanged += (_, e) => { if (e.NewDate is DateTimeOffset d && !syncing) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["start"] = d.ToString("yyyy-MM-dd") }); Render(); } };
+            var sv = new NumberBox { Header = W("startingValue"), Value = (double?)v["startValue"] ?? 10000, Minimum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1000 };
+            sv.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue) && e.NewValue != e.OldValue) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["startValue"] = e.NewValue }); Render(); } };
+            var opts = v["rebalanceOptions"]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["title"]!)).ToList();
+            var reb = new ComboBox { Header = W("rebalance"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var o in opts) reb.Items.Add(o.Item2);
+            reb.SelectedIndex = Math.Max(0, opts.FindIndex(o => o.Item1 == (string?)v["rebalance"]));
+            reb.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["rebalance"] = opts[reb.SelectedIndex].Item1 }); Render(); };
+            var curs = v["currencies"]!.AsArray().Select(c => (string)c!).ToList();
+            var bas = new ComboBox { Header = W("baseCurrency"), HorizontalAlignment = HorizontalAlignment.Stretch };
+            foreach (var c in curs) bas.Items.Add(c);
+            bas.SelectedIndex = Math.Max(0, curs.IndexOf((string?)v["base"] ?? "USD"));
+            bas.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["base"] = curs[bas.SelectedIndex] }); Render(); };
+            var cells2 = new FrameworkElement[] { WithDatePresets(start), sv, reb, bas };
+            for (int k = 0; k < 4; k++) { Grid.SetRow(cells2[k], k / 2); Grid.SetColumn(cells2[k], k % 2); rules.Children.Add(cells2[k]); }
+            editor.Children.Add(rules);
+            var div = new ToggleSwitch { Header = W("reinvest"), IsOn = (bool?)v["dividends"] == true };
+            ToolTipService.SetToolTip(div, W("reinvestHelp"));
+            div.Toggled += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["dividends"] = div.IsOn }); Render(); };
+            editor.Children.Add(div);
+
             var hh = new Grid();
             hh.Children.Add(new TextBlock { Text = W("holdings"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var add = new Button { Content = "Add", HorizontalAlignment = HorizontalAlignment.Right };
@@ -138,38 +170,6 @@ public sealed partial class MainWindow
             editor.Children.Add(new TextBlock { Text = (string?)v["weightSummary"] ?? "", FontSize = 12, Foreground = Secondary });
             foreach (var p in v["problems"]!.AsArray())
                 editor.Children.Add(new TextBlock { Text = (string)p!, FontSize = 12, Foreground = HexBrush("#F23645"), TextWrapping = TextWrapping.Wrap });
-
-            editor.Children.Add(new TextBlock { Text = W("startAndRules"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-            var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
-            rules.ColumnDefinitions.Add(new ColumnDefinition());
-            rules.ColumnDefinitions.Add(new ColumnDefinition());
-            rules.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            rules.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            // The start is a calendar day (the core's startDay: a start at midnight UTC is that day in every zone),
-            // shown at this machine's midnight so the picker doesn't move it to the day before west of UTC.
-            var startDay = ((string?)v["startDay"] ?? "");
-            var start = new CalendarDatePicker { Header = W("startDate"), HorizontalAlignment = HorizontalAlignment.Stretch };
-            if (DateTime.TryParseExact(startDay, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var sd)) start.Date = new DateTimeOffset(sd);
-            start.DateChanged += (_, e) => { if (e.NewDate is DateTimeOffset d && !syncing) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["start"] = d.ToString("yyyy-MM-dd") }); Render(); } };
-            var sv = new NumberBox { Header = W("startingValue"), Value = (double?)v["startValue"] ?? 10000, Minimum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1000 };
-            sv.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue) && e.NewValue != e.OldValue) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["startValue"] = e.NewValue }); Render(); } };
-            var opts = v["rebalanceOptions"]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["title"]!)).ToList();
-            var reb = new ComboBox { Header = W("rebalance"), HorizontalAlignment = HorizontalAlignment.Stretch };
-            foreach (var o in opts) reb.Items.Add(o.Item2);
-            reb.SelectedIndex = Math.Max(0, opts.FindIndex(o => o.Item1 == (string?)v["rebalance"]));
-            reb.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["rebalance"] = opts[reb.SelectedIndex].Item1 }); Render(); };
-            var curs = v["currencies"]!.AsArray().Select(c => (string)c!).ToList();
-            var bas = new ComboBox { Header = W("baseCurrency"), HorizontalAlignment = HorizontalAlignment.Stretch };
-            foreach (var c in curs) bas.Items.Add(c);
-            bas.SelectedIndex = Math.Max(0, curs.IndexOf((string?)v["base"] ?? "USD"));
-            bas.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["base"] = curs[bas.SelectedIndex] }); Render(); };
-            var cells2 = new FrameworkElement[] { WithDatePresets(start), sv, reb, bas };
-            for (int k = 0; k < 4; k++) { Grid.SetRow(cells2[k], k / 2); Grid.SetColumn(cells2[k], k % 2); rules.Children.Add(cells2[k]); }
-            editor.Children.Add(rules);
-            var div = new ToggleSwitch { Header = W("reinvest"), IsOn = (bool?)v["dividends"] == true };
-            ToolTipService.SetToolTip(div, W("reinvestHelp"));
-            div.Toggled += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["dividends"] = div.IsOn }); Render(); };
-            editor.Children.Add(div);
 
             if (v["now"] is JsonObject now)
             {

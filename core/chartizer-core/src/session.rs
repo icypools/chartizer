@@ -1106,7 +1106,7 @@ impl Session {
             "tools" => json!(DrawingTool::ALL
                 .iter()
                 .enumerate()
-                .map(|(i, t)| json!({"name": t.name(), "clicks": t.clicks(), "favorite": i < DrawingTool::FAVORITES, "icon": crate::drawings::icon_path(&t.icon())}))
+                .map(|(i, t)| json!({"name": t.name(), "title": t.title(), "clicks": t.clicks(), "favorite": i < DrawingTool::FAVORITES, "icon": crate::drawings::icon_path(&t.icon())}))
                 .collect::<Vec<_>>()),
             "icons" => json!({"magnet": crate::drawings::icon_path(&crate::drawings::magnet_icon())}),
             "drawState" => {

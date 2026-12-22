@@ -114,7 +114,7 @@ struct ScreenerCatalog {
     }
 }
 
-private func W(_ key: String, name: String = "", n: Int = 0, m: Int = 0) -> String { ScreenerCatalog.w(key, name: name, n: n, m: m) }
+private func SW(_ key: String, name: String = "", n: Int = 0, m: Int = 0) -> String { ScreenerCatalog.w(key, name: name, n: n, m: m) }
 
 extension Store {
     /// The saved screens as the core reads them.
@@ -192,20 +192,20 @@ struct ScreenerView: View {
         content
             .onAppear { load() }
             .onChange(of: store.screens) { _, _ in catalog = store.screenerCatalog() }
-            .alert(naming == .rename ? W("renameTitle") : W("saveTitle"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-                TextField(W("screenName"), text: $nameText)
-                Button(W("save")) { finishNaming() }
-                Button(W("cancel"), role: .cancel) {}
+            .alert(naming == .rename ? SW("renameTitle") : SW("saveTitle"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+                TextField(SW("screenName"), text: $nameText)
+                Button(SW("save")) { finishNaming() }
+                Button(SW("cancel"), role: .cancel) {}
             }
-            .confirmationDialog(W("deleteTitle", name: draft.name), isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button(W("deleteButton"), role: .destructive) { delete() }
+            .confirmationDialog(SW("deleteTitle", name: draft.name), isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button(SW("deleteButton"), role: .destructive) { delete() }
             }
-            .confirmationDialog(W("resetTitle"), isPresented: $confirmReset, titleVisibility: .visible) {
-                Button(W("resetButton"), role: .destructive) {
+            .confirmationDialog(SW("resetTitle"), isPresented: $confirmReset, titleVisibility: .visible) {
+                Button(SW("resetButton"), role: .destructive) {
                     message = store.editScreens(["op": "reset"])
                     if !draft.builtin { pick(catalog.builtin.first ?? ScreenDraft()) }
                 }
-            } message: { Text(W("resetBody")) }
+            } message: { Text(SW("resetBody")) }
     }
 
     @ViewBuilder private var content: some View {
@@ -218,14 +218,14 @@ struct ScreenerView: View {
                     ForEach($draft.filters) { $f in filterRow($f) }
                         .onDelete { draft.filters.remove(atOffsets: $0) }
                     addFilterMenu
-                } header: { Text(W("filters")) }
+                } header: { Text(SW("filters")) }
                 Section {
                     sortPicker
-                    Toggle(W("highest"), isOn: $draft.desc)
+                    Toggle(SW("highest"), isOn: $draft.desc)
                 }
                 Section {
                     Button { run() } label: {
-                        HStack { Text(running ? W("running") : W("run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
+                        HStack { Text(running ? SW("running") : SW("run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
                     }
                     .disabled(running)
                     if let m = message { Text(m).font(.footnote).foregroundStyle(.red) }
@@ -245,7 +245,7 @@ struct ScreenerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                 ToolbarItem(placement: .principal) { screenMenu }
-                ToolbarItem(placement: .confirmationAction) { Button(W("save")) { save() }.disabled(!dirty && !draft.builtin) }
+                ToolbarItem(placement: .confirmationAction) { Button(SW("save")) { save() }.disabled(!dirty && !draft.builtin) }
             }
         }
         #else
@@ -255,9 +255,9 @@ struct ScreenerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     PanelCloseButton()
-                    Text(draft.name.isEmpty ? W("newScreen") : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
-                    if draft.builtin { Text(W("builtIn")).font(.caption).foregroundStyle(.secondary) }
-                    else if dirty { Text(saved == nil ? W("new") : W("edited")).font(.caption).foregroundStyle(.secondary) }
+                    Text(draft.name.isEmpty ? SW("newScreen") : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
+                    if draft.builtin { Text(SW("builtIn")).font(.caption).foregroundStyle(.secondary) }
+                    else if dirty { Text(saved == nil ? SW("new") : SW("edited")).font(.caption).foregroundStyle(.secondary) }
                     Spacer()
                     timeframePicker.fixedSize()
                     universePicker.fixedSize()
@@ -270,7 +270,7 @@ struct ScreenerView: View {
                             addFilterMenu.fixedSize()
                             Spacer()
                             sortPicker.fixedSize()
-                            Picker("", selection: $draft.desc) { Text(W("highest")).tag(true); Text(W("lowest")).tag(false) }
+                            Picker("", selection: $draft.desc) { Text(SW("highest")).tag(true); Text(SW("lowest")).tag(false) }
                                 .labelsHidden().fixedSize()
                         }
                         .padding(.top, 2)
@@ -279,13 +279,13 @@ struct ScreenerView: View {
                 }
                 .frame(maxHeight: min(CGFloat(draft.filters.count) * 30 + 44, 290))
                 HStack(spacing: 8) {
-                    Button(running ? W("running") : W("run")) { run() }.keyboardShortcut(.defaultAction).disabled(running)
+                    Button(running ? SW("running") : SW("run")) { run() }.keyboardShortcut(.defaultAction).disabled(running)
                     if running { ProgressView().controlSize(.small) }
                     if let m = message { Text(m).font(.callout).foregroundStyle(.red).lineLimit(2) }
                     Spacer()
-                    if saved != nil { Button(W("delete"), role: .destructive) { confirmDelete = true } }
-                    if saved != nil && dirty { Button(W("revert")) { if let s = saved { draft = s } } }
-                    Button(saved == nil ? W("saveAs") : W("save")) { save() }.disabled(saved != nil && !dirty)
+                    if saved != nil { Button(SW("delete"), role: .destructive) { confirmDelete = true } }
+                    if saved != nil && dirty { Button(SW("revert")) { if let s = saved { draft = s } } }
+                    Button(saved == nil ? SW("saveAs") : SW("save")) { save() }.disabled(saved != nil && !dirty)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 Divider()
@@ -326,7 +326,7 @@ struct ScreenerView: View {
     }
 
     private func save() {
-        if saved == nil { nameText = draft.builtin ? W("copyName", name: draft.name) : draft.name; naming = .saveAs; return }
+        if saved == nil { nameText = draft.builtin ? SW("copyName", name: draft.name) : draft.name; naming = .saveAs; return }
         message = store.editScreens(["op": "save", "screen": draft.json])
         if message == nil { reloadDraft(named: draft.name) }
     }
@@ -363,22 +363,22 @@ struct ScreenerView: View {
         VStack(spacing: 0) {
             List {
                 if !catalog.saved.isEmpty {
-                    Section(W("myScreens")) { ForEach(catalog.saved) { screenRow($0) } }
+                    Section(SW("myScreens")) { ForEach(catalog.saved) { screenRow($0) } }
                 }
-                Section(W("builtIn")) { ForEach(catalog.builtin) { screenRow($0) } }
+                Section(SW("builtIn")) { ForEach(catalog.builtin) { screenRow($0) } }
             }
             .listStyle(.sidebar)
             Divider()
             HStack(spacing: 4) {
-                Button { newScreen() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(W("newScreen"))
-                Button { nameText = W("copyName", name: draft.name); naming = .saveAs } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
-                    .help(W("duplicate"))
-                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("deleteButton")).disabled(saved == nil)
+                Button { newScreen() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(SW("newScreen"))
+                Button { nameText = SW("copyName", name: draft.name); naming = .saveAs } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
+                    .help(SW("duplicate"))
+                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(SW("deleteButton")).disabled(saved == nil)
                 Spacer()
                 Menu {
-                    Button(W("reset")) { confirmReset = true }.disabled(catalog.saved.isEmpty)
+                    Button(SW("reset")) { confirmReset = true }.disabled(catalog.saved.isEmpty)
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 22, height: 20) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("more"))
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(SW("more"))
             }
             .buttonStyle(.borderless).padding(6)
         }
@@ -396,11 +396,11 @@ struct ScreenerView: View {
         .help(s.summary)
         .listRowBackground(Capsule().fill(on ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
         .contextMenu {
-            Button(W("runShort")) { pick(s) }
-            Button(W("duplicate")) { draft = s; nameText = W("copyName", name: s.name); naming = .saveAs }
+            Button(SW("runShort")) { pick(s) }
+            Button(SW("duplicate")) { draft = s; nameText = SW("copyName", name: s.name); naming = .saveAs }
             if !s.builtin {
-                Button(W("rename")) { draft = s; nameText = s.name; naming = .rename }
-                Button(W("delete"), role: .destructive) { draft = s; confirmDelete = true }
+                Button(SW("rename")) { draft = s; nameText = s.name; naming = .rename }
+                Button(SW("delete"), role: .destructive) { draft = s; confirmDelete = true }
             }
         }
     }
@@ -409,35 +409,35 @@ struct ScreenerView: View {
     /// The phone's title: the screen's name, a menu of the screens and New / Rename / Delete.
     private var screenMenu: some View {
         Menu {
-            Button { newScreen() } label: { Label(W("newScreen"), systemImage: "plus") }
+            Button { newScreen() } label: { Label(SW("newScreen"), systemImage: "plus") }
             if !catalog.saved.isEmpty {
-                Section(W("myScreens")) { ForEach(catalog.saved) { s in Button(s.name) { pick(s) } } }
+                Section(SW("myScreens")) { ForEach(catalog.saved) { s in Button(s.name) { pick(s) } } }
             }
-            Section(W("builtIn")) { ForEach(catalog.builtin) { s in Button(s.name) { pick(s) } } }
+            Section(SW("builtIn")) { ForEach(catalog.builtin) { s in Button(s.name) { pick(s) } } }
             Section {
-                Button { nameText = W("copyName", name: draft.name); naming = .saveAs } label: { Label(W("duplicate"), systemImage: "plus.square.on.square") }
+                Button { nameText = SW("copyName", name: draft.name); naming = .saveAs } label: { Label(SW("duplicate"), systemImage: "plus.square.on.square") }
                 if saved != nil {
-                    Button { nameText = draft.name; naming = .rename } label: { Label(W("rename"), systemImage: "pencil") }
-                    Button(role: .destructive) { confirmDelete = true } label: { Label(W("delete"), systemImage: "trash") }
+                    Button { nameText = draft.name; naming = .rename } label: { Label(SW("rename"), systemImage: "pencil") }
+                    Button(role: .destructive) { confirmDelete = true } label: { Label(SW("delete"), systemImage: "trash") }
                 }
                 if !catalog.saved.isEmpty {
-                    Button(role: .destructive) { confirmReset = true } label: { Label(W("reset"), systemImage: "arrow.counterclockwise") }
+                    Button(role: .destructive) { confirmReset = true } label: { Label(SW("reset"), systemImage: "arrow.counterclockwise") }
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(draft.name.isEmpty ? W("newScreen") : draft.name).font(.headline).lineLimit(1)
+                Text(draft.name.isEmpty ? SW("newScreen") : draft.name).font(.headline).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
             .foregroundStyle(.primary)
         }
-        .accessibilityLabel(W("screens"))
+        .accessibilityLabel(SW("screens"))
     }
 
     // MARK: Filters
 
     private var universePicker: some View {
-        Picker(W("universe"), selection: $draft.universe) {
+        Picker(SW("universe"), selection: $draft.universe) {
             ForEach(catalog.universes, id: \.id) { Text($0.label).tag($0.id) }
         }
         #if os(macOS)
@@ -447,16 +447,16 @@ struct ScreenerView: View {
 
     /// Which bars the moving-average, RSI, ADR and ATR filters are worked out on.
     private var timeframePicker: some View {
-        Picker(W("technicalsOn"), selection: $draft.timeframe) {
+        Picker(SW("technicalsOn"), selection: $draft.timeframe) {
             ForEach(catalog.timeframes, id: \.id) { Text($0.label).tag($0.id) }
         }
         #if os(macOS)
-        .labelsHidden().help(W("technicalsHelp"))
+        .labelsHidden().help(SW("technicalsHelp"))
         #endif
     }
 
     private var sortPicker: some View {
-        Picker(W("sortBy"), selection: $draft.sort) {
+        Picker(SW("sortBy"), selection: $draft.sort) {
             ForEach(catalog.fields.filter(\.sortable)) { Text($0.label(draft.timeframe)).tag($0.id) }
         }
     }
@@ -470,7 +470,7 @@ struct ScreenerView: View {
                     }
                 }
             }
-        } label: { Label(W("addFilter"), systemImage: "plus.circle") }
+        } label: { Label(SW("addFilter"), systemImage: "plus.circle") }
     }
 
     private func unitHint(_ f: ScreenField?) -> String {
@@ -489,9 +489,9 @@ struct ScreenerView: View {
             Text(label).font(.subheadline)
             if field?.unit == "choice" { choiceMenu(f, field) } else {
                 HStack(spacing: 8) {
-                    TextField(W("min"), text: f.min).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
-                    Text(W("to")).foregroundStyle(.secondary)
-                    TextField(W("max"), text: f.max).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
+                    TextField(SW("min"), text: f.min).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
+                    Text(SW("to")).foregroundStyle(.secondary)
+                    TextField(SW("max"), text: f.max).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
                     if field?.unit == "percent" { Text("%").foregroundStyle(.secondary) }
                 }
                 .autocorrectionDisabled().textInputAutocapitalization(.characters)
@@ -501,14 +501,14 @@ struct ScreenerView: View {
         HStack(spacing: 8) {
             Text(label).lineLimit(1).frame(width: 330, alignment: .leading).help(label)
             if field?.unit == "choice" { choiceMenu(f, field) } else {
-                TextField(W("min"), text: f.min).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
-                Text(W("to")).foregroundStyle(.secondary)
-                TextField(W("max"), text: f.max).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
+                TextField(SW("min"), text: f.min).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
+                Text(SW("to")).foregroundStyle(.secondary)
+                TextField(SW("max"), text: f.max).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
                 Text(unitHint(field)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             Button { draft.filters.removeAll { $0.id == f.wrappedValue.id } } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.borderless).help(W("removeFilter"))
+                .buttonStyle(.borderless).help(SW("removeFilter"))
         }
         #endif
     }
@@ -548,13 +548,13 @@ struct ScreenerView: View {
             if let r, r["rows"] != nil {
                 results = ScreenResults(r)
             } else {
-                message = failure ?? W("runFailed")
+                message = failure ?? SW("runFailed")
             }
         }
     }
 
     private func resultsTitle(_ r: ScreenResults) -> String {
-        r.matched > r.rows.count ? W("matchesOf", n: r.rows.count, m: r.matched) : (r.rows.count == 1 ? W("match") : W("matches", n: r.rows.count))
+        r.matched > r.rows.count ? SW("matchesOf", n: r.rows.count, m: r.matched) : (r.rows.count == 1 ? SW("match") : SW("matches", n: r.rows.count))
     }
 
     private func open(_ symbol: String) {
@@ -568,11 +568,11 @@ struct ScreenerView: View {
 
     private func watchlistMenu(_ r: ScreenResults) -> some View {
         Menu {
-            Button(W("newWatchlist", name: draft.name.isEmpty ? W("listName") : draft.name)) { add(r, to: nil) }
-            Section(W("addTo")) {
+            Button(SW("newWatchlist", name: draft.name.isEmpty ? SW("listName") : draft.name)) { add(r, to: nil) }
+            Section(SW("addTo")) {
                 ForEach(store.watchlists.filter { !$0.isPortfolios }) { w in Button(w.name) { add(r, to: w.id) } }
             }
-        } label: { Label(W("addToWatchlist"), systemImage: "text.badge.plus") }
+        } label: { Label(SW("addToWatchlist"), systemImage: "text.badge.plus") }
         .disabled(r.symbols.isEmpty)
     }
 
@@ -581,9 +581,9 @@ struct ScreenerView: View {
     }
 
     @ViewBuilder private func rowMenu(_ symbol: String) -> some View {
-        Button(W("openChart")) { open(symbol) }
-        Button(W("compare")) { store.addCompare(symbol); dismiss() }
-        Menu(W("addToWatchlist")) {
+        Button(SW("openChart")) { open(symbol) }
+        Button(SW("compare")) { store.addCompare(symbol); dismiss() }
+        Menu(SW("addToWatchlist")) {
             ForEach(store.watchlists.filter { !$0.isPortfolios }) { w in
                 Button(w.name) { store.applyListEdit(["op": "addToList", "raw": symbol, "list": w.id.uuidString]) }
             }
@@ -632,7 +632,7 @@ struct ScreenerView: View {
                 ScrollView(.horizontal) {
                 VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    Text(W("symbol")).frame(width: 230, alignment: .leading)
+                    Text(SW("symbol")).frame(width: 230, alignment: .leading)
                     ForEach(r.columns, id: \.id) { c in
                         Button {
                             if draft.sort == c.id { draft.desc.toggle() } else { draft.sort = c.id; draft.desc = true }
@@ -645,7 +645,7 @@ struct ScreenerView: View {
                             }
                             .frame(width: w).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).help(W("sortHelp", name: c.title))
+                        .buttonStyle(.plain).help(SW("sortHelp", name: c.title))
                     }
                     Spacer(minLength: 0)
                 }
@@ -671,10 +671,10 @@ struct ScreenerView: View {
                             .padding(.horizontal, 14).padding(.vertical, 4)
                             .contentShape(Rectangle())
                             .onTapGesture { open(row.id) }
-                            .help(W("chartHelp", name: row.id))
+                            .help(SW("chartHelp", name: row.id))
                             .contextMenu { rowMenu(row.id) }
                         }
-                        if r.rows.isEmpty { Text(W("empty") + ". " + W("emptyBody")).foregroundStyle(.secondary).padding(30) }
+                        if r.rows.isEmpty { Text(SW("empty") + ". " + SW("emptyBody")).foregroundStyle(.secondary).padding(30) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -688,8 +688,8 @@ struct ScreenerView: View {
                 }
             } else {
                 Spacer()
-                if running { ProgressView(W("screening")) } else {
-                    Text(W("idle")).foregroundStyle(.secondary)
+                if running { ProgressView(SW("screening")) } else {
+                    Text(SW("idle")).foregroundStyle(.secondary)
                 }
                 Spacer()
             }

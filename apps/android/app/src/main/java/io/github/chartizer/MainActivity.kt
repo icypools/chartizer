@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.Work
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.*
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -503,6 +505,9 @@ fun App(model: ChartModel, extra: (String) -> String?) {
 fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDemo: Boolean = false, searchDemo: String? = null, eventsHook: String? = null, extraOverlays: String? = null, indexFeedHook: String? = null, selectHook: String? = null, screenerHook: String? = null, onZone: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf(searchDemo ?: "") }
+    // The header shows the chart's symbol and price (ChartHeader.kt); a tap on it turns it into the search field.
+    var searching by remember { mutableStateOf(searchDemo != null) }
+    fun endSearch() { query = ""; searching = false }
     // The first search hit, which the keyboard's search key opens (else the text as typed).
     var firstHit by remember { mutableStateOf<String?>(null) }
     var typeMenu by remember { mutableStateOf(popup == "type-menu") }
@@ -575,20 +580,27 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var options by remember { mutableStateOf(popup?.startsWith("options") == true) }
     val accent = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current.density
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(searching) { if (searching) runCatching { searchFocus.requestFocus() } }
+    androidx.activity.compose.BackHandler(searching) { endSearch() }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
-                OutlinedTextField(
+                if (!searching) ChartHeader(model, demo) { searching = true }
+                else OutlinedTextField(
                     value = query, onValueChange = { query = it.uppercase() }, singleLine = true,
-                    placeholder = { Text(w("searchPrompt")) }, leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    placeholder = { Text(w("searchPrompt"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    trailingIcon = { IconButton(onClick = { endSearch() }) { Icon(Icons.Filled.Close, w("close")) } },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { val s = firstHit ?: query.trim(); if (s.isNotEmpty()) { query = ""; scope.launch { model.load(s, null, demo) } } }),
+                    keyboardActions = KeyboardActions(onSearch = { val s = firstHit ?: query.trim(); if (s.isNotEmpty()) { endSearch(); scope.launch { model.load(s, null, demo) } } }),
                     shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(52.dp),
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(52.dp).focusRequester(searchFocus),
                 )
             },
             actions = {
+                if (!searching) {
                 // A future: its other contracts (front, next, third month and the dated ones).
                 val chartSym = panelSymbol(model)
                 val contracts = remember(chartSym) { contractChoices(chartSym) }
@@ -673,6 +685,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         }, startIn = if (popup == "layouts") "layouts" else null)
                     }
                     LayoutNameDialog(model, layoutAsk) { layoutAsk = null }
+                }
                 }
             },
         )
@@ -778,7 +791,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { key -> settingsOnly = key; settingsPage = if (key == "ma") 1 else 0 }
             if (drawing) DrawingTools(model, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), moreOpen = popup == "draw-tools")
             if (query.isNotBlank()) SearchResults(model, query, demo, Modifier.align(Alignment.TopCenter), onFirst = { firstHit = it }) { sym ->
-                query = ""
+                endSearch()
                 if (sym != null) scope.launch { model.load(sym, null, demo) }
             }
             if (model.loading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))

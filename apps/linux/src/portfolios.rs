@@ -262,6 +262,57 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     g.add(&name);
     page.add(&g);
 
+    // Start and rules. The start is a calendar day: the core's startDay (a start saved at midnight UTC is that day in
+    // every zone; typed days are saved so).
+    let sg = adw::PreferencesGroup::builder().title(crate::w("startAndRules")).build();
+    let start = adw::EntryRow::builder().use_markup(false).title(crate::w("startDate")).text(v["startDay"].as_str().unwrap_or("")).show_apply_button(true).build();
+    {
+        let (op, id) = (op.clone(), id.clone());
+        start.connect_apply(move |e| op(json!({"op": "set", "id": id, "start": e.text().to_string()}), true));
+    }
+    {
+        let (op, id, start2) = (op.clone(), id.clone(), start.clone());
+        start.add_suffix(&crate::dates::presets_button(move |t| {
+            let d = crate::dates::format(t, false);
+            start2.set_text(&d);
+            op(json!({"op": "set", "id": id, "start": d}), true);
+        }));
+    }
+    sg.add(&start);
+    let sv = adw::SpinRow::with_range(1.0, 1e12, 1000.0);
+    sv.set_title(crate::w("startingValue"));
+    sv.set_value(v["startValue"].as_f64().unwrap_or(10000.0));
+    {
+        let (op, id) = (op.clone(), id.clone());
+        sv.connect_value_notify(move |s| op(json!({"op": "set", "id": id, "startValue": s.value()}), true));
+    }
+    sg.add(&sv);
+    let opts: Vec<(String, String)> = v["rebalanceOptions"].as_array().into_iter().flatten().map(|o| (o["value"].as_str().unwrap_or("").to_string(), o["title"].as_str().unwrap_or("").to_string())).collect();
+    let titles: Vec<&str> = opts.iter().map(|o| o.1.as_str()).collect();
+    let reb = adw::ComboRow::builder().use_markup(false).title(crate::w("rebalance")).model(&gtk::StringList::new(&titles)).build();
+    reb.set_selected(opts.iter().position(|o| v["rebalance"].as_str() == Some(o.0.as_str())).unwrap_or(0) as u32);
+    {
+        let (op, id, opts) = (op.clone(), id.clone(), opts.clone());
+        reb.connect_selected_notify(move |c| op(json!({"op": "set", "id": id, "rebalance": opts.get(c.selected() as usize).map(|o| o.0.clone())}), true));
+    }
+    sg.add(&reb);
+    let div = adw::SwitchRow::builder().use_markup(false).title(crate::w("reinvest")).subtitle(crate::w("reinvestHelp")).active(v["dividends"].as_bool() == Some(true)).build();
+    {
+        let (op, id) = (op.clone(), id.clone());
+        div.connect_active_notify(move |s| op(json!({"op": "set", "id": id, "dividends": s.is_active()}), true));
+    }
+    sg.add(&div);
+    let curs: Vec<String> = v["currencies"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
+    let cref: Vec<&str> = curs.iter().map(String::as_str).collect();
+    let base = adw::ComboRow::builder().use_markup(false).title(crate::w("baseCurrency")).model(&gtk::StringList::new(&cref)).build();
+    base.set_selected(curs.iter().position(|c| v["base"].as_str() == Some(c.as_str())).unwrap_or(0) as u32);
+    {
+        let (op, id, curs) = (op.clone(), id.clone(), curs.clone());
+        base.connect_selected_notify(move |c| op(json!({"op": "set", "id": id, "base": curs.get(c.selected() as usize)}), true));
+    }
+    sg.add(&base);
+    page.add(&sg);
+
     // Holdings.
     let hg = adw::PreferencesGroup::builder().title(crate::w("holdings")).description(crate::esc(v["weightSummary"].as_str().unwrap_or(""))).build();
     let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(crate::w("addHolding")).css_classes(["flat"]).build();
@@ -315,56 +366,6 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     }
     page.add(&hg);
 
-    // Start and rules. The start is a calendar day: the core's startDay (a start saved at midnight UTC is that day in
-    // every zone; typed days are saved so).
-    let sg = adw::PreferencesGroup::builder().title(crate::w("startAndRules")).build();
-    let start = adw::EntryRow::builder().use_markup(false).title(crate::w("startDate")).text(v["startDay"].as_str().unwrap_or("")).show_apply_button(true).build();
-    {
-        let (op, id) = (op.clone(), id.clone());
-        start.connect_apply(move |e| op(json!({"op": "set", "id": id, "start": e.text().to_string()}), true));
-    }
-    {
-        let (op, id, start2) = (op.clone(), id.clone(), start.clone());
-        start.add_suffix(&crate::dates::presets_button(move |t| {
-            let d = crate::dates::format(t, false);
-            start2.set_text(&d);
-            op(json!({"op": "set", "id": id, "start": d}), true);
-        }));
-    }
-    sg.add(&start);
-    let sv = adw::SpinRow::with_range(1.0, 1e12, 1000.0);
-    sv.set_title(crate::w("startingValue"));
-    sv.set_value(v["startValue"].as_f64().unwrap_or(10000.0));
-    {
-        let (op, id) = (op.clone(), id.clone());
-        sv.connect_value_notify(move |s| op(json!({"op": "set", "id": id, "startValue": s.value()}), true));
-    }
-    sg.add(&sv);
-    let opts: Vec<(String, String)> = v["rebalanceOptions"].as_array().into_iter().flatten().map(|o| (o["value"].as_str().unwrap_or("").to_string(), o["title"].as_str().unwrap_or("").to_string())).collect();
-    let titles: Vec<&str> = opts.iter().map(|o| o.1.as_str()).collect();
-    let reb = adw::ComboRow::builder().use_markup(false).title(crate::w("rebalance")).model(&gtk::StringList::new(&titles)).build();
-    reb.set_selected(opts.iter().position(|o| v["rebalance"].as_str() == Some(o.0.as_str())).unwrap_or(0) as u32);
-    {
-        let (op, id, opts) = (op.clone(), id.clone(), opts.clone());
-        reb.connect_selected_notify(move |c| op(json!({"op": "set", "id": id, "rebalance": opts.get(c.selected() as usize).map(|o| o.0.clone())}), true));
-    }
-    sg.add(&reb);
-    let div = adw::SwitchRow::builder().use_markup(false).title(crate::w("reinvest")).subtitle(crate::w("reinvestHelp")).active(v["dividends"].as_bool() == Some(true)).build();
-    {
-        let (op, id) = (op.clone(), id.clone());
-        div.connect_active_notify(move |s| op(json!({"op": "set", "id": id, "dividends": s.is_active()}), true));
-    }
-    sg.add(&div);
-    let curs: Vec<String> = v["currencies"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
-    let cref: Vec<&str> = curs.iter().map(String::as_str).collect();
-    let base = adw::ComboRow::builder().use_markup(false).title(crate::w("baseCurrency")).model(&gtk::StringList::new(&cref)).build();
-    base.set_selected(curs.iter().position(|c| v["base"].as_str() == Some(c.as_str())).unwrap_or(0) as u32);
-    {
-        let (op, id, curs) = (op.clone(), id.clone(), curs.clone());
-        base.connect_selected_notify(move |c| op(json!({"op": "set", "id": id, "base": curs.get(c.selected() as usize)}), true));
-    }
-    sg.add(&base);
-    page.add(&sg);
 
     // Now: the core's table (a row a holding: weight at the start, now, P&L), then the value line.
     if let Some(n) = v["now"].as_object() {

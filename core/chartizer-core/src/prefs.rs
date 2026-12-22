@@ -574,9 +574,9 @@ impl Prefs {
                 .collect::<Vec<_>>(),
             "custom": self.custom_intervals,
             "collapsed": self.collapsed_tf_groups,
-            "units": [{"suffix": "m", "name": "minutes", "max": 1439}, {"suffix": "h", "name": "hours", "max": 23},
-                      {"suffix": "D", "name": "days", "max": 365}, {"suffix": "W", "name": "weeks", "max": 52},
-                      {"suffix": "M", "name": "months", "max": 12}],
+            "units": [{"suffix": "m", "name": "Minutes", "max": 1439}, {"suffix": "h", "name": "Hours", "max": 23},
+                      {"suffix": "D", "name": "Days", "max": 365}, {"suffix": "W", "name": "Weeks", "max": 52},
+                      {"suffix": "M", "name": "Months", "max": 12}],
             "current": current,
         })
     }

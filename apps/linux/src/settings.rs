@@ -41,7 +41,7 @@ pub(crate) fn hex(c: &gdk::RGBA) -> String {
 }
 
 pub(crate) fn color_button(hex_value: &str, changed: impl Fn(String) + 'static) -> gtk::ColorDialogButton {
-    let b = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).rgba(&rgba(hex_value)).valign(gtk::Align::Center).build();
+    let b = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).rgba(&rgba(hex_value)).valign(gtk::Align::Center).halign(gtk::Align::Start).build();
     b.connect_rgba_notify(move |b| changed(hex(&b.rgba())));
     b
 }

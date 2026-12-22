@@ -61,17 +61,6 @@ fn rgba(hex: &str) -> gdk::RGBA {
     gdk::RGBA::parse(&hex[..7.min(hex.len())]).unwrap_or(gdk::RGBA::BLACK)
 }
 
-fn hex(c: &gdk::RGBA) -> String {
-    let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("#{:02X}{:02X}{:02X}", b(c.red()), b(c.green()), b(c.blue()))
-}
-
-fn color_button(value: &str, changed: impl Fn(String) + 'static) -> gtk::ColorDialogButton {
-    let b = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).rgba(&rgba(value)).valign(gtk::Align::Center).build();
-    b.connect_rgba_notify(move |b| changed(hex(&b.rgba())));
-    b
-}
-
 fn refill_later(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, then_edit: Option<String>) {
     let (d, state, ui) = (dialog.clone(), state.clone(), ui.clone());
     glib::idle_add_local_once(move || {
@@ -388,7 +377,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
             for (k, kt) in keys {
                 let set_color = set_color.clone();
                 let key = k.clone();
-                let b = color_button(variant["colors"][&k].as_str().unwrap_or("#888888"), move |c| set_color(&key, c));
+                let b = crate::settings::color_button(variant["colors"][&k].as_str().unwrap_or("#888888"), move |c| set_color(&key, c));
                 b.set_tooltip_text(Some(&kt));
                 flow.insert(&b, -1);
             }
@@ -398,7 +387,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
                 let row = adw::ActionRow::builder().use_markup(false).title(kt.as_str()).build();
                 let set_color = set_color.clone();
                 let key = k.clone();
-                row.add_suffix(&color_button(variant["colors"][&k].as_str().unwrap_or("#888888"), move |c| set_color(&key, c)));
+                row.add_suffix(&crate::settings::color_button(variant["colors"][&k].as_str().unwrap_or("#888888"), move |c| set_color(&key, c)));
                 g.add(&row);
             }
         }

@@ -158,8 +158,25 @@ struct OptionChainView: View {
         }
     }
 
-    private func expiries(_ o: OptionsState) -> some View {
-        HStack(spacing: 8) {
+    /// The expiries and the chain's switches: one row, or on a phone two (the dates need the width).
+    @ViewBuilder private func expiries(_ o: OptionsState) -> some View {
+        if Platform.isPhone {
+            VStack(spacing: 0) {
+                expiryStrip(o)
+                HStack(spacing: 8) { chainSwitches(o); Spacer(minLength: 0) }.padding(.bottom, 6)
+            }
+            .padding(.horizontal, 10)
+        } else {
+            HStack(spacing: 8) {
+                expiryStrip(o)
+                Divider().frame(height: 22)
+                chainSwitches(o)
+            }
+            .padding(.horizontal, 10)
+        }
+    }
+
+    private func expiryStrip(_ o: OptionsState) -> some View {
             ScrollViewReader { strip in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
@@ -199,7 +216,9 @@ struct OptionChainView: View {
                 DispatchQueue.main.async { withAnimation { strip.scrollTo(hit, anchor: .center) } }
             }
             }
-            Divider().frame(height: 22)
+    }
+
+    @ViewBuilder private func chainSwitches(_ o: OptionsState) -> some View {
             Stepper(OptionWords.strikes(o.strikeCount), value: Binding(get: { o.strikeCount }, set: { o.strikeCount = min(max($0, 3), 60) }), in: 3...60)
                 .font(.caption).fixedSize().disabled(o.allStrikes).opacity(o.allStrikes ? 0.5 : 1)
             Toggle(OptionWords.w("allStrikes"), isOn: Binding(get: { o.allStrikes }, set: { o.allStrikes = $0 }))
@@ -215,8 +234,6 @@ struct OptionChainView: View {
             }
                 .buttonStyle(.borderless).help(OptionWords.w("columnsHint")).accessibilityLabel(OptionWords.w("columnsHint"))
                 .popover(isPresented: $showColumns, arrowEdge: .bottom) { columnsPicker(o) }
-        }
-        .padding(.horizontal, 10)
     }
 
     private func columnsPicker(_ o: OptionsState) -> some View {

@@ -803,7 +803,7 @@ struct MobileDrawingBar: View {
                         Button { store.activeTool = store.activeTool == t ? nil : t } label: {
                             Image(systemName: t.icon).frame(width: 36, height: 34).selectedHighlight(store.activeTool == t)
                         }
-                        .accessibilityLabel(t.rawValue)
+                        .accessibilityLabel(t.title)
                         .accessibilityAddTraits(store.activeTool == t ? .isSelected : [])
                     }
                     Divider().frame(height: 22).padding(.horizontal, 4)
@@ -833,7 +833,7 @@ struct MobileDrawingBar: View {
             .glassCapsule(interactive: true)
             .padding(.horizontal, 10)
             if let t = store.activeTool {
-                Text(t.clicks == 1 ? "\(t.rawValue): tap the chart" : "\(t.rawValue): tap \(t.clicks) points on the chart")
+                Text(t.clicks == 1 ? "\(t.title): tap the chart" : "\(t.title): tap \(t.clicks) points on the chart")
                     .font(.caption).padding(.horizontal, 10).padding(.vertical, 4).glassCapsule()
             }
         }

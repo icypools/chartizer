@@ -113,20 +113,14 @@ struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
         return list.filter { seen.insert($0).inserted }.sorted { $0.sortKey < $1.sortKey }
     }
 
-    /// Long name for the picker ("6 hours", "90 minutes").
+    /// Long name for the picker ("6 Hours", "90 Minutes"; the core's `long_name`), kept per timeframe.
     var longName: String {
-        if let m = minutes {
-            return m < 60 || m % 60 != 0 ? "\(m) minute\(m == 1 ? "" : "s")" : "\(m / 60) hour\(m == 60 ? "" : "s")"
-        }
-        if let d = days { return "\(d) day\(d == 1 ? "" : "s")" }
-        if let w = weeks { return "\(w) week\(w == 1 ? "" : "s")" }
-        switch months ?? 1 {
-        case 3: return "3 months (quarterly)"
-        case 6: return "6 months (half-year)"
-        case 12: return "12 months (1 year)"
-        case let n: return "\(n) month\(n == 1 ? "" : "s")"
-        }
+        if let n = Self.longNames[rawValue] { return n }
+        let n = RustCore.call("intervalName", ["interval": rawValue])?["r"] as? String ?? rawValue
+        Self.longNames[rawValue] = n
+        return n
     }
+    nonisolated(unsafe) private static var longNames: [String: String] = [:]
 
     /// Minutes per bar for intraday timeframes, nil otherwise.
     var minutes: Int? { unit == "m" ? count : unit == "h" ? count * 60 : nil }
@@ -224,8 +218,10 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable {
         }
     }
     /// Clicks needed to place the drawing.
-    var clicks: Int { Self.clickTable[rawValue] ?? 2 }
-    private static let clickTable = (RustCore.call("toolClicks", [:]) as? [String: Int]) ?? [:]
+    var clicks: Int { Self.table[rawValue]?["clicks"] as? Int ?? 2 }
+    /// The name in menus and tooltips ("Horizontal Ray"); `rawValue` is the saved one.
+    var title: String { Self.table[rawValue]?["title"] as? String ?? rawValue }
+    nonisolated(unsafe) private static let table = (RustCore.call("tools", [:]) as? [String: [String: Any]]) ?? [:]
 }
 
 struct Drawing: Codable, Identifiable, Hashable {

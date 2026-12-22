@@ -40,9 +40,9 @@ fn favorite_timeframes_are_saved_in_picker_order() {
     let mut q = Prefs::default();
     q.apply(&json!({"tf.favorites": ["W", "1m", "bogus", "3D"]}));
     assert_eq!(q.favorite_intervals, ["1m", "3D", "W"]);
-    assert_eq!(Interval::H6.long_name(), "6 hours");
-    assert_eq!(Interval::M1.long_name(), "1 minute");
-    assert_eq!(Interval::Mo3.long_name(), "3 months (quarterly)");
+    assert_eq!(Interval::H6.long_name(), "6 Hours");
+    assert_eq!(Interval::M1.long_name(), "1 Minute");
+    assert_eq!(Interval::Mo3.long_name(), "3 Months (Quarterly)");
     assert_eq!(Interval::GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), Interval::ALL.len());
 
     let mut s = session(Interval::D1);

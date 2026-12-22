@@ -125,29 +125,6 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
             var name by remember(pid) { mutableStateOf(v.optString("name")) }
             OutlinedTextField(name, { name = it }, label = { Text(w("name")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 trailingIcon = { if (name != v.optString("name")) TextButton(onClick = { edit(JSONObject().put("op", "rename").put("id", pid).put("name", name)) }) { Text(w("save")) } })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(w("holdings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { edit(JSONObject().put("op", "addHolding").put("id", pid)) }) { Icon(Icons.Filled.Add, w("addHolding")) }
-            }
-            val hs = v.optJSONArray("holdings") ?: JSONArray()
-            for (i in 0 until hs.length()) {
-                val h = hs.getJSONObject(i)
-                var sym by remember(pid, i, h.optString("symbol")) { mutableStateOf(h.optString("symbol")) }
-                var wt by remember(pid, i, h.optDouble("weight")) { mutableStateOf(h.optDouble("weight").let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(sym, { sym = it.uppercase() }, singleLine = true, label = { Text(w("symbol")) }, modifier = Modifier.weight(1.3f),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("symbol", sym)) }))
-                    OutlinedTextField(wt, { wt = it; it.toDoubleOrNull()?.let { w -> edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("weight", w)) } },
-                        singleLine = true, label = { Text("%") }, modifier = Modifier.weight(0.8f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    FilterChip(selected = h.optBoolean("short"), onClick = { edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("short", !h.optBoolean("short"))) },
-                        label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
-                    IconButton(onClick = { edit(JSONObject().put("op", "removeHolding").put("id", pid).put("holding", i)) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
-                }
-                h.optString("shown").takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            Text(v.optString("weightSummary"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val probs = v.optJSONArray("problems") ?: JSONArray()
-            for (i in 0 until probs.length()) Text(probs.getString(i), fontSize = 12.sp, color = pfColor("#F23645"))
             Text(w("startAndRules"), style = MaterialTheme.typography.titleMedium)
             // Typed, from the calendar or a quick date (Dates.kt).
             // The start is a calendar day: the core's startDay (a start at midnight UTC is that day in every zone).
@@ -177,6 +154,29 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                     for (i in 0 until cs.length()) DropdownMenuItem(text = { Text(cs.getString(i)) }, leadingIcon = { CheckMark(cs.getString(i) == v.optString("base")) }, onClick = { curMenu = false; edit(JSONObject().put("op", "set").put("id", pid).put("base", cs.getString(i))) })
                 }
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(w("holdings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { edit(JSONObject().put("op", "addHolding").put("id", pid)) }) { Icon(Icons.Filled.Add, w("addHolding")) }
+            }
+            val hs = v.optJSONArray("holdings") ?: JSONArray()
+            for (i in 0 until hs.length()) {
+                val h = hs.getJSONObject(i)
+                var sym by remember(pid, i, h.optString("symbol")) { mutableStateOf(h.optString("symbol")) }
+                var wt by remember(pid, i, h.optDouble("weight")) { mutableStateOf(h.optDouble("weight").let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }) }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(sym, { sym = it.uppercase() }, singleLine = true, label = { Text(w("symbol")) }, modifier = Modifier.weight(1.3f),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("symbol", sym)) }))
+                    OutlinedTextField(wt, { wt = it; it.toDoubleOrNull()?.let { w -> edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("weight", w)) } },
+                        singleLine = true, label = { Text("%") }, modifier = Modifier.weight(0.8f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    FilterChip(selected = h.optBoolean("short"), onClick = { edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("short", !h.optBoolean("short"))) },
+                        label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
+                    IconButton(onClick = { edit(JSONObject().put("op", "removeHolding").put("id", pid).put("holding", i)) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
+                }
+                h.optString("shown").takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            Text(v.optString("weightSummary"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val probs = v.optJSONArray("problems") ?: JSONArray()
+            for (i in 0 until probs.length()) Text(probs.getString(i), fontSize = 12.sp, color = pfColor("#F23645"))
             v.optJSONObject("now")?.let { now ->
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
                 val dim = MaterialTheme.colorScheme.onSurfaceVariant

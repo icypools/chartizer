@@ -1,5 +1,5 @@
 //! The price scale controls (ScaleControls.swift): a small capsule of toggles at the chart's bottom right, beside the
-//! price axis: "%", "log", "inv" (inverted), "ETH" (extended hours, only for symbols that have them) and "auto"
+//! price axis: "%", "log", "invert", "ETH" (extended hours, only for symbols that have them) and "auto"
 //! (auto-fit). A drag on the price axis stretches or squeezes the scale (auto-fit goes off); a double-click on the
 //! axis puts auto-fit back. The switches are saved with the chart settings (chart.json), ETH in prefs.json.
 //! Debug hook: CHARTIZER_SCALE=invert,log,percent,noauto,stretch,pane (applied once after the first load; `stretch` drags
@@ -48,7 +48,7 @@ pub fn capsule() -> Capsule {
     let c = Capsule {
         percent: t("%", crate::w("scalePercent")),
         log: t("log", crate::w("scaleLog")),
-        inverted: t("inv", crate::w("scaleInvert")),
+        inverted: t("invert", crate::w("scaleInvert")),
         eth: t("ETH", crate::w("scaleExtended")),
         auto: t("auto", crate::w("scaleAuto")),
         widget,

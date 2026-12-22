@@ -108,7 +108,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             .filter(|t| t["favorite"].as_bool() == Some(true))
             .map(|t| {
                 let name = t["name"].as_str().unwrap_or_default().to_string();
-                let b = gtk::ToggleButton::builder().child(&glyph(t["icon"].as_str().unwrap_or(""))).tooltip_text(&name).css_classes(["flat"]).build();
+                let b = gtk::ToggleButton::builder().child(&glyph(t["icon"].as_str().unwrap_or(""))).tooltip_text(t["title"].as_str().unwrap_or_default()).css_classes(["flat"]).build();
                 (name, b)
             })
             .collect(),
@@ -157,7 +157,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     let more_menu = gtk::gio::Menu::new();
     for t in tools.iter().filter(|t| t["favorite"].as_bool() != Some(true)) {
         let name = t["name"].as_str().unwrap_or_default();
-        let item = gtk::gio::MenuItem::new(Some(name), None);
+        let item = gtk::gio::MenuItem::new(t["title"].as_str(), None);
         item.set_action_and_target_value(Some("win.draw-tool"), Some(&name.to_variant()));
         more_menu.append_item(&item);
     }

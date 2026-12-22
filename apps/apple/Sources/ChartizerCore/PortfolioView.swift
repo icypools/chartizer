@@ -205,7 +205,7 @@ struct PortfolioView: View {
                     }
                 }
                 Picker(W("rebalance"), selection: $draft.rebalance) { ForEach(Rebalance.allCases) { Text($0.title).tag($0) } }
-                Toggle("Dividends (Total Return)", isOn: $draft.dividends)
+                Toggle(W("reinvest"), isOn: $draft.dividends)
             }
             Section {
                 #if os(macOS)

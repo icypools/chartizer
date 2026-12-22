@@ -71,7 +71,7 @@ public sealed partial class MainWindow
         ContentDialog? dlgRef = null;
         StackPanel Title(string sym, out TextBlock label) => SwitcherTitle(sym, W("title"), out label, s => SwitchPanel(dlgRef!, s, x => OpenOptions(forSymbol: x)));
         var titleBar = Title(symbol, out var titleText);
-        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = MainWindow.W("close"), XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 1260.0;
         dlg.Resources["ContentDialogMaxHeight"] = 900.0;

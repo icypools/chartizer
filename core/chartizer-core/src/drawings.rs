@@ -57,6 +57,11 @@ impl DrawingTool {
         }
     }
 
+    /// The name as menus and tooltips show it ("Horizontal Ray"); `name` is the saved one.
+    pub fn title(self) -> String {
+        self.name().split(' ').map(|w| w[..1].to_uppercase() + &w[1..]).collect::<Vec<_>>().join(" ")
+    }
+
     pub fn from_name(s: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|t| t.name() == s)
     }

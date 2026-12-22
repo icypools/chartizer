@@ -213,7 +213,13 @@ struct ChartStyleSettings: View {
                 swatch(r["down"]).disabled(r["enabled"] as? Bool == false)
             }
         case "toggle":
-            GridRow { Text(""); Toggle(label, isOn: Binding(get: { r["value"] as? Bool == true }, set: { edit(id, $0) })).gridCellColumns(2) }
+            let on = Binding(get: { r["value"] as? Bool == true }, set: { edit(id, $0) })
+            #if os(macOS)
+            GridRow { Text(""); Toggle(label, isOn: on).gridCellColumns(2) }
+            #else
+            // The label in the grid's first column, as the rows above and below.
+            GridRow { Text(label); Toggle(label, isOn: on).labelsHidden().gridCellColumns(2) }
+            #endif
         case "line":
             let w = r["width"] as? [String: Any] ?? [:]
             GridRow {
@@ -231,10 +237,14 @@ struct ChartStyleSettings: View {
         let id = r["id"] as? String ?? "", label = r["label"] as? String ?? ""
         switch r["kind"] as? String {
         case "choice":
-            Picker(label, selection: Binding(get: { r["value"] as? String ?? "" }, set: { edit(id, $0) })) {
+            let picker = Picker(label, selection: Binding(get: { r["value"] as? String ?? "" }, set: { edit(id, $0) })) {
                 ForEach(Array((r["options"] as? [[String: String]] ?? []).enumerated()), id: \.offset) { _, o in Text(o["title"] ?? "").tag(o["value"] ?? "") }
             }
-            .frame(width: 260)
+            #if os(macOS)
+            picker.frame(width: 260)
+            #else
+            HStack { Text(label); Spacer(); picker }
+            #endif
         case "percent":
             HStack {
                 // One line always: "Bar Thickness" wrapped in the phone's 100 pt column.

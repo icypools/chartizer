@@ -250,10 +250,10 @@ struct ToolRail: View {
             .buttonStyle(.borderless).help(W("hideDrawingTools"))
             toolButton(nil, icon: "cursorarrow", help: W("cursor"))
             Divider().frame(width: 20)
-            ForEach(DrawingTool.favorites) { t in toolButton(t, icon: t.icon, help: t.rawValue) }
+            ForEach(DrawingTool.favorites) { t in toolButton(t, icon: t.icon, help: t.title) }
             Menu {
                 ForEach(DrawingTool.allCases.filter { !DrawingTool.favorites.contains($0) }) { t in
-                    MenuChoice(t.rawValue, icon: t.icon, selected: store.activeTool == t) { store.activeTool = store.activeTool == t ? nil : t }
+                    MenuChoice(t.title, icon: t.icon, selected: store.activeTool == t) { store.activeTool = store.activeTool == t ? nil : t }
                 }
             } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28).help(W("moreDrawingTools"))
@@ -1190,7 +1190,7 @@ struct DetailView: View {
                         .selectedChip(store.interval == iv)
                 }
                 .buttonStyle(.borderless).fixedSize()
-                .tip("\(iv.longName.prefix(1).uppercased() + iv.longName.dropFirst()) chart")
+                .tip("\(iv.longName) chart")
             }
             let chevron = Button { showTimeframes.toggle() } label: { Image(systemName: "chevron.down").padding(.horizontal, 3) }
                 .buttonStyle(.borderless).tip("All timeframes (star one to pin it to the bar)")

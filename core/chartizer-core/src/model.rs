@@ -207,23 +207,23 @@ impl Interval {
         }
     }
 
-    /// Long name for the picker ("6 hours", "3 months (quarterly)"), as Interval.longName.
+    /// Long name for the picker ("6 Hours", "3 Months (Quarterly)"), as Interval.longName.
     pub fn long_name(self) -> String {
         let pl = |n: i64| if n == 1 { "" } else { "s" };
         if let Some(m) = self.minutes() {
-            return if m < 60 || m % 60 != 0 { format!("{m} minute{}", pl(m)) } else { format!("{} hour{}", m / 60, if m == 60 { "" } else { "s" }) };
+            return if m < 60 || m % 60 != 0 { format!("{m} Minute{}", pl(m)) } else { format!("{} Hour{}", m / 60, if m == 60 { "" } else { "s" }) };
         }
         if let Some(d) = self.days() {
-            return format!("{d} day{}", pl(d));
+            return format!("{d} Day{}", pl(d));
         }
         if let Some(w) = self.weeks() {
-            return format!("{w} week{}", pl(w));
+            return format!("{w} Week{}", pl(w));
         }
         match self.months().unwrap_or(1) {
-            3 => "3 months (quarterly)".into(),
-            6 => "6 months (half-year)".into(),
-            12 => "12 months (1 year)".into(),
-            n => format!("{n} month{}", pl(n as i64)),
+            3 => "3 Months (Quarterly)".into(),
+            6 => "6 Months (Half-Year)".into(),
+            12 => "12 Months (1 Year)".into(),
+            n => format!("{n} Month{}", pl(n as i64)),
         }
     }
 

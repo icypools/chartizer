@@ -6,7 +6,7 @@ use gtk::prelude::*;
 const GROUPS: &[(&str, &[(&str, &str)])] = &[
     ("general", &[("<Control>n", "newWindow"), ("<Control>t", "newTab"), ("<Control>z", "undo"), ("<Control><Shift>z", "redo"), ("<Control>comma", "settings"), ("<Control>question", "keyboardShortcuts")]),
     ("chart", &[("<Control>k", "searchKey"), ("<Control><Shift>k", "compareSymbol"), ("<Control>slash", "indicators"), ("<Control>s", "saveTheLayout"), ("Escape", "stopDrawing"), ("Delete", "deleteSelected")]),
-    ("panels", &[("<Control>e", "financials"), ("<Control>o", "options")]),
+    ("panels", &[("<Control>e", "financials"), ("<Control>o", "options"), ("<Control><Shift>s", "screener")]),
 ];
 
 fn esc(s: &str) -> String {

@@ -70,8 +70,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "tzAbbr" => Ok(json!({ "r": st(&v["id"]).parse::<chrono_tz::Tz>().ok().map(|z| tzs::abbr(z, num(&v["t"]).unwrap_or(0.0))) })),
         "tzSearch" => Ok(json!({ "r": tzs::search(st(&v["query"])) })),
         "datePresets" => Ok(json!({ "r": crate::call(&json!({"fn": "datePresets", "zone": v["zone"], "offset": v["offset"], "now": v["now"]})) })),
-        // The clicks each drawing tool takes, by name.
-        "toolClicks" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!(t.clicks()))).collect::<serde_json::Map<_, _>>().into()),
+        // Each drawing tool's title and the clicks it takes, by name.
+        "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks()}))).collect::<serde_json::Map<_, _>>().into()),
         // A crypto market-cap series' name.
         "capName" => Ok(json!({ "r": chartizer_core::symbols::cap_name(st(&v["id"])) })),
         // {"flat": [whether each of the last bars has no range], "symbol", "perp"}.
@@ -83,6 +83,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             });
             Ok(json!({ "r": r }))
         }
+        "intervalName" => Ok(json!({ "r": chartizer_core::model::Interval::from_name(st(&v["interval"])).map(|i| i.long_name()) })),
         "tzCity" => Ok(json!({ "r": tzs::city(st(&v["id"])) })),
         "tzTitle" => Ok(json!({ "r": tzs::title_with(st(&v["setting"]), st(&v["zone"]), int(&v["secs"]).unwrap_or(0)) })),
         "tzRecent" => {

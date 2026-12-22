@@ -217,7 +217,7 @@ public sealed partial class MainWindow
                 try { r = t.IsCompletedSuccessfully ? JsonNode.Parse(t.Result) as JsonObject : null; }
                 catch (System.Text.Json.JsonException) { }
                 if (r?["rows"] is JsonArray) results = r;
-                else message = (string?)r?["error"] ?? W("screenerFailed");
+                else message = (string?)r?["error"] ?? MainWindow.W("screenerFailed");
                 RenderResults();
             }));
         }
@@ -226,7 +226,7 @@ public sealed partial class MainWindow
         string? EditScreens(JsonObject op)
         {
             var r = Call(new JsonObject { ["fn"] = "screenerEdit", ["prefs"] = FlagPrefsText(), ["op"] = op });
-            if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("screenSaveFailed");
+            if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? MainWindow.W("screenSaveFailed");
             Directory.CreateDirectory(ConfigDir);
             WriteUser(PrefsPath, text);
             cat = Catalog();
