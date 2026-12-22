@@ -36,7 +36,8 @@ struct ShellSnapshot: Codable {
     var extHoursOpacity: Double
     /// The overnight shading (optional: snapshots from before it decode).
     var overnightOpacity: Double?
-    var portfolios: [Portfolio]
+    /// portfolios.json.
+    var portfolios: String
     /// layouts.json.
     var layouts: String
     /// Settings → General and Sync: flash prices, futures names, iCloud sync.

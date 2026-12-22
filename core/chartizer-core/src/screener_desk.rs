@@ -332,7 +332,7 @@ impl ScreenerDesk {
     }
 
     /// The window: `{title, name, badge, saved, canSave, canRevert, canDelete, canReset, copyName, deleteTitle,
-    /// sections, editor (null on the list of screens), running, status, error, note, notes, addTo, canAdd, tableKey,
+    /// sections, editor (null on the list of screens), running, status, problem, note, notes, addTo, canAdd, tableKey,
     /// table?}`; the table is left out while it is the one `have` names.
     pub fn view(&self, have: Option<&str>) -> Value {
         let saved = self.saved();
@@ -375,7 +375,7 @@ impl ScreenerDesk {
             "copyName": if d.name.trim().is_empty() { d.title().to_string() } else { fill("copyName", d.name.trim(), 0, 0) },
             "deleteTitle": fill("deleteTitle", &d.name, 0, 0),
             "sections": sections, "editor": self.draft.as_ref().map(|d| self.editor(d)),
-            "running": self.running, "status": status, "error": self.error, "note": self.note,
+            "running": self.running, "status": status, "problem": self.error, "note": self.note,
             "notes": table.map(|t| t["notes"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("  ")).unwrap_or_default(),
             "addTo": add_to, "canAdd": count > 0,
         });
@@ -479,7 +479,7 @@ mod tests {
         let new = d.wants().unwrap();
         assert!(new.screen.desc && new.screen.sort.id == "volume");
         d.took(&old, Err("late".into()));
-        assert_eq!(d.view(None)["error"], "");
+        assert_eq!(d.view(None)["problem"], "");
         let rows = [sc::Row { symbol: "AAPL".into(), ..Default::default() }];
         d.took(&new, Ok(new.screen.table(&rows, &["One.".into()])));
         let v = d.view(None);
@@ -510,12 +510,12 @@ mod tests {
         d.act(&json!({"op": "rename", "name": "Mine"}), id);
         assert_eq!(d.view(None)["title"], "Mine");
         d.act(&json!({"op": "rename", "name": "Top Losers"}), id);
-        assert!(!d.view(None)["error"].as_str().unwrap().is_empty());
+        assert!(!d.view(None)["problem"].as_str().unwrap().is_empty());
         let out = d.act(&json!({"op": "delete"}), id);
         assert!(out["prefs"][sc::KEY].is_null());
         assert_eq!(d.view(None)["title"], "Top Gainers");
         d.act(&json!({"op": "delete"}), id);
-        assert!(!d.view(None)["error"].as_str().unwrap().is_empty());
+        assert!(!d.view(None)["problem"].as_str().unwrap().is_empty());
     }
 
     #[test]
@@ -534,7 +534,7 @@ mod tests {
         assert_eq!(d.view(None)["editor"]["universe"], "watchlist:Tech");
         // Sectors can't be checked on a list.
         d.act(&json!({"op": "run"}), id);
-        assert!(d.wants().is_none() && !d.view(None)["error"].as_str().unwrap().is_empty());
+        assert!(d.wants().is_none() && !d.view(None)["problem"].as_str().unwrap().is_empty());
         d.act(&json!({"op": "removeFilter", "i": 2}), id);
         d.act(&json!({"op": "run"}), id);
         assert_eq!(d.wants().unwrap().symbols.unwrap(), ["AAPL", "MSFT"]);

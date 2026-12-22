@@ -2,7 +2,6 @@
 //! of which holds the S&P 500's stocks of one sector. The members are a snapshot (baskets.txt, rewritten by
 //! scripts/update-baskets.py); the screener screens them and a portfolio can start from a sector's.
 
-use serde_json::{json, Value};
 
 const DATA: &str = include_str!("baskets.txt");
 
@@ -52,11 +51,6 @@ pub fn symbols(id: &str) -> Vec<String> {
     }
 }
 
-/// `[{id, label, count, sector}]` for the shells' menus.
-pub fn list() -> Value {
-    Value::Array(BASKETS.iter().map(|b| json!({"id": b.0, "label": b.1, "count": symbols(b.0).len(), "sector": b.2})).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +70,6 @@ mod tests {
         assert_eq!(find("Technology (XLK)"), Some("xlk"));
         assert_eq!(find("qqq"), Some("nasdaq100"));
         assert_eq!(find("watchlist:Main"), None);
-        assert_eq!(list()[0]["label"], "S&P 500");
+        assert_eq!(BASKETS[0].1, "S&P 500");
     }
 }

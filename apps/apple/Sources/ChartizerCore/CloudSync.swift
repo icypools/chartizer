@@ -284,10 +284,10 @@ extension Store {
         if names.contains("watchlists.json"), let w = LocalWatchlists.load() {
             if watchlists != w.lists { watchlists = w.lists }
             if let id = selectedListID, !w.lists.contains(where: { $0.id == id }) { selectedListID = w.lists.first?.id }
-            syncPortfoliosList()
+            portfoliosChanged(from: portfolios)
         }
         if names.contains("layouts.json") { loadLayouts() }
-        if names.contains("portfolios.json") { let p = PortfoliosFile.load(); if p != portfolios { portfolios = p } }
+        if names.contains("portfolios.json") { let p = PortfoliosFile.text; if p != portfolios { portfolios = p } }
         if names.contains("themes.json") { CustomThemes.shared.reload(); dropMissingCustomThemes() }
         if names.contains("prefs.json") {
             LocalPrefs.shared.reload()

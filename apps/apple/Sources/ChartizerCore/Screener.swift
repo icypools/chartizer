@@ -130,7 +130,7 @@ struct ScreenerView: View {
                         HStack { Text(SW(running ? "running" : "run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
                     }
                     .disabled(running)
-                    if !text("error").isEmpty { Text(text("error")).font(.footnote).foregroundStyle(.red) }
+                    if !text("problem").isEmpty { Text(text("problem")).font(.footnote).foregroundStyle(.red) }
                 }
                 if let r = desk.table {
                     Section {
@@ -185,7 +185,7 @@ struct ScreenerView: View {
                 HStack(spacing: 8) {
                     Button(SW(running ? "running" : "run")) { act("run") }.keyboardShortcut(.defaultAction).disabled(running)
                     if running { ProgressView().controlSize(.small) }
-                    Text(text("error")).font(.callout).foregroundStyle(.red).lineLimit(2)
+                    Text(text("problem")).font(.callout).foregroundStyle(.red).lineLimit(2)
                     Spacer()
                     if page.bool("saved") { Button(SW("delete"), role: .destructive) { confirmDelete = true } }
                     if page.bool("canRevert") { Button(SW("revert")) { act("revert") } }

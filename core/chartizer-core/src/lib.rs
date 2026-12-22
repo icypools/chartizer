@@ -36,6 +36,7 @@ pub mod options_desk;
 pub mod options_view;
 pub mod panes;
 pub mod portfolio;
+pub mod portfolio_desk;
 pub mod portfolios;
 pub mod prefs;
 pub mod presets;

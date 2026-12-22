@@ -97,9 +97,6 @@ enum RustCore {
 
     // MARK: Formulas
 
-    // MARK: Portfolios
-
-
     // MARK: Volume profiles
 
     // MARK: Symbols, curves, financials

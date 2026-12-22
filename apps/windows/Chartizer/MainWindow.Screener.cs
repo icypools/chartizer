@@ -103,7 +103,7 @@ public sealed partial class MainWindow
             last = r;
             if (!JsonNode.DeepEquals(old["sections"], r["sections"])) RenderSide();
             if (!typing && !(JsonNode.DeepEquals(old["editor"], r["editor"]) && JsonNode.DeepEquals(old["name"], r["name"]) && JsonNode.DeepEquals(old["saved"], r["saved"]) && JsonNode.DeepEquals(old["canReset"], r["canReset"]))) RenderForm();
-            var error = Text(r, "error");
+            var error = Text(r, "problem");
             var said = error.Length > 0 ? error : Text(r, "note");
             status.Text = string.Join("  ", new[] { Text(r, "status"), said, Text(r, "notes") }.Where(t => t.Length > 0));
             addTo.IsEnabled = (bool?)r["canAdd"] == true;

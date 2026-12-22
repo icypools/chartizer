@@ -66,8 +66,7 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   or basket screen quotes the list's symbols (baskets.rs: the S&P 500 with each stock's sector fund and the
   Nasdaq-100, in baskets.txt, rewritten from Wikipedia's tables by `scripts/update-baskets.py`). A screen's
   `timeframe` (1h, 1d, 1w) picks the bars for the fields in `TIMEFRAMED`: three months of hours or five years of
-  weeks instead of the year of days, which performance always uses. `basketHoldings` gives a sector basket as
-  holdings weighted by market cap, for portfolioEdit's "new" (`holdings`). The window itself is screener_desk.rs, one desk per app window: the apps send each step
+  weeks instead of the year of days, which performance always uses. The window itself is screener_desk.rs, one desk per app window: the apps send each step
   (`screenerDo`), save the files the answer names, draw the answer, and when it says `load` run `screenerRun` in the
   background and ask again. `screenerWords` has the labels.
   Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with
@@ -122,7 +121,10 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   Swift reads / writes the bytes and keeps typed mirrors (FileModels.swift, core/chartizer-ffi/src/swift_files.rs);
   `chartizer_core::swift_json` writes Foundation's exact JSON.
   The built-in themes are the core's (core/golden/themes.json, decoded by `BuiltInThemes`): edit them there.
-  The portfolio editor's logic and the "PF:" lookups are the core's too (`PortfolioEditor` in Portfolio.swift).
+  The Portfolios window is the core's too (portfolio_desk.rs), one desk per app window like the screener's: the apps
+  send each step (`portfolioDo`), save the file it names and run `portfolioRun` in the background when it says `load`.
+  A saved file goes through `portfoliosChanged`, which says what follows: the watchlists' edit, the layouts, and what
+  the charts reload or rename (the session's `portfolio`).
   prefs.json too: the core knows every key, its type and default (prefs.rs), reads and writes the file
   (swift_prefs.rs); `LocalPrefs` keeps the dictionary and file I/O.
   settings.json is read and written by ui_state.rs (Swift's decoder's rules; Swift builds `Store.UIState` from the

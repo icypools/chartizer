@@ -55,67 +55,6 @@ fn lookup_and_names() {
 }
 
 #[test]
-fn edits() {
-    let mut f = PortfoliosFile::parse(SWIFT);
-    let a = "6B1D3C1E-8E0B-4F7A-9C55-0D2E6B0A1F01";
-    // New: a unique name, SPY 60 / TLT 40, bought a year ago.
-    let n = f.apply(&json!({"op": "new", "id": "11111111-1111-4111-8111-111111111111"})).unwrap().unwrap();
-    let p = f.by_id(&n).unwrap();
-    assert_eq!(p.name, "Portfolio");
-    assert_eq!(p.holdings.iter().map(|h| (h.holding.symbol.as_str(), h.holding.weight)).collect::<Vec<_>>(), [("SPY", 60.0), ("TLT", 40.0)]);
-    assert!(f.apply(&json!({"op": "new"})).unwrap().is_some());
-    assert_eq!(f.portfolios.last().unwrap().name, "Portfolio 2");
-    // Rename: refused for a clash or a name without letters.
-    assert!(f.apply(&json!({"op": "rename", "id": n, "name": "portfolio-2"})).is_err());
-    assert!(f.apply(&json!({"op": "rename", "id": n, "name": " -- "})).is_err());
-    f.apply(&json!({"op": "rename", "id": n, "name": " Sixty Forty "})).unwrap();
-    assert_eq!(f.by_id(&n).unwrap().symbol(), "PF:SIXTY_FORTY");
-    // Duplicate: next free copy name, new ids.
-    let c = f.apply(&json!({"op": "duplicate", "id": a})).unwrap().unwrap();
-    let cp = f.by_id(&c).unwrap();
-    assert_eq!(cp.name, "Income/Growth Copy");
-    assert_ne!(cp.holdings[0].id, f.by_id(a).unwrap().holdings[0].id);
-    let c2 = f.apply(&json!({"op": "duplicate", "id": a})).unwrap().unwrap();
-    assert_eq!(f.by_id(&c2).unwrap().name, "Income/Growth Copy 2");
-    // Holdings.
-    f.apply(&json!({"op": "addHolding", "id": n, "symbol": " gld ", "holdingId": "22222222-2222-4222-8222-222222222222"})).unwrap();
-    let p = f.by_id(&n).unwrap();
-    assert_eq!((p.holdings[2].holding.symbol.as_str(), p.holdings[2].holding.weight), ("GLD", 1.0));
-    f.apply(&json!({"op": "setHolding", "id": n, "holding": "22222222-2222-4222-8222-222222222222", "weight": 10, "short": true, "currency": "JPY"})).unwrap();
-    f.apply(&json!({"op": "setHolding", "id": n, "holding": 0, "weight": 50})).unwrap();
-    let p = f.by_id(&n).unwrap();
-    assert_eq!(p.holdings[2].holding.currency.as_deref(), Some("JPY"));
-    assert_eq!(p.engine().cash_weight(), 100.0 - 90.0 + 10.0);
-    f.apply(&json!({"op": "setHolding", "id": n, "holding": 2, "currency": null})).unwrap();
-    assert_eq!(f.by_id(&n).unwrap().holdings[2].holding.currency, None);
-    f.apply(&json!({"op": "removeHolding", "id": n, "holding": 1})).unwrap();
-    assert_eq!(f.by_id(&n).unwrap().holdings.len(), 2);
-    assert!(f.apply(&json!({"op": "removeHolding", "id": n, "holding": 9})).is_err());
-    // Settings.
-    f.apply(&json!({"op": "set", "id": n, "start": "2024-03-01T00:00:00Z", "startValue": 5000, "rebalance": "Monthly", "dividends": true, "base": " chf "})).unwrap();
-    let p = f.by_id(&n).unwrap();
-    assert_eq!((p.start, p.start_value, p.rebalance, p.dividends, p.base.as_str()), (1_709_251_200.0, 5000.0, Rebalance::Monthly, true, "CHF"));
-    assert!(f.apply(&json!({"op": "set", "id": n, "rebalance": "weekly"})).is_err());
-    // Save a whole draft (inserts, tidied).
-    let mut draft = f.by_id(&n).unwrap().to_value();
-    draft["id"] = json!("33333333-3333-4333-8333-333333333333");
-    draft["name"] = json!("Draft");
-    draft["base"] = json!("");
-    draft["holdings"][0]["symbol"] = json!(" qqq");
-    let d = f.apply(&json!({"op": "save", "portfolio": draft})).unwrap().unwrap();
-    let dp = f.by_id(&d).unwrap();
-    assert_eq!((dp.base.as_str(), dp.holdings[0].holding.symbol.as_str()), ("USD", "QQQ"));
-    // Delete: the first one left is shown next.
-    let count = f.portfolios.len();
-    assert_eq!(f.apply(&json!({"op": "delete", "id": a})).unwrap(), Some(f.portfolios[0].id.clone()));
-    assert_eq!(f.portfolios.len(), count - 1);
-    assert!(f.apply(&json!({"op": "delete", "id": a})).is_err());
-    assert!(f.apply(&json!({"op": "nope"})).is_err());
-    // What's written reads back the same.
-    assert_eq!(PortfoliosFile::parse(&f.to_json()), f);
-}
-
-#[test]
 fn portfolios_watchlist_follows() {
     let old = PortfoliosFile::parse(SWIFT);
     let mut wl = WatchlistFile {
@@ -130,7 +69,9 @@ fn portfolios_watchlist_follows() {
     assert!(!sync_watchlists(&old, &old, &mut wl), "unchanged");
     // A rename follows into other lists.
     let mut new = old.clone();
-    new.apply(&json!({"op": "rename", "id": "6B1D3C1E-8E0B-4F7A-9C55-0D2E6B0A1F01", "name": "Core"})).unwrap();
+    new.portfolios[0].name = "Core".into();
+    let layouts = r#"{"symbol" : "PF:INCOME_GROWTH","compares":["PFGEO:INCOME_GROWTH","PF:INCOME_GROWTH_2"]}"#;
+    assert_eq!(follow(&old, &new, layouts)["layouts"], r#"{"symbol" : "PF:CORE","compares":["PFGEO:CORE","PF:INCOME_GROWTH_2"]}"#);
     assert!(sync_watchlists(&old, &new, &mut wl));
     assert_eq!(wl.watchlists[0].symbols, ["SPY", "PF:CORE"]);
     assert_eq!(wl.watchlists[1].symbols, ["PF:CORE", "PF:CAFÉ_2"]);
@@ -213,7 +154,8 @@ fn start_is_the_day_picked_in_every_zone() {
     assert_eq!(start_day(1_735_776_000.0 + 5.0 * 3600.0, New_York), "2025-01-02");
     // The editor's view carries the day.
     let mut f = PortfoliosFile::default();
-    let n = f.apply(&json!({"op": "new", "name": "Days"})).unwrap().unwrap();
-    f.apply(&json!({"op": "set", "id": n, "start": "2025-01-02"})).unwrap();
+    let n = "11111111-1111-4111-8111-111111111111".to_string();
+    f.portfolios.push(SavedPortfolio::new(n.clone(), "Days", 0.0));
+    f.portfolios.last_mut().unwrap().start = parse_date(&json!("2025-01-02")).unwrap();
     assert_eq!(f.by_id(&n).unwrap().start, t);
 }

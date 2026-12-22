@@ -102,7 +102,7 @@ against the code of each shell on 2026-12-14.
 | Options: one rule for "same expiry" (which calendar day a leg's contract is matched on) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-14 tests | The same New York calendar day (the exchange's), whatever the device's zone. Core `option_chain::same_day` in `options_view` (adding a leg, presets, moving a strike), which every shell calls; the Mac and iPhone no longer pass their zone, and their chain table's leg marks and expiry strip use the core's New York day too |
 | Options: payoff zoom (pinch / drag / double-tap, wheel on desktop) | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-13 UI test; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Panel title switches the symbol in place (Financials, Options, futures curve) | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
-| Portfolios (PF: / PFGEO:), editor, list, duplicate, delete, Portfolios watchlist | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |
+| Portfolios (PF: / PFGEO:): list (a click charts, the pencil edits), editor with Save / Revert, duplicate, delete, currencies, Open Chart with the index and Net Dollar Volume, Portfolios watchlist | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |
 | Typed dates with a calendar and presets (portfolio start, VWAP anchor) | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Multi-chart grid (23 presets), per-chart timeframes, saved layouts | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | layouts.json in the Swift shape |
 | Appearance, 8 theme families (light and dark), custom themes with editor, export / import | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI |  |

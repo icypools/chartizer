@@ -314,11 +314,7 @@ public sealed partial class MainWindow
             WriteUser(LayoutsPath, lf);
         }
         if (ch["portfolios"] is JsonValue p && p.TryGetValue<string>(out var pf))
-        {
-            Directory.CreateDirectory(ConfigDir);
-            WriteUser(PortfoliosPath, pf);
-            Native.Call(new JsonObject { ["fn"] = "setPortfolios", ["file"] = pf }.ToJsonString());
-        }
+            SavePortfolios(pf);
         // update_indicator's save_as_default / reset write the saved indicator defaults to prefs.json.
         if (ch["prefsFile"] is JsonValue) { LoadStudyDefaults(); ApplyFlags(); }
         if ((bool?)ch["prefs"] == true && Cmd(new { cmd = "prefs" }) is JsonObject prefs)

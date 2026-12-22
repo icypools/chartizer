@@ -5,8 +5,6 @@
 
 use crate::swift_call::{st, R};
 use chartizer_core::layouts as ly;
-use chartizer_core::portfolio as pf;
-use chartizer_core::portfolios as pfs;
 use chartizer_core::sync;
 use chartizer_core::theme;
 use chartizer_core::watchlist::{self as wl, Lists, Watchlist};
@@ -19,9 +17,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
-    "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
-    "pfStarted", "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
     "flags", "flagEdit", "tfEdit", "tfView",
     "userFilesNow", "userFilesPutBack", "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
@@ -143,17 +139,6 @@ fn run(f: &str, v: &Value) -> R {
         }
         "gridNormalized" => Ok(json!({"r": hexes(&ly::normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
         "gridMoved" => Ok(json!({"r": hexes(&ly::moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
-        "portfoliosLoad" => Ok(json!({"text": pfs::PortfoliosFile::parse_swift(st(&v["text"])).map(|f| f.to_value().to_string())})),
-        "portfoliosText" => {
-            let f = pfs::PortfoliosFile::parse_swift(&parsed(&v["list"])?.to_string()).ok_or("portfolios")?;
-            Ok(json!({"text": f.to_json()}))
-        }
-        "portfolioName" => {
-            let f = pfs::PortfoliosFile {
-                portfolios: strings(&v["names"]).into_iter().map(|n| pfs::SavedPortfolio::new(String::new(), &n, 0.0)).collect(),
-            };
-            Ok(json!({"r": match v["copyOf"].as_str() { Some(n) => f.copy_name(n), None => f.new_name(st(&v["base"])) }}))
-        }
         "themesText" => Ok(json!({"text": chartizer_core::swift_json::encoder(&parsed(&v["list"])?, true)})),
         // One edit of themes.json's text (`file`): "create" (`name`, `from`), "duplicate" and "delete" (`id`), "import"
         // (`text`), with theme::CustomThemes' rules → {"file", "id" (the theme made)} or {"problem"}.
@@ -207,44 +192,6 @@ fn run(f: &str, v: &Value) -> R {
         }
         // The theme list's and editor's words, and the editor's color groups.
         "themeUi" => Ok(json!({"words": chartizer_core::theme::ui_words(), "groups": chartizer_core::theme::color_keys_json()})),
-        "pfStarted" => Ok(json!({"text": pfs::started_note(v["t"].as_f64().unwrap_or(0.0), v["rebalances"].as_u64().unwrap_or(0) as usize)})),
-        "pfEditor" => {
-            let p = editor_portfolio(&v["portfolio"])?;
-            let problems: Vec<String> = p.problems().into_iter().map(String::from).collect();
-            let sym = p.symbol();
-            let (lw, sw, cw) = (p.long_weight(), p.short_weight(), p.cash_weight());
-            Ok(json!({"problems": problems, "symbol": sym, "geoSymbol": p.geo_symbol(),
-                      "summary": pfs::weight_summary(lw, sw, cw), "overLong": lw > 100.0001,
-                      "long": crate::swift_call::hex(lw), "short": crate::swift_call::hex(sw), "cash": crate::swift_call::hex(cw),
-                      "newWeight": crate::swift_call::hex(p.new_holding_weight())}))
-        }
-        "pfNormalize" => {
-            let mut p = editor_portfolio(&v["portfolio"])?;
-            pf::normalize(&mut p);
-            Ok(json!({"base": p.base, "holdings": p.holdings.iter().map(|h| json!({"symbol": h.symbol, "currency": h.currency})).collect::<Vec<_>>()}))
-        }
-        "pfLookup" => Ok(json!({"symbols": strings(&v["symbols"]).iter().map(|s| wl::swift_trim(s).to_uppercase()).collect::<Vec<_>>()})),
-        "pfRows" => {
-            let p = editor_portfolio(&v["portfolio"])?;
-            let (wn, pnl) = (nums(&v["weightsNow"]), nums(&v["pnl"]));
-            let rows: Vec<Value> = p.holdings.iter().enumerate().map(|(k, h)| {
-                let (start, now, pl, up) = pf::editor_row(h, wn.get(k).copied(), pnl.get(k).copied());
-                json!({"start": start, "now": now, "pnl": pl, "up": up})
-            }).collect();
-            Ok(json!({"rows": rows}))
-        }
-        "pfValue" => {
-            let (val, start) = (crate::swift_call::num(&v["value"])?, crate::swift_call::num(&v["start"])?);
-            Ok(json!({"text": pf::value_line(val, start), "gain": if start > 0.0 { crate::swift_call::hex((val / start - 1.0) * 100.0) } else { Value::Null }}))
-        }
-        // A portfolio's start as a calendar day: `{"start": seconds}` → `{"day": "YYYY-MM-DD"}` (portfolios::start_day,
-        // in this device's zone), or `{"day"}` → `{"start"}` (that day's midnight UTC, as every editor saves it).
-        "pfStartDay" => match v["day"].as_str() {
-            Some(d) => Ok(json!({"start": pfs::parse_date(&json!(d)).ok_or("day as YYYY-MM-DD")?})),
-            None => Ok(json!({"day": pfs::start_day(crate::swift_call::num(&v["start"])?, chartizer_core::timezones::local_zone())})),
-        },
-        // A watchlist's rows as equally weighted holdings (portfolios::equal_holdings).
-        "pfFromSymbols" => Ok(json!({"holdings": chartizer_core::portfolios::equal_holdings(&strings(&v["symbols"])).into_iter().map(|(s, w)| json!({"symbol": s, "weight": w})).collect::<Vec<_>>()})),
         // The timeframe picker's edits (chartizer_core::timeframes) and symbol flags (chartizer_core::flags):
         // `{"prefs": text of the keys}` → the flags' view; `{"prefs", "op"}` → `{"prefs"}` (the new text), or
         // `{"refused"}` with the sentence for the person (not "error": RustCore.call drops an answer that has one).
@@ -259,7 +206,6 @@ fn run(f: &str, v: &Value) -> R {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"refused": e}),
         }),
-        "pfSymbolName" => Ok(json!({"r": pf::Portfolio::symbol_name(st(&v["name"]))})),
         other => Err(format!("unknown fn swift.{other}")),
     }
 }
@@ -371,13 +317,3 @@ pub(crate) fn apply_colors(t: &mut Value, colors: &[(String, String)]) -> Vec<St
     unknown
 }
 
-/// A portfolio as the editor sends it: `{"name","startValue","base","holdings":[{"symbol","weight","short","currency"}]}`
-/// (numbers as their bits, so NaN and infinities cross too).
-fn editor_portfolio(v: &Value) -> Result<pf::Portfolio, String> {
-    let holdings = v["holdings"].as_array().ok_or("holdings")?.iter().map(|h| {
-        Ok(pf::Holding { symbol: st(&h["symbol"]).into(), weight: crate::swift_call::num(&h["weight"])?, short: h["short"].as_bool().unwrap_or(false),
-                         currency: h["currency"].as_str().map(String::from) })
-    }).collect::<Result<Vec<_>, String>>()?;
-    Ok(pf::Portfolio { name: st(&v["name"]).into(), holdings, start: 0.0, start_value: crate::swift_call::num(&v["startValue"])?,
-                       rebalance: pf::Rebalance::Never, dividends: false, base: st(&v["base"]).into() })
-}

@@ -90,7 +90,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                     IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Tune, sw("edit")) }
                 }
             }
-            val error = p.optString("error")
+            val error = p.optString("problem")
             if (error.isNotEmpty()) Text(error, color = moveColor(-1), fontSize = 13.sp)
             else p.optString("note").takeIf { it.isNotEmpty() }?.let { Text(it, color = dim, fontSize = 13.sp) }
             when {

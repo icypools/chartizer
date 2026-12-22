@@ -527,7 +527,7 @@ struct ChartTab: View {
             if SymbolMap.has("financials", sym) {
                 Button { sheet = .financials } label: { Image(systemName: "doc.text.magnifyingglass") }.accessibilityLabel(W("financials"))
             }
-            if Portfolio.isPortfolio(sym) {
+            if SymbolMap.has("portfolio", sym) {
                 Button { sheet = .portfolio } label: { Image(systemName: "briefcase") }.accessibilityLabel(W("portfolio"))
             }
             Menu {

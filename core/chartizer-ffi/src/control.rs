@@ -34,9 +34,9 @@ use std::sync::Mutex;
 mod cells;
 mod lists;
 mod mac_data;
+mod portfolios;
 mod saved_layouts;
 mod mac_themes;
-mod mac_portfolios;
 mod mac_settings;
 mod mac_state;
 mod more;
@@ -577,7 +577,7 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         out["changes"] = Value::Object(ctx.changes);
         return out;
     }
-    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !mac_themes::handles(&name, state) && !mac_portfolios::handles(&name, state) && !mac_settings::handles(&name, state) && !mac_data::handles(&name, state) {
+    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !mac_themes::handles(&name, state) && !portfolios::handles(&name) && !mac_settings::handles(&name, state) && !mac_data::handles(&name, state) {
         return json!({"ok": false, "error": format!("{name} needs the chart")});
     }
     if let (Kind::Data, Some(p)) = (c.kind, state["prefsFile"].as_str()) {
@@ -718,7 +718,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if let Some(r) = mac_themes::run(ctx, name, a) {
         return r;
     }
-    if let Some(r) = mac_portfolios::run(ctx, name, a) {
+    if let Some(r) = portfolios::run(ctx, name, a) {
         return r;
     }
     if let Some(r) = mac_settings::run(ctx, name, a) {
@@ -1414,7 +1414,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "get_theme" | "create_theme" | "update_theme" | "delete_theme" | "export_theme" | "import_theme" => theme_cmd(ctx, name, a),
         "sync_status" | "sync_now" | "set_sync_enabled" => sync_cmd(ctx, name, a),
-        "list_portfolios" | "create_portfolio" | "update_portfolio" | "delete_portfolio" => portfolio_cmd(ctx, name, a),
         other => more::exec_more(ctx, other, a).unwrap_or_else(|| Err(format!("{other} isn't available here"))),
     }
 }
@@ -1548,119 +1547,6 @@ fn get_state(ctx: &mut Ctx) -> R {
         "watchlist": {"shown": lists.current().name, "lists": lists.watchlists.iter().map(|w| w.name.clone()).collect::<Vec<_>>(), "symbols": lists.current().symbols},
         "portfolios": pf.portfolios.iter().map(|p| p.symbol()).collect::<Vec<_>>(),
     }))
-}
-
-fn portfolio_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    use chartizer_core::portfolios::PortfoliosFile;
-    let text = ctx.portfolios_text();
-    let file = PortfoliosFile::parse(&text);
-    let info = |file: &PortfoliosFile, id: &str| -> Value {
-        let mut v: Value = serde_json::from_str(&file.to_json()).unwrap_or(Value::Null);
-        let p = v.as_array_mut().and_then(|a| a.iter_mut().find(|p| p["id"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(id)))).map(|p| p.take()).unwrap_or(Value::Null);
-        let mut p = p;
-        if let Some(sp) = file.by_id(id) {
-            p["symbol"] = json!(sp.symbol());
-        }
-        p
-    };
-    if name == "list_portfolios" {
-        return Ok(Value::Array(file.portfolios.iter().map(|p| info(&file, &p.id)).collect()));
-    }
-    let find = |file: &PortfoliosFile, n: &str| -> Result<String, String> {
-        file.portfolios
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(n.trim()) || p.symbol().eq_ignore_ascii_case(n.trim()) || p.id.eq_ignore_ascii_case(n.trim()))
-            .map(|p| p.id.clone())
-            .ok_or_else(|| format!("No portfolio {n}"))
-    };
-    let mut ops: Vec<Value> = vec![];
-    let id = match name {
-        "create_portfolio" => {
-            let n = a.need("name")?;
-            if find(&file, &n).is_ok() {
-                return Err(format!("There's already a portfolio {n}: use update_portfolio"));
-            }
-            let id = watchlist::new_id();
-            let mut op = json!({"op": "new", "id": id, "name": n});
-            if let Some(l) = a.str("from_watchlist") {
-                op["watchlist"] = json!(l);
-            }
-            ops.push(op);
-            id
-        }
-        "update_portfolio" | "delete_portfolio" => find(&file, &a.need("name")?)?,
-        _ => return Err(format!("{name} isn't available here")),
-    };
-    if name == "delete_portfolio" {
-        ops.push(json!({"op": "delete", "id": id}));
-    } else {
-        if let Some(nn) = a.str("new_name") {
-            ops.push(json!({"op": "rename", "id": id, "name": nn}));
-        }
-        let mut set = json!({"op": "set", "id": id});
-        for (k, key) in [("start", "start"), ("base_currency", "base"), ("rebalance", "rebalance")] {
-            if let Some(v) = a.str(k) {
-                set[key] = json!(v);
-            }
-        }
-        if let Some(v) = a.f64("start_value") {
-            set["startValue"] = json!(v);
-        }
-        if let Some(v) = a.bool("dividends") {
-            set["dividends"] = json!(v);
-        }
-        if set.as_object().is_some_and(|o| o.len() > 2) {
-            ops.push(set);
-        }
-        if let Some(hs) = a.0["holdings"].as_array() {
-            ops.push(json!({"op": "clearHoldings", "id": id}));
-            for h in hs {
-                let w = h["weight"].as_f64().unwrap_or(0.0);
-                let short = h["side"].as_str() == Some("short") || w < 0.0;
-                let mut op = json!({"op": "addHolding", "id": id, "symbol": h["symbol"], "weight": w.abs(), "short": short});
-                if let Some(c) = h["currency"].as_str() {
-                    op["currency"] = json!(c);
-                }
-                ops.push(op);
-            }
-        }
-    }
-    let mut cur = text;
-    let mut wl = ctx.changes.get("watchlists").and_then(Value::as_str).or_else(|| ctx.state["watchlists"].as_str()).map(str::to_string);
-    // "clearHoldings": as many removals as the portfolio has holdings by then (a new one starts with some).
-    let mut queue = std::collections::VecDeque::from(ops);
-    while let Some(op) = queue.pop_front() {
-        if op["op"] == "clearHoldings" {
-            let n = PortfoliosFile::parse(&cur).by_id(&id).map(|p| p.holdings.len()).unwrap_or(0);
-            for _ in 0..n {
-                queue.push_front(json!({"op": "removeHolding", "id": id, "holding": 0}));
-            }
-            continue;
-        }
-        let mut q = json!({"fn": "portfolioEdit", "file": cur, "op": op});
-        if let Some(w) = &wl {
-            q["watchlists"] = json!(w);
-        }
-        let r = crate::portfolio_call(&q);
-        if let Some(e) = r["error"].as_str() {
-            return Err(e.to_string());
-        }
-        cur = r["file"].as_str().unwrap_or("").to_string();
-        if let Some(w) = r["watchlists"].as_str() {
-            wl = Some(w.to_string());
-            ctx.changes.insert("watchlists".into(), json!(w));
-        }
-    }
-    ctx.changes.insert("portfolios".into(), json!(cur));
-    let after = PortfoliosFile::parse(&cur);
-    if name == "create_portfolio" && a.bool("chart") == Some(true) {
-        if let (Some(p), Some(s)) = (after.by_id(&id), ctx.s.as_deref_mut()) {
-            s.symbol = p.symbol();
-            ctx.chart_changed();
-            ctx.reload();
-        }
-    }
-    Ok(if name == "delete_portfolio" { json!({"deleted": a.need("name")?}) } else { info(&after, &id) })
 }
 
 fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {

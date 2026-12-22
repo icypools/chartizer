@@ -1,9 +1,6 @@
-//! The portfolio commands for a shell that keeps its portfolios as the Swift app does (Store.portfolios), sent as
-//! `state.macPortfolios` = `{text, currencies, fx}`: `text` portfolios.json's text, `currencies` the currency the app's
-//! quotes gave each holding's symbol (SymbolNames), `fx` each portfolio's last FX rates to its base (by id, from the
-//! series it last computed). Answers as PortfolioCommands.swift's; the edited list comes back as
-//! `changes.macPortfolios` (the file's text), a portfolio to chart as `changes.selectSymbol`. Without
-//! `state.macPortfolios` the commands use the core's shapes (control.rs).
+//! The portfolio commands: `state.portfolios` is portfolios.json's text, the edited one comes back as
+//! `changes.portfolios` (the shell saves it, and its watchlists and charts follow: portfolios.rs `follow`), a portfolio to
+//! chart goes on the chart, or without one as `changes.selectSymbol`.
 
 use super::*;
 use chartizer_core::portfolio::{Holding, Rebalance};
@@ -11,16 +8,16 @@ use chartizer_core::portfolios::{a_year_before, PortfoliosFile, SavedHolding, Sa
 
 const NAMES: [&str; 4] = ["list_portfolios", "create_portfolio", "update_portfolio", "delete_portfolio"];
 
-/// Whether a command is one of these and the shell keeps the Swift shape (they need no chart then).
-pub(super) fn handles(name: &str, state: &Value) -> bool {
-    NAMES.contains(&name) && state["macPortfolios"].is_object()
+/// Whether a command is one of these (they need no chart).
+pub(super) fn handles(name: &str) -> bool {
+    NAMES.contains(&name)
 }
 
 pub(super) fn run(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
-    handles(name, ctx.state).then(|| exec(ctx, name, a))
+    handles(name).then(|| exec(ctx, name, a))
 }
 
-/// "yyyy-MM-dd" (UTC midnight) or ISO-8601, as PortfolioCommands.date.
+/// "yyyy-MM-dd" (UTC midnight) or ISO-8601.
 fn date(s: &str) -> Option<f64> {
     let p: Vec<&str> = s.split('-').collect();
     if let [y, m, d] = p[..] {
@@ -40,28 +37,28 @@ fn date(s: &str) -> Option<f64> {
     chartizer_core::strategies::parse_iso(s).filter(|_| !s.contains('.')).map(|t| t as f64)
 }
 
-/// PortfolioEditor.find: by "PF:" / "PFGEO:" symbol, name (as its symbol) or id.
+/// By "PF:" / "PFGEO:" symbol, name (as its symbol) or id.
 fn find(f: &PortfoliosFile, n: &str) -> Option<usize> {
     let (u, k) = (n.to_uppercase(), chartizer_core::portfolio::Portfolio::symbol_name(n));
     f.portfolios.iter().position(|p| p.symbol() == u || p.geo_symbol() == u || chartizer_core::portfolio::Portfolio::symbol_name(&p.name) == k || p.id == u)
 }
 
-/// PortfolioCommands.info.
-fn info(p: &SavedPortfolio, state: &Value) -> Value {
+/// A portfolio as the commands answer it: the currencies its quotes gave, its last FX rates to the base.
+fn info(p: &SavedPortfolio) -> Value {
     let e = p.engine();
-    let fx = &state["macPortfolios"]["fx"][&p.id];
+    let fx = chartizer_data::portfolio::result(p).map(|r| r.fx_rates).unwrap_or_default();
     let holdings: Vec<Value> = p
         .holdings
         .iter()
         .enumerate()
         .map(|(k, h)| {
             let h = &h.holding;
-            let known = state["macPortfolios"]["currencies"][h.symbol.to_uppercase()].as_str().map(str::to_string);
+            let known = chartizer_data::currency(&h.symbol.to_uppercase());
             let mut d = json!({"symbol": h.symbol, "weight": h.weight, "side": if h.short { "short" } else { "long" },
                                "currency": h.currency.clone().or(known).unwrap_or_else(|| "unknown until quoted".into()),
                                "currency_source": if h.currency.is_none() { "quotes" } else { "set" }});
-            if let Some(r) = fx.get(k).filter(|r| r.is_number()) {
-                d["fx_rate_to_base"] = r.clone();
+            if let Some(r) = fx.get(k) {
+                d["fx_rate_to_base"] = json!(r);
             }
             d
         })
@@ -76,7 +73,7 @@ fn info(p: &SavedPortfolio, state: &Value) -> Value {
     d
 }
 
-/// PortfolioCommands.apply: the arguments' edits, refused when the portfolio couldn't be charted.
+/// The arguments' edits, refused when the portfolio couldn't be charted.
 fn apply(a: &Args, p: &mut SavedPortfolio) -> Result<(), String> {
     if let Some(n) = a.str("new_name").or_else(|| if p.name.is_empty() { a.str("name") } else { None }) {
         p.name = n;
@@ -118,11 +115,9 @@ fn apply(a: &Args, p: &mut SavedPortfolio) -> Result<(), String> {
 }
 
 fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    let text = ctx.changes.get("macPortfolios").and_then(Value::as_str).or_else(|| ctx.state["macPortfolios"]["text"].as_str()).unwrap_or("[]").to_string();
-    let mut f = PortfoliosFile::parse_swift(&text).unwrap_or_default();
-    let state = ctx.state;
+    let mut f = PortfoliosFile::parse(&ctx.portfolios_text());
     let out = match name {
-        "list_portfolios" => return Ok(Value::Array(f.portfolios.iter().map(|p| info(p, state)).collect())),
+        "list_portfolios" => return Ok(Value::Array(f.portfolios.iter().map(|p| info(p)).collect())),
         "create_portfolio" => {
             let n = a.need("name")?;
             if find(&f, &n).is_some() {
@@ -142,9 +137,19 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     .collect();
             }
             apply(a, &mut p)?;
-            let out = info(&p, state);
+            let out = info(&p);
             if a.bool("chart") == Some(true) {
-                ctx.changes.insert("selectSymbol".into(), json!(p.symbol()));
+                // The Mac's Store takes the file before the symbol.
+                match ctx.s.as_deref_mut() {
+                    Some(s) if ctx.state["shellUndo"] != true => {
+                        s.symbol = p.symbol();
+                        ctx.chart_changed();
+                        ctx.reload();
+                    }
+                    _ => {
+                        ctx.changes.insert("selectSymbol".into(), json!(p.symbol()));
+                    }
+                }
             }
             f.portfolios.push(p);
             out
@@ -160,13 +165,13 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             } else {
                 let mut p = f.portfolios[i].clone();
                 apply(a, &mut p)?;
-                let out = info(&p, state);
+                let out = info(&p);
                 f.portfolios[i] = p;
                 out
             }
         }
     };
-    ctx.changes.insert("macPortfolios".into(), json!(f.to_json()));
+    ctx.changes.insert("portfolios".into(), json!(f.to_json()));
     Ok(out)
 }
 
@@ -175,7 +180,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn start_dates_as_the_mac_reads_them() {
+    fn start_dates() {
         assert_eq!(date("2024-01-01"), Some(1_704_067_200.0));
         assert_eq!(date("2000-03-01"), Some(951_868_800.0));
         assert_eq!(date("2024-02-29T12:00:00Z"), Some(1_709_208_000.0));

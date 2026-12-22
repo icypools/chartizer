@@ -7,7 +7,7 @@ use crate::swift_call::{dec, flag, hex, int, interval, num, opt_hex, output_json
 use chartizer_core::futures::{self, Now};
 use chartizer_core::indicators::{self as ind, LineOverride, LineStyle, MaKind, Study, StudyKind, StudyLine, StudyOutput, StudyStyle};
 use chartizer_core::instrument::Instrument;
-use chartizer_core::{portfolio, timezones as tzs};
+use chartizer_core::timezones as tzs;
 use serde_json::{json, Map, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
@@ -85,10 +85,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "r": tzs::note_recent(&rec, st(&v["id"])) }))
         }
         "contractChoices" => now(v).map(|n| json!({ "r": futures::contract_choices_json(st(&v["raw"]), n) })),
-        "currencyMajor" => {
-            let (c, k) = portfolio::major_currency(st(&v["raw"]));
-            Ok(json!({ "r": [c, hex(k)] }))
-        }
         "studyKinds" => Ok(study_kinds()),
         // One indicator's settings page (study_ui.rs) for a saved Study, and a row's edit on it (the Study again).
         "studyDefaultButtons" => Ok(chartizer_core::study_ui::default_buttons(true)),

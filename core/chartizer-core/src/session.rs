@@ -1232,6 +1232,26 @@ impl Session {
                 r["added"] = json!(ok);
                 r
             }
+            // What the portfolios' window or a change of them does to the chart: "chart" (`chart_portfolio`), "renames"
+            // ([[from, to]]) and "changed" (symbols to load again). The answer: the symbol to load, if any, whether compares changed, and what the window opens on.
+            "portfolio" => {
+                let (symbol, compares) = (self.symbol.clone(), self.compare_symbols.clone());
+                let mut to = self.chart_portfolio(&v["chart"]);
+                for r in v["renames"].as_array().into_iter().flatten() {
+                    let (Some(from), Some(name)) = (r[0].as_str(), r[1].as_str()) else { continue };
+                    if symbol == from && to.is_none() {
+                        to = Some(name.into());
+                    }
+                    self.compare_symbols.iter_mut().filter(|s| *s == from).for_each(|s| *s = name.into());
+                }
+                let changed: Vec<&str> = v["changed"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                if to.is_none() && changed.contains(&symbol.as_str()) {
+                    to = Some(symbol.clone());
+                }
+                self.compare_bars.retain(|s, _| !changed.contains(&s.as_str()));
+                json!({"load": to.filter(|s| *s != symbol || changed.contains(&s.as_str())), "compares": self.compare_symbols != compares,
+                       "now": {"symbol": self.symbol, "compares": self.compare_symbols, "netVolume": self.studies.iter().any(|s| s.study.kind == StudyKind::NetVolume)}})
+            }
             "removeCompare" => {
                 self.remove_compare(v["symbol"].as_str().unwrap_or(""));
                 self.compares_json()
@@ -1681,6 +1701,19 @@ impl Session {
         }
         self.recompute();
         true
+    }
+
+    /// Open Chart on a portfolio: its geometric index beside it or not ("compare"), Net Volume on or off; nothing but
+    /// the symbol when a saved one is charted as it is. Returns the symbol to load.
+    fn chart_portfolio(&mut self, v: &Value) -> Option<String> {
+        let symbol = v["symbol"].as_str()?.to_string();
+        if let (Some(geo), Some(on)) = (v["geo"].as_str(), v["compare"].as_bool()) {
+            if on { self.add_compare(geo); } else { self.remove_compare(geo); }
+        }
+        if let Some(on) = v["netVolume"].as_bool() {
+            self.toggle_study(StudyKind::NetVolume, on);
+        }
+        Some(symbol)
     }
 
     pub fn remove_compare(&mut self, sym: &str) {

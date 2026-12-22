@@ -1,23 +1,71 @@
 import SwiftUI
 
-/// Portfolios: the saved ones in a list, the selected one's start, holdings and options, how its weights drifted,
-/// and Open Chart (saves, then charts PF:NAME on the active chart).
+/// The Portfolios window's desk in the core (portfolio_desk.rs): its last answer, and the steps on it.
+@MainActor @Observable
+final class PortfolioDesk {
+    private(set) var page = FinPage([:])
+    @ObservationIgnored private let id = UUID().uuidString
+    @ObservationIgnored private weak var store: Store?
+    @ObservationIgnored private var close: () -> Void = {}
+
+    var editor: FinPage { FinPage(page.v["editor"] as? [String: Any] ?? [:]) }
+    var from: FinPage { FinPage(page.v["from"] as? [String: Any] ?? [:]) }
+
+    /// Opened on a portfolio's chart: that one.
+    func open(_ store: Store, close: @escaping () -> Void) {
+        (self.store, self.close) = (store, close)
+        act("open", ["symbol": store.selectedSymbol ?? "", "compares": store.compareSymbols, "netVolume": store.studies.contains { $0.kind == .netVolume }])
+    }
+
+    func closed() {
+        store = nil
+        _ = RustCore.call("portfolioDo", ["desk": id, "op": "close"])
+    }
+
+    /// A step (`act`) and its answer; what it needs from the network follows in the background.
+    func act(_ op: String, _ args: [String: Any] = [:]) {
+        guard let store else { return }
+        let typing = op == "set" || op == "holding"
+        var a: [String: Any] = ["desk": id, "op": op]
+        if !typing {
+            a["file"] = store.portfolios
+            a["lists"] = store.watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
+            a["list"] = store.currentList?.id.uuidString ?? ""
+        }
+        a.merge(args) { _, new in new }
+        guard let r = RustCore.call("portfolioDo", a) else { return }
+        if let t = r["file"] as? String { store.portfolios = t }
+        if let e = r["listEdit"] as? [String: Any] { store.applyListEdit(e); store.refreshQuotes(); return act("") }
+        if let c = r["chart"] as? [String: Any] { store.chartPortfolio(c); return close() }
+        page = FinPage(r)
+        guard page.bool("load") else { return }
+        let ask: [String: Any] = ["desk": id, "typing": typing].merging(RustRoute.args(brokers: true)) { x, _ in x }
+        Task {
+            if let r = await RustData.reply("portfolioRun", ask) { RustRoute.apply(r, brokers: true) }
+            act("")
+        }
+    }
+}
+
+/// Portfolios: the saved ones (a click charts one, the pencil edits it) and the editor: name, start, holdings, rules,
+/// the weights check and what it's worth now. Its state and every rule are the core's.
 struct PortfolioView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var selected: UUID?
-    @StateVar private var draft = Portfolio(name: "")
+    @StateVar private var desk = PortfolioDesk()
     @StateVar private var confirmDelete = false
-    @StateVar private var compareGeo = false
-    @StateVar private var showNetVolume = false
-    /// Bumped when quotes report holdings' currencies.
-    @StateVar private var currencyVersion = 0
 
-    private var saved: Portfolio? { store.portfolios.first { $0.id == selected } }
-    private var dirty: Bool { saved.map { $0 != draft } ?? true }
-    private var problems: [String] { PortfolioEditor.problems(draft, among: store.portfolios) }
+    private var page: FinPage { desk.page }
+    private var ed: FinPage { desk.editor }
+    private func text(_ k: String) -> String { page.string(k) ?? "" }
 
     var body: some View {
+        content
+            .onAppear { desk.open(store) { dismiss() } }
+            .onDisappear { desk.closed() }
+    }
+
+    @ViewBuilder private var content: some View {
         #if os(iOS)
         NavigationStack {
             form
@@ -27,7 +75,7 @@ struct PortfolioView: View {
                     ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                     ToolbarItem(placement: .principal) { portfolioMenu }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(W("openChart")) { openChart() }.disabled(!problems.isEmpty).fontWeight(.semibold)
+                        Button(W("openChart")) { desk.act("chart") }.disabled(!page.bool("canChart")).fontWeight(.semibold)
                     }
                 }
         }
@@ -38,19 +86,19 @@ struct PortfolioView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     PanelCloseButton()
-                    Text(draft.name.isEmpty ? W("portfolio") : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
-                    if dirty { Text(saved == nil ? W("newDraft") : W("edited")).font(.caption).foregroundStyle(.secondary) }
+                    Text(text("title")).font(.title3.weight(.semibold)).lineLimit(1)
+                    Text(text("badge")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding([.horizontal, .top], 14).padding(.bottom, 6)
                 form
                 Divider()
                 HStack {
-                    if saved != nil { Button(W("deleteMore"), role: .destructive) { confirmDelete = true } }
+                    if page.bool("saved") { Button(W("deleteMore"), role: .destructive) { confirmDelete = true } }
                     Spacer()
-                    if saved != nil && dirty { Button(W("revert")) { if let s = saved { draft = s } } }
-                    Button(saved == nil ? W("save") : W("saveChanges")) { save() }.disabled(!dirty || !problems.isEmpty)
-                    Button(W("openChart")) { openChart() }.keyboardShortcut(.defaultAction).disabled(!problems.isEmpty)
+                    if page.bool("saved") && page.bool("dirty") { Button(W("revert")) { desk.act("revert") } }
+                    Button(text("saveLabel")) { desk.act("save") }.disabled(!page.bool("canSave"))
+                    Button(W("openChart")) { desk.act("chart") }.keyboardShortcut(.defaultAction).disabled(!page.bool("canChart"))
                 }
                 .padding(12)
             }
@@ -62,64 +110,65 @@ struct PortfolioView: View {
 
     // MARK: Saved portfolios
 
+    private var saved: [Row] { page.list("portfolios").map(Row.init) }
+    private struct Row: Identifiable {
+        let p: FinPage
+        var id: String { p.string("id") ?? "" }
+        func text(_ k: String) -> String { p.string(k) ?? "" }
+    }
+
+    /// Name and gain over the holdings.
+    private func about(_ r: Row) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Text(r.text("name")).lineLimit(1)
+                Spacer(minLength: 2)
+                if let g = r.p.string("gainText") {
+                    Text(g).font(Platform.isMac ? .caption.monospacedDigit() : .callout.monospacedDigit())
+                        .foregroundStyle(r.p.bool("up") ? Color.up : Color.down)
+                }
+            }
+            Text(r.text("summary")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func pencil(_ r: Row, _ w: CGFloat, _ h: CGFloat) -> some View {
+        Button { desk.act("edit", ["id": r.id]) } label: { Image(systemName: "pencil").frame(width: w, height: h).selectedHighlight(r.p.bool("selected")) }
+            .buttonStyle(.borderless).accessibilityLabel(r.text("editHelp"))
+    }
+
     #if os(macOS)
     private var sidebar: some View {
         VStack(spacing: 0) {
             List {
                 Section(W("portfolios")) {
-                    ForEach(store.portfolios) { p in
-                        HStack(spacing: 6) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 4) {
-                                    Text(p.name).lineLimit(1)
-                                    Spacer(minLength: 2)
-                                    if let g = gain(p) {
-                                        Text(String(format: "%@%.1f%%", g >= 0 ? "+" : "", g)).font(.caption.monospacedDigit())
-                                            .foregroundStyle(g >= 0 ? Color(hex: Palette.up) : Color(hex: Palette.down))
-                                    }
-                                }
-                                Text(p.holdings.prefix(4).map { SymbolMap.display($0.symbol) }.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    ForEach(saved) { r in
+                        HStack(spacing: 6) { about(r); pencil(r, 22, 20).help(r.text("editHelp")) }
+                            .contentShape(Rectangle())
+                            .onTapGesture { desk.act("chart", ["id": r.id]) }
+                            .help(r.text("chartHelp"))
+                            .listRowBackground(Capsule().fill(r.p.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
+                            .contextMenu {
+                                Button(W("chart")) { desk.act("chart", ["id": r.id]) }
+                                Button(W("edit")) { desk.act("edit", ["id": r.id]) }
+                                Button(W("duplicate")) { desk.act("duplicate", ["id": r.id]) }
+                                Button(W("delete"), role: .destructive) { desk.act("edit", ["id": r.id]); confirmDelete = true }
                             }
-                            Button { pick(p.id) } label: { Image(systemName: "pencil").frame(width: 22, height: 20).selectedHighlight(selected == p.id) }
-                                .buttonStyle(.borderless).help("Edit \(p.name)")
-                        }
-                        // A click charts it (and closes the panel); the pencil opens it in the editor.
-                        .contentShape(Rectangle())
-                        .onTapGesture { chart(p) }
-                        .help("Chart \(p.name)")
-                        .listRowBackground(Capsule().fill(selected == p.id ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
-                        .contextMenu {
-                            Button(W("chart")) { chart(p) }
-                            Button(W("edit")) { pick(p.id) }
-                            Button(W("duplicate")) { duplicate(p) }
-                            Button(W("delete"), role: .destructive) { pick(p.id); confirmDelete = true }
-                        }
                     }
-                    if saved == nil {
-                        Text("New: \(draft.name)").italic().foregroundStyle(.secondary)
-                    }
+                    if let n = page.string("draftName") { Text(n).italic().foregroundStyle(.secondary) }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                Text("Click a portfolio to chart it; \(Image(systemName: "pencil")) edits it. \(Image(systemName: "list.bullet.rectangle")) starts one from a watchlist or a sector basket. Saved portfolios are also in the Portfolios watchlist.")
-                    .font(.caption).foregroundStyle(.secondary).padding(10)
-            }
+            .safeAreaInset(edge: .bottom) { Text(text("note")).font(.caption).foregroundStyle(.secondary).padding(10) }
             .listStyle(.sidebar)
-            .task {
-                // Each portfolio's return needs its series: compute the ones not charted yet.
-                for p in store.portfolios where PortfolioBook.shared.result(p.id) == nil {
-                    _ = try? await store.dataProvider.bars(symbol: p.symbol, interval: .d1)
-                }
-                currencyVersion += 1
-            }
             Divider()
             HStack(spacing: 4) {
-                Button { newPortfolio() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(W("newPortfolio"))
-                Menu { fromWatchlistItems } label: { Image(systemName: "list.bullet.rectangle").frame(width: 22, height: 20) }
+                Button { desk.act("new") } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(W("newPortfolio"))
+                Menu { fromItems } label: { Image(systemName: "list.bullet.rectangle").frame(width: 22, height: 20) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("newPortfolioHelp"))
-                Button { if let s = saved { duplicate(s) } } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
-                    .help(W("duplicate")).disabled(saved == nil)
-                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("delete")).disabled(saved == nil)
+                Button { desk.act("duplicate") } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
+                    .help(W("duplicate")).disabled(!page.bool("saved"))
+                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("delete")).disabled(!page.bool("saved"))
                 Spacer()
             }
             .buttonStyle(.borderless).padding(6)
@@ -127,86 +176,87 @@ struct PortfolioView: View {
     }
     #endif
 
-    /// The phone's title: the portfolio's name, a menu of the saved ones and New / Duplicate / Delete.
+    /// The phone's title: the portfolio's name, a menu of New / Duplicate / Delete.
     private var portfolioMenu: some View {
         Menu {
-            Button { newPortfolio() } label: { Label(W("newPortfolio"), systemImage: "plus") }
-            Menu { fromWatchlistItems } label: { Label(W("newFromWatchlist"), systemImage: "list.bullet.rectangle") }
-            if let s = saved {
-                Button { duplicate(s) } label: { Label(W("duplicate"), systemImage: "plus.square.on.square") }
+            Button { desk.act("new") } label: { Label(W("newPortfolio"), systemImage: "plus") }
+            Menu { fromItems } label: { Label(W("newFromWatchlist"), systemImage: "list.bullet.rectangle") }
+            if page.bool("saved") {
+                Button { desk.act("duplicate") } label: { Label(W("duplicate"), systemImage: "plus.square.on.square") }
                 Button(role: .destructive) { confirmDelete = true } label: { Label(W("delete"), systemImage: "trash") }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(draft.name.isEmpty ? W("portfolio") : draft.name).fontWeight(.semibold).lineLimit(1)
+                Text(text("title")).fontWeight(.semibold).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold))
             }
             .foregroundStyle(.primary)
         }
     }
 
+    /// New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
+    @ViewBuilder private var fromItems: some View {
+        ForEach(desk.from.list("lists").map(Row.init)) { l in Button(l.text("label")) { desk.act("newFrom", ["list": l.id]) } }
+        Menu(W("sectorBaskets")) {
+            ForEach(desk.from.list("baskets").map(Row.init)) { b in Button(b.text("label")) { desk.act("newBasket", ["id": b.id]) } }
+        }
+    }
+
     // MARK: Editor
 
-    private var startTitle: String {
-        #if os(iOS)
-        saved == nil ? W("newPortfolio") : "Editing \(draft.name)"
-        #else
-        "Start"
-        #endif
+    /// What is typed or chosen goes to the core, which keeps it as it is.
+    private func bind(_ key: String, from: String? = nil) -> Binding<String> {
+        Binding(get: { ed.string(from ?? key) ?? "" }, set: { desk.act("set", [key: $0]) })
+    }
+    private func toggle(_ key: String) -> Binding<Bool> {
+        Binding(get: { ed.bool(key) }, set: { desk.act("set", [key: $0]) })
+    }
+
+    private static func day(_ d: Date) -> String {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
+    }
+    /// The start is a calendar day (the core's startDay), shown at this device's midnight.
+    private var start: Binding<Date> {
+        Binding(get: {
+            let p = (ed.string("startDay") ?? "").split(separator: "-").compactMap { Int($0) }
+            guard p.count == 3 else { return Date() }
+            return Calendar(identifier: .gregorian).date(from: DateComponents(year: p[0], month: p[1], day: p[2])) ?? Date()
+        }, set: { desk.act("set", ["start": Self.day($0)]) })
     }
 
     private var form: some View {
         Form {
             #if os(iOS)
             // As on the Mac: tap a saved portfolio to chart it, the pencil to edit it here.
-            if !store.portfolios.isEmpty {
+            if !saved.isEmpty {
                 Section {
-                    ForEach(store.portfolios) { p in
+                    ForEach(saved) { r in
                         HStack {
-                            Button { chart(p) } label: {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    HStack {
-                                        Text(p.name).foregroundStyle(.primary)
-                                        Spacer()
-                                        if let g = gain(p) {
-                                            Text(String(format: "%@%.1f%%", g >= 0 ? "+" : "", g)).font(.callout.monospacedDigit())
-                                                .foregroundStyle(g >= 0 ? Color(hex: Palette.up) : Color(hex: Palette.down))
-                                        }
-                                    }
-                                    Text(p.holdings.prefix(4).map { SymbolMap.display($0.symbol) }.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Button { pick(p.id) } label: { Image(systemName: "pencil").frame(width: 34, height: 30).selectedHighlight(selected == p.id) }
-                                .buttonStyle(.borderless)
-                                .tip("Edit \(p.name)").accessibilityLabel("Edit \(p.name)")
+                            Button { desk.act("chart", ["id": r.id]) } label: { about(r) }.buttonStyle(.plain)
+                            pencil(r, 34, 30).tip(r.text("editHelp"))
                         }
                     }
-                } header: { Text("Saved · tap to chart") }
+                } header: { Text(W("savedPortfolios")) } footer: { Text(text("note")) }
             }
             #endif
-            Section(startTitle) {
-                TextField(W("name"), text: $draft.name)
-                LabeledContent(W("startDate")) {
-                    // A calendar day: shown as the day it names, saved as that day's midnight UTC (PortfolioEditor).
-                    DateField(date: Binding(get: { PortfolioEditor.startDate(draft.start) },
-                                            set: { draft.start = PortfolioEditor.start(picked: $0) }))
-                }
+            Section {
+                TextField(W("name"), text: bind("name"))
+                LabeledContent(W("startDate")) { DateField(date: start) }
                 LabeledContent(W("startingValue")) {
-                    TextField("", value: $draft.startValue, format: .number).multilineTextAlignment(.trailing)
+                    TextField("", text: bind("startValue", from: "startText")).multilineTextAlignment(.trailing)
                     #if os(iOS)
                         .keyboardType(.decimalPad)
                     #endif
                 }
-                Picker(W("baseCurrency"), selection: Binding(get: { draft.base.uppercased() }, set: { draft.base = $0 })) {
-                    ForEach(Currencies.common + (Currencies.common.contains(draft.base.uppercased()) ? [] : [draft.base.uppercased()]), id: \.self) { c in
-                        Text("\(c) · \(Currencies.name(c))").tag(c)
-                    }
+                Picker(W("baseCurrency"), selection: bind("base")) {
+                    ForEach(ed.list("currencies").map(Row.init)) { Text($0.text("label")).tag($0.id) }
                 }
-                Picker(W("rebalance"), selection: $draft.rebalance) { ForEach(Rebalance.allCases) { Text($0.title).tag($0) } }
-                Toggle(W("reinvest"), isOn: $draft.dividends)
-            }
+                Picker(W("rebalance"), selection: bind("rebalance")) {
+                    ForEach(ed.list("rebalanceOptions").map { ($0.string("value") ?? "", $0.string("title") ?? "") }, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                Toggle(W("reinvest"), isOn: toggle("dividends"))
+            } header: { Text(ed.string("title") ?? "") } footer: { Text(ed.string("chartsAs") ?? "") }
             Section {
                 #if os(macOS)
                 HStack(spacing: 8) {
@@ -218,266 +268,133 @@ struct PortfolioView: View {
                 }
                 .font(.caption).foregroundStyle(.secondary)
                 #endif
-                ForEach($draft.holdings) { $h in
-                    HoldingRow(holding: $h, base: draft.base.uppercased(), detected: detected(h.symbol)) {
-                        draft.holdings.removeAll { $0.id == h.id }
-                    }
-                }
-                Button { draft.holdings.append(Holding(symbol: "", weight: PortfolioEditor.newHoldingWeight(draft))) } label: {
-                    Label(W("addHolding"), systemImage: "plus.circle")
-                }
+                ForEach(Array(ed.list("holdings").enumerated()), id: \.element.id) { i, h in HoldingRow(desk: desk, i: i, h: h) }
+                Button { desk.act("addHolding") } label: { Label(W("addHolding"), systemImage: "plus.circle") }
             } header: {
                 HStack {
                     Text(W("holdings"))
                     Spacer()
-                    let summary = PortfolioEditor.weightSummary(draft)
-                    Text(summary.text)
+                    Text(ed.string("weightSummary") ?? "")
                         .monospacedDigit().textCase(nil)
-                        .foregroundStyle(summary.overLong ? Color.orange : .secondary)
+                        .foregroundStyle(ed.bool("overLong") ? Color.orange : .secondary)
                 }
-            } footer: {
-                Text("Weights are percent of the starting value; what's left is cash. A short's proceeds are held as cash. Holdings in other currencies are converted to the base currency at each bar's FX rate; each holding's currency comes from its quotes (change it in its menu).")
-            }
-            .task(id: draft.holdings.map(\.symbol).joined(separator: ",")) { await detectCurrencies() }
-            if let r = saved.flatMap({ PortfolioBook.shared.result($0.id) }), !dirty, r.weights.count == draft.holdings.count {
-                composition(r)
-            }
+            } footer: { Text(W("holdingsNote")) }
+            if let now = ed.v["now"] as? [String: Any] { composition(FinPage(now)) }
+            let problems: [String] = ed.strings("problems") + (text("problem").isEmpty || ed.strings("problems").contains(text("problem")) ? [] : [text("problem")])
             if !problems.isEmpty {
                 Section { ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
             }
             Section {
-                Toggle("Compare with Its Geometric-Mean Index", isOn: $compareGeo)
-                Toggle("Show Net Dollar Volume", isOn: $showNetVolume)
-                if let s = saved, !dirty, !(store.currentList?.symbols.contains(s.symbol) ?? true) {
-                    Button { store.addSymbol(s.symbol) } label: { Label("Add \(s.symbol) to \(store.currentList?.name ?? "the watchlist")", systemImage: "plus") }
+                Toggle(W("compareGeo"), isOn: toggle("geo"))
+                Toggle(W("showNetVolume"), isOn: toggle("netVolume"))
+                if let t = ed.string("addToList") {
+                    Button { desk.act("addToList") } label: { Label(t, systemImage: "plus") }
                 }
                 #if os(iOS)
-                if saved != nil && dirty { Button(W("revertChanges")) { if let s = saved { draft = s } } }
+                if page.bool("dirty") { Button(text("saveLabel")) { desk.act("save") }.disabled(!page.bool("canSave")) }
+                if page.bool("saved") && page.bool("dirty") { Button(W("revertChanges")) { desk.act("revert") } }
                 #endif
-            } header: { Text(W("chart")) } footer: {
-                Text("Open Chart saves the portfolio and shows it on the chart. Its value is buy-and-hold from the start: shares are fixed at the first bar's open and the weights drift (or reset when rebalancing). Candle highs and lows are bounds: every holding at its extreme at once.")
-            }
+            } header: { Text(W("chart")) } footer: { Text(W("openChartNote")) }
         }
         .formStyle(.grouped)
-        .onAppear {
-            let cur = store.selectedSymbol.flatMap { store.portfolio($0) } ?? store.portfolios.first
-            if let cur { pick(cur.id) } else { newPortfolio() }
-        }
-        .confirmationDialog(W("deleteNamed", draft.name), isPresented: $confirmDelete) {
-            Button(W("delete"), role: .destructive) {
-                store.portfolios.removeAll { $0.id == selected }
-                if let f = store.portfolios.first { pick(f.id) } else { newPortfolio() }
-            }
-        } message: { Text(W("deletePortfolioNote")) }
+        .confirmationDialog(text("deleteTitle"), isPresented: $confirmDelete) {
+            Button(W("delete"), role: .destructive) { desk.act("delete") }
+        } message: { Text(text("deleteText")) }
     }
 
-    private func detected(_ symbol: String) -> String? {
-        _ = currencyVersion
-        let s = PortfolioEditor.lookupSymbol(symbol)
-        return s.isEmpty ? nil : SymbolInfo.of(s).currency
-    }
-
-    /// Asks for quotes of holdings whose currency isn't known yet (the quote says it).
-    private func detectCurrencies() async {
-        try? await Task.sleep(for: .milliseconds(500))   // typing
-        let unknown = PortfolioEditor.symbols(draft).filter { SymbolInfo.of($0).currency == nil }
-        guard !unknown.isEmpty, !Task.isCancelled else { return }
-        _ = try? await store.dataProvider.quotes(symbols: unknown)
-        currencyVersion += 1
-    }
-
-    private func composition(_ r: PortfolioResult) -> some View {
-        let rows = PortfolioEditor.rows(draft, weightsNow: r.weights, pnl: r.pnl)
+    /// The core's table: a row a holding (weight at the start, now, P&L), then the value line.
+    private func composition(_ n: FinPage) -> some View {
+        let c = n.strings("columns")
         return Section {
-            ForEach(Array(draft.holdings.enumerated()), id: \.element.id) { k, h in
-                let row = rows[k]
+            ForEach(Array(n.list("rows").enumerated()), id: \.offset) { _, r in
                 HStack {
-                    Text(SymbolMap.display(h.symbol)).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(row.start).foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
-                    Text(row.now).frame(width: 70, alignment: .trailing)
-                    Text(row.pnl)
-                        .foregroundStyle(row.up ? Color(hex: Palette.up) : Color(hex: Palette.down))
-                        .frame(width: 90, alignment: .trailing)
+                    Text(r.string("symbol") ?? "").frame(maxWidth: .infinity, alignment: .leading)
+                    Text(r.string("start") ?? "").foregroundStyle(.secondary).frame(width: 70, alignment: .trailing)
+                    Text(r.string("now") ?? "").frame(width: 70, alignment: .trailing)
+                    Text(r.string("pnl") ?? "").foregroundStyle(r.bool("up") ? Color.up : Color.down).frame(width: 90, alignment: .trailing)
                 }
                 .monospacedDigit()
             }
-            if let v = r.value {
-                HStack {
-                    Text(W("portfolioValue")).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(PortfolioEditor.valueLine(v, start: draft.startValue)).monospacedDigit()
-                }.font(.callout.weight(.semibold))
-            }
+            HStack {
+                Text(W("portfolioValue")).frame(maxWidth: .infinity, alignment: .leading)
+                Text(n.string("valueLine") ?? "").monospacedDigit()
+            }.font(.callout.weight(.semibold))
         } header: {
             HStack {
                 Text(W("now")); Spacer()
-                Text(W("startWeight")).frame(width: 70, alignment: .trailing); Text(W("now")).frame(width: 70, alignment: .trailing)
-                Text(W("pnl")).frame(width: 90, alignment: .trailing)
+                ForEach(Array(c.enumerated()), id: \.offset) { k, t in Text(t).frame(width: k == 2 ? 90 : 70, alignment: .trailing) }
             }
-        } footer: {
-            if let s = r.startedAt {
-                Text(RustCore.call("pfStarted", ["t": s, "rebalances": r.rebalances])?["text"] as? String ?? "")
-            }
-        }
-    }
-
-
-    private func pick(_ id: UUID?) {
-        selected = id
-        if let p = store.portfolios.first(where: { $0.id == id }) {
-            draft = p
-            compareGeo = store.selectedSymbol == p.symbol && store.compareSymbols.contains(p.geoSymbol)
-            showNetVolume = store.selectedSymbol == p.symbol && store.studies.contains { $0.kind == .netVolume }
-        }
-    }
-
-    /// A new portfolio holding a watchlist's symbols, equally weighted (the core's equal_holdings); edited and saved
-    /// like any new one.
-    private func newPortfolio(from list: Watchlist) {
-        let hs = ((RustCore.call("pfFromSymbols", ["symbols": list.symbols])?["holdings"] as? [[String: Any]]) ?? [])
-            .compactMap { h in (h["symbol"] as? String).map { Holding(symbol: $0, weight: (h["weight"] as? NSNumber)?.doubleValue ?? 0) } }
-        guard !hs.isEmpty else { return }
-        selected = nil
-        draft = Portfolio(name: store.newPortfolioName(list.name), holdings: hs)
-    }
-
-    /// A sector fund's members (the S&P 500's stocks of that sector), weighted by market cap from their quotes.
-    private func newPortfolio(fromBasket id: String) {
-        Task {
-            guard let r: [String: Any] = try? await RustData.call("basketHoldings", ["basket": id]) else { return }
-            let hs = ((r["holdings"] as? [[String: Any]]) ?? [])
-                .compactMap { h in (h["symbol"] as? String).map { Holding(symbol: $0, weight: (h["weight"] as? NSNumber)?.doubleValue ?? 0) } }
-            guard !hs.isEmpty else { return }
-            selected = nil
-            draft = Portfolio(name: store.newPortfolioName(r["name"] as? String ?? id.uppercased()), holdings: hs)
-        }
-    }
-
-    /// "From watchlist": the lists that hold symbols (not the Portfolios list itself), then the sector baskets.
-    @ViewBuilder private var fromWatchlistItems: some View {
-        ForEach(store.watchlists.filter { l in l.symbols.contains { !$0.hasPrefix("PF:") && !$0.hasPrefix("PFGEO:") && !$0.hasPrefix("###") } }) { l in
-            Button(l.name) { newPortfolio(from: l) }
-        }
-        Menu(W("sectorBaskets")) {
-            ForEach(sectorBaskets, id: \.id) { b in Button(b.label) { newPortfolio(fromBasket: b.id) } }
-        }
-    }
-
-    private var sectorBaskets: [(id: String, label: String)] {
-        let v: [String: Any] = RustCore.call("baskets", [:]) ?? [:]
-        return ((v["baskets"] as? [[String: Any]]) ?? []).filter { $0["sector"] as? Bool == true }.map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
-    }
-
-    private func newPortfolio() {
-        selected = nil
-        draft = Portfolio(name: store.newPortfolioName(), holdings: [Holding(symbol: "SPY", weight: 60), Holding(symbol: "TLT", weight: 40)])
-    }
-
-    /// Return since the start, in percent, from its last computed series.
-    private func gain(_ p: Portfolio) -> Double? {
-        _ = currencyVersion
-        return PortfolioEditor.gain(PortfolioBook.shared.result(p.id)?.value, start: p.startValue)
-    }
-
-    /// Charts a saved portfolio as it is (without the draft's edits) and closes.
-    private func chart(_ p: Portfolio) {
-        if store.selectedSymbol != p.symbol { store.selectedSymbol = p.symbol }
-        dismiss()
-    }
-
-    private func duplicate(_ p: Portfolio) {
-        var c = p
-        c.id = UUID()
-        c.name = PortfoliosFile.name(p.name, copyOf: p.name, among: store.portfolios)
-        store.portfolios.append(c)
-        pick(c.id)
-    }
-
-    private func save() {
-        draft = PortfolioEditor.normalized(draft)
-        if let i = store.portfolios.firstIndex(where: { $0.id == draft.id }) { store.portfolios[i] = draft } else { store.portfolios.append(draft) }
-        selected = draft.id
-    }
-
-    /// Saves, then charts the portfolio on the active chart with the chosen extras, and closes.
-    private func openChart() {
-        guard problems.isEmpty else { return }
-        if dirty { save() }
-        let p = draft
-        if store.selectedSymbol != p.symbol { store.selectedSymbol = p.symbol }
-        if compareGeo { store.addCompare(p.geoSymbol) } else { store.compareSymbols.removeAll { $0 == p.geoSymbol } }
-        let hasNV = store.studies.contains { $0.kind == .netVolume }
-        if showNetVolume && !hasNV { store.studies.append(store.newStudy(.netVolume)) }
-        if !showNetVolume && hasNV { store.studies.removeAll { $0.kind == .netVolume } }
-        dismiss()
+        } footer: { Text(n.string("note") ?? "") }
     }
 }
 
+private extension FinPage {
+    var id: String { string("id") ?? "" }
+}
+
 private struct HoldingRow: View {
-    @Binding var holding: Holding
-    let base: String
-    let detected: String?
-    let remove: () -> Void
+    let desk: PortfolioDesk
+    let i: Int
+    let h: FinPage
+
+    private func set(_ key: String, _ v: Any) { desk.act("holding", ["i": i, key: v]) }
+    private var symbol: Binding<String> { Binding(get: { h.string("symbol") ?? "" }, set: { set("symbol", $0) }) }
 
     private var weight: some View {
         HStack(spacing: 3) {
-            TextField("%", value: $holding.weight, format: .number).labelsHidden().multilineTextAlignment(.trailing).frame(width: 60)
-                #if os(macOS)
-                .textFieldStyle(.roundedBorder)
-                #endif
+            TextField("%", text: Binding(get: { h.string("weightText") ?? "" }, set: { set("weight", $0) }))
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 60).textFieldStyle(.roundedBorder)
                 #if os(iOS)
-                .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
+                .keyboardType(.decimalPad)
                 #endif
             Text("%").foregroundStyle(.secondary)
         }
     }
     private var side: some View {
-        Picker("", selection: $holding.short) { Text(W("sideLong")).tag(false); Text(W("sideShort")).tag(true) }
+        Picker("", selection: Binding(get: { h.bool("short") }, set: { set("short", $0) })) { Text(W("sideLong")).tag(false); Text(W("sideShort")).tag(true) }
             .labelsHidden().pickerStyle(.segmented)
     }
-    /// What the holding is priced in: detected from its quotes unless set here. A tag with a menu.
+    /// What the holding is priced in: from its quotes unless set here. A tag with a menu.
     private var currency: some View {
-        let shown = holding.currency ?? detected
-        return Menu {
-            Button { holding.currency = nil } label: {
-                Text(W("automatic") + (detected.map { " (\($0))" } ?? ""))
-                if holding.currency == nil { Image(systemName: "checkmark") }
-            }
+        Menu {
+            item(nil, h.string("automatic") ?? "")
             Divider()
-            ForEach(Currencies.common, id: \.self) { c in
-                Button { holding.currency = c } label: {
-                    Text("\(c) · \(Currencies.name(c))")
-                    if holding.currency == c { Image(systemName: "checkmark") }
-                }
-            }
+            ForEach(desk.editor.list("currencies"), id: \.id) { c in item(c.id, c.string("label") ?? "") }
         } label: {
             HStack(spacing: 3) {
-                Text(shown ?? "…").monospaced()
-                if holding.currency != nil { Image(systemName: "pin.fill").font(.system(size: 8)) }
+                Text(h.string("shown") ?? "…").monospaced()
+                if h.bool("pinned") { Image(systemName: "pin.fill").font(.system(size: 8)) }
             }
             .font(.caption.weight(.medium))
             .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Capsule().fill(shown.map { Currencies.major($0).0 } == base || shown == nil ? Color.secondary.opacity(0.15) : Color.accentColor.opacity(0.2)))
+            .background(Capsule().fill(h.bool("foreign") ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.15)))
         }
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(holding.currency == nil ? "Priced in \(detected ?? "…") (from its quotes). Click to set it by hand." : "Set by hand. Choose Automatic to use what its quotes say.")
+        .help(h.string("currencyHelp") ?? "")
+    }
+    private func item(_ code: String?, _ label: String) -> some View {
+        Button { set("currency", code ?? NSNull()) } label: {
+            Text(label)
+            if h.string("currency") == code { Image(systemName: "checkmark") }
+        }
     }
     private var removeButton: some View {
-        Button(role: .destructive, action: remove) { Image(systemName: "minus.circle.fill") }
-            .buttonStyle(.borderless).foregroundStyle(.red).help(W("remove"))
+        Button(role: .destructive) { desk.act("removeHolding", ["i": i]) } label: { Image(systemName: "minus.circle.fill") }
+            .buttonStyle(.borderless).foregroundStyle(.red).help(W("removeHolding"))
     }
 
     var body: some View {
         #if os(iOS)
         // Two lines on the phone: symbol and weight, then side and currency.
         VStack(spacing: 8) {
-            HStack(spacing: 8) { SymbolField(text: $holding.symbol); weight; removeButton }
+            HStack(spacing: 8) { SymbolField(text: symbol); weight; removeButton }
             HStack(spacing: 8) { side.frame(maxWidth: 160); Spacer(); currency }
         }
         .padding(.vertical, 2)
         #else
         HStack(spacing: 8) {
-            SymbolField(text: $holding.symbol).frame(maxWidth: .infinity, alignment: .leading)
+            SymbolField(text: symbol).frame(maxWidth: .infinity, alignment: .leading)
             weight.frame(width: 84, alignment: .trailing)
             side.frame(width: 120)
             currency.frame(width: 92)

@@ -361,8 +361,8 @@ fn fill_status(desk: &Rc<Desk>, r: &Value) {
     if r["running"] == true {
         status.append(&gtk::Spinner::builder().spinning(true).build());
     }
-    if !text(r, "error").is_empty() {
-        status.append(&gtk::Label::builder().label(text(r, "error")).xalign(0.0).wrap(true).css_classes(["error"]).build());
+    if !text(r, "problem").is_empty() {
+        status.append(&gtk::Label::builder().label(text(r, "problem")).xalign(0.0).wrap(true).css_classes(["error"]).build());
     } else if !text(r, "note").is_empty() {
         status.append(&gtk::Label::builder().label(text(r, "note")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
     }

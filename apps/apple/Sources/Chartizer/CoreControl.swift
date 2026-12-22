@@ -94,7 +94,7 @@ enum CoreControl {
         st["layouts"] = store.layoutsFile
         st["layoutCapture"] = store.readWindow("capture", ["includeSymbol": true]) ?? NSNull()
         st["macThemes"] = themes(store)
-        st["macPortfolios"] = portfolios(store, args)
+        st["portfolios"] = store.portfolios
         st["macSettings"] = settings(store)
         if name == "get_state" { st["macShell"] = shell(store) }
         // The flag and timeframe tools edit prefs.json (`state` hands over the whole file as it is now, so the keys
@@ -129,10 +129,7 @@ enum CoreControl {
         }
         if let t = changes["layouts"] as? String { s.setLayouts(t) }
         if let l = changes["applyLayout"] as? [String: Any] { s.editWindow(["op": "layout", "layout": l]) }
-        if let t = changes["macPortfolios"] as? String {
-            let l: [Portfolio] = PortfoliosFile.decode(Data(t.utf8))
-            if l != s.portfolios { s.portfolios = l }
-        }
+        if let t = changes["portfolios"] as? String, t != s.portfolios { s.portfolios = t }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
         if let t = changes["prefsFile"] as? String { s.takeFlagPrefs(t); s.takeTimeframePrefs(t); s.takeScreenPrefs(t) }
         if let m = changes["macSettings"] as? [String: Any] { takeSettings(m, into: s) }
@@ -173,18 +170,6 @@ enum CoreControl {
         let custom: Any = object(CustomThemes.shared.families)
         return ["custom": custom, "light": s.lightTheme, "dark": s.darkTheme, "appearance": s.appearance.rawValue,
                 "systemDark": ThemeState.shared.systemDark, "systemIsDark": SystemAppearance.isDark]
-    }
-
-    /// The portfolios, the currencies the quotes gave their holdings (and the ones a command names) and each one's
-    /// last FX rates (control/mac_portfolios.rs).
-    @MainActor static func portfolios(_ s: Store, _ args: [String: Any]) -> [String: Any] {
-        var syms: [String] = s.portfolios.flatMap { $0.holdings.map(\.symbol) }
-        for h in args["holdings"] as? [[String: Any]] ?? [] { if let x = h["symbol"] as? String { syms.append(x) } }
-        var cur: [String: String] = [:]
-        for x in syms { if let c = SymbolInfo.of(x).currency { cur[x.uppercased()] = c } }
-        var fx: [String: [Double]] = [:]
-        for p in s.portfolios { if let r = PortfolioBook.shared.result(p.id) { fx[p.id.uuidString] = r.fxRates } }
-        return ["text": PortfoliosFile.text(s.portfolios) ?? "[]", "currencies": cur, "fx": fx]
     }
 
     /// What get_state reads from the app's windows (control/mac_state.rs): the live window's grid, the event card
@@ -286,7 +271,7 @@ enum CoreControl {
         var st: [String: Any] = state(store).merging(extra) { _, new in new }
         if routed.contains(name) {
             st["route"] = RustRoute.args(brokers: true)
-            st["portfolios"] = PortfoliosFile.text(store.portfolios) ?? "[]"
+            st["portfolios"] = store.portfolios
         }
         if name == "get_volume_profile" { st["macProfile"] = profileState(store) }
         let req: [String: Any] = ["command": name, "args": args, "state": st]

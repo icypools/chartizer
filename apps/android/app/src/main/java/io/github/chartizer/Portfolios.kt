@@ -6,9 +6,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,198 +22,249 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-// Portfolios (PortfolioView on the phone): the saved list with gains (tap to edit, Chart to open "PF:NAME"), and the
-// editor: name, holdings (symbol, weight, long / short), start date and value, rebalance, dividends, base currency,
-// the weights check, value now. portfolios.json is in the Swift shape; the core applies every edit.
+// Portfolios on the phone: the saved ones (a tap charts one, the pencil edits it) and the editor: name, start, holdings,
+// rules, the weights check and what it's worth now. Its state and every rule are the core's (portfolio_desk.rs): the sheet
+// sends what was done and draws the answer. portfolios.json is in the shape every platform shares.
 
-private fun pfColor(h: String) = Color(android.graphics.Color.parseColor(h))
+private val ERROR = Color(0xFFF23645)
 
 private fun ChartModel.portfoliosFile() = File(filesDir, "portfolios.json")
+private fun ChartModel.portfoliosText() = readUser(portfoliosFile()) ?: ""
 
 /** At start: the data layer learns the saved portfolios, so "PF:NAME" charts and quotes. */
 fun ChartModel.initPortfolios() {
-    val f = portfoliosFile()
-    call(JSONObject().put("fn", "setPortfolios").put("file", readUser(f) ?: ""))
+    call(JSONObject().put("fn", "portfoliosChanged").put("new", portfoliosText()))
 }
 
+/** The portfolios' new text, saved; the watchlists, the layouts and the chart follow (portfolios.rs `follow`). */
+private fun ChartModel.savePortfolios(text: String, scope: CoroutineScope, demo: Boolean) {
+    val r = call(JSONObject().put("fn", "portfoliosChanged").put("old", portfoliosText()).put("new", text).put("layouts", readUser(layoutsFile) ?: ""))
+        ?.let { runCatching { JSONObject(it) }.getOrNull() }
+    writeUser(portfoliosFile(), text)
+    if (r != null && !r.isNull("layouts")) writeUser(layoutsFile, r.getString("layouts"))
+    r?.optJSONObject("listEdit")?.let { editList(it) }
+    r?.optJSONObject("chart")?.let { portfolioOnChart(it, scope, demo) }
+}
+
+/** What the portfolios do to the chart (the session's "portfolio"). */
+private fun ChartModel.portfolioOnChart(v: JSONObject, scope: CoroutineScope, demo: Boolean) {
+    val symbol = cmd("portfolio", *v.keys().asSequence().map { it to v.get(it) }.toList().toTypedArray())?.let { JSONObject(it) }?.takeIf { !it.isNull("load") }?.getString("load")
+    afterSettingsChange()
+    scope.launch {
+        if (symbol != null) load(symbol, null, demo)
+        else {
+            Ci.io { loadChart(handle, "", "", demo, "compares") }
+            loadExtrasLater()
+            afterSettingsChange()
+        }
+    }
+}
+
+/** The sheet's desk in the core: its last answer, and the steps on it. */
+private class PortfolioDesk(val model: ChartModel, val scope: CoroutineScope, val chartScope: CoroutineScope, val demo: Boolean, val close: () -> Unit) {
+    var page by mutableStateOf(JSONObject())
+        private set
+    private var open = true
+
+    /** A step (portfolio_desk.rs `act`) and its answer; what it needs from the network follows in the background. */
+    fun act(op: String, vararg args: Pair<String, Any?>) {
+        if (!open) return
+        val typing = op == "set" || op == "holding"
+        val req = JSONObject().put("fn", "portfolioDo").put("op", op)
+        if (!typing) {
+            val lists = runCatching { JSONObject(model.watchlistJson) }.getOrNull()
+            req.put("file", model.portfoliosText()).put("lists", lists?.optJSONArray("watchlists")).put("list", lists?.optString("selectedListID"))
+        }
+        for ((k, v) in args) req.put(k, v ?: JSONObject.NULL)
+        val r = call(req)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+        if (op == "close") { open = false; return }
+        if (!r.isNull("file")) model.savePortfolios(r.getString("file"), chartScope, demo)
+        r.optJSONObject("listEdit")?.let { model.editList(it); return act("") }
+        r.optJSONObject("chart")?.let { model.portfolioOnChart(JSONObject().put("chart", it), chartScope, demo); return close() }
+        page = r
+        if (r.optBoolean("load")) scope.launch {
+            Ci.io { call(JSONObject().put("fn", "portfolioRun").put("typing", typing)) }
+            act("")
+        }
+    }
+
+    fun set(key: String, v: Any) = act("set", key to v)
+}
+
+private fun JSONObject.text(k: String) = if (isNull(k)) "" else optString(k)
+
+/** A field whose text goes to the core as it is typed; it starts over with each new form. */
+@Composable
+private fun Typed(form: Any?, value: String, label: String, modifier: Modifier = Modifier, number: Boolean = false, onChange: (String) -> Unit) {
+    var text by remember(form) { mutableStateOf(value) }
+    OutlinedTextField(text, { text = it; onChange(it) }, label = { Text(label) }, singleLine = true, modifier = modifier,
+        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text))
+}
+
+/** A button with a menu of `items` (id, label), the picked one checked. */
+@Composable
+private fun PickMenu(label: String, items: List<Pair<String?, String>>, picked: String?, onPick: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label) }
+        DropdownMenu(open, { open = false }) {
+            for ((id, text) in items) DropdownMenuItem(text = { Text(text) }, leadingIcon = { CheckMark(id == picked) }, onClick = { open = false; onPick(id) })
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(title: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            note?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(on, onChange)
+    }
+}
+
+/** `chartScope`: outlives the sheet, for the chart it loads as it closes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: Boolean = false, onDismiss: () -> Unit) {
-    val file = remember { model.portfoliosFile() }
-    var text by remember { mutableStateOf(readUser(file) ?: "") }
-    var id by remember { mutableStateOf<String?>(null) }
-    // Debug hook popup=portfolio-edit: the first portfolio's editor.
-    var editing by remember { mutableStateOf(startEditing) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var tick by remember { mutableIntStateOf(0) }
+fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean, startEditing: Boolean = false, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    fun edit(op: JSONObject) {
-        val r = call(JSONObject().put("fn", "portfolioEdit").put("file", text).put("op", op).put("watchlists", model.watchlistJson))?.let { JSONObject(it) } ?: return
-        error = r.optString("error").takeIf { r.has("error") && it.isNotEmpty() }
-        if (r.optBoolean("changed")) { text = r.getString("file"); writeUser(file, text) }
-        if (!r.isNull("id")) id = r.optString("id")
-        if (r.has("watchlists") && !r.isNull("watchlists")) model.replaceWatchlists(r.getString("watchlists"))
+    // Debug hook popup=portfolio-edit: opens in the editor.
+    var editing by remember { mutableStateOf(startEditing) }
+    val desk = remember {
+        PortfolioDesk(model, scope, chartScope, demo, onDismiss).apply {
+            // Opened on a portfolio's chart: that one.
+            val at = model.cmd("portfolio")?.let { JSONObject(it) }?.optJSONObject("now") ?: JSONObject()
+            act("open", *at.keys().asSequence().map { it to at.get(it) }.toList().toTypedArray(), "demo" to demo)
+        }
     }
-    LaunchedEffect(Unit) {
-        // Currencies and the value now need the network: fetch, then show again.
-        Ci.io { call(JSONObject().put("fn", "portfolioView").put("file", text).put("fetch", true)) }
-        tick++
-    }
-    val v = remember(text, id, tick) { call(JSONObject().put("fn", "portfolioView").put("file", text).apply { id?.let { put("id", it) } })?.let { JSONObject(it) } }
+    DisposableEffect(Unit) { onDispose { desk.act("close") } }
+    val p = desk.page
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (editing) v?.optString("name") ?: w("portfolio") else w("portfolios"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (editing) TextButton(onClick = { editing = false }) { Text(w("done")) }
-                else {
-                    // New from a watchlist: its symbols, equally weighted (the core resolves the list).
-                    var fromMenu by remember { mutableStateOf(false) }
+                if (editing) IconButton(onClick = { editing = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, w("portfolios")) }
+                Text(if (editing) p.text("title") else w("portfolios"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                if (editing) {
+                    if (p.optBoolean("dirty")) TextButton(onClick = { desk.act("save") }, enabled = p.optBoolean("canSave")) { Text(p.text("saveLabel")) }
+                } else {
+                    // New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
+                    var from by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { fromMenu = true }) { Icon(Icons.AutoMirrored.Filled.List, w("newPortfolioHelp")) }
-                        DropdownMenu(fromMenu, { fromMenu = false }) {
-                            val lists = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull() ?: JSONArray()
-                            for (k in 0 until lists.length()) {
-                                val l = lists.getJSONObject(k)
-                                val syms = l.optJSONArray("symbols") ?: JSONArray()
-                                val any = (0 until syms.length()).any { val t = syms.optString(it); !t.startsWith("###") && !t.startsWith("PF:") && !t.startsWith("PFGEO:") }
-                                if (any) DropdownMenuItem(text = { Text(l.optString("name")) }, onClick = { fromMenu = false; edit(JSONObject().put("op", "new").put("watchlist", l.optString("name"))); editing = true })
-                            }
-                            // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
+                        IconButton(onClick = { from = true }) { Icon(Icons.AutoMirrored.Filled.List, w("newPortfolioHelp")) }
+                        DropdownMenu(from, { from = false }) {
+                            for (l in p.optJSONObject("from")?.optJSONArray("lists").objects())
+                                DropdownMenuItem(text = { Text(l.text("label")) }, onClick = { from = false; desk.act("newFrom", "list" to l.text("id")); editing = true })
                             HorizontalDivider()
-                            val baskets = remember { call(JSONObject().put("fn", "baskets"))?.let { runCatching { JSONObject(it).optJSONArray("baskets") }.getOrNull() } ?: JSONArray() }
-                            for (k in 0 until baskets.length()) {
-                                val b = baskets.getJSONObject(k)
-                                if (b.optBoolean("sector")) DropdownMenuItem(text = { Text(b.optString("label")) }, onClick = {
-                                    fromMenu = false
-                                    scope.launch {
-                                        val h = Ci.io { call(JSONObject().put("fn", "basketHoldings").put("basket", b.optString("id"))) }?.let { runCatching { JSONObject(it) }.getOrNull() }
-                                        if (h?.optJSONArray("holdings") != null) { edit(JSONObject().put("op", "new").put("name", h.optString("name")).put("holdings", h.getJSONArray("holdings"))); editing = true }
-                                    }
-                                })
-                            }
+                            Text(w("sectorBaskets"), Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, color = dim)
+                            for (b in p.optJSONObject("from")?.optJSONArray("baskets").objects())
+                                DropdownMenuItem(text = { Text(b.text("label")) }, onClick = { from = false; desk.act("newBasket", "id" to b.text("id")); editing = true })
                         }
                     }
-                    IconButton(onClick = { edit(JSONObject().put("op", "new")); editing = true }) { Icon(Icons.Filled.Add, w("newPortfolio")) }
+                    IconButton(onClick = { desk.act("new"); editing = true }) { Icon(Icons.Filled.Add, w("newPortfolio")) }
                 }
             }
-            error?.let { Text(it, color = pfColor("#F23645"), fontSize = 13.sp) }
-            if (v == null || v.has("error")) { Text(w("portfoliosEmpty"), color = MaterialTheme.colorScheme.onSurfaceVariant); return@Column }
             if (!editing) {
-                val ps = v.optJSONArray("portfolios") ?: JSONArray()
-                for (i in 0 until ps.length()) {
-                    val p = ps.getJSONObject(i)
-                    ListItem(
-                        headlineContent = { Text(p.optString("name"), fontWeight = FontWeight.SemiBold) },
-                        supportingContent = { Text(p.optString("summary"), maxLines = 1) },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!p.isNull("gain")) Text(p.optString("gainText"), color = moveColor(if (p.getDouble("gain") >= 0) 1 else -1))
-                                TextButton(onClick = { onChart(p.getString("symbol")) }) { Text(w("chart")) }
-                            }
-                        },
-                        modifier = Modifier.clickable { id = p.getString("id"); editing = true },
-                    )
-                }
+                for (x in p.optJSONArray("portfolios").objects()) ListItem(
+                    headlineContent = { Text(x.text("name"), fontWeight = FontWeight.SemiBold) },
+                    supportingContent = { Text(x.text("summary"), maxLines = 1) },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            x.text("gainText").takeIf { it.isNotEmpty() }?.let { Text(it, color = moveColor(if (x.optBoolean("up")) 1 else -1)) }
+                            IconButton(onClick = { desk.act("edit", "id" to x.text("id")); editing = true }) { Icon(Icons.Filled.Edit, x.text("editHelp")) }
+                        }
+                    },
+                    modifier = Modifier.clickable { desk.act("chart", "id" to x.text("id")) },
+                )
+                p.text("draftName").takeIf { it.isNotEmpty() }?.let { d -> ListItem(headlineContent = { Text(d, color = dim) }, modifier = Modifier.clickable { editing = true }) }
+                Text(w("portfoliosNote"), fontSize = 12.sp, color = dim)
                 return@Column
             }
-            val pid = v.optString("id")
-            Text(w("chartsAs", v.optString("symbol")) + "  ·  " + w("geoIndex", v.optString("geoSymbol")), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            var name by remember(pid) { mutableStateOf(v.optString("name")) }
-            OutlinedTextField(name, { name = it }, label = { Text(w("name")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                trailingIcon = { if (name != v.optString("name")) TextButton(onClick = { edit(JSONObject().put("op", "rename").put("id", pid).put("name", name)) }) { Text(w("save")) } })
-            Text(w("startAndRules"), style = MaterialTheme.typography.titleMedium)
-            // Typed, from the calendar or a quick date (Dates.kt).
-            // The start is a calendar day: the core's startDay (a start at midnight UTC is that day in every zone).
-            val startDate = runCatching { java.time.LocalDate.parse(v.optString("startDay")) }.getOrNull() ?: java.time.LocalDate.now().minusYears(1)
-            DateField(w("startDate"), startDate, Modifier.fillMaxWidth()) { d, _ -> if (d.toString() != v.optString("startDay")) edit(JSONObject().put("op", "set").put("id", pid).put("start", d.toString())) }
-            var sv by remember(pid, v.optDouble("startValue")) { mutableStateOf(v.optDouble("startValue").toLong().toString()) }
-            OutlinedTextField(sv, { sv = it; it.toDoubleOrNull()?.takeIf { x -> x > 0 }?.let { x -> edit(JSONObject().put("op", "set").put("id", pid).put("startValue", x)) } },
-                label = { Text(w("startingValue")) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            val opts = v.optJSONArray("rebalanceOptions") ?: JSONArray()
+            val e = p.optJSONObject("editor") ?: return@Column
+            val form = p.opt("form")
+            listOf(p.text("badge"), e.text("chartsAs")).filter { it.isNotEmpty() }.joinToString("  ·  ").let { Text(it, fontSize = 12.sp, color = dim) }
+            Typed(form, e.text("name"), w("name"), Modifier.fillMaxWidth()) { desk.set("name", it) }
+            // The start is a calendar day (the core's startDay).
+            val start = runCatching { java.time.LocalDate.parse(e.text("startDay")) }.getOrNull() ?: java.time.LocalDate.now()
+            DateField(w("startDate"), start, Modifier.fillMaxWidth()) { d, _ -> if (d != start) desk.set("start", d.toString()) }
+            Typed(form, e.text("startText"), w("startingValue"), Modifier.fillMaxWidth(), number = true) { desk.set("startValue", it) }
             Text(w("rebalance"), fontSize = 13.sp)
+            val opts = e.optJSONArray("rebalanceOptions").objects()
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                for (i in 0 until opts.length()) {
-                    val o = opts.getJSONObject(i)
-                    SegmentedButton(selected = v.optString("rebalance") == o.optString("value"), onClick = { edit(JSONObject().put("op", "set").put("id", pid).put("rebalance", o.optString("value"))) },
-                        shape = SegmentedButtonDefaults.itemShape(i, opts.length())) { Text(o.optString("title"), fontSize = 12.sp, maxLines = 1) }
+                opts.forEachIndexed { i, o ->
+                    SegmentedButton(selected = e.text("rebalance") == o.text("value"), onClick = { desk.set("rebalance", o.text("value")) },
+                        shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(o.text("title"), fontSize = 12.sp, maxLines = 1) }
                 }
             }
+            SwitchRow(w("reinvest"), w("reinvestHelp"), e.optBoolean("dividends")) { desk.set("dividends", it) }
+            val currencies = e.optJSONArray("currencies").objects().map { it.text("id") to it.text("label") }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(w("reinvest")); Text(w("reinvestHelp"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Switch(v.optBoolean("dividends"), { edit(JSONObject().put("op", "set").put("id", pid).put("dividends", it)) })
-            }
-            var curMenu by remember { mutableStateOf(false) }
-            Box {
-                OutlinedButton(onClick = { curMenu = true }) { Text(w("baseCurrency") + ": " + v.optString("base")) }
-                DropdownMenu(curMenu, { curMenu = false }) {
-                    val cs = v.optJSONArray("currencies") ?: JSONArray()
-                    for (i in 0 until cs.length()) DropdownMenuItem(text = { Text(cs.getString(i)) }, leadingIcon = { CheckMark(cs.getString(i) == v.optString("base")) }, onClick = { curMenu = false; edit(JSONObject().put("op", "set").put("id", pid).put("base", cs.getString(i))) })
-                }
+                Text(w("baseCurrency"), Modifier.weight(1f))
+                PickMenu(currencies.firstOrNull { it.first == e.text("base") }?.second ?: e.text("base"), currencies, e.text("base")) { desk.set("base", it ?: "") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(w("holdings"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                IconButton(onClick = { edit(JSONObject().put("op", "addHolding").put("id", pid)) }) { Icon(Icons.Filled.Add, w("addHolding")) }
+                IconButton(onClick = { desk.act("addHolding") }) { Icon(Icons.Filled.Add, w("addHolding")) }
             }
-            val hs = v.optJSONArray("holdings") ?: JSONArray()
-            for (i in 0 until hs.length()) {
-                val h = hs.getJSONObject(i)
-                var sym by remember(pid, i, h.optString("symbol")) { mutableStateOf(h.optString("symbol")) }
-                var wt by remember(pid, i, h.optDouble("weight")) { mutableStateOf(h.optDouble("weight").let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }) }
+            e.optJSONArray("holdings").objects().forEachIndexed { i, h ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(sym, { sym = it.uppercase() }, singleLine = true, label = { Text(w("symbol")) }, modifier = Modifier.weight(1.3f),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("symbol", sym)) }))
-                    OutlinedTextField(wt, { wt = it; it.toDoubleOrNull()?.let { w -> edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("weight", w)) } },
-                        singleLine = true, label = { Text("%") }, modifier = Modifier.weight(0.8f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                    FilterChip(selected = h.optBoolean("short"), onClick = { edit(JSONObject().put("op", "setHolding").put("id", pid).put("holding", i).put("short", !h.optBoolean("short"))) },
+                    Typed(form, h.text("symbol"), w("symbol"), Modifier.weight(1.3f)) { desk.act("holding", "i" to i, "symbol" to it) }
+                    Typed(form, h.text("weightText"), "%", Modifier.weight(0.8f), number = true) { desk.act("holding", "i" to i, "weight" to it) }
+                    FilterChip(selected = h.optBoolean("short"), onClick = { desk.act("holding", "i" to i, "short" to !h.optBoolean("short")) },
                         label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
-                    IconButton(onClick = { edit(JSONObject().put("op", "removeHolding").put("id", pid).put("holding", i)) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
+                    IconButton(onClick = { desk.act("removeHolding", "i" to i) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
                 }
-                h.optString("shown").takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(h.text("display"), Modifier.weight(1f), fontSize = 12.sp, color = dim, maxLines = 1)
+                    PickMenu(h.text("shown").ifEmpty { "…" }, listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null }) { desk.act("holding", "i" to i, "currency" to it) }
+                }
             }
-            Text(v.optString("weightSummary"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val probs = v.optJSONArray("problems") ?: JSONArray()
-            for (i in 0 until probs.length()) Text(probs.getString(i), fontSize = 12.sp, color = pfColor("#F23645"))
-            v.optJSONObject("now")?.let { now ->
+            Text(e.text("weightSummary"), fontSize = 12.sp, color = dim)
+            val problems = e.optJSONArray("problems") ?: JSONArray()
+            for (t in (listOf(p.text("problem")) + (0 until problems.length()).map { problems.getString(it) }).filter { it.isNotEmpty() }.distinct()) Text(t, fontSize = 12.sp, color = ERROR)
+            Text(w("holdingsNote"), fontSize = 12.sp, color = dim)
+            e.optJSONObject("now")?.let { now ->
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
-                val dim = MaterialTheme.colorScheme.onSurfaceVariant
                 Row {
                     Text(w("now"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     val cols = now.optJSONArray("columns") ?: JSONArray()
                     for (i in 0 until cols.length()) Text(cols.getString(i), Modifier.width(if (i == 2) 84.dp else 64.dp), color = dim, fontSize = 12.sp, textAlign = TextAlign.End)
                 }
-                val rows = now.optJSONArray("rows") ?: JSONArray()
-                for (i in 0 until rows.length()) {
-                    val r = rows.getJSONObject(i)
-                    Row {
-                        Text(r.optString("symbol"), Modifier.weight(1f))
-                        Text(r.optString("start"), Modifier.width(64.dp), color = dim, textAlign = TextAlign.End)
-                        Text(r.optString("now"), Modifier.width(64.dp), textAlign = TextAlign.End)
-                        Text(r.optString("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End,
-                            color = moveColor(if (r.optBoolean("up", true)) 1 else -1))
-                    }
+                for (r in now.optJSONArray("rows").objects()) Row {
+                    Text(r.text("symbol"), Modifier.weight(1f))
+                    Text(r.text("start"), Modifier.width(64.dp), color = dim, textAlign = TextAlign.End)
+                    Text(r.text("now"), Modifier.width(64.dp), textAlign = TextAlign.End)
+                    Text(r.text("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End, color = moveColor(if (r.optBoolean("up", true)) 1 else -1))
                 }
-                if (now.has("valueLine")) Row {
+                Row {
                     Text(w("portfolioValue"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    Text(now.optString("valueLine"), fontWeight = FontWeight.SemiBold)
+                    Text(now.text("valueLine"), fontWeight = FontWeight.SemiBold)
                 }
-                if (now.has("note") && !now.isNull("note")) Text(now.optString("note"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(now.text("note"), fontSize = 12.sp, color = dim)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onChart(v.optString("symbol")) }, enabled = v.optBoolean("chartable", true)) { Text(w("chart")) }
-                OutlinedButton(onClick = { edit(JSONObject().put("op", "duplicate").put("id", pid)) }) { Text(w("duplicate")) }
-                var confirm by remember { mutableStateOf(false) }
-                OutlinedButton(onClick = { confirm = true }) { Text(w("delete")) }
-                if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-                    title = { Text(w("deleteNamed", v.optString("name"))) }, text = { Text(w("portfolioDeleteText")) },
-                    confirmButton = { TextButton(onClick = { confirm = false; edit(JSONObject().put("op", "delete").put("id", pid)); editing = false }) { Text(w("delete")) } },
-                    dismissButton = { TextButton(onClick = { confirm = false }) { Text(w("cancel")) } })
+            SwitchRow(w("compareGeo"), null, e.optBoolean("geo")) { desk.set("geo", it) }
+            SwitchRow(w("showNetVolume"), null, e.optBoolean("netVolume")) { desk.set("netVolume", it) }
+            Text(w("openChartNote"), fontSize = 12.sp, color = dim)
+            e.text("addToList").takeIf { it.isNotEmpty() }?.let { TextButton(onClick = { desk.act("addToList") }) { Text(it) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(onClick = { desk.act("chart") }, enabled = p.optBoolean("canChart")) { Text(w("openChart")) }
+                if (p.optBoolean("saved")) {
+                    if (p.optBoolean("dirty")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
+                    IconButton(onClick = { desk.act("duplicate") }) { Icon(Icons.Filled.ContentCopy, w("duplicate")) }
+                    var confirm by remember { mutableStateOf(false) }
+                    IconButton(onClick = { confirm = true }) { Icon(Icons.Filled.Delete, w("delete")) }
+                    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                        title = { Text(p.text("deleteTitle")) }, text = { Text(p.text("deleteText")) },
+                        confirmButton = { TextButton(onClick = { confirm = false; desk.act("delete"); editing = false }) { Text(w("delete")) } },
+                        dismissButton = { TextButton(onClick = { confirm = false }) { Text(w("cancel")) } })
+                }
             }
         }
     }

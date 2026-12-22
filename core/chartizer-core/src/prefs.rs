@@ -114,7 +114,6 @@ pub fn shipped() -> Value {
         "chartTimeZone": TIME_ZONE,
         "showLocalTime": SHOW_LOCAL_TIME,
         "rightMargin": RIGHT_MARGIN,
-        "portfolioStartValue": crate::portfolio::DEFAULT_START_VALUE,
         "excludedVenues": [],
         "watchlistFraction": WATCHLIST_FRACTION,
         "favoriteIntervals": FAVORITE_INTERVALS,

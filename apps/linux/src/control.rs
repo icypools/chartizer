@@ -403,9 +403,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         crate::windows::layouts_changed(state);
     }
     if let Some(text) = ch["portfolios"].as_str() {
-        let _ = std::fs::create_dir_all(config_dir());
-        crate::user_write(config_dir().join("portfolios.json"), text);
-        chartizer_ffi::call(&json!({"fn": "setPortfolios", "file": text}));
+        crate::portfolios::save(state, ui, text);
     }
     if let Some(text) = ch["strategies"].as_str() {
         let _ = std::fs::create_dir_all(config_dir());

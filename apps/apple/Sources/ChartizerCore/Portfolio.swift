@@ -1,296 +1,49 @@
 import Foundation
 
-// Portfolios as symbols. A portfolio is a starting composition (holdings with weights, long or short) bought at a
-// start date with a starting value; "PF:NAME" charts what it's worth from then on, like any other symbol (chart,
-// watchlist, compare, indicators, grid panes, MCP). "PFGEO:NAME" is the weighted geometric-mean index of the same
-// holdings, the usual approximation, to compare against.
-//
-// Value model (true buy-and-hold): on the first bar, at its open, each holding gets weight × value of shares; the
-// weights then drift with prices. A short's proceeds are held as cash: value = cash + Σ long shares × price − Σ short
-// shares × price, so a short gains what its price loses. Unallocated weight is cash too (no interest). Rebalancing
-// (monthly, quarterly, yearly) resets the shares to the target weights at the open of the period's first bar.
-// Dividends, when on, are paid into cash on the ex-date (owed by shorts). Holdings in another currency are converted at
-// the FX rate of each bar. Markets with different calendars (crypto every day, stocks on weekdays) are forward-filled:
-// a holding without a bar keeps its last close.
-//
-// Candles: open and close are exact; high and low are bounds (every long at its high and every short at its low at
-// once, and the reverse), so they can overstate the bar's range.
+// Portfolios as symbols ("PF:NAME", "PFGEO:NAME"): the Rust core's (portfolio.rs, portfolios.rs, the router). Here:
+// portfolios.json and what a change of it does to the Store.
 
-struct Holding: Codable, Hashable, Identifiable {
-    var id = UUID()
-    var symbol: String
-    /// Percent of the starting value (positive; `short` says which side).
-    var weight: Double
-    var short = false
-    /// Currency it trades in, when not the portfolio's base currency ("EUR", "JPY"); nil = base.
-    var currency: String? = nil
-    var sign: Double { short ? -1 : 1 }
-}
-
-enum Rebalance: String, Codable, CaseIterable, Identifiable {
-    case never, monthly, quarterly, yearly
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-}
-
-struct Portfolio: Codable, Hashable, Identifiable {
-    var id = UUID()
-    var name: String
-    var holdings: [Holding] = []
-    var start: Date = Calendar(identifier: .gregorian).date(byAdding: .year, value: -1, to: Date()) ?? Date()
-    var startValue: Double = Defaults.portfolioStartValue
-    var rebalance: Rebalance = .never
-    var dividends = false
-    var base = "USD"
-
-    static let prefix = "PF:", geoPrefix = "PFGEO:"
-    /// The symbol it's charted as: letters, digits and _ only (a "-" would read as a formula).
-    static func symbolName(_ name: String) -> String { PortfolioEditor.symbolName(name) }
-    var symbol: String { Self.prefix + Self.symbolName(name) }
-    var geoSymbol: String { Self.geoPrefix + Self.symbolName(name) }
-
-    static func isPortfolio(_ s: String) -> Bool { s.uppercased().hasPrefix(prefix) || s.uppercased().hasPrefix(geoPrefix) }
-
-    /// Problems that keep it from being charted.
-    var problems: [String] { PortfolioEditor.info(self).problems }
-}
-
-/// The portfolios, readable from data loading (off the main actor) by symbol. Store keeps it current.
-final class PortfolioBook: @unchecked Sendable {
-    static let shared = PortfolioBook()
-    private let lock = NSLock()
-    private var byName: [String: Portfolio] = [:]
-    private init() { set(PortfoliosFile.load()) }
-
-    func set(_ ps: [Portfolio]) {
-        lock.withLock { byName = Dictionary(ps.map { (Portfolio.symbolName($0.name), $0) }, uniquingKeysWith: { a, _ in a }) }
-        // The core's book, which "PF:" symbols are charted from (router.rs).
-        if let t = PortfoliosFile.text(ps) { _ = RustCore.call("portfoliosSet", ["text": t]) }
-    }
-    /// What the core's router last computed for a portfolio (the panel's composition, AI control).
-    func result(_ id: UUID) -> PortfolioResult? {
-        (RustCore.call("portfolioResult", ["id": id.uuidString])?["r"] as? [String: Any]).map(PortfolioResult.init)
-    }
-}
-
-/// Where a portfolio stands at its last bar.
-struct PortfolioResult {
-    let value: Double?, startedAt: Double?, rebalances: Int
-    /// Per holding: its weight now (signed), its profit or loss in the base currency, its FX rate.
-    let weights: [Double], pnl: [Double], fxRates: [Double]
-
-    fileprivate init(_ d: [String: Any]) {
-        value = d["value"] as? Double; startedAt = d["startedAt"] as? Double; rebalances = d["rebalances"] as? Int ?? 0
-        weights = d["weights"] as? [Double] ?? []; pnl = d["pnl"] as? [Double] ?? []; fxRates = d["fxRates"] as? [Double] ?? []
-    }
-}
-
-/// portfolios.json, next to the watchlists; synced through iCloud like them.
-/// The file's model is portfolios.rs in the Rust core: it reads the file as Swift's decoder did and writes the text.
+/// portfolios.json's text, next to the watchlists; synced like them.
 enum PortfoliosFile {
-    static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("portfolios.json") }
-    static func load() -> [Portfolio] { UserFile.read(url).map(decode) ?? [] }
-
-    /// The portfolios in a file's contents (none when it can't be read).
-    static func decode(_ d: Data) -> [Portfolio] {
-        guard let t = RustCore.call("portfoliosLoad", ["text": String(decoding: d, as: UTF8.self)])?["text"] as? String else { return [] }
-        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        return (try? dec.decode([Portfolio].self, from: Data(t.utf8))) ?? []
-    }
-
-    static func text(_ p: [Portfolio]) -> String? {
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        guard let d = try? enc.encode(p) else { return nil }
-        return RustCore.call("portfoliosText", ["list": String(decoding: d, as: UTF8.self)])?["text"] as? String
-    }
-
-    static func save(_ p: [Portfolio]) {
-        guard let t = text(p) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(t.utf8), to: url)
-    }
-
-    /// A unique name ("Portfolio", "Portfolio 2"…), or with `copyOf` a copy's ("NAME copy", "NAME copy 2"…).
-    static func name(_ base: String, copyOf: String? = nil, among p: [Portfolio]) -> String {
-        RustCore.call("portfolioName", ["names": p.map(\.name), "base": base, "copyOf": copyOf ?? NSNull()])?["r"] as? String ?? base
+    private static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("portfolios.json") }
+    static var text: String {
+        get { UserFile.read(url).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        set {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            UserFile.write(Data(newValue.utf8), to: url)
+        }
     }
 }
 
 extension Store {
-    func portfolio(_ symbolOrName: String) -> Portfolio? {
-        PortfolioEditor.find(symbolOrName, in: portfolios).map { portfolios[$0] }
+    /// After the portfolios change (nil: as the app starts): "PF:" symbols chart from the new ones, and the watchlists,
+    /// the layouts and the charts follow (portfolios.rs `follow`).
+    func portfoliosChanged(from old: String?) {
+        var a: [String: Any] = ["new": portfolios]
+        if let old { a["old"] = old; a["layouts"] = layoutsFile }
+        guard let r = RustCore.call("portfoliosChanged", a) else { return }
+        if let e = r["listEdit"] as? [String: Any] { applyListEdit(e) }
+        guard old != nil else { return }
+        if let t = r["layouts"] as? String { setLayouts(t) }
+        guard let chart = r["chart"] as? [String: Any] else { return }
+        var to: [String: String] = [:]
+        for p in chart["renames"] as? [[String]] ?? [] where p.count == 2 { to[p[0]] = p[1] }
+        if let s = selectedSymbol, let n = to[s] { selectedSymbol = n }
+        let compares: [String] = compareSymbols.map { to[$0] ?? $0 }
+        if compares != compareSymbols { compareSymbols = compares }
+        Task { await reloadAll() }
     }
 
-    /// A unique name: "Portfolio", "Portfolio 2"…
-    func newPortfolioName(_ base: String = W("portfolio")) -> String { PortfoliosFile.name(base, among: portfolios) }
-
-    /// After portfolios change: the book that data loading reads, and a renamed portfolio's symbol wherever
-    /// it's in use.
-    func portfoliosChanged(from old: [Portfolio]) {
-        PortfolioBook.shared.set(portfolios)
-        var touched = false
-        for o in old {
-            let n = portfolios.first { $0.id == o.id }
-            guard n != o else { continue }
-            if let n, n.symbol != o.symbol {
-                // Renamed: follow it on the chart, in compares and in watchlists.
-                if selectedSymbol == o.symbol { selectedSymbol = n.symbol }
-                compareSymbols = compareSymbols.map { $0 == o.symbol ? n.symbol : $0 == o.geoSymbol ? n.geoSymbol : $0 }
-                for i in watchlists.indices where watchlists[i].symbols.contains(o.symbol) {
-                    watchlists[i].symbols = watchlists[i].symbols.map { $0 == o.symbol ? n.symbol : $0 }
-                }
-            }
-            touched = true
+    /// Charts a portfolio as the window asks (portfolio_desk.rs `chart`): with its index compared and Net Dollar Volume
+    /// on or off, when it says.
+    func chartPortfolio(_ v: [String: Any]) {
+        guard let symbol = v["symbol"] as? String else { return }
+        if selectedSymbol != symbol { selectedSymbol = symbol }
+        if let geo = v["geo"] as? String, let on = v["compare"] as? Bool {
+            if on { addCompare(geo) } else if compareSymbols.contains(geo) { compareSymbols.removeAll { $0 == geo } }
         }
-        syncPortfoliosList()
-        if touched || portfolios.count != old.count { Task { await reloadAll() } }
-    }
-
-    /// Keeps the "Portfolios" watchlist equal to the saved portfolios: there once one exists, gone when none is left.
-    func syncPortfoliosList() { applyListEdit(["op": "syncPortfolios", "symbols": portfolios.map(\.symbol)]) }
-}
-
-/// Currencies a portfolio can be based in, and the minor units some exchanges quote in.
-enum Currencies {
-    static let common = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "HKD", "SGD", "CNY", "SEK", "NOK", "DKK",
-                         "KRW", "INR", "TWD", "BRL", "MXN", "ZAR", "ILS", "PLN", "TRY"]
-    static func name(_ code: String) -> String { Locale.current.localizedString(forCurrencyCode: code) ?? code }
-    /// A quote currency as a major currency and the factor from the quoted unit: GBp (pence) → GBP × 0.01.
-    static func major(_ raw: String) -> (String, Double) { RustCore.currencyMajor(raw) ?? (raw.uppercased(), 1) }
-}
-
-/// The portfolio editor's logic (PortfolioView) and the lookups by symbol (PortfolioBook, Store.portfolio): the Rust
-/// core's (portfolio.rs, swift_files.rs).
-enum PortfolioEditor {
-    /// One holding's figures in the "Now" section: weight at the start, weight now, P&L since the start.
-    struct Row: Equatable { var start: String; var now: String; var pnl: String; var up: Bool }
-
-    struct Info {
-        var problems: [String] = []
-        var summary = ""
-        var overLong = false
-        var long = 0.0, short = 0.0, cash = 100.0, newWeight = 1.0
-    }
-
-    static func args(_ p: Portfolio) -> [String: Any] {
-        let holdings: [[String: Any]] = p.holdings.map { h in
-            ["symbol": h.symbol, "weight": RustCore.hex(h.weight), "short": h.short, "currency": h.currency ?? NSNull()]
-        }
-        return ["id": p.id.uuidString, "name": p.name, "startValue": RustCore.hex(p.startValue), "base": p.base, "holdings": holdings]
-    }
-
-    /// Problems (with a clash of names among `all`), the weights and their summary.
-    static func info(_ p: Portfolio) -> Info {
-        guard let r = RustCore.call("pfEditor", ["portfolio": args(p)]) else { return Info() }
-        var i = Info()
-        i.problems = r["problems"] as? [String] ?? []
-        i.summary = r["summary"] as? String ?? ""
-        i.overLong = r["overLong"] as? Bool ?? false
-        i.long = RustCore.num(r["long"]) ?? 0
-        i.short = RustCore.num(r["short"]) ?? 0
-        i.cash = RustCore.num(r["cash"]) ?? 100
-        i.newWeight = RustCore.num(r["newWeight"]) ?? 1
-        return i
-    }
-
-    /// What keeps the draft from being charted, with a clash of names among the saved portfolios. Names compare here:
-    /// Swift's == treats canonically equivalent text as equal ("é" written either way).
-    static func problems(_ p: Portfolio, among all: [Portfolio]) -> [String] {
-        var out = info(p).problems
-        let sym = p.symbol
-        if all.contains(where: { $0.id != p.id && $0.symbol == sym }) { out.append("Another portfolio already has this name.") }
-        return out
-    }
-
-    /// "Long 60 % · Short 0 % · Cash 40 %", and whether longs pass 100 %.
-    static func weightSummary(_ p: Portfolio) -> (text: String, overLong: Bool) {
-        let i = info(p)
-        return (i.summary, i.overLong)
-    }
-
-    /// The weight a new holding starts with: what longs leave, at least 1 %.
-    static func newHoldingWeight(_ p: Portfolio) -> Double { info(p).newWeight }
-
-    /// Tidied as Save does: base upper-case (USD when empty), symbols trimmed and upper-cased, an empty currency none.
-    static func normalized(_ p: Portfolio) -> Portfolio {
-        guard let r = RustCore.call("pfNormalize", ["portfolio": args(p)]), let hs = r["holdings"] as? [[String: Any]],
-              hs.count == p.holdings.count else { return p }
-        var d = p
-        d.base = r["base"] as? String ?? p.base
-        for k in d.holdings.indices {
-            d.holdings[k].symbol = hs[k]["symbol"] as? String ?? ""
-            d.holdings[k].currency = hs[k]["currency"] as? String
-        }
-        return d
-    }
-
-    /// Symbols as their quotes are asked for ("" when blank).
-    static func lookupSymbols(_ s: [String]) -> [String] { RustCore.call("pfLookup", ["symbols": s])?["symbols"] as? [String] ?? s }
-    static func lookupSymbol(_ s: String) -> String { lookupSymbols([s]).first ?? s }
-
-    /// The holdings' symbols to look currencies up for, in order (blank ones left out).
-    static func symbols(_ p: Portfolio) -> [String] { lookupSymbols(p.holdings.map(\.symbol)).filter { !$0.isEmpty } }
-
-    static func rows(_ p: Portfolio, weightsNow: [Double], pnl: [Double]) -> [Row] {
-        let a: [String: Any] = ["portfolio": args(p), "weightsNow": weightsNow.map(RustCore.hex), "pnl": pnl.map(RustCore.hex)]
-        let rows = RustCore.call("pfRows", a)?["rows"] as? [[String: Any]] ?? []
-        return rows.map { r in
-            Row(start: r["start"] as? String ?? "", now: r["now"] as? String ?? "", pnl: r["pnl"] as? String ?? "", up: r["up"] as? Bool ?? true)
+        if let on = v["netVolume"] as? Bool, on != studies.contains(where: { $0.kind == .netVolume }) {
+            if on { studies.append(newStudy(.netVolume)) } else { studies.removeAll { $0.kind == .netVolume } }
         }
     }
-
-    /// "Bought On" as the date picker shows it: the calendar day the start names (the core's `start_day`: a start at
-    /// midnight UTC is that day wherever this device is), at this device's midnight.
-    static func startDate(_ start: Date) -> Date {
-        guard let day = RustCore.call("pfStartDay", ["start": start.timeIntervalSince1970])?["day"] as? String else { return start }
-        let p = day.split(separator: "-").compactMap { Int($0) }
-        guard p.count == 3 else { return start }
-        return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) ?? start
-    }
-
-    /// The start saved for a day picked here: that calendar day's midnight UTC (as AI control and every shell save it).
-    static func start(picked d: Date) -> Date {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: d)
-        let day = String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
-        guard let t = RustCore.call("pfStartDay", ["day": day])?["start"] as? Double else { return d }
-        return Date(timeIntervalSince1970: t)
-    }
-
-    /// "12345.67 (+23.46 %)": the value now and the return since the start.
-    static func valueLine(_ v: Double, start: Double) -> String {
-        RustCore.call("pfValue", ["value": RustCore.hex(v), "start": RustCore.hex(start)])?["text"] as? String ?? ""
-    }
-
-    /// Return since the start, in percent.
-    static func gain(_ v: Double?, start: Double) -> Double? {
-        guard let v else { return nil }
-        return RustCore.num(RustCore.call("pfValue", ["value": RustCore.hex(v), "start": RustCore.hex(start)])?["gain"])
-    }
-
-    /// By chart symbol, name or id (Store.portfolio).
-    /// The comparison stays here for Swift's canonical string equality.
-    static func find(_ symbolOrName: String, in ps: [Portfolio]) -> Int? {
-        let u = symbolOrName.uppercased(), n = Portfolio.symbolName(symbolOrName)
-        return ps.firstIndex { p in
-            let k = Portfolio.symbolName(p.name)
-            return Portfolio.prefix + k == u || Portfolio.geoPrefix + k == u || k == n || p.id.uuidString == u
-        }
-    }
-
-    /// The symbol a name charts as (memoized: lists and lookups ask for it often).
-    static func symbolName(_ name: String) -> String {
-        if let s = names.withLock({ $0[name] }) { return s }
-        let s = RustCore.call("pfSymbolName", ["name": name])?["r"] as? String ?? ""
-        names.withLock { if $0.count > 2000 { $0.removeAll() }; $0[name] = s }
-        return s
-    }
-    private static let names = Locked<[String: String]>([:])
-}
-
-/// A value behind a lock.
-final class Locked<T>: @unchecked Sendable {
-    private var value: T
-    private let lock = NSLock()
-    init(_ v: T) { value = v }
-    func withLock<R>(_ f: (inout T) -> R) -> R { lock.lock(); defer { lock.unlock() }; return f(&value) }
 }

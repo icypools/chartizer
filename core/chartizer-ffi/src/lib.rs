@@ -267,8 +267,7 @@ pub(crate) fn hold_extras(e: chartizer_core::session::Extras) -> u64 {
 
 /// Stateless helpers as JSON in, JSON out, so new ones don't grow the ABI:
 /// `{"fn":"gridFrames","preset","w","h","gap","outer","inner"}`, `{"fn":"financials","symbol","reportedOn"?}` (`Financials::to_json`, or
-/// `{"error"}`; blocks). Portfolios: `setPortfolios`, `portfolioView`, `portfolioEdit`
-/// (see `portfolio_call`).
+/// `{"error"}`; blocks). 
 #[no_mangle]
 pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
     let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
@@ -290,7 +289,64 @@ pub(crate) fn feed_menu(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The Screener window's calls and the baskets', for `call` and the Swift apps.
+/// The Portfolios window's calls, for `call` and the Swift apps; `series` builds a portfolio's daily series.
+pub(crate) fn portfolio_desk_call(f: &str, v: &serde_json::Value, series: &(dyn Fn(&chartizer_core::portfolios::SavedPortfolio) + Sync)) -> serde_json::Value {
+    use chartizer_core::portfolio_desk::{Known, PortfolioDesk, Work};
+    use chartizer_core::portfolios::{self, PortfoliosFile, SavedPortfolio};
+    use serde_json::{json, Value};
+    static DESKS: std::sync::Mutex<std::collections::BTreeMap<String, PortfolioDesk>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    fn with<T>(v: &Value, f: impl FnOnce(&mut PortfolioDesk) -> T) -> T {
+        f(DESKS.lock().unwrap_or_else(|e| e.into_inner()).entry(v["desk"].as_str().unwrap_or("").to_string()).or_default())
+    }
+    struct Data;
+    impl Known for Data {
+        fn currency(&self, s: &str) -> Option<String> {
+            chartizer_data::currency(s)
+        }
+        fn result(&self, p: &SavedPortfolio) -> Option<chartizer_core::portfolio::PortfolioResult> {
+            chartizer_data::portfolio::result(p)
+        }
+    }
+    match f {
+        "portfolioDo" => with(v, |d| {
+            let extra = d.act(v);
+            let mut out = d.view(&Data);
+            for (k, x) in extra {
+                out[k] = x;
+            }
+            out["load"] = json!(d.has_work(&Data));
+            out
+        }),
+        "portfolioRun" => {
+            // A symbol being typed: only the one it ends up as.
+            if v["typing"] == true {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            match with(v, |d| d.work(&Data)) {
+                Some(Work::Basket { id, demo, turn }) => {
+                    let r = chartizer_data::screener::basket_holdings(&id, demo).unwrap_or_else(|e| json!({"error": e}));
+                    with(v, |d| d.took_basket(turn, &r));
+                }
+                Some(Work::Fetch { symbols, portfolios }) => std::thread::scope(|s| {
+                    s.spawn(|| chartizer_data::quotes(&symbols));
+                    for p in &portfolios {
+                        s.spawn(move || series(p));
+                    }
+                }),
+                None => {}
+            }
+            json!({})
+        }
+        _ => {
+            let file = |k: &str| PortfoliosFile::parse(v[k].as_str().unwrap_or(""));
+            let new = file("new");
+            chartizer_data::set_portfolios(&new);
+            portfolios::follow(&file("old"), &new, v["layouts"].as_str().unwrap_or(""))
+        }
+    }
+}
+
+/// The Screener window's calls, for `call` and the Swift apps.
 pub(crate) fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::screener_desk::ScreenerDesk;
     use serde_json::json;
@@ -319,8 +375,7 @@ pub(crate) fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value
             json!({})
         }
         "screenerWords" => json!({"words": chartizer_core::screener::ui_words()}),
-        "baskets" => json!({"baskets": chartizer_core::baskets::list()}),
-        _ => chartizer_data::screener::basket_holdings(v["basket"].as_str().unwrap_or(""), v["demo"].as_bool() == Some(true)).unwrap_or_else(|e| json!({"error": e})),
+        _ => json!({"error": format!("unknown fn {f}")}),
     }
 }
 
@@ -437,8 +492,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "eventDetail" => event_detail_call(&v),
         // The Options window (options_call.rs); optionsLoad blocks (network).
         "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => options_call::dispatch(v["fn"].as_str().unwrap_or(""), v).unwrap_or_default(),
-        // Portfolios: see `portfolio_call`.
-        "setPortfolios" | "portfolioView" | "portfolioEdit" => portfolio_call(v),
         // AI control: the MCP tools, and how a shell routes a command (`control::info`).
         "controlInfo" => control::info(v["command"].as_str().unwrap_or("")),
         // The agent's undo of window changes (control/window_steps.rs): `mark` before a command, "note" after it (or
@@ -509,12 +562,16 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"error": e}),
         },
+        // The Portfolios window (portfolio_desk.rs), the same way: `portfolioDo`, `portfolioRun` ("typing" waits for the end
+        // of it). `{"fn":"portfoliosChanged","old","new","layouts"?}` (the files' texts): "PF:" symbols chart from the new
+        // ones; answers what else follows (portfolios.rs `follow`).
+        "portfolioDo" | "portfolioRun" | "portfoliosChanged" => portfolio_desk_call(v["fn"].as_str().unwrap_or(""), v, &|p| {
+            let _ = chartizer_data::portfolio::series(p, chartizer_core::Interval::D1, &chartizer_data::portfolio::Net { extended: false });
+        }),
         // The Screener window (screener_desk.rs), one desk per app window ("desk"): `{"fn":"screenerDo","desk","op",…,"have"?}`
         // makes a step and answers the whole view; "load" in it asks for `{"fn":"screenerRun","desk"}` in the background
         // (it blocks on the network), then `screenerDo` without an op. `{"fn":"screenerWords"}` → `{"words"}`.
-        // `{"fn":"baskets"}` → `{"baskets": [{id, label, count, sector}]}` (baskets.rs); `{"fn":"basketHoldings","basket","demo"?}`
-        // (blocks on the network) → `{"name", "holdings": [{symbol, weight}]}` for portfolioEdit's "new", or `{"error"}`.
-        "screenerDo" | "screenerRun" | "screenerWords" | "baskets" | "basketHoldings" => screener_call(v["fn"].as_str().unwrap_or(""), v),
+        "screenerDo" | "screenerRun" | "screenerWords" => screener_call(v["fn"].as_str().unwrap_or(""), v),
         "indexFeeds" => chartizer_data::index::info(v["symbol"].as_str().unwrap_or("")).unwrap_or(Value::Null),
         "indexFeedSet" => match chartizer_data::index::set_choice(v["prefs"].as_str().unwrap_or("{}"), v["symbol"].as_str().unwrap_or(""), v["feed"].as_str()) {
             Ok(t) => json!({"prefs": t}),
@@ -579,101 +636,6 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
             json!({"ok": true})
         }
         other => json!({"error": format!("unknown fn {other}")}),
-    }
-}
-
-/// Portfolios (portfolios.json's text is `file`, in the Swift app's shape; see `chartizer_core::portfolios`).
-///
-/// - `{"fn":"setPortfolios","file"}` → `{"count","symbols":["PF:…"]}`: the portfolios "PF:NAME" / "PFGEO:NAME" chart
-///   (through the charts' loads and `cz_quotes`). Call at launch and whenever the file changes.
-/// - `{"fn":"portfolioView","file","id"?|"symbol"?,"draft"?,"fetch"?}` → `portfolios::view` (the editor's content),
-///   or `{"error"}`. `draft`: an unsaved portfolio in the Swift shape to show instead. `fetch` true blocks: builds the
-///   daily series of every portfolio not built yet (gains, "now") and asks for quotes of holdings whose currency isn't
-///   known; otherwise only what's already loaded is used.
-/// - `{"fn":"portfolioEdit","file","op","watchlists"?}` → `{"file","changed","id","watchlists","error"?}`: `op` as
-///   `PortfoliosFile::apply`; `file` is the new portfolios.json text, `id` the portfolio to show next, `watchlists`
-///   the new watchlists.json text when `watchlists` was given and changed (renames followed, the "Portfolios" list
-///   kept in step), else null. On a change the book is set too.
-fn portfolio_call(v: &serde_json::Value) -> serde_json::Value {
-    use chartizer_core::portfolios::{self, PortfoliosFile, SavedPortfolio};
-    use serde_json::{json, Value};
-    let file = PortfoliosFile::parse(v["file"].as_str().unwrap_or(""));
-    match v["fn"].as_str().unwrap_or("") {
-        "setPortfolios" => {
-            chartizer_data::set_portfolios(&file);
-            json!({"count": file.portfolios.len(), "symbols": file.portfolios.iter().map(SavedPortfolio::symbol).collect::<Vec<_>>()})
-        }
-        "portfolioView" => {
-            let p = if v["draft"].is_object() {
-                SavedPortfolio::from_json(&v["draft"])
-            } else if let Some(id) = v["id"].as_str() {
-                file.by_id(id).cloned()
-            } else if let Some(sym) = v["symbol"].as_str() {
-                file.find(sym).cloned()
-            } else {
-                file.portfolios.first().cloned()
-            };
-            let Some(p) = p else { return json!({"error": "No such portfolio"}) };
-            if v["fetch"].as_bool() == Some(true) {
-                use chartizer_data::portfolio::{self as dp, Net};
-                let unknown: Vec<String> = p
-                    .holdings
-                    .iter()
-                    .map(|h| h.holding.symbol.trim().to_uppercase())
-                    .filter(|s| !s.is_empty() && chartizer_data::currency(s).is_none())
-                    .collect();
-                let mut todo: Vec<&SavedPortfolio> = file.portfolios.iter().collect();
-                if !todo.iter().any(|q| q.fingerprint() == p.fingerprint()) {
-                    todo.push(&p);
-                }
-                std::thread::scope(|s| {
-                    s.spawn(|| chartizer_data::quotes(&unknown));
-                    for q in todo {
-                        if dp::result(q).is_none() && q.engine().problems().is_empty() {
-                            s.spawn(move || dp::series(q, chartizer_core::Interval::D1, &Net { extended: false }).ok());
-                        }
-                    }
-                });
-            }
-            let result = chartizer_data::portfolio::result(&p);
-            let gain = |id: &str| {
-                let q = file.by_id(id)?;
-                let r = chartizer_data::portfolio::result(q)?;
-                let v = r.bars.last()?.close;
-                (q.start_value > 0.0).then(|| (v / q.start_value - 1.0) * 100.0)
-            };
-            portfolios::view(&file, &p, result.as_ref(), &|s| chartizer_data::currency(s), &gain)
-        }
-        "portfolioEdit" => {
-            let mut new = file.clone();
-            // "new" with "watchlist" (a list's name or id): the portfolio holds that list's symbols, equally
-            // weighted, and takes its name unless one is given.
-            let mut op = v["op"].clone();
-            if let Some(want) = op["watchlist"].as_str().map(str::to_string) {
-                let lists = v["watchlists"].as_str().and_then(chartizer_core::watchlist::WatchlistFile::parse);
-                let Some(l) = lists.as_ref().and_then(|f| f.watchlists.iter().find(|l| l.id.eq_ignore_ascii_case(&want) || l.name.eq_ignore_ascii_case(want.trim()))) else {
-                    return json!({"file": file.to_json(), "changed": false, "id": Value::Null, "watchlists": Value::Null, "error": format!("No watchlist {want}")});
-                };
-                op["symbols"] = json!(l.symbols);
-                if op["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
-                    op["name"] = json!(l.name);
-                }
-            }
-            match new.apply(&op) {
-                Ok(id) => {
-                    let changed = new != file;
-                    if changed {
-                        chartizer_data::set_portfolios(&new);
-                    }
-                    let wl = v["watchlists"].as_str().and_then(chartizer_core::watchlist::WatchlistFile::parse).and_then(|mut w| {
-                        portfolios::sync_watchlists(&file, &new, &mut w).then(|| w.to_json())
-                    });
-                    json!({"file": new.to_json(), "changed": changed, "id": id, "watchlists": wl})
-                }
-                Err(e) => json!({"file": file.to_json(), "changed": false, "id": Value::Null, "watchlists": Value::Null, "error": e}),
-            }
-        }
-        _ => Value::Null,
     }
 }
 
@@ -807,6 +769,7 @@ pub(crate) fn panels_for(v: &serde_json::Value) -> serde_json::Value {
     let now = chartizer_core::futures::Now::new(at, chartizer_core::timezones::exchange_zone(sym));
     serde_json::json!({
         "financials": chartizer_core::symbols::has_financials(sym, now),
+        "portfolio": chartizer_core::portfolio::Portfolio::is_portfolio(sym),
         "options": !matches!(chartizer_data::option_venue(sym), chartizer_core::option_chain::OptionVenue::None),
         "curve": chartizer_core::futures::CurveSpec::of(sym, now).is_some(),
     })
@@ -894,32 +857,33 @@ mod tests {
     fn portfolios() {
         let _state = crate::test_state();
         use serde_json::json;
-        let wl = r#"{"version":1,"watchlists":[{"id":"L1","name":"Watchlist","symbols":["SPY"]}],"selectedListID":"L1"}"#;
-        let r = call(&json!({"fn": "portfolioEdit", "file": "", "watchlists": wl,
-            "op": {"op": "new", "id": "11111111-1111-4111-8111-111111111111", "name": "Sixty Forty"}}));
-        assert_eq!(r["changed"], true);
-        assert_eq!(r["id"], "11111111-1111-4111-8111-111111111111");
+        let desk = |op: &str, args: serde_json::Value| {
+            let mut q = json!({"fn": "portfolioDo", "desk": "test", "op": op});
+            q.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+            call(&q)
+        };
+        desk("open", json!({"file": "", "lists": []}));
+        desk("set", json!({"name": "Sixty Forty"}));
+        let r = desk("save", json!({"file": ""}));
         let file = r["file"].as_str().unwrap().to_string();
         assert!(file.starts_with("[\n  {\n    \"base\" : \"USD\""), "{file}");
-        let w: serde_json::Value = serde_json::from_str(r["watchlists"].as_str().unwrap()).unwrap();
-        assert_eq!(w["watchlists"][1]["symbols"], json!(["PF:SIXTY_FORTY"]));
-        // The book is set: the symbol resolves (a clash of names is an error and changes nothing).
+        // The book is set: the symbol resolves, and rows and the chart show it by its own name.
+        let r = call(&json!({"fn": "portfoliosChanged", "old": "", "new": file}));
+        assert_eq!(r["listEdit"], json!({"op": "syncPortfolios", "symbols": ["PF:SIXTY_FORTY"], "renames": []}));
         assert!(chartizer_data::portfolio::portfolio("PF:SIXTY_FORTY").is_some());
-        // Rows and the chart show it by its own name.
         assert_eq!(chartizer_core::symbols::display("PF:SIXTY_FORTY"), "Sixty Forty");
         assert_eq!(chartizer_core::symbols::display("PFGEO:SIXTY_FORTY"), "Sixty Forty (geometric)");
-        let r2 = call(&json!({"fn": "portfolioEdit", "file": file, "op": {"op": "new", "name": "x"}}));
-        let r3 = call(&json!({"fn": "portfolioEdit", "file": r2["file"], "op": {"op": "rename", "id": r2["id"], "name": "sixty-forty"}}));
-        assert_eq!(r3["changed"], false);
-        assert_eq!(r3["error"], "Another portfolio already has this name.");
-        let r = call(&json!({"fn": "portfolioEdit", "file": file, "op": {"op": "setHolding", "id": "11111111-1111-4111-8111-111111111111", "holding": 1, "weight": 50}}));
-        let v = call(&json!({"fn": "portfolioView", "file": r["file"], "symbol": "PF:SIXTY_FORTY"}));
-        assert_eq!(v["weightSummary"], "Long 110 % · Short 0 % · Cash -10 %");
-        assert_eq!(v["problems"], json!(["Longs add up to more than 100 % (no leverage)."]));
-        assert!(v["now"].is_null());
-        let s = call(&json!({"fn": "setPortfolios", "file": file}));
-        assert_eq!(s, json!({"count": 1, "symbols": ["PF:SIXTY_FORTY"]}));
-        assert_eq!(call(&json!({"fn": "portfolioView", "file": file, "id": "nope"}))["error"], "No such portfolio");
+        // A clash of names says so and isn't saved.
+        desk("new", json!({"file": file}));
+        desk("set", json!({"name": "sixty-forty"}));
+        let r = desk("save", json!({"file": file}));
+        assert_eq!((r["file"].is_null(), r["problem"].as_str()), (true, Some("Another portfolio already has this name.")));
+        desk("open", json!({"file": file, "symbol": "PF:SIXTY_FORTY"}));
+        let v = desk("holding", json!({"i": 1, "weight": "50"}));
+        assert_eq!(v["editor"]["weightSummary"], "Long 110 % · Short 0 % · Cash -10 %");
+        assert_eq!(v["editor"]["problems"], json!(["Longs add up to more than 100 % (no leverage)."]));
+        assert!(v["editor"]["now"].is_null());
+        desk("close", json!({}));
     }
 
     #[test]

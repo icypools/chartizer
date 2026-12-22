@@ -106,13 +106,6 @@ extension RustCore {
     }
     static func noteRecent(_ recents: [String], _ id: String) -> [String]? { r("tzRecent", ["recents": recents, "id": id]) as? [String] }
 
-    // MARK: Small conversions
-
-    static func currencyMajor(_ raw: String) -> (String, Double)? {
-        guard let p = r("currencyMajor", ["raw": raw]) as? [Any], p.count == 2, let c = p[0] as? String, let k = num(p[1]) else { return nil }
-        return (c, k)
-    }
-
     // MARK: Indicators
 
     struct KindInfo {

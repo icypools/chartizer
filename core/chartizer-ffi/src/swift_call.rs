@@ -40,16 +40,6 @@ fn dispatch(f: &str, v: &Value) -> R {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
             Ok(crate::control::event_card(&v["spots"], &v["args"], now))
         }
-        // The book "PF:" symbols chart through the router (PortfolioBook.set): `{"text"}` (portfolios.json's text).
-        "portfoliosSet" => {
-            let f = chartizer_core::portfolios::PortfoliosFile::parse_swift(st(&v["text"])).ok_or("text")?;
-            chartizer_data::portfolio::set_portfolios(&f);
-            Ok(json!({}))
-        }
-        // The latest daily series the router built for a portfolio (PortfolioBook.result): `{"id"}` → `{"r": result | null}`.
-        "portfolioResult" => Ok(json!({ "r": chartizer_data::portfolio::result_by_id(st(&v["id"])).map(|r| json!({
-            "value": r.bars.last().map(|b| b.close), "weights": r.weights.last(), "pnl": r.pnl, "fxRates": r.fx_rates,
-            "startedAt": r.started_at, "rebalances": r.rebalances.len() })) })),
         "symbol" => symbol(v),
         other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
     }

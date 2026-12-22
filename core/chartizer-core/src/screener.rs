@@ -820,7 +820,7 @@ const WORDS: &[(&str, &str)] = &[
     ("listName", "Screen"),
     ("addToHelp", "Put these matches in a watchlist"), ("addTo", "Add To"),
     ("newWatchlist", "New Watchlist “{name}”"),
-    ("compare", "Compare with Current Chart"), ("alreadyIn", "Already in that list."),
+    ("compare", "Compare with Current Chart"),
     ("allThere", "All of them are in {name} already"), ("added", "Added {n} to {name}"),
     ("match", "1 match"), ("matches", "{n} matches"), ("matchesOf", "{n} of {m} matches"), ("saveNew", "Save as New"),
     ("noFilters", "No filters: every symbol of the universe matches. Add one below."),
@@ -831,7 +831,7 @@ const WORDS: &[(&str, &str)] = &[
 ];
 /// The ones that are the shared words (words.rs): this table's key, then theirs.
 const SHARED: &[(&str, &str)] = &[
-    ("cancel", "cancel"), ("save", "save"), ("deleteButton", "delete"), ("delete", "deleteMore"), ("close", "close"), ("name", "name"), ("more", "more"), ("reset", "resetToDefaultsMore"), ("symbol", "symbol"), ("addToWatchlist", "addToWatchlist"), ("screener", "screener"), ("runFailed", "screenerFailed"), ("newScreen", "newScreen"), ("portfolios", "portfolios"), ("openChart", "openChart"), ("new", "newDraft"), ("edited", "edited"), ("revert", "revert"), ("deleteTitle", "deleteNamed"),
+    ("cancel", "cancel"), ("save", "save"), ("deleteButton", "delete"), ("delete", "deleteMore"), ("close", "close"), ("name", "name"), ("more", "more"), ("reset", "resetToDefaultsMore"), ("symbol", "symbol"), ("addToWatchlist", "addToWatchlist"), ("screener", "screener"), ("newScreen", "newScreen"), ("openChart", "openChart"), ("new", "newDraft"), ("edited", "edited"), ("revert", "revert"), ("deleteTitle", "deleteNamed"),
 ];
 
 /// One of the screener's words; the key itself when there is none.

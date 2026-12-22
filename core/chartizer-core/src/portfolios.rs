@@ -40,7 +40,7 @@ pub fn a_year_before(now: f64) -> f64 {
     back.timestamp() as f64
 }
 
-fn now() -> f64 {
+pub(crate) fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
@@ -355,221 +355,41 @@ impl PortfoliosFile {
         self.portfolios.push(c);
         Some(new_id)
     }
-
-    /// Renames portfolio `id`; refused (false) for an empty name or one another portfolio charts as.
-    pub fn rename(&mut self, id: &str, name: &str) -> bool {
-        let name = name.trim();
-        let Some(i) = self.index(id) else { return false };
-        if Portfolio::symbol_name(name).is_empty() || self.name_taken(name, Some(&self.portfolios[i].id.clone())) {
-            return false;
-        }
-        self.portfolios[i].name = name.to_string();
-        true
-    }
-
-    /// Applies one edit (`portfolioEdit`'s `op`). Returns the id the editor should show afterwards (the new or copied
-    /// portfolio, the edited one, or after a delete the first one left), or an error.
-    ///
-    /// `{"op":"new","id"?,"name"?}`, `{"op":"save","portfolio":{…Swift shape…}}` (inserts or replaces by id),
-    /// `{"op":"rename","id","name"}`, `{"op":"duplicate","id","newId"?}`, `{"op":"delete","id"}`,
-    /// `{"op":"addHolding","id","symbol"?,"weight"?,"short"?,"currency"?,"holdingId"?}`,
-    /// `{"op":"setHolding","id","holding":<holding id or index>,"symbol"?,"weight"?,"short"?,"currency"?}` (currency
-    /// null or "" = automatic), `{"op":"removeHolding","id","holding"}`, `{"op":"moveHolding","id","from","to"}`,
-    /// `{"op":"set","id","name"?,"start"?,"startValue"?,"rebalance"?,"dividends"?,"base"?}` (`start`: ISO-8601,
-    /// "YYYY-MM-DD" or unix seconds).
-    pub fn apply(&mut self, op: &Value) -> Result<Option<String>, String> {
-        let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
-        let id = st("id").map(|s| s.to_uppercase());
-        let need = |this: &PortfoliosFile| -> Result<usize, String> {
-            id.as_deref().and_then(|i| this.index(i)).ok_or_else(|| format!("No portfolio with id {}", id.clone().unwrap_or_default()))
-        };
-        match op.get("op").and_then(Value::as_str).unwrap_or("") {
-            "new" => {
-                let name = st("name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| self.new_name("Portfolio"));
-                let name = if self.name_taken(&name, None) { self.new_name(&name) } else { name };
-                let pid = id.unwrap_or_else(watchlist::new_id);
-                if self.index(&pid).is_some() {
-                    return Err(format!("A portfolio with id {pid} exists"));
-                }
-                let mut p = SavedPortfolio::new(pid.clone(), &name, now());
-                // "symbols" (a watchlist's rows): the portfolio holds each once, equally weighted, instead of the
-                // starting SPY / TLT. Section headers, other portfolios and repeats are left out.
-                if let Some(list) = op.get("symbols").and_then(Value::as_array) {
-                    let syms: Vec<String> = list.iter().filter_map(Value::as_str).map(String::from).collect();
-                    let hs = equal_holdings(&syms);
-                    if hs.is_empty() {
-                        return Err("That watchlist has no symbols to hold.".into());
-                    }
-                    p.holdings = hs.into_iter().map(|(symbol, weight)| SavedHolding { id: watchlist::new_id(), holding: Holding { symbol, weight, short: false, currency: None } }).collect();
-                }
-                // "holdings" ([{symbol, weight}]: a sector basket's, from `basketHoldings`): held as given.
-                if let Some(list) = op.get("holdings").and_then(Value::as_array) {
-                    let hs: Vec<SavedHolding> = list
-                        .iter()
-                        .filter_map(|h| Some(SavedHolding { id: watchlist::new_id(), holding: Holding { symbol: h["symbol"].as_str()?.to_uppercase(), weight: h["weight"].as_f64()?, short: false, currency: None } }))
-                        .collect();
-                    if hs.is_empty() {
-                        return Err("That basket has no symbols to hold.".into());
-                    }
-                    p.holdings = hs;
-                }
-                self.portfolios.push(p);
-                Ok(Some(pid))
-            }
-            "save" => {
-                let mut p = SavedPortfolio::from_json(&op["portfolio"]).ok_or("No portfolio to save")?;
-                p.normalize();
-                let pid = p.id.clone();
-                match self.index(&pid) {
-                    Some(i) => self.portfolios[i] = p,
-                    None => self.portfolios.push(p),
-                }
-                Ok(Some(pid))
-            }
-            "rename" => {
-                let i = need(self)?;
-                let pid = self.portfolios[i].id.clone();
-                let name = st("name").unwrap_or_default();
-                if self.portfolios[i].name == name.trim() {
-                    return Ok(Some(pid));
-                }
-                if !self.rename(&pid, &name) {
-                    return Err(if Portfolio::symbol_name(&name).is_empty() {
-                        "Give it a name (letters and digits).".into()
-                    } else {
-                        "Another portfolio already has this name.".into()
-                    });
-                }
-                Ok(Some(pid))
-            }
-            "duplicate" => {
-                let i = need(self)?;
-                let pid = self.portfolios[i].id.clone();
-                let nid = st("newId").map(|s| s.to_uppercase()).unwrap_or_else(watchlist::new_id);
-                Ok(self.duplicate(&pid, nid))
-            }
-            "delete" => {
-                let i = need(self)?;
-                self.portfolios.remove(i);
-                Ok(self.portfolios.first().map(|p| p.id.clone()))
-            }
-            "addHolding" => {
-                let i = need(self)?;
-                let p = &mut self.portfolios[i];
-                let w = op.get("weight").and_then(Value::as_f64).unwrap_or_else(|| p.new_holding_weight());
-                p.holdings.push(SavedHolding {
-                    id: st("holdingId").map(|s| s.to_uppercase()).unwrap_or_else(watchlist::new_id),
-                    holding: Holding {
-                        symbol: st("symbol").unwrap_or_default().trim().to_uppercase(),
-                        weight: w,
-                        short: op.get("short").and_then(Value::as_bool).unwrap_or(false),
-                        currency: st("currency").map(|c| c.trim().to_string()).filter(|c| !c.is_empty()),
-                    },
-                });
-                Ok(Some(p.id.clone()))
-            }
-            "setHolding" | "removeHolding" => {
-                let i = need(self)?;
-                let p = &mut self.portfolios[i];
-                let k = match &op["holding"] {
-                    Value::String(h) => p.holdings.iter().position(|x| x.id == h.to_uppercase()),
-                    Value::Number(n) => n.as_u64().map(|n| n as usize).filter(|n| *n < p.holdings.len()),
-                    _ => None,
-                }
-                .ok_or("No such holding")?;
-                if op["op"] == "removeHolding" {
-                    p.holdings.remove(k);
-                } else {
-                    let h = &mut p.holdings[k].holding;
-                    if let Some(s) = st("symbol") {
-                        h.symbol = s.trim().to_uppercase();
-                    }
-                    if let Some(w) = op.get("weight").and_then(Value::as_f64) {
-                        h.weight = w;
-                    }
-                    if let Some(s) = op.get("short").and_then(Value::as_bool) {
-                        h.short = s;
-                    }
-                    if op.get("currency").is_some() {
-                        h.currency = st("currency").map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
-                    }
-                }
-                Ok(Some(p.id.clone()))
-            }
-            "moveHolding" => {
-                let i = need(self)?;
-                let p = &mut self.portfolios[i];
-                let n = |k: &str| op.get(k).and_then(Value::as_u64).map(|x| x as usize);
-                if let (Some(f), Some(t)) = (n("from"), n("to")) {
-                    if f < p.holdings.len() && t < p.holdings.len() {
-                        let h = p.holdings.remove(f);
-                        p.holdings.insert(t, h);
-                    }
-                }
-                Ok(Some(p.id.clone()))
-            }
-            "set" => {
-                let i = need(self)?;
-                let pid = self.portfolios[i].id.clone();
-                if let Some(name) = st("name") {
-                    if self.portfolios[i].name != name.trim() && !self.rename(&pid, &name) {
-                        return Err("Another portfolio already has this name, or it has no letters or digits.".into());
-                    }
-                }
-                let p = &mut self.portfolios[i];
-                if let Some(t) = op.get("start").and_then(parse_date) {
-                    p.start = t;
-                }
-                if let Some(v) = op.get("startValue").and_then(Value::as_f64) {
-                    p.start_value = v;
-                }
-                if let Some(r) = st("rebalance") {
-                    p.rebalance = Rebalance::from_name(&r.to_lowercase()).ok_or_else(|| format!("Unknown rebalance {r}"))?;
-                }
-                if let Some(d) = op.get("dividends").and_then(Value::as_bool) {
-                    p.dividends = d;
-                }
-                if let Some(b) = st("base") {
-                    p.base = b;
-                    p.normalize();
-                }
-                Ok(Some(pid))
-            }
-            other => Err(format!("unknown op {other}")),
-        }
-    }
 }
 
-/// After the portfolios change (`old` → `self`): a renamed portfolio's symbol follows in every watchlist, then the
-/// "Portfolios" list is kept equal to the saved portfolios: there once one exists, gone when none is left (unless it
-/// is the only list). Store.portfoliosChanged / syncPortfoliosList. Returns whether the watchlists changed.
+/// The symbols a change of the portfolios renamed: each portfolio's own and its geometric index's.
+fn renames(old: &PortfoliosFile, new: &PortfoliosFile) -> Vec<(String, String)> {
+    let pairs = old.portfolios.iter().filter_map(|o| new.by_id(&o.id).map(|n| (o, n))).filter(|(o, n)| o.symbol() != n.symbol());
+    pairs.flat_map(|(o, n)| [(o.symbol(), n.symbol()), (o.geo_symbol(), n.geo_symbol())]).collect()
+}
+
+/// What follows a change of the portfolios: "chart" (null, or for the charts, `Session` "portfolio": "renames"
+/// `[[from, to]]` and "changed", the symbols whose value is another now), "listEdit" (the watchlists' `syncPortfolios`
+/// edit) and "layouts" (the saved layouts' text, when a renamed symbol is in it).
+pub fn follow(old: &PortfoliosFile, new: &PortfoliosFile, layouts: &str) -> Value {
+    let renames = renames(old, new);
+    let symbols: Vec<String> = new.portfolios.iter().map(SavedPortfolio::symbol).collect();
+    let changed: Vec<String> = new.portfolios.iter().filter(|n| old.by_id(&n.id) != Some(n)).flat_map(|n| [n.symbol(), n.geo_symbol()]).collect();
+    // The symbols are letters, digits and _ behind their prefix: in the file each stands between quotes as it is.
+    let mut text = layouts.to_string();
+    for (from, to) in &renames {
+        text = text.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+    }
+    json!({"listEdit": {"op": "syncPortfolios", "symbols": symbols, "renames": renames}, "layouts": (text != layouts).then_some(text),
+           "chart": (!changed.is_empty()).then(|| json!({"renames": renames, "changed": changed}))})
+}
+
+/// `follow`'s watchlist edit on the watchlists' file. Returns whether they changed.
 pub fn sync_watchlists(old: &PortfoliosFile, new: &PortfoliosFile, wl: &mut WatchlistFile) -> bool {
-    let before = wl.clone();
-    for o in &old.portfolios {
-        if let Some(n) = new.by_id(&o.id) {
-            let (os, ns) = (o.symbol(), n.symbol());
-            if os != ns {
-                for w in &mut wl.watchlists {
-                    for s in &mut w.symbols {
-                        if *s == os {
-                            *s = ns.clone();
-                        }
-                    }
-                }
-            }
-        }
-    }
-    let syms: Vec<String> = new.portfolios.iter().map(SavedPortfolio::symbol).collect();
-    crate::watchlist::sync_portfolios(&mut wl.watchlists, &mut wl.selected_list_id, syms);
-    *wl != before
+    wl.apply(&follow(old, new, "")["listEdit"])
 }
 
-/// C `%.4g` (the editor's weight summary).
 /// "Long 60 % · Short 0 % · Cash 40 %": the editor's line under the holdings.
 pub fn weight_summary(long: f64, short: f64, cash: f64) -> String {
     format!("Long {} % · Short {} % · Cash {} %", g4(long), g4(short), g4(cash))
 }
 
+/// C `%.4g`.
 pub fn g4(v: f64) -> String {
     if v == 0.0 || !v.is_finite() {
         return if v.is_nan() { "nan".into() } else if v.is_finite() { "0".into() } else { format!("{v}") };
@@ -667,7 +487,8 @@ pub fn view(
         currencies.push(base.clone());
     }
     let problems = file.problems(p);
-    let (lw, sw, cw) = (e.long_weight(), e.short_weight(), e.cash_weight());
+    let known = |v: f64| if v.is_nan() { 0.0 } else { v };
+    let (lw, sw, cw) = (known(e.long_weight()), known(e.short_weight()), known(e.cash_weight()));
     json!({
         "id": p.id,
         "name": p.name,
@@ -712,46 +533,6 @@ pub fn view(
 /// `v` as Swift's `JSONEncoder` with `.prettyPrinted` and `.sortedKeys` writes it (crate::swift_json).
 pub fn swift_json(v: &Value) -> String {
     crate::swift_json::encoder(v, true)
-}
-
-// MARK: - portfolios.json as the Swift app reads it (PortfoliosFile.load: Swift's decoder, every key required)
-
-fn strict_holding(v: &Value) -> Option<()> {
-    let o = v.as_object()?;
-    watchlist::swift_uuid(o.get("id")?.as_str()?)?;
-    o.get("symbol")?.as_str()?;
-    o.get("weight")?.as_f64()?;
-    o.get("short")?.as_bool()?;
-    match o.get("currency") {
-        None | Some(Value::Null) | Some(Value::String(_)) => Some(()),
-        _ => None,
-    }
-}
-
-fn strict_portfolio(v: &Value) -> Option<()> {
-    let o = v.as_object()?;
-    watchlist::swift_uuid(o.get("id")?.as_str()?)?;
-    o.get("name")?.as_str()?;
-    for h in o.get("holdings")?.as_array()? {
-        strict_holding(h)?;
-    }
-    crate::strategies::parse_iso(o.get("start")?.as_str()?)?;
-    o.get("startValue")?.as_f64()?;
-    Rebalance::from_name(o.get("rebalance")?.as_str()?)?;
-    o.get("dividends")?.as_bool()?;
-    o.get("base")?.as_str()?;
-    Some(())
-}
-
-impl PortfoliosFile {
-    /// The file as `PortfoliosFile.load` reads it: None (no portfolios) when Swift's decoder would fail.
-    pub fn parse_swift(text: &str) -> Option<PortfoliosFile> {
-        let v: Value = serde_json::from_str(text).ok()?;
-        for p in v.as_array()? {
-            strict_portfolio(p)?;
-        }
-        Some(PortfoliosFile::parse(text))
-    }
 }
 
 #[cfg(test)]
@@ -804,10 +585,5 @@ mod from_watchlist_tests {
     fn a_watchlist_becomes_equal_holdings() {
         let rows: Vec<String> = ["###TECH", "aapl", "MSFT", "AAPL", "PF:MINE", " nvda "].iter().map(|s| s.to_string()).collect();
         assert_eq!(equal_holdings(&rows), vec![("AAPL".to_string(), 33.33), ("MSFT".to_string(), 33.33), ("NVDA".to_string(), 33.33)]);
-        let mut f = PortfoliosFile { portfolios: vec![] };
-        let id = f.apply(&json!({"op": "new", "name": "Tech", "symbols": rows})).unwrap().unwrap();
-        let p = f.by_id(&id).unwrap();
-        assert_eq!(p.holdings.iter().map(|h| h.holding.symbol.as_str()).collect::<Vec<_>>(), ["AAPL", "MSFT", "NVDA"]);
-        assert!(f.apply(&json!({"op": "new", "symbols": ["###ONLY"]})).is_err());
     }
 }

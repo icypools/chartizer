@@ -27,9 +27,7 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) {
         crate::windows::lists_changed(state);
         fill_list(state, ui);
         rebuild_menu(state, ui);
-        if matches!(op["op"].as_str(), Some("add" | "addMatches" | "select" | "newList" | "deleteList")) {
-            refresh_quotes(state, ui);
-        }
+        refresh_quotes(state, ui);
     }
 }
 

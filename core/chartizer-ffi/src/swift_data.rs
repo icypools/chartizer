@@ -42,8 +42,15 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Some((f, age)) => json!({ "r": crate::swift_fin::fin_json(&f), "age": age }),
             None => json!({}),
         }),
-        // The Screener window and the baskets (see `screener_call`).
-        "screenerDo" | "screenerRun" | "screenerWords" | "baskets" | "basketHoldings" => Ok(crate::screener_call(f, v)),
+        // The Portfolios window (see `portfolio_desk_call`).
+        "portfolioDo" | "portfolioRun" | "portfoliosChanged" => {
+            let (r, tz) = (route_setup(v), route_tz(v));
+            Ok(route_reply(crate::portfolio_desk_call(f, v, &|p| {
+                let _ = chartizer_data::router::bars(&p.symbol(), chartizer_core::Interval::D1, r, tz);
+            }), r))
+        }
+        // The Screener window (see `screener_call`).
+        "screenerDo" | "screenerRun" | "screenerWords" => Ok(crate::screener_call(f, v)),
         // Logos (logos.rs): what the disk holds, a fetch or background check, keeping the downsampled image.
         // Which logo a symbol gets (chartizer_core::logo): `{"symbol"}` → `{"kind", …}`.
         "logoKind" => Ok(chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()).to_json()),

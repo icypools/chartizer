@@ -214,8 +214,9 @@ Where each platform stands: [parity.md](parity.md).
   currencies converted at each bar's FX rate, and markets with different calendars forward-filled. A short's proceeds
   are held as cash. `PFGEO:NAME` is the weighted geometric-mean index of the same holdings, to compare against. Candle
   highs and lows are bounds (every holding at its extreme at once). The Portfolio button (briefcase) lists the saved
-  portfolios with their return (a click charts one, the pencil edits it), edits them, and shows a Now table (the core's, on all five): each
-  holding's weight at the start and now and its P&L, then the value and the return; Open Chart saves and charts. Each holding's currency comes from its quotes (pence and other minor
+  portfolios with their return (a click charts one, the pencil edits it), edits them (Save and Revert, Duplicate, Delete, a new one from a watchlist or a sector basket), and shows a Now table: each
+  holding's weight at the start and now and its P&L, then the value and the return; Open Chart saves and charts, with
+  the geometric index compared and Net Dollar Volume shown if you turn them on. Each holding's currency comes from its quotes (pence and other minor
   units included), with a per-holding override. Saved portfolios also appear in an automatic, read-only
   **Portfolios** watchlist (right-click → Edit Portfolio…)
 

@@ -196,7 +196,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         return true
     }
 
-    /** The watchlists after a portfolio edit kept the Portfolios list in step. */
+    /** The watchlists as another device synced them. */
     fun replaceWatchlists(json: String) {
         watchlistJson = json
         writeUser(watchlistFile, json)
@@ -855,7 +855,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         OptionsSheet(model, demo, parts?.firstOrNull()?.ifEmpty { null }, popup == "options-columns", hooks["save"], hooks["zoom"]?.toDoubleOrNull(), hooks["presets"] != null) { options = false }
     }
     if (screener) ScreenerSheet(model, demo, open = screenerHook, onChart = { sym -> screener = false; scope.launch { model.load(sym, null, false) } }) { screener = false }
-    if (portfolios) PortfoliosSheet(model, onChart = { sym -> portfolios = false; scope.launch { model.load(sym, null, false) } }, startEditing = popup == "portfolio-edit") { portfolios = false }
+    if (portfolios) PortfoliosSheet(model, scope, demo, startEditing = popup == "portfolio-edit") { portfolios = false }
     if (curve) CurveSheet(model, demo, extraOverlays) { curve = false }
     if (financials) FinancialsSheet(model, demo, popup?.removePrefix("financials-")?.takeIf { it in listOf("overview", "estimates", "dividends", "statements") }, popup == "financials-annual") { financials = false }
     if (studySheet) {

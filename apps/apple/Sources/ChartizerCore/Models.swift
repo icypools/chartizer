@@ -44,7 +44,7 @@ extension SymbolMap {
     /// US-listed stock or ETF on Yahoo (has pre/post-market sessions), as opposed to futures, indices, FX, crypto, bonds.
     /// A company (stock/ETF on Yahoo) that can have earnings, i.e. not an index, future, FX pair, crypto, bond, macro series or formula.
     static func hasFinancials(_ raw: String) -> Bool { RustCore.flag("hasFinancials", raw) ?? false }
-    /// Whether a symbol panel ("financials", "options", "curve") applies to `raw`.
+    /// Whether a symbol panel ("financials", "options", "curve", "portfolio") applies to `raw`.
     static func has(_ panel: String, _ raw: String?) -> Bool { raw.flatMap { RustCore.call("panelsFor", ["symbol": $0])?[panel] as? Bool } ?? false }
 
     static func hasExtendedSession(_ raw: String) -> Bool { RustCore.flag("hasExtended", raw) ?? false }

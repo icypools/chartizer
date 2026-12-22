@@ -354,7 +354,7 @@ fn index_of(lists: &[Watchlist], id: Option<&str>) -> Option<usize> {
 
 /// The edits of the lists themselves (not of one list's rows), the same for every app: `newList` (`addList`; `name`,
 /// `id`: an id in use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`),
-/// `select` (`id`), `addMatches` (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`). False for any other.
+/// `select` (`id`), `addMatches` (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`; `renames`, `[[from, to]]`, first). False for any other.
 fn list_edit(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Value) -> bool {
     let st = |k: &str| op.get(k).and_then(Value::as_str);
     let at = index_of(lists, st("id"));
@@ -402,6 +402,11 @@ fn list_edit(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Val
         }
         "syncPortfolios" => {
             let symbols = op["symbols"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            for r in op["renames"].as_array().into_iter().flatten() {
+                if let (Some(from), Some(to)) = (r[0].as_str(), r[1].as_str()) {
+                    lists.iter_mut().flat_map(|w| &mut w.symbols).filter(|s| *s == from).for_each(|s| *s = to.into());
+                }
+            }
             sync_portfolios(lists, selected, symbols);
         }
         _ => return false,

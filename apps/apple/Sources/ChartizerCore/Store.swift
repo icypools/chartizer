@@ -196,7 +196,7 @@ final class Store {
             watchlists = local.lists
             if let id = local.selected, local.lists.contains(where: { $0.id == id }) { selectedListID = id }
         }
-        syncPortfoliosList()
+        portfoliosChanged(from: nil)
         loadUIState()
         loadLayouts()
         loadGrid()
@@ -938,11 +938,10 @@ final class Store {
 
     // MARK: Watchlist UI state (saved in UserDefaults)
 
-    /// Time zone of chart times (ChartTimeZone): exchange, utc, local or a zone id; saved in prefs "chart.timeZone".
-    /// Portfolios charted as "PF:NAME" (Portfolio.swift), saved in portfolios.json.
-    var portfolios: [Portfolio] = PortfoliosFile.load() {
+    /// The portfolios charted as "PF:NAME": portfolios.json's text (Portfolio.swift).
+    var portfolios: String = PortfoliosFile.text {
         willSet { if newValue != portfolios { noteUserChange() } }
-        didSet { if oldValue != portfolios { PortfoliosFile.save(portfolios); portfoliosChanged(from: oldValue) } }
+        didSet { if oldValue != portfolios { PortfoliosFile.text = portfolios; portfoliosChanged(from: oldValue) } }
     }
 
     /// Empty bars past the last candle (0–50).
