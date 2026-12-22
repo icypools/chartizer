@@ -23,6 +23,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
@@ -51,7 +52,7 @@ fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.su
         for (i in 0 until runs.length()) {
             val r = runs.getJSONArray(i)
             val text = r.optString(0)
-            paint.color = if (r.isNull(1)) plain else android.graphics.Color.parseColor(r.optString(1))
+            paint.color = if (r.isNull(1)) plain else hexColor(r.optString(1)).toArgb()
             if (r.optBoolean(2)) paint.alpha = if (r.isNull(1)) 160 else 90
             val cut = android.text.TextUtils.ellipsize(text, paint, end - x, android.text.TextUtils.TruncateAt.END).toString()
             nc.drawText(cut, x, (l.optDouble("y").toFloat() + 4) * density, paint)
@@ -69,9 +70,9 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     LaunchedEffect(model.version) { withFrameNanos { }; withFrameNanos { }; drawn = model.version }
     // The last answer stays while a load holds the chart (the command is refused then).
     val last = remember { arrayOfNulls<JSONObject>(1) }
-    remember(model.version, drawn, model.active) { model.cmd("legendRows")?.let { runCatching { JSONObject(it) }.getOrNull() } }?.let { last[0] = it }
+    remember(model.version, drawn, model.active) { model.ask("legendRows") }?.let { last[0] = it }
     val v = last[0] ?: return
-    val plotTop = remember(model.version, drawn, model.active) { model.cmd("plotRect")?.let { runCatching { JSONObject(it).optDouble("y", 0.0) }.getOrNull() } ?: 0.0 }
+    val plotTop = remember(model.version, drawn, model.active) { model.ask("plotRect")?.optDouble("y", 0.0) ?: 0.0 }
     val f = model.lastFrames.getOrNull(model.active)?.takeIf { model.cells.size > 1 }
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
     val most = Modifier.widthIn(max = ((f?.get(2) ?: 400f) - 90f).coerceAtLeast(60f).dp)

@@ -206,6 +206,18 @@ fn net_volume_rows(v: &Value, venues: Option<&str>) -> Vec<Value> {
     rows
 }
 
+/// A number typed or stepped for `row` of the page, within the row's range (whole where the row shows whole numbers).
+pub fn clamped(page: &Value, row: &str, field: Option<&str>, value: &Value) -> Value {
+    let rows = page["sections"].as_array().into_iter().flatten().flat_map(|s| s["rows"].as_array().into_iter().flatten());
+    let (Some(r), Some(v)) = (rows.into_iter().find(|r| r["id"] == row), value.as_f64()) else { return value.clone() };
+    let (lo, hi) = if field == Some("width") { ("minWidth", "maxWidth") } else { ("min", "max") };
+    let v = if field.is_none() && r["digits"] == 0 { v.round() } else { v };
+    match (r[lo].as_f64(), r[hi].as_f64()) {
+        (Some(lo), Some(hi)) => json!(v.clamp(lo, hi)),
+        _ => value.clone(),
+    }
+}
+
 /// A row's edit as the `updateStudy` command it sends: `id` the row's id, `value` what the control holds (a number,
 /// the choice's value, the levels' text, true / false), `field` for a line row ("shown", "color", "width", "dashed").
 /// `now`: the indicator as it is (an input replaces one of its params, a band one of its three, a venue one of those left out).

@@ -1,17 +1,11 @@
 package io.github.chartizer
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.sun.jna.Pointer
 import kotlinx.coroutines.MainScope
@@ -28,7 +22,10 @@ import java.io.File
 
 fun call(o: JSONObject): String? = Core.take(Core.lib.cz_call(o.toString()))
 
-private val words by lazy { call(JSONObject().put("fn", "words").put("platform", "android"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject() }
+/** The same with the answer read. */
+fun callJson(o: JSONObject): JSONObject? = call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+private val words by lazy { callJson(JSONObject().put("fn", "words").put("platform", "android")) ?: JSONObject() }
 
 /** A label, tooltip or prompt from the core's table (words.rs), the same words in every app. */
 fun w(key: String): String = words.optString(key)
@@ -89,7 +86,7 @@ private fun ChartModel.takeShares(answer: String?) {
 /** The divider under a point (dp), with a finger-sized margin. */
 fun ChartModel.dividerAt(x: Float, y: Float): JSONObject? {
     if (cells.size <= 1) return null
-    return call(gridRequest("gridDivider").put("x", x).put("y", y).put("slop", 12))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    return callJson(gridRequest("gridDivider").put("x", x).put("y", y).put("slop", 12))
 }
 
 /** A double tap on a divider evens out its row (or the rows). */

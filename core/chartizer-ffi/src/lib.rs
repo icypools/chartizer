@@ -652,17 +652,6 @@ pub extern "C" fn cz_catalog() -> *mut c_char {
     out(v.to_string())
 }
 
-/// Quotes for comma-separated symbols, fetched in parallel. Blocks.
-#[no_mangle]
-pub extern "C" fn cz_quotes(symbols: *const c_char) -> *mut c_char {
-    let syms: Vec<String> = s(symbols).split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect();
-    let mut m = serde_json::Map::new();
-    for (k, q) in chartizer_data::quotes(&syms) {
-        m.insert(k, serde_json::json!([q.price, q.previous_close]));
-    }
-    out(serde_json::Value::Object(m).to_string())
-}
-
 /// The display name of a symbol ("COINBASE:BTCUSD" → "BTCUSD").
 #[no_mangle]
 pub extern "C" fn cz_display(symbol: *const c_char) -> *mut c_char {

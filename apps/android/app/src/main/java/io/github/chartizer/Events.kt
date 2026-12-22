@@ -6,7 +6,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
@@ -14,22 +13,20 @@ import org.json.JSONObject
 // Earnings and dividend markers: the core draws the E / D bubbles (and loads a new symbol's events with its bars);
 // a tap on one opens its card (ChartView eventCard) as a sheet.
 
-private fun hex(h: String?): Color = runCatching { Color(android.graphics.Color.parseColor(h ?: "#787B86")) }.getOrDefault(Color.Gray)
-
 /** The bubble's card: the core's words and numbers (fin_view.rs event_card), what is known at once, then with the
  * company's financials loaded. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventCard(spot: JSONObject, symbol: String, demo: Boolean, onDismiss: () -> Unit) {
     fun ask(load: Boolean): JSONObject? =
-        call(JSONObject().put("fn", "eventDetail").put("symbol", symbol).put("spot", spot).put("demo", demo).put("load", load))?.let { runCatching { JSONObject(it) }.getOrNull() }
+        callJson(JSONObject().put("fn", "eventDetail").put("symbol", symbol).put("spot", spot).put("demo", demo).put("load", load))
     var card by remember(spot) { mutableStateOf(ask(false) ?: JSONObject()) }
     LaunchedEffect(spot) { Ci.io { ask(true) }?.let { card = it } }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(card.optString("title"), style = MaterialTheme.typography.titleLarge, color = hex(spot.optString("color")), fontWeight = FontWeight.SemiBold)
+                Text(card.optString("title"), style = MaterialTheme.typography.titleLarge, color = hexColor(spot.optString("color")), fontWeight = FontWeight.SemiBold)
                 if (!card.isNull("side")) Text(card.optString("side"), style = MaterialTheme.typography.titleLarge, color = quiet)
             }
             if (!card.isNull("subtitle")) Text(card.optString("subtitle"), style = MaterialTheme.typography.bodyMedium, color = quiet)
@@ -43,7 +40,7 @@ fun EventCard(spot: JSONObject, symbol: String, demo: Boolean, onDismiss: () -> 
                     val r = rows.getJSONArray(k)
                     Row(Modifier.fillMaxWidth()) {
                         Text(r.optString(0), Modifier.weight(1f), color = quiet)
-                        Text(r.optString(1), color = if (r.isNull(2)) MaterialTheme.colorScheme.onSurface else hex(r.optString(2)))
+                        Text(r.optString(1), color = if (r.isNull(2)) MaterialTheme.colorScheme.onSurface else hexColor(r.optString(2)))
                     }
                 }
             }

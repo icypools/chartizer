@@ -38,8 +38,7 @@ private val dayFirst get() = java.time.format.DateTimeFormatterBuilder.getLocali
 
 /** A typed date and its minutes into the day (the core's date_presets.rs `parse`); null when it isn't a date. */
 fun parseDateTime(raw: String): Pair<LocalDate, Int>? =
-    call(org.json.JSONObject().put("fn", "dateParse").put("text", raw).put("dayFirst", dayFirst))
-        ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+    callJson(org.json.JSONObject().put("fn", "dateParse").put("text", raw).put("dayFirst", dayFirst))
         ?.let { LocalDate.of(it.getInt("y"), it.getInt("m"), it.getInt("d")) to it.getInt("minutes") }
 
 fun parseDate(raw: String): LocalDate? = parseDateTime(raw)?.first

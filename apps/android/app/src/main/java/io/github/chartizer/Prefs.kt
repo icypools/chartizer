@@ -115,11 +115,10 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
     val scope = rememberCoroutineScope()
     val p = model.prefs
     var editTheme by remember { mutableStateOf(if (startOnThemeEditor) model.themeForEditorHook() else null) }
-    val choices = remember(p.toString(), customThemesRevision.intValue) { model.cmd("choices")?.let { JSONObject(it) } ?: JSONObject() }
+    val choices = remember(p.toString(), customThemesRevision.intValue) { model.ask("choices") ?: JSONObject() }
     var picker by remember { mutableStateOf<String?>(if (startOnZones) "chart.timeZone" else null) }
     val ui = remember(p.optString("appearance")) {
-        call(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject().put("appearance", p.optString("appearance"))))
-            ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        callJson(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject().put("appearance", p.optString("appearance")))) ?: JSONObject()
     }
     var confirmReset by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -162,7 +161,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                 TextButton(onClick = {
                     confirmReset = false
                     // Out of prefs.json too, the keys the app reads itself among them (the core's list).
-                    model.cmd("resetPrefs")?.let { JSONObject(it).optJSONObject("file") }?.let { model.writeKeys(it) }
+                    model.ask("resetPrefs")?.optJSONObject("file")?.let { model.writeKeys(it) }
                     model.resetSync()
                     model.resetDataSources()
                     model.rereadPrefs()
@@ -224,7 +223,7 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, choices: JSONObject, p
         "stepper" -> {
             val m = p.optInt(key, 6)
             ListItem(
-                headlineContent = { Text(call(JSONObject().put("fn", "stepperText").put("row", r).put("value", m))?.let { JSONObject(it).optString("text") } ?: r.optString("label")) },
+                headlineContent = { Text(callJson(JSONObject().put("fn", "stepperText").put("row", r).put("value", m))?.optString("text") ?: r.optString("label")) },
                 supportingContent = {
                     Column {
                         help?.invoke()
@@ -266,7 +265,7 @@ private fun ChoiceSheet(title: String, items: List<Pair<String, String>>, curren
 private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var q by remember { mutableStateOf("") }
     val zones = remember(q) {
-        model.cmd("choices", "query" to q)?.let { JSONObject(it).optJSONArray("timeZones") }.objects()
+        model.ask("choices", "query" to q)?.optJSONArray("timeZones").objects()
     }
     val current = model.prefs.optString("chart.timeZone")
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -292,12 +291,12 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
 /** The flag colors and each flagged symbol's color, read from prefs.json: at start, after an edit or a sync. */
 fun ChartModel.loadFlags() {
     val req = JSONObject().put("fn", "flags").put("prefs", prefsText())
-    flagView = call(req)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    flagView = callJson(req) ?: JSONObject()
 }
 
 /** One edit (flags.rs `edit`), saved; the core's message when it is refused. */
 fun ChartModel.flagEdit(op: JSONObject): String? {
-    val r = call(JSONObject().put("fn", "flagEdit").put("prefs", prefsText()).put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val r = callJson(JSONObject().put("fn", "flagEdit").put("prefs", prefsText()).put("op", op))
     val text = r?.optString("prefs")?.takeIf { it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: w("flagFailed")
     writeUser(prefsFile, text)
     loadFlags()

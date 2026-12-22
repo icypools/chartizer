@@ -21,7 +21,7 @@ import org.json.JSONObject
 fun ZoneCorner(model: ChartModel, modifier: Modifier = Modifier, onZone: () -> Unit) {
     // The last answer stays while a load holds the chart (the command is refused then).
     val last = remember { arrayOfNulls<JSONObject>(1) }
-    remember(model.version, model.prefs.toString()) { model.cmd("legendRows")?.let { runCatching { JSONObject(it) }.getOrNull() } }?.let { last[0] = it }
+    remember(model.version, model.prefs.toString()) { model.ask("legendRows") }?.let { last[0] = it }
     val z = last[0] ?: return
     val second = if (z.isNull("zone2")) "" else z.optString("zone2")
     val text = z.optString("zone") + if (second.isNotEmpty()) " · $second" else ""

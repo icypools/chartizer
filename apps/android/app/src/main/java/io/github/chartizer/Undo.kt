@@ -5,9 +5,6 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 // Undo / redo of your own changes (Store.undoUserChange): the chart's settings (indicators, averages, drawings,
@@ -22,11 +19,11 @@ private fun history(op: String, snap: JSONObject?): JSONObject? {
 }
 
 fun ChartModel.snapNow(): JSONObject = JSONObject()
-    .put("settings", cmd("settings")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject())
+    .put("settings", ask("settings") ?: JSONObject())
     .put("watchlists", watchlistJson)
     .put("cell", active)
     // Layouts, portfolios, strategies and prefs.json, as on the Mac (the core's userFilesNow).
-    .put("files", call(JSONObject().put("fn", "swift.userFilesNow").put("dir", filesDir.path))?.let { JSONObject(it).optJSONObject("files") } ?: JSONObject())
+    .put("files", callJson(JSONObject().put("fn", "swift.userFilesNow").put("dir", filesDir.path))?.optJSONObject("files") ?: JSONObject())
 
 /** After a change of yours: the state before it goes into the history (a burst within a second is one step). */
 fun ChartModel.noteEdit() {
@@ -61,7 +58,7 @@ suspend fun ChartModel.undoRedo(op: String, demo: Boolean) {
             writeUser(watchlistFile, w)
         }
         back.optJSONObject("files")?.let { files ->
-            val changed = call(JSONObject().put("fn", "swift.userFilesPutBack").put("dir", filesDir.path).put("files", files))?.let { JSONObject(it).optJSONArray("changed") }
+            val changed = callJson(JSONObject().put("fn", "swift.userFilesPutBack").put("dir", filesDir.path).put("files", files))?.optJSONArray("changed")
             reloadSynced((0 until (changed?.length() ?: 0)).map { changed!!.getString(it) }.toSet())
         }
         selectedSeries = null

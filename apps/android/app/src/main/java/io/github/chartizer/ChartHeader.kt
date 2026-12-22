@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -16,18 +15,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** The chart screen's header, as on the iPhone: the symbol's logo and name with its price and day's change under it
- *  (the watchlist's quotes, else fetched once). A tap searches for another symbol. */
+ *  (the live stream's quote). A tap searches for another symbol. */
 @Composable
-fun ChartHeader(model: ChartModel, demo: Boolean, onSearch: () -> Unit) {
+fun ChartHeader(model: ChartModel, onSearch: () -> Unit) {
     val sym = panelSymbol(model)
     val name = remember(sym) {
-        call(JSONObject().put("fn", "symbolNames").put("symbols", JSONArray(listOf(sym))))
-            ?.let { runCatching { JSONObject(it).optJSONObject(sym)?.optString("display") }.getOrNull() }?.ifEmpty { null } ?: sym
-    }
-    LaunchedEffect(sym) {
-        if (demo || sym.isEmpty() || sym in model.quotes) return@LaunchedEffect
-        val q = Ci.io { Core.take(Core.lib.cz_quotes(sym)) }?.let { runCatching { JSONObject(it).optJSONArray(sym) }.getOrNull() }
-        if (q != null && q.length() >= 2 && sym !in model.quotes) model.quotes = model.quotes + (sym to (q.optDouble(0) to q.optDouble(1)))
+        callJson(JSONObject().put("fn", "symbolNames").put("symbols", JSONArray(listOf(sym))))?.optJSONObject(sym)?.optString("display")?.ifEmpty { null } ?: sym
     }
     val quote = remember(model, sym) { derivedStateOf { model.quotes[sym] } }.value
     Row(

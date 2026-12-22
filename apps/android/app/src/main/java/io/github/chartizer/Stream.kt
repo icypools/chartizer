@@ -18,12 +18,10 @@ import org.json.JSONObject
 /** Whether the app is in front (MainActivity's onResume / onPause): the core polls quotes faster then. */
 val appForeground = mutableStateOf(true)
 
-private fun streamCall(o: JSONObject): JSONObject? = call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
-
 /** The watchlist's names under the tickers ("Corn · Dec 2026" for futures; the legend label with the setting off). */
 fun ChartModel.refreshNames() {
     val syms = rows.filter { !it.section }.map { it.symbol }
-    val r = streamCall(
+    val r = callJson(
         JSONObject().put("fn", "symbolNames").put("symbols", JSONArray(syms))
             .put("futuresNames", prefs.optBoolean("watchlist.futuresNames", true)).put("full", true)
     ) ?: return
@@ -38,7 +36,7 @@ fun ChartModel.refreshNames() {
     if (d != delays) delays = d
 }
 
-/** One poll's quotes and flashes into the model (quotes merged: the one-shot fetch fills in the rest). */
+/** One poll's quotes and flashes into the model (quotes merged). */
 private fun ChartModel.applyStream(r: JSONObject) {
     r.optJSONObject("quotes")?.let { q ->
         val next = HashMap(quotes)
@@ -103,12 +101,12 @@ fun StreamEffect(model: ChartModel, demo: Boolean, flashHook: String?, extHook: 
     // all; the ticks seen while away don't flash then.
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
-        withContext(Dispatchers.IO) { streamCall(JSONObject().put("fn", "streamPoll")) }?.let {
+        withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "streamPoll")) }?.let {
             it.remove("flash")
             model.applyStream(it)
         }
         while (true) {
-            withContext(Dispatchers.IO) { streamCall(JSONObject().put("fn", "streamWait").put("ms", 30_000)) }?.let { model.applyStream(it) }
+            withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "streamWait").put("ms", 30_000)) }?.let { model.applyStream(it) }
         }
     }
     val futuresNames = model.prefs.optBoolean("watchlist.futuresNames", true)

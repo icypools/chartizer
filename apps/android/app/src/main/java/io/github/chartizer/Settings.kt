@@ -16,52 +16,28 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Swatches for indicator and moving-average colors (Android has no system color picker). */
-private val PALETTE = listOf(
-    "#2962FF", "#00BCD4", "#089981", "#4CAF50", "#8BC34A", "#FFEB3B", "#FF9800", "#F23645",
-    "#E91E63", "#9C27B0", "#673AB7", "#795548", "#9E9E9E", "#607D8B", "#212121", "#FFFFFF",
-)
-
-private fun parse(hex: String?): Color = runCatching { Color(android.graphics.Color.parseColor((hex ?: "#000000").take(7))) }.getOrDefault(Color.Black)
-
+/** A color's dot: opens the picker (Themes.kt `ColorSheet`). */
 @Composable
-private fun ColorChoice(hex: String?, onPick: (String) -> Unit) {
+fun ColorChoice(hex: String?, title: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(parse(hex)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { open = true })
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            PALETTE.chunked(4).forEach { row ->
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { c ->
-                        val sel = c.equals(hex?.take(7), ignoreCase = true)
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(parse(c))
-                            .border(if (sel) 3.dp else 1.dp, if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                            .clickable { open = false; onPick(c) })
-                    }
-                }
-            }
-        }
-    }
+    Box(Modifier.size(28.dp).clip(CircleShape).background(hexColor(hex)).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { open = true })
+    if (open) ColorSheet(title, hex ?: "", onDismiss = { open = false }, onPick = onPick)
 }
 
+/** A number field that reports the values the core's `range` allows as they're typed. */
 @Composable
-fun ColorChoicePublic(hex: String?, onPick: (String) -> Unit) = ColorChoice(hex, onPick)
-
-/** A number field that reports valid values as they're typed. */
-@Composable
-private fun NumberField(label: String, value: Double, integer: Boolean, modifier: Modifier = Modifier, allowNegative: Boolean = false, onValue: (Double) -> Unit) {
+private fun NumberField(label: String, value: Double, integer: Boolean, range: ClosedFloatingPointRange<Double>, modifier: Modifier = Modifier, onValue: (Double) -> Unit) {
     var text by remember(value) { mutableStateOf(if (integer) value.toLong().toString() else value.toString()) }
     OutlinedTextField(
         value = text, singleLine = true, label = { Text(label) }, modifier = modifier,
         keyboardOptions = KeyboardOptions(keyboardType = if (integer) KeyboardType.Number else KeyboardType.Decimal),
-        isError = text.toDoubleOrNull()?.let { !allowNegative && it <= 0 } ?: true,
-        onValueChange = { t -> text = t; t.toDoubleOrNull()?.takeIf { allowNegative || it > 0 }?.let { onValue(if (integer) Math.round(it).toDouble() else it) } },
+        isError = text.toDoubleOrNull()?.let { it !in range } ?: true,
+        onValueChange = { t -> text = t; t.toDoubleOrNull()?.takeIf { it in range }?.let(onValue) },
     )
 }
 
@@ -124,14 +100,9 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                         IconButton(onClick = { model.runMenu("remove:st:$id") }) { Icon(Icons.Filled.Delete, pg.optString("remove")) }
                     }
                     val d = pg.optJSONObject("defaults") ?: JSONObject()
-                    DefaultButtons(id, d, !d.isNull("mine"),
-                        save = { model.setStudyDefaults(model.cmd("saveStudyDefault", "id" to id)) },
-                        reset = { to ->
-                            val r = model.cmd("resetStudy", "id" to id, "to" to to)
-                            model.setStudyDefaults(r)
-                            model.afterSettingsChange()
-                            r?.let { JSONObject(it).optBoolean("saved") } == true
-                        })
+                    DefaultButtons(id, d,
+                        save = { model.setStudyDefaults(model.cmd("saveStudyDefault", "id" to id)); model.refresh() },
+                        reset = { to -> model.setStudyDefaults(model.cmd("resetStudy", "id" to id, "to" to to)); model.afterSettingsChange() })
                     val sections = pg.optJSONArray("sections") ?: JSONArray()
                     for (k in 0 until sections.length()) {
                         val sec = sections.getJSONObject(k)
@@ -159,17 +130,15 @@ private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
     when (r.optString("kind")) {
         "number", "percent", "stepper" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val integer = r.optInt("digits") == 0
-            NumberField(label, r.optDouble("value"), integer, Modifier.width(150.dp), allowNegative = r.optDouble("min") < 0) { v ->
-                send(v.coerceIn(r.optDouble("min"), r.optDouble("max")))
-            }
+            NumberField(label, r.optDouble("value"), integer, r.optDouble("min")..r.optDouble("max"), Modifier.width(150.dp)) { send(it) }
             if (!r.isNull("hint")) Text(r.optString("hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         "choice" -> OptionChoice(label, r.optJSONArray("options"), r.opt("value"), Modifier.width(220.dp)) { send(it) }
         "line" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Switch(checked = r.optBoolean("shown", true), onCheckedChange = { send(it, "shown") })
-            ColorChoice(r.optString("color")) { send(it, "color") }
+            ColorChoice(r.optString("color"), label) { send(it, "color") }
             Text(label, modifier = Modifier.weight(1f))
-            if (r.optBoolean("sized", true)) NumberField(w("width"), r.optDouble("width", 1.2), false, Modifier.width(88.dp)) { send(it.coerceIn(r.optDouble("minWidth", 0.5), r.optDouble("maxWidth", 6.0)), "width") }
+            if (r.optBoolean("sized", true)) NumberField(w("width"), r.optDouble("width"), false, r.optDouble("minWidth")..r.optDouble("maxWidth"), Modifier.width(88.dp)) { send(it, "width") }
             if (r.optBoolean("dashable")) FilterChip(selected = r.optBoolean("dashed"), onClick = { send(!r.optBoolean("dashed"), "dashed") }, label = { Text(w("dashed")) })
         }
         "levels" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -193,26 +162,21 @@ private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
     }
 }
 
-/** "Save as My Default", and Reset to my default / to the shipped default, the same in every indicator's card and the
- *  moving averages' editor (DefaultButtons on the Mac and iPhone). `save` saves; `reset` resets "mine" or "shipped"
- *  and says whether a default of the person's own is left. */
+/** "Save as My Default", and Reset to my default (once there is one) / to the shipped default, the same in every
+ *  indicator's card and the moving averages' editor (DefaultButtons on the Mac and iPhone); `d`: the core's words. */
 @Composable
-private fun DefaultButtons(key: String, d: JSONObject, savedAtStart: Boolean, save: () -> Unit, reset: (String) -> Boolean) {
-    var hasSaved by remember(key) { mutableStateOf(savedAtStart) }
+private fun DefaultButtons(key: String, d: JSONObject, save: () -> Unit, reset: (String) -> Unit) {
     var saved by remember(key) { mutableStateOf(false) }
     var menu by remember(key) { mutableStateOf(false) }
-    fun resetTo(to: String) {
-        menu = false
-        hasSaved = reset(to)
-        if (to == "shipped") saved = false
-    }
+    val mine = !d.isNull("mine")
+    fun resetTo(to: String) { menu = false; reset(to); saved = false }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedButton(onClick = { save(); saved = true; hasSaved = true }) { Text(if (saved) d.optString("saved") else d.optString("save")) }
+        OutlinedButton(onClick = { save(); saved = true }) { Text(d.optString(if (saved) "saved" else "save")) }
         Spacer(Modifier.width(8.dp))
         Box {
             TextButton(onClick = { menu = true }) { Text(d.optString("reset")) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (hasSaved) DropdownMenuItem(text = { Text(d.optString("mineTitle")) }, onClick = { resetTo("mine") })
+                if (mine) DropdownMenuItem(text = { Text(d.optString("mineTitle")) }, onClick = { resetTo("mine") })
                 DropdownMenuItem(text = { Text(d.optString("shipped")) }, onClick = { resetTo("shipped") })
             }
         }
@@ -261,9 +225,9 @@ private fun Choice(label: String, value: String, options: List<String>, modifier
 @Composable
 private fun AveragesPage(model: ChartModel) {
     var tick by remember { mutableIntStateOf(0) }
-    val pg = remember(tick, model.averages) { model.cmd("averagesPage")?.let { JSONObject(it) } ?: JSONObject() }
+    val pg = remember(tick, model.averages) { model.ask("averagesPage") ?: JSONObject() }
     fun run(cmd: String, vararg args: Pair<String, Any?>): JSONObject? {
-        val r = model.cmd(cmd, *args)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val r = model.ask(cmd, *args)
         r?.optJSONObject("prefs")?.let { model.setFilePrefs(it) }
         model.afterSettingsChange()
         tick++
@@ -271,7 +235,7 @@ private fun AveragesPage(model: ChartModel) {
     }
     val words = pg.optJSONObject("words") ?: JSONObject()
     val ranges = pg.optJSONObject("ranges") ?: JSONObject()
-    fun range(k: String) = ranges.optJSONArray(k) ?: JSONArray()
+    fun range(k: String) = (ranges.optJSONArray(k) ?: JSONArray()).let { it.optDouble(0)..it.optDouble(1) }
     val d = pg.optJSONObject("defaults") ?: JSONObject()
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -282,9 +246,7 @@ private fun AveragesPage(model: ChartModel) {
             }
         }
         Row(Modifier.padding(start = 16.dp, top = 4.dp)) {
-            DefaultButtons("averages", d, !d.isNull("mine"),
-                save = { run("saveAveragesDefault") },
-                reset = { to -> run("resetAverages", "to" to to); to == "mine" && !d.isNull("mine") })
+            DefaultButtons("averages", d, save = { run("saveAveragesDefault") }, reset = { to -> run("resetAverages", "to" to to) })
         }
         val rows = pg.optJSONArray("rows") ?: JSONArray()
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -295,22 +257,16 @@ private fun AveragesPage(model: ChartModel) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Switch(checked = ma.optBoolean("shown", true), onCheckedChange = { set("shown", it) })
-                            ColorChoice(ma.optString("color")) { set("color", it) }
+                            ColorChoice(ma.optString("color"), ma.optString("title")) { set("color", it) }
                             Text(ma.optString("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             IconButton(onClick = { run("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, words.optString("remove")) }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OptionChoice(words.optString("type"), pg.optJSONArray("kinds"), ma.opt("kind"), Modifier.width(200.dp)) { set("kind", it) }
-                            NumberField(words.optString("length"), ma.optDouble("length"), true, Modifier.width(96.dp)) {
-                                set("length", it.coerceIn(range("length").optDouble(0), range("length").optDouble(1)))
-                            }
+                            NumberField(words.optString("length"), ma.optDouble("length"), true, range("length"), Modifier.width(96.dp)) { set("length", it) }
                             OptionChoice(words.optString("source"), pg.optJSONArray("sources"), ma.opt("source"), Modifier.width(160.dp)) { set("source", it) }
-                            NumberField(words.optString("offset"), ma.optDouble("offset", 0.0), true, Modifier.width(96.dp), allowNegative = true) {
-                                set("offset", it.coerceIn(range("offset").optDouble(0), range("offset").optDouble(1)))
-                            }
-                            NumberField(words.optString("width"), ma.optDouble("width", 1.2), false, Modifier.width(88.dp)) {
-                                set("width", it.coerceIn(range("width").optDouble(0), range("width").optDouble(1)))
-                            }
+                            NumberField(words.optString("offset"), ma.optDouble("offset"), true, range("offset"), Modifier.width(96.dp)) { set("offset", it) }
+                            NumberField(words.optString("width"), ma.optDouble("width"), false, range("width"), Modifier.width(88.dp)) { set("width", it) }
                             FilterChip(selected = ma.optBoolean("dashed"), onClick = { set("dashed", !ma.optBoolean("dashed")) }, label = { Text(words.optString("dashed")) })
                         }
                     }

@@ -45,18 +45,18 @@ fun ChartModel.loadCustomThemes() {
 
 /** Debug hook: a sample custom theme, picked (CI screenshots; not saved). */
 fun ChartModel.customThemeDemo(): JSONObject? {
-    val t = call(JSONObject().put("fn", "themeDemo"))?.let { JSONObject(it) }?.optJSONObject("theme") ?: return null
+    val t = callJson(JSONObject().put("fn", "themeDemo"))?.optJSONObject("theme") ?: return null
     applyPrefsAll(JSONObject().put("lightTheme", t.getJSONObject("light").getString("id")).put("darkTheme", t.getJSONObject("dark").getString("id")))
     customThemesRevision.intValue++
     return t
 }
 
-private fun themesList(): JSONObject = call(JSONObject().put("fn", "themesList"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+private fun themesList(): JSONObject = callJson(JSONObject().put("fn", "themesList")) ?: JSONObject()
 
 /** Runs an edit: saves themes.json and redraws (a deleted theme in use falls back to Paper). The reply, which may
  *  hold "error". */
 private fun ChartModel.themeEdit(req: JSONObject): JSONObject {
-    val r = call(req)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject().put("error", "No answer from the core.")
+    val r = callJson(req) ?: JSONObject().put("error", "No answer from the core.")
     if (r.has("error")) return r
     r.optString("file").takeIf { it.isNotEmpty() }?.let { writeUser(customThemesFile, it) }
     setPref(JSONObject())
@@ -72,7 +72,7 @@ fun ChartModel.themeForEditorHook(): String {
     return ids.firstOrNull { current.startsWith("$it-") } ?: ids.firstOrNull() ?: customThemeDemo()?.optString("id") ?: ""
 }
 
-private fun themeColor(hex: String?): Color = runCatching { Color(android.graphics.Color.parseColor((hex ?: "#888888").take(7))) }.getOrDefault(Color.Gray)
+private fun hsvOf(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.rgb(c.red, c.green, c.blue), it) }
 
 private fun themeHex(c: Color): String {
     val b = { x: Float -> Math.round(x.coerceIn(0f, 1f) * 255) }
@@ -96,7 +96,7 @@ private fun ThemePreview(id: String, modifier: Modifier = Modifier) {
 @Composable
 fun ThemePicker(model: ChartModel) {
     val p = model.prefs
-    val choices = remember(p.toString(), customThemesRevision.intValue) { model.cmd("choices")?.let { JSONObject(it) } ?: JSONObject() }
+    val choices = remember(p.toString(), customThemesRevision.intValue) { model.ask("choices") ?: JSONObject() }
     val families = choices.optJSONArray("families")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     val modes = choices.optJSONArray("appearances") ?: JSONArray()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,7 +142,7 @@ fun ThemePicker(model: ChartModel) {
 private fun ThemeSwatch(bg: String?, up: String?) {
     Box(
         Modifier.size(width = 28.dp, height = 18.dp).clip(RoundedCornerShape(4.dp))
-            .background(Brush.horizontalGradient(0.6f to themeColor(bg), 0.6f to themeColor(up)))
+            .background(Brush.horizontalGradient(0.6f to hexColor(bg), 0.6f to hexColor(up)))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
     )
 }
@@ -162,7 +162,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
     val rev = customThemesRevision.intValue
     val list = remember(rev) { themesList() }
     val families = remember(rev) {
-        model.cmd("choices")?.let { JSONObject(it).optJSONArray("families") }?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+        model.ask("choices")?.optJSONArray("families")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     }
     var newFrom by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -283,7 +283,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                         r.optJSONObject("theme")?.let { id = it.optString("id") }
                     }) { Text(tw("duplicate")) }
                     OutlinedButton(onClick = {
-                        val r = call(JSONObject().put("fn", "themeExport").put("id", id))?.let { JSONObject(it) }
+                        val r = callJson(JSONObject().put("fn", "themeExport").put("id", id))
                         exportText = r?.optString("text") ?: ""
                         if (exportText.isNotEmpty()) exporter.launch("${r?.optString("name") ?: tw("theme")}.json")
                     }) { Text(tw("export")) }
@@ -308,7 +308,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                             keys.chunked(8).forEach { row ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     row.forEach { (k, title) ->
-                                        Box(Modifier.size(32.dp).clip(CircleShape).background(themeColor(colors.optString(k)))
+                                        Box(Modifier.size(32.dp).clip(CircleShape).background(hexColor(colors.optString(k)))
                                             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape).clickable { colorKey = k to title })
                                     }
                                 }
@@ -318,7 +318,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                 } else {
                     for ((k, title) in keys) item {
                         ListItem(headlineContent = { Text(title) }, trailingContent = {
-                            Box(Modifier.size(28.dp).clip(CircleShape).background(themeColor(colors.optString(k))).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                            Box(Modifier.size(28.dp).clip(CircleShape).background(hexColor(colors.optString(k))).border(1.dp, MaterialTheme.colorScheme.outline, CircleShape))
                         }, modifier = Modifier.clickable { colorKey = k to title })
                     }
                 }
@@ -326,7 +326,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
         }
     }
     colorKey?.let { (k, title) ->
-        ThemeColorSheet(title, colors.optString(k), onDismiss = { colorKey = null }) { hex ->
+        ColorSheet(title, colors.optString(k), onDismiss = { colorKey = null }) { hex ->
             edit(JSONObject().put("fn", "themeSetColor").put("dark", dark).put("key", k).put("color", hex))
         }
     }
@@ -343,39 +343,45 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
     }
 }
 
-/** A color picker sheet (Android has no system one): hue, saturation and brightness sliders, a hex field and a
- *  preview. Each change applies as it's made. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** A color picker sheet (Android has no system one): the core's swatches, hue, saturation and brightness sliders, a
+ *  hex field and a preview. A swatch, a slider let go or a full hex code applies. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ThemeColorSheet(title: String, initial: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val hsv = remember { FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(runCatching { android.graphics.Color.parseColor(initial.take(7)); initial.take(7) }.getOrDefault("#888888")), it) } }
+fun ColorSheet(title: String, initial: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val hsv = remember { hsvOf(hexColor(initial)) }
     var h by remember { mutableFloatStateOf(hsv[0]) }
     var s by remember { mutableFloatStateOf(hsv[1]) }
     var b by remember { mutableFloatStateOf(hsv[2]) }
     val current = Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s, b)))
     var text by remember { mutableStateOf(themeHex(current)) }
-    fun changed() { val hex = themeHex(Color(android.graphics.Color.HSVToColor(floatArrayOf(h, s, b)))); text = hex; onPick(hex) }
+    fun take(hex: String) { val o = hsvOf(hexColor(hex)); h = o[0]; s = o[1]; b = o[2]; onPick(hex) }
+    val picked = { text = themeHex(current); onPick(text) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(current).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)))
                 Text(title, style = MaterialTheme.typography.titleLarge)
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (c in swatches) {
+                    val on = c.equals(text, ignoreCase = true)
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(hexColor(c))
+                        .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .clickable { text = c; take(c) })
+                }
+            }
             Text(w("hue"), style = MaterialTheme.typography.labelMedium)
             Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
                 .background(Brush.horizontalGradient((0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) })))
-            Slider(h, { h = it; changed() }, valueRange = 0f..360f)
+            Slider(h, { h = it }, valueRange = 0f..360f, onValueChangeFinished = picked)
             Text(w("saturation"), style = MaterialTheme.typography.labelMedium)
-            Slider(s, { s = it; changed() }, valueRange = 0f..1f)
+            Slider(s, { s = it }, onValueChangeFinished = picked)
             Text(w("brightness"), style = MaterialTheme.typography.labelMedium)
-            Slider(b, { b = it; changed() }, valueRange = 0f..1f)
+            Slider(b, { b = it }, onValueChangeFinished = picked)
             OutlinedTextField(text, { t ->
                 text = t
-                val c = runCatching { android.graphics.Color.parseColor(if (t.startsWith("#")) t else "#$t") }.getOrNull()
-                if (c != null && t.trimStart('#').length == 6) {
-                    val o = FloatArray(3); android.graphics.Color.colorToHSV(c, o); h = o[0]; s = o[1]; b = o[2]
-                    onPick(themeHex(Color(c)))
-                }
+                val hex = "#" + t.trimStart('#')
+                if (hex.length == 7 && runCatching { android.graphics.Color.parseColor(hex) }.isSuccess) take(hex)
             }, label = { Text(w("hex")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(w("done")) }
         }

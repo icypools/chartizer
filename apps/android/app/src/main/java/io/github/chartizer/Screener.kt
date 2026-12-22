@@ -28,7 +28,7 @@ import org.json.JSONObject
 // (screener_desk.rs): the sheet sends what was done and draws the answer. The saved screens are prefs.json's
 // "screener.screens". Debug hook: extra popup=screener, with screener=<screen name> for the screen to open.
 
-private val screenerWords by lazy { call(JSONObject().put("fn", "screenerWords"))?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONObject("words") ?: JSONObject() }
+private val screenerWords by lazy { callJson(JSONObject().put("fn", "screenerWords"))?.optJSONObject("words") ?: JSONObject() }
 private fun sw(k: String): String = screenerWords.optString(k, k)
 
 /** The sheet's desk in the core: its last answer, and the steps on it. */
@@ -47,7 +47,7 @@ private class ScreenerDesk(val model: ChartModel, val scope: CoroutineScope) {
             args.put("lists", runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull())
         }
         if (table != null) args.put("have", page.optString("tableKey"))
-        val r = call(args)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+        val r = callJson(args) ?: return
         r.optJSONObject("prefs")?.let { model.writeKeys(it) }
         r.optJSONObject("listEdit")?.let { model.editList(it) }
         if (r.isNull("tableKey")) table = null else r.optJSONObject("table")?.let { table = it }

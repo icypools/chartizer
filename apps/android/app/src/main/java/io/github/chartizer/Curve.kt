@@ -22,16 +22,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 // The futures curve sheet (FuturesCurveView): summary tiles, overlay chips (1W / 1M / 3M / 1Y ago), the curve drawn
 // by the core (cz_call curveView; a tap shows a contract's numbers), and the contract table.
-
-private fun curveColor(h: String) = Color(android.graphics.Color.parseColor(h))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,7 +45,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
             val o = JSONObject().put("fn", "curveView").put("symbol", symbol).put("demo", demo).put("overlays", overlays)
                 .put("w", width).put("h", 260).put("dark", model.dark).put("again", again)
             hoverX?.let { o.put("hover", it.toDouble()) }
-            call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            callJson(o)
         }
         again = true
     }
@@ -81,7 +77,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                                         val s = summary.getJSONArray(i)
                                         Text(s.getString(0), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(s.getString(1), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                                            color = if (s.isNull(2)) MaterialTheme.colorScheme.onSurface else curveColor(s.getString(2)))
+                                            color = if (s.isNull(2)) MaterialTheme.colorScheme.onSurface else hexColor(s.getString(2)))
                                     }
                                 }
                             }
@@ -90,12 +86,12 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                     // Overlay chips that scroll sideways, as on the iPhone.
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val today = m.getJSONObject("today")
-                        Dot(curveColor(today.getString("color"))); Text(" " + today.getString("title"), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+                        Dot(hexColor(today.getString("color"))); Text(" " + today.getString("title"), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
                         val os = m.optJSONArray("overlays") ?: JSONArray()
                         for (i in 0 until os.length()) {
                             val o = os.getJSONObject(i)
                             val on = o.optBoolean("on")
-                            val col = curveColor(o.getString("color"))
+                            val col = hexColor(o.getString("color"))
                             Row(
                                 Modifier.background(if (on) col.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                                     .border(1.dp, if (on) col else Color.Transparent, RoundedCornerShape(50))
@@ -118,7 +114,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                                 val ls = tip.optJSONArray("lines") ?: JSONArray()
                                 for (i in 0 until ls.length()) {
                                     val l = ls.getJSONArray(i)
-                                    Text(l.getString(0), fontSize = 12.sp, color = if (l.isNull(1)) MaterialTheme.colorScheme.onSurface else curveColor(l.getString(1)))
+                                    Text(l.getString(0), fontSize = 12.sp, color = if (l.isNull(1)) MaterialTheme.colorScheme.onSurface else hexColor(l.getString(1)))
                                 }
                             }
                         }
@@ -159,7 +155,7 @@ private fun CurveTable(t: JSONObject) {
                 val vs = row.getJSONArray("vs")
                 for (k in 0 until vs.length()) {
                     val x = vs.getJSONArray(k)
-                    Text(x.getString(0), Modifier.width(widths[3 + k].dp), fontSize = 11.sp, color = if (x.isNull(1)) MaterialTheme.colorScheme.onSurfaceVariant else curveColor(x.getString(1)))
+                    Text(x.getString(0), Modifier.width(widths[3 + k].dp), fontSize = 11.sp, color = if (x.isNull(1)) MaterialTheme.colorScheme.onSurfaceVariant else hexColor(x.getString(1)))
                 }
             }
         }

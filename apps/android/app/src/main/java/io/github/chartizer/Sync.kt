@@ -12,11 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -35,7 +33,7 @@ private val folderSyncMutex = Mutex()
 private var folderSyncDone = 0L
 
 fun ChartModel.syncCall(o: JSONObject): JSONObject =
-    call(o.put("localDir", filesDir.absolutePath))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    callJson(o.put("localDir", filesDir.absolutePath)) ?: JSONObject()
 
 /** Reset to defaults: sync back to off (the picked folder is kept). */
 fun ChartModel.resetSync() {
@@ -49,7 +47,7 @@ internal var appContext: Context? = null
  *  local file from it; a plain folder path the core reads itself). */
 fun syncFolderCopy(localDir: File, name: String): String? {
     val ctx = appContext ?: return null
-    val st = call(JSONObject().put("fn", "syncStatus").put("localDir", localDir.absolutePath))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+    val st = callJson(JSONObject().put("fn", "syncStatus").put("localDir", localDir.absolutePath)) ?: return null
     if (!st.optBoolean("enabled")) return null
     val folder = st.optString("folder").takeIf { it.startsWith("content://") } ?: return null
     return runCatching {

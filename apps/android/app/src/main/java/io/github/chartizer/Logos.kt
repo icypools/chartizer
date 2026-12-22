@@ -28,18 +28,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 
 // Ticker logos (Logos.swift): which logo a symbol shows is the core's rule (chartizer_core::logo, "logoKind");
 // the web ones are fetched, re-checked after a week and kept on disk by the core (chartizer-data logos.rs,
 // "logoLookup" / "logoFetch" / "logoStore" / "logoMiss"); this downsamples them to 36 px and draws them.
-
-private fun logoCall(o: JSONObject): JSONObject? = call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
 private object LogoStore {
     val memory = LruCache<String, Bitmap>(600)
@@ -52,7 +48,7 @@ private object LogoStore {
     /** Bumped per key when a background check replaced that logo, so rows showing it (only those) redraw. */
     val changed = mutableStateMapOf<String, Int>()
 
-    fun kind(symbol: String): JSONObject = kinds.get(symbol) ?: (logoCall(JSONObject().put("fn", "logoKind").put("symbol", symbol)) ?: JSONObject().put("kind", "letter").put("text", symbol.take(1))).also { kinds.put(symbol, it) }
+    fun kind(symbol: String): JSONObject = kinds.get(symbol) ?: (callJson(JSONObject().put("fn", "logoKind").put("symbol", symbol)) ?: JSONObject().put("kind", "letter").put("text", symbol.take(1))).also { kinds.put(symbol, it) }
 
     /** Downsamples to `px` on the long side and re-encodes as PNG. */
     fun downsample(raw: ByteArray, px: Int = 36): ByteArray? {
@@ -76,27 +72,27 @@ private object LogoStore {
     fun fetch(key: String, urls: org.json.JSONArray, check: Boolean): Bitmap? {
         var start = 0
         while (start < urls.length()) {
-            val r = logoCall(JSONObject().put("fn", "logoFetch").put("key", key).put("urls", urls).put("start", start).put("check", check)) ?: return null
+            val r = callJson(JSONObject().put("fn", "logoFetch").put("key", key).put("urls", urls).put("start", start).put("check", check)) ?: return null
             if (r.has("unchanged") || !r.has("new")) return null
             val i = r.optInt("index", urls.length())
             val raw = Base64.decode(r.getString("new"), Base64.DEFAULT)
             val small = downsample(raw)
             val bmp = small?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             if (bmp != null) {
-                logoCall(JSONObject().put("fn", "logoStore").put("key", key).put("png", Base64.encodeToString(small, Base64.NO_WRAP))
+                callJson(JSONObject().put("fn", "logoStore").put("key", key).put("png", Base64.encodeToString(small, Base64.NO_WRAP))
                     .put("hash", r.optString("hash")).put("url", urls.optString(i)))
                 return bmp
             }
             start = i + 1
         }
-        if (!check) logoCall(JSONObject().put("fn", "logoMiss").put("key", key))
+        if (!check) callJson(JSONObject().put("fn", "logoMiss").put("key", key))
         return null
     }
 
     suspend fun load(key: String, urls: org.json.JSONArray): Bitmap? {
         memory.get(key)?.let { return it }
         if (key in misses) return null
-        val l = Ci.io { logoCall(JSONObject().put("fn", "logoLookup").put("key", key)) } ?: JSONObject()
+        val l = Ci.io { callJson(JSONObject().put("fn", "logoLookup").put("key", key)) } ?: JSONObject()
         val path = l.optString("png").takeIf { !l.isNull("png") && it.isNotEmpty() }
         path?.let { p -> Ci.io { BitmapFactory.decodeFile(p) } }?.let { bmp ->
             memory.put(key, bmp)
@@ -120,7 +116,7 @@ private object LogoStore {
             s.getPixels(px, 0, n, 0, 0, n, n)
             if (s !== bmp) s.recycle()
             val rgba = ByteArray(n * n * 4) { i -> (px[i / 4] ushr intArrayOf(16, 8, 0, 24)[i % 4]).toByte() }
-            val r = logoCall(JSONObject().put("fn", "logoDiscs").put("px", Base64.encodeToString(rgba, Base64.NO_WRAP)))
+            val r = callJson(JSONObject().put("fn", "logoDiscs").put("px", Base64.encodeToString(rgba, Base64.NO_WRAP)))
             fun color(k: String) = r?.optJSONArray(k)?.let { Color(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) } ?: Color.White
             color("light") to color("dark")
         }

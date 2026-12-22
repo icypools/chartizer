@@ -62,7 +62,7 @@ private var secretStore: Context? = null
 
 /** A core call whose changed secrets go to the store. A failed save becomes the answer. */
 private fun ChartModel.brokerCall(o: JSONObject): JSONObject {
-    fun ask(o: JSONObject) = call(o)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    fun ask(o: JSONObject) = callJson(o) ?: JSONObject()
     val r = ask(o.put("localDir", filesDir.absolutePath))
     val ctx = secretStore ?: return r
     return runCatching {
@@ -227,7 +227,7 @@ fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
 
 /** The core's words for Settings' own pages ("data", "sync"; settings_ui.rs). */
 private val settingsWords: JSONObject by lazy {
-    call(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject()))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    callJson(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject())) ?: JSONObject()
 }
 fun settingsWord(page: String, key: String): String = settingsWords.optJSONObject(page)?.optString(key) ?: key
 private fun dataWord(key: String) = settingsWord("data", key)
@@ -247,7 +247,7 @@ fun DataSourcesEntry(@Suppress("UNUSED_PARAMETER") model: ChartModel) {
  *  watchlists aren't in it. */
 @Composable
 fun CacheEntry() {
-    fun status() = call(JSONObject().put("fn", "cacheStatus"))?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() } ?: ""
+    fun status() = callJson(JSONObject().put("fn", "cacheStatus"))?.optString("text") ?: ""
     var text by remember { mutableStateOf(status()) }
     ListItem(
         headlineContent = { Text(dataWord("cached")) },
@@ -263,7 +263,7 @@ fun CacheEntry() {
  *  them. */
 @Composable
 fun DamagedFilesEntry(model: ChartModel) {
-    fun ask(fn: String) = call(JSONObject().put("fn", fn).put("dir", model.filesDir.absolutePath))?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() } ?: ""
+    fun ask(fn: String) = callJson(JSONObject().put("fn", fn).put("dir", model.filesDir.absolutePath))?.optString("text") ?: ""
     var text by remember { mutableStateOf(ask("swift.userFilesAside")) }
     var confirm by remember { mutableStateOf(false) }
     if (text.isEmpty()) return

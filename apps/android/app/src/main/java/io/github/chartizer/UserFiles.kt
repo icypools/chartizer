@@ -19,13 +19,11 @@ import java.io.File
 /** The file's text; null when it is missing, or didn't read and was moved aside. A synced file that didn't read is
  *  restored from the picked sync folder's copy when that one reads (the core checks it and gives the notice). */
 fun readUser(f: File): String? {
-    val r = call(JSONObject().put("fn", "swift.userFileRead").put("path", f.path).put("shellRestore", true))
-        ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+    val r = callJson(JSONObject().put("fn", "swift.userFileRead").put("path", f.path).put("shellRestore", true)) ?: return null
     if (r.has("text")) return r.getString("text")
     val name = r.optString("restore").takeIf { it.isNotEmpty() } ?: return null
     val copy = f.absoluteFile.parentFile?.let { syncFolderCopy(it, name) }
-    val back = call(JSONObject().put("fn", "swift.userFileRestore").put("path", f.path).put("text", copy ?: JSONObject.NULL))
-        ?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+    val back = callJson(JSONObject().put("fn", "swift.userFileRestore").put("path", f.path).put("text", copy ?: JSONObject.NULL)) ?: return null
     return if (back.has("text")) back.getString("text") else null
 }
 
@@ -48,7 +46,7 @@ suspend fun userFileWait(since: Long?, ms: Long): Long {
     val r = withContext(Dispatchers.IO) {
         val req = JSONObject().put("fn", "swift.userFileWait").put("ms", ms)
         if (since != null) req.put("since", since)
-        call(req)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        callJson(req)
     }
     val a = r?.optJSONArray("notices")
     if (a != null && a.length() > 0) fileNotices.value = fileNotices.value + List(a.length()) { a.getString(it) }

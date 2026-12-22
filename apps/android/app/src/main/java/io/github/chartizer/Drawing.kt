@@ -95,7 +95,7 @@ private const val CURSOR_GLYPH = "M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12
 @Composable
 fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boolean = false) {
     val tools = remember { model.cmd("tools")?.let { JSONArray(it) } ?: JSONArray() }
-    val magnetIcon = remember { model.cmd("icons")?.let { JSONObject(it).optString("magnet") } ?: "" }
+    val magnetIcon = remember { model.ask("icons")?.optString("magnet") ?: "" }
     val ds = model.drawState
     var more by remember { mutableStateOf(moreOpen) }
     fun setTool(name: String?) { model.cmd("setTool", "tool" to name); model.afterSettingsChange() }
@@ -148,7 +148,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             }
             if (!ds.isNull("selected") && ds.has("selected")) {
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    ColorChoicePublic(ds.optString("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
+                    ColorChoice(ds.optString("color"), w("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
                 }
                 IconButton(onClick = { model.runMenu("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }

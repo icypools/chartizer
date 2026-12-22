@@ -12,21 +12,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-/** A shipped default (Defaults.swift's value, from the core's prefs::shipped), found by its key at any depth. */
-fun shipped(key: String): Any? {
-    fun find(o: Any?): Any? = when (o) {
-        is JSONObject -> if (o.has(key)) o.get(key) else o.keys().asSequence().firstNotNullOfOrNull { find(o.get(it)) }
-        is org.json.JSONArray -> null
-        else -> null
-    }
-    return find(call(JSONObject().put("fn", "swift.prefsDefaults"))?.let { runCatching { JSONObject(it) }.getOrNull() })
-}
-
 @Composable
-private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0, text: String, onValue: (Float) -> Unit) {
+private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, text: String, onValue: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title, maxLines = 1, modifier = Modifier.widthIn(min = 110.dp))
-        Slider(value, onValue, valueRange = range, steps = steps, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+        Slider(value, onValue, valueRange = range, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
         Text(text, fontFamily = FontFamily.Monospace, modifier = Modifier.width(48.dp))
     }
 }
@@ -36,10 +26,10 @@ private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPoin
 @Composable
 fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
-    val page = remember(tick, model.version, model.prefs) { model.cmd("stylePage")?.let { JSONObject(it) } ?: JSONObject() }
+    val page = remember(tick, model.version, model.prefs) { model.ask("stylePage") ?: JSONObject() }
     // A row's change: the core says what goes into the chart's style and what into the prefs.
     fun edit(row: String, value: Any?) {
-        val e = call(JSONObject().put("fn", "styleEdit").put("row", row).put("value", value ?: JSONObject.NULL))?.let { JSONObject(it) } ?: return
+        val e = callJson(JSONObject().put("fn", "styleEdit").put("row", row).put("value", value ?: JSONObject.NULL)) ?: return
         if (e.optBoolean("reset") || e.has("style")) {
             model.cmd("setChartStyle", "style" to e.opt("style"), "reset" to e.optBoolean("reset"))
             model.afterSettingsChange()
@@ -66,7 +56,7 @@ private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
     val id = r.optString("id")
     val label = r.optString("label")
     @Composable
-    fun Swatch(c: JSONObject?) = Box(Modifier.width(44.dp)) { if (c != null) ColorChoicePublic(c.optString("color")) { edit(c.optString("id"), it) } }
+    fun Swatch(c: JSONObject?) = Box(Modifier.width(44.dp)) { if (c != null) ColorChoice(c.optString("color"), label) { edit(c.optString("id"), it) } }
     when (r.optString("kind")) {
         "choice" -> {
             var menu by remember { mutableStateOf(false) }
@@ -108,7 +98,7 @@ private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
             fun step(n: Int) = edit(w.optString("id"), (v + n * w.optDouble("step")).coerceIn(w.optDouble("min"), w.optDouble("max")))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f))
-                ColorChoicePublic(r.optString("color")) { edit(id, it) }
+                ColorChoice(r.optString("color"), label) { edit(id, it) }
                 TextButton(onClick = { step(-1) }, enabled = v > w.optDouble("min")) { Text("−") }
                 Text(w.optString("text"), fontFamily = FontFamily.Monospace)
                 TextButton(onClick = { step(1) }, enabled = v < w.optDouble("max")) { Text("+") }
@@ -118,7 +108,7 @@ private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
         "tint" -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, modifier = Modifier.weight(1f))
             if (r.optBoolean("custom")) TextButton(onClick = { edit(id, "") }) { Text(r.optString("reset")) }
-            ColorChoicePublic(r.optString("color")) { edit(id, it) }
+            ColorChoice(r.optString("color"), label) { edit(id, it) }
         }
         "divider" -> HorizontalDivider()
     }

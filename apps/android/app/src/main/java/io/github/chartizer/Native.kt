@@ -15,15 +15,12 @@ interface CoreLib : Library {
     fun cz_chart_hover(h: Pointer, x: Double, y: Double)
     fun cz_chart_symbol(h: Pointer): Pointer?
     fun cz_chart_render(h: Pointer, width: Double, height: Double): Pointer?
-    fun cz_catalog(): Pointer?
-    fun cz_quotes(symbols: String): Pointer?
     fun cz_watchlists(json: String, seed: String): Pointer?
     fun cz_chart_command(h: Pointer, json: String): Pointer?
     fun cz_grid_sync(charts: Array<Pointer>, n: com.sun.jna.NativeLong, active: com.sun.jna.NativeLong, crosshair: Int, time: Int): Double
     fun cz_watchlist_apply(json: String, op: String): Pointer?
     fun cz_call(json: String): Pointer?
     fun cz_control(h: Pointer?, json: String): Pointer?
-
 }
 
 object Core {

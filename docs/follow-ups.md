@@ -5,17 +5,9 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 
 ## AI control
 
-- What the Mac still runs in Swift, and why:
-  - Windows, tabs, grids and panels (`set_grid`, `select_chart`, `set_chart_sync`, the pane commands, `list_windows`,
-    `new_window`, the tab commands, `show_watchlist`, `open_panel`, `open_settings`, `show_event_card`, `screenshot`):
-    each shell runs these itself, on its own windows (Linux and Windows too). The core defines and checks them.
-  - Platform services: `disconnect_broker` (the Keychain item), the sync commands and `export_settings` /
-    `import_settings` (CloudSync.swift: iCloud Drive), `reset_to_defaults` (the Store's reset).
-  Moved 2026-12-20, the core checks and answers and the Mac only applies the pick: `list_index_feeds`,
-  `set_index_feed`, `set_crypto_feed`, `list_data_sources`, `set_data_sources`, and every Options command (the chain
-  and its expiries in one answer shape on every desktop; the strategy builder takes the Mac window's strategy with
-  the request, `state.builder`, and hands it back, `changes.builder`; a future, which has no chain, is priced with
-  Black-76 from its last close on every desktop).
+- What each desktop still runs itself, and why: the commands on its own windows, tabs, grids and panels (`set_grid`,
+  `select_chart`, `list_windows`, `new_window`, `open_panel`, `screenshot` …) and those that need its own services
+  (`disconnect_broker`: the secure store; on the Mac the sync commands: iCloud Drive). The core defines and checks them.
 - The core's argument messages for window commands differ from the Mac's (the Mac checks the window first, e.g.
   "No window 0; there are 1").
 

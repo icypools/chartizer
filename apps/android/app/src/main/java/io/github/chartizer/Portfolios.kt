@@ -16,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -43,8 +42,7 @@ fun ChartModel.initPortfolios() {
 
 /** The portfolios' new text, saved; the watchlists, the layouts and the chart follow (portfolios.rs `follow`). */
 private fun ChartModel.savePortfolios(text: String, scope: CoroutineScope, demo: Boolean) {
-    val r = call(JSONObject().put("fn", "portfoliosChanged").put("old", portfoliosText()).put("new", text).put("layouts", readUser(layoutsFile) ?: ""))
-        ?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val r = callJson(JSONObject().put("fn", "portfoliosChanged").put("old", portfoliosText()).put("new", text).put("layouts", readUser(layoutsFile) ?: ""))
     writeUser(portfoliosFile(), text)
     if (r != null && !r.isNull("layouts")) writeUser(layoutsFile, r.getString("layouts"))
     r?.optJSONObject("listEdit")?.let { editList(it) }
@@ -53,7 +51,7 @@ private fun ChartModel.savePortfolios(text: String, scope: CoroutineScope, demo:
 
 /** What the portfolios do to the chart (the session's "portfolio"). */
 private fun ChartModel.portfolioOnChart(v: JSONObject, scope: CoroutineScope, demo: Boolean) {
-    val symbol = cmd("portfolio", *v.keys().asSequence().map { it to v.get(it) }.toList().toTypedArray())?.let { JSONObject(it) }?.takeIf { !it.isNull("load") }?.getString("load")
+    val symbol = ask("portfolio", *v.keys().asSequence().map { it to v.get(it) }.toList().toTypedArray())?.takeIf { !it.isNull("load") }?.getString("load")
     afterSettingsChange()
     scope.launch {
         if (symbol != null) load(symbol, null, demo)
@@ -81,7 +79,7 @@ private class PortfolioDesk(val model: ChartModel, val scope: CoroutineScope, va
             req.put("file", model.portfoliosText()).put("lists", lists?.optJSONArray("watchlists")).put("list", lists?.optString("selectedListID"))
         }
         for ((k, v) in args) req.put(k, v ?: JSONObject.NULL)
-        val r = call(req)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+        val r = callJson(req) ?: return
         if (op == "close") { open = false; return }
         if (!r.isNull("file")) model.savePortfolios(r.getString("file"), chartScope, demo)
         r.optJSONObject("listEdit")?.let { model.editList(it); return act("") }
@@ -139,7 +137,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
     val desk = remember {
         PortfolioDesk(model, scope, chartScope, demo, onDismiss).apply {
             // Opened on a portfolio's chart: that one.
-            val at = model.cmd("portfolio")?.let { JSONObject(it) }?.optJSONObject("now") ?: JSONObject()
+            val at = model.ask("portfolio")?.optJSONObject("now") ?: JSONObject()
             act("open", *at.keys().asSequence().map { it to at.get(it) }.toList().toTypedArray(), "demo" to demo)
         }
     }

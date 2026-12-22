@@ -9,19 +9,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private val moveColors: JSONObject by lazy { call(JSONObject().put("fn", "moveColors"))?.let { JSONObject(it) } ?: JSONObject() }
+private val moveColors: JSONObject by lazy { callJson(JSONObject().put("fn", "moveColors")) ?: JSONObject() }
 
 /** The orange of small marks (a special dividend). */
 val markColor: Color by lazy { hexColor(moveColors.optString("mark")) }
@@ -30,14 +26,15 @@ val markColor: Color by lazy { hexColor(moveColors.optString("mark")) }
 fun moveColor(dir: Int, flat: Color = Color.Gray): Color =
     if (dir > 0) hexColor(moveColors.optString("up")) else if (dir < 0) hexColor(moveColors.optString("down")) else flat
 
-fun hexColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex.take(7))) }.getOrDefault(Color.Gray)
+/** One of the core's "#RRGGBB" colors; gray when there is none. */
+fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.parseColor(hex!!.take(7))) }.getOrDefault(Color.Gray)
 
-/** The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable". */
-private fun changeText(c: JSONObject): String = c.optString("changeText")
+/** The colors offered first where one is picked. */
+val swatches: List<String> by lazy { moveColors.optJSONArray("swatches")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList() }
 
 /** Adds a compare symbol or formula and fetches its bars off the main thread. */
 fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.CoroutineScope): Boolean {
-    val r = cmd("addCompare", "symbol" to sym)?.let { JSONObject(it) } ?: return false
+    val r = ask("addCompare", "symbol" to sym) ?: return false
     if (!r.optBoolean("added")) return false
     afterSettingsChange()
     scope.launch {
@@ -73,7 +70,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         leadingContent = { Box(Modifier.size(10.dp).background(hexColor(c.optString("color")), CircleShape)) },
                         headlineContent = { Text(c.optString("display"), fontWeight = FontWeight.SemiBold) },
-                        supportingContent = { Text(changeText(c)) },
+                        supportingContent = { Text(c.optString("changeText")) },
                         trailingContent = {
                             IconButton(onClick = { model.runMenu("remove:cmp:" + c.getString("symbol")) }) { Icon(Icons.Filled.Close, w("remove")) }
                         },

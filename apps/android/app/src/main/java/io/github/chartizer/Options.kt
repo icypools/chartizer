@@ -49,12 +49,8 @@ import org.json.JSONObject
 // sell, an ask to buy) and Strategy (presets, legs, the payoff chart with days and IV sliders, stats). Its state, its
 // words and every step are the core's (options_desk.rs): the sheet sends what was done and draws the answer.
 
-private fun optColor(h: String) = Color(android.graphics.Color.parseColor(h))
-
-private fun ask(o: JSONObject) = call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
-
 /** The sheet's words and its Strategies menu. */
-private val optionWords by lazy { ask(JSONObject().put("fn", "optionsWords").put("phone", true)) ?: JSONObject() }
+private val optionWords by lazy { callJson(JSONObject().put("fn", "optionsWords").put("phone", true)) ?: JSONObject() }
 private fun ow(k: String) = optionWords.optJSONObject("words")?.optString(k) ?: k
 
 private typealias Act = (op: String, args: JSONObject) -> Unit
@@ -77,7 +73,7 @@ private class OptionsDesk(val model: ChartModel, val demo: Boolean, val scope: C
         args.put("fn", "optionsDo").put("op", op)
         if (op in listOf("open", "save", "load", "delete", "close")) args.put("strategies", strategies())
         if (!page.isNull("table")) args.put("have", page.getString("table"))
-        val r = ask(args) ?: return
+        val r = callJson(args) ?: return
         r.optJSONObject("prefs")?.let { model.writeKeys(it) }
         if (r.has("strategies")) writeUser(file, r.getString("strategies"))
         if (r.isNull("table")) chain = null else r.optJSONObject("chain")?.let { chain = it }
@@ -215,7 +211,7 @@ private fun Payoff(pay: JSONObject, act: Act) {
                 Column(Modifier.weight(1f)) {
                     val row = rows.optJSONArray(i) ?: return@Column
                     Text(row.getString(0), fontSize = 11.sp, color = dim)
-                    Text(row.getString(1), fontWeight = FontWeight.SemiBold, color = if (row.isNull(2)) Color.Unspecified else optColor(row.getString(2)))
+                    Text(row.getString(1), fontWeight = FontWeight.SemiBold, color = if (row.isNull(2)) Color.Unspecified else hexColor(row.getString(2)))
                 }
             }
         }
@@ -258,7 +254,7 @@ private fun Leg(i: Int, l: JSONObject, act: Act) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { send("bump", "d", -1) }) { Icon(Icons.Filled.Remove, ow("fewer")) }
-            Text(l.optString("quantityText"), color = optColor(l.optString("quantityColor")), fontWeight = FontWeight.SemiBold)
+            Text(l.optString("quantityText"), color = hexColor(l.optString("quantityColor")), fontWeight = FontWeight.SemiBold)
             IconButton(onClick = { send("bump", "d", 1) }) { Icon(Icons.Filled.Add, ow("more")) }
             Text(l.optString("kindName"))
             Spacer(Modifier.weight(1f))
@@ -314,9 +310,9 @@ private fun LegField(title: String, value: String, unit: String, modifier: Modif
 private fun Chain(c: JSONObject, act: Act) {
     val cols = c.optJSONArray("columns") ?: JSONArray()
     val n = cols.length()
-    val tint = optColor(c.optString("itmTint"))
-    val held = optColor(c.optString("accent")).copy(alpha = 0.22f)
-    val accent = optColor(c.optString("accent"))
+    val tint = hexColor(c.optString("itmTint"))
+    val held = hexColor(c.optString("accent")).copy(alpha = 0.22f)
+    val accent = hexColor(c.optString("accent"))
     val rows = c.optJSONArray("rows") ?: JSONArray()
     val spot = c.optInt("spotIndex")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant

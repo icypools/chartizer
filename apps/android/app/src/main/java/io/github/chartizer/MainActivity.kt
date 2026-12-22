@@ -6,36 +6,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.Work
 import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Functions
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.*
@@ -43,23 +31,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -95,7 +77,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var prefs by mutableStateOf(JSONObject())
     var appearance by mutableStateOf("system")
     var interval by mutableStateOf("W")
-    var studies by mutableStateOf(setOf<String>())
     var quotes by mutableStateOf(mapOf<String, Pair<Double, Double>>())
     /** Live quotes (Stream.kt): each row's latest tick flash (up, when) and the flash look; names under the tickers. */
     var flashes by mutableStateOf(mapOf<String, Pair<Boolean, Long>>())
@@ -110,10 +91,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var scale by mutableStateOf(JSONObject())
     /** Demo data (generated bars): the extras of volume profiles and net volume come from the same source. */
     var demoMode = false
-    val intervals: List<String>
-    val types: List<String>
-    /** The types' names as shown ("Hollow Candles"), in `types`' order. */
-    val typeLabels: List<String>
     /** watchlists.json's text, and the folded sections as the Mac keeps them in prefs.json "watchlist.collapsed":
      *  "<list id>|<SECTION>". */
     var watchlistJson by mutableStateOf("")
@@ -134,10 +111,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     val watchlistFile = File(filesDir, "watchlists.json")
 
     init {
-        val cat = JSONObject(Core.take(Core.lib.cz_catalog()) ?: "{}")
-        intervals = cat.getJSONArray("intervals").let { a -> List(a.length()) { a.getString(it) } }
-        types = cat.getJSONArray("types").let { a -> List(a.length()) { a.getString(it) } }
-        typeLabels = cat.getJSONArray("typeLabels").let { a -> List(a.length()) { a.getString(it) } }
         val stored = readUser(watchlistFile) ?: ""
         watchlistJson = Core.take(Core.lib.cz_watchlists(stored, UUID.randomUUID().toString().replace("-", ""))) ?: ""
         if (stored.isEmpty()) writeUser(watchlistFile, watchlistJson)
@@ -266,17 +239,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         }
     }
 
-    /** Fallback for rows the live stream (Stream.kt) has no quote for yet: fetched once, merged in. True while some
-     *  row still has none. */
-    suspend fun refreshQuotes(): Boolean {
-        val syms = rows.filter { !it.section && it.symbol !in quotes }.joinToString(",") { it.symbol }
-        if (syms.isEmpty()) return false
-        val json = Ci.io { Core.take(Core.lib.cz_quotes(syms)) } ?: return true
-        val o = JSONObject(json)
-        quotes = quotes + o.keys().asSequence().associateWith { k -> o.getJSONArray(k).let { it.getDouble(0) to it.getDouble(1) } }
-        return rows.any { !it.section && it.symbol !in quotes }
-    }
-
     /** `extras` false: the bars aren't loaded yet (the load fetches the extras with them). */
     fun chooseStudies(s: Set<String>, extras: Boolean = true) {
         edit { Core.lib.cz_chart_set_studies(it, s.joinToString(",")) }
@@ -333,8 +295,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         cmd("studies")?.let { studyInfo = org.json.JSONArray(it) }
         cmd("averages")?.let { averages = org.json.JSONArray(it) }
         cmd("builtins")?.let { builtins = org.json.JSONArray(it) }
-        studies = (0 until studyInfo.length()).map { studyInfo.getJSONObject(it).getString("short").uppercase() }.toSet() +
-            (0 until builtins.length()).map { builtins.getJSONObject(it) }.filter { it.optBoolean("on") }.map { it.getString("short").uppercase() }
         cmd("drawState")?.let { drawState = JSONObject(it) }
         cmd("compares")?.let { compares = JSONObject(it) }
         refresh()
@@ -455,17 +415,9 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     }
     // Debug extra ci_ready=<tag>: "ready <tag>" in the log once settled (CI screenshots wait for it).
     extra("ci_ready")?.let { tag -> LaunchedEffect(tag) { Ci.announceWhenSettled(tag) } }
-    // Live quotes and tick flashes (Stream.kt); the one-shot fetch fills in rows the stream hasn't quoted yet.
+    // Live quotes and tick flashes (Stream.kt).
     // Debug hook: flash=SYMBOL keeps that watchlist row's flash lit.
     StreamEffect(model, demo, extra("flash"), extra("ext_demo"))
-    // After the list changes or the app comes back to the front, and again every minute only while a row is still
-    // unquoted; nothing in the background.
-    val front = appForeground.value
-    LaunchedEffect(model.rows, front) {
-        if (demo || !front) return@LaunchedEffect
-        delay(15_000)
-        while (model.refreshQuotes()) delay(60_000)
-    }
     // Settings sync through a picked folder (Sync.kt). Debug hook: sync_demo=1.
     SyncEffect(model, extra("sync_demo") != null)
     // Broker market-data sources (Sources.kt): stored credentials into the core. Debug hook: popup=data-sources.
@@ -473,7 +425,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     DataSourcesEffect(model, demo, extra("popup") == "data-sources", extra("fake_ended"))
     val window = androidx.compose.ui.platform.LocalConfiguration.current
     val screen = remember(window.screenWidthDp, window.screenHeightDp) {
-        call(JSONObject().put("fn", "screenLayout").put("width", window.screenWidthDp).put("height", window.screenHeightDp))?.let { JSONObject(it) } ?: JSONObject()
+        callJson(JSONObject().put("fn", "screenLayout").put("width", window.screenWidthDp).put("height", window.screenHeightDp)) ?: JSONObject()
     }
     val beside = screen.optBoolean("beside")
     model.beside = beside
@@ -598,7 +550,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         TopAppBar(
             windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
-                if (!searching) ChartHeader(model, demo) { searching = true }
+                if (!searching) ChartHeader(model) { searching = true }
                 else OutlinedTextField(
                     value = query, onValueChange = { query = it.uppercase() }, singleLine = true,
                     placeholder = { Text(w("searchPrompt"), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
@@ -630,8 +582,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                         // The core's chart type menu (menus.rs `chart_type`): the types, then Style Settings….
                         val items = remember(model.version, typeMenu) {
-                            val cur = model.cmd("chartStyle")?.let { JSONObject(it).optJSONObject("style")?.optString("type") } ?: ""
-                            call(JSONObject().put("fn", "chartTypeMenu").put("type", cur))?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: org.json.JSONArray()
+                            val cur = model.ask("chartStyle")?.optJSONObject("style")?.optString("type") ?: ""
+                            callJson(JSONObject().put("fn", "chartTypeMenu").put("type", cur))?.optJSONArray("items") ?: org.json.JSONArray()
                         }
                         CoreMenuItems(items, close = { typeMenu = false }, run = { id ->
                             if (id == "style") styleSheet = true
@@ -653,7 +605,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         // type and Invert are this toolbar's buttons and chips, the crypto source its chip.
                         val panelSym = panelSymbol(model)
                         val phoneItems = remember(moreMenu, undoHook, model.version) {
-                            val applies = call(JSONObject().put("fn", "panelsFor").put("symbol", panelSym))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+                            val applies = callJson(JSONObject().put("fn", "panelsFor").put("symbol", panelSym)) ?: JSONObject()
                             val view = JSONObject().put("wide", model.beside).put("panels", applies)
                                 .put("omit", org.json.JSONArray(listOf("indicators", "chartType", "invert", "clearCompares")))
                             val items = model.windowCall(JSONObject().put("op", "phoneMenu").put("file", readUser(model.layoutsFile) ?: "").put("view", view)).optJSONArray("result") ?: org.json.JSONArray()
@@ -761,7 +713,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             // of event bubbles (the core's sourceLabelBottom; 46 dp while a load holds the chart), right of the drawing
             // tools' edge. In a grid each chart draws its own (drawCellSource; reading version recomposes when the grid changes).
             val labelBottom = remember(model.version) {
-                model.cmd("sourceLabelBottom")?.let { runCatching { JSONObject(it).optDouble("bottom", 46.0) }.getOrNull() } ?: 46.0
+                model.ask("sourceLabelBottom")?.optDouble("bottom", 46.0) ?: 46.0
             }
             if (model.version >= 0 && model.cells.size <= 1) SourceLabel(model, demo, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 96.dp, bottom = labelBottom.dp), popup == "index-feed", indexFeedHook)
             if (model.cells.size <= 1) ZoneCorner(model, Modifier.align(Alignment.BottomEnd), onZone)

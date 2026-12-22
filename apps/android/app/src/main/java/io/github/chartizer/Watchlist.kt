@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -20,7 +19,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
@@ -42,7 +40,7 @@ fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> List(a.length()) {
 
 /** A watchlist or search question to the core (list_ui.rs) about the saved lists. "searchView" with "online" blocks. */
 fun ChartModel.listCall(fn: String, about: JSONObject): JSONObject =
-    call(about.put("fn", fn).put("file", watchlistJson))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    callJson(about.put("fn", fn).put("file", watchlistJson)) ?: JSONObject()
 
 /** A watchlist menu's items (list_ui.rs `menu`), the same on every platform. */
 fun ChartModel.listMenu(menu: String, about: JSONObject = JSONObject()): JSONArray = listCall("listMenu", about.put("menu", menu)).optJSONArray("items") ?: JSONArray()

@@ -928,8 +928,11 @@ impl Session {
             // edit goes through updateStudy; the answer is the page again.
             "studyPage" | "studyEdit" => {
                 if c == "studyEdit" {
+                    let d = self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()).unwrap_or_default();
                     if let Some(now) = self.studies.iter().find(|s| s.id == id) {
-                        let e = crate::study_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"], v["field"].as_str(), now);
+                        let (row, field) = (v["row"].as_str().unwrap_or(""), v["field"].as_str());
+                        let value = crate::study_ui::clamped(&crate::study_ui::page(&d, false, self.interval, None), row, field, &v["value"]);
+                        let e = crate::study_ui::edit(row, &value, field, now);
                         self.update_study(id, &e);
                     }
                 }

@@ -277,10 +277,15 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
 }
 
 /// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color.
-/// `mark`: a delayed feed's "D" and a special dividend.
+/// `mark`: a delayed feed's "D" and a special dividend; `swatches`: the colors a color picker of an app's own offers.
 pub fn move_colors() -> serde_json::Value {
-    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED, "mark": MARK})
+    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED, "mark": MARK, "swatches": SWATCHES})
 }
+
+const SWATCHES: [&str; 16] = [
+    "#2962FF", "#00BCD4", "#089981", "#4CAF50", "#8BC34A", "#FFEB3B", "#FF9800", "#F23645",
+    "#E91E63", "#9C27B0", "#673AB7", "#795548", "#9E9E9E", "#607D8B", "#212121", "#FFFFFF",
+];
 
 /// The orange of small marks.
 pub const MARK: &str = "#FF9800";

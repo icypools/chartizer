@@ -15,11 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -36,12 +33,8 @@ fun ChartModel.loadCryptoFeeds(cacheDir: File) {
 /** A crypto symbol's or an index name's source menu, the core's (lib.rs "feedMenu"), with the open list for "Add One
  *  Source as Its Own Watchlist Row"; "source" is the market in use (crypto). Network on the first call. */
 fun ChartModel.feedMenu(sym: String): JSONObject? {
-    return call(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("file", watchlistJson))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    return callJson(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("file", watchlistJson))
 }
-    return call(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("listId", listId).put("inList", list?.optJSONArray("symbols") ?: JSONArray()))
-        ?.let { runCatching { JSONObject(it) }.getOrNull() }
-}
-
 /** "funding 0.0013%/1h · OI $1.24B" while the symbol's prices are a perpetual's (the core's perpLine; demo: canned
  *  stats); null otherwise. Every 30 s, as on the Mac. */
 @Composable
@@ -52,7 +45,7 @@ private fun perpLine(model: ChartModel, sym: String, demo: Boolean, version: Int
     LaunchedEffect(sym, version, front) {
         if (!front) return@LaunchedEffect
         while (true) {
-            val r = Ci.io { call(JSONObject().put("fn", "swift.perpLine").put("symbol", sym).put("demo", demo))?.let { runCatching { JSONObject(it) }.getOrNull() } }
+            val r = Ci.io { callJson(JSONObject().put("fn", "swift.perpLine").put("symbol", sym).put("demo", demo)) }
             if (r?.optBoolean("perp") != true) { line = null; return@LaunchedEffect }
             if (!r.isNull("line")) line = r.getString("line")
             delay(30_000)
@@ -76,7 +69,7 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
         // (snapshotFlow hands a slow collector only the latest change.)
         snapshotFlow { model.version to model.quotes[sym] }.collect {
             label = Ci.io {
-                call(JSONObject().put("fn", "sourceLabel").put("symbol", sym))?.let { runCatching { JSONObject(it) }.getOrNull() }
+                callJson(JSONObject().put("fn", "sourceLabel").put("symbol", sym))
                     ?.let { if (it.isNull("label")) null else it.optString("label") }
             }
             delay(1_000)
@@ -84,7 +77,7 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
     }
     // A symbol with sources to pick (a crypto coin's exchanges, an index name's sources): the label is the menu, as on
     // the Mac (CryptoFeedLabel, IndexFeedLabel), with a perpetual's funding and open interest under it.
-    val picks = remember(sym) { call(JSONObject().put("fn", "swift.symbolInfo").put("symbol", sym))?.let { JSONObject(it).optBoolean("sourceMenu") } == true }
+    val picks = remember(sym) { callJson(JSONObject().put("fn", "swift.symbolInfo").put("symbol", sym))?.optBoolean("sourceMenu") == true }
     val perpLine = if (picks) perpLine(model, sym, demo, model.cryptoFeedVersion) else null
     var open by remember { mutableStateOf(openAtStart) }
     var menu by remember(sym, model.cryptoFeedVersion) { mutableStateOf<JSONArray?>(null) }
@@ -92,7 +85,7 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
         if (open && menu == null) menu = Ci.io { model.feedMenu(sym)?.optJSONArray("items") }
     }
     fun pick(id: String) {
-        val r = call(JSONObject().put("fn", "swift.feedPick").put("prefs", model.prefsText()).put("symbol", sym).put("id", id))?.let { JSONObject(it) } ?: return
+        val r = callJson(JSONObject().put("fn", "swift.feedPick").put("prefs", model.prefsText()).put("symbol", sym).put("id", id)) ?: return
         r.optJSONObject("listEdit")?.let { model.editList(it); menu = null }
         model.writeKeys(r.optJSONObject("prefs") ?: return)
         model.cryptoFeedVersion++
@@ -136,7 +129,7 @@ fun rememberCellSources(model: ChartModel): Map<String, String> {
                 val syms = model.cells.toList().map { Core.take(Core.lib.cz_chart_symbol(it)) ?: "" }.filter { it.isNotEmpty() }.distinct()
                 labels = Ci.io {
                     syms.mapNotNull { s ->
-                        call(JSONObject().put("fn", "sourceLabel").put("symbol", s))?.let { runCatching { JSONObject(it) }.getOrNull() }
+                        callJson(JSONObject().put("fn", "sourceLabel").put("symbol", s))
                             ?.takeUnless { it.isNull("label") }?.let { s to it.optString("label") }
                     }.toMap()
                 }

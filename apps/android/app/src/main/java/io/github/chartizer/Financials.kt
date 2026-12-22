@@ -21,8 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,15 +31,13 @@ import org.json.JSONObject
 // statement. The core fetches the data and draws the charts (cz_call finView).
 
 /// The window's words and tabs, the core's (fin_view.rs `words`); "tab" is the one to open on.
-private fun finWords(tab: String?): JSONObject = call(JSONObject().put("fn", "finWords").put("phone", true).put("tab", tab ?: JSONObject.NULL))?.let { JSONObject(it) } ?: JSONObject()
+private fun finWords(tab: String?): JSONObject = callJson(JSONObject().put("fn", "finWords").put("phone", true).put("tab", tab ?: JSONObject.NULL)) ?: JSONObject()
 private val words by lazy { finWords(null) }
 private fun finWord(key: String): String = words.optString(key, key)
 
-private fun finColor(h: String) = Color(android.graphics.Color.parseColor(h))
-
 private suspend fun finView(base: JSONObject, extra: JSONObject.() -> Unit): JSONObject? = Ci.io {
     val o = JSONObject(base.toString()).apply(extra)
-    call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    callJson(o)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -203,7 +199,7 @@ private fun FinLegend(m: JSONObject, mark: String) {
     if (legend.length() > 0) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (i in 0 until legend.length()) {
             val l = legend.getJSONArray(i)
-            Text((if (l.optBoolean(2)) "╍ " else mark) + l.getString(0), color = finColor(l.getString(1)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text((if (l.optBoolean(2)) "╍ " else mark) + l.getString(0), color = hexColor(l.getString(1)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }

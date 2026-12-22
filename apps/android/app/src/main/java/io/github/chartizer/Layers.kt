@@ -10,7 +10,6 @@ import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.FlipToFront
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,7 +30,7 @@ fun ChartModel.selectSeries(key: String?) {
 }
 
 /** The name the legend gives it: "8 MAs", "VWAP Session", "Compare MSFT", "Volume", an indicator's name. */
-fun ChartModel.seriesTitle(key: String): String = cmd("seriesTitle", "key" to key)?.let { JSONObject(it).optString("title") } ?: key
+fun ChartModel.seriesTitle(key: String): String = ask("seriesTitle", "key" to key)?.optString("title") ?: key
 
 /** A legend line's menu (menus.rs `legend`). */
 fun ChartModel.legendMenu(key: String): JSONArray =
