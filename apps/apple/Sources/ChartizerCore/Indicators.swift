@@ -138,7 +138,7 @@ struct IndicatorPicker: View {
         let builtins = ["ma", "volume", "events"].filter { store.hasBuiltin($0) }
         return RustCore.call("indicatorPicker", [
             "query": query, "studies": store.studies.map(\.kind.rawValue), "builtins": builtins,
-            "maCount": store.movingAverages.count, "phone": Platform.isPhone,
+            "maCount": store.movingAverages.count, "phone": Platform.isPhone, "touch": !Platform.isMac,
             "onChart": store.studies.map { ["id": $0.id.uuidString, "title": $0.title, "overlay": $0.kind.overlay] },
         ]) ?? [:]
     }

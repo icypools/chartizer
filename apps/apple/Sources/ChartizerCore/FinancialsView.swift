@@ -450,8 +450,8 @@ private struct DividendsTab: View {
 
     @ViewBuilder private func content(_ page: FinPage) -> some View {
         let stats = Array(page.rows("stats").enumerated())
-        // A row on the Mac and iPad; on a phone a grid (five in a row wrapped "Ex-Dividend Date" over three lines).
-        if Platform.isPhone {
+        // A row on the Mac; on a phone or iPad a grid by the window's width (five in a row wrapped "Ex-Dividend Date" over three lines).
+        if !Platform.isMac {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(stats, id: \.offset) { FinStat(s: $1) }
             }

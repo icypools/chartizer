@@ -1280,7 +1280,7 @@ struct SettingsView: View {
         .id(resets)
         // A grouped form keeps its rows within about 700 points, centered: up to 780 wide they fill the window.
         .frame(minWidth: 600, idealWidth: 720, maxWidth: 780, minHeight: 420, idealHeight: 600, maxHeight: .infinity)
-        .background(SettingsWindowSetup(section: store.settingsSection))
+        .background(SettingsWindowSetup(section: store.settingsSection, request: store.settingsOpenRequest))
         .background {
             // Esc closes the window, like ⌘W.
             Button("") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.cancelAction).hidden()
@@ -1333,45 +1333,70 @@ private struct SettingsOpener: View {
 /// The Settings window's frame: resizable, centered the first time, then where the person left it.
 private struct SettingsWindowSetup: NSViewRepresentable {
     let section: SettingsSection
+    /// Counts the requests to open Settings (the "E*TRADE not connected" pill, an agent).
+    let request: Int
 
-    func makeNSView(context: Context) -> NSView {
-        let v = NSView()
-        DispatchQueue.main.async {
-            guard let w = v.window else { return }
-            w.identifier = NSUserInterfaceItemIdentifier("chartizer.settings")
-            w.styleMask.insert(.resizable)
-            if !w.setFrameUsingName("ChartizerSettings") {
-                w.setContentSize(NSSize(width: 720, height: min(600, (w.screen?.visibleFrame.height ?? 900) - 120)))
-                w.center()
-            }
-            w.setFrameAutosaveName("ChartizerSettings")
-        }
-        return v
-    }
+    func makeNSView(context: Context) -> SetupView { SetupView() }
+    func updateNSView(_ v: SetupView, context: Context) { v.show(section, request) }
 
     /// A page opens at its top: macOS gives the cursor to its first text field (on Data Sources the FRED key, at the
-    /// bottom) and scrolls there. Tab still goes to the fields.
-    func updateNSView(_ nsView: NSView, context: Context) {
-        guard context.coordinator.shown != section else { return }
-        context.coordinator.shown = section
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            guard let w = nsView.window else { return }
-            w.makeFirstResponder(nil)
-            func top(_ v: NSView) {
-                if let s = v as? NSScrollView, let d = s.documentView, !(d is NSTextView) {
-                    s.contentView.scroll(to: NSPoint(x: 0, y: d.isFlipped ? -s.contentInsets.top : d.frame.height - s.contentView.bounds.height))
-                    s.reflectScrolledClipView(s.contentView)
+    /// bottom) and scrolls there. Tab still goes to the fields. SwiftUI keeps the closed window with its scroll
+    /// position, so this runs each time it opens, not only on another page.
+    final class SetupView: NSView {
+        private var shown: (SettingsSection, Int)?
+        private var opening = true
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard let w = window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(becameKey), name: NSWindow.didBecomeKeyNotification, object: w)
+            NotificationCenter.default.addObserver(self, selector: #selector(closed), name: NSWindow.willCloseNotification, object: w)
+            DispatchQueue.main.async {
+                w.identifier = NSUserInterfaceItemIdentifier("chartizer.settings")
+                w.styleMask.insert(.resizable)
+                if !w.setFrameUsingName("ChartizerSettings") {
+                    w.setContentSize(NSSize(width: 720, height: min(600, (w.screen?.visibleFrame.height ?? 900) - 120)))
+                    w.center()
                 }
-                v.subviews.forEach(top)
+                w.setFrameAutosaveName("ChartizerSettings")
             }
-            if let c = w.contentView { top(c) }
+            toTop()
+        }
+
+        func show(_ section: SettingsSection, _ request: Int) {
+            if let s = shown, s == (section, request) { return }
+            shown = (section, request)
+            toTop()
+        }
+
+        @objc private func closed() { opening = true }
+        @objc private func becameKey() {
+            guard opening else { return }
+            opening = false
+            toTop()
+        }
+
+        /// Twice: the page may still be coming up, or its field may take the cursor a moment later.
+        private func toTop() {
+            for wait in [0.05, 0.25] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                    guard let w = self?.window, let c = w.contentView else { return }
+                    w.makeFirstResponder(nil)
+                    Self.scrollToTop(c)
+                }
+            }
+        }
+
+        private static func scrollToTop(_ v: NSView) {
+            if let s = v as? NSScrollView, let d = s.documentView, !(d is NSTextView) {
+                s.contentView.scroll(to: NSPoint(x: 0, y: d.isFlipped ? -s.contentInsets.top : d.frame.height - s.contentView.bounds.height))
+                s.reflectScrolledClipView(s.contentView)
+            }
+            v.subviews.forEach(scrollToTop)
         }
     }
-
-    final class Coordinator { var shown: SettingsSection? }
-    func makeCoordinator() -> Coordinator { Coordinator() }
 }
-
 
 /// timeframe dropdown: click a row to switch, click its star to pin it to the top bar.
 struct TimeframePicker: View {

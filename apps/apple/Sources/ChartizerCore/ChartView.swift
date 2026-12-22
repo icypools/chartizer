@@ -1034,9 +1034,9 @@ struct ChartView: View {
             .transition(.opacity)
     }
 
-    /// The bubble nearest the point, within reach: the bubble, or a finger's width on a phone.
+    /// The bubble nearest the point, within reach: the bubble, or a finger's width on a touch screen.
     private func marker(at p: CGPoint) -> EventPop? {
-        let spot = core.command(["cmd": "eventAt", "x": Double(p.x), "y": Double(p.y), "touch": Platform.isPhone])
+        let spot = core.command(["cmd": "eventAt", "x": Double(p.x), "y": Double(p.y), "touch": !Platform.isMac])
         return spot.isEmpty ? nil : EventPop(spot: spot)
     }
 

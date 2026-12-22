@@ -246,7 +246,7 @@ struct FuturesCurveView: View {
 
     private func summary(_ model: CurveModel) -> some View {
         let items = model.tiles
-        let grid = Platform.isPhone ? [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)]
+        let grid = !Platform.isMac ? [GridItem(.adaptive(minimum: 150), alignment: .topLeading)]
                                     : Array(repeating: GridItem(.fixed(190), spacing: 28, alignment: .topLeading), count: items.count)
         return LazyVGrid(columns: grid, alignment: .leading, spacing: 10) {
             ForEach(items, id: \.title) { (i: CurveModel.Tile) in
@@ -336,7 +336,7 @@ struct FuturesCurveView: View {
     }
 
     private func table(_ cs: [CurveContract], _ model: CurveModel) -> some View {
-        ScrollView(Platform.isPhone ? [.vertical, .horizontal] : .vertical) {
+        ScrollView(!Platform.isMac ? [.vertical, .horizontal] : .vertical) {
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 3) {
                 GridRow {
                     // Contract and symbol from the left, the numbers from the right.
