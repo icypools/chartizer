@@ -462,3 +462,12 @@ fn a_future_is_priced_without_a_chain() {
     assert!(v["legs"][0]["strikes"].as_array().unwrap().len() > 20 && v["legs"][0]["expiries"].as_array().unwrap().is_empty());
     assert_eq!(ov::words(false, 1000.0)["addLegItems"][4][1], "Buy 1000 Shares");
 }
+
+/// A phone's short column set fills an open foldable; the others keep their natural width there.
+#[test]
+fn phone_columns_spread_over_a_wide_screen() {
+    let cols: Vec<String> = ["delta", "bid", "ask"].map(String::from).to_vec();
+    let fit = |w, fill| chartizer_core::options_view::fit_scale(&cols, w, fill);
+    assert_eq!((fit(669.0, false), fit(200.0, true), fit(0.0, true)), (1.0, 0.7, 1.0));
+    assert!(fit(669.0, true) > 1.5 && fit(402.0, true) == fit(402.0, false));
+}

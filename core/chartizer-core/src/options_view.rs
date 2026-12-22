@@ -239,13 +239,14 @@ pub fn table_strikes(c: &OptionChain, n: i64, all: bool, two_sided_only: bool) -
     (shown, atm, above)
 }
 
-/// Below the table's natural width everything shrinks to fit, down to 70% (greeks columns are narrower).
-pub fn fit_scale(columns: &[String], width: f64) -> f64 {
+/// Below the table's natural width everything shrinks to fit, down to 70% (greeks columns are narrower). `fill` (a
+/// phone's short column set): wider than that, the columns spread over the room, as on an open foldable.
+pub fn fit_scale(columns: &[String], width: f64, fill: bool) -> f64 {
     if width.is_nan() || width <= 0.0 {
         return 1.0;
     }
     let need = columns.iter().map(|c| if matches!(c.as_str(), "gamma" | "theta" | "vega" | "rho") { 46.0 } else { 54.0 } + 4.0).fold(0.0, |a, x| a + x) * 2.0 + 70.0;
-    min2(1.0, max2(0.7, width / need))
+    min2(if fill { f64::INFINITY } else { 1.0 }, max2(0.7, width / need))
 }
 
 /// The chain table for its expiry. `strategy`: legs in it mark their cells (`inStrategy`).

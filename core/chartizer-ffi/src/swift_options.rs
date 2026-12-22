@@ -325,7 +325,7 @@ fn numbers(v: &Value) -> R {
         "bump" => json!({ "r": ov::bumped(int(&v["q"])?, kind_of(&v["kind"])?, int(&v["d"])?) }),
         "fit" => {
             let cols: Vec<String> = v["columns"].as_array().ok_or("columns")?.iter().map(|x| st(x).to_string()).collect();
-            json!({ "r": hex(ov::fit_scale(&cols, num(&v["width"])?)) })
+            json!({ "r": hex(ov::fit_scale(&cols, num(&v["width"])?, false)) })
         }
         other => return Err(format!("optNum op {other}")),
     })
@@ -333,7 +333,7 @@ fn numbers(v: &Value) -> R {
 
 // MARK: - Options view
 
-/// `{chain, columns, n, all, two, width}` → the chain table (OptionChainView): `{cols, shown, atm, above, scale,
+/// `{chain, columns, n, all, two, width, fill}` → the chain table (OptionChainView): `{cols, shown, atm, above, scale,
 /// calls, puts}` (per shown strike, the texts of `cols` or null when that side doesn't list it).
 fn table(v: &Value) -> R {
     let c = swift_chain(&v["chain"])?.ok_or("chain")?;
@@ -347,7 +347,7 @@ fn table(v: &Value) -> R {
     let puts: Vec<Value> = shown.iter().map(|k| texts(c.put(*k))).collect();
     Ok(json!({
         "cols": cols, "shown": crate::swift_call::enc(&shown), "atm": hex(atm), "above": above,
-        "scale": hex(ov::fit_scale(&cols, num(&v["width"])?)), "calls": calls, "puts": puts,
+        "scale": hex(ov::fit_scale(&cols, num(&v["width"])?, v["fill"] == true)), "calls": calls, "puts": puts,
     }))
 }
 

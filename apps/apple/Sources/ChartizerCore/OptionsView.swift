@@ -81,7 +81,8 @@ struct OptionsView: View {
 struct OptionChainView: View {
     @Environment(Store.self) private var store
     @StateVar private var showColumns = false
-    /// Columns shrink (down to 70 %) so both sides fit the room the chain has; past that it scrolls sideways.
+    /// Columns shrink (down to 70 %) so both sides fit the room the chain has; past that it scrolls sideways. A phone's
+    /// few columns also spread over a wider screen (an open foldable, a phone on its side).
     @StateVar private var availableWidth: CGFloat = 0
     @StateVar private var fit: CGFloat = 1
     private var colW: CGFloat { (Platform.isPhone ? 52 : 54) * fit }
@@ -112,7 +113,7 @@ struct OptionChainView: View {
         let key = h.finalize()
         if let last = lastTable, last.key == key { return last.table }
         var a: [String: Any] = ["chain": StrategyBuild.chainJSON(c), "columns": columns.map(\.rawValue), "n": strikeCount, "all": allStrikes]
-        a["two"] = twoSidedOnly; a["width"] = RustCore.hex(Double(width))
+        a["two"] = twoSidedOnly; a["width"] = RustCore.hex(Double(width)); a["fill"] = Platform.isPhone
         var t = Table()
         t.atm = c.underlying
         if let r = RustCore.call("optTable", a) {
