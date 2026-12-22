@@ -27,7 +27,7 @@ struct OptionsView: View {
                     VStack(spacing: 0) {
                         Picker("", selection: $page) {
                             Text(OptionWords.w("chain")).tag(0)
-                            Text("\(OptionWords.w("strategy")) (\(o.page.dict("strategy").list("legs").count))").tag(1)
+                            Text(o.page.string("strategyTab") ?? "").tag(1)
                         }
                         .pickerStyle(.segmented).padding(.horizontal, 12).padding(.vertical, 6)
                         if page == 0 { OptionChainView(o: o) } else { StrategyBuilderView(o: o) }
@@ -290,6 +290,8 @@ private struct StrategyBuilderView: View {
     let o: OptionsDesk
     @StateVar private var saving = false
     @StateVar private var saveName = ""
+    /// Why the last save didn't.
+    @StateVar private var failed: String?
 
     var body: some View {
         let s = o.page.dict("strategy"), legs = s.list("legs")
@@ -332,15 +334,17 @@ private struct StrategyBuilderView: View {
                     .fixedSize().help(OptionWords.w("addLegHint"))
                     Spacer()
                     if !legs.isEmpty {
-                        Button(OptionWords.w("save")) { saveName = s.name; saving = true }.glassProminentButton()
+                        Button(OptionWords.w("save")) { saveName = s.name; failed = nil; saving = true }.glassProminentButton()
                         Button(OptionWords.w("clear")) { o.act("clear") }.glassButton()
                     }
                 }
-                if legs.isEmpty {
+                if let failed { Text(failed).font(.callout).foregroundStyle(.red) }
+                if o.page.bool("empty") {
                     Text(OptionWords.w("empty"))
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 30).frame(maxWidth: .infinity)
                 } else if o.payoff != nil {
                     PayoffChart(o: o).frame(height: 250)
+                    if o.payoff?.bool("zoomed") == true { Text(OptionWords.w("zoomedHint")).font(.caption).foregroundStyle(.secondary) }
                     controls
                     stats
                 }
@@ -349,7 +353,7 @@ private struct StrategyBuilderView: View {
         }
         .alert(OptionWords.w("saveTitle"), isPresented: $saving) {
             TextField(OptionWords.w("saveName"), text: $saveName)
-            Button(OptionWords.w("saveOk")) { o.actOnSaved("save", ["name": saveName]) }
+            Button(OptionWords.w("saveOk")) { o.actOnSaved("save", ["name": saveName]); failed = o.page.string("failed") }
             Button(OptionWords.w("cancel"), role: .cancel) {}
         } message: { Text(OptionWords.w("saveNote")) }
     }

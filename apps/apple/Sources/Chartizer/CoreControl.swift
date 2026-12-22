@@ -54,7 +54,8 @@ enum CoreControl {
             // The themes before the picks among them.
             if let t = changes["themes"] as? String { CustomThemes.shared.set(t) }
             if let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] { store.take(b, a, changes: changes) }
-            takeFiles(changes, into: store)
+            // (`take` had prefs.json: what the chart's session changed of it since stays.)
+            takeFiles(changes.filter { $0.key != "prefsFile" }, into: store)
         }
         if changing || name == "pan_chart" { store.chartMoved += 1 }
         guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
@@ -68,12 +69,7 @@ enum CoreControl {
         if let t = changes["portfolios"] as? String, t != s.portfolios { s.portfolios = t }
         if let t = changes["strategies"] as? String { StrategiesFile.save(t) }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
-        if let t = changes["prefsFile"] as? String {
-            let feeds = { ["crypto.feeds", "index.feeds"].map(LocalPrefs.shared.stringMap) }
-            let was = feeds()
-            s.takePrefs(t)
-            if feeds() != was { s.feedsChanged() }
-        }
+        if let t = changes["prefsFile"] as? String { s.takePrefsFile(t) }
         BrokerHub.shared.apply(changes)
         if let on = (changes["sync"] as? [String: Any])?["enabled"] as? Bool { CloudSync.shared.setEnabled(on) }
         if let text = changes["watchlists"] as? String, let l = LocalWatchlists.decode(Data(text.utf8)) {

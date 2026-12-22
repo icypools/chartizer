@@ -48,7 +48,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 chartizer_core::live::Step::Add(b) => json!({ "add": crate::swift_call::enc_bars(&[b]) }),
             })
         })(),
-        "tzPicker" => Ok(json!({ "sections": tzs::picker(st(&v["query"]), &crate::texts(&v["recents"]), st(&v["symbol"])), "also": tzs::also_mine() })),
         "datePresets" => Ok(json!({ "r": crate::call(&json!({"fn": "datePresets", "zone": v["zone"], "offset": v["offset"], "now": v["now"]})) })),
         // Each drawing tool's title and the clicks it takes, by name.
         "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint()}))).collect::<serde_json::Map<_, _>>().into()),
@@ -56,11 +55,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "interval" => Ok(chartizer_core::Interval::from_name(st(&v["name"])).map_or(json!({}), |i| {
             json!({"name": i.name(), "long": i.long_name(), "intraday": i.is_intraday(), "custom": i.is_custom()})
         })),
-        "tzTitle" => Ok(json!({ "r": tzs::title(st(&v["setting"]), st(&v["symbol"])) })),
-        "tzRecent" => {
-            let rec: Vec<String> = v["recents"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-            Ok(json!({ "r": tzs::note_recent(&rec, st(&v["id"])) }))
-        }
         _ => return None,
     })
 }

@@ -35,8 +35,6 @@ final class OptionsDesk {
     @ObservationIgnored private var loader: Task<Void, Never>?
     @ObservationIgnored private var shown = false
 
-    static let prefKeys = ["options.columns", "options.columns.phone", "options.strikes", "options.allStrikes", "options.twoSided", "options.strategyWidth"]
-
     func open(_ symbol: String) {
         shown = true
         act("open", ["symbol": symbol, "phone": Platform.isPhone].merging(files) { $1 })
@@ -80,7 +78,7 @@ final class OptionsDesk {
 
     private func same(_ a: [String: Any]?, _ b: [String: Any]?) -> Bool { (a as NSDictionary?) == (b as NSDictionary?) }
 
-    private var files: [String: Any] { ["prefs": LocalPrefs.shared.saved(Self.prefKeys), "strategies": StrategiesFile.text] }
+    private var files: [String: Any] { ["prefs": LocalPrefs.shared.fileText(), "strategies": StrategiesFile.text] }
 
     private func load() {
         guard loader == nil else { return }
@@ -108,10 +106,10 @@ final class OptionsDesk {
 
     /// The chain's settings, as JSON text.
     static var prefs: String {
-        get { json(LocalPrefs.shared.saved(prefKeys)) ?? "{}" }
+        get { json(LocalPrefs.shared.saved("options.")) ?? "{}" }
         set {
             guard newValue != prefs, let m = (try? JSONSerialization.jsonObject(with: Data(newValue.utf8))) as? [String: Any] else { return }
-            for k in prefKeys { LocalPrefs.shared.set(m[k], forKey: k) }
+            for k in Set(m.keys).union(LocalPrefs.shared.saved("options.").keys) { LocalPrefs.shared.set(m[k], forKey: k) }
         }
     }
 

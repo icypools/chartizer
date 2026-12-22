@@ -25,8 +25,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // {text: settings.json} → {state: the state as Swift's encoder writes it (compact text), or null when unreadable}
         "uiLoad" => Ok(json!({"state": ui_state::settings_load(st(&v["text"])).map(|s| chartizer_core::swift_json::encoder_compact(&s))})),
         "uiEnums" => Ok(ui_state::enum_values()),
-        // {averages: [MovingAverage] as encoded text} → {keep: indices}
-        "uiDedupe" => serde_json::from_str::<Vec<Value>>(st(&v["averages"])).map(|a| json!({"keep": ui_state::deduped_averages(&a)})).map_err(|e| e.to_string()),
         "uiAppearance" => {
             let o = |k: &str| v[k].as_str();
             // Before light and dark themes there was one: both variants of its family.

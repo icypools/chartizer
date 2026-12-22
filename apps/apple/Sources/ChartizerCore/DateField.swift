@@ -18,7 +18,7 @@ struct DateField: View {
     var body: some View {
         HStack(spacing: 6) {
             #if os(macOS)
-            TextField("", text: $text, prompt: Text(time ? "date and time" : "date"))
+            TextField("", text: $text, prompt: Text(W(time ? "dateTimeHint" : "dateHint")))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: time ? 170 : 120)
                 .multilineTextAlignment(.trailing)

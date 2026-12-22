@@ -137,11 +137,6 @@ struct ThemeImportError: LocalizedError { var errorDescription: String? }
 enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
-    /// The core's label (settings_ui.rs): Match System, Always Light, Always Dark.
-    var title: String {
-        let rows = ((CoreSettings.ui["pages"] as? [String: Any])?["appearance"] as? [String: Any])?["rows"] as? [[String: Any]]
-        return (rows?.first?["choices"] as? [[String]])?.first { $0.first == rawValue }?.last ?? rawValue
-    }
 }
 
 /// The system's light / dark mode, and its changes (also those of "Auto", at sunset and sunrise).
@@ -209,6 +204,10 @@ struct ThemePicker: View {
     @StateVar private var editing: String? = ProcessInfo.processInfo.environment["CHARTIZER_THEME_EDIT"]
     @StateVar private var importing = false
     @StateVar private var importError: String?
+    @StateVar private var deleting: (id: String, name: String)?
+    @StateVar private var exporting: (name: String, file: SettingsDocument)?
+    /// Whether the last export was saved.
+    @StateVar private var exported: Bool?
 
     var body: some View {
         if let e = editing {
@@ -229,7 +228,7 @@ struct ThemePicker: View {
         let families = picker.list("families")
         return VStack(alignment: .leading, spacing: 8) {
             Picker(W("appearance"), selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
-                ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
+                ForEach(picker["appearances"] as? [[String]] ?? [], id: \.first) { Text($0[1]).tag(AppearanceMode(rawValue: $0[0]) ?? .system) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -275,12 +274,14 @@ struct ThemePicker: View {
                         }
                     }
                     .contextMenu {
-                        if custom {
-                            Button(CustomTheme.word("editItem")) { pick(); editing = id }
-                            Button(CustomTheme.word("duplicate")) { editing = try? store.editTheme("themeDuplicate", ["id": id]) }
-                            Button(CustomTheme.word("deleteButton"), role: .destructive) { _ = try? store.editTheme("themeDelete", ["id": id]) }
-                        } else {
-                            Button(CustomTheme.word("customizeCopy")) { create(CustomTheme.word("copyName", name: name), from: id) }
+                        CoreMenuItems(items: f.list("menu")) { item in
+                            switch item {
+                            case "edit": pick(); editing = id
+                            case "duplicate": editing = try? store.editTheme("themeDuplicate", ["id": id])
+                            case "export": exporting = (name, SettingsDocument(data: CustomThemes.shared.export(id)))
+                            case "delete": deleting = (id, name)
+                            default: create(CustomTheme.word("copyName", name: name), from: id)
+                            }
                         }
                     }
                     .accessibilityLabel(f.text("tile"))
@@ -307,7 +308,19 @@ struct ThemePicker: View {
             }
             .font(.caption)
             if let importError { Text(importError).font(.caption).foregroundStyle(.red) }
+            if let exported {
+                Text(CustomTheme.word(exported ? "exported" : "saveFailed")).font(.caption).foregroundStyle(exported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+            }
         }
+        // (A view of its own: one takes a file importer or an exporter, not both.)
+        .background(Color.clear.fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }), document: exporting?.file,
+                                             contentType: .json, defaultFilename: exporting?.name) { r in
+            if case .success = r { exported = true } else { exported = false }
+        })
+        .confirmationDialog(CustomTheme.word("deleteTitle", name: deleting?.name ?? ""), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { t in
+            Button(CustomTheme.word("deleteButton"), role: .destructive) { _ = try? store.editTheme("themeDelete", ["id": t.id]) }
+        } message: { _ in Text(CustomTheme.word("deleteBody")) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }

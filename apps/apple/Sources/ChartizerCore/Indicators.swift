@@ -57,7 +57,7 @@ struct IndicatorPicker: View {
                     Text(label).foregroundStyle(Color.primary)
                     Spacer()
                     // How many are on the chart already ("Added", "2 Added"); the short names are the Mac's hover detail.
-                    if id.hasPrefix("study:"), detail.hasSuffix("Added") { Text(detail).font(.caption).foregroundStyle(Color.secondary) }
+                    if (it["added"] as? Int ?? 0) > 0 { Text(detail).font(.caption).foregroundStyle(Color.secondary) }
                     Image(systemName: "plus.circle").foregroundStyle(.tint)
                 }
             }

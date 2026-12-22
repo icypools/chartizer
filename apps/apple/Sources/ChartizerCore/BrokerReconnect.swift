@@ -58,62 +58,28 @@ struct BrokerStepsView: View {
     }
 }
 
-/// "Reconnect <broker>": the bar over the top of the window while a broker's sign-in has ended (once per end: closed,
-/// it stays closed until the broker ends a later one). Also starts the keep-alive.
-struct BrokerReconnectPrompt: ViewModifier {
-    /// Passed in: the bar sits outside the view the app's environment is set on.
-    let store: Store
-    @StateVar private var prompt: [String: Any]?
-    @StateVar private var steps = BrokerSteps()
+/// "Reconnect <broker>": the notice while a broker's sign-in has ended (once per end: closed, it stays closed until the
+/// broker ends a later one).
+struct BrokerPrompt: View {
+    let prompt: [String: Any]
+    let steps: BrokerSteps
+    @Environment(Store.self) private var store
     @Environment(\.openURL) private var openURL
 
-    func body(content: Content) -> some View {
-        content
-            .task {
-                BrokerHub.shared.startKeepAlive()
-                // BrokerHub.changed says when a sign-in ends; the slow check covers a prompt that changes with the clock
-                // alone.
-                while !Task.isCancelled {
-                    refresh()
-                    try? await Task.sleep(for: .seconds(60))
-                }
+    var body: some View {
+        let id = prompt.text("broker")
+        NoticeBanner(icon: "person.crop.circle.badge.exclamationmark", closeHelp: W("closeUntilSignIn")) {
+            BrokerHub.shared.ask("brokerDismissPrompt", ["broker": id]); store.notices.refreshBroker()
+        } content: {
+            Text(prompt.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
+            if steps.codeLabel == nil {
+                Button(prompt.text("button")) { steps.run("reconnect", id, openURL: openURL) { store.openDataSources() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(steps.busy)
+                    .accessibilityIdentifier("reconnect-\(id)")
             }
-            .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in refresh() }
-            .overlay(alignment: .top) { if let prompt { bar(prompt) } }
-    }
-
-    private func refresh() {
-        let p = BrokerHub.shared.ask("brokerPrompt")["prompt"] as? [String: Any]
-        if p?.text("broker") != prompt?.text("broker") { steps = BrokerSteps() }
-        prompt = p
-    }
-
-    private func bar(_ p: [String: Any]) -> some View {
-        let id = p.text("broker")
-        return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange).font(.title3)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(p.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
-                if steps.codeLabel == nil {
-                    Button(p.text("button")) { steps.run("reconnect", id, openURL: openURL) { store.openDataSources() } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(steps.busy)
-                        .accessibilityIdentifier("reconnect-\(id)")
-                }
-                BrokerStepsView(broker: id, steps: steps)
-            }
-            Spacer(minLength: 0)
-            Button { BrokerHub.shared.ask("brokerDismissPrompt", ["broker": id]); refresh() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(W("close"))
-                .tip(W("closeUntilSignIn"))
+            BrokerStepsView(broker: id, steps: steps)
         }
-        .padding(12)
-        .frame(maxWidth: 520)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .shadow(radius: 6)
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
     }
 }
 

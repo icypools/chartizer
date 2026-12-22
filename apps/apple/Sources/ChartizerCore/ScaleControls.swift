@@ -4,13 +4,13 @@ import SwiftUI
 /// as small glass capsules that blend into each other (Liquid Glass on macOS 26 / iOS 26; a material before).
 struct ScaleControls: View {
     @Environment(Store.self) private var store
-    /// The phone: larger to tap, and no "invert" (its chart menu has it).
+    /// The phone: larger to tap.
     var compact = false
 
     var body: some View {
         GlassGroup(spacing: 6) {
             HStack(spacing: 4) {
-                ForEach(store.chartAnswer(["cmd": "scale"]).list("chips").filter { !compact || $0.text("key") != "inverted" }, id: \.key) { chip($0) }
+                ForEach(store.chartAnswer(["cmd": "scale", "platform": Platform.isMac ? "mac" : "iphone"]).list("chips"), id: \.key) { chip($0) }
             }
         }
     }

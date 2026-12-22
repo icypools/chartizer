@@ -213,15 +213,23 @@ private struct FinChart: View {
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                switch phase {
-                case .active(let p): hover = p.x >= 0 && p.x < plot && !items.isEmpty ? min(items.count - 1, Int(p.x / slot)) : nil
-                case .ended: hover = nil
-                }
+                if case .active(let p) = phase { hover = column(p.x, plot) } else { hover = nil }
             }
+            #if os(iOS)
+            // A tap or a sideways drag shows a column's numbers; up and down scrolls the page.
+            .onTapGesture { hover = column($0.x, plot) }
+            .simultaneousGesture(DragGesture(minimumDistance: 10).onChanged { g in
+                if abs(g.translation.width) > abs(g.translation.height) { hover = column(g.location.x, plot) }
+            })
+            #endif
             .onAppear { width = geo.size.width }
             .onChange(of: geo.size.width) { _, w in width = w }
         }
         .frame(height: height)
+    }
+
+    private func column(_ x: Double, _ plot: Double) -> Int? {
+        x >= 0 && x < plot && !items.isEmpty ? min(items.count - 1, Int(x / plot * Double(items.count))) : nil
     }
 }
 

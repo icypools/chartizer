@@ -46,6 +46,7 @@ struct MovingAverageEditor: View {
     private var phoneForm: some View {
         let p = page
         return Form {
+            Section {} footer: { Text(p["help"] as? String ?? "") }
             if let empty = p["empty"] as? String {
                 Section { Text(empty).foregroundStyle(.secondary) }
             }
@@ -91,6 +92,7 @@ struct MovingAverageEditor: View {
         let p = page
         return VStack(alignment: .leading, spacing: 10) {
             Text(p["title"] as? String ?? "").font(.headline)
+            Text(p["help"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
             if let empty = p["empty"] as? String {
                 Text(empty).font(.callout).foregroundStyle(.secondary)
             }
@@ -98,6 +100,7 @@ struct MovingAverageEditor: View {
             Button { add() } label: { Label(p["add"] as? String ?? "", systemImage: "plus") }
             Divider()
             defaultButtons(p)
+            Text(p["footer"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
         .frame(width: 470)
@@ -189,7 +192,9 @@ struct StudySettings: View {
 
     /// The core's page for the indicator as it is now; empty when it was removed.
     private var page: [String: Any] {
-        store.studies.contains { $0.id == id } ? store.chartAnswer(["cmd": "studyPage", "id": id]) : [:]
+        // (Bumped when what it waits for has loaded: the venues of a net dollar volume.)
+        _ = store.chartTouched
+        return store.studies.contains { $0.id == id } ? store.chartAnswer(["cmd": "studyPage", "id": id]) : [:]
     }
     /// A row's edit: the core applies it with its rules.
     private func edit(_ row: String, _ value: Any, field: String? = nil) {
@@ -313,7 +318,8 @@ struct StudySettings: View {
         case "date":
             SettingRow(label) {
                 DateField(date: Binding(get: { Date(timeIntervalSince1970: num("value")) }, set: { edit(rid, $0.timeIntervalSince1970) }),
-                          time: r["time"] as? Bool == true)
+                          time: r["time"] as? Bool == true,
+                          range: Date(timeIntervalSince1970: num("min"))...Date(timeIntervalSince1970: num("max")))
             }
         case "heading":
             Text(label).font(.caption).foregroundStyle(.secondary)
@@ -361,7 +367,7 @@ struct StudySettings: View {
             Text(label).frame(width: 78, alignment: .leading).lineLimit(1)
             ColorPicker("", selection: color).labelsHidden()
             if sized {
-                Stepper(String(format: "%g", width.wrappedValue), value: width, in: range, step: step).fixedSize()
+                Stepper(r["widthText"] as? String ?? "", value: width, in: range, step: step).fixedSize()
                 if dashable { Toggle(W("dashed"), isOn: dashed).checkboxStyle().fixedSize() }
             }
         }

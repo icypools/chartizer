@@ -49,6 +49,11 @@ final class Store {
     var eventCardRequest: EventCardRequest?
     /// Bumped when an agent moved the live chart's session.
     var chartMoved = 0
+    /// Bumped when what is selected on a chart, or a touch screen's crosshair, changed: the session has it, unobserved.
+    var chartTouched = 0
+    /// An item of the chart's menu picked outside the chart (the iPhone's chart menu), for the live chart to run.
+    var chartMenuRequest: ChartMenuRequest?
+    let notices = NoticeBoard()
     /// Bumped when a crypto symbol's data source changes (the Feed menu redraws).
     var feedVersion = 0
     /// Bumped to open the Mac's Settings window (agent commands).
@@ -96,13 +101,6 @@ final class Store {
     var movingAverages: [CoreRecord] = [] { willSet { noteUserChange() } didSet { save() } }
     /// The Volume indicator is on the live chart (saved in settings.json as `"volume": false` when removed).
     var volumeOn: Bool = Defaults.volume { willSet { if newValue != volumeOn { noteUserChange() } } didSet { if oldValue != volumeOn { scheduleUISave() } } }
-
-    /// The same average twice (an earlier sync merged two devices' default sets) is kept once.
-    /// The list without averages equal to an earlier one but for the id (ui_state.rs `deduped_averages`).
-    nonisolated static func dedupedAverages(_ list: [CoreRecord]) -> [CoreRecord] {
-        guard let t = RustCore.encoded(list), let keep = RustCore.call("uiDedupe", ["averages": t])?["keep"] as? [Int] else { return list }
-        return keep.filter { $0 < list.count }.map { list[$0] }
-    }
 
     /// Latest quotes. Not observed as a whole: each symbol's row observes only its own `QuoteCell`, so a tick on
     /// BTC redraws one row instead of re-laying out the whole watchlist (that cost 10–17% CPU while streaming).
@@ -210,7 +208,9 @@ final class Store {
                         }
                         pickList()
                     case "collapse": pickList(); if self.listPanel.rows.contains(where: { $0.section == arg && !$0.collapsed }) { self.toggleCollapsed(arg) }
-                    case "type": if let t = ChartType.allCases.first(where: { $0.rawValue.lowercased().hasPrefix(arg.lowercased()) }) { self.runMenu("type:\(t.rawValue)") }
+                    case "type":
+                        let types = self.chartAnswer(["cmd": "stylePage"]).list("rows").first { $0.text("id") == "type" }?.list("options") ?? []
+                        if let t = types.first(where: { $0.text("value").lowercased().hasPrefix(arg.lowercased()) }) { self.runMenu("type:\(t.text("value"))") }
                     case "log": self.logScale = true
                     case "pct": self.percentScale = true
                     case "invert": self.inverted = true
@@ -218,13 +218,13 @@ final class Store {
                     case "zoom": if let z = Double(arg), let c = self.activeCellID { self.zoomBars["\(c)|w"] = z }
                     case "undo": self.autoScale.toggle(); try? await Task.sleep(for: .seconds(1.2)); self.autoScale.toggle()
                     case "layout": self.runWindowMenu("saveAs", name: arg)
-                    case "magnet": MagnetState.shared.mode = true
-                    case "tool": self.activeTool = DrawingTool.allCases.first { $0.rawValue.lowercased().hasPrefix(arg.lowercased()) }
-                    case "cell": if let k = Int(arg) { self.activate(window: Store.mainWindowID, cell: k) }
+                    case "magnet": self.setMagnet(true)
+                    case "tool": self.activeTool = DrawingTool.all.first { $0.name.lowercased().hasPrefix(arg.lowercased()) }
+                    case "cell": if let k = Int(arg) { self.activate(window: self.liveWindow, cell: k) }
                     case "tf": if let i = Interval(rawValue: arg) { self.interval = i }
                     case "redo": self.autoScale.toggle(); try? await Task.sleep(for: .seconds(1.2)); self.undoUserChange()
                     case "reset": try? await Task.sleep(for: .seconds(1)); self.resetToDefaults()
-                    case "sync": LocalPrefs.shared.set(true, forKey: "sync.enabled"); CloudSync.shared.syncNow()
+                    case "sync": LocalPrefs.shared.set(true, forKey: "sync.enabled"); await CloudSync.shared.syncNow()
                     case "strategy":
                         // After the options sheet loaded its chain (CHARTIZER_SHEET=options).
                         try? await Task.sleep(for: .seconds(2))
@@ -277,7 +277,7 @@ final class Store {
     var activeTool: DrawingTool?
     var locked = false { didSet { scheduleUISave() } }
     var logScale = false { didSet { scheduleUISave() } }
-    var percentScale = false { didSet { scheduleUISave(); percentFromCompare = false } }
+    var percentScale = false { didSet { scheduleUISave() } }
     /// True while % scale is on only because a compare turned it on.
     @ObservationIgnored var percentFromCompare = false
     var inverted = false { didSet { scheduleUISave() } }
@@ -294,19 +294,14 @@ final class Store {
     var favoriteIntervals: [Interval] = LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:)) {
         didSet { if oldValue != favoriteIntervals { LocalPrefs.shared.set(favoriteIntervals.map(\.rawValue), forKey: "tf.favorites") } }
     }
-    func toggleFavorite(_ iv: Interval) {
-        editTimeframes(["op": "star", "interval": iv.rawValue])
-    }
     /// Timeframes the person added to the picker (Timeframes.swift), saved in prefs.json "tf.custom".
     var customIntervals: [Interval] = LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)) {
-        didSet { if oldValue != customIntervals { LocalPrefs.shared.set(customIntervals.isEmpty ? nil : customIntervals.map(\.rawValue), forKey: "tf.custom") } }
+        didSet { if oldValue != customIntervals { LocalPrefs.shared.set(customIntervals.map(\.rawValue), forKey: "tf.custom") } }
     }
     /// The picker groups folded shut ("Minutes", "Hours" …), saved in prefs.json "tf.collapsed".
     var collapsedTimeframeGroups: Set<String> = Set(LocalPrefs.shared.strings("tf.collapsed")) {
         didSet {
-            if oldValue != collapsedTimeframeGroups {
-                LocalPrefs.shared.set(collapsedTimeframeGroups.isEmpty ? nil : Array(collapsedTimeframeGroups).sorted(), forKey: "tf.collapsed")
-            }
+            if oldValue != collapsedTimeframeGroups { LocalPrefs.shared.set(collapsedTimeframeGroups.sorted(), forKey: "tf.collapsed") }
         }
     }
     var drawings: [String: [CoreRecord]] = [:] { willSet { noteUserChange() } didSet { scheduleUISave() } }   // by symbol
@@ -319,25 +314,28 @@ final class Store {
     /// The chart theme showing now (Theme.swift): the light or the dark one, by `appearance`. Set through
     /// `pickTheme`, `appearance`, `lightTheme` and `darkTheme`.
     private(set) var chartTheme: String = Defaults.chartTheme {
-        didSet { ThemeState.shared.id = chartTheme; if oldValue != chartTheme { scheduleUISave() } }
+        didSet { ThemeState.shared.id = chartTheme }
     }
-    /// Match system, always light or always dark; synced.
+    /// Bumped when prefs.json was read again (`showPrefs`): the Settings rows read their values from the core.
+    var prefsVersion = 0
+    /// Match system, always light or always dark; in prefs.json, as the two themes.
     var appearance: AppearanceMode = Defaults.appearance {
         willSet { if newValue != appearance { noteUserChange() } }
         didSet {
             ThemeState.shared.followsSystem = appearance == .system
             if appearance == .system { ThemeState.shared.systemDark = SystemAppearance.isDark }
-            updateTheme(); if oldValue != appearance { scheduleUISave() }
+            updateTheme()
+            if oldValue != appearance { LocalPrefs.shared.set(appearance.rawValue, forKey: "appearance") }
         }
     }
-    /// The theme for light mode and the one for dark mode; synced.
+    /// The theme for light mode and the one for dark mode.
     var lightTheme: String = Defaults.lightTheme {
         willSet { if newValue != lightTheme { noteUserChange() } }
-        didSet { updateTheme(); if oldValue != lightTheme { scheduleUISave() } }
+        didSet { updateTheme(); if oldValue != lightTheme { LocalPrefs.shared.set(lightTheme, forKey: "lightTheme") } }
     }
     var darkTheme: String = Defaults.darkTheme {
         willSet { if newValue != darkTheme { noteUserChange() } }
-        didSet { updateTheme(); if oldValue != darkTheme { scheduleUISave() } }
+        didSet { updateTheme(); if oldValue != darkTheme { LocalPrefs.shared.set(darkTheme, forKey: "darkTheme") } }
     }
     /// Light or dark now: the system's under Match system.
     var showsDark: Bool {
@@ -373,26 +371,25 @@ final class Store {
         ThemeState.shared.systemDark = dark
         updateTheme()
     }
-    /// Light and dark themes from settings.json, or from the single theme saved before there were two.
-    private func applyAppearance(_ u: UIState) {
-        let r = Self.resolvedAppearance(u, families: LocalPrefs.shared.bool("themes.families"))
-        if !LocalPrefs.shared.bool("themes.families") { LocalPrefs.shared.set(true, forKey: "themes.families") }
-        if lightTheme != r.light { lightTheme = r.light }
-        if darkTheme != r.dark { darkTheme = r.dark }
-        if appearance != r.mode { appearance = r.mode }
-        updateTheme()
-    }
-    /// The light and dark themes and the mode a settings.json gives; `families`: prefs "themes.families" is set.
-    /// ui_state.rs `resolved_appearance`.
-    static func resolvedAppearance(_ u: UIState, families: Bool) -> (light: String, dark: String, mode: AppearanceMode) {
-        var req: [String: Any] = ["families": families]
+    /// The theme picks an old settings.json has, once: prefs.json has none yet (ui_state.rs `resolved_appearance`).
+    private func takeOldAppearance(_ u: UIState) {
+        let p = LocalPrefs.shared
+        defer { if !p.bool("themes.families") { p.set(true, forKey: "themes.families") } }
+        guard ["appearance", "lightTheme", "darkTheme"].allSatisfy({ p.saved($0).isEmpty }) else { return }
+        var req: [String: Any] = ["families": p.bool("themes.families")]
         req["lightTheme"] = u.lightTheme; req["darkTheme"] = u.darkTheme; req["appearance"] = u.appearance?.rawValue
         req["theme"] = u.theme
-        let r = RustCore.call("uiAppearance", req)
-        let l = r?["light"] as? String ?? Defaults.lightTheme
-        let d = r?["dark"] as? String ?? Defaults.darkTheme
-        let m = (r?["mode"] as? String).flatMap(AppearanceMode.init(rawValue:)) ?? Defaults.appearance
-        return (l, d, m)
+        let r = RustCore.call("uiAppearance", req) ?? [:]
+        for (k, key) in [("mode", "appearance"), ("light", "lightTheme"), ("dark", "darkTheme")] { p.set(r[k], forKey: key) }
+    }
+    /// The theme picks as prefs.json has them.
+    func showThemePicks() {
+        let pick = { (k: String) in LocalPrefs.shared.saved(k)[k] as? String }
+        let mode = pick("appearance").flatMap(AppearanceMode.init(rawValue:)) ?? Defaults.appearance
+        let light = pick("lightTheme") ?? Defaults.lightTheme, dark = pick("darkTheme") ?? Defaults.darkTheme
+        if appearance != mode { appearance = mode }
+        if lightTheme != light { lightTheme = light }
+        if darkTheme != dark { darkTheme = dark }
     }
     /// Indicators from the library (Bollinger Bands, RSI, MACD…), in the order added.
     var studies: [CoreRecord] = [] { willSet { noteUserChange() } didSet { scheduleUISave() } }
@@ -430,8 +427,12 @@ final class Store {
     }
     var compareBars: [String: [Bar]] = [:]
 
-    /// Another symbol beside the chart's, on the % scale (session.rs `add_compare`).
-    func addCompare(_ symbol: String) { edit(["cmd": "addCompare", "symbol": symbol]) }
+    /// Another symbol beside the chart's, on the % scale (session.rs `add_compare`); false when the core refused it (a
+    /// notice says why).
+    @discardableResult func addCompare(_ symbol: String) -> Bool {
+        notices.problem = edit(["cmd": "addCompare", "symbol": symbol])["problem"] as? String
+        return notices.problem == nil
+    }
 
     func loadCompares() async {
         guard let sym = selectedSymbol, !compareSymbols.isEmpty else { compareBars = [:]; return }
@@ -486,7 +487,7 @@ final class Store {
         for k in 0..<n {
             let i0 = b.count - 50 + k * 4, i1 = min(b.count - 1, i0 + 30)
             func point(_ i: Int, _ up: Double) -> [String: Any] { ["time": b[i].time.timeIntervalSinceReferenceDate, "price": b[i].close * up] }
-            let d: [String: Any] = ["id": UUID().uuidString, "tool": DrawingTool.priceRange.rawValue, "colorHex": "#2962FF",
+            let d: [String: Any] = ["id": UUID().uuidString, "tool": "Date & price range", "colorHex": "#2962FF",
                                     "a": point(i0, 1 - 0.01 * Double(k)), "b": point(i1, 1.05 + 0.005 * Double(k))]
             if let d = CoreRecord(d) { s.keepDrawing(d) }
         }
@@ -535,6 +536,7 @@ final class Store {
     private func take(_ a: LiveStream.Answer) {
         if let s = a.style { TickFlash.style = s }
         if a.quotes.contains(where: { quotes[$0.key] != $0.value }) { quotes.merge(a.quotes) { _, new in new } }
+        for s in openListSymbols where cell(s).missing != a.missing[s] { cell(s).missing = a.missing[s] }
         for (s, up) in a.flash { cell(s).tick(up: up) }
         lastUpdate = Date()
         guard let s = barsSymbol, let traded = a.charts[s] else { return }
@@ -620,7 +622,8 @@ final class Store {
         var interval: Interval?
         var movingAverages: [CoreRecord]?
         var chartStyle: CoreRecord?
-        /// The theme showing when saved (before light and dark themes, the only one).
+        /// Read only: the theme picks of files from before they were in prefs.json (`theme`: from before there were a
+        /// light and a dark one).
         var theme: String?
         var appearance: AppearanceMode?
         var lightTheme: String?
@@ -646,13 +649,15 @@ final class Store {
             volumeOn = u.volume ?? true
             if let v = u.symbol { selectedSymbol = v }
             if let v = u.interval { interval = v }
-            if let v = u.movingAverages { movingAverages = Self.dedupedAverages(v) }
+            if let v = u.movingAverages { movingAverages = v }
             chartStyle = u.chartStyle ?? Defaults.chartStyle
-            applyAppearance(u)
             zoomBars = u.zoom ?? [:]
+            takeOldAppearance(u)
             if let w = Self.savedWidth(u.watchlistWidth) { savedWatchlistWidth = CGFloat(w); watchlistWidth = CGFloat(w) }
             if !compareSymbols.isEmpty { Task { await loadCompares() } }
         }
+        showThemePicks()
+        updateTheme()
         uiLoaded = true
     }
 
@@ -667,9 +672,8 @@ final class Store {
         if drawings != u.drawings { drawings = u.drawings }
         if let v = u.studies, studies != v { studies = v }
         if volumeOn != (u.volume ?? true) { volumeOn = u.volume ?? true }
-        if let v = u.movingAverages.map(Self.dedupedAverages), movingAverages != v { movingAverages = v }
+        if let v = u.movingAverages, movingAverages != v { movingAverages = v }
         if let v = u.chartStyle, chartStyle != v { chartStyle = v }
-        applyAppearance(u)
         if let v = u.zoom, zoomBars != v { zoomBars = v }
     }
 
@@ -705,9 +709,8 @@ final class Store {
         }
     }
 
-    /// Everything back to the shipped defaults (Defaults.swift). Watchlists, drawings and layouts are kept, and AI control
-    /// stays as the person set it (Settings → AI Control turns it off with its own Reset): an agent's reset_to_defaults
-    /// leaves the server it talks through running.
+    /// The person's "Reset to Defaults": the core's reset, and the grid, the zooms, sync and every broker (Settings turns
+    /// AI control off too). Watchlists, drawings and layouts are kept. An agent's reset_to_defaults is the core's alone.
     func resetToDefaults() {
         // The chart's options, indicators, moving averages, timeframe and preferences: the core resets a session that
         // holds the Store's chart (control.rs reset_to_defaults), and what it changed comes back through `take`.
@@ -719,10 +722,7 @@ final class Store {
            let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] {
             take(b, a, changes: r["changes"] as? [String: Any] ?? [:])
         }
-        locked = Defaults.locked
-        appearance = Defaults.appearance; lightTheme = Defaults.lightTheme; darkTheme = Defaults.darkTheme
         zoomBars = [:]
-        compareBars = [:]
         editWindow(["op": "defaults"])
         // Every broker off (the shipped state; connections are kept, and a connected one is switched on again by hand).
         BrokerHub.shared.ask("brokerResetOrder")
@@ -736,8 +736,7 @@ final class Store {
         let u = UIState(locked: locked, logScale: logScale, percentScale: percentScale, inverted: inverted, autoScale: autoScale,
                         compareSymbols: compareSymbols, drawings: drawings, watchlistWidth: savedWatchlistWidth.map(Double.init),
                         studies: studies, symbol: selectedSymbol, interval: interval, movingAverages: movingAverages,
-                        chartStyle: chartStyle, theme: chartTheme,
-                        appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme, zoom: zoomBars.isEmpty ? nil : zoomBars,
+                        chartStyle: chartStyle, zoom: zoomBars.isEmpty ? nil : zoomBars,
                         volume: volumeOn ? nil : false)
         guard let t = Self.settingsText(u) else { return }
         try? FileManager.default.createDirectory(at: Self.settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -928,6 +927,8 @@ enum Keychain {
 final class QuoteCell {
     @ObservationIgnored var symbol = ""
     var quote: Quote?
+    /// Why there will never be one ("FRED key needed").
+    var missing: String?
     /// Bumped on each price change (the core's: when, and how often) so views can flash green/red.
     private(set) var flash = TickFlash()
 

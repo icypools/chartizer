@@ -100,8 +100,8 @@ final class LocalPrefs: @unchecked Sendable {
     func stringMap(_ k: String) -> [String: String] { value(k) as? [String: String] ?? [:] }
     func doubles(_ k: String) -> [Double] { value(k) as? [Double] ?? [] }
 
-    /// These keys as saved (the ones never set are missing).
-    func saved(_ keys: [String]) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return dict.filter { keys.contains($0.key) } }
+    /// The saved keys that start with `prefix` (the ones never set are missing).
+    func saved(_ prefix: String) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return dict.filter { $0.key.hasPrefix(prefix) } }
 
     /// Saves a key (nil removes it). What the app reads already is not written again.
     func set(_ v: Any?, forKey k: String) {

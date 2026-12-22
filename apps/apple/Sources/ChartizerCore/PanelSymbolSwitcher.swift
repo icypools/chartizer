@@ -61,6 +61,7 @@ struct PanelSymbolSearch: View {
                             HStack(spacing: 8) {
                                 TickerLogo(symbol: h.symbol)
                                 Text(h.display).fontWeight(.semibold).lineLimit(1)
+                                DelayBadge(h.delay).padding(.leading, -4)
                                 Text(h.name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                                 Spacer(minLength: 4)
                                 if h.symbol == current { Image(systemName: "checkmark").foregroundStyle(.secondary) }

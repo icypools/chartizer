@@ -15,7 +15,7 @@ final class UserFileTests: XCTestCase {
         XCTAssertNil(UserFile.read(u), "a cut-short file reads as missing")
         let kept = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("layouts-damaged-") }
         XCTAssertEqual(kept.count, 1)
-        let said = await UserFile.notices()
+        let said = await UserFile.wait(place: nil).notices
         XCTAssertTrue(said.contains { $0.contains(kept[0]) })
         XCTAssertTrue(UserFile.write(Data("{}".utf8), to: u))
         XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent(kept[0]), encoding: .utf8), "{\"layouts\":[{\"na")
@@ -31,7 +31,7 @@ final class UserFileTests: XCTestCase {
             try Data("{\"layouts\":[\(k)".utf8).write(to: u)
             XCTAssertNil(UserFile.read(u))
         }
-        _ = await UserFile.notices()
+        _ = await UserFile.wait(place: nil).notices
         let kept = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix("layouts-damaged-") }
         XCTAssertEqual(kept.count, 1)
         XCTAssertEqual(try String(contentsOf: dir.appendingPathComponent(kept[0]), encoding: .utf8), "{\"layouts\":[2")
@@ -54,7 +54,7 @@ final class UserFileTests: XCTestCase {
         let t = RustCore.call("userFileRestore", ["path": u.path, "text": copy])?["text"] as? String
         XCTAssertNotNil(t)
         XCTAssertEqual(try String(contentsOf: u, encoding: .utf8), t)
-        let said = await UserFile.notices()
+        let said = await UserFile.wait(place: nil).notices
         XCTAssertTrue(said.contains { $0.contains("restored it from your sync folder") })
     }
 }

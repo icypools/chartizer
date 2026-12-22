@@ -11,7 +11,7 @@ import SwiftUI
     static let shared = CloudSync()
 
     /// The files that sync (sync.rs `FILES`).
-    static let files = RustCore.call("syncFiles", [:])?["files"] as? [String] ?? []
+    nonisolated static let files = RustCore.call("syncFiles", [:])?["files"] as? [String] ?? []
 
     enum State: String { case off, idle, syncing, error, needsFolder }
     private(set) var state: State = .off
@@ -19,7 +19,8 @@ import SwiftUI
     private(set) var lastError: String?
     private(set) var lastChanges: [String] = []
     weak var store: Store?
-    private var timer: Task<Void, Never>?
+    /// The pass that runs, or the last one: they go one after the other.
+    private var last: Task<[String], Never>?
     private var scopedURL: URL?
 
     var enabled: Bool { LocalPrefs.shared.bool("sync.enabled") }
@@ -71,31 +72,18 @@ import SwiftUI
 
     func start(store: Store) {
         self.store = store
-        if enabled { begin() } else { state = .off }
+        if enabled { begin() }
     }
 
     func setEnabled(_ on: Bool) {
         LocalPrefs.shared.set(on, forKey: "sync.enabled")
-        if on { begin() } else { stop() }
+        if on { begin() } else { state = .off }
     }
 
+    /// The first pass; the next ones are the core's to say (`syncWait`, NoticeBoard).
     private func begin() {
-        guard folder != nil else { state = .needsFolder; return }
-        timer?.cancel()
-        syncNow()
-        // Every 5 s while the app is in front; in the background every 2 minutes, and at once when it comes back.
-        timer = Task { @MainActor in
-            while !Task.isCancelled {
-                await Platform.pause(active: 5, inactive: 120)
-                guard !Task.isCancelled else { return }
-                _ = CloudSync.shared.syncNow()
-            }
-        }
-    }
-
-    private func stop() {
-        timer?.cancel(); timer = nil
-        state = .off
+        state = folder == nil ? .needsFolder : .syncing
+        Task { await syncNow() }
     }
 
     /// The folder (or the iPhone's one file) to sync with from now on. The core forgets what was synced with the place
@@ -112,7 +100,6 @@ import SwiftUI
         }
         #endif
         scopedURL = nil
-        seen = nil
         if enabled { begin() }
     }
 
@@ -129,41 +116,48 @@ import SwiftUI
 
     // MARK: Syncing
 
-    /// The files' times after the last pass that left nothing to do: while they are the same there is nothing to read.
-    private var seen: [Date]?
-
-    /// One pass over every file. Returns what changed.
-    @discardableResult func syncNow() -> [String] {
-        guard enabled, let at = folder else { state = enabled ? .needsFolder : .off; return [] }
-        let times = Self.times(local: localDir, place: at)
-        if state == .idle, lastError == nil, times == seen { lastSync = Date(); return [] }
-        state = .syncing
-        var changed: [String] = [], reload: Set<String> = []
-        do {
-            (changed, reload) = try Self.pass(local: localDir, folder: at, base: baseDir)
-            state = .idle; lastError = nil; lastSync = Date()
-            seen = changed.isEmpty ? times : nil
-        } catch {
-            state = .error; lastError = error.localizedDescription
-        }
-        if !changed.isEmpty { lastChanges = changed }
-        if !reload.isEmpty { store?.reloadSynced(reload) }
-        return changed
+    /// One pass over every file (read and written off the main thread). Returns what changed.
+    @discardableResult func syncNow() async -> [String] {
+        let before = last
+        let t = Task { _ = await before?.value; return await runPass() }
+        last = t
+        return await t.value
     }
 
-    private static func times(local: URL, place: URL) -> [Date] {
-        let shared = isFile(place) ? [place] : (files + [bundle]).map(place.appendingPathComponent)
-        for u in shared { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
-        return (files.map(local.appendingPathComponent) + shared).map(modified)
+    /// The shared place while sync is on, for the core to look at (`syncWait`). iCloud Drive brings another device's files
+    /// when it is asked for them.
+    var watched: String? {
+        guard enabled, let at = folder else { return nil }
+        for u in Self.isFile(at) ? [at] : (Self.files + [Self.bundle]).map(at.appendingPathComponent) { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
+        return at.path
+    }
+
+    private func runPass() async -> [String] {
+        guard enabled, let at = folder else { state = enabled ? .needsFolder : .off; return [] }
+        state = .syncing
+        let local = localDir, base = baseDir
+        let r = await withCheckedContinuation { c in
+            DispatchQueue.global(qos: .utility).async { c.resume(returning: Result { try Self.pass(local: local, folder: at, base: base) }) }
+        }
+        switch r {
+        case .success(let (changed, reload)):
+            state = enabled ? .idle : .off; lastError = nil; lastSync = Date()
+            if !changed.isEmpty { lastChanges = changed }
+            if !reload.isEmpty { store?.reloadSynced(reload) }
+            return changed
+        case .failure(let e):
+            state = enabled ? .error : .off; lastError = e.localizedDescription
+            return []
+        }
     }
 
     /// The one file with the whole sync in it (sync.rs `BUNDLE`).
-    static let bundle = CoreSettings.sync("bundle")
+    nonisolated static let bundle = CoreSettings.sync("bundle")
 
     /// One pass between this device's folder `local` and the shared place: the core compares, merges and writes this
     /// device's side (sync.rs `sync_shared`); the shared side is read and written here (iCloud Drive's file
     /// coordination). `base` holds the last synced versions. Returns what changed and the local files to reload.
-    static func pass(local localDir: URL, folder at: URL, base baseDir: URL) throws -> (changed: [String], reload: Set<String>) {
+    nonisolated static func pass(local localDir: URL, folder at: URL, base baseDir: URL) throws -> (changed: [String], reload: Set<String>) {
         let one = isFile(at)
         if !one { try coordinatedCreate(at) }
         let url = { (n: String) in one ? at : at.appendingPathComponent(n) }
@@ -196,7 +190,7 @@ import SwiftUI
         return out
     }
 
-    private static func coordinatedWrite(_ d: Data, to u: URL, alone: Bool) throws {
+    nonisolated private static func coordinatedWrite(_ d: Data, to u: URL, alone: Bool) throws {
         var err: NSError?, thrown: Error?
         NSFileCoordinator().coordinate(writingItemAt: u, options: .forReplacing, error: &err) { url in
             do {
@@ -213,7 +207,7 @@ import SwiftUI
         if let e = err ?? thrown { throw e }
     }
 
-    private static func coordinatedCreate(_ dir: URL) throws {
+    nonisolated private static func coordinatedCreate(_ dir: URL) throws {
         var err: NSError?, thrown: Error?
         NSFileCoordinator().coordinate(writingItemAt: dir, options: [], error: &err) {
             do { try FileManager.default.createDirectory(at: $0, withIntermediateDirectories: true) } catch { thrown = error }
@@ -240,10 +234,10 @@ import SwiftUI
         return (changed, r["text"] as? String ?? "")
     }
 
+    /// For agents, with the core's names (sync_call.rs `status`).
     var status: [String: Any] {
-        ["enabled": enabled, "state": state.rawValue, "folder": folder?.path ?? NSNull(), "one_file": fileOnly,
-         "last_sync": lastSync.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull(),
-         "last_changes": lastChanges, "error": lastError ?? NSNull(), "files": Self.files]
+        ["enabled": enabled, "canSync": enabled && folder != nil, "state": state.rawValue, "folder": folder?.path ?? NSNull(), "fileOnly": fileOnly,
+         "lastSync": lastSync?.timeIntervalSince1970 ?? NSNull(), "lastChanges": lastChanges, "error": lastError ?? NSNull(), "files": Self.files]
     }
 }
 
@@ -261,6 +255,13 @@ extension Store {
         if names.contains("prefs.json") { LocalPrefs.shared.reload(); showPrefs() }
         if names.contains("settings.json") { reloadSharedUIState() }
         if !names.isDisjoint(with: ["strategies.json", "prefs.json"]) { options.refresh() }
+    }
+    /// prefs.json as a command of the core left it, the crypto and index feed picks followed.
+    func takePrefsFile(_ text: String) {
+        let feeds = { ["crypto.feeds", "index.feeds"].map(LocalPrefs.shared.stringMap) }
+        let was = feeds()
+        takePrefs(text)
+        if feeds() != was { feedsChanged() }
     }
     /// Takes a prefs.json text the core made and shows it.
     func takePrefs(_ text: String, only: [String]? = nil) {
@@ -296,5 +297,7 @@ extension Store {
         put(\.flags, p.stringMap("watchlist.flags"))
         put(\.screens, p.strings("screener.screens"))
         MagnetState.shared.reload()
+        showThemePicks()
+        prefsVersion += 1
     }
 }

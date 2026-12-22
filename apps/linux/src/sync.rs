@@ -43,7 +43,7 @@ fn notify(s: &Value) {
 pub fn init(state: &Shared, ui: &Rc<Ui>) {
     run(state, ui);
     glib::spawn_future_local(async move {
-        while let Ok(r) = gio::spawn_blocking(|| chartizer_ffi::call(&json!({"fn": "syncWait"}))).await {
+        while let Ok(r) = gio::spawn_blocking(|| chartizer_ffi::call(&json!({"fn": "syncWait", "localDir": local_dir()}))).await {
             show_notices(&r["notices"]);
             if r["due"].is_string() {
                 if let Some((s, u)) = crate::windows::all().into_iter().next() {

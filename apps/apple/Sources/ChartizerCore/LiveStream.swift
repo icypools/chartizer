@@ -7,6 +7,8 @@ import Foundation
 enum LiveStream {
     struct Answer: @unchecked Sendable {
         var quotes: [String: Quote] = [:]
+        /// Why a shown symbol will never have a quote.
+        var missing: [String: String] = [:]
         /// The chart symbols whose price changed, with the size traded on their stream so far.
         var charts: [String: Double] = [:]
         /// Symbol → up or down.
@@ -56,6 +58,7 @@ enum LiveStream {
         RustRoute.apply(r, brokers: true)
         var a = Answer()
         a.quotes = RustRoute.quotes(r["quotes"])
+        a.missing = r["missing"] as? [String: String] ?? [:]
         for (s, v) in (r["traded"] as? [String: Any]) ?? [:] { a.charts[s] = RustCore.num(v) ?? 0 }
         for (s, v) in (r["flash"] as? [String: String]) ?? [:] { a.flash[s] = v == "up" }
         a.style = (r["style"] as? [String: Any]).flatMap(TickFlash.Style.init)

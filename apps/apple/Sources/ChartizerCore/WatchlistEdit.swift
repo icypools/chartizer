@@ -11,6 +11,8 @@ struct ListPanel {
     /// The Portfolios list: its rows don't move.
     let readOnly: Bool
     let count: Int, emptyTitle: String, emptyText: String
+    /// What the list's + does: a list menu's item.
+    let add: (id: String, label: String)
 
     fileprivate init(_ v: [String: Any]) {
         rows = v.list("rows").map {
@@ -19,6 +21,8 @@ struct ListPanel {
         readOnly = v["readOnly"] as? Bool ?? false
         count = v["count"] as? Int ?? 0
         emptyTitle = v.text("emptyTitle"); emptyText = v.text("emptyText")
+        let a = v["add"] as? [String: Any] ?? [:]
+        add = (a.text("id"), a.text("label"))
     }
 }
 
@@ -31,7 +35,7 @@ extension Store {
     var listPanel: ListPanel {
         let l = currentList
         if let c = listPanelCache, c.list == l, c.collapsed == collapsedSections { return c.panel }
-        let p = ListPanel(listCall("listView", ["collapsed": Array(collapsedSections), "phone": !Platform.isMac]))
+        let p = ListPanel(listCall("listView", ["collapsed": Array(collapsedSections), "platform": Platform.isMac ? "mac" : "ios"]))
         listPanelCache = (l, collapsedSections, p)
         return p
     }
@@ -45,10 +49,11 @@ extension Store {
     }
 
     /// Runs a watchlist menu's item for the `about` row ("symbol"), "section" or "list": what it does is the core's
-    /// answer (list_ui.rs `run`). `openChart` goes to the chart (the phone's tab).
-    func runListItem(_ id: String, _ about: [String: Any] = [:], openChart: () -> Void = {}) {
+    /// answer (list_ui.rs `run`). `openChart` goes to the chart (the phone's tab). True: the search it came from closes.
+    @discardableResult func runListItem(_ id: String, _ about: [String: Any] = [:], openChart: () -> Void = {}) -> Bool {
         var a = about; a["id"] = id; a["charted"] = selectedSymbol ?? ""
         let r = listCall("listRun", a)
+        if let p = r["problem"] as? String { notices.problem = p }
         if let e = r["edit"] as? [String: Any] {
             if let q = r["ask"] as? [String: Any] {
                 listAsk = NameAsk(q) { [weak self] n in self?.applyListEdit(e.merging(["name": n]) { $1 }) }
@@ -64,10 +69,11 @@ extension Store {
         }
         switch panel {
         case "search": searchForCompare = false; searchText = ""; showSearch = true
-        case "portfolio": panelRequest = PanelRequest(name: "portfolio")
+        case "portfolio": openPanel("portfolio")
         case "flagColors": flagColorsShown = true
         default: break
         }
+        return r["done"] as? Bool ?? false
     }
 
     /// One of the list edits in watchlist.rs (`Lists::apply`) on the watchlists and the selection.
@@ -164,7 +170,7 @@ struct SearchHitButtons: View {
                     .accessibilityLabel(m.text("tip"))
             } else {
                 Menu {
-                    CoreMenuItems(items: m.list("items")) { store.runListItem($0, ["symbol": symbol]); onDone() }
+                    CoreMenuItems(items: m.list("items")) { if store.runListItem($0, ["symbol": symbol]) { onDone() } }
                 } label: {
                     Image(systemName: "plus").frame(width: 26, height: 22).contentShape(Rectangle())
                 }
@@ -176,7 +182,7 @@ struct SearchHitButtons: View {
                 .tip(m.text("tip"))
                 .accessibilityLabel(m.text("tip"))
             }
-            Button { if let onCompare { onCompare(symbol) } else { store.addCompare(symbol); onDone() } } label: {
+            Button { if let onCompare { onCompare(symbol) } else if store.addCompare(symbol) { onDone() } } label: {
                 Image(systemName: "plus.circle").frame(width: 26, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)

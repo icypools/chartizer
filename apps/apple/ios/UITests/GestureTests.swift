@@ -174,20 +174,30 @@ final class GestureTests: XCTestCase {
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.35)).tap()
         wait("a drawing") { ($0["drawings"] as? Int) == 1 }
         shot("trend line drawn")
-        // Long-press the line's middle: Delete.
-        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.40)).press(forDuration: 1.2)
-        shot("drawing long-press menu")
-        let del = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Delete'")).firstMatch
-        if del.waitForExistence(timeout: 3) {
-            del.tap()
-            wait("drawing deleted") { ($0["drawings"] as? Int) == 0 }
-        } else {
-            app.buttons["Remove all drawings on this symbol"].firstMatch.tap()
-            wait("drawings cleared") { ($0["drawings"] as? Int) == 0 }
-            XCTFail("No Delete item on long-press")
-        }
+        // A tap on the line's middle selects it: the bar gets Delete.
+        let del = app.buttons["Delete Drawing"].firstMatch
+        if !del.exists { chart.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.40)).tap() }
+        XCTAssertTrue(del.waitForExistence(timeout: 3), "No Delete Drawing for the selected line")
+        shot("drawing selected")
+        del.tap()
+        wait("drawing deleted") { ($0["drawings"] as? Int) == 0 }
         // Magnet back as it was.
         app.buttons["Magnet mode: snap to high, low, open or close"].firstMatch.tap()
+    }
+
+    // MARK: A long press: the crosshair, and the chart menu at it
+
+    func testCrosshairAnchorsVWAP() {
+        launch(["CHARTIZER_TAB": "chart", "CHARTIZER_SYMBOL": "AAPL"])
+        wait("bars") { ($0["bars"] as? Int ?? 0) > 50 }
+        XCTAssertTrue(chart.waitForExistence(timeout: 5))
+        let before = probe()["studies"] as? [String] ?? []
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 1)
+        shot("crosshair after a long press")
+        openChartMenu()
+        tapMenuItem("Anchor VWAP Here", prefix: true)
+        wait("a VWAP anchored at the crosshair") { ($0["studies"] as? [String] ?? []).count == before.count + 1 }
+        shot("anchored VWAP")
     }
 
     // MARK: Row 21: zoom out past a short history

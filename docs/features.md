@@ -20,8 +20,8 @@ Where each platform stands: [parity.md](parity.md).
 - Click a line on the chart (a moving average, an indicator, a compare), a volume bar, a volume profile or an
   indicator pane, or its legend line, to select it: it's drawn bolder and its legend line is outlined. Delete removes it
   (the volume and the moving averages too: they are indicators, added back from the indicator picker), Esc deselects, ⌘Z brings it back. On iPhone tap it, then Remove
-- Visual order: right-click what you want to move (a line, the volume, a profile, a legend line; long-press on
-  iPhone, the overflow menu at the crosshair on Android) → Visual Order: <it> → Bring to Front / Bring Forward / Send
+- Visual order: right-click what you want to move (a line, the volume, a profile, a legend line; on the phones the chart
+  menu while the crosshair shows) → Visual Order: <it> → Bring to Front / Bring Forward / Send
   Backward / Send to Back. Nothing under the pointer means the price. "Arrange All (Front to Back)" lists everything on the price chart front to back, grouped like the legend
   (the moving averages as one row, each indicator its own row), each with the same moves. Saved with the chart and its layouts (`get_visual_order`, `set_visual_order`)
 - The price chart is a pane like the indicator panes: move any pane up or down (legend arrows or right-click), RSI
@@ -40,6 +40,8 @@ Where each platform stands: [parity.md](parity.md).
   the same names in their type pickers
 - The Layouts menu is the core's (menus.rs `layouts`) on every platform: the layouts, Save Layout (on the built-in
   Default it names a new one), Save As…, Rename…, Revert Changes, Delete (asks first), Include Symbol and Compares
+- On the phones, press and hold the chart for the crosshair (a tap ends it); while it shows, the chart menu has what a
+  right-click has on the desktops, Anchor VWAP Here included
 - A legend line under the pointer shows its buttons: hide, move its pane, settings, remove. On the phones a tap opens
   its settings and a long press its menu. Every indicator, the volume and each compared symbol has a line
 - A legend line's menu (right-click on the desktops, long-press on the phones, also ⋮ on Android's selection bar) is the

@@ -421,6 +421,11 @@ fn wake() -> &'static Condvar {
     C.get_or_init(Condvar::new)
 }
 
+/// Whether a window with a chart in it is in front.
+pub fn front() -> bool {
+    shared().lock().unwrap_or_else(|e| e.into_inner()).windows.values().any(|w| w.visible && w.active)
+}
+
 impl Shared {
     /// What the windows that show need together; with none, the last one's symbols, asleep.
     fn join_windows(&mut self) {

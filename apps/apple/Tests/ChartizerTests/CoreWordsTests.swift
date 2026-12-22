@@ -7,7 +7,6 @@ final class CoreWordsTests: XCTestCase {
     func testEnumValues() {
         guard let e = RustCore.call("uiEnums", [:]) else { return XCTFail("no answer") }
         func eq(_ k: String, _ v: [String]) { XCTAssertEqual(e[k] as? [String], v, k) }
-        eq("DrawingTool", DrawingTool.allCases.map(\.rawValue))
         eq("ChartType", ChartType.allCases.map(\.rawValue))
         eq("AppearanceMode", AppearanceMode.allCases.map(\.rawValue))
     }

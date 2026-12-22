@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// A feed's delay (chartizer_data::index `delay_json`): the badge beside the ticker ("D", "EOD").
+struct FeedDelay {
+    let badge: String, tooltip: String, color: Color?
+    /// nil in real time.
+    init?(_ v: Any?) {
+        guard let d = v as? [String: Any] else { return nil }
+        badge = d.text("badge"); tooltip = d.text("tooltip"); color = (d["color"] as? String).map { Color(hex: $0) }
+    }
+}
+
 /// What the core knows of a symbol (names.rs, feeds.rs, chartizer_data::index): its names, its delay badge, whether it
 /// is a formula and whether its source can be picked. Kept until a quote may have brought a name or a pick changed.
 struct SymbolInfo {
@@ -9,7 +19,7 @@ struct SymbolInfo {
     /// What it is priced in, once a quote said.
     let currency: String?
     /// The badge beside the ticker ("D", "EOD"), nil in real time.
-    let delay: (badge: String, late: Bool, tooltip: String)?
+    let delay: FeedDelay?
 
     private init(_ d: [String: Any]) {
         formula = d["formula"] as? Bool ?? false
@@ -18,9 +28,7 @@ struct SymbolInfo {
         name = d["name"] as? String ?? ""
         legend = d["legend"] as? String ?? ""
         currency = d["currency"] as? String
-        delay = (d["delay"] as? [String: Any]).map {
-            ($0["badge"] as? String ?? "", $0["kind"] as? String == "delayed", $0["tooltip"] as? String ?? "")
-        }
+        delay = FeedDelay(d["delay"])
     }
 
     private static let lock = NSLock()
@@ -39,10 +47,12 @@ struct SymbolInfo {
 
 /// Small orange superscript "D" (or grey "EOD") right of a symbol name.
 struct DelayBadge: View {
-    let symbol: String
+    let delay: FeedDelay?
+    init(symbol: String) { delay = SymbolInfo.of(symbol).delay }
+    init(_ delay: FeedDelay?) { self.delay = delay }
     var body: some View {
-        if let d = SymbolInfo.of(symbol).delay {
-            Text(d.badge).foregroundStyle(d.late ? Color.mark : .secondary)
+        if let d = delay {
+            Text(d.badge).foregroundStyle(d.color ?? .secondary)
                 .font(.system(size: 8, weight: .bold))
                 .baselineOffset(6)
                 .lineLimit(1).fixedSize()
@@ -159,11 +169,13 @@ struct SearchHit: Identifiable {
     let symbol, display, name, exchange, kind: String
     /// "In your watchlists: Tech", empty when in none.
     let lists: String
+    let delay: FeedDelay?
     var id: String { symbol }
 
     init(_ d: [String: Any]) {
         symbol = d.text("symbol"); display = d.text("display"); name = d.text("name")
         exchange = d.text("exchange"); kind = d.text("kind"); lists = d.text("lists")
+        delay = FeedDelay(d["delay"])
     }
 }
 
@@ -193,7 +205,7 @@ final class SymbolSearch {
         let r = await RustData.reply("searchView", ask(online: true))
         guard !Task.isCancelled, var r else { return }
         // The keys may have moved while it was asked.
-        if let moved, let i = r.list("hits").firstIndex(where: { $0.text("symbol") == moved }) { r["pick"] = i }
+        r["pick"] = RustCore.call("searchPick", ["moved": moved ?? NSNull(), "symbols": r.list("hits").map { $0.text("symbol") }])?["pick"]
         take(r, q)
     }
 

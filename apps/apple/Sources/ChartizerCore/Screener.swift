@@ -104,6 +104,7 @@ struct ScreenerView: View {
                     timeframePicker
                     ForEach(filters, id: \.1.label) { i, f in filterRow(i, f) }
                         .onDelete { for i in $0.reversed() { desk.act("removeFilter", ["i": i]) } }
+                    noFilters
                     addFilterMenu
                 } header: { Text(SW("filters")) }
                 Section {
@@ -119,7 +120,7 @@ struct ScreenerView: View {
                 }
                 if let r = desk.table {
                     Section {
-                        ForEach(r.list("rows"), id: \.symbol) { phoneRow($0) }
+                        ForEach(r.list("rows"), id: \.symbol) { phoneRow($0, r) }
                     } header: {
                         HStack { Text(text("status")); Spacer(); watchlistMenu }
                     } footer: {
@@ -155,6 +156,7 @@ struct ScreenerView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(filters, id: \.1.label) { i, f in filterRow(i, f) }
+                        noFilters
                         HStack(spacing: 12) {
                             addFilterMenu.fixedSize()
                             Spacer()
@@ -166,7 +168,7 @@ struct ScreenerView: View {
                     }
                     .padding(.horizontal, 14)
                 }
-                .frame(maxHeight: min(CGFloat(filters.count) * 30 + 44, 290))
+                .frame(maxHeight: min(CGFloat(max(filters.count, 1)) * 30 + 44, 290))
                 HStack(spacing: 8) {
                     Button(SW(running ? "running" : "run")) { act("run") }.keyboardShortcut(.defaultAction).disabled(running)
                     if running { ProgressView().controlSize(.small) }
@@ -211,8 +213,6 @@ struct ScreenerView: View {
 
     private func screenRow(_ s: FinPage) -> some View {
         let summary = s.string("summary") ?? ""
-        // The menu's other items work on the screen they were asked on.
-        func pick(_ then: () -> Void) { act("pick", ["id": s.id, "run": false]); then() }
         return VStack(alignment: .leading, spacing: 1) {
             Text(s.string("name") ?? "").lineLimit(1)
             Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -223,11 +223,15 @@ struct ScreenerView: View {
         .help(summary)
         .listRowBackground(Capsule().fill(s.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
         .contextMenu {
-            Button(SW("runShort")) { act("pick", ["id": s.id]) }
-            Button(SW("duplicate")) { pick(duplicate) }
-            if !s.bool("builtin") {
-                Button(SW("rename")) { pick(rename) }
-                Button(SW("delete"), role: .destructive) { pick { confirmDelete = true } }
+            CoreMenuItems(items: s.v.list("menu")) { id in
+                // All but Run work on the open screen.
+                act("pick", ["id": s.id, "run": id == "run"])
+                switch id {
+                case "duplicate": duplicate()
+                case "rename": rename()
+                case "delete": confirmDelete = true
+                default: break
+                }
             }
         }
     }
@@ -246,6 +250,9 @@ struct ScreenerView: View {
                     Button { rename() } label: { Label(SW("rename"), systemImage: "pencil") }
                     Button(role: .destructive) { confirmDelete = true } label: { Label(SW("delete"), systemImage: "trash") }
                 }
+                if page.bool("canRevert") {
+                    Button { act("revert") } label: { Label(SW("revert"), systemImage: "arrow.uturn.backward") }
+                }
                 if page.bool("canReset") {
                     Button(role: .destructive) { confirmReset = true } label: { Label(SW("reset"), systemImage: "arrow.counterclockwise") }
                 }
@@ -263,6 +270,10 @@ struct ScreenerView: View {
     // MARK: Filters
 
     private var filters: [(Int, FinPage)] { Array(editor.list("filters").enumerated()).map { ($0.offset, $0.element) } }
+
+    @ViewBuilder private var noFilters: some View {
+        if filters.isEmpty { Text(SW("noFilters")).font(.callout).foregroundStyle(.secondary) }
+    }
 
     /// `[{id, label}]` as a picker's choices.
     private func choices(_ k: String) -> some View { ForEach(editor.list(k), id: \.id) { Text($0.label).tag($0.id) } }
@@ -365,13 +376,11 @@ struct ScreenerView: View {
         .disabled(!page.bool("canAdd"))
     }
 
-    @ViewBuilder private func rowMenu(_ symbol: String) -> some View {
-        Button(SW("openChart")) { open(symbol) }
-        Button(SW("compare")) { store.addCompare(symbol); dismiss() }
-        Menu(SW("addToWatchlist")) {
-            ForEach(page.list("addTo").dropFirst(), id: \.id) { l in
-                Button(l.label) { store.applyListEdit(["op": "add", "symbol": symbol, "list": l.id]) }
-            }
+    /// A match's menu (list_ui.rs, "match").
+    private func rowMenu(_ symbol: String) -> some View {
+        CoreMenuItems(items: store.listMenu("match", ["symbol": symbol])) { id in
+            store.runListItem(id, ["symbol": symbol], openChart: { dismiss() })
+            if id == "compare" { dismiss() }
         }
     }
 
@@ -381,8 +390,10 @@ struct ScreenerView: View {
     }
 
     #if os(iOS)
-    private func phoneRow(_ row: FinPage) -> some View {
-        Button { open(row.symbol) } label: {
+    /// The core's columns for a phone: the first two, then the one sorted on under its title.
+    private func phoneRow(_ row: FinPage, _ table: FinPage) -> some View {
+        let compact = table.v["compact"] as? [Int] ?? [], columns = table.list("columns")
+        return Button { open(row.symbol) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     TickerLogo(symbol: row.symbol, size: 26)
@@ -392,8 +403,13 @@ struct ScreenerView: View {
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 0) {
-                        cell(row, 0).font(.body.monospacedDigit())
-                        cell(row, 1).font(.caption.monospacedDigit())
+                        ForEach(Array(compact.enumerated()), id: \.offset) { k, i in
+                            HStack(spacing: 4) {
+                                if k > 1 { Text(columns[i].label).foregroundStyle(.secondary) }
+                                cell(row, i)
+                            }
+                            .font((k == 0 ? Font.body : .caption).monospacedDigit()).lineLimit(1)
+                        }
                     }
                 }
                 if let d = row.string("detail"), !d.isEmpty {

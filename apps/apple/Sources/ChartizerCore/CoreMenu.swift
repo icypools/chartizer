@@ -26,7 +26,7 @@ struct CoreMenuItems: View {
                     let id = it["id"] as? String ?? ""
                     if let c = it["confirm"] as? [String: String] {
                         CoreMenuConfirm.shared.pending = .init(title: c["title"] ?? "", message: c["message"] ?? "",
-                                                               button: c["button"] ?? "OK") { run(id) }
+                                                               button: c["button"] ?? W("ok")) { run(id) }
                     } else { run(id) }
                 } label: { label(it) }
                 .disabled(it["enabled"] as? Bool == false)
@@ -50,7 +50,7 @@ struct CoreMenuItems: View {
                 "portfolio": "briefcase", "calendar": "calendar", "section": "arrow.right.square",
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",
                 "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
-                "trash": "trash", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
+                "trash": "trash", "reload": "arrow.clockwise", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
                 "revert": "arrow.uturn.backward", "indicators": "function", "charts": "square.grid.2x2", "layouts": "rectangle.3.group",
                 "screener": "line.3.horizontal.decrease.circle",
                 "options": "list.bullet.rectangle", "curve": "chart.line.uptrend.xyaxis", "financials": "doc.text.magnifyingglass"][name]
@@ -87,17 +87,30 @@ extension View {
     }
 }
 
-#if os(macOS)
 /// The core's keyboard shortcuts (shortcuts.rs) by id.
 enum Shortcut {
-    private static let keys: [String: String] = {
-        let items = (RustCore.call("shortcuts", [:]) ?? [:]).list("groups").flatMap { $0.list("items") }
-        return Dictionary(items.map { ($0.text("id"), ($0["keys"] as? [String])?.first ?? "") }, uniquingKeysWith: { a, _ in a })
-    }()
-    static func key(_ id: String) -> KeyboardShortcut? {
-        let parts = (keys[id] ?? "").split(separator: "+")
-        guard parts.contains("mod"), let c = parts.last?.first else { return nil }
-        return KeyboardShortcut(KeyEquivalent(c), modifiers: parts.contains("shift") ? [.command, .shift] : .command)
+    /// The table's groups, as Help → Keyboard Shortcuts lists them.
+    static let groups = (RustCore.call("shortcuts", [:]) ?? [:]).list("groups")
+    private static let keys: [String: [KeyboardShortcut]] = Dictionary(groups.flatMap { $0.list("items") }.map {
+        ($0.text("id"), ($0["keys"] as? [String] ?? []).compactMap(shortcut))
+    }, uniquingKeysWith: { a, _ in a })
+
+    static func key(_ id: String) -> KeyboardShortcut? { keys[id]?.first }
+    /// The combinations that work beside the one the menu shows.
+    static func others(_ id: String) -> [KeyboardShortcut] { Array((keys[id] ?? []).dropFirst()) }
+    /// Whether a key press is shortcut `id`, for the lists and fields that take their own keys.
+    static func pressed(_ id: String, _ k: KeyPress) -> Bool { pressed(id, k.key, k.modifiers) }
+    static func pressed(_ id: String, _ key: KeyEquivalent, _ held: EventModifiers) -> Bool {
+        (keys[id] ?? []).contains { $0.key == key && $0.modifiers == held.intersection([.command, .shift, .option, .control]) }
+    }
+
+    private static let named: [String: KeyEquivalent] = ["return": .return, "escape": .escape, "backspace": .delete, "delete": .delete,
+                                                         "up": .upArrow, "down": .downArrow]
+    private static func shortcut(_ keys: String) -> KeyboardShortcut? {
+        let parts = keys.split(separator: "+").map(String.init)
+        guard let last = parts.last, let key = named[last] ?? last.first.map({ KeyEquivalent($0) }) else { return nil }
+        var held: EventModifiers = []
+        for (name, m) in [("mod", .command), ("shift", .shift), ("alt", .option)] as [(String, EventModifiers)] where parts.contains(name) { held.insert(m) }
+        return KeyboardShortcut(key, modifiers: held)
     }
 }
-#endif

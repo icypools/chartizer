@@ -67,9 +67,9 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "sync_now") { (_: Store, _: CommandArgs) async throws -> Any in
             guard CloudSync.shared.enabled else { throw ControlError(W("syncIsOff")) }
-            let c = CloudSync.shared.syncNow()
-            var st = CloudSync.shared.status; st["changed"] = c
-            return st
+            let c = await CloudSync.shared.syncNow()
+            if CloudSync.shared.state == .error, let e = CloudSync.shared.lastError { throw ControlError(e) }
+            return CloudSync.shared.status.merging(["changes": c]) { $1 }
         })
         c.append(AppCommand(name: "set_sync_enabled") { (_: Store, a: CommandArgs) async throws -> Any in
             CloudSync.shared.setEnabled(a.bool("enabled") ?? false)
@@ -147,7 +147,7 @@ enum AppCommands {
             // Options without a symbol: on the builder's strategy (an agent's build_strategy for another symbol with
             // open false), as the Linux and Windows windows open on it.
             if p == "options", a.optString("symbol") == nil { showOptions(s); return p }
-            s.panelRequest = PanelRequest(name: p)
+            s.openPanel(p)
             return p
         })
         c.append(AppCommand(name: "show_event_card") { (s: Store, a: CommandArgs) async throws -> Any in
@@ -160,9 +160,6 @@ enum AppCommands {
             for _ in 0..<40 where s.eventCardReply == nil { try await Task.sleep(for: .milliseconds(50)) }
             if let shown = s.eventCardReply?["shown"] { return shown }
             throw ControlError(s.eventCardReply?["missing"] ?? W("noChartForCard"))
-        })
-        c.append(AppCommand(name: "reset_to_defaults") { (s: Store, _: CommandArgs) async throws -> Any in
-            s.resetToDefaults(); return "reset"
         })
         c.append(AppCommand(name: "open_settings") { (s: Store, a: CommandArgs) async throws -> Any in
             let win = NSApp.windows.first { $0.identifier?.rawValue == "chartizer.settings" }
@@ -179,7 +176,7 @@ enum AppCommands {
     static func showOptions(_ s: Store) {
         let strategy = RustCore.call("optionsState", ["desk": s.options.id])?["strategy"] as? [String: Any]
         if let sym = strategy?["symbol"] as? String, !(strategy?["legs"] as? [Any] ?? []).isEmpty, s.selectedSymbol != sym { s.selectedSymbol = sym }
-        s.panelRequest = PanelRequest(name: "options")
+        s.openPanel("options")
     }
 
     /// Runs a command for an agent: the core checks the arguments and says who runs it; a change leaves an undo
@@ -251,7 +248,10 @@ final class ControlServer: @unchecked Sendable {
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return listenFD >= 0 }
 
-    func setEnabled(_ on: Bool) { on ? start() : stop() }
+    func setEnabled(_ on: Bool) {
+        on ? start() : stop()
+        if !on { _ = RustCore.call("controlStopped", [:]) }
+    }
 
     func start() {
         lock.lock(); defer { lock.unlock() }

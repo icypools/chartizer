@@ -92,6 +92,10 @@ struct FuturesCurveView: View {
         .onContinuousHover { phase in
             if case .active(let p) = phase { hoverX = p.x } else { hoverX = nil }
         }
+        #if os(iOS)
+        // A tap or a drag shows a contract's numbers; they stay when the finger lifts.
+        .gesture(DragGesture(minimumDistance: 0).onChanged { hoverX = $0.location.x })
+        #endif
     }
 
     /// Checkboxes on the Mac; on iOS, chips that scroll sideways, tap to show or hide.

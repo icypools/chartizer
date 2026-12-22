@@ -14,9 +14,11 @@
 //!   `remote` holds just that.
 //! - `syncPass` / `syncPassDone` (the Mac and iPhone), `syncPlaces` (the cloud folders on this computer) and
 //!   `syncFromFile` are described at their code.
-//! - `{"fn":"syncWait"}` blocks (off the UI thread) until there is something to do: `{"notices"}` of the user's files to
-//!   show, or `{"due": "saved" | "timed"}`, a pass to run: two seconds after the last save (a pass's own don't count),
-//!   and every two minutes. The app asks again after each answer.
+//! - `{"fn":"syncWait","localDir"?,"place"?}` blocks (off the UI thread) until there is something to do: `{"notices"}` of
+//!   the user's files to show, or `{"due": "saved" | "changed" | "timed"}`, a pass to run: two seconds after the last
+//!   save (a pass's own don't count), when another device's files arrive in the shared place (looked at every 5 seconds
+//!   while a window is in front; `place` on the Mac and iPhone, else the picked folder), and every two minutes. The app
+//!   asks again after each answer (`{"again"}`: nothing to do yet).
 //! - `{"fn":"syncCommit","localDir","error"?}` → status: after the `writeRemote` writes (or their error).
 //! - `{"fn":"syncExport","localDir","ownNames"?}` → `{"text"}`: "Export settings…", the files here in one document (ownNames:
 //!   the Mac and iPhone, whose settings.json has its own name).
@@ -41,6 +43,19 @@ const SETTLE: Duration = Duration::from_secs(2);
 /// A pass this often picks up what other devices saved.
 const EVERY: Duration = Duration::from_secs(120);
 
+/// The shared place is looked at this often while a window is in front.
+const LOOK: Duration = Duration::from_secs(5);
+
+/// The shared files' times when they were last looked at; None after a pass, whose own writes don't count.
+static SEEN: Mutex<Option<Vec<Option<SystemTime>>>> = Mutex::new(None);
+
+/// Whether a file in `place` (a folder, or the one file) changed since the last look.
+fn arrived(place: &Path) -> bool {
+    let names = sync::FILES.iter().map(|f| f.0).chain([sync::BUNDLE]).map(|n| place.join(n));
+    let now: Vec<_> = std::iter::once(place.to_path_buf()).filter(|p| p.is_file()).chain(names).map(|p| p.metadata().and_then(|m| m.modified()).ok()).collect();
+    SEEN.lock().ok().and_then(|mut s| s.replace(now.clone())).is_some_and(|was| was != now)
+}
+
 /// The last pass: how many saves and notices there had been when it ended (`userfile::events`), and when that was.
 static LAST_PASS: Mutex<(u64, Option<Instant>)> = Mutex::new((0, None));
 
@@ -48,10 +63,13 @@ fn pass_ended() {
     if let Ok(mut l) = LAST_PASS.lock() {
         *l = (userfile::events(), Some(Instant::now()));
     }
+    if let Ok(mut s) = SEEN.lock() {
+        *s = None;
+    }
 }
 
 /// `syncWait` (see the top).
-fn wait(settle: Duration, every: Duration) -> Value {
+fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>) -> Value {
     let mut seen = userfile::events();
     loop {
         let notices = userfile::take_notices();
@@ -73,7 +91,20 @@ fn wait(settle: Duration, every: Duration) -> Value {
             pass_ended();
             return json!({"due": "timed"});
         }
-        seen = userfile::wait(seen, left);
+        let Some(place) = place else {
+            seen = userfile::wait(seen, left);
+            continue;
+        };
+        let front = chartizer_data::stream::front();
+        if front && arrived(place) {
+            pass_ended();
+            return json!({"due": "changed"});
+        }
+        let n = userfile::wait(seen, left.min(if front { look } else { look * 6 }));
+        if n == seen && front {
+            return json!({"again": true});
+        }
+        seen = n;
     }
 }
 
@@ -165,7 +196,12 @@ fn save(dir: &Path, st: &SyncState) -> Value {
 pub fn call(v: &Value) -> Value {
     let f = v["fn"].as_str().unwrap_or("").trim_start_matches("swift.");
     if f == "syncWait" {
-        return wait(SETTLE, EVERY);
+        let picked = || {
+            let st = SyncState::load(Path::new(v["localDir"].as_str()?));
+            st.folder_with(env_dir().as_deref()).filter(|_| st.enabled)
+        };
+        let place = v["place"].as_str().map(String::from).or_else(picked).filter(|p| p.starts_with('/') || Path::new(p).is_absolute());
+        return wait(SETTLE, EVERY, LOOK, place.as_deref().map(Path::new));
     }
     if f == "syncOverlay" {
         return json!({"text": sync::overlay(v["file"].as_str().unwrap_or(""), &v["value"])});
@@ -291,7 +327,7 @@ mod tests {
         userfile::save(&file, "{}").unwrap();
         // (A test beside this one may leave a notice or save too.)
         let due = |settle, every| loop {
-            let r = wait(settle, every);
+            let r = wait(settle, every, every, None);
             if r["due"].is_string() {
                 return r["due"].clone();
             }
@@ -303,5 +339,17 @@ mod tests {
         due(still, soon);
         assert!(t.elapsed() > still, "the pass's own save starts none");
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn another_devices_file_is_seen_once() {
+        let dir = std::env::temp_dir().join(format!("chartizer-synclook-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        arrived(&dir);
+        assert!(!arrived(&dir));
+        std::fs::write(dir.join(sync::BUNDLE), "{}").unwrap();
+        assert!(arrived(&dir));
+        assert!(!arrived(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

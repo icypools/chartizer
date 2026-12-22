@@ -1,13 +1,6 @@
 import XCTest
 @testable import Chartizer
 
-final class SyncMergeTests: XCTestCase {
-    @MainActor func testDuplicateAveragesAreDropped() {
-        let list = [("a", "EMA"), ("b", "EMA"), ("c", "SMA")].compactMap { CoreRecord(["id": $0.0, "kind": $0.1, "length": 20, "colorHex": "#111"]) }
-        XCTAssertEqual(Store.dedupedAverages(list).map(\.id), ["a", "c"])
-    }
-}
-
 /// Two devices sharing one folder through CloudSync.pass, in temporary folders.
 @MainActor final class SyncPassTests: XCTestCase {
     private var root: URL!

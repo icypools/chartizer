@@ -14,6 +14,13 @@ struct GridPreset: Codable, Hashable {
     var columns = false
     var count: Int { groups.reduce(0, +) }
     static let single = GridPreset(groups: [1])
+    var json: [String: Any] { ["groups": groups, "columns": columns] }
+
+    /// Where each chart goes in `size` (layouts.rs `frames`); no shares: all even.
+    func frames(_ size: CGSize, gap: CGFloat, outer: [Double] = [], inner: [[Double]] = []) -> [CGRect] {
+        let r = RustCore.call("gridFrames", ["preset": json, "w": size.width, "h": size.height, "gap": gap, "outer": outer, "inner": inner])
+        return (r?["r"] as? [[Double]] ?? []).map { CGRect(x: $0[0], y: $0[1], width: max($0[2], 0), height: max($0[3], 0)) }
+    }
 }
 
 /// What the charts of one window follow from each other. Drawings belong to the symbol, so they show on every
@@ -36,14 +43,13 @@ struct ChartWindowState: Codable, Identifiable, Equatable {
     var sync = GridSync()
     var frame: [Double]? = nil       // x, y, width, height
     var showWatchlist = Defaults.showWatchlist
-    /// The timeframe every chart follows unless it has its own (`ownInterval`, by cell id).
+    /// The timeframe every chart follows unless it has its own (`ownInterval`: those charts, from 0).
     var sharedInterval: Interval? = nil
-    var ownInterval: Set<UUID>? = nil
+    var ownInterval: [Int]? = nil
     /// Windows that share a tab group id are tabs of one window (macOS window tabs); nil: a window of its own.
     var tabGroup: UUID? = nil
-
-    var shared: Interval { sharedInterval ?? cells.first?.interval ?? Defaults.interval }
-    func hasOwnInterval(_ k: Int) -> Bool { cellIDs.indices.contains(k) && (ownInterval?.contains(cellIDs[k]) ?? false) }
+    /// Whether this tab is the one its window shows.
+    var tabShown: Bool? = nil
 
     init(id: UUID, cell: ChartLayout) {
         self.id = id; cellIDs = [UUID()]; cells = [cell]
@@ -59,41 +65,47 @@ struct ChartWindowState: Codable, Identifiable, Equatable {
         var sharedInterval: Interval?
         var ownInterval: [Int]?
         var showWatchlist: Bool
+        var cellIDs: [UUID]
     }
     var shape: Shape {
         Shape(preset: preset, active: active, outer: outer, inner: inner, sync: sync, sharedInterval: sharedInterval,
-              ownInterval: cells.indices.filter(hasOwnInterval), showWatchlist: showWatchlist)
+              ownInterval: ownInterval, showWatchlist: showWatchlist, cellIDs: cellIDs)
     }
-    /// Takes the core's answer; a chart keeps its id (its zoom and feed go by it).
+    /// Takes the core's answer (a chart's zoom and feed go by its id in `cellIDs`).
     mutating func take(_ s: Shape, _ c: [ChartLayout]) {
-        cells = c; cellIDs = c.map(\.id)
+        cells = c; cellIDs = s.cellIDs
         preset = s.preset; active = min(s.active, c.count - 1); outer = s.outer; inner = s.inner; sync = s.sync
-        sharedInterval = s.sharedInterval; showWatchlist = s.showWatchlist
-        let own = Set((s.ownInterval ?? []).filter(c.indices.contains).map { cellIDs[$0] })
-        ownInterval = own.isEmpty ? nil : own
+        sharedInterval = s.sharedInterval; showWatchlist = s.showWatchlist; ownInterval = s.ownInterval
     }
 
     /// Cell index of group g, position k.
     func index(_ g: Int, _ k: Int) -> Int { preset.groups.prefix(g).reduce(0, +) + k }
 }
 
+/// windows.json, as the core keeps it (saved_windows.rs): the open windows in the order they opened.
 enum WindowsFile {
-    struct Contents: Codable { var windows: [ChartWindowState] }
     static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("windows.json") }
-    static func load() -> [ChartWindowState]? {
-        UserFile.read(url).flatMap { try? JSONDecoder().decode(Contents.self, from: $0) }?.windows
+    static func load() -> [ChartWindowState] {
+        let text = UserFile.read(url).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        return (RustCore.call("savedWindows", ["file": text]) ?? [:]).list("windows").compactMap { w in
+            (try? JSONSerialization.data(withJSONObject: w)).flatMap { try? JSONDecoder().decode(ChartWindowState.self, from: $0) }
+        }
     }
-    static func save(_ w: [ChartWindowState]) {
-        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let d = try? enc.encode(Contents(windows: w)) else { return }
+    static func save(_ windows: [ChartWindowState]) {
+        var text = ""
+        for w in windows {
+            guard let d = try? JSONEncoder().encode(w), let window = try? JSONSerialization.jsonObject(with: d) else { return }
+            text = RustCore.call("savedWindows", ["op": "put", "file": text, "window": window])?["text"] as? String ?? text
+        }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(d, to: url)
+        UserFile.write(Data(text.utf8), to: url)
     }
 }
 
 // MARK: - Store: windows, cells, sync
 
 extension Store {
+    /// The first window's id when none are saved (the iPhone's only one).
     static let mainWindowID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
 
     func windowIndex(_ id: UUID) -> Int? { chartWindows.firstIndex { $0.id == id } }
@@ -132,14 +144,15 @@ extension Store {
     func applyCell(_ c: ChartLayout) {
         applyingCell = true
         defer { applyingCell = false }
-        chartStyle = c.chartStyle; studies = c.studies; movingAverages = Store.dedupedAverages(c.movingAverages)
+        chartStyle = c.chartStyle; studies = c.studies; movingAverages = c.movingAverages
         hiddenSeries = Set(c.hidden); layerOrder = c.layers ?? []; volumeOn = c.volume ?? true
         let loads = c.symbol.map { $0 != selectedSymbol } ?? false || c.interval != interval
         if let cs = c.compares, cs != compareSymbols {
             compareSymbols = cs; compareBars = [:]
             if !loads { Task { await loadCompares() } }
         }
-        logScale = c.logScale; percentScale = c.percentScale; inverted = c.inverted; autoScale = c.autoScale
+        // A layout doesn't say whether a compare turned % on.
+        logScale = c.logScale; percentScale = c.percentScale; percentFromCompare = false; inverted = c.inverted; autoScale = c.autoScale
         if let s = c.symbol, s != selectedSymbol {
             // Its own bars stay up while they are loaded again.
             if let w = windowIndex(liveWindow), let f = cellFeeds[chartWindows[w].cellIDs[chartWindows[w].active]], f.symbol == s, f.interval == c.interval {
@@ -150,18 +163,17 @@ extension Store {
         interval = c.interval
     }
 
-    /// A window and its charts as the core takes them: the live one as it is now, each with its id.
+    /// A window and its charts as the core takes them: the live one as it is now.
     private func windowRequest(_ st: ChartWindowState, _ q: [String: Any]) -> (cells: [ChartLayout], request: [String: Any]) {
         var cells = st.cells, r = q
         if st.id == liveWindow, cells.indices.contains(st.active) { cells[st.active] = captureLayout(name: "", includeSymbol: true) }
-        for k in cells.indices { cells[k].id = st.cellIDs[k] }
         r["cells"] = RustCore.encoded(cells)
         r["grid"] = RustCore.encoded(st.shape)
         r["window"] = (windowIndex(st.id) ?? 0) + 1
         return (cells, r)
     }
 
-    /// What the core says about a window (window.rs: "info", "panel", "layoutMenu", "phoneMenu", "capture").
+    /// What the core says about a window (window.rs: "info", "panel", "marks", "layoutMenu", "phoneMenu", "capture").
     func readWindow(_ op: String, _ args: [String: Any] = [:], in id: UUID? = nil) -> Any? {
         guard let st = chartWindows.first(where: { $0.id == id ?? liveWindow }) else { return nil }
         var q = args
@@ -199,10 +211,13 @@ extension Store {
         if !applyingCell { editWindow(["op": "follow"]) }
     }
 
-    func setShares(window: UUID, outer: [Double]? = nil, inner: (Int, [Double])? = nil) {
+    /// A divider dragged ("gridDrag") or double-clicked ("gridEven"): the charts' shares as the core moves them.
+    func setShares(_ fn: String, window: UUID, divider: [String: Int], _ more: [String: Any] = [:]) {
         guard let w = windowIndex(window) else { return }
-        if let o = outer { chartWindows[w].outer = o }
-        if let (g, v) = inner, chartWindows[w].inner.indices.contains(g) { chartWindows[w].inner[g] = v }
+        let st = chartWindows[w]
+        let a: [String: Any] = ["preset": st.preset.json, "outer": st.outer, "inner": st.inner, "divider": divider]
+        guard let r = RustCore.call(fn, a.merging(more) { $1 }), let outer = r["outer"] as? [Double], let inner = r["inner"] as? [[Double]] else { return }
+        chartWindows[w].outer = outer; chartWindows[w].inner = inner
         scheduleGridSave()
     }
 
@@ -253,28 +268,28 @@ extension Store {
         return id
     }
 
+    /// A closed window is forgotten, unless it was the last one: that opens again.
     func windowClosed(_ id: UUID) {
-        guard id != Store.mainWindowID, !terminating, let w = windowIndex(id) else { return }
-        if liveWindow == id, let m = windowIndex(Store.mainWindowID) {
-            liveWindow = Store.mainWindowID
-            applyCell(chartWindows[m].cells[chartWindows[m].active])
+        guard !terminating, chartWindows.count > 1, let w = windowIndex(id) else { return }
+        chartWindows.remove(at: w)
+        if liveWindow == id {
+            liveWindow = chartWindows[0].id
+            applyCell(chartWindows[0].cells[chartWindows[0].active])
         }
-        if let w2 = windowIndex(id) { chartWindows.remove(at: w2) } else { _ = w }
         scheduleGridSave()
     }
 
     func loadGrid() {
-        chartWindows = WindowsFile.load() ?? []
-        chartWindows.removeAll { $0.cells.isEmpty || $0.cells.count != $0.cellIDs.count }
-        if let m = windowIndex(Store.mainWindowID) {
-            // The main window's active chart was saved in its cell; settings.json holds whichever chart was live.
-            let c = chartWindows[m].cells[min(chartWindows[m].active, chartWindows[m].cells.count - 1)]
+        chartWindows = WindowsFile.load().filter { $0.cells.indices.contains($0.active) && $0.cells.count == $0.cellIDs.count }
+        if let first = chartWindows.first {
+            // Its active chart was saved in its cell; settings.json holds whichever chart was live.
+            liveWindow = first.id
+            let c = first.cells[first.active]
             if c.symbol != nil { applyCell(c) }
         } else {
-            chartWindows.insert(ChartWindowState(id: Store.mainWindowID, cell: captureLayout(name: "", includeSymbol: true)), at: 0)
+            ensureWindow(liveWindow)
         }
-        liveWindow = Store.mainWindowID
-        // Debug: CHARTIZER_GRID=4x4 (rows x columns) fills the main window from the shown watchlist; CHARTIZER_GRID_SIZES
+        // Debug: CHARTIZER_GRID=4x4 (rows x columns) fills the first window from the shown watchlist; CHARTIZER_GRID_SIZES
         // moves the dividers.
         let env = ProcessInfo.processInfo.environment
         if let g = env["CHARTIZER_GRID"] {
@@ -310,68 +325,63 @@ struct ChartGridView: View {
     var body: some View {
         if let st = store.chartWindows.first(where: { $0.id == windowID }) {
             GeometryReader { geo in
-                let outerLen = st.preset.columns ? geo.size.width : geo.size.height
-                let o = normalized(st.outer, st.preset.groups.count)
-                stack(st.preset.columns) {
-                    ForEach(st.preset.groups.indices, id: \.self) { g in
-                        let inner = normalized(st.inner.indices.contains(g) ? st.inner[g] : [], st.preset.groups[g])
-                        let len = max(outerLen * o[g] - (g > 0 ? 1 : 0), 20)
-                        if g > 0 {
-                            GridDivider(vertical: st.preset.columns) { d in
-                                store.setShares(window: windowID, outer: moved(o, at: g, by: d / max(outerLen, 1)))
-                            } onEven: {
-                                store.setShares(window: windowID, outer: normalized([], o.count))
-                            }
+                let frames = st.preset.frames(geo.size, gap: Self.gap, outer: st.outer, inner: st.inner)
+                // The charts with a timeframe of their own (window.rs `marks`).
+                let marks = st.cells.count > 1 ? store.readWindow("marks", in: windowID) as? [Any] ?? [] : []
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(zip(st.cellIDs.indices, frames)), id: \.0) { i, f in
+                        GridCellView(windowID: windowID, index: i, cellID: st.cellIDs[i], multi: st.cells.count > 1,
+                                     syncFlags: st.sync, mark: marks[safe: i] as? [String: Any], live: sync)
+                            .frame(width: f.width, height: f.height).offset(x: f.minX, y: f.minY)
+                    }
+                    ForEach(dividers(st, frames, geo.size)) { d in
+                        GridDivider(vertical: d.line.width < d.line.height) { delta in
+                            store.setShares("gridDrag", window: windowID, divider: d.divider,
+                                            ["delta": delta, "w": geo.size.width, "h": geo.size.height, "gap": Self.gap])
+                        } onEven: {
+                            store.setShares("gridEven", window: windowID, divider: d.divider)
                         }
-                        GeometryReader { gg in
-                            let innerLen = st.preset.columns ? gg.size.height : gg.size.width
-                            stack(!st.preset.columns) {
-                                ForEach(0..<st.preset.groups[g], id: \.self) { k in
-                                    let i = st.index(g, k)
-                                    if k > 0 {
-                                        GridDivider(vertical: !st.preset.columns) { d in
-                                            store.setShares(window: windowID, inner: (g, moved(inner, at: k, by: d / max(innerLen, 1))))
-                                        } onEven: {
-                                            store.setShares(window: windowID, inner: (g, normalized([], inner.count)))
-                                        }
-                                    }
-                                    GridCellView(windowID: windowID, index: i, cellID: st.cellIDs[i], multi: st.cells.count > 1,
-                                                 syncFlags: st.sync, live: sync)
-                                        .frame(width: st.preset.columns ? nil : max(innerLen * inner[k] - (k > 0 ? 1 : 0), 20),
-                                               height: st.preset.columns ? max(innerLen * inner[k] - (k > 0 ? 1 : 0), 20) : nil)
-                                }
-                            }
-                        }
-                        .frame(width: st.preset.columns ? len : nil, height: st.preset.columns ? nil : len)
+                        .frame(width: d.line.width, height: d.line.height).offset(x: d.line.minX, y: d.line.minY)
                     }
                 }
             }
         }
     }
 
-    @ViewBuilder private func stack<C: View>(_ horizontal: Bool, @ViewBuilder _ c: () -> C) -> some View {
-        if horizontal { HStack(spacing: 0, content: c) } else { VStack(spacing: 0, content: c) }
-    }
+    private static let gap: CGFloat = 1
 
-    /// Shares that fit `n` items and sum to 1; even when missing or mismatched (layouts.rs `swift_normalized`).
-    static func normalized(_ v: [Double], _ n: Int) -> [Double] {
-        (RustCore.call("gridNormalized", ["v": v.map(RustCore.hex), "n": n])?["r"] as? [Any])?.compactMap(RustCore.num)
-            ?? Array(repeating: 1 / Double(n), count: n)
+    /// The lines between the charts, each before the chart it is named by (layouts.rs `GridDivider`; group -1: between
+    /// the rows or columns).
+    private struct Line: Identifiable {
+        let group: Int, index: Int, line: CGRect
+        var id: [Int] { [group, index] }
+        var divider: [String: Int] { ["group": group, "index": index] }
     }
-
-    /// Moves the divider before item `k` by `d` (a share of the whole), keeping both sides at least 8% (layouts.rs).
-    static func moved(_ v: [Double], at k: Int, by d: Double) -> [Double] {
-        (RustCore.call("gridMoved", ["v": v.map(RustCore.hex), "k": k, "d": RustCore.hex(d)])?["r"] as? [Any])?.compactMap(RustCore.num) ?? v
+    private func dividers(_ st: ChartWindowState, _ frames: [CGRect], _ size: CGSize) -> [Line] {
+        guard frames.count == st.preset.count else { return [] }
+        let gap = Self.gap
+        return st.preset.groups.indices.flatMap { g in
+            (0..<st.preset.groups[g]).flatMap { k -> [Line] in
+                let f = frames[st.index(g, k)], columns = st.preset.columns
+                let left = CGRect(x: f.minX - gap, y: f.minY, width: gap, height: f.height), above = CGRect(x: f.minX, y: f.minY - gap, width: f.width, height: gap)
+                var out: [Line] = []
+                if k > 0 { out.append(Line(group: g, index: k, line: columns ? above : left)) }
+                if k == 0, g > 0 {
+                    out.append(Line(group: -1, index: g, line: columns ? CGRect(x: left.minX, y: 0, width: gap, height: size.height)
+                                                                        : CGRect(x: 0, y: above.minY, width: size.width, height: gap)))
+                }
+                return out
+            }
+        }
     }
-    private func normalized(_ v: [Double], _ n: Int) -> [Double] { Self.normalized(v, n) }
-    private func moved(_ v: [Double], at k: Int, by d: Double) -> [Double] { Self.moved(v, at: k, by: d) }
 }
 
 /// Reads the live chart's bars with their newest bar's moves (Store.live), so only what it builds redraws on a tick.
 private struct LiveBarsReader<Content: View>: View {
-    let live: LiveBars
+    let live: LiveBars?
+    let bars: [Bar]
     @ViewBuilder let content: ([Bar]) -> Content
-    var body: some View { content(live.bars) }
+    var body: some View { content(live?.bars ?? bars) }
 }
 
 /// Crosshair and visible-range sharing between the charts of one window (not saved).
@@ -449,54 +459,39 @@ struct GridCellView: View {
     let cellID: UUID
     let multi: Bool
     let syncFlags: GridSync
+    /// The pin of a chart with its own timeframe: its label, tooltip and the way back.
+    let mark: [String: Any]?
     let live: GridLiveSync
 
     var body: some View {
         let isLive = store.isLive(windowID, index)
         let st = store.chartWindows.first(where: { $0.id == windowID })
         let isActive = st?.active == index
-        let own = st?.hasOwnInterval(index) ?? false
-        let cell = store.chartWindows.first(where: { $0.id == windowID }).flatMap { $0.cells.indices.contains(index) ? $0.cells[index] : nil }
+        let cell = st?.cells[safe: index]
         let feed = store.feed(cellID)
-        let sym = isLive ? (store.barsSymbol ?? "") : feed.symbol
-        let iv = isLive ? (store.barsInterval ?? store.interval) : (feed.interval ?? cell?.interval ?? store.interval)
+        // What its bars are of; without bars, what it loads (the core draws why there is nothing yet).
+        let empty = isLive ? store.bars.isEmpty : feed.bars.isEmpty
+        let sym = (isLive ? (empty ? store.selectedSymbol : store.barsSymbol) : (empty ? cell?.symbol : feed.symbol)) ?? ""
+        let iv = (isLive ? (empty ? nil : store.barsInterval) : (empty ? cell?.interval : feed.interval)) ?? store.interval
         let bars = isLive ? store.bars : RustCore.liveStep(last: feed.bars.last, symbol: sym, interval: iv, quote: store.cell(sym).quote, eth: store.extendedHours).on(feed.bars)
-        ZStack(alignment: .topLeading) {
-            if bars.isEmpty {
-                let err = isLive ? store.error : feed.error, busy = isLive ? store.loading : feed.loading
-                Group {
-                    if let e = err { ContentUnavailableView(W("couldntLoad"), systemImage: "wifi.exclamationmark", description: Text(e)) }
-                    else if busy { ProgressView() }
-                    else { ContentUnavailableView(W("typeASymbol"), systemImage: "chart.xyaxis.line") }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Group {
-                    if isLive {
-                        LiveBarsReader(live: store.live) { b in chart(isLive: true, cell: cell, feed: feed, sym: sym, iv: iv, bars: b) }
-                    } else {
-                        chart(isLive: false, cell: cell, feed: feed, sym: sym, iv: iv, bars: bars)
-                    }
-                }
-                .id("\(cellID)-\(sym)-\(iv.rawValue)")
-            }
-        }
+        // The same view live or not, so a menu opened on another chart still runs on it once it is the live one.
+        LiveBarsReader(live: isLive ? store.live : nil, bars: bars) { b in chart(isLive: isLive, cell: cell, feed: feed, sym: sym, iv: iv, bars: b) }
+            .id("\(cellID)-\(sym)-\(iv.rawValue)")
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { cellFrame = $0 }
         .overlay(alignment: .bottomLeading) {
             // Name of the chart in the corner (the live one has the top bar), and a mark on charts with their own
             // timeframe: click or right-click it to go back to the window's shared timeframe.
-            if multi && (!isLive || own) {
+            if multi && (!isLive || mark != nil) {
                 HStack(spacing: 4) {
                     if !isLive { Text(SymbolMap.display(sym)).foregroundStyle(.secondary) }
-                    if own {
-                        Button { store.editWindow(["op": "interval", "cell": index], in: windowID) } label: {
-                            HStack(spacing: 2) { Image(systemName: "pin.fill").imageScale(.small); Text(iv.rawValue) }
+                    if let mark {
+                        let back: () -> Void = { _ = store.editWindow(["op": "interval", "cell": index], in: windowID) }
+                        Button(action: back) {
+                            HStack(spacing: 2) { Image(systemName: "pin.fill").imageScale(.small); Text(mark.text("label")) }
                         }
                         .buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                        .help(W("ownTimeframe", st?.shared.rawValue ?? ""))
-                        .contextMenu {
-                            Button(W("useSharedTimeframe", st?.shared.rawValue ?? "")) { store.editWindow(["op": "interval", "cell": index], in: windowID) }
-                        }
+                        .help(mark.text("tooltip"))
+                        .contextMenu { Button(mark.text("item"), action: back) }
                     } else {
                         Text(iv.rawValue).foregroundStyle(.secondary)
                     }
@@ -528,7 +523,7 @@ struct GridCellView: View {
         let cmpBars = isLive ? store.compareBars : feed.compareBars
         let sync = multi
         return ChartView(
-            symbol: sym, bars: bars, interval: iv,
+            symbol: sym, bars: bars, loadError: isLive ? store.error : feed.error, interval: iv,
             averages: isLive ? store.movingAverages : (cell?.movingAverages ?? []),
             volume: isLive ? store.volumeOn : (cell?.volume ?? true),
             events: store.showEvents ? (isLive ? store.events : feed.events) : [],
@@ -541,13 +536,15 @@ struct GridCellView: View {
             activeTool: isLive ? store.activeTool : nil,
             onDrawing: isLive ? store.keepDrawing : { _ in },
             onToolFinished: { store.activeTool = nil },
-            onSetAutoScale: { v in if isLive { store.autoScale = v } },
+            // Asked when they run: a menu's item makes its chart the live one first.
+            onSetAutoScale: { v in if store.isLive(windowID, index) { store.autoScale = v } },
             hidden: isLive ? store.hiddenSeries : Set(cell?.hidden ?? []),
             studies: isLive ? store.studies : (cell?.studies ?? []),
             layers: isLive ? store.layerOrder : (cell?.layers ?? []),
             style: isLive ? store.chartStyle : (cell?.chartStyle ?? Defaults.chartStyle),
             paneEditable: isLive,
-            onPane: { id, h, k in if isLive { store.setPane(id, height: h, scale: k) } },
+            onActivate: { store.activate(window: windowID, cell: index) },
+            onPane: { id, h, k in if store.isLive(windowID, index) { store.setPane(id, height: h, scale: k) } },
             syncTime: sync && syncFlags.crosshair && live.crossSource != index ? live.crossTime : nil,
             onHoverTime: sync && syncFlags.crosshair ? { t in
                 if t != nil || live.crossSource == index { live.crossTime = t; live.crossSource = t == nil ? nil : index }
@@ -672,23 +669,8 @@ struct GridIcon: View {
     var selected = false
     var body: some View {
         GeometryReader { g in
-            let groups = preset.groups
-            Path { p in
-                let w = g.size.width, h = g.size.height
-                for (gi, n) in groups.enumerated() {
-                    for k in 0..<n {
-                        let r: CGRect
-                        if preset.columns {
-                            let cw = w / CGFloat(groups.count), ch = h / CGFloat(n)
-                            r = CGRect(x: CGFloat(gi) * cw, y: CGFloat(k) * ch, width: cw, height: ch)
-                        } else {
-                            let rh = h / CGFloat(groups.count), cw = w / CGFloat(n)
-                            r = CGRect(x: CGFloat(k) * cw, y: CGFloat(gi) * rh, width: cw, height: rh)
-                        }
-                        p.addRect(r.insetBy(dx: 1, dy: 1))
-                    }
-                }
-            }
+            Path { p in p.addRects(preset.frames(CGSize(width: g.size.width - 2, height: g.size.height - 2), gap: 2)) }
+            .offset(x: 1, y: 1)
             .stroke(selected ? Color.accentColor : Color.secondary, lineWidth: selected ? 1.6 : 1)
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
@@ -736,12 +718,18 @@ struct WindowTracker: NSViewRepresentable {
 
     /// Records which windows are tabs of one another (the user can drag tabs in and out), for windows.json.
     @MainActor static func syncTabGroups(_ store: Store) {
+        // At launch, not before every window is back: until then the saved groups are what they join by.
+        guard store.chartWindows.allSatisfy({ nsWindow($0.id) != nil }) else { return }
         var changed = false
         for (id, box) in registry {
             guard let w = box.w, let i = store.windowIndex(id) else { continue }
             let mates = (w.tabbedWindows ?? []).compactMap { Self.id(of: $0) }
             let group: UUID? = mates.count > 1 ? mates.min { $0.uuidString < $1.uuidString } : nil
-            if store.chartWindows[i].tabGroup != group { store.chartWindows[i].tabGroup = group; changed = true }
+            let shown: Bool? = group == nil ? nil : w.tabGroup?.selectedWindow === w
+            if store.chartWindows[i].tabGroup != group || store.chartWindows[i].tabShown != shown {
+                store.chartWindows[i].tabGroup = group; store.chartWindows[i].tabShown = shown
+                changed = true
+            }
         }
         if changed { store.scheduleGridSave() }
     }
@@ -768,6 +756,10 @@ struct WindowTracker: NSViewRepresentable {
             if let pid = parentID, let parent = WindowTracker.nsWindow(pid), parent !== w {
                 parent.addTabbedWindow(w, ordered: .above)
                 if store.pendingTabParent.isEmpty, saved == nil { w.makeKeyAndOrderFront(nil) }
+                // The tab that was in front at quit is in front again.
+                if saved != nil, let front = store.chartWindows.first(where: { $0.tabGroup == saved && $0.tabShown == true }).flatMap({ WindowTracker.nsWindow($0.id) }) {
+                    parent.tabGroup?.selectedWindow = front
+                }
                 DispatchQueue.main.async { WindowTracker.syncTabGroups(store) }
             }
             if let i = store.windowIndex(id), let f = store.chartWindows[i].frame, f.count == 4 {
@@ -776,7 +768,7 @@ struct WindowTracker: NSViewRepresentable {
                 w.setFrameUsingName("ChartizerMain")     // where earlier versions kept the main window
             }
             let nc = NotificationCenter.default
-            let save: (Notification) -> Void = { [weak w] _ in
+            let save: @Sendable (Notification) -> Void = { [weak w] _ in
                 MainActor.assumeIsolated {
                     guard let w, let i = store.windowIndex(id) else { return }
                     let f = w.frame

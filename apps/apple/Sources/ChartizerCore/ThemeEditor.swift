@@ -10,6 +10,8 @@ struct ThemeEditor: View {
     @StateVar private var variant = 0          // 0 light, 1 dark
     @StateVar private var exporting = false
     @StateVar private var exportDoc: SettingsDocument?
+    /// Whether the last export was saved.
+    @StateVar private var exported: Bool?
     @StateVar private var confirmDelete = false
     @StateVar private var confirmReset = false
     /// Appearance before editing switched it to show the variant being edited; put back when the editor closes.
@@ -58,8 +60,13 @@ struct ThemeEditor: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 colorRows()
                 Toggle(CustomTheme.word("monospaced"), isOn: Binding(get: { shown["monospaced"] as? Bool == true }, set: { edit("themeSetMonospaced", ["dark": variant == 1, "on": $0]) }))
+                if let exported {
+                    Text(CustomTheme.word(exported ? "exported" : "saveFailed")).font(.caption).foregroundStyle(exported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+                }
             }
-            .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.name) { _ in }
+            .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.name) { r in
+                if case .success = r { exported = true } else { exported = false }
+            }
             .confirmationDialog(CustomTheme.word("deleteTitle", name: t.name), isPresented: $confirmDelete) {
                 Button(CustomTheme.word("deleteButton"), role: .destructive) { edit("themeDelete"); done() }
             } message: { Text(CustomTheme.word("deleteBody")) }

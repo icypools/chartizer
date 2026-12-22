@@ -12,6 +12,8 @@ struct SyncSettingsSection: View {
     enum Ask { case settings, folder, syncFile }
     @StateVar private var ask = Ask.settings
     @StateVar private var exportDoc: SettingsDocument?
+    /// What came of the last export or import.
+    @StateVar private var result: (text: String, failed: Bool)?
 
     var body: some View {
         Toggle(CoreSettings.sync("on"), isOn: $on)
@@ -21,25 +23,37 @@ struct SyncSettingsSection: View {
             }
             .help(CoreSettings.sync("footer"))
         if on { placeRow }
-        if on { Text(status).font(.caption).foregroundStyle(.secondary) }
+        if on {
+            HStack {
+                Text(status).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button(CoreSettings.sync("now")) { Task { await CloudSync.shared.syncNow(); refresh() } }.disabled(CloudSync.shared.folder == nil)
+            }
+        }
         HStack {
             Button(CoreSettings.sync("export")) {
-                if let d = try? CloudSync.shared.exportBundle() { exportDoc = SettingsDocument(data: d); ask = .settings; exporting = true }
+                do { exportDoc = SettingsDocument(data: try CloudSync.shared.exportBundle()); ask = .settings; exporting = true }
+                catch { result = (CoreSettings.sync("exportFailed"), true) }
             }
             Button(CoreSettings.sync("import")) { ask = .settings; importing = true }
         }
         .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: ask == .syncFile ? CloudSync.bundle : CoreSettings.sync("fileName")) { r in
-            if ask == .syncFile, case .success(let u) = r { CloudSync.shared.setPlace(u); refresh() }
+            switch r {
+            case .success(let u):
+                if ask == .syncFile { CloudSync.shared.setPlace(u); refresh() } else { result = (CoreSettings.sync("exported"), false) }
+            case .failure: result = (CoreSettings.sync("exportFailed"), true)
+            }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [ask == .folder ? .folder : .json]) { r in
             guard case .success(let u) = r else { return }
             guard ask == .settings else { CloudSync.shared.setPlace(u); refresh(); return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
-            if let d = try? Data(contentsOf: u) {
-                do { status = try CloudSync.shared.importBundle(d).text }
-                catch { status = error.localizedDescription }
-            }
+            guard let d = try? Data(contentsOf: u) else { result = (CoreSettings.sync("importFailed"), true); return }
+            do { result = (try CloudSync.shared.importBundle(d).text, false) }
+            catch { result = (error.localizedDescription, true) }
         }
+        if let result { Text(result.text).font(.caption).foregroundStyle(result.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)) }
+        Text(CoreSettings.sync("fileFooter")).font(.caption).foregroundStyle(.secondary)
         .onAppear(perform: refresh)
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(3)); refresh() } }
     }

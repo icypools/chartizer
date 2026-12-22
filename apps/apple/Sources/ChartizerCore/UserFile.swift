@@ -23,48 +23,102 @@ enum UserFile {
         RustCore.answer("userFileSave", ["path": url.path, "text": String(decoding: d, as: UTF8.self)])["error"] == nil
     }
 
-    /// What happened to the user's files since the last call (a damaged file moved aside, a save that failed).
-    /// Waits for them on a thread of its own (the core's `syncWait`, which also answers when a sync is due: none then).
-    static func notices() async -> [String] {
+    /// Waits (on a thread of its own) for the core's `syncWait`: what happened to the user's files since the last call (a
+    /// damaged file moved aside, a save that failed), or that a sync is due.
+    static func wait(place: String?) async -> (notices: [String], due: Bool) {
         await withCheckedContinuation { c in
-            DispatchQueue.global(qos: .utility).async { c.resume(returning: RustCore.call("syncWait", [:])?["notices"] as? [String] ?? []) }
+            DispatchQueue.global(qos: .utility).async {
+                let r = RustCore.call("syncWait", ["place": place ?? NSNull()])
+                c.resume(returning: (r?["notices"] as? [String] ?? [], r?["due"] != nil))
+            }
         }
     }
 }
 
-/// Shows `UserFile.notices` as they come, in a banner over the top of the window that
-/// stays until closed. A banner rather than an alert: nothing is presented (no presentation modifier on the root
-/// view, whose menus and sheets stay as they were) until there is something to say.
-struct UserFileNotices: ViewModifier {
-    @StateVar private var shown: [String] = []
+/// What the app has to say over the top of the live window: what happened to the user's files, a compare the core
+/// refused, a broker's sign-in that has ended. One for the app, whichever windows are open.
+@MainActor @Observable
+final class NoticeBoard {
+    var files: [String] = []
+    var problem: String?
+    /// The core's `brokerPrompt`: which broker, what to say.
+    private(set) var broker: [String: Any]?
+    private(set) var steps = BrokerSteps()
+    @ObservationIgnored private var started = false
 
-    func body(content: Content) -> some View {
-        content
-            .task {
-                while !Task.isCancelled {
-                    shown += await UserFile.notices()
+    /// Starts waiting for notices and for the syncs that are due, and the brokers' keep-alive.
+    func start() {
+        guard !started else { return }
+        started = true
+        BrokerHub.shared.startKeepAlive()
+        NotificationCenter.default.addObserver(forName: BrokerHub.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.refreshBroker() }
+        }
+        Task {
+            while true {
+                let r = await UserFile.wait(place: CloudSync.shared.watched)
+                if !r.notices.isEmpty { files += r.notices }
+                if r.due, CloudSync.shared.enabled { await CloudSync.shared.syncNow() }
+            }
+        }
+        Task {
+            while true { try? await Task.sleep(for: .seconds(refreshBroker())) }
+        }
+    }
+
+    /// Asks the core for the prompt; the seconds until it is to be asked again.
+    @discardableResult func refreshBroker() -> Double {
+        let r = BrokerHub.shared.ask("brokerPrompt")
+        let p = r["prompt"] as? [String: Any]
+        if p?.text("broker") != broker?.text("broker") { steps = BrokerSteps() }
+        if (p as NSDictionary?) != (broker as NSDictionary?) { broker = p }
+        return r["nextPoll"] as? Double ?? 3
+    }
+}
+
+/// The notices, one under the other, each until it is closed. Banners rather than alerts: nothing is presented (the
+/// root view's menus and sheets stay as they were).
+struct Notices: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let n = store.notices
+        VStack(spacing: 8) {
+            if !n.files.isEmpty {
+                NoticeBanner { n.files = [] } content: {
+                    Text(W("yourFiles")).font(.headline)
+                    Text(n.files.joined(separator: "\n\n")).font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .overlay(alignment: .top) {
-                if !shown.isEmpty {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(W("yourFiles")).font(.headline)
-                            Text(shown.joined(separator: "\n\n")).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Button { shown = [] } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(W("close"))
-                    }
-                    .padding(12)
-                    .frame(maxWidth: 520)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .shadow(radius: 6)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                }
+            if let p = n.problem {
+                NoticeBanner { n.problem = nil } content: { Text(p).font(.callout).fixedSize(horizontal: false, vertical: true) }
             }
+            if let p = n.broker { BrokerPrompt(prompt: p, steps: n.steps) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+    }
+}
+
+struct NoticeBanner<Content: View>: View {
+    var icon = "exclamationmark.triangle.fill"
+    var closeHelp = W("close")
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon).foregroundStyle(Color.warn)
+            VStack(alignment: .leading, spacing: 6) { content }
+            Spacer(minLength: 0)
+            Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(W("close"))
+                .tip(closeHelp)
+        }
+        .padding(12)
+        .frame(maxWidth: 520)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .shadow(radius: 6)
     }
 }

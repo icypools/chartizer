@@ -4,7 +4,7 @@ import SwiftUI
 /// price, the day's change ("+2.75%", "0.00%" when it rounds to nothing), the top quote's "+9.03 (+2.75%)", and the
 /// pre-market, after-hours or overnight price with its own move.
 struct QuoteText: Equatable {
-    var price = "–", change = "", move = ""
+    var price = "—", change = "", move = ""
     /// 1 up, -1 down, 0 flat.
     var dir = 0
     var extLabel: String?, extPrice: String?, extChange: String?
@@ -40,12 +40,15 @@ final class QuoteTextCache: @unchecked Sendable {
 }
 
 extension Color {
-    /// The core's green and red for a move, the orange of small marks and the yellow of a star (format.rs `move_colors`).
-    static let up = moveColor("up"), down = moveColor("down"), mark = moveColor("mark"), star = moveColor("star")
-    private static func moveColor(_ k: String) -> Color { Color(hex: RustCore.call("moveColors", [:])?[k] as? String ?? "#787B86") }
+    private static let moves = RustCore.call("moveColors", [:]) ?? [:]
+    /// The core's green and red for a move, the orange of small marks and of what needs a look, and the yellow of a star
+    /// (format.rs `move_colors`).
+    static let up = Color(hex: moves.text("up")), down = Color(hex: moves.text("down")), mark = Color(hex: moves.text("mark"))
+    static let warn = Color(hex: moves.text("warn")), star = Color(hex: moves.text("star"))
+    private static let flat = (moves["flat"] as? [String: String] ?? [:]).mapValues { Color(hex: $0) }
 
-    /// A move's color: the up green, the down red, or the secondary color when flat.
+    /// A move's color: the up green, the down red, or the theme's grey when flat.
     static func move(_ dir: Int) -> Color {
-        dir > 0 ? Color.up : dir < 0 ? Color.down : .secondary
+        dir > 0 ? up : dir < 0 ? down : flat[ThemeState.shared.current.dark ? "dark" : "light"] ?? .secondary
     }
 }

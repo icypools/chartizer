@@ -1,29 +1,14 @@
 import SwiftUI
 
-/// The chart's time zone setting (timezones.rs): "exchange", "utc", "local" or any IANA zone id ("Europe/London").
-enum ChartTimeZone {
-    /// The setting's name in menus: "Exchange (New York, UTC−5)", "UTC", "Local (Berlin, UTC+1)", "Tokyo (UTC+9)".
-    static func title(_ setting: String, symbol: String) -> String { RustCore.string("tzTitle", ["setting": setting, "symbol": symbol]) ?? setting }
-
-    /// Zones picked from the list lately, newest first (prefs "chart.timeZoneRecents").
-    static var recents: [String] { LocalPrefs.shared.strings("chart.timeZoneRecents") }
-    static func noteRecent(_ id: String) {
-        guard let r = RustCore.r("tzRecent", ["recents": recents, "id": id]) as? [String], r != recents else { return }
-        LocalPrefs.shared.set(r, forKey: "chart.timeZoneRecents")
-    }
-}
-
-/// Exchange, UTC, Local, recent zones, and every zone with a search field.
+/// Exchange, UTC, Local, recent zones, and every zone with a search field (timezones.rs `picker`).
 struct TimeZonePicker: View {
     @Environment(Store.self) private var store
-    var symbol: String
     var onDone: () -> Void = {}
     @StateVar private var query = ""
 
     private func row(_ setting: String, _ title: String) -> some View {
         Button {
-            store.chartTimeZone = setting
-            ChartTimeZone.noteRecent(setting)
+            store.edit(["cmd": "applyPrefs", "prefs": ["chart.timeZone": setting]])
             onDone()
         } label: {
             HStack {
@@ -43,7 +28,7 @@ struct TimeZonePicker: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #endif
-            let p = RustCore.call("tzPicker", ["query": query, "recents": ChartTimeZone.recents, "symbol": symbol]) ?? [:]
+            let p = store.chartAnswer(["cmd": "choices", "query": query])["timeZones"] as? [String: Any] ?? [:]
             List {
                 ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, part in
                     Section {
@@ -65,7 +50,6 @@ struct TimeZonePicker: View {
 /// The chart's time zone in the time axis corner; a click (tap) opens the picker.
 struct TimeZoneCornerButton: View {
     @Environment(Store.self) private var store
-    var symbol: String
     var color: Color
     /// Its texts (legend_rows.rs `zone_corner`).
     let texts: [String: Any]
@@ -89,13 +73,13 @@ struct TimeZoneCornerButton: View {
         .popover(isPresented: $show) {
             #if os(iOS)
             NavigationStack {
-                TimeZonePicker(symbol: symbol, onDone: { show = false }).padding(.horizontal)
+                TimeZonePicker(onDone: { show = false }).padding(.horizontal)
                     .navigationTitle(W("timeZone")).navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button(W("done")) { show = false } }
             }
             .environment(store)
             #else
-            TimeZonePicker(symbol: symbol, onDone: { show = false }).frame(width: 340, height: 440).environment(store)
+            TimeZonePicker(onDone: { show = false }).frame(width: 340, height: 440).environment(store)
             #endif
         }
     }
@@ -108,18 +92,19 @@ struct TimeZoneSettingRow: View {
     var label = W("timeZone")
     @StateVar private var show = false
     var body: some View {
-        let sym = store.selectedSymbol ?? ""
+        let _ = store.chartTimeZone
+        let title = store.chartAnswer(["cmd": "prefs"]).text("timeZoneTitle")
         #if os(iOS)
         NavigationLink {
-            TimeZonePicker(symbol: sym).padding(.horizontal).navigationTitle(label)
+            TimeZonePicker().padding(.horizontal).navigationTitle(label)
         } label: {
-            LabeledContent(label, value: ChartTimeZone.title(store.chartTimeZone, symbol: sym))
+            LabeledContent(label, value: title)
         }
         #else
         LabeledContent(label) {
-            Button(ChartTimeZone.title(store.chartTimeZone, symbol: sym)) { show = true }
+            Button(title) { show = true }
                 .popover(isPresented: $show) {
-                    TimeZonePicker(symbol: sym, onDone: { show = false }).frame(width: 340, height: 440).environment(store)
+                    TimeZonePicker(onDone: { show = false }).frame(width: 340, height: 440).environment(store)
                 }
         }
         #endif

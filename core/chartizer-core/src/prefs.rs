@@ -162,6 +162,7 @@ pub enum Kind {
 /// Every key the Mac and iOS apps keep in prefs.json.
 pub const KEYS: &[(&str, Kind)] = &[
     ("aiControl", Kind::Bool),
+    ("appearance", Kind::Str),
     ("chart.eth", Kind::Bool),
     ("chart.events", Kind::Bool),
     ("chart.extHoursColor", Kind::Str),
@@ -177,6 +178,7 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("chart.timeZoneRecents", Kind::Strings),
     ("crypto.feeds", Kind::StrMap),
     ("curve.overlays", Kind::Str),
+    ("darkTheme", Kind::Str),
     ("data.sources", Kind::Sources),
     ("data.sources.off", Kind::Strings),
     ("draw.magnet", Kind::Bool),
@@ -186,6 +188,7 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("index.feeds", Kind::StrMap),
     ("indicator.defaults", Kind::StrMap),
     ("indicator.movingAverages", Kind::OptStr),
+    ("lightTheme", Kind::Str),
     ("options.allStrikes", Kind::Bool),
     ("options.columns", Kind::Strings),
     ("options.columns.phone", Kind::Strings),
@@ -264,6 +267,9 @@ pub fn default_of(key: &str) -> Value {
     use defaults::*;
     match key {
         "aiControl" => json!(AI_CONTROL),
+        "appearance" => json!(APPEARANCE),
+        "darkTheme" => json!(DARK_THEME),
+        "lightTheme" => json!(LIGHT_THEME),
         "chart.eth" => json!(EXTENDED_HOURS),
         "chart.events" => json!(EVENTS),
         "chart.extHoursColor" => json!(EXT_HOURS_COLOR),

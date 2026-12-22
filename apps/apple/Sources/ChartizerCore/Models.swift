@@ -79,42 +79,36 @@ struct Watchlist: Codable, Identifiable, Hashable {
 
 // MARK: - Drawings
 
-enum DrawingTool: String, Codable, CaseIterable, Identifiable {
-    case horizontalRay = "Horizontal ray"
-    case trendLine = "Trend line"
-    case parallelChannel = "Parallel channel"
-    case priceRange = "Date & price range"
-    case longPosition = "Long position"
-    case shortPosition = "Short position"
-    case fibRetracement = "Fib retracement"
-    case horizontalLine = "Horizontal line"
-    case verticalLine = "Vertical line"
-    case ray = "Ray"
-    case rectangle = "Rectangle"
+/// A drawing tool, from the core's list (drawings.rs), in its order.
+struct DrawingTool: Hashable, Identifiable, Sendable {
+    /// The saved name ("Trend line"); `title` is the one in menus and tooltips.
+    let name: String, title: String
+    /// What to do next, with the tool in hand on a touch screen.
+    let tapHint: String
+    /// The Mac's rail shows it; the rest are under More.
+    let favorite: Bool
 
-    var id: String { rawValue }
-    /// The tools the bar shows; the rest are under More.
-    static let favorites = allCases.filter { table[$0.rawValue]?["favorite"] as? Bool == true }
+    var id: String { name }
+    static let all: [DrawingTool] = (CoreChart(dark: false).command(any: ["cmd": "tools"]) as? [[String: Any]] ?? []).map {
+        DrawingTool(name: $0.text("name"), title: $0.text("title"), tapHint: $0.text("hint"), favorite: $0["favorite"] as? Bool == true)
+    }
+    /// This system's symbol for it.
     var icon: String {
-        switch self {
-        case .horizontalRay: "arrow.right"
-        case .trendLine: "line.diagonal"
-        case .parallelChannel: "equal"
-        case .priceRange: "arrow.up.and.down.square"
-        case .longPosition: "arrow.up.forward.square"
-        case .shortPosition: "arrow.down.forward.square"
-        case .fibRetracement: "line.3.horizontal"
-        case .horizontalLine: "minus"
-        case .verticalLine: "line.3.horizontal.decrease"
-        case .ray: "arrow.up.right"
-        case .rectangle: "rectangle"
+        switch name {
+        case "Horizontal ray": "arrow.right"
+        case "Trend line": "line.diagonal"
+        case "Parallel channel": "equal"
+        case "Date & price range": "arrow.up.and.down.square"
+        case "Long position": "arrow.up.forward.square"
+        case "Short position": "arrow.down.forward.square"
+        case "Fib retracement": "line.3.horizontal"
+        case "Horizontal line": "minus"
+        case "Vertical line": "line.3.horizontal.decrease"
+        case "Ray": "arrow.up.right"
+        case "Rectangle": "rectangle"
+        default: "pencil"
         }
     }
-    /// What to do next, with the tool in hand on a touch screen.
-    var tapHint: String { Self.table[rawValue]?["hint"] as? String ?? "" }
-    /// The name in menus and tooltips ("Horizontal Ray"); `rawValue` is the saved one.
-    var title: String { Self.table[rawValue]?["title"] as? String ?? rawValue }
-    nonisolated(unsafe) private static let table = (RustCore.call("tools", [:]) as? [String: [String: Any]]) ?? [:]
 }
 
 // MARK: - Symbols

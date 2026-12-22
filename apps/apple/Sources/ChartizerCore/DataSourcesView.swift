@@ -125,13 +125,11 @@ private struct BrokerRow: View {
                 Text(CoreSettings.data("untested"))
                 if let u = URL(string: issues) { Link(CoreSettings.data("reportIssues"), destination: u) }
             }
-            .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            .font(.caption).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
         }
         ForEach(fields, id: \.key) { f in field(f) }
         HStack {
-            // A field that has to be filled in is empty.
-            let incomplete = fields.contains { $0.on("required") && (values[$0.text("key")] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            Button(row.text("connectLabel")) { act("connect") }.disabled(incomplete || steps.busy)
+            Button(row.text("connectLabel")) { act("connect") }.disabled(steps.busy)
             if row.on("setUp") { Button(CoreSettings.data("test")) { act("test") }.disabled(steps.busy) }
         }
     }

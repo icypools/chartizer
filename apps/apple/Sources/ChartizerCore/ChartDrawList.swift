@@ -81,6 +81,8 @@ final class CoreChart {
         var magnetActive: Bool
         /// The symbol's live quote (the extended-hours price line on daily and longer charts).
         var quote: Quote? = nil
+        /// Why the bars didn't load: a chart without bars says it.
+        var loadError: String? = nil
     }
 
     /// The accent color (dots on points placed by touch), as the painter resolves it.
@@ -100,7 +102,7 @@ final class CoreChart {
         var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, layers: [String]
         var hidden: Set<String>, events: [Event], nextEarnings: Date?
         var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
-        var quote: Quote?
+        var quote: Quote?, loadError: String?
 
         init(_ i: Input, prefs: Int) {
             symbol = i.symbol; interval = i.interval; compares = i.compares.map(\.symbol); averages = i.averages
@@ -109,7 +111,7 @@ final class CoreChart {
             events = i.events.map { (e: ChartEvent) -> Event in Event(t: e.time.timeIntervalSince1970, dividend: e.kind == .dividend, value: e.value, estimate: e.estimate) }
             activeTool = i.activeTool
             magnetActive = i.magnetActive; self.prefs = prefs
-            quote = i.quote
+            quote = i.quote; loadError = i.loadError
         }
     }
     private var key: Key?
@@ -184,8 +186,9 @@ final class CoreChart {
         s += "\"hidden\":\(json(i.hidden.sorted())),\"events\":[\(events.joined(separator: ","))],"
         s += "\"nextEarnings\":\(i.nextEarnings.map { "\($0.timeIntervalSince1970)" } ?? "null"),"
         s += "\"clock12\":\(clock12),"
-        s += "\"activeTool\":\(i.activeTool.map { json($0.rawValue) } ?? "null"),\"locked\":\(o.locked),"
+        s += "\"activeTool\":\(i.activeTool.map { json($0.name) } ?? "null"),\"locked\":\(o.locked),"
         s += "\"magnetActive\":\(i.magnetActive),\"accent\":\(accent),"
+        s += "\"loadError\":\(i.loadError.map { json($0) } ?? "null"),"
         s += "\"quote\":\(quoteJSON(i.quote))}"
         return s
     }

@@ -46,6 +46,14 @@ private final class ChartRef {
     var zooms: [String: Double] = [:]
     /// The pointer's cursor over the chart ("resize", "hand"), as the core names it.
     var cursor: String?
+    /// A touch on the chart: held still it shows the crosshair (`hold` waits for that), which then follows the finger
+    /// (`crossing`). `crossed`: this touch showed it, so its end is no tap.
+    var touching = false, crossing = false, crossed = false
+    var hold: Task<Void, Never>?
+    /// The chart's words for a screen reader, due to be read again.
+    var speaking: Task<Void, Never>?
+    /// Where the legend's rows are (window coordinates): a long press there opens the row's menu.
+    var legendRows: [String: CGRect] = [:]
 }
 
 #if os(macOS)
@@ -56,6 +64,8 @@ private final class ChartRef {
 struct ChartView: View {
     var symbol: String = ""
     let bars: [Bar]
+    /// Why the bars didn't load.
+    var loadError: String? = nil
     let interval: Interval
     let averages: [CoreRecord]
     /// The Volume indicator is on (removed, the price takes its band).
@@ -77,6 +87,8 @@ struct ChartView: View {
     var style = Defaults.chartStyle
     /// Pane order and heights can be changed (only on the live chart of a grid).
     var paneEditable = true
+    /// Makes this chart the live one (a grid's other chart, before its menu changes it).
+    var onActivate: () -> Void = {}
     /// An indicator pane got another height or price stretch (nil: fitted).
     var onPane: (String, Double?, Double?) -> Void = { _, _, _ in }
     /// Chart grid sync (Grid.swift): another chart's crosshair time, and the visible time range.
@@ -98,9 +110,14 @@ struct ChartView: View {
     /// Bumped when the session moved, or took newly loaded finer bars or venue sums: the chart draws again.
     @StateVar private var redraw = 0
     @StateVar private var studySettings: String?
+    /// The chart in words (session.rs `spoken`).
+    @StateVar private var spoken = ""
     @Environment(Store.self) private var store
 
     @StateVar private var hover: CGPoint?
+    /// A pointer is over the chart (the Mac, an iPad's trackpad).
+    @StateVar private var pointerIn = false
+    @GestureState private var touching = false
     @StateVar private var pressed = false
     @StateVar private var scrollMonitor: Any?
     @FocusState private var chartFocused: Bool
@@ -184,7 +201,7 @@ struct ChartView: View {
                 }
                 #endif
                 // The time zone, in the corner under the price axis.
-                TimeZoneCornerButton(symbol: symbol, color: T.textColor.opacity(0.8), texts: parts.corner)
+                TimeZoneCornerButton(color: T.textColor.opacity(0.8), texts: parts.corner)
                     .frame(width: parts.axis - 4, height: parts.timeAxis - 4)
                     .offset(x: plot.maxX + 2, y: geo.size.height - parts.timeAxis + 2)
             }
@@ -197,15 +214,12 @@ struct ChartView: View {
             .contentShape(Rectangle())
             .onContinuousHover { phase in
                 guard !ref.menuOpen else { return }
-                if case .active(let p) = phase { hover = p } else { hover = nil }
-                if let report = onHoverTime {
-                    let at: [String: Any] = ["cmd": "hoverTime", "x": hover.map { Double($0.x) } as Any? ?? NSNull(), "y": hover.map { Double($0.y) } as Any? ?? NSNull()]
-                    report((core.command(at)["time"] as? Double).map(Date.init(timeIntervalSince1970:)))
-                }
+                if case .active(let p) = phase { pointerIn = true; setHover(p) } else { pointerIn = false; setHover(nil) }
                 showCursor(hover.flatMap { core.command(["cmd": "cursorAt", "x": Double($0.x), "y": Double($0.y)])["cursor"] as? String })
             }
             .gesture(DragGesture(minimumDistance: 3)
                 .onChanged { g in
+                    guard !ref.crossing else { return }
                     if !pressed {
                         pressed = true
                         eventPopover = nil
@@ -213,33 +227,50 @@ struct ChartView: View {
                     }
                     gesture(["cmd": "pointerMove", "x": Double(g.location.x), "y": Double(g.location.y)])
                 }
-                .onEnded { _ in pressed = false; gesture(["cmd": "pointerUp"]) })
+                .onEnded { _ in
+                    guard pressed else { return }
+                    pressed = false
+                    gesture(["cmd": "pointerUp"])
+                    store.chartTouched += 1
+                })
+            #if os(iOS)
+            .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .updating($touching) { _, on, _ in on = true }
+                .onChanged { touch($0) })
+            .onChange(of: touching) { _, on in if !on { touchEnded() } }
+            #endif
             .simultaneousGesture(MagnifyGesture()
                 .onChanged { g in
+                    ref.hold?.cancel()
                     gesture(["cmd": "pinch", "x": Double(g.startLocation.x), "y": Double(g.startLocation.y), "magnification": Double(g.magnification)])
                 }
                 .onEnded { _ in gesture(["cmd": "pinchEnd"]) })
             .onTapGesture { p in
+                guard !ref.crossed else { return }
                 // The point is placed where the preview showed it.
                 view(geo.size)
                 gesture(["cmd": "click", "x": Double(p.x), "y": Double(p.y), "touch": !Platform.isMac, "editable": paneEditable,
                          "card": eventPopover?.spot as Any? ?? NSNull()])
+                // On a touch screen the crosshair stays until a tap.
+                if !pointerIn, hover != nil { setHover(nil); view(geo.size) }
+                store.chartTouched += 1
             }
             .focusable()
             .focused($chartFocused)
             .focusEffectDisabled()
             #if os(macOS)
-            .onDeleteCommand { runMenu("deleteDrawing") }
+            .onDeleteCommand { if paneEditable { runMenu("deleteDrawing") } }
             #endif
-            .onKeyPress(.escape) {
+            .onKeyPress(phases: .down) { k in
+                guard Shortcut.pressed("stopDrawing", k) else { return .ignored }
                 eventPopover = nil
-                _ = core.command(["cmd": "setTool"])
-                select(nil)
-                onToolFinished()
+                store.stopDrawing()
+                redraw += 1
                 return .handled
             }
             .stableContextMenu { chartMenu() }
             .accessibilityElement(children: .contain)
+            .accessibilityLabel(spoken)
             .accessibilityIdentifier("chart")
         }
         .onAppear { appeared() }
@@ -250,6 +281,9 @@ struct ChartView: View {
         .onChange(of: syncView) { _, v in applyView(v) }
         // An agent moved the live chart's session (pan_chart, set_zoom).
         .onChange(of: store.chartMoved) { _, _ in if paneEditable { moved() } }
+        .onChange(of: store.chartMenuRequest) { _, r in if paneEditable, let r { runMenu(r.item) } }
+        // Another chart is the live one now.
+        .onChange(of: paneEditable) { _, on in if !on { eventPopover = nil; select(nil) } }
         // Turning auto off keeps the prices the chart shows; that is saved like a hand-set scale.
         .onChange(of: options.autoScale) { _, _ in recompute(); settle(zoom: true) }
         // Another kind of scale fits itself again (the session's rule).
@@ -300,6 +334,43 @@ struct ChartView: View {
     }
 
     // MARK: Interaction
+
+    /// Puts the crosshair at `p` (nil: takes it away), and on the charts that follow this one.
+    private func setHover(_ p: CGPoint?) {
+        hover = p
+        speak()
+        guard let report = onHoverTime else { return }
+        let at: [String: Any] = ["cmd": "hoverTime", "x": p.map { Double($0.x) } as Any? ?? NSNull(), "y": p.map { Double($0.y) } as Any? ?? NSNull()]
+        report((core.command(at)["time"] as? Double).map(Date.init(timeIntervalSince1970:)))
+    }
+
+    #if os(iOS)
+    /// A finger held still shows the crosshair, and moves it from then on; one that moves first pans.
+    private func touch(_ g: DragGesture.Value) {
+        if ref.crossing { return setHover(g.location) }
+        if ref.touching {
+            if hypot(g.translation.width, g.translation.height) > 3 { ref.hold?.cancel() }
+            return
+        }
+        ref.touching = true; ref.crossed = false
+        let p = g.startLocation, inWindow = CGPoint(x: p.x + globalOrigin.x, y: p.y + globalOrigin.y)
+        // With a drawing tool in hand touches place its points; a pointer has its crosshair already.
+        guard activeTool == nil, !pointerIn, !ref.legendRows.values.contains(where: { $0.contains(inWindow) }) else { return }
+        ref.hold = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            ref.crossing = true; ref.crossed = true
+            setHover(p)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+    }
+
+    private func touchEnded() {
+        ref.hold?.cancel()
+        ref.touching = false
+        if ref.crossing { ref.crossing = false; store.chartTouched += 1 }
+    }
+    #endif
 
     /// Time sync: tell the grid which time range is visible, and follow the range another chart reports.
     private func reportView() {
@@ -389,6 +460,7 @@ struct ChartView: View {
     private func select(_ key: String?) {
         _ = core.command(["cmd": "selectSeries", "key": key as Any? ?? NSNull()])
         redraw += 1
+        store.chartTouched += 1
     }
 
     private func showCursor(_ kind: String?) {
@@ -404,6 +476,18 @@ struct ChartView: View {
     private func recompute() {
         ChartCaptures.shared.timedData { core.mirror(coreInput) }
         loadExtras()
+        speak()
+    }
+
+    /// Reads the chart's words again, at most once a second.
+    private func speak() {
+        guard ref.speaking == nil else { return }
+        ref.speaking = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            ref.speaking = nil
+            let text = core.command(["cmd": "spoken"]).text("text")
+            if !Task.isCancelled, text != spoken { spoken = text }
+        }
     }
 
     /// Loads what the session's volume profiles and net dollar volume need beside the bars, when it lacks it or has it
@@ -416,7 +500,7 @@ struct ChartView: View {
             let ticket = await RustRoute.extras(request, symbol: sym)
             ref.extras = nil
             guard let ticket, !Task.isCancelled else { return }
-            if core.command(["cmd": "takeExtras", "ticket": ticket])["ok"] as? Bool == true { redraw += 1 }
+            if core.command(["cmd": "takeExtras", "ticket": ticket])["ok"] as? Bool == true { redraw += 1; store.chartTouched += 1 }
             // The chart may have moved on to another symbol or timeframe meanwhile.
             loadExtras()
         }
@@ -450,7 +534,7 @@ struct ChartView: View {
                         drawings: drawings, options: options, style: style, theme: T, layers: layers, hidden: hidden, volume: volume,
                         events: events, nextEarnings: store.showEvents ? nextEarnings : nil,
                         activeTool: activeTool,
-                        magnetActive: MagnetState.shared.active, quote: liveQuote)
+                        magnetActive: MagnetState.shared.active, quote: liveQuote, loadError: loadError)
     }
 
     /// The quote handed to the core. Debug hook: CHARTIZER_FAKE_EXT=<percent> stands in an after-hours quote that
@@ -520,7 +604,7 @@ struct ChartView: View {
                 let content: AnyView
                 switch p {
                 case "style": content = AnyView(ChartStyleSettings())
-                case "timezone": content = AnyView(TimeZonePicker(symbol: symbol).frame(width: 340, height: 440))
+                case "timezone": content = AnyView(TimeZonePicker().frame(width: 340, height: 440))
                 case "grid": content = AnyView(GridPanel(windowID: store.liveWindow))
                 case "ma": content = AnyView(ScrollView { MovingAverageEditor() }.frame(height: 620))
                 default:
@@ -592,7 +676,7 @@ struct ChartView: View {
     }
 
     private func tearDown() {
-        ref.saving?.cancel()
+        ref.saving?.cancel(); ref.speaking?.cancel()
         save()
         ChartCaptures.shared.remove(ref)
         ref.menuObservers.forEach { NotificationCenter.default.removeObserver($0) }; ref.menuObservers = []
@@ -640,7 +724,6 @@ struct ChartView: View {
     /// The legend as the core words it (legend_rows.rs): the first line, the rows with their values and buttons, the
     /// panes', the compared symbols and the events of the bar under the pointer.
     private func legendData(_ size: CGSize) -> [String: Any] {
-        guard !bars.isEmpty else { return [:] }
         core.mirror(coreInput)
         var req: [String: Any] = ["cmd": "legendRows", "size": [Double(size.width), Double(size.height)], "editable": paneEditable]
         if let h = hover { req["hover"] = [Double(h.x), Double(h.y)] }
@@ -725,10 +808,12 @@ struct ChartView: View {
                 ForEach(Array(Self.rows(r["values"]).enumerated()), id: \.offset) { _, x in
                     Text(x["text"] as? String ?? "").foregroundColor((x["color"] as? String).map { Color(hex: $0) } ?? T.textColor)
                         .opacity(x["dim"] as? Bool == true ? 0.35 : 1)
-                        .help(x["name"] as? String ?? "")
+                        .help(x["name"] as? String ?? r["noteDetail"] as? String ?? "")
                 }
-                if let note = r["note"] as? String { Text(note).foregroundStyle(.secondary).help(r["noteDetail"] as? String ?? "") }
+                if let note = r["note"] as? String { Text(note).foregroundStyle(.secondary) }
             }
+            // Why a compare or an indicator has no values.
+            .help(r["noteDetail"] as? String ?? "")
             .opacity(isHidden ? 0.4 : 1)
             if legendHover == key || isHidden {
                 HStack(spacing: 4) {
@@ -749,6 +834,10 @@ struct ChartView: View {
         .contentShape(Rectangle())
         .onHover { legendHover = $0 ? key : (legendHover == key ? nil : legendHover) }
         .stableContextMenu { legendMenu(key) }
+        #if os(iOS)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { ref.legendRows[key] = $0 }
+        .onDisappear { ref.legendRows[key] = nil }
+        #endif
         #if os(macOS)
         // A click selects the line (Delete removes it); the buttons on the row still work.
         .simultaneousGesture(TapGesture().onEnded {
@@ -784,14 +873,23 @@ struct ChartView: View {
 
     /// A legend line's right-click (long-press) menu (menus.rs `legend`).
     private func legendMenu(_ key: String) -> [MenuEntry] {
-        CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key, "editable": paneEditable])) { runMenu($0, key) }
+        #if os(macOS)
+        onActivate()
+        #endif
+        return CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key])) { runMenu($0, key) }
     }
 
     /// The chart's right-click menu (menus.rs `chart`, from the session: what's under the pointer), built when it
-    /// opens. Over a legend line, that line's menu (the chart's menu catcher sits above the legend on the Mac).
+    /// opens. Over a legend line, that line's menu (the chart's menu catcher sits above the legend on the Mac). None
+    /// for a finger: its long press is the crosshair, and these items are in the chart menu above the chart.
     private func chartMenu() -> [MenuEntry] {
+        #if os(macOS)
+        onActivate()
+        #else
+        guard pointerIn else { return [] }
+        #endif
         if let k = legendHover { let lm = legendMenu(k); if !lm.isEmpty { return lm } }
-        var req: [String: Any] = ["cmd": "chartMenu", "editable": paneEditable]
+        var req: [String: Any] = ["cmd": "chartMenu"]
         if let h = hover { req["x"] = Double(h.x); req["y"] = Double(h.y) }
         return CoreMenuItems.entries(menuItems(req)) { runMenu($0) }
     }
@@ -799,7 +897,7 @@ struct ChartView: View {
     /// Runs an item of the chart's menu, a legend line's (`key`, its buttons too) or Delete by its id, on this chart's
     /// session. What it removes may have a field being edited, or its settings open: those end first.
     private func runMenu(_ id: String, _ key: String = "") {
-        guard paneEditable else { return }
+        onActivate()
         if id == "resetView" { return gesture(["cmd": "resetView"]) }
         let removes = id.hasPrefix("remove:") || id == "deleteDrawing"
         let run = {
@@ -807,6 +905,7 @@ struct ChartView: View {
             let r = withAnimation(id.hasPrefix("pane") || id.hasPrefix("price") ? .easeInOut(duration: 0.2) : nil) { store.runMenu(id, key, on: core) }
             if let page = r["open"] as? String { if page == "ma" { showMASettings = true } else { studySettings = String(page.dropFirst(3)) } }
             redraw += 1
+            store.chartTouched += 1
         }
         guard removes else { return run() }
         if id == "remove:ma" { showMASettings = false }

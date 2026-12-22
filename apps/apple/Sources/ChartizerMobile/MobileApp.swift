@@ -14,11 +14,10 @@ struct ChartizerMobileApp: App {
                 .environment(store)
                 // Match system leaves the scheme to the system (SystemAppearanceReader reads it); otherwise the theme's.
                 .modifier(SystemAppearanceReader(store: store))
-                .modifier(UserFileNotices())
-                .modifier(BrokerReconnectPrompt(store: store))
+                .overlay(alignment: .top) { Notices().environment(store) }
                 .preferredColorScheme(ThemeState.shared.followsSystem ? nil : ThemeState.shared.current.dark ? .dark : .light)
-                .onAppear { store.ensureWindow(Store.mainWindowID); CloudSync.shared.start(store: store); store.writeSelfTestIfAsked(); UITestProbe.start(store) }
-                .onChange(of: phase) { _, p in if p == .active, CloudSync.shared.enabled { CloudSync.shared.syncNow() } }
+                .onAppear { store.notices.start(); store.ensureWindow(Store.mainWindowID); CloudSync.shared.start(store: store); store.writeSelfTestIfAsked(); UITestProbe.start(store) }
+                .onChange(of: phase) { _, p in if p == .active, CloudSync.shared.enabled { Task { await CloudSync.shared.syncNow() } } }
         }
     }
 }
@@ -99,11 +98,11 @@ struct WatchlistsTab: View {
             ScrollViewReader { rows in
             List {
                 ForEach(visible) { row($0) }
-                .onMove { from, to in
+                .onMove(perform: panel.readOnly ? nil : { from, to in
                     let src = IndexSet(from.map { visible[$0].index })
                     let dst = to < visible.count ? visible[to].index : panel.count
                     store.moveSymbols(from: src, to: dst)
-                }
+                })
             }
             .listStyle(.plain)
             // Debug: CHARTIZER_DO=…,edit opens the list in edit mode (reorder handles, delete buttons).
@@ -157,7 +156,7 @@ struct WatchlistsTab: View {
                         }
                         .buttonStyle(.plain).id(l.id)
                         .contextMenu {
-                            CoreMenuItems(items: store.listMenu("tab", ["list": l.id.uuidString])) { id in withAnimation { store.runListItem(id, ["list": l.id.uuidString]) } }
+                            CoreMenuItems(items: store.listMenu("tab", ["list": l.id.uuidString])) { id in withAnimation { _ = store.runListItem(id, ["list": l.id.uuidString]) } }
                         }
                     }
                 }
@@ -242,8 +241,10 @@ struct MobileWatchRow: View {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
                 let t = cell.text
-                Text(t?.price ?? "–").font(.body.monospacedDigit()).tickFlash(cell.flash)
-                if let x = t?.ext {
+                Text(t?.price ?? "—").font(.body.monospacedDigit()).tickFlash(cell.flash)
+                if t == nil, let why = cell.missing {
+                    Text(why).foregroundStyle(.secondary).font(.caption)
+                } else if let x = t?.ext {
                     // "post 814.25" under the price; its move against the day's close under the day's change.
                     Text(x).foregroundStyle(.secondary).font(.caption.monospacedDigit())
                 }
@@ -304,7 +305,7 @@ struct ChartTab: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                     }
                     // Drawing tools: a glass button beside the timeframes.
-                    Button { withAnimation(.snappy(duration: 0.2)) { drawing.toggle(); if !drawing { store.activeTool = nil } } } label: {
+                    Button { withAnimation(.snappy(duration: 0.2)) { drawing.toggle(); if !drawing { store.stopDrawing() } } } label: {
                         Image(systemName: "pencil.tip.crop.circle").font(.title3)
                             .foregroundStyle(drawing ? Color.accentColor : .primary)
                             .frame(width: 40, height: 34)
@@ -321,12 +322,15 @@ struct ChartTab: View {
                     // the scale switches on the right, on glass.
                     .overlayPreferenceValue(SourceLabelBottomKey.self, alignment: .bottom) { bottom in
                         HStack(alignment: .bottom, spacing: 8) {
+                            let sym = store.selectedSymbol
                             // A grid's charts each show their own (GridCellView.sourceTag).
-                            if let sym = store.selectedSymbol, SourceLabel.text(sym) != nil,
-                               (store.chartWindows.first { $0.id == Store.mainWindowID }?.cells.count ?? 1) <= 1 {
+                            let grid = (store.chartWindows.first { $0.id == Store.mainWindowID }?.cells.count ?? 1) > 1
+                            let source = !grid && sym.flatMap(SourceLabel.text) != nil
+                            if source || (store.error != nil && !store.bars.isEmpty) {
                                 HStack(spacing: 6) {
-                                    BrokerWarning()
-                                    SourceLabel(symbol: sym).foregroundStyle(.secondary)
+                                    if source { BrokerWarning() }
+                                    if source, let sym { SourceLabel(symbol: sym).foregroundStyle(.secondary) }
+                                    if let e = store.error, !store.bars.isEmpty { Text(e).foregroundStyle(.red).lineLimit(1) }
                                 }
                                     .font(.caption2).padding(.horizontal, 8).padding(.vertical, 3).glassCapsule()
                                     .accessibilityIdentifier("sourceLabel")
@@ -348,7 +352,7 @@ struct ChartTab: View {
                     Group {
                         if let sym = store.selectedSymbol {
                             switch s {
-                            case .financials: FinancialsView(symbol: sym)
+                            case .financials: FinancialsView(symbol: sym).id(sym)
                             case .curve: FuturesCurveView(symbol: sym)
                             case .options: OptionsView(symbol: sym)
                             case .indicators: IndicatorPicker()
@@ -435,6 +439,10 @@ struct ChartTab: View {
                 // The core's phone chart menu (menus.rs `phone_chart`), as on Android; the panels are the buttons
                 // beside it, the source is the chart's own label.
                 CoreMenuItems(items: chartMenuItems()) { runChartMenu($0) }
+                // Then the chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
+                let _ = store.chartTouched
+                Divider()
+                CoreMenuItems(items: store.chartAnswer(["cmd": "chartMenu"]).list("items")) { store.chartMenuRequest = ChartMenuRequest(item: $0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel(W("chartMenu"))
             if beside {
@@ -454,7 +462,7 @@ struct ChartTab: View {
     /// the controls change.
     private func chartMenuItems() -> [[String: Any]] {
         store.readWindow("phoneMenu", ["file": store.layoutsFile, "view": [
-            "wide": beside, "note": store.chartAnswer(["cmd": "chartType"])["note"] ?? NSNull(), "omit": ["options", "curve", "financials"],
+            "wide": beside, "note": store.chartAnswer(["cmd": "chartType"])["note"] ?? NSNull(), "platform": "iphone",
         ] as [String: Any]]) as? [[String: Any]] ?? []
     }
 
@@ -468,6 +476,7 @@ struct ChartTab: View {
         case "options": sheet = .options
         case "curve": sheet = .curve
         case "financials": sheet = .financials
+        case "reload": Task { await store.reloadAll() }
         case "invert", "clearCompares": store.runMenu(id)
         case _ where id.hasPrefix("type:"): store.runMenu(id)
         default: layoutName = store.runWindowMenu(id)
@@ -547,7 +556,7 @@ struct SearchTab: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 4) {
                                         Text(h.display).font(.body.weight(.semibold))
-                                        DelayBadge(symbol: h.symbol)
+                                        DelayBadge(h.delay)
                                     }
                                     Text(h.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                     if !h.lists.isEmpty { Text(h.lists).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
@@ -600,8 +609,8 @@ struct SearchTab: View {
     }
 
     private func compare(_ s: String) {
+        guard store.addCompare(s) else { return }
         store.searchForCompare = false
-        store.addCompare(s)
         openChart()
     }
 }
@@ -673,7 +682,7 @@ struct UndoRedoItems: View {
 }
 
 /// Drawing tools over the top of the chart: pick a tool, then tap its points on the chart (a trend line takes two taps).
-/// Tap a drawing to select it, drag its handles or its body, long-press it to delete.
+/// Tap a drawing to select it (its color and Delete show here), drag its handles or its body.
 struct MobileDrawingBar: View {
     @Environment(Store.self) private var store
     let close: () -> Void
@@ -681,18 +690,20 @@ struct MobileDrawingBar: View {
     var body: some View {
         @Bindable var store = store
         let magnet = MagnetState.shared
+        let _ = store.chartTouched
+        let drawn = store.chartAnswer(["cmd": "drawState"])
         VStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
-                    ForEach(DrawingTool.allCases) { t in
-                        Button { store.activeTool = store.activeTool == t ? nil : t } label: {
+                    ForEach(DrawingTool.all) { t in
+                        Button { store.pickTool(t) } label: {
                             Image(systemName: t.icon).frame(width: 36, height: 34).selectedHighlight(store.activeTool == t)
                         }
                         .accessibilityLabel(t.title)
                         .accessibilityAddTraits(store.activeTool == t ? .isSelected : [])
                     }
                     Divider().frame(height: 22).padding(.horizontal, 4)
-                    Button { magnet.mode.toggle() } label: {
+                    Button { store.setMagnet(!magnet.mode) } label: {
                         MagnetGlyph().foregroundStyle(magnet.active ? Color.accentColor : Color.primary)
                             .frame(width: 36, height: 34).selectedHighlight(magnet.active)
                     }
@@ -702,12 +713,13 @@ struct MobileDrawingBar: View {
                             .foregroundStyle(store.locked ? Color.accentColor : .primary)
                     }
                     .accessibilityLabel(store.locked ? W("unlockChart") : W("lockChart"))
+                    SelectedDrawingButtons(state: drawn, size: CGSize(width: 36, height: 34))
                     Button(role: .destructive) { store.edit(["cmd": "clearDrawings"]) } label: {
                         Image(systemName: "trash").frame(width: 36, height: 34)
                     }
-                    .disabled((store.selectedSymbol.flatMap { store.drawings[$0] } ?? []).isEmpty)
+                    .disabled(drawn["count"] as? Int == 0)
                     .accessibilityLabel(W("removeDrawings"))
-                    Button { store.activeTool = nil; close() } label: {
+                    Button { store.stopDrawing(); close() } label: {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 36, height: 34)
                     }
                     .accessibilityLabel(W("hideDrawingTools"))

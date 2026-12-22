@@ -4,7 +4,9 @@ import ChartizerFFI
 // Agent-facing state shared by every platform: panel/card requests, the change toast and the undo snapshots.
 // The commands and the socket server that use them are macOS-only (Sources/Chartizer/Control.swift).
 
-struct PanelRequest: Equatable { let name: String; let id = UUID() }
+/// A panel to open in `window` ("none": close them, in every window).
+struct PanelRequest: Equatable { let name: String, window: UUID; let id = UUID() }
+struct ChartMenuRequest: Equatable { let item: String; let id = UUID() }
 /// An agent's request to open (or close) the card of an event bubble on the live chart.
 /// `args`: show_event_card's own (date YYYY-MM-DD, type), for the core to pick the bubble (control::event_card).
 struct EventCardRequest: Equatable { var args: [String: String] = [:]; var hide = false; let id = UUID() }
@@ -70,11 +72,10 @@ extension Store {
         let sym: String = selectedSymbol ?? ""
         var t: String = "{\"symbol\":\(CoreChart.json(sym)),\"interval\":\(CoreChart.json(interval.rawValue)),"
         t += "\"prefs\":\(LocalPrefs.shared.fileText()),\"systemDark\":\(ThemeState.shared.systemDark),"
-        t += "\"look\":\(CoreChart.json(["appearance": appearance.rawValue, "lightTheme": lightTheme, "darkTheme": darkTheme])),"
         t += "\"settings\":{\"studies\":\(CoreChart.json(studies)),\"movingAverages\":\(CoreChart.json(movingAverages)),"
         t += "\"drawings\":\(CoreChart.json(drawings[sym] ?? [])),\"compareSymbols\":\(CoreChart.json(compareSymbols)),"
-        let magnet: Bool = MagnetState.shared.mode, log: Bool = logScale, pct: Bool = percentScale
-        t += "\"magnet\":\(magnet),\"logScale\":\(log),\"percentScale\":\(pct),"
+        let log: Bool = logScale, pct: Bool = percentScale
+        t += "\"logScale\":\(log),\"percentScale\":\(pct),"
         let inv: Bool = inverted, auto: Bool = autoScale
         let vol: Bool = volumeOn
         t += "\"inverted\":\(inv),\"autoScale\":\(auto),\"volume\":\(vol)},"
@@ -88,19 +89,23 @@ extension Store {
     /// What the live chart's session answers about the chart as it is now (its settings' pages, the indicator picker).
     func chartAnswer(_ cmd: [String: Any]) -> [String: Any] {
         // The saved preferences aren't observed: the Store's copies are, so a view that asks draws again with them.
-        _ = (extendedHours, showEvents, extHoursColor, extHoursOpacity, overnightOpacity)
+        _ = (extendedHours, showEvents, extHoursColor, extHoursOpacity, overnightOpacity, appearance, lightTheme, darkTheme)
         return (CoreChart.live ?? scratchChart).answer(cmd, state: chartState())
     }
 
+    /// Opens a panel in the live window.
+    func openPanel(_ name: String) { panelRequest = PanelRequest(name: name, window: liveWindow) }
+
     /// Runs one of the session's commands on the chart (`chart`: the one it was chosen on, else the live one) as a
-    /// change of the person's: an undo step, and what it changed goes through the Store's setters. The command's answer.
-    @discardableResult func edit(_ cmd: [String: Any], on chart: CoreChart? = nil) -> [String: Any] {
+    /// change of the person's: an undo step (not for a way of showing or drawing: `undo` false), and what it changed goes
+    /// through the Store's setters. The command's answer.
+    @discardableResult func edit(_ cmd: [String: Any], on chart: CoreChart? = nil, undo: Bool = true) -> [String: Any] {
         let c = chart ?? CoreChart.live ?? scratchChart
         let before = c.sessionSnapshot(chartState())
         let r = c.command(cmd)
         let after = c.sessionSnapshot("{}")
         if !NSDictionary(dictionary: before).isEqual(to: after) {
-            noteUserChange()
+            if undo { noteUserChange() }
             take(before, after, changes: [:])
         }
         // Preferences it writes (null: back to the shipped one), such as the person's own indicator defaults.
@@ -133,7 +138,7 @@ extension Store {
             return try? JSONDecoder().decode(T.self, from: d)
         }
         // prefs.json as the core wrote it, then what the session holds of it.
-        if let t = changes["prefsFile"] as? String { takePrefs(t) }
+        if let t = changes["prefsFile"] as? String { takePrefsFile(t) }
         if let v = changed("symbol") as? String { selectedSymbol = v }
         if let v = changed("interval") as? String, let i = Interval(rawValue: v) { interval = i }
         if let v = changed("settings", "studies"), let x = decode(v, as: [CoreRecord].self) { studies = x }
@@ -144,27 +149,17 @@ extension Store {
             let x: [CoreRecord] = decode(v[sym] ?? [Any](), as: [CoreRecord].self) ?? []
             drawings[sym] = x.isEmpty ? nil : x
         }
-        if let v = changed("settings", "magnet") as? Bool { MagnetState.shared.mode = v }
         if let v = changed("settings", "logScale") as? Bool { logScale = v }
         if let v = changed("settings", "percentScale") as? Bool { percentScale = v }
         if let v = changed("settings", "inverted") as? Bool { inverted = v }
         if let v = changed("settings", "autoScale") as? Bool { autoScale = v }
         if let v = changed("style"), let x = decode(v, as: CoreRecord.self) { chartStyle = x }
         if let v = changed("options", "locked") as? Bool { locked = v }
-        // The preferences that changed: the theme picks (settings.json's), and the others in prefs.json.
         let was = before["prefs"] as? [String: Any] ?? [:], now = after["prefs"] as? [String: Any] ?? [:]
-        for (k, v) in now where (v as? NSObject)?.isEqual(was[k]) != true {
-            switch k {
-            case "lightTheme": lightTheme = v as? String ?? lightTheme
-            case "darkTheme": darkTheme = v as? String ?? darkTheme
-            case "appearance": appearance = (v as? String).flatMap(AppearanceMode.init(rawValue:)) ?? appearance
-            default: LocalPrefs.shared.set(v, forKey: k)
-            }
-        }
+        for (k, v) in now where (v as? NSObject)?.isEqual(was[k]) != true { LocalPrefs.shared.set(v, forKey: k) }
         showPrefs()
         // The grid's saved zoom and price scales.
         if let z = changes["zoomBars"] as? [String: Double], z != zoomBars { zoomBars = z }
-        // Last: setting the % scale clears the Store's "comparing switched it" flag.
         if let v = at(after, ["options", "fromCompare"]) as? Bool { percentFromCompare = v }
     }
 

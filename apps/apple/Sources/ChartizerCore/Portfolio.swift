@@ -26,18 +26,17 @@ extension Store {
         guard old != nil else { return }
         if let t = r["layouts"] as? String { setLayouts(t) }
         guard let chart = r["chart"] as? [String: Any] else { return }
-        var to: [String: String] = [:]
-        for p in chart["renames"] as? [[String]] ?? [] where p.count == 2 { to[p[0]] = p[1] }
-        if let s = selectedSymbol, let n = to[s] { selectedSymbol = n }
-        let compares: [String] = compareSymbols.map { to[$0] ?? $0 }
-        if compares != compareSymbols { compareSymbols = compares }
+        portfolioStep(chart)
+        // The rows, the compares and the grid's other charts may show a changed one too.
         Task { await reloadAll() }
     }
 
     /// Charts a portfolio as the window asks (portfolio_desk.rs `chart`): with its index compared and Net Dollar Volume
     /// on or off, when it says.
-    func chartPortfolio(_ v: [String: Any]) {
-        let r = edit(["cmd": "portfolio", "chart": v])
+    func chartPortfolio(_ v: [String: Any]) { portfolioStep(["chart": v]) }
+
+    private func portfolioStep(_ v: [String: Any]) {
+        let r = edit(v.merging(["cmd": "portfolio"]) { $1 })
         if let s = r["load"] as? String, selectedSymbol != s { selectedSymbol = s }
     }
 }

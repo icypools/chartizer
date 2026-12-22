@@ -14,7 +14,7 @@ final class PortfolioDesk {
     /// Opened on a portfolio's chart: that one.
     func open(_ store: Store, close: @escaping () -> Void) {
         (self.store, self.close) = (store, close)
-        act("open", ["symbol": store.selectedSymbol ?? "", "compares": store.compareSymbols, "netVolume": store.studies.contains { $0.kind == "netVolume" }])
+        act("open", store.chartAnswer(["cmd": "portfolio"])["now"] as? [String: Any] ?? [:])
     }
 
     func closed() {
@@ -133,6 +133,13 @@ struct PortfolioView: View {
         .contentShape(Rectangle())
     }
 
+    /// A saved portfolio's menu: "chart", "edit", "duplicate" and "delete", which asks about the open one.
+    private func rowMenu(_ r: Row) -> some View {
+        CoreMenuItems(items: r.p.v.list("menu")) { id in
+            if id == "delete" { desk.act("edit", ["id": r.id]); confirmDelete = true } else { desk.act(id, ["id": r.id]) }
+        }
+    }
+
     private func pencil(_ r: Row, _ w: CGFloat, _ h: CGFloat) -> some View {
         Button { desk.act("edit", ["id": r.id]) } label: { Image(systemName: "pencil").frame(width: w, height: h).selectedHighlight(r.p.bool("selected")) }
             .buttonStyle(.borderless).accessibilityLabel(r.text("editHelp"))
@@ -149,12 +156,7 @@ struct PortfolioView: View {
                             .onTapGesture { desk.act("chart", ["id": r.id]) }
                             .help(r.text("chartHelp"))
                             .listRowBackground(Capsule().fill(r.p.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
-                            .contextMenu {
-                                Button(W("chart")) { desk.act("chart", ["id": r.id]) }
-                                Button(W("edit")) { desk.act("edit", ["id": r.id]) }
-                                Button(W("duplicate")) { desk.act("duplicate", ["id": r.id]) }
-                                Button(W("delete"), role: .destructive) { desk.act("edit", ["id": r.id]); confirmDelete = true }
-                            }
+                            .contextMenu { rowMenu(r) }
                     }
                     if let n = page.string("draftName") { Text(n).italic().foregroundStyle(.secondary) }
                 }
@@ -236,6 +238,7 @@ struct PortfolioView: View {
                             Button { desk.act("chart", ["id": r.id]) } label: { about(r) }.buttonStyle(.plain)
                             pencil(r, 34, 30).tip(r.text("editHelp"))
                         }
+                        .contextMenu { rowMenu(r) }
                     }
                 } header: { Text(W("savedPortfolios")) } footer: { Text(text("note")) }
             }
@@ -276,13 +279,13 @@ struct PortfolioView: View {
                     Spacer()
                     Text(ed.string("weightSummary") ?? "")
                         .monospacedDigit().textCase(nil)
-                        .foregroundStyle(ed.bool("overLong") ? Color.orange : .secondary)
+                        .foregroundStyle(ed.bool("overLong") ? Color.warn : .secondary)
                 }
             } footer: { Text(W("holdingsNote")) }
             if let now = ed.v["now"] as? [String: Any] { composition(FinPage(now)) }
             let problems: [String] = ed.strings("problems")
             if !problems.isEmpty {
-                Section { ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
+                Section { ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(Color.warn) } }
             }
             Section {
                 Toggle(W("compareGeo"), isOn: toggle("geo"))
@@ -422,14 +425,14 @@ struct SymbolField: View {
                 .textFieldStyle(.roundedBorder)
                 #endif
                 .focused($focused)
-                .onSubmit { if let h = search.hits.first, h.symbol != text.uppercased() { choose(h) } }
+                .onSubmit { if let s = search.choice(text, store) { choose(s) } }
                 #if os(iOS)
                 .textInputAutocapitalization(.characters).textFieldStyle(.roundedBorder)
                 #endif
             if focused, !search.hits.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(search.hits.prefix(5)) { h in
-                        Button { choose(h) } label: {
+                    ForEach(search.hits) { h in
+                        Button { choose(h.symbol) } label: {
                             HStack(spacing: 6) {
                                 Text(h.display).fontWeight(.medium)
                                 Text(h.name).foregroundStyle(.secondary).lineLimit(1)
@@ -454,9 +457,9 @@ struct SymbolField: View {
         .onChange(of: focused) { _, f in if !f { search.clear() } }
     }
 
-    private func choose(_ h: SearchHit) {
-        picked = h.symbol.uppercased()
-        text = h.symbol
+    private func choose(_ symbol: String) {
+        picked = symbol.uppercased()
+        text = symbol
         search.clear()
     }
 }

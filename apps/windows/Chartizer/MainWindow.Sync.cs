@@ -39,7 +39,7 @@ public sealed partial class MainWindow
     {
         while (true)
         {
-            var r = JsonNode.Parse(await Task.Run(() => Native.Call("{\"fn\":\"syncWait\"}")));
+            var r = JsonNode.Parse(await Task.Run(() => Native.Call(new JsonObject { ["fn"] = "syncWait", ["localDir"] = ConfigDir }.ToJsonString())));
             if (r?["notices"] is JsonArray notices) Front?.ShowFileNotices(notices.Select(n => (string?)n ?? "").ToList());
             if (r?["due"] != null) RunSync();
         }

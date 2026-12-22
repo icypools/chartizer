@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The timeframe picker's model (chartizer_core::timeframes): the built-in timeframes by group, the ones the person
-/// added ("tf.custom"), the stars ("tf.favorites") and the groups folded shut ("tf.collapsed"), all in prefs.json so
-/// they sync. What a timeframe is, where it sorts and what is refused are the core's; this keeps the Store's copy.
+/// A group of the timeframe picker: the built-in timeframes and the ones the person added ("tf.custom"). The stars
+/// ("tf.favorites") and the groups folded shut ("tf.collapsed") are in prefs.json too, so they sync.
 struct TimeframeGroup: Identifiable {
     let title: String
     let collapsed: Bool
@@ -12,78 +11,54 @@ struct TimeframeGroup: Identifiable {
     var id: String { title }
 }
 
-struct TimeframeUnit: Identifiable, Hashable {
-    let suffix: String
-    let name: String
-    var id: String { suffix }
-
-    /// The units "Add Timeframe" offers (the core's).
-    static let all: [TimeframeUnit] = {
-        let v = RustCore.call("tfView", ["prefs": "{}", "current": "D"]) ?? [:]
-        return (v["units"] as? [[String: Any]] ?? []).compactMap { u in
-            guard let s = u["suffix"] as? String, let n = u["name"] as? String else { return nil }
-            return TimeframeUnit(suffix: s, name: n)
-        }
-    }()
-}
-
 extension Store {
-    /// The picker as the core lays it out (timeframes.rs `view`), the same on every platform.
-    private var timeframeView: [String: Any] {
+    /// The picker as the core lays it out (session.rs `timeframes`), the same on every platform.
+    var timeframes: [String: Any] {
         _ = (favoriteIntervals, customIntervals, collapsedTimeframeGroups)  // what a view showing it follows
-        return RustCore.call("tfView", ["prefs": LocalPrefs.shared.fileText(), "current": interval.rawValue]) ?? [:]
+        return chartAnswer(["cmd": "timeframes"])
     }
 
     /// The picker's groups: the built-in timeframes with the person's own among them, in order.
     var timeframeGroups: [TimeframeGroup] {
-        (timeframeView["groups"] as? [[String: Any]] ?? []).map { g in
-            TimeframeGroup(title: g["title"] as? String ?? "", collapsed: g["collapsed"] as? Bool ?? false, heading: g.text("heading"), tip: g.text("tip"),
-                           intervals: (g["intervals"] as? [[String: Any]] ?? []).compactMap { ($0["name"] as? String).flatMap(Interval.init(rawValue:)) })
+        timeframes.list("groups").map { g in
+            TimeframeGroup(title: g.text("title"), collapsed: g["collapsed"] as? Bool ?? false, heading: g.text("heading"), tip: g.text("tip"),
+                           intervals: g.list("intervals").compactMap { Interval(rawValue: $0.text("name")) })
         }
     }
 
     /// The top bar's chips: the starred timeframes and the current one, in the picker's order.
-    var shownIntervals: [Interval] {
-        (timeframeView["chips"] as? [[String: Any]] ?? []).compactMap { ($0["name"] as? String).flatMap(Interval.init(rawValue:)) }
-    }
+    var shownIntervals: [Interval] { timeframes.list("chips").compactMap { Interval(rawValue: $0.text("name")) } }
 
-    /// One edit (timeframes.rs `edit`); the core's message when it is refused.
-    @discardableResult func editTimeframes(_ op: [String: Any]) -> String? {
-        let r: [String: Any] = RustCore.call("tfEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("timeframesFailed") }
-        takePrefs(t)
-        return nil
-    }
-
-    /// Adds "<count><unit>" to the picker; the core's message when it is refused.
-    func addTimeframe(count: Int, unit: TimeframeUnit) -> String? { editTimeframes(["op": "add", "interval": "\(count)\(unit.suffix)"]) }
-    func removeTimeframe(_ iv: Interval) { editTimeframes(["op": "remove", "interval": iv.rawValue]) }
-    func toggleTimeframeGroup(_ title: String) { editTimeframes(["op": "fold", "group": title]) }
+    func toggleFavorite(_ iv: Interval) { edit(["cmd": "toggleFavorite", "interval": iv.rawValue], undo: false) }
+    func removeTimeframe(_ iv: Interval) { edit(["cmd": "removeTimeframe", "interval": iv.rawValue], undo: false) }
+    func toggleTimeframeGroup(_ title: String) { edit(["cmd": "toggleTimeframeGroup", "title": title], undo: false) }
 }
 
 /// "Add Timeframe": a count and a unit, under the picker's groups.
 struct AddTimeframeRow: View {
     @Environment(Store.self) private var store
     @State private var count = ""
-    @State private var unit: TimeframeUnit = TimeframeUnit.all[0]
+    /// nil: the first of the core's.
+    @State private var unit: String?
     @State private var error: String?
 
     var body: some View {
+        let units = store.timeframes.list("units")
         VStack(alignment: .leading, spacing: 6) {
             Text(W("addTimeframe").uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
-                TextField(W("timeframeCount"), text: Binding(get: { count }, set: { count = String($0.filter(\.isNumber).prefix(4)); error = nil }))
+                TextField(W("timeframeCount"), text: Binding(get: { count }, set: { count = $0; error = nil }))
                     .textFieldStyle(.roundedBorder).frame(width: 58)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
-                    .onSubmit(add)
+                    .onSubmit { add(units) }
                     .accessibilityLabel(W("timeframeCountHelp"))
-                Picker(W("timeframeUnit"), selection: $unit) {
-                    ForEach(TimeframeUnit.all) { u in Text(u.name).tag(u) }
+                Picker(W("timeframeUnit"), selection: Binding(get: { unit ?? units.first?.text("suffix") ?? "" }, set: { unit = $0 })) {
+                    ForEach(units, id: \.suffix) { u in Text(u.text("name")).tag(u.suffix) }
                 }
                 .labelsHidden().fixedSize()
-                Button(W("add"), action: add).disabled(Int(count) == nil)
+                Button(W("add")) { add(units) }
                     .help(W("addTimeframeHelp"))
             }
             if let error {
@@ -92,11 +67,14 @@ struct AddTimeframeRow: View {
         }
     }
 
-    private func add() {
-        guard let n = Int(count) else { return }
-        error = store.addTimeframe(count: n, unit: unit)
+    private func add(_ units: [[String: Any]]) {
+        error = store.edit(["cmd": "addTimeframe", "count": count, "unit": unit ?? units.first?.suffix ?? ""], undo: false)["error"] as? String
         if error == nil { count = "" }
     }
+}
+
+private extension [String: Any] {
+    var suffix: String { text("suffix") }
 }
 
 /// Every timeframe by group, to star, fold, add to and remove from (the iPhone's "Edit Timeframes…").

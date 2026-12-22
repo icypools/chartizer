@@ -29,9 +29,9 @@ struct ChartizerApp: App {
                 .environment(store)
                 .frame(minWidth: 900, minHeight: 560)
                 .overlay(alignment: .bottom) { AgentToastView().environment(store) }
-                .modifier(UserFileNotices())
-                .modifier(BrokerReconnectPrompt(store: store))
+                .overlay(alignment: .top) { if windowID == store.liveWindow { Notices().environment(store) } }
                 .onAppear {
+                    store.notices.start()
                     // Test copies (another bundle id) open in the background and never take the keyboard from you.
                     // The data check (CHARTIZER_VALIDATE) only prints: no AI-control socket (it would take over the running
                     // app's) and no sync.
@@ -42,23 +42,13 @@ struct ChartizerApp: App {
                     ControlServer.shared.setEnabled(LocalPrefs.shared.bool("aiControl"))
                 }
         }
-        defaultValue: { Store.mainWindowID }
+        defaultValue: { store.chartWindows.first?.id ?? Store.mainWindowID }
         // A unified glass toolbar, level with the window buttons, as in Mail and Finder (no title text: the tab bar
         // and the Window menu show "NVDA · D").
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) { NewWindowButton(store: store) }
-            // ⌘Z / ⇧⌘Z: text being edited first (its own undo), else the last chart or watchlist change.
-            CommandGroup(replacing: .undoRedo) {
-                Button(W("undo")) {
-                    if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
-                    else { store.undoUserChange() }
-                }.keyboardShortcut(Shortcut.key("undo"))
-                Button(W("redo")) {
-                    if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
-                    else { store.redoUserChange() }
-                }.keyboardShortcut(Shortcut.key("redo"))
-            }
+            CommandGroup(replacing: .undoRedo) { UndoRedoCommands(store: store) }
             CommandGroup(after: .toolbar) {
                 Button(W("symbolSearchMore")) { store.searchForCompare = false; store.showSearch = true }
                     .keyboardShortcut(Shortcut.key("search"))
@@ -67,11 +57,77 @@ struct ChartizerApp: App {
                 Button(W("reload")) { Task { await store.reloadAll() } }
                     .keyboardShortcut(Shortcut.key("reload"))
             }
+            CommandGroup(replacing: .help) { ShortcutsButton() }
         }
+        Window(W("keyboardShortcuts"), id: ShortcutsView.id) { ShortcutsView() }
+            .windowResizability(.contentSize)
+            // Opened from the Help menu only.
+            .commandsRemoved()
         Settings {
             SettingsView().environment(store)
         }
         .windowResizability(.contentMinSize)
+    }
+}
+
+/// Help → Keyboard Shortcuts.
+private struct ShortcutsButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button(W("keyboardShortcuts")) { openWindow(id: ShortcutsView.id) }.keyboardShortcut(Shortcut.key("shortcuts"))
+    }
+}
+
+/// The core's list of keyboard shortcuts (shortcuts.rs). Esc and ⌘W close it.
+private struct ShortcutsView: View {
+    static let id = "shortcuts"
+    var body: some View {
+        Form {
+            ForEach(Array(Shortcut.groups.enumerated()), id: \.offset) { _, g in
+                Section(g.text("title")) {
+                    ForEach(Array(g.list("items").enumerated()), id: \.offset) { _, it in
+                        LabeledContent(it.text("label")) { Text(it.text("text")) }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 420, height: 560)
+        .preferredColorScheme(ThemeState.shared.current.dark ? .dark : .light)
+        .background { Button("") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.cancelAction).hidden() }
+    }
+}
+
+/// ⌘Z / ⇧⌘Z: text being edited first (its own undo), else the last chart or watchlist change.
+private struct UndoRedoCommands: View {
+    let store: Store
+    var body: some View {
+        let editing = TextEditing.shared.on
+        Button(W("undo")) {
+            if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+            else { store.undoUserChange() }
+        }
+        .keyboardShortcut(Shortcut.key("undo")).disabled(!store.canUndo && !editing)
+        Button(W("redo")) { Self.redo(store) }
+            .keyboardShortcut(Shortcut.key("redo")).disabled(!store.canRedo && !editing)
+    }
+
+    static func redo(_ store: Store) {
+        if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+        else { store.redoUserChange() }
+    }
+}
+
+/// Whether text is being edited anywhere: Undo and Redo are then the text's own.
+@MainActor @Observable private final class TextEditing {
+    static let shared = TextEditing()
+    private(set) var on = false
+    private init() {
+        for (name, editing) in [(NSText.didBeginEditingNotification, true), (NSText.didEndEditingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.on = editing }
+            }
+        }
     }
 }
 
@@ -114,7 +170,7 @@ struct ContentView: View {
         .animation(.spring(duration: 0.3), value: showWatchlist)
         // Symbol search floats over the window on glass, like Spotlight; a click outside or Esc closes it.
         .overlay {
-            if store.showSearch {
+            if store.showSearch, windowID == store.liveWindow {
                 ZStack(alignment: .top) {
                     Color.black.opacity(0.06).contentShape(Rectangle())
                         .onTapGesture { store.showSearch = false }
@@ -130,12 +186,19 @@ struct ContentView: View {
         .onAppear(perform: installTypeToSearch)
         .background(WindowTracker(windowID: windowID, store: store))
         .background(SettingsOpener())
+        // ⌘Y: the menu's Redo shows ⇧⌘Z, its first shortcut, only.
+        .background {
+            ForEach(Shortcut.others("redo"), id: \.self) { k in
+                Button(W("redo")) { UndoRedoCommands.redo(store) }.keyboardShortcut(k)
+            }
+            .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+        }
         .onAppear {
             store.ensureWindow(windowID)
             store.openWindowAction = { id in openWindow(value: id) }
-            // The main window reopens the other windows that were open at quit.
-            if windowID == Store.mainWindowID {
-                for w in store.chartWindows where w.id != Store.mainWindowID { openWindow(value: w.id) }
+            // The first window reopens the others that were open at quit.
+            if windowID == store.chartWindows.first?.id {
+                for w in store.chartWindows.dropFirst() { openWindow(value: w.id) }
             }
         }
     }
@@ -244,7 +307,8 @@ struct ToolRail: View {
     }
 
     private var rail: some View {
-        @Bindable var store = store
+        _ = store.chartTouched
+        let drawn = store.chartAnswer(["cmd": "drawState"])
         return VStack(spacing: 4) {
             Button { withAnimation(.snappy(duration: 0.2)) { store.toolRailCollapsed = true } } label: {
                 Image(systemName: "chevron.left").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 28, height: 18)
@@ -252,10 +316,10 @@ struct ToolRail: View {
             .buttonStyle(.borderless).help(W("hideDrawingTools"))
             toolButton(nil, icon: "cursorarrow", help: W("cursor"))
             Divider().frame(width: 20)
-            ForEach(DrawingTool.favorites) { t in toolButton(t, icon: t.icon, help: t.title) }
+            ForEach(DrawingTool.all.filter(\.favorite)) { t in toolButton(t, icon: t.icon, help: t.title) }
             Menu {
-                ForEach(DrawingTool.allCases.filter { !DrawingTool.favorites.contains($0) }) { t in
-                    MenuChoice(t.title, icon: t.icon, selected: store.activeTool == t) { store.activeTool = store.activeTool == t ? nil : t }
+                ForEach(DrawingTool.all.filter { !$0.favorite }) { t in
+                    MenuChoice(t.title, icon: t.icon, selected: store.activeTool == t) { store.pickTool(t) }
                 }
             } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28).help(W("moreDrawingTools"))
@@ -267,8 +331,10 @@ struct ToolRail: View {
             .buttonStyle(.borderless)
             .foregroundStyle(store.locked ? Color.accentColor : .primary)
             .help(store.locked ? W("unlockChartHelp") : W("lockChart"))
+            SelectedDrawingButtons(state: drawn, size: CGSize(width: 28, height: 28)).buttonStyle(.borderless)
             Button { store.edit(["cmd": "clearDrawings"]) } label: { Image(systemName: "trash").frame(width: 28, height: 28) }
                 .buttonStyle(.borderless).help(W("removeDrawings"))
+                .disabled(drawn["count"] as? Int == 0)
         }
         .padding(.vertical, 10).padding(.horizontal, 4)
         .glassCapsule()
@@ -277,7 +343,7 @@ struct ToolRail: View {
     /// Magnet mode: lit while snapping is on (switched on here, or while ⌘ is held).
     private var magnetButton: some View {
         let magnet = MagnetState.shared
-        return Button { magnet.mode.toggle() } label: {
+        return Button { store.setMagnet(!magnet.mode) } label: {
             MagnetGlyph()
                 .foregroundStyle(magnet.active ? Color.accentColor : Color.primary)
                 .frame(width: 28, height: 28)
@@ -291,7 +357,7 @@ struct ToolRail: View {
     }
 
     private func toolButton(_ t: DrawingTool?, icon: String, help: String) -> some View {
-        Button { store.activeTool = t } label: {
+        Button { store.pickTool(t) } label: {
             Image(systemName: icon).frame(width: 28, height: 28)
                 .selectedHighlight(store.activeTool == t)
         }
@@ -352,9 +418,10 @@ struct WatchlistView: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("listsAndSections"))
                 Text(store.currentList?.name ?? W("watchlist")).font(.headline).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                Button { store.runListItem("addSymbol") } label: {
+                let add = store.listPanel.add
+                Button { store.runListItem(add.id) } label: {
                     Image(systemName: "plus")
-                }.buttonStyle(.borderless).help(W("addSymbol"))
+                }.buttonStyle(.borderless).help(add.label).accessibilityLabel(add.label)
             }
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
             // One click between lists: a horizontally scrolling strip of list names, the current one highlighted.
@@ -391,7 +458,7 @@ struct WatchlistView: View {
                                         withAnimation(.spring(duration: 0.25)) { dragList = nil; dragX = 0; dragShift = 0 }
                                     })
                                 .contextMenu {
-                                    CoreMenuItems(items: store.listMenu("tab", ["list": w.id.uuidString])) { id in withAnimation { store.runListItem(id, ["list": w.id.uuidString]) } }
+                                    CoreMenuItems(items: store.listMenu("tab", ["list": w.id.uuidString])) { id in withAnimation { _ = store.runListItem(id, ["list": w.id.uuidString]) } }
                                 }
                                 .help(W("rowHelp"))
                                 .id(w.id)
@@ -446,11 +513,11 @@ struct WatchlistView: View {
                     }
                 }
                 // Drag and drop within and between sections; map visible positions back to the full list.
-                .onMove { from, to in
+                .onMove(perform: panel.readOnly ? nil : { from, to in
                     let src = IndexSet(from.map { visible[$0].index })
                     let dst = to < visible.count ? visible[to].index : panel.count
                     store.moveSymbols(from: src, to: dst)
-                }
+                })
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -461,14 +528,20 @@ struct WatchlistView: View {
                 guard let sym, sym != clickedSymbol, visible.contains(where: { $0.symbol == sym }), !rowFrames.fullyShown(sym) else { return }
                 rows.scrollTo(sym)      // no anchor: the least scrolling that shows it (animated, List skipped it)
             }
-            // ↑ / ↓ move through the symbols, skipping section headers.
-            .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { k in
-                let syms = store.openListSymbols
-                guard !syms.isEmpty else { return .ignored }
-                let i = store.selectedSymbol.flatMap { syms.firstIndex(of: $0) }
-                let n = k.key == .upArrow ? max((i ?? 1) - 1, 0) : min((i ?? -1) + 1, syms.count - 1)
-                store.selectedSymbol = syms[n]
-                return .handled
+            // The core's keys (shortcuts.rs): to the symbol above or below, flag (the color used last) or unflag, remove.
+            // (A plain Delete removed too once: one stray Backspace, say while correcting a ticker, dropped a row.)
+            .onKeyPress(phases: [.down, .repeat]) { k in
+                let back = Shortcut.pressed("previousSymbol", k)
+                if back || Shortcut.pressed("nextSymbol", k) {
+                    let to = store.listCall("listStep", ["collapsed": Array(store.collapsedSections), "symbol": store.selectedSymbol ?? "", "back": back])
+                    guard let s = to["symbol"] as? String else { return .ignored }
+                    store.selectedSymbol = s
+                    return .handled
+                }
+                guard k.phase == .down, let s = store.selectedSymbol else { return .ignored }
+                if Shortcut.pressed("flag", k) { store.toggleFlag(s); return .handled }
+                if Shortcut.pressed("removeRow", k) { store.removeSymbol(s); return .handled }
+                return .ignored
             }
             }
             .overlay {
@@ -479,17 +552,6 @@ struct WatchlistView: View {
             .contextMenu {
                 // Right-click on empty space in the list (rows have their own menu).
                 CoreMenuItems(items: store.listMenu("area")) { store.runListItem($0) }
-            }
-            // ⌘⌫ removes the selected symbol (as in Finder). A plain Delete did too, so one stray Backspace, say
-            // while correcting a ticker being typed, silently dropped a row.
-            // ⌥Return: flag the selected symbol (the color used last), or remove its flag.
-            .onKeyPress(keys: [.return], phases: .down) { k in
-                guard k.modifiers.contains(.option), let s = store.selectedSymbol else { return .ignored }
-                store.toggleFlag(s); return .handled
-            }
-            .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { k in
-                guard k.modifiers.contains(.command), let s = store.selectedSymbol else { return .ignored }
-                store.removeSymbol(s); return .handled
             }
         }
         .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
@@ -542,8 +604,10 @@ struct WatchRow: View {
         } last: {
             VStack(alignment: .trailing, spacing: 0) {
                 let t = cell.text
-                Text(t?.price ?? "–").tickFlash(cell.flash)
-                if let x = t?.ext {
+                Text(t?.price ?? "—").tickFlash(cell.flash)
+                if t == nil, let why = cell.missing {
+                    Text(why).foregroundStyle(.secondary).font(.system(size: 9)).fixedSize()
+                } else if let x = t?.ext {
                     // "post 814.25" under the price; its move against the day's close under the day's change.
                     Text(x).foregroundStyle(.secondary).font(.system(size: 9)).fixedSize()
                 }
@@ -700,11 +764,7 @@ struct SearchPanel: View {
                 .onSubmit { choose() }
                 .onKeyPress(.downArrow) { search.move(1); return .handled }
                 // ⌘Return compares, ⌥Return adds to the watchlist (at the end), whatever the panel was opened for.
-                .onKeyPress(.return, phases: .down) { k in
-                    if k.modifiers.contains(.command) { choose(compare: true); return .handled }
-                    if k.modifiers.contains(.option) { addChoice(); return .handled }
-                    return .ignored
-                }
+                .onKeyPress(.return, phases: .down) { k in returned(k.modifiers) ? .handled : .ignored }
                 .onKeyPress(.upArrow) { search.move(-1); return .handled }
             if let f = search.formula {
                 Text(f.hint)
@@ -716,7 +776,7 @@ struct SearchPanel: View {
                     TickerLogo(symbol: h.symbol).frame(width: 30, alignment: .leading)
                     HStack(spacing: 2) {
                         Text(h.display).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
-                        DelayBadge(symbol: h.symbol)
+                        DelayBadge(h.delay)
                         if !h.lists.isEmpty {
                             Image(systemName: "list.bullet").font(.system(size: 9)).foregroundStyle(.secondary)
                                 .help(h.lists)
@@ -762,9 +822,10 @@ struct SearchPanel: View {
                 case 125: search.move(1)
                 case 126: search.move(-1)
                 default:
-                    if mods.contains(.command) { choose(compare: true) }
-                    else if mods.contains(.option) { addChoice() }
-                    else { choose() }
+                    var held: EventModifiers = []
+                    if mods.contains(.command) { held.insert(.command) }
+                    if mods.contains(.option) { held.insert(.option) }
+                    if !returned(held) { choose() }
                 }
                 return true
             }
@@ -792,12 +853,15 @@ struct SearchPanel: View {
         dismiss()
     }
 
-    /// ⌥Return: at the end of the shown list.
-    private func addChoice() {
-        guard let s = search.choice(store.searchText, store), let l = store.currentList else { return }
-        store.runListItem("add:\(l.id.uuidString)|", ["symbol": s])
-        store.searchText = ""
-        dismiss()
+    /// Return with a key held: compares, or adds at the end of the shown list. False: neither.
+    private func returned(_ held: EventModifiers) -> Bool {
+        if Shortcut.pressed("searchCompare", .return, held) { choose(compare: true); return true }
+        guard Shortcut.pressed("searchAdd", .return, held) else { return false }
+        if let s = search.choice(store.searchText, store), let l = store.currentList, store.runListItem("add:\(l.id.uuidString)|", ["symbol": s]) {
+            store.searchText = ""
+            dismiss()
+        }
+        return true
     }
 }
 
@@ -924,7 +988,7 @@ struct DetailView: View {
     private func attachPanels<V: View>(_ v: V) -> some View {
         v
         .sheet(isPresented: $showFinancials) {
-            if let s = store.selectedSymbol { FinancialsView(symbol: s).environment(store).dismissOnOutsideClick() }
+            if let s = store.selectedSymbol { FinancialsView(symbol: s).id(s).environment(store).dismissOnOutsideClick() }
         }
         .sheet(isPresented: $showOptions) {
             if let s = store.selectedSymbol { OptionsView(symbol: s).environment(store).dismissOnOutsideClick() }
@@ -935,8 +999,8 @@ struct DetailView: View {
         .background(Color.clear.sheet(isPresented: $showPortfolio) { PortfolioView().environment(store) })
         .background(Color.clear.sheet(isPresented: $showScreener) { ScreenerView().environment(store) })
         .onChange(of: store.panelRequest) { _, r in
-            // Panels opened by an AI agent (open_panel).
-            guard let r else { return }
+            // Panels opened by an AI agent (open_panel) or a menu.
+            guard let r, r.window == windowID || r.name == "none" else { return }
             showFinancials = r.name == "financials" && SymbolMap.has("financials", store.selectedSymbol)
             showCurve = r.name == "curve" && SymbolMap.has("curve", store.selectedSymbol)
             showOptions = r.name == "options" && SymbolMap.has("options", store.selectedSymbol)
@@ -1502,7 +1566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// attached, terminate. If something still holds on after about a second, save and exit anyway.
     @MainActor static func quitClosingPanels(attempt: Int = 0) {
         if let store = ControlServer.shared.store {
-            store.panelRequest = PanelRequest(name: "none")
+            store.openPanel("none")
             store.showSearch = false
         }
         closeModals()
