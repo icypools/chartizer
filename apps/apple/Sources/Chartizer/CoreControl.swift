@@ -187,15 +187,11 @@ enum CoreControl {
         return ["text": PortfoliosFile.text(s.portfolios) ?? "[]", "currencies": cur, "fx": fx]
     }
 
-    /// What get_state reads from the app's windows (control/mac_state.rs): the live window's grid, the event card,
-    /// the windows and the Options panel.
+    /// What get_state reads from the app's windows (control/mac_state.rs): the live window's grid, the event card
+    /// and the windows.
     @MainActor static func shell(_ s: Store) -> [String: Any] {
-        let o = s.options
-        let expiry: Any = o.chain.map { OptionDays.day($0.expiry) } ?? NSNull()
-        let options: [String: Any] = ["symbol": o.strategy.symbol, "expiry": expiry, "strategy_legs": o.strategy.legs.count,
-                                      "saved_strategies": o.saved.count, "payoff_range": OptionsCommands.payoffRange(s)]
         return ["grid": s.readWindow("info") ?? NSNull(), "event_card": s.eventCardShown ?? NSNull(),
-                "windows": s.chartWindows.count, "options": options]
+                "windows": s.chartWindows.count]
     }
 
     /// The settings get_settings lists and set_preferences answers, as the app reads them (control/mac_settings.rs).
@@ -264,7 +260,8 @@ enum CoreControl {
     /// What the core reads of the app for the commands it runs: the chart's symbol and timeframe, the watchlists and
     /// prefs.json (the crypto and index feed picks).
     @MainActor static func state(_ s: Store) -> [String: Any] {
-        var st: [String: Any] = ["symbol": s.selectedSymbol ?? "", "interval": s.interval.rawValue, "localDir": Platform.supportDir.path]
+        var st: [String: Any] = ["symbol": s.selectedSymbol ?? "", "interval": s.interval.rawValue, "localDir": Platform.supportDir.path,
+                                 "desk": s.options.id, "strategies": StrategiesFile.text]
         if let w = LocalWatchlists.text(s.watchlists, selected: s.selectedListID) { st["watchlists"] = w }
         if let p = LocalPrefs.shared.fileText() { st["prefsFile"] = p }
         return st

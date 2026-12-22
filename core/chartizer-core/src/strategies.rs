@@ -4,18 +4,11 @@
 //! `[{"created","id","legs":[{"expiry","id","iv","kind","price","quantity","strike"}],"model","multiplier","name","rate",
 //! "symbol","view"?:{"hi","lo","pnlHi"?,"pnlLo"?},"yield"}]`.
 
+use crate::options::{LegKind, OptionLeg, OptionModel, OptionStrategy, PayoffView};
 use crate::swift_json;
 use crate::watchlist::swift_uuid;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct PayoffView {
-    pub lo: f64,
-    pub hi: f64,
-    pub pnl_lo: Option<f64>,
-    pub pnl_hi: Option<f64>,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedLeg {
@@ -151,7 +144,6 @@ pub fn parse(text: &str) -> Option<Vec<SavedStrategy>> {
     v.as_array()?.iter().map(SavedStrategy::from_json).collect()
 }
 
-/// strategies.json's text, as `StrategiesFile.save` writes it.
 /// The Saved menu: each strategy's name and its line, "Iron Condor · SPY · Jan 16" (the first leg to expire).
 pub fn menu_json(text: &str) -> Value {
     let list = parse(text).unwrap_or_default();
@@ -162,8 +154,42 @@ pub fn menu_json(text: &str) -> Value {
     }).collect())
 }
 
+/// strategies.json's text, as the Swift app wrote it.
 pub fn to_text(list: &[SavedStrategy]) -> String {
     swift_json::encoder(&Value::Array(list.iter().map(SavedStrategy::to_value).collect()), true)
+}
+
+pub fn model_name(m: OptionModel) -> &'static str {
+    if m == OptionModel::Black76 { "black76" } else { "bsm" }
+}
+
+/// A strategy as the file keeps it, without an id yet (`save_as` gives it one); `new_id` names its legs.
+pub fn from_strategy(s: &OptionStrategy, now: f64, new_id: impl Fn() -> String) -> SavedStrategy {
+    SavedStrategy {
+        id: String::new(),
+        view: s.view,
+        name: s.name.clone(),
+        symbol: s.symbol.clone(),
+        legs: s.legs.iter().map(|l| SavedLeg { id: new_id().to_uppercase(), kind: l.kind.code().into(), quantity: l.quantity, strike: l.strike, expiry: l.expiry as i64, price: l.price, iv: l.iv }).collect(),
+        multiplier: s.multiplier,
+        model: model_name(s.model).into(),
+        rate: s.rate,
+        yield_: s.yield_,
+        created: now as i64,
+    }
+}
+
+pub fn to_strategy(s: &SavedStrategy) -> OptionStrategy {
+    OptionStrategy {
+        name: s.name.clone(),
+        symbol: s.symbol.clone(),
+        legs: s.legs.iter().filter_map(|l| Some(OptionLeg { kind: LegKind::from_code(&l.kind)?, quantity: l.quantity, strike: l.strike, expiry: l.expiry as f64, price: l.price, iv: l.iv })).collect(),
+        multiplier: s.multiplier,
+        model: if s.model == "black76" { OptionModel::Black76 } else { OptionModel::Bsm },
+        rate: s.rate,
+        yield_: s.yield_,
+        view: s.view,
+    }
 }
 
 /// Store.saveStrategy: saved under `name` (replacing the one with that name and symbol, keeping its id; else added

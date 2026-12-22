@@ -201,13 +201,11 @@ protocol BrokerAdapter: Sendable {
     /// Quotes by broker symbol (the hub translates Chartizer symbols first).
     func quotes(_ symbols: [String]) async throws -> [String: Quote]
     func bars(_ symbol: String, interval: Interval) async throws -> [Bar]
-    func optionChain(underlying: String, chartSymbol: String, expiry: Date?, rate: Double) async throws -> OptionChain
     func search(_ query: String) async throws -> [SearchHit]
 }
 
 extension BrokerAdapter {
     func bars(_ symbol: String, interval: Interval) async throws -> [Bar] { throw BrokerError.unsupported }
-    func optionChain(underlying: String, chartSymbol: String, expiry: Date?, rate: Double) async throws -> OptionChain { throw BrokerError.unsupported }
     func search(_ query: String) async throws -> [SearchHit] { throw BrokerError.unsupported }
 }
 
@@ -516,17 +514,6 @@ extension BrokerHub {
         core("brokerHubSources", ["symbol": symbol])?["label"] as? String
     }
 
-    /// The option chain from the first connected broker that has one for this symbol, priced.
-    func optionChain(_ symbol: String, expiry: Date?, rate: Double) async -> OptionChain? {
-        var a: [String: Any] = ["symbol": symbol, "rate": rate]
-        if let expiry { a["expiry"] = expiry.timeIntervalSince1970 }
-        guard let c = (await routed("brokerHubChain", a))?["chain"] as? [String: Any] else { return nil }
-        let b = order.first { $0.title == c["source"] as? String } ?? .tradier
-        var chain = RustBrokerClient.chain(c, chartSymbol: symbol, rate: rate, broker: b)
-        chain.price()
-        return chain
-    }
-
     func search(_ q: String) async -> [SearchHit] {
         RustBrokerClient.hits(await routed("brokerHubSearch", ["query": q]))
     }
@@ -722,34 +709,6 @@ struct RustBrokerClient: BrokerAdapter {
         }
         let r = try await run("brokerBars", ["symbol": symbol, "interval": interval.rawValue])
         return RustCore.bars(r["bars"]) ?? []
-    }
-
-    func optionChain(underlying: String, chartSymbol: String, expiry: Date?, rate: Double) async throws -> OptionChain {
-        guard broker.capabilities.contains(.options) else { throw BrokerError.unsupported }
-        var a: [String: Any] = ["underlying": underlying, "chartSymbol": chartSymbol, "rate": rate]
-        if let expiry { a["expiry"] = expiry.timeIntervalSince1970 }
-        let r = try await run("brokerChain", a)
-        guard let c = r["chain"] as? [String: Any] else { throw BrokerError.bad("No chain") }
-        return Self.chain(c, chartSymbol: chartSymbol, rate: rate, broker: broker)
-    }
-
-    /// The chain in a broker call's answer.
-    static func chain(_ c: [String: Any], chartSymbol: String, rate: Double, broker: BrokerID) -> OptionChain {
-        func contract(_ d: [String: Any]) -> OptionContract? {
-            guard let id = d["id"] as? String, let k = RustCore.num(d["strike"]), let e = RustCore.num(d["expiry"]) else { return nil }
-            return OptionContract(id: id, right: (d["right"] as? String) == "C" ? .call : .put, strike: k,
-                                  expiry: Date(timeIntervalSince1970: e), bid: RustCore.num(d["bid"]), ask: RustCore.num(d["ask"]),
-                                  last: RustCore.num(d["last"]), change: RustCore.num(d["change"]),
-                                  volume: (d["volume"] as? NSNumber)?.intValue, openInterest: (d["openInterest"] as? NSNumber)?.intValue,
-                                  sourceIV: RustCore.num(d["sourceIV"]))
-        }
-        let calls = ((c["calls"] as? [[String: Any]]) ?? []).compactMap(contract)
-        let puts = ((c["puts"] as? [[String: Any]]) ?? []).compactMap(contract)
-        let expiries = ((c["expiries"] as? [Any]) ?? []).compactMap { (x: Any) -> Date? in RustCore.num(x).map { Date(timeIntervalSince1970: $0) } }
-        return OptionChain(symbol: c["symbol"] as? String ?? chartSymbol, underlying: RustCore.num(c["underlying"]) ?? 0,
-                           expiries: expiries, expiry: Date(timeIntervalSince1970: RustCore.num(c["expiry"]) ?? 0),
-                           calls: calls, puts: puts, source: c["source"] as? String ?? broker.title, asOf: Date(), rate: rate,
-                           yield: 0, model: .bsm, multiplier: RustCore.num(c["multiplier"]) ?? 100)
     }
 
     func search(_ query: String) async throws -> [SearchHit] {

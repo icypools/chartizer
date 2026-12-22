@@ -3,11 +3,11 @@
 //! zones, futures names, option days, indicator metadata, moving averages, formulas and option strategies. The ones
 //! called on every frame or bar have direct calls in swift_fast.rs instead.
 
-use crate::swift_call::{dec, flag, hex, int, interval, num, opt_hex, output_json, st, strategy_from, zone, R};
+use crate::swift_call::{dec, flag, hex, int, interval, num, opt_hex, output_json, st, zone, R};
 use chartizer_core::futures::{self, Now};
 use chartizer_core::indicators::{self as ind, LineOverride, LineStyle, MaKind, Study, StudyKind, StudyLine, StudyOutput, StudyStyle};
 use chartizer_core::instrument::Instrument;
-use chartizer_core::{option_chain, portfolio, timezones as tzs};
+use chartizer_core::{portfolio, timezones as tzs};
 use serde_json::{json, Map, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
@@ -85,12 +85,10 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "r": tzs::note_recent(&rec, st(&v["id"])) }))
         }
         "contractChoices" => now(v).map(|n| json!({ "r": futures::contract_choices_json(st(&v["raw"]), n) })),
-        "optionDays" => option_days(v),
         "currencyMajor" => {
             let (c, k) = portfolio::major_currency(st(&v["raw"]));
             Ok(json!({ "r": [c, hex(k)] }))
         }
-        "strategyEval" => strategy_eval(v),
         "studyKinds" => Ok(study_kinds()),
         // One indicator's settings page (study_ui.rs) for a saved Study, and a row's edit on it (the Study again).
         "studyDefaultButtons" => Ok(chartizer_core::study_ui::default_buttons(true)),
@@ -179,35 +177,6 @@ pub(crate) fn inst_json(i: &Instrument) -> Value {
 // MARK: - Volume profiles
 
 // MARK: - Options
-
-/// `{"op":"day"|"dte"|"label"|"year","t","now"?}` (OptionDays).
-fn option_days(v: &Value) -> R {
-    let t = num(&v["t"])?;
-    let r = match st(&v["op"]) {
-        "day" => json!(option_chain::day(t)),
-        "dte" => json!(option_chain::dte(t, num(&v["now"])?)),
-        "label" => json!(option_chain::label(t)),
-        "year" => json!(option_chain::year(t)),
-        other => return Err(format!("optionDays op {other}")),
-    };
-    Ok(json!({ "r": r }))
-}
-
-/// `{"strategy","op":"value"|"pnl"|"greeks"|"entryCost","s","date","shift"}` (OptionStrategy).
-fn strategy_eval(v: &Value) -> R {
-    let stg = strategy_from(&v["strategy"])?;
-    let r = match st(&v["op"]) {
-        "entryCost" => hex(stg.entry_cost()),
-        "value" => hex(stg.value(num(&v["s"])?, num(&v["date"])?, num(&v["shift"])?)),
-        "pnl" => hex(stg.pnl(num(&v["s"])?, num(&v["date"])?, num(&v["shift"])?)),
-        "greeks" => {
-            let g = stg.greeks(num(&v["s"])?, num(&v["date"])?, num(&v["shift"])?);
-            json!([hex(g.delta), hex(g.gamma), hex(g.theta), hex(g.vega), hex(g.rho)])
-        }
-        other => return Err(format!("strategy op {other}")),
-    };
-    Ok(json!({ "r": r }))
-}
 
 // MARK: - Formulas
 

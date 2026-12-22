@@ -992,9 +992,9 @@ struct DetailView: View {
         .onChange(of: store.panelRequest) { _, r in
             // Panels opened by an AI agent (open_panel).
             guard let r else { return }
-            showFinancials = r.name == "financials" && (store.selectedSymbol.map(SymbolMap.hasFinancials) ?? false)
-            showCurve = r.name == "curve" && store.selectedSymbol.flatMap(CurveSpec.of) != nil
-            showOptions = r.name == "options" && store.selectedSymbol != nil
+            showFinancials = r.name == "financials" && SymbolMap.has("financials", store.selectedSymbol)
+            showCurve = r.name == "curve" && SymbolMap.has("curve", store.selectedSymbol)
+            showOptions = r.name == "options" && SymbolMap.has("options", store.selectedSymbol)
             showPortfolio = r.name == "portfolio"
             showScreener = r.name == "screener"
             if r.name == "none" { store.showSearch = false }
@@ -1064,21 +1064,21 @@ struct DetailView: View {
                     .buttonStyle(.borderless).fixedSize()
                     .keyboardShortcut(live ? KeyboardShortcut("e", modifiers: [.command]) : nil)
                     .tip(W("financialsHelp"))
-                    .disabled(!(store.selectedSymbol.map(SymbolMap.hasFinancials) ?? false))
+                    .disabled(!SymbolMap.has("financials", store.selectedSymbol))
                 Button { showOptions = true } label: {
                     if level >= 2 { OptionsChainIcon() } else { Label { Text(W("options")) } icon: { OptionsChainIcon() } }
                 }
                     .buttonStyle(.borderless).fixedSize()
                     .keyboardShortcut(live ? KeyboardShortcut("o", modifiers: [.command]) : nil)
                     .tip(W("optionsHelp"))
-                    .disabled(store.selectedSymbol.map { OptionVenue.of($0) == .none } ?? true)
+                    .disabled(!SymbolMap.has("options", store.selectedSymbol))
                 Button { showPortfolio = true } label: { barLabel(W("portfolio"), "briefcase", level) }
                     .buttonStyle(.borderless).fixedSize()
                     .tip(W("portfoliosHelp"))
                 Button { showScreener = true } label: { barLabel(W("screener"), "line.3.horizontal.decrease.circle", level) }
                     .buttonStyle(.borderless).fixedSize()
                     .tip(W("screenerHelp"))
-                if store.selectedSymbol.flatMap(CurveSpec.of) != nil {
+                if SymbolMap.has("curve", store.selectedSymbol) {
                     Button { showCurve = true } label: { barLabel(W("curve"), "chart.line.uptrend.xyaxis", level) }
                         .buttonStyle(.borderless).fixedSize()
                         .tip(W("curveHelp"))

@@ -106,23 +106,6 @@ extension RustCore {
     }
     static func noteRecent(_ recents: [String], _ id: String) -> [String]? { r("tzRecent", ["recents": recents, "id": id]) as? [String] }
 
-    // MARK: Options
-
-    static func optionDays(_ op: String, _ d: Date, now: Date = Date()) -> Any? {
-        r("optionDays", ["op": op, "t": hex(d.timeIntervalSince1970), "now": hex(now.timeIntervalSince1970)])
-    }
-
-    static func strategyJSON(_ st: OptionStrategy) -> [String: Any] {
-        let legs: [[String: Any]] = st.legs.map {
-            ["kind": $0.kind.rawValue, "q": $0.quantity, "k": hex($0.strike), "e": hex($0.expiry.timeIntervalSince1970), "p": hex($0.price), "iv": hex($0.iv)]
-        }
-        return ["legs": legs, "multiplier": hex(st.multiplier), "model": st.model.rawValue, "rate": hex(st.rate), "yield": hex(st.yield)]
-    }
-
-    static func strategyEval(_ st: OptionStrategy, _ op: String, s: Double = 0, date: Date = Date(), shift: Double = 0) -> Any? {
-        r("strategyEval", ["strategy": strategyJSON(st), "op": op, "s": hex(s), "date": hex(date.timeIntervalSince1970), "shift": hex(shift)])
-    }
-
     // MARK: Small conversions
 
     static func currencyMajor(_ raw: String) -> (String, Double)? {

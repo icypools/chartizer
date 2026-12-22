@@ -154,23 +154,24 @@ pub fn cell_text(col: &str, q: &OptionContract) -> String {
     }
 }
 
-fn cell_json(q: &OptionContract, in_strategy: bool) -> Value {
-    let g = q.greeks;
-    let text: serde_json::Map<String, Value> = COLUMNS.iter().map(|(k, _)| (k.to_string(), json!(cell_text(k, q)))).collect();
+/// A contract's side of a row: its texts, colors (null: the plain one) and hints (what a click does), a column each.
+fn side_json(q: &OptionContract, cols: &[&str], itm: bool, held: bool) -> Value {
+    let what = q.right.name().to_lowercase();
     json!({
-        "id": q.id, "bid": q.bid, "ask": q.ask, "mid": q.mid(), "last": q.last, "change": q.change,
-        "volume": q.volume, "oi": q.open_interest, "iv": q.iv, "sourceIv": q.source_iv,
-        "delta": g.map(|x| x.delta), "gamma": g.map(|x| x.gamma), "theta": g.map(|x| x.theta),
-        "vega": g.map(|x| x.vega), "rho": g.map(|x| x.rho), "theo": q.theo,
-        "text": text, "inStrategy": in_strategy,
-        "changeColor": if q.change.unwrap_or(0.0) >= 0.0 { GREEN } else { RED },
-        "buyHint": format!("Buy 1 {} at {}", q.right.name().to_lowercase(), cell_text("ask", q)),
-        "sellHint": format!("Sell 1 {} at {}", q.right.name().to_lowercase(), cell_text("bid", q)),
+        "text": cols.iter().map(|k| cell_text(k, q)).collect::<Vec<_>>(),
+        "color": cols.iter().map(|k| match *k {
+            "change" => json!(if q.change.unwrap_or(0.0) >= 0.0 { GREEN } else { RED }),
+            "ask" => json!(GREEN),
+            "bid" => json!(RED),
+            _ => Value::Null,
+        }).collect::<Vec<_>>(),
+        "hint": cols.iter().map(|k| match *k {
+            "ask" => json!(format!("Buy 1 {what} at {}", cell_text("ask", q))),
+            "bid" => json!(format!("Sell 1 {what} at {}", cell_text("bid", q))),
+            _ => Value::Null,
+        }).collect::<Vec<_>>(),
+        "itm": itm, "held": held,
     })
-}
-
-fn expiry_json(t: f64, now: f64, selected: bool) -> Value {
-    json!({"t": t, "day": oc::day(t), "label": oc::label(t), "dte": oc::dte(t, now), "dteText": format!("{}d", oc::dte(t, now)), "year": oc::year(t), "selected": selected})
 }
 
 /// Options for the chain table.
@@ -239,30 +240,27 @@ pub fn table_strikes(c: &OptionChain, n: i64, all: bool, two_sided_only: bool) -
     (shown, atm, above)
 }
 
+/// A column's natural width in points: the greeks are short numbers.
+fn column_width(col: &str, phone: bool) -> f64 {
+    (if phone { 52.0 } else { 54.0 }) - if matches!(col, "gamma" | "theta" | "vega" | "rho") { 8.0 } else { 0.0 }
+}
+
 /// Below the table's natural width everything shrinks to fit, down to 70% (greeks columns are narrower). `fill` (a
 /// phone's short column set): wider than that, the columns spread over the room, as on an open foldable.
 pub fn fit_scale(columns: &[String], width: f64, fill: bool) -> f64 {
     if width.is_nan() || width <= 0.0 {
         return 1.0;
     }
-    let need = columns.iter().map(|c| if matches!(c.as_str(), "gamma" | "theta" | "vega" | "rho") { 46.0 } else { 54.0 } + 4.0).fold(0.0, |a, x| a + x) * 2.0 + 70.0;
+    let need = columns.iter().map(|c| column_width(c, false) + 4.0).fold(0.0, |a, x| a + x) * 2.0 + 70.0;
     min2(if fill { f64::INFINITY } else { 1.0 }, max2(0.7, width / need))
 }
 
-/// The chain table for its expiry. `strategy`: legs in it mark their cells (`inStrategy`).
-pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy>, now: f64) -> Value {
-    let any = |f: fn(&OptionContract) -> bool| c.calls.iter().chain(c.puts.iter()).any(f);
-    let cols: Vec<&str> = o
-        .columns
-        .iter()
-        .map(String::as_str)
-        .filter(|k| COLUMNS.iter().any(|(c, _)| c == k))
-        .filter(|k| match *k {
-            "volume" => any(|q| q.volume.is_some()),
-            "oi" => any(|q| q.open_interest.is_some()),
-            _ => true,
-        })
-        .collect();
+/// The chain table for its expiry. `strategy`: legs in it mark their side ("held"). `expiry`: the one asked for (marked
+/// at once, while its chain loads). "center" changes when the table should show the money again.
+pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy>, dark: bool, phone: bool, expiry: Option<f64>, now: f64) -> Value {
+    let known: Vec<String> = o.columns.iter().filter(|k| COLUMNS.iter().any(|(c, _)| c == k)).cloned().collect();
+    let shown_cols = table_columns(c, &known);
+    let cols: Vec<&str> = shown_cols.iter().map(String::as_str).collect();
     let (shown, atm, spot) = shown_strikes(c, o);
     let held = |r: LegKind, k: f64| strategy.is_some_and(|s| s.legs.iter().any(|l| l.kind == r && l.strike == k && oc::same_day(l.expiry, c.expiry)));
     let rows: Vec<Value> = shown
@@ -271,29 +269,35 @@ pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy
         .map(|(n, k)| {
             json!({
                 "strike": k, "strikeText": fmt(*k), "atm": n == atm,
-                "callItm": *k < c.underlying, "putItm": *k > c.underlying,
-                "call": c.call(*k).map(|q| cell_json(q, held(LegKind::Call, *k))),
-                "put": c.put(*k).map(|q| cell_json(q, held(LegKind::Put, *k))),
+                "call": c.call(*k).map(|q| side_json(q, &cols, *k < c.underlying, held(LegKind::Call, *k))),
+                "put": c.put(*k).map(|q| side_json(q, &cols, *k > c.underlying, held(LegKind::Put, *k))),
             })
         })
         .collect();
-    let display = crate::symbols::display(&c.symbol);
+    let picked = expiry.unwrap_or(c.expiry);
+    let mut year = None;
+    let expiries: Vec<Value> = c
+        .expiries
+        .iter()
+        .map(|e| {
+            let (label, dte) = (oc::label(*e), oc::dte(*e, now));
+            let turned = year.replace(oc::year(*e)).is_some_and(|y| y != oc::year(*e));
+            // "newYear": the year to mark before this one, where it changes along the strip.
+            json!({"t": e, "label": label, "dteText": format!("{dte}d"), "text": format!("{label}  ({dte}d)"), "hint": format!("{label} expiry, {dte} days"),
+                "newYear": turned.then(|| oc::year(*e).to_string()), "selected": oc::same_day(*e, picked)})
+        })
+        .collect();
     json!({
-        "symbol": c.symbol, "display": display, "title": format!("{display} Options"),
-        "underlying": c.underlying, "underlyingText": fmt(c.underlying),
-        "source": c.source, "asOf": c.as_of, "sourceLine": format!("{} · as of {}", c.source, oc::time_label(c.as_of)),
-        "atmStrike": c.atm_strike(), "atmIv": c.atm_iv(), "atmIvText": c.atm_iv().map(|v| format!("ATM IV {:.1}%", v * 100.0)),
-        "model": if c.model == OptionModel::Black76 { "black76" } else { "bsm" }, "multiplier": c.multiplier, "currency": c.currency,
-        "rate": c.rate, "yield": c.yield_,
-        "expiry": expiry_json(c.expiry, now, true),
-        "expiries": c.expiries.iter().map(|e| expiry_json(*e, now, oc::same_day(*e, c.expiry))).collect::<Vec<_>>(),
-        // "tap": the quantity a click on that quote adds (a bid sells, an ask buys), in "tapColor".
-        "columns": cols.iter().map(|k| json!({"key": k, "title": COLUMNS.iter().find(|(c, _)| c == k).map(|x| x.1).unwrap_or(""),
-            "tap": match *k { "ask" => json!(1), "bid" => json!(-1), _ => Value::Null }, "tapColor": if *k == "bid" { RED } else { GREEN }})).collect::<Vec<_>>(),
+        "sourceLine": format!("{} · as of {}", c.source, oc::time_label(c.as_of)),
+        "expiryLabel": oc::label(c.expiry), "expiries": expiries,
+        // "tap": the quantity a click on that quote adds (a bid sells, an ask buys); "width": the natural one, in points.
+        "columns": cols.iter().map(|k| json!({"title": COLUMNS.iter().find(|(c, _)| c == k).map(|x| x.1).unwrap_or(""),
+            "tap": match *k { "ask" => 1, "bid" => -1, _ => 0 }, "width": column_width(k, phone)})).collect::<Vec<_>>(),
+        "strikeWidth": if phone { 64 } else { 70 },
         "rows": rows, "atmIndex": atm, "spotIndex": spot,
-        "spotText": format!("{display} {}", fmt(c.underlying)),
-        "itmTint": ITM_TINT, "itmTintDark": ITM_TINT_DARK, "buyColor": GREEN, "sellColor": RED, "accent": ACCENT,
-        "strikes": o.strikes, "allStrikes": o.all_strikes, "twoSidedOnly": o.two_sided_only,
+        "center": format!("{}|{}|{}", c.symbol, c.expiry, o.all_strikes),
+        "spotText": format!("{} {}", crate::symbols::display(&c.symbol), fmt(c.underlying)),
+        "itmTint": if dark { ITM_TINT_DARK } else { ITM_TINT }, "accent": ACCENT,
     })
 }
 
@@ -312,7 +316,7 @@ const WORDS: &[(&str, &str)] = &[
     ("save", "Save…"), ("saveTitle", "Save Strategy"),
     ("saveNote", "Saved on this device, in strategies.json."), ("clear", "Clear"),
     ("qty", "Qty"), ("type", "Type"), ("expiry", "Expiry"), ("price", "Price"), ("iv", "IV"),
-    ("removeLeg", "Remove this leg"), ("fewer", "One fewer"), ("more", "One more"),
+    ("removeLeg", "Remove this leg"), ("resizeHint", "Drag to resize the chain and the strategy"), ("fewer", "One fewer"), ("more", "One more"),
     ("strikeHint", "Strike: the strikes the chain shows"), ("expiryHint", "Expiry of this leg"),
     ("date", "Date"), ("ivChange", "IV Change"), ("atExpiry", "At Expiry"), ("onDate", "On Date"),
     ("noChain", "No free source has futures options chains: add legs and they're priced from the volatility you set (Black-76)."),
@@ -327,7 +331,7 @@ pub fn words(phone: bool, multiplier: f64) -> Value {
     let mut m = crate::words::with_shared(WORDS, SHARED);
     m.insert("allStrikes".into(), json!(if phone { "All" } else { "All Strikes" }));
     m.insert("empty".into(), json!(format!("{} a bid (sell) or an ask (buy) in the chain, or pick a strategy.", if phone { "Tap" } else { "Click" })));
-    m.insert("columnTitles".into(), COLUMNS.iter().map(|(k, t)| (k.to_string(), json!(t))).collect::<serde_json::Map<_, _>>().into());
+    m.insert("zoomedHint".into(), json!(if phone { "Zoomed: double tap to fit" } else { "Zoomed: double-click to fit" }));
     // [id, title, kind, quantity]
     let items = ADD_LEGS.iter().map(|(id, title, kind, sign)| match kind {
         LegKind::Underlying => json!([id, format!("Buy {} Shares", multiplier as i64), kind.code(), multiplier as i64]),
@@ -360,15 +364,6 @@ const ADD_LEGS: &[(&str, &str, LegKind, i64)] = &[
     ("sellPut", "Sell Put at the Money", LegKind::Put, -1),
     ("shares", "", LegKind::Underlying, 1),
 ];
-
-/// The column picker's content and its defaults ("Reset to defaults").
-pub fn columns_catalog() -> Value {
-    json!({
-        "all": COLUMNS.iter().map(|(k, t)| json!({"key": k, "title": t})).collect::<Vec<_>>(),
-        "defaults": DEFAULT_COLUMNS, "defaultsPhone": DEFAULT_COLUMNS_PHONE, "defaultsPhoneGreeks": DEFAULT_COLUMNS_PHONE_GREEKS,
-        "strikes": DEFAULT_STRIKES, "allStrikes": DEFAULT_ALL_STRIKES, "twoSidedOnly": DEFAULT_TWO_SIDED_ONLY,
-    })
-}
 
 // MARK: - Strategies
 
@@ -417,58 +412,38 @@ fn q_of(s: &OptionStrategy) -> f64 {
     if s.model == OptionModel::Black76 { s.rate } else { s.yield_ }
 }
 
-/// What adding a leg did to the list (the Swift app keeps its legs' ids by it).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LegEdit {
-    /// A new leg at the end.
-    Appended,
-    /// The leg at this index on the same contract took the quantity.
-    Merged(usize),
-    /// The leg at this index on the same contract came to 0 and went.
-    Removed(usize),
-}
-
 /// Adds a leg from the chain (Store.addOptionLeg): buy at the ask, sell at the bid; merges with a leg on the same
 /// contract.
 pub fn add_option_leg(s: &mut OptionStrategy, c: &OptionContract, quantity: i64, default_iv: f64) {
-    add_option_leg_edit(s, c, quantity, default_iv);
-}
-
-/// `add_option_leg`, saying what it did.
-pub fn add_option_leg_edit(s: &mut OptionStrategy, c: &OptionContract, quantity: i64, default_iv: f64) -> LegEdit {
     let kind = if c.right == OptionRight::Call { LegKind::Call } else { LegKind::Put };
     if let Some(i) = s.legs.iter().position(|l| l.kind == kind && l.strike == c.strike && l.expiry == c.expiry) {
         s.legs[i].quantity += quantity;
         if s.legs[i].quantity == 0 {
             s.legs.remove(i);
-            return LegEdit::Removed(i);
         }
-        LegEdit::Merged(i)
     } else {
         s.legs.push(OptionLeg { kind, quantity, strike: c.strike, expiry: c.expiry, price: c.fill_price(quantity), iv: c.iv.or(c.source_iv).unwrap_or(default_iv) });
-        LegEdit::Appended
     }
 }
 
 /// A leg priced by the model unless the chain lists that contract (Store.addTheoreticalLeg). "Same expiry" is the
 /// same New York day (the exchange's), on every platform.
 #[allow(clippy::too_many_arguments)]
-pub fn add_theoretical_leg(s: &mut OptionStrategy, chain: Option<&OptionChain>, kind: LegKind, quantity: i64, strike: f64, expiry: f64, iv: Option<f64>, spot: f64, default_iv: f64, now: f64) -> LegEdit {
+pub fn add_theoretical_leg(s: &mut OptionStrategy, chain: Option<&OptionChain>, kind: LegKind, quantity: i64, strike: f64, expiry: f64, iv: Option<f64>, spot: f64, default_iv: f64, now: f64) {
     let Some(r) = kind.right() else {
         s.legs.push(OptionLeg { kind, quantity, strike, expiry, price: strike, iv: 0.0 });
-        return LegEdit::Appended;
+        return;
     };
     if let (Some(c), None) = (chain, iv) {
         if oc::same_day(c.expiry, expiry) {
             if let Some(k) = c.contract(r, strike) {
-                return add_option_leg_edit(s, &k.clone(), quantity, default_iv);
+                return add_option_leg(s, &k.clone(), quantity, default_iv);
             }
         }
     }
     let v = iv.unwrap_or(default_iv);
     let px = options::price(r, spot, strike, options::years(expiry, now), s.rate, q_of(s), v);
     s.legs.push(OptionLeg { kind, quantity, strike, expiry, price: px, iv: v });
-    LegEdit::Appended
 }
 
 /// Builds a preset around the money of `chain` (Store.applyPreset). `next`: the chain of `later_expiry` for
@@ -653,7 +628,9 @@ impl<'a> Desk<'a> {
 /// `{"op":"remove","i"}`, `{"op":"clear"}`. An unknown one changes nothing.
 pub fn edit(s: &mut OptionStrategy, e: &Value, d: &Desk) {
     let i = e["i"].as_u64().map(|i| i as usize).filter(|i| *i < s.legs.len());
-    let v = e["v"].as_f64().filter(|v| v.is_finite());
+    // A number, or one as it was typed (with a decimal comma too).
+    let typed = |t: &str| t.trim().trim_end_matches('%').trim().replace(',', ".").parse::<f64>().ok();
+    let v = e["v"].as_f64().or_else(|| e["v"].as_str().and_then(typed)).filter(|v| v.is_finite());
     match (e["op"].as_str().unwrap_or(""), i) {
         ("quote", _) => {
             let kind = e["kind"].as_str().and_then(LegKind::from_code);
@@ -728,72 +705,20 @@ pub fn strategy_view(s: &OptionStrategy, d: &Desk, o: &ChainOptions) -> Value {
     v
 }
 
-/// The strategy as the window keeps it and sends it back with its next request; null without legs.
-pub fn strategy_state(s: &OptionStrategy) -> Value {
-    if s.legs.is_empty() {
-        return Value::Null;
-    }
-    let legs: Vec<Value> = s.legs.iter().map(|l| json!({"kind": l.kind.code(), "quantity": l.quantity, "strike": l.strike, "expiry": l.expiry, "price": l.price, "iv": l.iv})).collect();
-    json!({"name": s.name, "legs": legs, "view": s.view.map(|v| json!({"lo": v.lo, "hi": v.hi, "pnlLo": v.pnl_lo, "pnlHi": v.pnl_hi}))})
-}
-
-/// Legs as the shells send them: `[{"kind":"C"|"P"|"U","quantity"(or "qty"),"strike","expiry"?,"price"?,"iv"?}]`.
-/// `expiry`: unix seconds or "YYYY-MM-DD" (the chain's expiry when missing). A missing price or IV comes from the
-/// chain's contract when it lists it, else the model at the chain's ATM volatility; shares default to the spot.
-pub fn strategy_from_legs(legs: &Value, chain: &OptionChain, name: Option<&str>, now: f64) -> OptionStrategy {
-    strategy_from(legs, &Desk::of(chain, now), name)
-}
-
-/// `strategy_from_legs` on a desk that may have no chain (a missing expiry is then 30 days out).
-pub fn strategy_from(legs: &Value, d: &Desk, name: Option<&str>) -> OptionStrategy {
-    let mut s = d.base.clone();
-    if let Some(n) = name {
-        s.name = n.to_string();
-    }
-    let Desk { chain, spot, default_iv, now, .. } = *d;
-    for l in legs.as_array().map(|a| a.as_slice()).unwrap_or_default() {
-        let Some(kind) = l["kind"].as_str().and_then(|k| match k.trim().to_uppercase().chars().next() {
-            Some('C') => Some(LegKind::Call),
-            Some('P') => Some(LegKind::Put),
-            Some('U' | 'S') => Some(LegKind::Underlying),
-            _ => None,
-        }) else { continue };
-        let q = l["quantity"].as_i64().or_else(|| l["qty"].as_i64()).unwrap_or(1);
-        if q == 0 {
-            continue;
-        }
-        let expiry = oc::num(&l["expiry"]).filter(|t| *t > 1e8).or_else(|| l["expiry"].as_str().and_then(oc::parse_day)).unwrap_or(chain.map(|c| c.expiry).unwrap_or(now + 30.0 * 86400.0));
-        let strike = oc::num(&l["strike"]).unwrap_or_else(|| atm_target(kind, chain, &s, spot, now).0);
-        let (price, iv) = (oc::num(&l["price"]), oc::num(&l["iv"]));
-        match (kind.right(), price) {
-            (None, p) => s.legs.push(OptionLeg { kind, quantity: q, strike, expiry, price: p.unwrap_or(strike), iv: 0.0 }),
-            (Some(r), Some(px)) => {
-                let iv = iv.or_else(|| chain.filter(|c| oc::same_day(c.expiry, expiry)).and_then(|c| c.contract(r, strike)).and_then(|c| c.iv)).unwrap_or(default_iv);
-                s.legs.push(OptionLeg { kind, quantity: q, strike, expiry, price: px, iv });
-            }
-            (Some(_), None) => {
-                add_theoretical_leg(&mut s, chain, kind, q, strike, expiry, iv, spot, default_iv, now);
-            }
-        }
-    }
-    s
-}
-
-pub fn strategy_json(s: &OptionStrategy) -> Value {
+/// The strategy's name and its legs as the builder shows them.
+fn strategy_json(s: &OptionStrategy) -> Value {
     json!({
-        "name": s.name, "symbol": s.symbol, "multiplier": s.multiplier, "rate": s.rate, "yield": s.yield_,
-        "model": if s.model == OptionModel::Black76 { "black76" } else { "bsm" },
-        "firstExpiry": s.first_expiry(), "firstExpiryLabel": s.first_expiry().map(oc::label),
+        "name": s.name,
         "legs": s.legs.iter().map(|l| {
             let opt = l.kind != LegKind::Underlying;
             json!({
-                "kind": l.kind.code(), "kindName": l.kind.name(), "quantity": l.quantity,
+                "option": opt, "kindName": l.kind.name(),
                 "quantityText": format!("{}{}", if l.quantity > 0 { "+" } else { "" }, l.quantity),
                 "quantityColor": if l.quantity > 0 { GREEN } else { RED },
-                "strike": l.strike, "strikeText": if opt { fmt(l.strike) } else { String::new() },
-                "expiry": l.expiry, "expiryDay": oc::day(l.expiry), "expiryLabel": if opt { oc::label(l.expiry) } else { String::new() },
-                "price": l.price, "priceText": format!("{:.2}", l.price),
-                "iv": l.iv, "ivText": if opt { format!("{:.1}", l.iv * 100.0) } else { String::new() },
+                "strikeText": if opt { fmt(l.strike) } else { String::new() },
+                "expiryLabel": if opt { oc::label(l.expiry) } else { String::new() },
+                "priceText": format!("{:.2}", l.price),
+                "ivText": if opt { format!("{:.1}", l.iv * 100.0) } else { String::new() },
             })
         }).collect::<Vec<_>>(),
     })
@@ -828,42 +753,6 @@ pub fn pnl_range_of(at_expiry: &[f64], at_date: &[f64], view: Option<&PayoffView
     let (lo0, hi0) = (min2(mn, 0.0), max2(mx, 0.0));
     let pad = max2((hi0 - lo0) * 0.08, 1.0);
     (lo0 - pad, hi0 + pad)
-}
-
-/// Axis ticks: value and label.
-pub type Ticks = Vec<(f64, String)>;
-
-/// Round ticks on both axes of the payoff chart with their labels (P&L: `pnl_labels`, prices: `fmt`).
-pub fn payoff_ticks(lo: f64, hi: f64, x0: f64, x1: f64) -> (Ticks, Ticks) {
-    // Repeated addition, as Swift steps; a step too small to move the value stops at 10 000 ticks.
-    fn walk(from: f64, to: f64, step: f64, label: fn(f64) -> String) -> Ticks {
-        let mut out = Vec::new();
-        let mut v = (from / step).ceil() * step;
-        while v <= to && out.len() < 10_000 {
-            out.push((v, label(v)));
-            v += step;
-        }
-        out
-    }
-    let ystep = nice_step((hi - lo) / 5.0);
-    let mut ys = walk(lo, hi, ystep, compact_signed);
-    let labels = pnl_labels(&ys.iter().map(|t| t.0).collect::<Vec<_>>(), ystep);
-    for (t, l) in ys.iter_mut().zip(labels) {
-        t.1 = l;
-    }
-    (ys, walk(x0, x1, nice_step((x1 - x0) / 5.0), fmt))
-}
-
-/// The hover readout at `fraction` of the width: price, P&L at expiry and on the date at the nearest curve point.
-pub fn payoff_readout(prices: &[f64], at_expiry: &[f64], at_date: &[f64], fraction: f64) -> String {
-    let n = prices.len().min(at_expiry.len()).min(at_date.len());
-    if n == 0 {
-        return String::new();
-    }
-    let (x0, x1) = (prices[0], prices[prices.len() - 1]);
-    let px = x0 + fraction * (x1 - x0);
-    let i = (((px - x0) / (x1 - x0) * (prices.len() - 1) as f64).round() as i64).clamp(0, n as i64 - 1) as usize;
-    readout_text(prices[i], at_expiry[i], at_date[i])
 }
 
 /// The price range zoomed by `factor` (<1 zooms in) around `price`.
@@ -1048,28 +937,13 @@ pub fn stats_note(s: &OptionStrategy) -> String {
 pub fn payoff(s: &OptionStrategy, spot: f64, now: f64, date: f64, iv_shift: f64, w: f64, h: f64, dark: bool, hover: Option<f64>) -> (Value, Vec<Op>) {
     let a = s.analyze(spot, date, iv_shift, s.view.map(|v| (v.lo, v.hi)), 241);
     let ops = payoff_ops(&a, spot, s.view.as_ref(), w, h, dark, hover);
-    let (lo, hi) = pnl_range(&a, s.view.as_ref());
-    let g = a.greeks;
-    let max_days = a.expiry.map(|e| oc::dte(e, now)).unwrap_or(0);
+    let max_days = a.expiry.map(|e| oc::dte(e, now)).unwrap_or(0).max(0);
     let days = ((date - now) / 86400.0).round().max(0.0);
-    let mut stats = json!({
-        "cost": a.cost, "maxProfit": a.max_profit, "maxLoss": a.max_loss, "breakevens": a.breakevens, "probProfit": a.prob_profit,
-        "greeks": {"delta": g.delta, "gamma": g.gamma, "theta": g.theta, "vega": g.vega, "rho": g.rho},
-        "greeksText": greek_texts(&a),
-        "rows": stat_rows(&a),
-        "profitColor": GREEN, "lossColor": RED,
-        "note": stats_note(s),
-        "expiry": a.expiry, "expiryLabel": a.expiry.map(oc::label),
-        "date": date, "dateLabel": if days == 0.0 { "Today".to_string() } else { oc::label(date) }, "daysForward": days, "maxDays": max_days,
-        "ivShift": iv_shift, "ivShiftText": iv_shift_text(iv_shift),
-        "spot": spot, "width": w, "height": h,
-        "rect": [payoff_rect(w, h).x, payoff_rect(w, h).y, payoff_rect(w, h).w, payoff_rect(w, h).h],
-        "priceRange": [a.prices.first(), a.prices.last()], "pnlRange": [lo, hi],
-        "legend": [["At Expiry", "primary"], ["On Date", ORANGE]],
+    let stats = json!({
+        "rows": stat_rows(&a), "note": stats_note(s),
+        "dateLabel": if days == 0.0 { "Today".to_string() } else { oc::label(date) }, "days": days, "maxDays": max_days,
+        "ivPercent": (iv_shift * 100.0).round(), "ivShiftText": iv_shift_text(iv_shift),
     });
-    if let (Value::Object(s), Value::Object(t)) = (&mut stats, stat_texts(&a)) {
-        s.extend(t);
-    }
     (stats, ops)
 }
 

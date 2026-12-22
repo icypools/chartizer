@@ -11,14 +11,13 @@
 //! nothing here writes it anywhere, puts it in an answer or an error, or logs it. Short-lived access tokens (Schwab,
 //! tastytrade) and IBKR's conids live in memory (`TOKENS`), as `AccessTokens` did.
 //!
-//! Functions (through `cz_swift_call`, "swift." prefix): `brokerQuotes`, `brokerTest`, `brokerBars`, `brokerChain`, `brokerSearch`
+//! Functions (through `cz_swift_call`, "swift." prefix): `brokerQuotes`, `brokerTest`, `brokerBars`, `brokerSearch`
 //! (`{"broker","credential","call","now", …}` → the result, or `{"brokerError":{"kind","text"}}`), `brokerDxlinkPlan`
 //! (tastytrade's quote token → the websocket address and the messages to send), `brokerDxlinkBars` (the FEED_DATA
 //! messages received → bars), `brokerForget` (drop a broker's in-memory tokens), `brokerUsable`, `brokerSymbol`,
 //! `brokerInfo` (titles, texts, capabilities). Read-only market data only.
 
 use crate::swift_call::{enc_bars, hex, opt_hex};
-use chartizer_core::option_chain::{OptionChain, OptionContract};
 use chartizer_core::Interval;
 use chartizer_data::broker::http::{Req, Resp, Transport};
 use chartizer_data::broker::{self, etrade, tastytrade, BrokerError, BrokerId, Creds, Ctx, Tokens};
@@ -101,18 +100,6 @@ fn err(e: &BrokerError) -> Value {
         BrokerError::Network(s) => ("network", s.clone()),
     };
     json!({"brokerError": {"kind": kind, "text": text}})
-}
-
-fn contract(c: &OptionContract) -> Value {
-    json!({"id": c.id, "right": c.right.code(), "strike": hex(c.strike), "expiry": hex(c.expiry), "bid": opt_hex(c.bid),
-           "ask": opt_hex(c.ask), "last": opt_hex(c.last), "change": opt_hex(c.change), "volume": c.volume,
-           "openInterest": c.open_interest, "sourceIV": opt_hex(c.source_iv)})
-}
-
-pub fn chain_json(c: &OptionChain) -> Value {
-    json!({"symbol": c.symbol, "underlying": hex(c.underlying), "expiries": c.expiries.iter().map(|x| hex(*x)).collect::<Vec<_>>(),
-           "expiry": hex(c.expiry), "calls": c.calls.iter().map(contract).collect::<Vec<_>>(),
-           "puts": c.puts.iter().map(contract).collect::<Vec<_>>(), "source": c.source, "multiplier": hex(c.multiplier)})
 }
 
 fn with_saved(ctx: &Ctx, mut out: Value) -> Value {
@@ -232,10 +219,6 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
             "brokerHubSources" => {
                 json!({"sources": broker::sources(&s("symbol")), "label": chartizer_data::source::label(&s("symbol"))})
             }
-            "brokerHubChain" => hub_state(match broker::route_option_chain(&s("symbol"), v["expiry"].as_f64(), v["rate"].as_f64().unwrap_or(0.0)) {
-                Some(c) => json!({"chain": chain_json(&c)}),
-                None => json!({}),
-            }),
             // Sign-ins that end (broker/reconnect.rs). Tick and Reconnect may wait for the network (the broker queue).
             "brokerHubTick" => {
                 let next = broker::tick();
@@ -305,13 +288,6 @@ pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, 
             match broker::chart_bars(b()?, &c, &s("symbol"), i) {
                 Ok(x) => json!({"bars": enc_bars(&x)}),
                 Err(e) => err(&e),
-            }
-        }
-        "brokerChain" => {
-            let c = ctx(v);
-            match broker::option_chain(b()?, &c, &s("underlying"), &s("chartSymbol"), v["expiry"].as_f64(), v["rate"].as_f64().unwrap_or(0.0)) {
-                Ok(x) => with_saved(&c, json!({"chain": chain_json(&x)})),
-                Err(e) => with_saved(&c, err(&e)),
             }
         }
         "brokerSearch" => {

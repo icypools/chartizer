@@ -34,6 +34,9 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             }
             r
         }),
+        // The Options window, as the other apps' (options_call.rs).
+        "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => Ok(crate::options_call::dispatch(f, v).unwrap_or_default()),
+        "panelsFor" => Ok(crate::panels_for(v)),
         // The financials last loaded, from the disk copy (the window shows them at once while finLoad refreshes).
         "finCached" => Ok(match chartizer_data::financials_cached(st(&v["symbol"])) {
             Some((f, age)) => json!({ "r": crate::swift_fin::fin_json(&f), "age": age }),
@@ -118,16 +121,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
             Ok(json!({ "c": chartizer_data::curve_contract(sym, month, now).map(|c| json!({
                 "last": hex(c.last), "closes": c.closes.iter().map(|(t, x)| json!([hex(*t), hex(*x)])).collect::<Vec<_>>() })) }))
-        }
-        // `{"symbol", "expiry"?, "reload"?, "brokers"}` → `{"chain"}` (priced), `{"futures": {spot, iv, rate,
-        // multiplier}}` for a future (no free chain: its legs are priced by the model), or `{"failed"}`.
-        "optLoad" => {
-            let r = route_setup(&v);
-            let sym = st(&v["symbol"]);
-            if v["reload"].as_bool() == Some(true) {
-                chartizer_data::forget_options(sym);
-            }
-            Ok(route_reply(crate::swift_options::load(sym, crate::swift_call::num(&v["expiry"]).ok()), r))
         }
         _ => return crate::swift_crypto::dispatch(f, v),
     })

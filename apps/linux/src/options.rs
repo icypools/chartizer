@@ -1,79 +1,27 @@
 //! The Options window (OptionsView): the chain for one expiry (calls | strike | puts, ITM shading, the spot line, the
 //! ATM row) and a strategy builder (presets, legs from the chain: click a bid to sell, an ask to buy; the payoff chart
-//! at expiry and on a date, IV change, stats). What it shows, its words and every edit come from the core's
-//! optionsView call.
+//! at expiry and on a date, IV change, stats). Its state, its words and every step are the core's (options_desk.rs):
+//! the window sends what was done and draws the answer.
 
 use crate::{env, paint, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::options::PayoffView;
 use chartizer_core::session::ops_from_str;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-#[derive(Default)]
-struct St {
-    symbol: String,
-    demo: bool,
-    dark: bool,
-    expiry: Option<f64>,
-    /// The strategy as sent back: a preset to build, or the core's last "state".
-    strategy: Value,
-    /// Changes to its legs the core hasn't answered yet.
-    edits: Vec<Value>,
-    /// Counts the strategies and symbols set here: an answer to an older one is dropped.
-    epoch: u64,
-    /// Ask the source again with the next request.
-    reload: bool,
-    days: f64,
-    iv_shift: f64,
-    hover: Option<f64>,
-    width: f64,
-    last: Value,
+/// The window's words and its Strategies menu.
+fn words() -> &'static Value {
+    static WORDS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    WORDS.get_or_init(|| chartizer_ffi::call(&json!({"fn": "optionsWords"})))
 }
 
-impl St {
-    fn request(&self) -> Value {
-        json!({
-            "fn": "optionsView", "symbol": self.symbol, "demo": self.demo, "dark": self.dark, "expiry": self.expiry,
-            "strategy": self.strategy, "daysForward": self.days, "ivShift": self.iv_shift, "hover": self.hover,
-            "w": self.width.max(300.0), "h": 260.0,
-            "columns": columns(), "twoSidedOnly": two_sided(), "strikes": strikes(), "allStrikes": all_strikes(),
-            "edits": self.edits, "reload": self.reload,
-        })
-    }
-
-    /// Another strategy (a preset, a loaded one, none).
-    fn set_strategy(&mut self, v: Value) {
-        self.epoch += 1;
-        self.edits.clear();
-        self.strategy = v;
-    }
-
-    /// The builder's strategy, and its symbol when it is another.
-    fn take(&mut self, sym: String, strategy: Value) {
-        if !sym.is_empty() && sym != self.symbol {
-            self.symbol = sym;
-            self.expiry = None;
-        }
-        self.set_strategy(strategy);
-    }
-}
-
-/// A word of the window (options_view.rs).
 fn w(key: &str) -> String {
-    thread_local!(static WORDS: Value = chartizer_core::options_view::words(false, 100.0));
-    WORDS.with(|m| m[key].as_str().unwrap_or(key).to_string())
+    words()["words"][key].as_str().unwrap_or(key).to_string()
 }
 
-/// An edit of the strategy's legs, applied by the core.
-fn edit(sh: &Shared2, e: Value) {
-    sh.0.borrow_mut().edits.push(e);
-    refresh(sh);
-}
-
-/// prefs.json, where the chain's columns and the two-sided filter are kept (the Mac's keys).
+/// prefs.json's keys.
 pub fn prefs_map() -> serde_json::Map<String, Value> {
     crate::user_read(crate::config_dir().join("prefs.json")).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default()
 }
@@ -89,100 +37,6 @@ pub fn set_pref(key: &str, v: Option<Value>) {
     crate::undo::changed();
 }
 
-/// The chain's columns each side ("options.columns"; the shipped ones by default).
-fn columns() -> Vec<String> {
-    prefs_map()
-        .get("options.columns")
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-        .unwrap_or_else(|| chartizer_core::options_view::DEFAULT_COLUMNS.iter().map(|s| s.to_string()).collect())
-}
-
-fn two_sided() -> bool {
-    prefs_map().get("options.twoSided").and_then(Value::as_bool).unwrap_or(chartizer_core::options_view::DEFAULT_TWO_SIDED_ONLY)
-}
-
-fn strikes() -> i64 {
-    prefs_map().get("options.strikes").and_then(Value::as_i64).unwrap_or(chartizer_core::options_view::DEFAULT_STRIKES as i64)
-}
-
-fn all_strikes() -> bool {
-    prefs_map().get("options.allStrikes").and_then(Value::as_bool).unwrap_or(chartizer_core::options_view::DEFAULT_ALL_STRIKES)
-}
-
-/// The Columns button's popover (OptionsView's columnsPicker): each column, the two-sided filter, Reset to defaults.
-fn columns_button(sh: &Shared2) -> gtk::MenuButton {
-    let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_top(10).margin_bottom(10).margin_start(12).margin_end(12).build();
-    let pop = gtk::Popover::builder().child(&body).build();
-    // Filled each time it opens (and again after Reset to defaults).
-    let fill: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-    {
-        let (body, sh, me2) = (body.clone(), sh.clone(), Rc::downgrade(&fill));
-        {
-            *fill.borrow_mut() = Some(Rc::new(move || {
-                while let Some(c) = body.first_child() {
-                    body.remove(&c);
-                }
-                body.append(&gtk::Label::builder().label(w("columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
-                let cur = columns();
-                for (key, title) in chartizer_core::options_view::COLUMNS {
-                    let b = gtk::CheckButton::builder().label(*title).active(cur.iter().any(|c| c == key)).build();
-                    let sh = sh.clone();
-                    b.connect_toggled(move |b| {
-                        let mut c = columns();
-                        c.retain(|x| x != key);
-                        if b.is_active() {
-                            c.push(key.to_string());
-                        }
-                        let ordered: Vec<&str> = chartizer_core::options_view::COLUMNS.iter().map(|x| x.0).filter(|k| c.iter().any(|x| x == k)).collect();
-                        set_pref("options.columns", Some(json!(ordered)));
-                        refresh(&sh);
-                    });
-                    body.append(&b);
-                }
-                body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-                let two = gtk::CheckButton::builder()
-                    .label(w("twoSided"))
-                    .tooltip_text(w("twoSidedHint"))
-                    .active(two_sided())
-                    .build();
-                {
-                    let sh = sh.clone();
-                    two.connect_toggled(move |b| {
-                        set_pref("options.twoSided", Some(json!(b.is_active())));
-                        refresh(&sh);
-                    });
-                }
-                body.append(&two);
-                body.append(&gtk::Label::builder().label(w("emptyColumns")).css_classes(["caption", "dim-label"]).wrap(true).max_width_chars(36).xalign(0.0).build());
-                body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-                let reset = gtk::Button::builder().label(w("reset")).halign(gtk::Align::Start).build();
-                {
-                    let (sh, me) = (sh.clone(), me2.clone());
-                    reset.connect_clicked(move |_| {
-                        set_pref("options.columns", None);
-                        set_pref("options.twoSided", None);
-                        refresh(&sh);
-                        if let Some(f) = me.upgrade().and_then(|m| m.borrow().clone()) {
-                            f();
-                        }
-                    });
-                }
-                body.append(&reset);
-            }));
-        }
-    }
-    {
-        let fill = fill.clone();
-        pop.connect_show(move |_| {
-            if let Some(f) = fill.borrow().clone() {
-                f();
-            }
-        });
-    }
-    gtk::MenuButton::builder().label(w("columns")).tooltip_text(w("columnsHint")).popover(&pop).build()
-}
-
 struct Parts {
     title: adw::WindowTitle,
     expiry: gtk::DropDown,
@@ -190,6 +44,9 @@ struct Parts {
     /// The strikes stepper, All Strikes and Columns above the chain.
     chain_bar: gtk::Box,
     strikes_label: gtk::Label,
+    fewer: gtk::Button,
+    more: gtk::Button,
+    all: gtk::CheckButton,
     /// The strategy's name over its legs, and the Add Leg menu.
     name: gtk::Label,
     add_leg: gtk::MenuButton,
@@ -202,152 +59,277 @@ struct Parts {
     iv_label: gtk::Label,
     note: gtk::Label,
     stack: gtk::Stack,
-    syncing: std::cell::Cell<bool>,
-    /// What the chain table and the legs show now: drawn again only when that changes (a hover or a slider doesn't),
-    /// so an entry being typed in and the scroll position stay.
-    shown: RefCell<(Value, Value)>,
+}
+
+/// An open window: its widgets and the core's last answer.
+struct Desk {
+    /// The core's name for it: the app window's key (AI control's builder commands send it too).
+    id: String,
+    parts: Parts,
+    last: RefCell<Value>,
+    /// The controls are being set, not used.
+    syncing: Cell<bool>,
+    loading: Cell<bool>,
+    /// The expiry menu's dates.
+    expiries: RefCell<Vec<Value>>,
     /// The chain the table was last scrolled to the money for.
     centered: RefCell<String>,
+    first: RefCell<Option<Box<dyn FnOnce()>>>,
+    on_symbol: Box<dyn Fn(&str)>,
 }
-
-type Shared2 = (Rc<RefCell<St>>, Rc<Parts>);
 
 thread_local! {
-    /// The open Options window, for AI control's strategies to show in.
-    static OPEN: RefCell<Option<(std::rc::Weak<RefCell<St>>, std::rc::Weak<Parts>)>> = const { RefCell::new(None) };
+    /// The open Options windows, for changes from elsewhere (AI control, undo) to show in.
+    static OPEN: RefCell<Vec<std::rc::Weak<Desk>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The strategy AI control's builder holds, as the view's request takes it (None before any, or without legs).
-fn builder_strategy() -> Option<(String, Value)> {
-    let b = chartizer_ffi::call(&json!({"fn": "optionsBuilder"}));
-    let s = &b["strategy"];
-    if s["legs"].as_array()?.is_empty() {
-        return None;
+fn strategies_path() -> std::path::PathBuf {
+    crate::config_dir().join("strategies.json")
+}
+
+/// The files the core reads the window's settings and the saved strategies from.
+fn files() -> Value {
+    json!({"prefs": prefs_map(), "strategies": crate::user_read(strategies_path()).unwrap_or_default()})
+}
+
+impl Desk {
+    /// A step (options_desk.rs `act`) and its answer drawn; what must be fetched follows in the background.
+    fn act(self: &Rc<Self>, op: &str, args: Value) {
+        if self.syncing.get() {
+            return;
+        }
+        let mut req = json!({"fn": "optionsDo", "desk": self.id, "op": op, "have": self.last.borrow()["table"]});
+        if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
+            r.extend(a.clone());
+        }
+        let r = chartizer_ffi::call(&req);
+        for (k, v) in r["prefs"].as_object().into_iter().flatten() {
+            set_pref(k, Some(v.clone()).filter(|v| !v.is_null()));
+        }
+        if let Some(text) = r["strategies"].as_str() {
+            let _ = std::fs::create_dir_all(crate::config_dir());
+            crate::user_write(strategies_path(), text);
+            crate::undo::changed();
+        }
+        self.syncing.set(true);
+        self.show(&r);
+        self.syncing.set(false);
+        if r["load"] == true {
+            self.load();
+        } else if let Some(f) = self.first.take() {
+            f();
+        }
+        if let Some(s) = r["chartSymbol"].as_str() {
+            (self.on_symbol)(s);
+        }
     }
-    Some((s["symbol"].as_str().unwrap_or("").to_string(), json!({"name": s["name"], "legs": s["legs"], "view": s["view"]})))
+
+    /// `act` with the saved strategies as they are now.
+    fn act_on_saved(self: &Rc<Self>, op: &str, mut args: Value) {
+        args["strategies"] = files()["strategies"].take();
+        self.act(op, args);
+    }
+
+    fn load(self: &Rc<Self>) {
+        if self.loading.replace(true) {
+            return;
+        }
+        let d = self.clone();
+        glib::spawn_future_local(async move {
+            let req = json!({"fn": "optionsLoad", "desk": d.id});
+            let _ = crate::ci::blocking(move || chartizer_ffi::call(&req)).await;
+            d.loading.set(false);
+            d.act("", json!({}));
+        });
+    }
+
+    fn show(self: &Rc<Self>, r: &Value) {
+        let p = &self.parts;
+        let old = self.last.replace(r.clone());
+        p.title.set_title(r["title"].as_str().unwrap_or(""));
+        p.title.set_subtitle(r["subtitle"].as_str().unwrap_or(""));
+        let set = &r["settings"];
+        p.strikes_label.set_text(set["strikesText"].as_str().unwrap_or(""));
+        p.strikes_label.set_sensitive(set["allStrikes"] != true);
+        p.fewer.set_sensitive(set["canFewer"] == true);
+        p.more.set_sensitive(set["canMore"] == true);
+        p.all.set_active(set["allStrikes"] == true);
+        // The table, the legs and the rest are drawn again only when they changed (a hover or a slider doesn't change
+        // them), so an entry being typed in and the scroll position stay.
+        if r["chain"].is_object() {
+            apply_chain(self, &r["chain"]);
+        }
+        p.chain_bar.set_visible(!r["table"].is_null());
+        p.expiry.set_visible(!r["table"].is_null());
+        if r["table"].is_null() && (old["note"] != r["note"] || !old["table"].is_null()) {
+            p.chain.set_child(r["note"].as_str().map(|why| adw::StatusPage::builder().icon_name("dialog-information-symbolic").description(crate::esc(why)).css_classes(["compact"]).build()).as_ref());
+        }
+        if old["strategy"] != r["strategy"] {
+            apply_legs(self, r);
+        }
+        let pay = &r["payoff"];
+        p.stack.set_visible_child_name(if pay.is_null() { "empty" } else { "strategy" });
+        if pay.is_null() {
+            return;
+        }
+        p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0).max(1.0));
+        p.days.set_value(pay["days"].as_f64().unwrap_or(0.0));
+        p.days_label.set_text(&format!("{}  {}", w("date"), pay["dateLabel"].as_str().unwrap_or("")));
+        p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));
+        p.iv_label.set_text(&format!("{}  {}", w("ivChange"), pay["ivShiftText"].as_str().unwrap_or("")));
+        if old["payoff"]["rows"] != pay["rows"] {
+            while let Some(ch) = p.stats.first_child() {
+                p.stats.remove(&ch);
+            }
+            for (i, r) in pay["rows"].as_array().into_iter().flatten().enumerate() {
+                let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                b.append(&gtk::Label::builder().label(r[0].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build());
+                let value = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["numeric", "heading"]).build();
+                match r[2].as_str() {
+                    Some(color) => value.set_markup(&format!("<span foreground='{color}'>{}</span>", crate::esc(r[1].as_str().unwrap_or("")))),
+                    None => value.set_text(r[1].as_str().unwrap_or("")),
+                }
+                b.append(&value);
+                p.stats.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
+            }
+        }
+        p.note.set_text(pay["note"].as_str().unwrap_or(""));
+        p.payoff.queue_draw();
+    }
+}
+
+fn open_desks() -> Vec<Rc<Desk>> {
+    OPEN.with(|o| o.borrow().iter().filter_map(|d| d.upgrade()).collect())
+}
+
+/// Strategies or the chain's settings changed outside the window: shown where one is open.
+pub fn refresh() {
+    for d in open_desks() {
+        d.act("", files());
+    }
 }
 
 /// AI control built or loaded a strategy: shown in the open Options window, else the window opens with it.
-pub fn show_builder(ui: &Rc<Ui>) {
-    let open = OPEN.with(|o| o.borrow().as_ref().and_then(|(a, b)| Some((a.upgrade()?, b.upgrade()?))));
-    match open {
-        Some(sh) => {
-            if let Some((sym, strategy)) = builder_strategy() {
-                sh.0.borrow_mut().take(sym, strategy);
-            }
-            refresh(&sh);
-        }
-        None => {
-            let _ = WidgetExt::activate_action(&ui.split, "win.options", None);
-        }
+pub fn show_builder(state: &Shared, ui: &Rc<Ui>) {
+    let id = crate::windows::key(state).to_string();
+    if let Some(d) = open_desks().iter().find(|d| d.id == id) {
+        d.act("", files());
+    } else {
+        open_on(state, ui, true);
     }
 }
 
-/// Saves the window's strategy under a name (strategies.json, through AI control's save_strategy so the file is the
-/// Mac's), or loads / deletes a saved one.
-fn strategies(command: &str, name: &str) -> Value {
-    let path = crate::config_dir().join("strategies.json");
-    let r = chartizer_ffi::control::run(None, &json!({"command": command, "args": {"name": name}, "state": {"localDir": crate::config_dir(), "strategies": crate::user_read(&path).unwrap_or_default(), "shellUndo": true}}));
-    if let Some(text) = r["changes"]["strategies"].as_str() {
-        let _ = std::fs::create_dir_all(crate::config_dir());
-        crate::user_write(&path, text);
-        crate::undo::changed();
+/// The Columns button's popover (OptionsView's columnsPicker): each column, the two-sided filter, Reset to Defaults.
+/// Filled each time it opens (and again after a reset).
+fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
+    while let Some(c) = body.first_child() {
+        body.remove(&c);
     }
-    r
-}
-
-/// The "Saved" button: each saved strategy (name · symbol · first expiry) with Load and Delete.
-fn saved_button(sh: &Shared2) -> gtk::MenuButton {
-    let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
-    let pop = gtk::Popover::builder().child(&body).build();
-    let fill: Rc<dyn Fn()> = {
-        let (body, sh, pop) = (body.clone(), sh.clone(), pop.downgrade());
-        Rc::new(move || {
-            while let Some(c) = body.first_child() {
-                body.remove(&c);
-            }
-            let text = crate::user_read(crate::config_dir().join("strategies.json")).unwrap_or_default();
-            let list = chartizer_core::strategies::menu_json(&text);
-            let list = list.as_array().cloned().unwrap_or_default();
-            if list.is_empty() {
-                body.append(&gtk::Label::builder().label(w("noSaved")).css_classes(["dim-label"]).build());
-            }
-            for s in list {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                let (name, label) = (s["name"].as_str().unwrap_or("").to_string(), s["label"].as_str().unwrap_or(""));
-                row.append(&gtk::Label::builder().label(label).hexpand(true).xalign(0.0).build());
-                let load = gtk::Button::builder().label(w("load")).css_classes(["flat"]).build();
-                let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(w("delete")).css_classes(["flat"]).build();
-                {
-                    let (sh, name, pop) = (sh.clone(), name.clone(), pop.clone());
-                    load.connect_clicked(move |_| {
-                        let r = strategies("load_strategy", &name);
-                        if r["ok"] == true {
-                            if let Some((sym, strategy)) = builder_strategy() {
-                                let mut st = sh.0.borrow_mut();
-                                st.take(sym, strategy);
-                                st.days = 0.0;
-                            }
-                            refresh(&sh);
-                        }
-                        if let Some(p) = pop.upgrade() {
-                            p.popdown();
-                        }
-                    });
+    let set = d.last.borrow()["settings"].clone();
+    let check = |label: &str, on: bool, op: &'static str, args: Value| {
+        let b = gtk::CheckButton::builder().label(label).active(on).build();
+        let (d, body) = (d.clone(), body.downgrade());
+        b.connect_toggled(move |b| {
+            let mut a = args.clone();
+            a["on"] = json!(b.is_active());
+            d.act(op, a);
+            // The last column can't be turned off.
+            let (d, body) = (d.clone(), body.clone());
+            glib::idle_add_local_once(move || {
+                if let Some(b) = body.upgrade() {
+                    fill_columns(&d, &b);
                 }
-                {
-                    let (name, pop) = (name.clone(), pop.clone());
-                    delete.connect_clicked(move |_| {
-                        strategies("delete_strategy", &name);
-                        if let Some(p) = pop.upgrade() {
-                            p.popdown();
-                        }
-                    });
-                }
-                row.append(&load);
-                row.append(&delete);
-                body.append(&row);
-            }
-        })
+            });
+        });
+        b
     };
-    pop.connect_show(move |_| fill());
-    gtk::MenuButton::builder().label(w("saved")).tooltip_text(w("savedHint")).popover(&pop).build()
+    body.append(&gtk::Label::builder().label(w("columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
+    for c in set["columns"].as_array().into_iter().flatten() {
+        let b = check(c["title"].as_str().unwrap_or(""), c["on"] == true, "column", json!({"key": c["key"]}));
+        b.set_sensitive(c["enabled"] == true);
+        body.append(&b);
+    }
+    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let two = check(&w("twoSided"), set["twoSided"] == true, "twoSided", json!({}));
+    two.set_tooltip_text(Some(&w("twoSidedHint")));
+    body.append(&two);
+    body.append(&gtk::Label::builder().label(w("emptyColumns")).css_classes(["caption", "dim-label"]).wrap(true).max_width_chars(36).xalign(0.0).build());
+    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let reset = gtk::Button::builder().label(w("reset")).halign(gtk::Align::Start).build();
+    let (d, b) = (d.clone(), body.clone());
+    reset.connect_clicked(move |_| {
+        d.act("resetChain", json!({}));
+        fill_columns(&d, &b);
+    });
+    body.append(&reset);
+}
+
+/// The Saved menu: each saved strategy (name · symbol · first expiry) with Load and Delete.
+fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) {
+    while let Some(c) = body.first_child() {
+        body.remove(&c);
+    }
+    let list = d.last.borrow()["saved"].as_array().cloned().unwrap_or_default();
+    if list.is_empty() {
+        body.append(&gtk::Label::builder().label(w("noSaved")).css_classes(["dim-label"]).build());
+    }
+    for s in list {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        row.append(&gtk::Label::builder().label(s["label"].as_str().unwrap_or("")).hexpand(true).xalign(0.0).build());
+        let load = gtk::Button::builder().label(w("load")).css_classes(["flat"]).build();
+        let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(w("delete")).css_classes(["flat"]).build();
+        for (b, op) in [(load, "load"), (delete, "delete")] {
+            let (d, id, pop) = (d.clone(), s["id"].clone(), pop.clone());
+            b.connect_clicked(move |_| {
+                d.act_on_saved(op, json!({"id": id}));
+                if let Some(p) = pop.upgrade() {
+                    p.popdown();
+                }
+            });
+            row.append(&b);
+        }
+        body.append(&row);
+    }
+}
+
+/// A button whose popover is filled when it opens.
+fn filled_button(label: &str, tip: &str, fill: impl Fn(&gtk::Box, &glib::WeakRef<gtk::Popover>) + 'static) -> gtk::MenuButton {
+    let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_top(10).margin_bottom(10).margin_start(12).margin_end(12).build();
+    let pop = gtk::Popover::builder().child(&body).build();
+    pop.connect_show(move |p| fill(&body, &p.downgrade()));
+    gtk::MenuButton::builder().label(w(label)).tooltip_text(w(tip)).popover(&pop).build()
 }
 
 /// "Save…": names the strategy (its own name to start with) and saves it.
-fn save_dialog(sh: &Shared2, parent: &impl IsA<gtk::Widget>) {
-    let entry = gtk::Entry::builder().text(sh.0.borrow().last["strategy"]["name"].as_str().unwrap_or("")).activates_default(true).build();
-    let d = adw::AlertDialog::builder().heading(w("saveTitle")).body(w("saveNote")).extra_child(&entry).build();
-    d.add_responses(&[("cancel", &w("cancel")), ("save", &w("saveOk"))]);
-    d.set_response_appearance("save", adw::ResponseAppearance::Suggested);
-    d.set_default_response(Some("save"));
-    d.connect_response(None, move |_, r| {
-        let name = entry.text().trim().to_string();
-        if r == "save" && !name.is_empty() {
-            strategies("save_strategy", &name);
+fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
+    let entry = gtk::Entry::builder().text(d.last.borrow()["strategy"]["name"].as_str().unwrap_or("")).activates_default(true).build();
+    let dialog = adw::AlertDialog::builder().heading(w("saveTitle")).body(w("saveNote")).extra_child(&entry).build();
+    dialog.add_responses(&[("cancel", &w("cancel")), ("save", &w("saveOk"))]);
+    dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+    dialog.set_default_response(Some("save"));
+    let d = d.clone();
+    dialog.connect_response(None, move |_, r| {
+        if r == "save" {
+            d.act_on_saved("save", json!({"name": entry.text().as_str()}));
         }
     });
-    let _ = sh;
-    d.present(Some(parent));
+    dialog.present(Some(parent));
 }
 
 pub fn open(state: &Shared, ui: &Rc<Ui>) {
+    open_on(state, ui, false);
+}
+
+/// Opens the window on the chart's symbol; `builder`: on the strategy AI control built, whatever its symbol.
+fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     let symbol = state.borrow().s.symbol.clone();
-    let st = Rc::new(RefCell::new(St {
-        symbol,
-        demo: env("CHARTIZER_DEMO").is_some(),
-        dark: adw::StyleManager::default().is_dark(),
-        strategy: env("CHARTIZER_OPTIONS_PRESET").map(|p| json!({"preset": p})).unwrap_or(Value::Null),
-        width: 440.0,
-        ..Default::default()
-    }));
     let win = crate::panel_dialog(ui, &w("title"), 1400, 820);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let title = adw::WindowTitle::new(&w("title"), "");
     // The underlying's logo beside its title.
     let titled = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
-    titled.append(&crate::logos::widget(&st.borrow().symbol, 20));
+    titled.append(&crate::logos::widget(&symbol, 20));
     titled.append(&title);
     let title_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     header.set_title_widget(Some(&title_slot));
@@ -422,266 +404,168 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     win.set_child(Some(&tb));
     win.present(Some(&ui.window));
 
-    let parts = Rc::new(Parts {
-        title, expiry: expiry.clone(), chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), name, add_leg, legs, payoff: payoff.clone(), stats, days: days.clone(),
-        days_label, iv: iv.clone(), iv_label, note, stack, syncing: Default::default(), shown: Default::default(), centered: Default::default(),
-    });
-    let sh: Shared2 = (st.clone(), parts.clone());
-    OPEN.with(|o| *o.borrow_mut() = Some((Rc::downgrade(&st), Rc::downgrade(&parts))));
-    // The strategy AI control built (or the last one here), unless a preset was asked for.
-    if st.borrow().strategy.is_null() {
-        if let Some((sym, strategy)) = builder_strategy() {
-            let mut s = st.borrow_mut();
-            if !sym.is_empty() {
-                s.symbol = sym;
+    let fewer = gtk::Button::builder().icon_name("list-remove-symbolic").tooltip_text(w("fewer")).build();
+    let more = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(w("more")).build();
+    let all = gtk::CheckButton::builder().label(w("allStrikes")).tooltip_text(w("allStrikesHint")).build();
+    let shown = Rc::new(RefCell::new(symbol.clone()));
+    let on_symbol = {
+        let (state, ui, titled, shown) = (state.clone(), ui.clone(), titled.clone(), shown.clone());
+        move |s: &str| {
+            if shown.replace(s.to_string()) != s {
+                if let Some(logo) = titled.first_child() {
+                    titled.remove(&logo);
+                }
+                titled.prepend(&crate::logos::widget(s, 20));
             }
-            s.strategy = strategy;
+            if state.borrow().s.symbol != s {
+                state.borrow_mut().s.symbol = s.to_string();
+                crate::load(&state, &ui);
+            }
         }
+    };
+    let id = crate::windows::key(state).to_string();
+    let d = Rc::new(Desk {
+        id: id.clone(),
+        parts: Parts {
+            title, expiry: expiry.clone(), chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), fewer: fewer.clone(), more: more.clone(), all: all.clone(),
+            name, add_leg, legs, payoff: payoff.clone(), stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, stack,
+        },
+        last: Default::default(),
+        syncing: Default::default(),
+        loading: Default::default(),
+        expiries: Default::default(),
+        centered: Default::default(),
+        // The window's content once the chain is there.
+        first: RefCell::new(Some(Box::new({
+            let (tb, paned) = (tb.clone(), paned.clone());
+            move || tb.set_content(Some(&paned))
+        }))),
+        on_symbol: Box::new(on_symbol),
+    });
+    OPEN.with(|o| o.borrow_mut().push(Rc::downgrade(&d)));
+    {
+        // The window keeps its desk alive, and nothing else does once it closes.
+        let keep = RefCell::new(Some(d.clone()));
+        win.connect_closed(move |_| {
+            if let Some(d) = keep.take() {
+                d.act("close", files());
+                OPEN.with(|o| o.borrow_mut().retain(|o| o.upgrade().is_some_and(|o| o.id != id)));
+            }
+        });
     }
     // Click the title to switch the window to another symbol in place (its chain; the strategy starts over).
     {
-        let (sh2, titled2) = (sh.clone(), titled.clone());
-        let switch = crate::panel_symbol::switcher(state, ui, &st.borrow().symbol.clone(), &titled, move |s| {
-            {
-                let mut st = sh2.0.borrow_mut();
-                if st.symbol == s {
-                    return;
-                }
-                st.symbol = s.clone();
-                st.expiry = None;
-                st.set_strategy(Value::Null);
-                st.days = 0.0;
-                st.last = Value::Null;
-            }
-            if let Some(logo) = titled2.first_child() {
-                titled2.remove(&logo);
-            }
-            titled2.prepend(&crate::logos::widget(&s, 20));
-            refresh(&sh2);
-        });
-        title_slot.append(&switch);
+        let d = d.clone();
+        title_slot.append(&crate::panel_symbol::switcher(state, ui, &symbol, &titled, move |s| {
+            (d.on_symbol)(&s);
+            d.act("symbol", json!({"symbol": s}));
+        }));
     }
-    let saved = saved_button(&sh);
+    let saved = {
+        let d = d.clone();
+        filled_button("saved", "savedHint", move |body, pop| fill_saved(&d, body, pop))
+    };
     header.pack_end(&saved);
-    // Debug hook CHARTIZER_OPTIONS_SAVE=<name>: once loaded, the strategy saved under that name and the Saved menu
-    // opened (CI screenshots).
-    if let Some(name) = env("CHARTIZER_OPTIONS_SAVE") {
-        let saved = saved.clone();
-        crate::ci::after(std::time::Duration::from_millis(4000), move || {
-            strategies("save_strategy", &name);
-            saved.popup();
-        });
-    }
+    let cols = {
+        let d = d.clone();
+        filled_button("columns", "columnsHint", move |body, _| fill_columns(&d, body))
+    };
     {
         let save = gtk::Button::builder().label(w("save")).css_classes(["flat"]).halign(gtk::Align::End).build();
-        let (sh2, w) = (sh.clone(), win.clone());
-        save.connect_clicked(move |_| save_dialog(&sh2, &w));
+        let (d, w) = (d.clone(), win.clone());
+        save.connect_clicked(move |_| save_dialog(&d, &w));
         legs_head.insert_child_after(&save, legs_head.first_child().as_ref());
     }
-    let cols = columns_button(&sh);
     // ±N Strikes with − and +, or all of them.
-    {
-        let steps = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).css_classes(["linked"]).build();
-        let all = gtk::CheckButton::builder().label(w("allStrikes")).tooltip_text(w("allStrikesHint")).active(all_strikes()).build();
-        for (icon, tip, d) in [("list-remove-symbolic", w("fewer"), -1), ("list-add-symbolic", w("more"), 1)] {
-            let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).build();
-            let sh = sh.clone();
-            b.connect_clicked(move |_| {
-                set_pref("options.strikes", Some(json!((strikes() + d).clamp(3, 60))));
-                refresh(&sh);
-            });
-            steps.append(&b);
-        }
-        let quiet = [strikes_label.clone().upcast::<gtk::Widget>(), steps.clone().upcast()];
-        quiet.iter().for_each(|x| x.set_sensitive(!all_strikes()));
-        let sh2 = sh.clone();
-        all.connect_toggled(move |b| {
-            set_pref("options.allStrikes", Some(json!(b.is_active())));
-            quiet.iter().for_each(|x| x.set_sensitive(!b.is_active()));
-            refresh(&sh2);
-        });
-        chain_bar.append(&strikes_label);
-        chain_bar.append(&steps);
-        chain_bar.append(&all);
-        chain_bar.append(&gtk::Box::builder().hexpand(true).build());
-        chain_bar.append(&cols);
+    let steps = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).css_classes(["linked"]).build();
+    steps.append(&fewer);
+    steps.append(&more);
+    chain_bar.append(&strikes_label);
+    chain_bar.append(&steps);
+    chain_bar.append(&all);
+    chain_bar.append(&gtk::Box::builder().hexpand(true).build());
+    chain_bar.append(&cols);
+    for (b, op, args) in [(&fewer, "strikes", json!({"d": -1})), (&more, "strikes", json!({"d": 1})), (&reload, "reload", json!({})), (&clear, "clear", json!({}))] {
+        let d = d.clone();
+        b.connect_clicked(move |_| d.act(op, args.clone()));
     }
     {
-        let sh = sh.clone();
-        reload.connect_clicked(move |_| {
-            sh.0.borrow_mut().reload = true;
-            refresh(&sh);
-        });
+        let d = d.clone();
+        all.connect_toggled(move |b| d.act("allStrikes", json!({"on": b.is_active()})));
     }
-    if env("CHARTIZER_OPTIONS_COLUMNS").is_some() {
-        let cols = cols.clone();
-        crate::ci::after(std::time::Duration::from_millis(2500), move || cols.popup());
-    }
-
-    presets.set_popover(Some(&presets_popover(&sh)));
-    // Add Leg's items (its shares item follows the symbol's multiplier: `apply` fills the menu).
+    presets.set_popover(Some(&presets_popover(&d)));
+    // Add Leg's items (its shares item follows the symbol's multiplier: `apply_legs` fills the menu).
     let actions = gio::SimpleActionGroup::new();
     let act = gio::SimpleAction::new("addLeg", Some(glib::VariantTy::STRING));
     {
-        let sh = sh.clone();
+        let d = d.clone();
         act.connect_activate(move |_, p| {
             if let Some(id) = p.and_then(|p| p.get::<String>()) {
-                edit(&sh, json!({"op": "add", "id": id}));
+                d.act("add", json!({"id": id}));
             }
         });
     }
     actions.add_action(&act);
     win.insert_action_group("opt", Some(&actions));
-
     {
-        let sh = sh.clone();
-        clear.connect_clicked(move |_| {
-            edit(&sh, json!({"op": "clear"}));
-        });
-    }
-    {
-        let sh = sh.clone();
-        expiry.connect_selected_notify(move |d| {
-            if sh.1.syncing.get() {
-                return;
-            }
-            let t = sh.0.borrow().last["chain"]["expiries"].get(d.selected() as usize).and_then(|e| e["t"].as_f64());
+        let d = d.clone();
+        expiry.connect_selected_notify(move |x| {
+            let t = d.expiries.borrow().get(x.selected() as usize).cloned();
             if let Some(t) = t {
-                sh.0.borrow_mut().expiry = Some(t);
-                refresh(&sh);
+                d.act("expiry", json!({"t": t}));
             }
         });
     }
-    {
-        let sh = sh.clone();
-        days.connect_value_changed(move |s| {
-            if sh.1.syncing.get() {
-                return;
-            }
-            sh.0.borrow_mut().days = s.value().round();
-            refresh(&sh);
-        });
+    for (scale, op) in [(&days, "days"), (&iv, "ivShift")] {
+        let d = d.clone();
+        scale.connect_value_changed(move |s| d.act(op, json!({"v": s.value()})));
     }
-    {
-        let sh = sh.clone();
-        iv.connect_value_changed(move |s| {
-            if sh.1.syncing.get() {
-                return;
-            }
-            sh.0.borrow_mut().iv_shift = s.value().round() / 100.0;
-            refresh(&sh);
-        });
+    install_payoff(&d, &payoff);
+    // Debug hooks: CHARTIZER_OPTIONS_PRESET=<name> builds that strategy; for CI's screenshots, once loaded,
+    // CHARTIZER_OPTIONS_SAVE=<name> saves it and opens the Saved menu, CHARTIZER_OPTIONS_COLUMNS opens the columns and
+    // CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
+    let later = |ms: u64, f: Box<dyn FnOnce()>| crate::ci::after(std::time::Duration::from_millis(ms), f);
+    if let Some(name) = env("CHARTIZER_OPTIONS_SAVE") {
+        let d = d.clone();
+        later(4000, Box::new(move || {
+            d.act_on_saved("save", json!({"name": name}));
+            saved.popup();
+        }));
     }
-    {
-        let st = st.clone();
-        payoff.set_draw_func(move |_, cr, _, _| {
-            let ops = ops_from_str(st.borrow().last["payoff"]["ops"].as_str().unwrap_or("[]"));
-            paint::paint(cr, &ops);
-        });
+    if env("CHARTIZER_OPTIONS_COLUMNS").is_some() {
+        later(2500, Box::new(move || cols.popup()));
     }
-    {
-        let sh = sh.clone();
-        payoff.connect_resize(move |_, w, _| {
-            if (sh.0.borrow().width - w as f64).abs() > 1.0 {
-                sh.0.borrow_mut().width = w as f64;
-                refresh(&sh);
-            }
-        });
+    if let Some(f) = env("CHARTIZER_PAYOFF_ZOOM").and_then(|f| f.parse::<f64>().ok()) {
+        let d = d.clone();
+        later(4000, Box::new(move || d.act("payoffZoom", json!({"factor": f}))));
     }
-    let motion = gtk::EventControllerMotion::new();
-    {
-        let sh = sh.clone();
-        motion.connect_motion(move |_, x, _| {
-            sh.0.borrow_mut().hover = Some(x);
-            refresh(&sh);
-        });
+    let mut args = files();
+    let more = json!({"symbol": symbol, "builder": builder, "demo": env("CHARTIZER_DEMO").is_some(), "preset": env("CHARTIZER_OPTIONS_PRESET"),
+        "dark": adw::StyleManager::default().is_dark(), "w": 440.0, "h": 260.0});
+    if let (Some(a), Some(m)) = (args.as_object_mut(), more.as_object()) {
+        a.extend(m.clone());
     }
-    {
-        let sh = sh.clone();
-        motion.connect_leave(move |_| {
-            sh.0.borrow_mut().hover = None;
-            refresh(&sh);
-        });
+    d.act("open", args);
+    // The strategy's own symbol, where the window opened on it.
+    let sym = d.last.borrow()["symbol"].as_str().unwrap_or("").to_string();
+    if builder && !sym.is_empty() {
+        (d.on_symbol)(&sym);
     }
-    payoff.add_controller(motion);
-    install_payoff_gestures(&sh, &payoff);
-    let first = Rc::new(std::cell::Cell::new(true));
-    let tb2 = tb.clone();
-    let paned2 = paned.clone();
-    load(&sh, move |_| {
-        if first.replace(false) {
-            tb2.set_content(Some(&paned2));
-        }
-    });
-}
-
-thread_local! {
-    static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-fn refresh(sh: &Shared2) {
-    load(sh, |_| {});
-}
-
-/// Fetches in the background (the chain is cached for a minute), one request at a time; the latest state wins.
-fn load(sh: &Shared2, done: impl Fn(&Shared2) + 'static) {
-    if BUSY.with(|b| b.replace(true)) {
-        AGAIN.with(|a| a.set(true));
-        return;
-    }
-    let (req, epoch, sent) = {
-        let mut st = sh.0.borrow_mut();
-        let req = st.request();
-        st.reload = false;
-        (req, st.epoch, st.edits.len())
-    };
-    let sh = sh.clone();
-    glib::spawn_future_local(async move {
-        let r = crate::ci::blocking(move || chartizer_ffi::call(&req)).await.unwrap_or(Value::Null);
-        BUSY.with(|b| b.set(false));
-        // Another symbol or strategy was asked for meanwhile: its own answer follows.
-        if sh.0.borrow().epoch == epoch {
-            {
-                let mut st = sh.0.borrow_mut();
-                st.edits.drain(..sent);
-                if r["error"].is_null() {
-                    // The zoom may have moved on since the request.
-                    let view = st.strategy["view"].take();
-                    st.strategy = r["state"].clone();
-                    if st.strategy.is_object() {
-                        st.strategy["view"] = view;
-                    }
-                }
-                st.last = r;
-            }
-            apply(&sh);
-        }
-        done(&sh);
-        if AGAIN.with(|a| a.replace(false)) {
-            refresh(&sh);
-        }
-    });
 }
 
 /// The ready-made strategies by group, each with what it is for.
-fn presets_popover(sh: &Shared2) -> gtk::Popover {
+fn presets_popover(d: &Rc<Desk>) -> gtk::Popover {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(520).width_request(380).build()).build();
-    for g in chartizer_core::options_view::presets_json().as_array().into_iter().flatten() {
+    for g in words()["presets"].as_array().into_iter().flatten() {
         body.append(&gtk::Label::builder().label(g["group"].as_str().unwrap_or("")).css_classes(["caption-heading", "dim-label"]).xalign(0.0).margin_start(6).build());
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["navigation-sidebar"]).build();
         for p in g["presets"].as_array().into_iter().flatten() {
             let name = p["name"].as_str().unwrap_or("").to_string();
             let row = adw::ActionRow::builder().title(crate::esc(&name)).subtitle(crate::esc(p["blurb"].as_str().unwrap_or(""))).activatable(true).build();
-            let (sh, pop) = (sh.clone(), pop.downgrade());
+            let (d, pop) = (d.clone(), pop.downgrade());
             row.connect_activated(move |_| {
-                {
-                    let mut st = sh.0.borrow_mut();
-                    st.set_strategy(json!({"preset": name}));
-                    st.days = 0.0;
-                }
-                refresh(&sh);
+                d.act("preset", json!({"name": name}));
                 if let Some(p) = pop.upgrade() {
                     p.popdown();
                 }
@@ -693,202 +577,106 @@ fn presets_popover(sh: &Shared2) -> gtk::Popover {
     pop
 }
 
-/// The payoff chart's zoom (PayoffChart): the strategy's view, else the range the chart shows now.
-fn payoff_view(st: &St) -> Option<PayoffView> {
-    let v = &st.strategy["view"];
-    if let (Some(lo), Some(hi)) = (v["lo"].as_f64(), v["hi"].as_f64()) {
-        return Some(PayoffView { lo, hi, pnl_lo: v["pnlLo"].as_f64(), pnl_hi: v["pnlHi"].as_f64() });
+/// The payoff chart: the core draws it, and its gestures go to the core as they come (scroll, drag, pinch, a
+/// double-click fits it again), as the main chart's do.
+fn install_payoff(d: &Rc<Desk>, payoff: &gtk::DrawingArea) {
+    {
+        let d = Rc::downgrade(d);
+        payoff.set_draw_func(move |_, cr, _, _| {
+            if let Some(d) = d.upgrade() {
+                paint::paint(cr, &ops_from_str(d.last.borrow()["payoff"]["ops"].as_str().unwrap_or("[]")));
+            }
+        });
     }
-    let r = &st.last["payoff"]["priceRange"];
-    Some(PayoffView { lo: r[0].as_f64()?, hi: r[1].as_f64()?, pnl_lo: None, pnl_hi: None })
-}
-
-fn set_payoff_view(sh: &Shared2, v: Option<PayoffView>) {
-    sh.0.borrow_mut().strategy["view"] = v.map(|v| json!({"lo": v.lo, "hi": v.hi, "pnlLo": v.pnl_lo, "pnlHi": v.pnl_hi})).unwrap_or(Value::Null);
-    refresh(sh);
-}
-
-/// Zoom and pan like the main chart (the core's payoff_* math): the wheel zooms around the pointer, sideways scroll
-/// or a drag pans, a drag on the price axis zooms it, one on the P&L axis scales P&L, a double-click resets.
-fn install_payoff_gestures(sh: &Shared2, payoff: &gtk::DrawingArea) {
-    use chartizer_core::options_view as ov;
-    let pointer = Rc::new(std::cell::Cell::new(0.0f64));
-    let rect = |st: &St| {
-        let r = &st.last["payoff"]["rect"];
-        (r[0].as_f64().unwrap_or(0.0), r[1].as_f64().unwrap_or(0.0), r[2].as_f64().unwrap_or(1.0).max(1.0), r[3].as_f64().unwrap_or(1.0).max(1.0))
-    };
-    let spot = |st: &St| st.last["payoff"]["spot"].as_f64().unwrap_or(0.0);
+    {
+        let d = d.clone();
+        payoff.connect_resize(move |_, w, h| {
+            let d = d.clone();
+            // After this layout pass.
+            glib::idle_add_local_once(move || d.act("", json!({"w": w, "h": h})));
+        });
+    }
+    let pointer = Rc::new(Cell::new(0.0f64));
     let motion = gtk::EventControllerMotion::new();
     {
-        let pointer = pointer.clone();
-        motion.connect_motion(move |_, x, _| pointer.set(x));
+        let (d, pointer) = (d.clone(), pointer.clone());
+        motion.connect_motion(move |_, x, _| {
+            if pointer.replace(x) != x {
+                d.act("hover", json!({"x": x}));
+            }
+        });
+    }
+    {
+        let d = d.clone();
+        motion.connect_leave(move |_| d.act("hover", json!({"x": null})));
     }
     payoff.add_controller(motion);
     let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
     {
-        let (sh, pointer) = (sh.clone(), pointer.clone());
+        let (d, pointer) = (d.clone(), pointer.clone());
         scroll.connect_scroll(move |c, dx, dy| {
-            let next = {
-                let st = sh.0.borrow();
-                let Some(v) = payoff_view(&st) else { return glib::Propagation::Proceed };
-                let (x, _, w, _) = rect(&st);
-                let precise = c.unit() == gtk::gdk::ScrollUnit::Surface;
-                let frac = ((pointer.get() - x) / w).clamp(0.0, 1.0);
-                match ov::payoff_scrolled(dx, dy, precise, frac, w, v.lo, v.hi) {
-                    (Some(dp), _) => ov::payoff_panned(&v, dp, spot(&st)),
-                    (None, Some((f, px))) => ov::payoff_zoomed(&v, f, px, spot(&st)),
-                    _ => return glib::Propagation::Proceed,
-                }
-            };
-            set_payoff_view(&sh, Some(next));
+            d.act("payoffWheel", json!({"x": pointer.get(), "dx": dx, "dy": dy, "precise": c.unit() == gtk::gdk::ScrollUnit::Surface}));
             glib::Propagation::Stop
         });
     }
     payoff.add_controller(scroll);
-    // 0: pan, 1: price axis, 2: P&L axis; with the view and the P&L range the drag began with.
-    let drag_start: Rc<RefCell<Option<(u8, PayoffView, f64, f64)>>> = Rc::new(RefCell::new(None));
     let drag = gtk::GestureDrag::new();
     {
-        let (sh, ds) = (sh.clone(), drag_start.clone());
-        drag.connect_drag_begin(move |_, x, y| {
-            let st = sh.0.borrow();
-            let Some(v) = payoff_view(&st) else { return };
-            let (rx, ry, _, rh) = rect(&st);
-            let mode = if x < rx { 2 } else if y > ry + rh { 1 } else { 0 };
-            let pr = &st.last["payoff"]["pnlRange"];
-            *ds.borrow_mut() = Some((mode, v, pr[0].as_f64().unwrap_or(0.0), pr[1].as_f64().unwrap_or(1.0)));
-        });
+        let d = d.clone();
+        drag.connect_drag_begin(move |_, x, y| d.act("payoffDown", json!({"x": x, "y": y})));
     }
     {
-        let (sh, ds) = (sh.clone(), drag_start.clone());
-        drag.connect_drag_update(move |_, dx, dy| {
-            let Some((mode, v, lo, hi)) = ds.borrow().clone() else { return };
-            if dx.abs() + dy.abs() < 2.0 {
-                return;
+        let d = d.clone();
+        drag.connect_drag_update(move |g, dx, dy| {
+            if let Some((x, y)) = g.start_point().filter(|_| dx.abs() + dy.abs() >= 2.0) {
+                d.act("payoffDrag", json!({"x": x + dx, "y": y + dy}));
             }
-            let next = {
-                let st = sh.0.borrow();
-                let (_, _, w, h) = rect(&st);
-                let sp = spot(&st);
-                match mode {
-                    0 => ov::payoff_dragged(&v, dx / w, dy / h, sp),
-                    1 => ov::payoff_price_axis_dragged(&v, dx, sp),
-                    _ => ov::payoff_pnl_axis_dragged(&v, dy, lo, hi, sp),
-                }
-            };
-            set_payoff_view(&sh, Some(next));
         });
     }
     {
-        let ds = drag_start.clone();
-        drag.connect_drag_end(move |_, _, _| *ds.borrow_mut() = None);
+        let d = d.clone();
+        drag.connect_drag_end(move |_, _, _| d.act("payoffUp", json!({})));
     }
     payoff.add_controller(drag);
+    let pinch = gtk::GestureZoom::new();
+    {
+        let (d, pointer) = (d.clone(), pointer.clone());
+        pinch.connect_scale_changed(move |g, m| {
+            let x = g.bounding_box_center().map(|c| c.0).unwrap_or(pointer.get());
+            d.act("payoffPinch", json!({"m": m, "x": x}));
+        });
+    }
+    {
+        let d = d.clone();
+        pinch.connect_end(move |_, _| d.act("payoffPinchEnd", json!({})));
+    }
+    payoff.add_controller(pinch);
     let click = gtk::GestureClick::new();
     {
-        let sh = sh.clone();
+        let d = d.clone();
         click.connect_pressed(move |_, n, _, _| {
             if n == 2 {
-                set_payoff_view(&sh, None);
+                d.act("payoffReset", json!({}));
             }
         });
     }
     payoff.add_controller(click);
-    // Debug hook CHARTIZER_PAYOFF_ZOOM=<factor>: once loaded, the payoff zoomed by it around the middle (CI).
-    if let Some(f) = env("CHARTIZER_PAYOFF_ZOOM").and_then(|f| f.parse::<f64>().ok()) {
-        let sh = sh.clone();
-        crate::ci::after(std::time::Duration::from_millis(4000), move || {
-            let next = {
-                let st = sh.0.borrow();
-                payoff_view(&st).map(|v| ov::payoff_zoomed(&v, f, (v.lo + v.hi) / 2.0, spot(&st)))
-            };
-            if next.is_some() {
-                set_payoff_view(&sh, next);
-            }
-        });
-    }
 }
 
-fn apply(sh: &Shared2) {
-    let (st, p) = (&sh.0, &sh.1);
-    let v = st.borrow().last.clone();
-    let c = &v["chain"];
-    p.syncing.set(true);
-    p.title.set_title(v["title"].as_str().unwrap_or(&w("title")));
-    p.title.set_subtitle(v["subtitle"].as_str().unwrap_or(""));
-    p.strikes_label.set_text(v["words"]["strikesShown"].as_str().unwrap_or(""));
-    // The window's strategy is the one AI control's builder commands see (the Mac's Options window shares it).
-    if v["error"].is_null() {
-        let s = st.borrow();
-        let set = if s.strategy.is_object() {
-            let mut strategy = v["strategy"].clone();
-            strategy["view"] = s.strategy["view"].clone();
-            json!({"strategy": strategy, "spot": v["underlying"], "daysForward": s.days, "ivShift": s.iv_shift})
-        } else {
-            Value::Null
-        };
-        chartizer_ffi::call(&json!({"fn": "optionsBuilder", "set": set}));
-    }
-    let table = json!([c, v["note"], v["error"]]);
-    if p.shown.borrow().0 != table {
-        apply_chain(sh, &v);
-        p.shown.borrow_mut().0 = table;
-    }
-    if p.shown.borrow().1 != v["strategy"] {
-        apply_legs(sh, &v);
-        p.shown.borrow_mut().1 = v["strategy"].clone();
-    }
-    // Strategy side.
-    let pay = &v["payoff"];
-    p.stack.set_visible_child_name(if pay.is_null() { "empty" } else { "strategy" });
-    if !pay.is_null() {
-        p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(30.0).max(1.0));
-        p.days.set_value(pay["daysForward"].as_f64().unwrap_or(0.0));
-        p.days_label.set_text(&format!("{}  {}", w("date"), pay["dateLabel"].as_str().unwrap_or("")));
-        p.iv.set_value(pay["ivShift"].as_f64().unwrap_or(0.0) * 100.0);
-        p.iv_label.set_text(&format!("{}  {}", w("ivChange"), pay["ivShiftText"].as_str().unwrap_or("")));
-        while let Some(ch) = p.stats.first_child() {
-            p.stats.remove(&ch);
-        }
-        for (i, r) in pay["rows"].as_array().into_iter().flatten().enumerate() {
-            let b = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            b.append(&gtk::Label::builder().label(r[0].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption", "dim-label"]).build());
-            let value = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["numeric", "heading"]).build();
-            match r[2].as_str() {
-                Some(color) => value.set_markup(&format!("<span foreground='{color}'>{}</span>", crate::esc(r[1].as_str().unwrap_or("")))),
-                None => value.set_text(r[1].as_str().unwrap_or("")),
-            }
-            b.append(&value);
-            p.stats.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
-        }
-        p.note.set_text(pay["note"].as_str().unwrap_or(""));
-        p.payoff.queue_draw();
-    }
-    p.syncing.set(false);
-}
-
-/// The expiries and the chain table, or why there is none (a future, an error).
-fn apply_chain(sh: &Shared2, v: &Value) {
-    let p = &sh.1;
-    let c = &v["chain"];
-    let exps: Vec<String> = c["expiries"].as_array().into_iter().flatten().map(|e| format!("{}  ({})", e["label"].as_str().unwrap_or(""), e["dteText"].as_str().unwrap_or(""))).collect();
-    let refs: Vec<&str> = exps.iter().map(String::as_str).collect();
-    p.expiry.set_model(Some(&gtk::StringList::new(&refs)));
-    p.expiry.set_visible(!exps.is_empty());
-    p.chain_bar.set_visible(!c.is_null());
-    if let Some(i) = c["expiries"].as_array().and_then(|a| a.iter().position(|e| e["selected"].as_bool() == Some(true))) {
+/// The expiries and the chain table.
+fn apply_chain(d: &Rc<Desk>, c: &Value) {
+    let p = &d.parts;
+    let exps: Vec<&str> = c["expiries"].as_array().into_iter().flatten().map(|e| e["text"].as_str().unwrap_or("")).collect();
+    *d.expiries.borrow_mut() = c["expiries"].as_array().into_iter().flatten().map(|e| e["t"].clone()).collect();
+    p.expiry.set_model(Some(&gtk::StringList::new(&exps)));
+    if let Some(i) = c["expiries"].as_array().and_then(|a| a.iter().position(|e| e["selected"] == true)) {
         p.expiry.set_selected(i as u32);
     }
-    if c.is_null() {
-        let why = v["error"].as_str().or(v["note"].as_str()).unwrap_or("");
-        p.chain.set_child(Some(&adw::StatusPage::builder().icon_name("dialog-information-symbolic").description(crate::esc(why)).css_classes(["compact"]).build()));
-        return;
-    }
-    let (grid, money) = chain_grid(sh, c);
+    let (grid, money) = chain_grid(d, c);
     p.chain.set_child(Some(&grid));
     // Another expiry (or all strikes) opens at the money.
-    let key = format!("{} {} {}", v["title"], c["expiry"]["t"], all_strikes());
-    if p.centered.replace(key.clone()) != key {
+    let key = c["center"].to_string();
+    if d.centered.replace(key.clone()) != key {
         if let Some(row) = money {
             let (scroll, grid) = (p.chain.clone(), grid.clone());
             glib::timeout_add_local_once(std::time::Duration::from_millis(60), move || {
@@ -903,11 +691,11 @@ fn apply_chain(sh: &Shared2, v: &Value) {
 
 /// The strategy's name, the Add Leg menu, and each leg: − quantity +, what it is, its strike and expiry (from what the
 /// chain lists), then its price and IV to type in.
-fn apply_legs(sh: &Shared2, v: &Value) {
-    let p = &sh.1;
+fn apply_legs(d: &Rc<Desk>, v: &Value) {
+    let p = &d.parts;
     p.name.set_text(v["strategy"]["title"].as_str().unwrap_or(""));
     let menu = gio::Menu::new();
-    for i in v["words"]["addLegItems"].as_array().into_iter().flatten() {
+    for i in v["strategy"]["addLeg"].as_array().into_iter().flatten() {
         menu.append(i[1].as_str(), Some(&format!("opt.addLeg::{}", i[0].as_str().unwrap_or(""))));
     }
     p.add_leg.set_menu_model(Some(&menu));
@@ -919,23 +707,23 @@ fn apply_legs(sh: &Shared2, v: &Value) {
     for (i, l) in v["strategy"]["legs"].as_array().into_iter().flatten().enumerate() {
         let row = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(8).margin_bottom(8).margin_start(10).margin_end(10).build();
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let small = |icon: &str, tip: String, e: Value| {
+        let small = |icon: &str, tip: String, op: &'static str, e: Value| {
             let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).valign(gtk::Align::Center).css_classes(["flat", "circular"]).build();
-            let sh = sh.clone();
-            b.connect_clicked(move |_| edit(&sh, e.clone()));
+            let d = d.clone();
+            b.connect_clicked(move |_| d.act(op, e.clone()));
             b
         };
-        top.append(&small("list-remove-symbolic", w("fewer"), json!({"op": "bump", "i": i, "d": -1})));
+        top.append(&small("list-remove-symbolic", w("fewer"), "bump", json!({"i": i, "d": -1})));
         let qty = gtk::Label::builder().width_chars(4).css_classes(["numeric"]).build();
-        qty.set_markup(&format!("<span foreground='{}'><b>{}</b></span>", l["quantityColor"].as_str().unwrap_or("#787B86"), crate::esc(l["quantityText"].as_str().unwrap_or(""))));
+        qty.set_markup(&format!("<span foreground='{}'><b>{}</b></span>", l["quantityColor"].as_str().unwrap_or(""), crate::esc(l["quantityText"].as_str().unwrap_or(""))));
         top.append(&qty);
-        top.append(&small("list-add-symbolic", w("more"), json!({"op": "bump", "i": i, "d": 1})));
+        top.append(&small("list-add-symbolic", w("more"), "bump", json!({"i": i, "d": 1})));
         top.append(&gtk::Label::builder().label(l["kindName"].as_str().unwrap_or("")).hexpand(true).xalign(0.0).build());
-        for (which, list, sel, tip) in [("strike", "strikes", "strikeIndex", w("strikeHint")), ("expiry", "expiries", "expiryIndex", w("expiryHint"))] {
+        for (op, list, sel, tip) in [("strike", "strikes", "strikeIndex", w("strikeHint")), ("expiryOf", "expiries", "expiryIndex", w("expiryHint"))] {
             let items: Vec<(f64, String)> = l[list].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_str()?.to_string()))).collect();
             if items.is_empty() {
                 // Without a chain a leg's expiry is only shown; shares have neither.
-                if which == "expiry" && l["kind"] != "U" {
+                if op == "expiryOf" && l["option"] == true {
                     top.append(&gtk::Label::builder().label(l["expiryLabel"].as_str().unwrap_or("")).css_classes(["dim-label"]).build());
                 }
                 continue;
@@ -943,36 +731,33 @@ fn apply_legs(sh: &Shared2, v: &Value) {
             let names: Vec<&str> = items.iter().map(|k| k.1.as_str()).collect();
             let dd = gtk::DropDown::builder().model(&gtk::StringList::new(&names)).valign(gtk::Align::Center).tooltip_text(tip).build();
             dd.set_selected(l[sel].as_u64().map(|k| k as u32).unwrap_or(gtk::INVALID_LIST_POSITION));
-            let sh = sh.clone();
-            dd.connect_selected_notify(move |d| {
-                if let Some(v) = items.get(d.selected() as usize) {
-                    edit(&sh, json!({"op": which, "i": i, "v": v.0}));
+            let d = d.clone();
+            dd.connect_selected_notify(move |dd| {
+                if let Some(v) = items.get(dd.selected() as usize) {
+                    d.act(op, json!({"i": i, "v": v.0}));
                 }
             });
             top.append(&dd);
         }
-        top.append(&small("user-trash-symbolic", w("removeLeg"), json!({"op": "remove", "i": i})));
+        top.append(&small("user-trash-symbolic", w("removeLeg"), "remove", json!({"i": i})));
         row.append(&top);
         let values = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let mut fields = vec![("price", w("price"), l["price"].as_f64().map(|x| format!("{x:.2}")), "")];
-        if l["kind"] != "U" {
-            fields.push(("iv", w("iv"), l["iv"].as_f64().map(|x| format!("{:.1}", x * 100.0)), "%"));
+        let mut fields = vec![("price", w("price"), "priceText", "")];
+        if l["option"] == true {
+            fields.push(("iv", w("iv"), "ivText", "%"));
         }
         for (op, title, text, unit) in fields {
-            let text = text.unwrap_or_default();
+            let text = l[text].as_str().unwrap_or("").to_string();
             let e = gtk::Entry::builder().text(&text).width_chars(8).max_width_chars(8).xalign(1.0).input_purpose(gtk::InputPurpose::Number).css_classes(["numeric"]).build();
             e.set_widget_name(&format!("leg-{op}-{i}"));
             e.update_property(&[gtk::accessible::Property::Label(&title)]);
-            let sh = sh.clone();
-            // Return, or leaving the field.
+            let d = d.clone();
+            // Return, or leaving the field; the core reads what was typed (and leaves the leg as it was if it can't).
             let commit = Rc::new(move |e: &gtk::Entry| {
-                let now = e.text().trim().replace(',', ".");
-                if now == text {
-                    return;
-                }
-                match now.parse::<f64>() {
-                    Ok(v) => edit(&sh, json!({"op": op, "i": i, "v": v})),
-                    Err(_) => e.set_text(&text),
+                let now = e.text().to_string();
+                if now != text {
+                    e.set_text(&text);
+                    d.act(op, json!({"i": i, "v": now}));
                 }
             });
             {
@@ -994,9 +779,8 @@ fn apply_legs(sh: &Shared2, v: &Value) {
             if !unit.is_empty() {
                 values.append(&gtk::Label::builder().label(unit).css_classes(["caption", "dim-label"]).build());
             }
-            if let Some((name, text, at)) = typing.as_ref().filter(|t| t.0 == e.widget_name()) {
+            if let Some((_, text, at)) = typing.as_ref().filter(|t| t.0 == e.widget_name()) {
                 let (e, text, at) = (e.clone(), text.clone(), *at);
-                let _ = name;
                 glib::idle_add_local_once(move || {
                     e.grab_focus();
                     e.set_text(&text);
@@ -1010,12 +794,11 @@ fn apply_legs(sh: &Shared2, v: &Value) {
 }
 
 /// Calls | strike | puts, and the row at the money. A click on a bid sells one, on an ask buys one.
-fn chain_grid(sh: &Shared2, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
-    let dark = sh.0.borrow().dark;
+fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
     let cols: Vec<&Value> = c["columns"].as_array().into_iter().flatten().collect();
     let n = cols.len() as i32;
     let grid = gtk::Grid::builder().column_spacing(0).row_spacing(0).margin_start(8).margin_end(8).margin_top(4).margin_bottom(8).build();
-    let tint = c[if dark { "itmTintDark" } else { "itmTint" }].as_str().unwrap_or("#FFF5D1").to_string();
+    let (tint, accent) = (c["itmTint"].as_str().unwrap_or(""), c["accent"].as_str().unwrap_or(""));
     let head = |t: &str| gtk::Label::builder().label(t).css_classes(["caption-heading", "dim-label"]).xalign(1.0).margin_start(10).margin_end(4).build();
     grid.attach(&gtk::Label::builder().label(w("calls")).css_classes(["heading"]).build(), 0, 0, n, 1);
     grid.attach(&gtk::Label::builder().label(w("puts")).css_classes(["heading"]).build(), n + 1, 0, n, 1);
@@ -1026,56 +809,61 @@ fn chain_grid(sh: &Shared2, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
     }
     grid.attach(&gtk::Label::builder().label(w("strike")).css_classes(["caption-heading"]).margin_start(14).margin_end(14).build(), n, 1, 1, 1);
     let spot = c["spotIndex"].as_u64().unwrap_or(0) as usize;
+    let rows = c["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let spot_line = |r: i32| {
+        let sep = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).css_classes(["accent-line"]).build());
+        sep.append(&gtk::Label::builder().label(c["spotText"].as_str().unwrap_or("")).css_classes(["caption-heading", "accent"]).build());
+        sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).build());
+        grid.attach(&sep, 0, r, 2 * n + 1, 1);
+    };
     let mut money = None;
     let mut r = 2;
-    for (k, row) in c["rows"].as_array().into_iter().flatten().enumerate() {
+    for (k, row) in rows.iter().enumerate() {
         if k == spot {
-            let line = gtk::Label::builder().label(c["spotText"].as_str().unwrap_or("")).css_classes(["caption-heading", "accent"]).build();
-            let sep = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).css_classes(["accent-line"]).build());
-            sep.append(&line);
-            sep.append(&gtk::Separator::builder().hexpand(true).valign(gtk::Align::Center).build());
-            grid.attach(&sep, 0, r, 2 * n + 1, 1);
+            spot_line(r);
             r += 1;
         }
-        for (side, key, itm) in [("call", "C", row["callItm"].as_bool() == Some(true)), ("put", "P", row["putItm"].as_bool() == Some(true))] {
+        for (side, kind, at) in [("call", "C", 0), ("put", "P", n + 1)] {
             let cell = &row[side];
             let bx = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            let fill = if cell["inStrategy"].as_bool() == Some(true) { "background: alpha(#2962FF, 0.22); ".to_string() } else if itm { format!("background: {tint}; ") } else { String::new() };
+            let fill = if cell["held"] == true { format!("background: alpha({accent}, 0.22); ") } else if cell["itm"] == true { format!("background: {tint}; ") } else { String::new() };
             css(&bx, &format!("box {{ {fill}padding: 3px 0; }}"));
-            let order: Vec<usize> = if side == "call" { (0..cols.len()).collect() } else { (0..cols.len()).rev().collect() };
-            for col in order.into_iter().map(|i| cols[i]) {
-                let key2 = col["key"].as_str().unwrap_or("");
-                let t = cell["text"][key2].as_str().unwrap_or("");
+            let mut order: Vec<usize> = (0..cols.len()).collect();
+            if side == "put" {
+                order.reverse();
+            }
+            for i in order {
+                let t = cell["text"][i].as_str().unwrap_or("");
                 let l = gtk::Label::builder().label(t).xalign(1.0).css_classes(["caption", "numeric"]).width_chars(7).margin_start(10).margin_end(4).build();
-                let color = if key2 == "change" { cell["changeColor"].as_str() } else { col["tap"].as_i64().and(col["tapColor"].as_str()) };
-                if let Some(color) = color.filter(|_| !cell.is_null()) {
+                let color = cell["color"][i].as_str();
+                if let Some(color) = color {
                     l.set_markup(&format!("<span foreground='{color}'>{}</span>", crate::esc(t)));
                 }
-                if key2 == "iv" || key2 == "volume" || key2 == "oi" {
-                    l.add_css_class("dim-label");
-                }
-                if let Some(q) = col["tap"].as_i64().filter(|_| !cell.is_null()) {
-                    css(&l, &format!("label {{ background: alpha({0}, 0.08); border-radius: 3px; }} label:hover {{ background: alpha({0}, 0.24); }}", col["tapColor"].as_str().unwrap_or("#089981")));
+                let tap = cols[i]["tap"].as_i64().unwrap_or(0);
+                if let (true, Some(color)) = (tap != 0 && !cell.is_null(), color) {
+                    css(&l, &format!("label {{ background: alpha({color}, 0.08); border-radius: 3px; }} label:hover {{ background: alpha({color}, 0.24); }}"));
                     l.set_cursor_from_name(Some("pointer"));
-                    l.set_tooltip_text(cell[if q > 0 { "buyHint" } else { "sellHint" }].as_str());
+                    l.set_tooltip_text(cell["hint"][i].as_str());
                     let click = gtk::GestureClick::new();
-                    let (sh, e) = (sh.clone(), json!({"op": "quote", "kind": key, "strike": row["strike"], "quantity": q}));
-                    click.connect_pressed(move |_, _, _, _| edit(&sh, e.clone()));
+                    let (d, e) = (d.clone(), json!({"kind": kind, "strike": row["strike"], "quantity": tap}));
+                    click.connect_pressed(move |_, _, _, _| d.act("quote", e.clone()));
                     l.add_controller(click);
                 }
                 bx.append(&l);
             }
-            let col = if side == "call" { 0 } else { n + 1 };
-            grid.attach(&bx, col, r, n, 1);
+            grid.attach(&bx, at, r, n, 1);
         }
-        let atm = row["atm"].as_bool() == Some(true);
+        let atm = row["atm"] == true;
         let strike = gtk::Label::builder().label(row["strikeText"].as_str().unwrap_or("")).css_classes(if atm { vec!["heading", "numeric", "accent"] } else { vec!["heading", "numeric"] }).margin_start(14).margin_end(14).build();
         grid.attach(&strike, n, r, 1, 1);
         if atm {
             money = Some(strike.upcast());
         }
         r += 1;
+    }
+    if spot >= rows.len() {
+        spot_line(r);
     }
     (grid, money)
 }

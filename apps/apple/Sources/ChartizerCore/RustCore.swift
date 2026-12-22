@@ -97,28 +97,6 @@ enum RustCore {
 
     // MARK: Formulas
 
-    // MARK: Options
-
-    static func analyze(_ st: OptionStrategy, spot: Double, date: Date, ivShift: Double, range: ClosedRange<Double>?, points: Int) -> StrategyAnalysis? {
-        let legs: [[String: Any]] = st.legs.map {
-            ["kind": $0.kind.rawValue, "q": $0.quantity, "k": hex($0.strike), "e": hex($0.expiry.timeIntervalSince1970), "p": hex($0.price), "iv": hex($0.iv)]
-        }
-        let s: [String: Any] = ["legs": legs, "multiplier": hex(st.multiplier), "model": st.model.rawValue, "rate": hex(st.rate), "yield": hex(st.yield)]
-        var args: [String: Any] = ["strategy": s, "spot": hex(spot), "date": hex(date.timeIntervalSince1970), "shift": hex(ivShift), "points": points]
-        if let range { args["range"] = [hex(range.lowerBound), hex(range.upperBound)] }
-        guard let r = call("analyze", args), let cost = num(r["cost"]), let be = dec(r["breakevens"]), let g = r["greeks"] as? [Any], g.count == 5,
-              let prices = dec(r["prices"]), let ae = dec(r["atExpiry"]), let ad = dec(r["atDate"]) else { return nil }
-        let gv = g.compactMap(num)
-        guard gv.count == 5 else { return nil }
-        return StrategyAnalysis(cost: cost, maxProfit: num(r["maxProfit"]), maxLoss: num(r["maxLoss"]), breakevens: be, probProfit: num(r["pop"]),
-                                greeks: OptionGreeks(delta: gv[0], gamma: gv[1], theta: gv[2], vega: gv[3], rho: gv[4]),
-                                expiry: num(r["expiry"]).map { Date(timeIntervalSince1970: $0) }, prices: prices, atExpiry: ae, atDate: ad,
-                                rows: (r["rows"] as? [[Any]] ?? []).compactMap { x in
-                                    guard x.count == 3, let t = x[0] as? String, let v = x[1] as? String else { return nil }
-                                    return .init(title: t, value: v, color: x[2] as? String)
-                                }, note: r["note"] as? String ?? "")
-    }
-
     // MARK: Portfolios
 
 

@@ -518,14 +518,14 @@ struct ChartTab: View {
             Spacer()
             // The panels and the chart menu share one glass capsule, like a toolbar group.
             HStack(spacing: 16) {
-            if CurveSpec.of(sym) != nil {
-                Button { sheet = .curve } label: { Image(systemName: "chart.line.uptrend.xyaxis") }
+            if SymbolMap.has("curve", sym) {
+                Button { sheet = .curve } label: { Image(systemName: "chart.line.uptrend.xyaxis") }.accessibilityLabel(W("curve"))
             }
-            if OptionVenue.of(sym) != .none {
-                Button { sheet = .options } label: { OptionsChainIcon(size: 20) }.accessibilityLabel("Options chain")
+            if SymbolMap.has("options", sym) {
+                Button { sheet = .options } label: { OptionsChainIcon(size: 20) }.accessibilityLabel(W("options"))
             }
-            if SymbolMap.hasFinancials(sym) {
-                Button { sheet = .financials } label: { Image(systemName: "doc.text.magnifyingglass") }
+            if SymbolMap.has("financials", sym) {
+                Button { sheet = .financials } label: { Image(systemName: "doc.text.magnifyingglass") }.accessibilityLabel(W("financials"))
             }
             if Portfolio.isPortfolio(sym) {
                 Button { sheet = .portfolio } label: { Image(systemName: "briefcase") }.accessibilityLabel(W("portfolio"))

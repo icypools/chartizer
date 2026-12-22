@@ -122,6 +122,7 @@ public sealed partial class MainWindow
             SyncScaleButtons();
             LoadExtras();
         }
+        if (names.Contains("prefs.json") || names.Contains("strategies.json")) foreach (var w in OpenWindows) w.refreshOptions?.Invoke();
         lock (chartLock) foreach (var h in cells) Native.cz_chart_set_dark(h, IsDark ? 1 : 0);
         Canvas.Invalidate();
     }

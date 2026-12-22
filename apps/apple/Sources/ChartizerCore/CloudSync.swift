@@ -287,7 +287,6 @@ extension Store {
             syncPortfoliosList()
         }
         if names.contains("layouts.json") { loadLayouts() }
-        if names.contains("strategies.json") { options.saved = StrategiesFile.load() }
         if names.contains("portfolios.json") { let p = PortfoliosFile.load(); if p != portfolios { portfolios = p } }
         if names.contains("themes.json") { CustomThemes.shared.reload(); dropMissingCustomThemes() }
         if names.contains("prefs.json") {
@@ -319,5 +318,6 @@ extension Store {
             if sc != screens { screens = sc }
         }
         if names.contains("settings.json") { reloadSharedUIState() }
+        if !names.isDisjoint(with: ["strategies.json", "prefs.json"]) { options.refresh() }
     }
 }

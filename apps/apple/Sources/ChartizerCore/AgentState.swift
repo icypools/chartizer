@@ -18,13 +18,11 @@ struct ShellSnapshot: Codable {
     var selectedList: UUID?
     var windows: [ChartWindowState]
     var layers: [String]
-    var strategy: OptionStrategy
-    var savedStrategies: [OptionStrategy]
+    /// The Options window's strategy (`OptionsDesk.state`), strategies.json and the chain's settings.
+    var strategy: String
+    var strategies: String
+    var optionPrefs: String
     var zoomBars: [String: Double]
-    /// The options chain's columns, strikes each side and all strikes.
-    var columns: [OptionColumn]
-    var strikeCount: Int
-    var allStrikes: Bool
     var cryptoFeeds: [String: String]
     var indexFeeds: [String: String]
     var customThemes: [CustomTheme]
@@ -158,8 +156,8 @@ extension Store {
     func undoSnapshot() -> [String: Any] {
         captureLiveCell()
         let shell = ShellSnapshot(drawings: drawings, watchlists: watchlists, selectedList: selectedListID, windows: chartWindows,
-                                  layers: layerOrder, strategy: options.strategy, savedStrategies: options.saved, zoomBars: zoomBars,
-                                  columns: options.columns, strikeCount: options.strikeCount, allStrikes: options.allStrikes,
+                                  layers: layerOrder, strategy: options.state, strategies: StrategiesFile.text,
+                                  optionPrefs: OptionsDesk.prefs, zoomBars: zoomBars,
                                   cryptoFeeds: LocalPrefs.shared.stringMap("crypto.feeds"), indexFeeds: LocalPrefs.shared.stringMap("index.feeds"),
                                   customThemes: CustomThemes.shared.families,
                                   brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.disabled.sorted { $0.rawValue < $1.rawValue },
@@ -260,7 +258,7 @@ extension Store {
         if drawings != s.drawings { drawings = s.drawings }
         if watchlists != s.watchlists { watchlists = s.watchlists }
         selectedListID = s.selectedList
-        options.strategy = s.strategy
+        options.state = s.strategy
         if zoomBars != s.zoomBars { zoomBars = s.zoomBars }
         if s.customThemes != CustomThemes.shared.families {
             CustomThemes.shared.set(s.customThemes)
@@ -297,10 +295,9 @@ extension Store {
         if appearance != s.appearance { appearance = s.appearance }
         if s.extHoursColor != extHoursColor || s.extHoursOpacity != extHoursOpacity { extHoursColor = s.extHoursColor; extHoursOpacity = s.extHoursOpacity }
         if let o = s.overnightOpacity, o != overnightOpacity { overnightOpacity = o }
-        if options.columns != s.columns { options.columns = s.columns }
-        if options.strikeCount != s.strikeCount { options.strikeCount = s.strikeCount }
-        if options.allStrikes != s.allStrikes { options.allStrikes = s.allStrikes }
-        if options.saved != s.savedStrategies { options.saved = s.savedStrategies; options.persist() }
+        OptionsDesk.prefs = s.optionPrefs
+        if StrategiesFile.text != s.strategies { StrategiesFile.save(s.strategies.isEmpty ? "[]" : s.strategies) }
+        options.refresh()
     }
 }
 

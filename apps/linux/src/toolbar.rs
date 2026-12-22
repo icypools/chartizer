@@ -8,7 +8,6 @@
 
 use crate::{lists, load, logos, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::names::now;
 use chartizer_core::symbols::display;
 use gtk::glib;
 use std::cell::{Cell, RefCell};
@@ -261,7 +260,6 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
             }
             None => bar.badge.set_visible(false),
         }
-        let at = now();
         // A future: its contract menu beside the symbol, the chart's own contract marked.
         let contracts = lists::contract_menu(&symbol, "win.chart-contract", |c| c.to_string());
         bar.contract.set_visible(contracts.is_some());
@@ -274,13 +272,14 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
         // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).
         let enable = |name: &str, on: bool| {
-            if let Some(a) = ui.window.lookup_action(name).and_downcast::<gtk::gio::SimpleAction>() {
+            if let Some(a) = ui.actions.lookup_action(name).and_downcast::<gtk::gio::SimpleAction>() {
                 a.set_enabled(on);
             }
         };
-        enable("financials", chartizer_core::symbols::has_financials(&symbol, at));
-        enable("options", !matches!(chartizer_core::option_chain::OptionVenue::of(&symbol, at), chartizer_core::option_chain::OptionVenue::None));
-        bar.has_curve.set(crate::curve::spec_of(&symbol).is_some());
+        let panels = chartizer_ffi::call(&serde_json::json!({"fn": "panelsFor", "symbol": symbol}));
+        enable("financials", panels["financials"] == true);
+        enable("options", panels["options"] == true);
+        bar.has_curve.set(panels["curve"] == true);
         enable("curve", bar.has_curve.get());
         apply_panels(&bar.panel_buttons, bar.has_curve.get(), bar.level.get());
         *bar.shown.borrow_mut() = symbol;

@@ -54,7 +54,8 @@ enum UITestProbe {
             if Watchlist.isHeader(s) { section = String(s.dropFirst(3)); sections[section] = [] }
             else if section.isEmpty { top.append(s) } else { sections[section, default: []].append(s) }
         }
-        let view = store.options.strategy.view
+        let strategy = RustCore.call("optionsState", ["desk": store.options.id])?["strategy"] as? [String: Any]
+        let view = strategy?["view"] as? [String: Any]
         let layouts = store.layoutMenu
         let d: [String: Any] = [
             "symbol": sym,
@@ -71,8 +72,8 @@ enum UITestProbe {
             "tool": store.activeTool?.rawValue ?? "",
             "magnet": MagnetState.shared.mode,
             "chartType": store.chartStyle.type.rawValue,
-            "legs": store.options.strategy.legs.count,
-            "payoff": view.map { ["lo": $0.lo, "hi": $0.hi] } ?? [:],
+            "legs": (strategy?["legs"] as? [Any])?.count ?? 0,
+            "payoff": view.map { ["lo": $0["lo"] ?? 0, "hi": $0["hi"] ?? 0] } ?? [:],
             "flash": store.cell(sym).flash.seq,
             "listFlashes": (list?.symbols ?? []).filter { !Watchlist.isHeader($0) }.prefix(8).map { store.cell($0).flash.seq }.reduce(0, +),
         ]

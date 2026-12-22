@@ -12,7 +12,6 @@ enum Defaults {
     private static func n(_ k: String) -> Double { core[k] as? Double ?? 0 }
     private static func s(_ k: String) -> String { core[k] as? String ?? "" }
     private static func list(_ k: String) -> [String] { core[k] as? [String] ?? [] }
-    private static func columns(_ k: String) -> [OptionColumn] { list(k).compactMap(OptionColumn.init(rawValue:)) }
 
     static let symbol = s("symbol")
     /// Brokerage data sources, first to last (each used only once connected).
@@ -53,25 +52,8 @@ enum Defaults {
     static let showWatchlist = b("showWatchlist")
     /// Plain name under futures symbols in the watchlist ("Corn · Dec 2026").
     static let showFuturesNames = b("showFuturesNames")
-    /// Options (Options.swift): risk-free rate when the T-bill yield can't be loaded, strikes shown on each side
-    /// of the money, and the chain's columns (each side; puts mirror calls).
-    static let optionRate = n("optionRate")
-    static let optionStrikes = i("optionStrikes")
-    /// The chain shows every listed strike instead of ± optionStrikes around the money.
-    static let optionAllStrikes = b("optionAllStrikes")
-    /// Options chain: hide strikes listed on one side only (index weeklies list many calls-only / puts-only strikes).
-    static let optionTwoSidedOnly = b("optionTwoSidedOnly")
-    /// Options panel (Mac): width of the strategy builder beside the chain.
-    static let optionStrategyWidth = n("optionStrategyWidth")
     /// Sync watchlists, layouts, strategies and settings through iCloud Drive (off until turned on in Settings).
     static let iCloudSync = b("iCloudSync")
-    /// Chain columns on a phone, each side.
-    static let optionColumnsPhone = columns("optionColumnsPhone")
-    /// The phone's "Greeks" view of the chain, each side.
-    static let optionColumnsPhoneGreeks = columns("optionColumnsPhoneGreeks")
-    /// The chain opens on the expiry nearest this many days out.
-    static let optionDays = n("optionDays")
-    static let optionColumns = columns("optionColumns")
     /// Local AI control server for the chartizer-mcp bridge (Control.swift). Off until the user turns it on.
     static let aiControl = b("aiControl")
     /// Magnet mode for drawing (snap to high/low/open/close); ⌘ flips it while held.
@@ -168,6 +150,9 @@ final class LocalPrefs: @unchecked Sendable {
     func strings(_ k: String) -> [String] { value(k) as? [String] ?? [] }
     func stringMap(_ k: String) -> [String: String] { value(k) as? [String: String] ?? [:] }
     func doubles(_ k: String) -> [Double] { value(k) as? [Double] ?? [] }
+
+    /// These keys as saved (the ones never set are missing).
+    func saved(_ keys: [String]) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return dict.filter { keys.contains($0.key) } }
 
     func set(_ v: Any?, forKey k: String) {
         lock.lock(); dict[k] = v; changeCount += 1; let now = dict; lock.unlock()

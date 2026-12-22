@@ -155,6 +155,9 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
             }
         }
     }
+    if has("prefs.json") || has("strategies.json") {
+        crate::options::refresh();
+    }
     let dark = adw::StyleManager::default().is_dark();
     {
         let mut st = state.borrow_mut();

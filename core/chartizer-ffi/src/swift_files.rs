@@ -7,7 +7,6 @@ use crate::swift_call::{st, R};
 use chartizer_core::layouts as ly;
 use chartizer_core::portfolio as pf;
 use chartizer_core::portfolios as pfs;
-use chartizer_core::strategies as stg;
 use chartizer_core::sync;
 use chartizer_core::theme;
 use chartizer_core::watchlist::{self as wl, Lists, Watchlist};
@@ -20,7 +19,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
-    "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
+    "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
     "pfStarted", "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
     "flags", "flagEdit", "tfEdit", "tfView",
@@ -144,15 +143,6 @@ fn run(f: &str, v: &Value) -> R {
         }
         "gridNormalized" => Ok(json!({"r": hexes(&ly::normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
         "gridMoved" => Ok(json!({"r": hexes(&ly::moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
-        "strategiesLoad" => Ok(json!({"text": stg::parse(st(&v["text"])).map(|l| to_list(&l))})),
-        "strategiesText" => Ok(json!({"text": stg::to_text(&strategies(&v["list"])?)})),
-        "strategySave" => {
-            let mut l = strategies(&v["list"])?;
-            let s = stg::SavedStrategy::from_json(&parsed(&v["strategy"])?).ok_or("strategy")?;
-            let created = stg::parse_iso(st(&v["created"])).ok_or("created")?;
-            let saved = stg::save_as(&mut l, s, st(&v["name"]), created, st(&v["id"]));
-            Ok(json!({"list": to_list(&l), "strategy": saved.to_value().to_string()}))
-        }
         "portfoliosLoad" => Ok(json!({"text": pfs::PortfoliosFile::parse_swift(st(&v["text"])).map(|f| f.to_value().to_string())})),
         "portfoliosText" => {
             let f = pfs::PortfoliosFile::parse_swift(&parsed(&v["list"])?.to_string()).ok_or("portfolios")?;
@@ -293,15 +283,6 @@ fn parsed(v: &Value) -> Result<Value, String> {
         Some(t) => serde_json::from_str(t).map_err(|e| e.to_string()),
         None => Ok(v.clone()),
     }
-}
-
-fn strategies(v: &Value) -> Result<Vec<stg::SavedStrategy>, String> {
-    let a = parsed(v)?;
-    a.as_array().ok_or("strategies")?.iter().map(|x| stg::SavedStrategy::from_json(x).ok_or_else(|| "strategy".to_string())).collect()
-}
-
-fn to_list(l: &[stg::SavedStrategy]) -> String {
-    Value::Array(l.iter().map(stg::SavedStrategy::to_value).collect()).to_string()
 }
 
 /// Swift's `Int(_:)` on text: an optional sign, then ASCII digits.

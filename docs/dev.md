@@ -53,11 +53,12 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   `.<name>.tmp` files cleaned at start (the first read in a folder); Settings → Data Sources → Cache shows "N damaged
   files kept aside" with Remove (confirmed) on every platform (`userFilesAside`, `userFilesAsideRemove`); not in AI
   control (removing is destructive), not touched by Clear cache, never synced.
-- Options (Options.swift, OptionsView.swift, OptionsCommands.swift): `OptionsProvider` gets chains (a connected
-  broker's first, else Yahoo v7 with crumb or Deribit's book summary, parsed by the core's option_chain.rs);
-  `OptionMath` (Black-Scholes-Merton, Black-76 for futures and Deribit, bisection IV solver), the strategy builder and
-  the payoff analysis are thin wrappers over the core (options.rs, options_view.rs). Debug hook
-  `CHARTIZER_OPTIONS=SYMBOL`.
+- Options: the window's whole state is the core's `OptionsDesk` (options_desk.rs), one per app window ("desk"): the
+  chain (a connected broker's first, else Yahoo v7 with crumb or Deribit's book summary, option_chain.rs), its columns
+  and strikes, the strategy builder, the saved strategies, the payoff chart and its gestures. A shell sends each step
+  with `optionsDo`, draws the answer, saves the files it names, and runs `optionsLoad` in the background when it says
+  `load`; `optionsWords` has the words and the ready-made strategies. The math is options.rs and options_view.rs. Debug
+  hook `CHARTIZER_OPTIONS=SYMBOL`.
 - Screener (core/chartizer-core/src/screener.rs: fields, filters, screens, the built-in ones, the saved ones in
   prefs.json "screener.screens"; core/chartizer-data/src/screener.rs: the run). A market screen posts the filters
   Yahoo's screener knows to it (250 rows a page, up to 2,000), then checks the rest on the quote rows and, for the

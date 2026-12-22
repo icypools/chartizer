@@ -69,7 +69,7 @@ final class Store {
     /// Bumped to open the Mac's Settings window (agent commands).
     var settingsOpenRequest = 0
     /// Options chain and strategy builder (Options.swift).
-    @ObservationIgnored let options = OptionsState()
+    @ObservationIgnored let options = OptionsDesk()
     /// Drawing tools folded to a single button (Mac).
     var extHoursColor = LocalPrefs.shared.string("chart.extHoursColor") {
         didSet { LocalPrefs.shared.set(extHoursColor, forKey: "chart.extHoursColor") }
@@ -254,8 +254,7 @@ final class Store {
                     case "strategy":
                         // After the options sheet loaded its chain (CHARTIZER_SHEET=options).
                         try? await Task.sleep(for: .seconds(2))
-                        for _ in 0..<60 where self.options.chain == nil && self.options.spot <= 0 { try? await Task.sleep(for: .milliseconds(500)) }
-                        if let p = StrategyPreset.allCases.first(where: { $0.rawValue.lowercased() == arg.replacingOccurrences(of: "_", with: " ").lowercased() }) { await self.applyPreset(p) }
+                        self.options.act("preset", ["name": arg])
                     default: break
                     }
                 }
@@ -268,6 +267,7 @@ final class Store {
                 for s in seq { self?.selectedSymbol = s; try? await Task.sleep(for: .seconds(5)) }
             }
         }
+        options.store = self
         loaded = true
         save()
         // When the exchanges' market lists arrive (first run / daily), crypto symbols may move to another exchange.

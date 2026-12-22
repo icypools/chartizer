@@ -9,7 +9,8 @@
 //!   order and on / off. The new text comes back as `changes.prefsFile` (also written to `<localDir>` when the shell
 //!   didn't pass the text).
 //! - strategies.json (`state.strategies`, `changes.strategies`): saved option strategies.
-//! - The options builder's strategy, in this process (`BUILDER`), like the Mac's Options window.
+//! - The options builder's strategy: the Options window's own desk (options_call.rs; `state.desk` names the window's).
+//!   `changes.options` says it, the chain's settings or the saved list changed, `changes.panel` that it should be open.
 //!
 //! Window and tab commands are the shell's (`Kind::Shell`): the core defines and validates them (`validate`) and a shell
 //! answers through `ShellHost`; `SHELL_SUPPORT` says which shell implements which today.
@@ -18,7 +19,9 @@ use super::*;
 use chartizer_core::layers as lay;
 use chartizer_core::option_chain::{self as oc, OptionChain};
 use chartizer_core::options::{LegKind, OptionLeg, OptionModel, OptionStrategy, PayoffView};
+use chartizer_core::options_desk::{Loaded, OptionsDesk};
 use chartizer_core::options_view as ov;
+use crate::options_call::{load_chain, load_desk, load_future, with_desk};
 use std::path::PathBuf;
 
 /// The 46 commands, as the Swift list has them (generated from the fixture; keep in step with it).
@@ -83,7 +86,7 @@ fn preset_names() -> Vec<&'static str> {
 }
 
 fn option_column_ids() -> Vec<String> {
-    ov::columns_catalog()["all"].as_array().map(|a| a.iter().filter_map(|c| c["key"].as_str().map(String::from)).collect()).unwrap_or_default()
+    ov::COLUMNS.iter().map(|c| c.0.to_string()).collect()
 }
 
 // MARK: - Shell commands
@@ -404,7 +407,7 @@ pub(super) fn files_now(ctx: &Ctx) -> Value {
 }
 
 pub(super) fn snap_now(ctx: &Ctx) -> Snap {
-    Snap { cell: ctx.state["grid"]["active"].clone(), chart: ctx.s.as_ref().map(|s| snapshot(s)).unwrap_or(Value::Null), files: files_now(ctx), builder: builder_snapshot() }
+    Snap { cell: ctx.state["grid"]["active"].clone(), chart: ctx.s.as_ref().map(|s| snapshot(s)).unwrap_or(Value::Null), files: files_now(ctx), builder: with_desk(desk_id(ctx), |d| d.snapshot()) }
 }
 
 /// Puts a snapshot back: the chart, the builder, and the files as changes (prefs.json also applied to the brokers'
@@ -425,7 +428,11 @@ pub(super) fn restore_snap(ctx: &mut Ctx, snap: &Snap) -> Value {
             }
         }
     }
-    restore_builder(&snap.builder);
+    let id = desk_id(ctx);
+    if with_desk(id, |d| d.snapshot()) != snap.builder {
+        with_desk(id, |d| d.restore(&snap.builder));
+        ch["options"] = json!(true);
+    }
     let now = files_now(ctx);
     for k in ["watchlists", "layouts", "portfolios", "strategies"] {
         if snap.files[k] != now[k] {
@@ -665,9 +672,7 @@ pub fn clear_history() {
         h.redo.clear();
         h.last_note = 0.0;
     }
-    if let Ok(mut b) = BUILDER.lock() {
-        *b = None;
-    }
+    crate::options_call::clear();
     if let Ok(mut m) = PREFS_MEM.lock() {
         m.clear();
     }
@@ -690,15 +695,10 @@ pub(super) fn exec_more(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
         "export_settings" | "import_settings" => bundle(ctx, name, a),
         "build_strategy" | "apply_preset" | "add_option_leg" | "remove_option_leg" | "set_payoff_range" | "save_strategy" | "list_strategies"
         | "load_strategy" | "delete_strategy" | "set_option_columns" | "set_option_strikes" | "get_payoff" => {
-            // A shell whose Options window keeps the strategy (the Mac) sends it with the request (`state.builder`: a
-            // snapshot as `builder_snapshot` gives, or null for none) and takes the builder back (`changes.builder`).
-            let window = ctx.state.get("builder").cloned();
-            if let Some(w) = &window {
-                options_builder(&json!({"set": w}));
-            }
+            let before = with_desk(desk_id(ctx), |d| d.snapshot());
             let r = builder(ctx, name, a);
-            if window.is_some() && r.is_ok() {
-                ctx.changes.insert("builder".into(), builder_snapshot());
+            if with_desk(desk_id(ctx), |d| d.snapshot()) != before || ["strategies", "prefsFile"].iter().any(|k| ctx.changes.contains_key(*k)) {
+                ctx.changes.insert("options".into(), json!(true));
             }
             r
         }
@@ -1375,95 +1375,11 @@ fn expand(p: &str) -> PathBuf {
     }
 }
 
-// MARK: - Options builder (OptionsCommands.swift)
+// MARK: - Options builder
 
-struct Builder {
-    strategy: OptionStrategy,
-    spot: f64,
-    days_forward: f64,
-    iv_shift: f64,
-    chain: Option<OptionChain>,
-    /// The volatility a leg starts from when the chain has none for it: the chain's at the money, a future's realized
-    /// volatility, else 30%.
-    default_iv: f64,
-}
-
-const DEFAULT_IV: f64 = 0.3;
-
-static BUILDER: Mutex<Option<Builder>> = Mutex::new(None);
-
-fn model_name(m: OptionModel) -> &'static str {
-    if m == OptionModel::Black76 { "black76" } else { "bsm" }
-}
-
-fn strategy_value(s: &OptionStrategy) -> Value {
-    json!({"name": s.name, "symbol": s.symbol, "multiplier": s.multiplier, "model": model_name(s.model), "rate": s.rate, "yield": s.yield_,
-        "view": s.view.map(|v| json!({"lo": v.lo, "hi": v.hi, "pnlLo": v.pnl_lo, "pnlHi": v.pnl_hi})),
-        "legs": s.legs.iter().map(|l| json!({"kind": l.kind.code(), "quantity": l.quantity, "strike": l.strike, "expiry": l.expiry, "price": l.price, "iv": l.iv})).collect::<Vec<_>>()})
-}
-
-fn strategy_from_value(v: &Value) -> OptionStrategy {
-    let mut s = OptionStrategy::new(v["symbol"].as_str().unwrap_or(""));
-    s.name = v["name"].as_str().unwrap_or("Strategy").to_string();
-    s.multiplier = v["multiplier"].as_f64().unwrap_or(100.0);
-    s.model = if v["model"] == "black76" { OptionModel::Black76 } else { OptionModel::Bsm };
-    s.rate = v["rate"].as_f64().unwrap_or(s.rate);
-    s.yield_ = v["yield"].as_f64().unwrap_or(0.0);
-    s.view = v["view"]["lo"].as_f64().zip(v["view"]["hi"].as_f64()).map(|(lo, hi)| PayoffView { lo, hi, pnl_lo: v["view"]["pnlLo"].as_f64(), pnl_hi: v["view"]["pnlHi"].as_f64() });
-    s.legs = v["legs"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|l| {
-                    Some(OptionLeg { kind: LegKind::from_code(l["kind"].as_str()?)?, quantity: l["quantity"].as_i64()?, strike: l["strike"].as_f64()?, expiry: l["expiry"].as_f64()?, price: l["price"].as_f64()?, iv: l["iv"].as_f64()? })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    s
-}
-
-pub(super) fn builder_snapshot() -> Value {
-    BUILDER
-        .lock()
-        .ok()
-        .and_then(|b| b.as_ref().map(|b| json!({"strategy": strategy_value(&b.strategy), "spot": b.spot, "daysForward": b.days_forward, "ivShift": b.iv_shift, "defaultIV": b.default_iv})))
-        .unwrap_or(Value::Null)
-}
-
-/// The options builder for a shell's Options window (`{"fn":"optionsBuilder"}`): `set` (a snapshot as
-/// builder_snapshot gives, or null to clear) makes the window's strategy the one AI control's builder commands see;
-/// the answer is the builder as it stands (null before any), so a window shows the strategy an agent built.
-pub(crate) fn options_builder(v: &Value) -> Value {
-    if let Some(set) = v.get("set") {
-        let same = BUILDER.lock().ok().and_then(|b| b.as_ref().map(|b| b.strategy.symbol.eq_ignore_ascii_case(set["strategy"]["symbol"].as_str().unwrap_or("")))).unwrap_or(false);
-        if !same {
-            if let Ok(mut b) = BUILDER.lock() {
-                *b = None;
-            }
-        }
-        restore_builder(set);
-    }
-    builder_snapshot()
-}
-
-fn restore_builder(v: &Value) {
-    if let Ok(mut b) = BUILDER.lock() {
-        if v.is_null() {
-            *b = None;
-            return;
-        }
-        let default_iv = v["defaultIV"].as_f64().or(b.as_ref().map(|x| x.default_iv)).unwrap_or(DEFAULT_IV);
-        let chain = b.as_mut().and_then(|x| x.chain.take());
-        *b = Some(Builder {
-            strategy: strategy_from_value(&v["strategy"]),
-            spot: v["spot"].as_f64().unwrap_or(0.0),
-            days_forward: v["daysForward"].as_f64().unwrap_or(0.0),
-            iv_shift: v["ivShift"].as_f64().unwrap_or(0.0),
-            chain,
-            default_iv,
-        });
-    }
+/// The desk of the window a command is for.
+fn desk_id<'a>(ctx: &Ctx<'a>) -> &'a str {
+    ctx.state["desk"].as_str().unwrap_or("")
 }
 
 fn day(t: f64) -> String {
@@ -1492,22 +1408,13 @@ fn payoff_range(s: &OptionStrategy) -> Value {
     }
 }
 
-fn analysis_of(b: &Builder) -> Option<chartizer_core::options::StrategyAnalysis> {
-    if b.strategy.legs.is_empty() || b.spot <= 0.0 {
-        return None;
-    }
-    let t = now();
-    let range = b.strategy.view.map(|v| (v.lo, v.hi));
-    Some(b.strategy.analyze(b.spot, t + b.days_forward * 86_400.0, b.iv_shift, range, 241))
-}
-
-fn analysis_info(b: &Builder, points: usize) -> Value {
+fn analysis_info(b: &OptionsDesk, points: usize) -> Value {
     let st = &b.strategy;
     let mut out = json!({"symbol": st.symbol, "name": st.name, "spot": round(b.spot, 2), "multiplier": st.multiplier,
         "model": if st.model == OptionModel::Black76 { "Black-76" } else { "Black-Scholes" }, "rate": round(st.rate, 4),
         "legs": st.legs.iter().enumerate().map(|(k, l)| leg_info(l, k)).collect::<Vec<_>>(), "days_forward": b.days_forward, "iv_change": b.iv_shift,
         "payoff_range": payoff_range(st)});
-    let Some(a) = analysis_of(b) else { return out };
+    let Some(a) = b.analysis(now()) else { return out };
     out["net"] = json!(if a.cost >= 0.0 { format!("debit {:.2}", a.cost) } else { format!("credit {:.2}", -a.cost) });
     out["max_profit"] = a.max_profit.map(|v| round(v, 2)).unwrap_or(json!("unlimited"));
     out["max_loss"] = a.max_loss.map(|v| round(v, 2)).unwrap_or(json!("unlimited"));
@@ -1519,17 +1426,6 @@ fn analysis_info(b: &Builder, points: usize) -> Value {
     let step = (a.prices.len() / points.max(2)).max(1);
     out["payoff"] = json!((0..a.prices.len()).step_by(step).map(|i| json!({"price": round(a.prices[i], 2), "at_expiry": round(a.at_expiry[i], 2), "on_date": round(a.at_date[i], 2)})).collect::<Vec<_>>());
     out
-}
-
-fn load_chain(sym: &str, expiry: Option<f64>, demo: bool) -> Result<OptionChain, String> {
-    if sym.is_empty() {
-        return Err("No symbol".into());
-    }
-    if demo {
-        Ok(ov::demo(sym, expiry, now()))
-    } else {
-        chartizer_data::options(sym, expiry).map_err(|e| e.to_string())
-    }
 }
 
 /// The listed expiry nearest a YYYY-MM-DD day.
@@ -1581,7 +1477,7 @@ pub(super) fn chain_commands(ctx: &Ctx, name: &str, a: &Args) -> R {
 }
 
 /// One leg from an agent's {type, quantity, strike, expiry, price, iv} (OptionsCommands.leg).
-fn add_leg(b: &mut Builder, d: &Value) -> Result<(), String> {
+fn add_leg(b: &mut OptionsDesk, d: &Value) -> Result<(), String> {
     let a = Args(d);
     let t = a.str("type").unwrap_or_else(|| "call".into()).to_lowercase();
     let kind = if t.starts_with('c') { LegKind::Call } else if t.starts_with('p') { LegKind::Put } else { LegKind::Underlying };
@@ -1600,52 +1496,38 @@ fn add_leg(b: &mut Builder, d: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// A builder to start a strategy on a symbol: its chain (for `expiry`, a YYYY-MM-DD day), or for a future, which
-/// has no free chain, its last daily close priced with Black-76 from the volatility of its last 30 closes
-/// (Store.loadOptionChain).
-fn start(sym: &str, expiry: Option<&str>, demo: bool) -> Result<Builder, String> {
-    use chartizer_core::option_chain::OptionVenue;
-    if !demo && matches!(chartizer_data::option_venue(sym), OptionVenue::Futures(_)) {
-        let (strategy, spot, default_iv) = chartizer_data::futures_options_base(sym)?;
-        return Ok(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv });
-    }
-    let chain = chain_for(sym, expiry, demo)?;
-    if chain.underlying <= 0.0 {
-        return Err(format!("No price for {sym}"));
-    }
-    Ok(Builder { strategy: ov::strategy_for(&chain), spot: chain.underlying, days_forward: 0.0, iv_shift: 0.0, default_iv: chain.atm_iv().unwrap_or(DEFAULT_IV), chain: Some(chain) })
+/// A desk to start a strategy on a symbol: its chain (for `expiry`, a YYYY-MM-DD day), or what a future is priced from.
+fn start(sym: &str, expiry: Option<&str>, demo: bool) -> Result<OptionsDesk, String> {
+    let l = match load_future(sym, demo) {
+        Some(f) => f?,
+        None => Loaded::Chain(Box::new(chain_for(sym, expiry, demo)?), None),
+    };
+    Ok(OptionsDesk::on(sym, l, now()))
 }
 
 fn saved_list(ctx: &Ctx) -> Vec<chartizer_core::strategies::SavedStrategy> {
     chartizer_core::strategies::parse(&strategies_text(ctx)).unwrap_or_default()
 }
 
-fn to_saved(s: &OptionStrategy) -> chartizer_core::strategies::SavedStrategy {
-    use chartizer_core::strategies::{SavedLeg, SavedStrategy};
-    SavedStrategy {
-        id: String::new(),
-        view: s.view.map(|v| chartizer_core::strategies::PayoffView { lo: v.lo, hi: v.hi, pnl_lo: v.pnl_lo, pnl_hi: v.pnl_hi }),
-        name: s.name.clone(),
-        symbol: s.symbol.clone(),
-        legs: s.legs.iter().map(|l| SavedLeg { id: watchlist::new_id().to_uppercase(), kind: l.kind.code().into(), quantity: l.quantity, strike: l.strike, expiry: l.expiry as i64, price: l.price, iv: l.iv }).collect(),
-        multiplier: s.multiplier,
-        model: model_name(s.model).into(),
-        rate: s.rate,
-        yield_: s.yield_,
-        created: now() as i64,
-    }
+/// The Options window for get_state.
+pub(super) fn options_state(ctx: &Ctx) -> Value {
+    with_desk(desk_id(ctx), |d| {
+        json!({"symbol": d.strategy.symbol, "expiry": d.chain.as_ref().map(|c| day(c.expiry)), "strategy_legs": d.strategy.legs.len(),
+            "saved_strategies": saved_list(ctx).len(), "payoff_range": payoff_range(&d.strategy)})
+    })
 }
 
-fn from_saved(s: &chartizer_core::strategies::SavedStrategy) -> OptionStrategy {
-    let mut o = OptionStrategy::new(&s.symbol);
-    o.name = s.name.clone();
-    o.multiplier = s.multiplier;
-    o.model = if s.model == "black76" { OptionModel::Black76 } else { OptionModel::Bsm };
-    o.rate = s.rate;
-    o.yield_ = s.yield_;
-    o.view = s.view.as_ref().map(|v| PayoffView { lo: v.lo, hi: v.hi, pnl_lo: v.pnl_lo, pnl_hi: v.pnl_hi });
-    o.legs = s.legs.iter().filter_map(|l| Some(OptionLeg { kind: LegKind::from_code(&l.kind)?, quantity: l.quantity, strike: l.strike, expiry: l.expiry as f64, price: l.price, iv: l.iv })).collect();
-    o
+/// A step on the desk as the window takes it (`OptionsDesk::act`), with strategies.json at hand.
+fn window_step(ctx: &mut Ctx, mut step: Value) -> Result<(), String> {
+    step["strategies"] = json!(strategies_text(ctx));
+    let r = with_desk(desk_id(ctx), |d| d.act(&step, now(), watchlist::new_id));
+    if let Some(t) = r.get("strategies") {
+        ctx.changes.insert("strategies".into(), t.clone());
+    }
+    match r.get("failed").and_then(Value::as_str) {
+        Some(e) => Err(e.into()),
+        None => Ok(()),
+    }
 }
 
 fn open_options(ctx: &mut Ctx, a: &Args) {
@@ -1659,15 +1541,13 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let demo = ctx.demo;
     match name {
         "list_strategies" => {
-            return Ok(Value::Array(saved_list(ctx).iter().map(|s| json!({"name": s.name, "symbol": s.symbol, "legs": from_saved(s).legs.iter().enumerate().map(|(k, l)| leg_info(l, k)).collect::<Vec<_>>()})).collect()));
+            return Ok(Value::Array(saved_list(ctx).iter().map(|s| json!({"name": s.name, "symbol": s.symbol, "legs": sf::to_strategy(s).legs.iter().enumerate().map(|(k, l)| leg_info(l, k)).collect::<Vec<_>>()})).collect()));
         }
         "delete_strategy" => {
             let n = a.need("name")?;
-            let mut list = saved_list(ctx);
-            let id = list.iter().find(|s| s.name.eq_ignore_ascii_case(&n)).map(|s| s.id.clone()).ok_or_else(|| format!("No strategy named {n}"))?;
-            sf::delete(&mut list, &id);
-            ctx.changes.insert("strategies".into(), json!(sf::to_text(&list)));
-            return Ok(json!(list.iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
+            let id = saved_list(ctx).iter().find(|s| s.name.eq_ignore_ascii_case(&n)).map(|s| s.id.clone()).ok_or_else(|| format!("No strategy named {n}"))?;
+            window_step(ctx, json!({"op": "delete", "id": id}))?;
+            return Ok(json!(saved_list(ctx).iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
         }
         "set_option_columns" => {
             let catalog = option_column_ids();
@@ -1714,28 +1594,27 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         _ => {}
     }
-    let mut guard = BUILDER.lock().map_err(|_| "Busy")?;
+    let id = desk_id(ctx);
     match name {
         // The builder's strategy as it stands (an empty one before any), valued days_forward ahead with an IV change.
         "get_payoff" => {
-            let b = guard.get_or_insert_with(|| Builder { strategy: OptionStrategy::new(""), spot: 0.0, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv: DEFAULT_IV });
-            if let Some(d) = a.f64("days_forward") {
-                b.days_forward = d.max(0.0);
-            }
-            if let Some(v) = a.f64("iv_change") {
-                b.iv_shift = v.clamp(-0.9, 2.0);
-            }
-            return Ok(analysis_info(b, a.f64("points").map(|p| p as usize).unwrap_or(25)));
+            return Ok(with_desk(id, |b| {
+                if let Some(d) = a.f64("days_forward") {
+                    b.days_forward = d.max(0.0);
+                }
+                if let Some(v) = a.f64("iv_change") {
+                    b.iv_shift = v.clamp(-0.9, 2.0);
+                }
+                analysis_info(b, a.f64("points").map(|p| p as usize).unwrap_or(25))
+            }));
         }
         "build_strategy" | "apply_preset" => {
             let sym = ctx.symbol(a).to_uppercase();
             let mut b = start(&sym, a.str("expiry").as_deref(), demo)?;
-            let t = now();
             if let Some(p) = a.str("preset") {
                 let pr = chartizer_core::presets::named(&p).ok_or_else(|| if name == "apply_preset" { format!("Unknown preset {p}. See list_strategy_presets.") } else { format!("Unknown preset {p}") })?;
                 let next = b.chain.as_ref().and_then(|c| ov::later_expiry(pr, c)).and_then(|e| load_chain(&sym, Some(e), demo).ok());
-                b.strategy.name = pr.name.to_string();
-                b.strategy.legs = ov::preset_legs(pr, &b.strategy, b.chain.as_ref(), next.as_ref(), b.spot, b.default_iv, a.f64("width").map(|w| w as i64).unwrap_or(1).max(1), t);
+                b.build(pr.name, a.f64("width").map(|w| w as i64).unwrap_or(1), next.as_ref(), now());
             } else if let Some(legs) = a.0["legs"].as_array() {
                 b.strategy.name = "Custom".into();
                 for d in legs {
@@ -1744,86 +1623,87 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             } else {
                 return Err("Give a preset or legs".into());
             }
-            // The date and volatility the payoff is valued at stay with the symbol.
-            if let Some(old) = guard.as_ref().filter(|o| o.strategy.symbol.eq_ignore_ascii_case(&sym)) {
-                (b.days_forward, b.iv_shift) = (old.days_forward, old.iv_shift);
-            }
-            *guard = Some(b);
+            with_desk(id, |d| {
+                // The date and volatility the payoff is valued at stay with the symbol.
+                if d.strategy.symbol.eq_ignore_ascii_case(&sym) {
+                    (b.days_forward, b.iv_shift) = (d.days_forward, d.iv_shift);
+                }
+                let mut b = b.in_place_of(Some(std::mem::take(d)));
+                b.demo = demo;
+                *d = b;
+            });
             open_options(ctx, a);
         }
         "add_option_leg" => {
-            // No strategy yet: one starts on the chart's symbol. The window's strategy without its chain here (the
-            // Mac's): the chain of the expiry the window shows, so the leg is priced from its quotes.
-            match guard.as_mut() {
-                None => *guard = Some(start(&ctx.symbol(a).to_uppercase(), None, demo)?),
-                Some(b) if b.chain.is_none() && !b.strategy.symbol.is_empty() => {
-                    let shown = ctx.state["builder"]["expiry"].as_f64();
-                    b.chain = load_chain(&b.strategy.symbol.to_uppercase(), shown, demo).ok();
+            // No strategy yet: one starts on the chart's symbol.
+            let sym = ctx.symbol(a).to_uppercase();
+            with_desk(id, |d| {
+                d.demo = demo;
+                if d.strategy.symbol.is_empty() {
+                    d.act(&json!({"op": "symbol", "symbol": sym}), now(), watchlist::new_id);
                 }
-                _ => {}
-            }
-            let b = guard.as_mut().expect("builder");
-            add_leg(b, a.0)?;
+            });
+            load_desk(id);
+            with_desk(id, |b| match b.error() {
+                Some(e) => Err(e.to_string()),
+                None => add_leg(b, a.0),
+            })?;
         }
-        "remove_option_leg" => {
-            let b = guard.as_mut().ok_or("No such leg")?;
+        "remove_option_leg" => with_desk(id, |b| {
             if a.bool("all") == Some(true) {
                 b.strategy.legs.clear();
-            } else {
-                let n = a.f64("leg").map(|x| x as i64).unwrap_or(0);
-                if n < 1 || n as usize > b.strategy.legs.len() {
-                    return Err("No such leg".into());
-                }
-                b.strategy.legs.remove(n as usize - 1);
+                return Ok(());
             }
-        }
+            let n = a.f64("leg").map(|x| x as i64).unwrap_or(0);
+            if n < 1 || n as usize > b.strategy.legs.len() {
+                return Err("No such leg".to_string());
+            }
+            b.strategy.legs.remove(n as usize - 1);
+            Ok(())
+        })?,
         "set_payoff_range" => {
-            let b = guard.as_mut().ok_or("No strategy: add legs first")?;
-            if a.bool("reset") == Some(true) {
-                b.strategy.view = None;
-                return Ok(payoff_range(&b.strategy));
-            }
-            let an = analysis_of(b).ok_or("No strategy: add legs first")?;
-            let lo = a.f64("min").or(an.prices.first().copied()).unwrap_or(0.0);
-            let hi = a.f64("max").or(an.prices.last().copied()).unwrap_or(1.0);
-            if hi <= lo {
-                return Err("max must be above min".into());
-            }
-            let mut pl = a.f64("pnl_min").or(b.strategy.view.and_then(|v| v.pnl_lo));
-            let mut ph = a.f64("pnl_max").or(b.strategy.view.and_then(|v| v.pnl_hi));
-            if pl.is_none() != ph.is_none() {
-                let ys: Vec<f64> = an.at_expiry.iter().chain(an.at_date.iter()).copied().collect();
-                pl = pl.or(Some(ys.iter().copied().fold(0.0, f64::min)));
-                ph = ph.or(Some(ys.iter().copied().fold(0.0, f64::max)));
-            }
-            if let (Some(l), Some(h)) = (pl, ph) {
-                if h <= l {
-                    return Err("pnl_max must be above pnl_min".into());
+            let r = with_desk(id, |b| {
+                if a.bool("reset") == Some(true) {
+                    b.zoom_to(None);
+                    return Ok(payoff_range(&b.strategy));
                 }
-            }
-            b.strategy.view = Some(PayoffView::clamped(lo, hi, b.spot, pl, ph));
-            return Ok(payoff_range(&b.strategy));
+                let an = b.analysis(now()).ok_or("No strategy: add legs first")?;
+                let lo = a.f64("min").or(an.prices.first().copied()).unwrap_or(0.0);
+                let hi = a.f64("max").or(an.prices.last().copied()).unwrap_or(1.0);
+                if hi <= lo {
+                    return Err("max must be above min".to_string());
+                }
+                let mut pl = a.f64("pnl_min").or(b.strategy.view.and_then(|v| v.pnl_lo));
+                let mut ph = a.f64("pnl_max").or(b.strategy.view.and_then(|v| v.pnl_hi));
+                if pl.is_none() != ph.is_none() {
+                    let ys: Vec<f64> = an.at_expiry.iter().chain(an.at_date.iter()).copied().collect();
+                    pl = pl.or(Some(ys.iter().copied().fold(0.0, f64::min)));
+                    ph = ph.or(Some(ys.iter().copied().fold(0.0, f64::max)));
+                }
+                if let (Some(l), Some(h)) = (pl, ph) {
+                    if h <= l {
+                        return Err("pnl_max must be above pnl_min".into());
+                    }
+                }
+                b.zoom_to(Some(PayoffView::clamped(lo, hi, b.spot, pl, ph)));
+                Ok(payoff_range(&b.strategy))
+            })?;
+            // A saved strategy keeps its zoom.
+            window_step(ctx, json!({}))?;
+            return Ok(r);
         }
         "save_strategy" => {
-            let n = a.need("name")?;
-            // An empty strategy (none built, or every leg removed) isn't saved: the Mac answers the same.
-            let b = guard.as_mut().filter(|b| !b.strategy.legs.is_empty()).ok_or("No strategy: add legs first")?;
-            let mut list = saved_list(ctx);
-            let s = to_saved(&b.strategy);
-            sf::save_as(&mut list, s, &n, now() as i64, &watchlist::new_id());
-            // The strategy in the builder is the saved one from here on (its name shows it).
-            b.strategy.name = list.iter().find(|s| s.name.eq_ignore_ascii_case(&n)).map(|s| s.name.clone()).unwrap_or(n);
-            ctx.changes.insert("strategies".into(), json!(sf::to_text(&list)));
-            return Ok(json!(list.iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
+            window_step(ctx, json!({"op": "save", "name": a.need("name")?}))?;
+            return Ok(json!(saved_list(ctx).iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
         }
         "load_strategy" => {
             let n = a.need("name")?;
             let st = saved_list(ctx).into_iter().find(|s| s.name.eq_ignore_ascii_case(&n)).ok_or_else(|| format!("No strategy named {n}"))?;
-            let strategy = from_saved(&st);
-            let chain = load_chain(&strategy.symbol, None, demo).ok();
-            let spot = chain.as_ref().map(|c| c.underlying).unwrap_or(0.0);
-            let default_iv = chain.as_ref().and_then(|c| c.atm_iv()).unwrap_or(DEFAULT_IV);
-            *guard = Some(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain, default_iv });
+            with_desk(id, |d| {
+                d.demo = demo;
+                d.show_saved(&st);
+            });
+            load_desk(id);
             if let Some(s) = ctx.s.as_deref_mut() {
                 if s.symbol != st.symbol {
                     s.symbol = st.symbol.clone();
@@ -1835,5 +1715,5 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         _ => return Err(format!("Unknown command {name}")),
     }
-    Ok(analysis_info(guard.as_ref().expect("builder"), 25))
+    Ok(with_desk(id, |b| analysis_info(b, 25)))
 }

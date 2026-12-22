@@ -1,6 +1,6 @@
 //! get_state as the Mac answers it (Control.swift's `state`), for a shell that sends `state.macShell`: what only its
-//! windows know (`grid`: the live window's grid as get_grid shows it, `event_card`, `windows`, `options`: the Options panel's summary). The chart's part is the live session's (after
-//! it took the Store's settings), the rest comes from the shell's files in the request (`macThemes`, `layouts`,
+//! windows know (`grid`: the live window's grid as get_grid shows it, `event_card`, `windows`). The chart's part is the
+//! live session's (after it took the Store's settings), the rest comes from the shell's files in the request (`macThemes`, `layouts`,
 //! `watchlists`). Without `state.macShell` get_state is the core's own (control.rs).
 
 use super::*;
@@ -29,6 +29,7 @@ fn state(ctx: &mut Ctx) -> R {
     let l = lists::load(ctx);
     let lists = (l.current().map(|i| json!(l.lists[i].name)).unwrap_or(Value::Null), l.lists.iter().map(|w| w.name.clone()).collect::<Vec<_>>());
     let (layout, modified, layouts) = layout_info(ctx);
+    let options = more::options_state(ctx);
     let s = ctx.s()?;
     s.sync_drawings();
     let snap = snapshot(s);
@@ -74,8 +75,8 @@ fn state(ctx: &mut Ctx) -> R {
         "layout": layout, "layout_modified": modified, "layouts": layouts,
         "watchlist": lists.0, "watchlists": lists.1,
         "drawings": s.chart.drawings.len(),
-        "grid": shell["grid"], "event_card": shell["event_card"], "windows": shell["windows"], 
-        "options": shell["options"],
+        "grid": shell["grid"], "event_card": shell["event_card"], "windows": shell["windows"],
+        "options": options,
         "last_bar": last,
         "extended_price": s.extended_json(),
     }))

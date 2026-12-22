@@ -227,6 +227,7 @@ public sealed partial class MainWindow
         ["watchlists"] = watchlistJson,
         ["layouts"] = layoutsFile,
         ["portfolios"] = ReadPortfolios(),
+        ["desk"] = windowId,
         ["demo"] = demo,
         ["symbol"] = Native.Symbol(chart),
         ["interval"] = Native.Interval(chart),
@@ -338,13 +339,12 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(ConfigDir);
             WriteUser(StrategiesPath, strategies);
         }
-        // The options builder's commands show the Options dialog, as on the Mac.
-        // An open Options dialog shows the strategy the agent built or loaded.
-        if ((string?)ch["panel"] == "options")
+        // The options builder's commands show the Options dialog, as on the Mac; an open one shows what they changed.
+        if ((string?)ch["panel"] == "options" || (bool?)ch["options"] == true)
         {
-            if (optionsFromBuilder != null) optionsFromBuilder();
-            else if (OpenDialogs().Count == 0)
-                _ = OpenOptions(fromBuilder: true).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            if (refreshOptions != null) refreshOptions();
+            else if ((string?)ch["panel"] == "options" && OpenDialogs().Count == 0)
+                _ = OpenOptions(builder: true).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
         }
         var layout = ch["applyLayout"] as JsonObject;
         if (layout != null) EditWindow(new JsonObject { ["op"] = "layout", ["layout"] = layout.DeepClone() });

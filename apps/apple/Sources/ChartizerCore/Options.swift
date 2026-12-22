@@ -1,701 +1,121 @@
 import Foundation
+import Observation
 
-// Options: chains, greeks and multi-leg strategies.
-//
-// Chains come from Yahoo (US stocks, ETFs and indices such as ^SPX; 15-minute delayed) and Deribit (BTC and ETH
-// options, live). Greeks and implied volatility are computed here, from the mid price: Black-Scholes-Merton with a
-// dividend yield for stocks, Black-76 on the expiry's forward for Deribit. There is no free source for futures
-// options chains; for futures the strategy builder prices legs from a volatility you set (Black-76).
+// The Options window's connection to the core, which has its state and all its rules (options_desk.rs): the window
+// sends what the person did and draws the answer; saving prefs.json and strategies.json and fetching off the main
+// thread are what is left here.
 
-enum OptionRight: String, Codable, CaseIterable, Sendable {
-    case call = "C", put = "P"
-    var name: String { self == .call ? "Call" : "Put" }
-}
-
-struct OptionGreeks: Codable, Hashable, Sendable {
-    var delta = 0.0, gamma = 0.0
-    var theta = 0.0      // per calendar day
-    var vega = 0.0       // per volatility point (1%)
-    var rho = 0.0        // per 1% rate change
-    static func + (a: Self, b: Self) -> Self {
-        Self(delta: a.delta + b.delta, gamma: a.gamma + b.gamma, theta: a.theta + b.theta, vega: a.vega + b.vega, rho: a.rho + b.rho)
-    }
-    static func * (a: Self, k: Double) -> Self {
-        Self(delta: a.delta * k, gamma: a.gamma * k, theta: a.theta * k, vega: a.vega * k, rho: a.rho * k)
-    }
-}
-
-// MARK: - Pricing
-
-// MARK: - Chain
-
-struct OptionContract: Codable, Hashable, Identifiable, Sendable {
-    var id: String              // contract symbol, e.g. AAPL261218C00200000
-    var right: OptionRight
-    var strike: Double
-    var expiry: Date
-    var bid: Double?, ask: Double?, last: Double?, change: Double?
-    var volume: Int?, openInterest: Int?
-    var sourceIV: Double?
-    // Computed from the mid price (OptionChain.price()).
-    var iv: Double?
-    var greeks: OptionGreeks?
-    var theo: Double?
-
-    /// Mid of bid and ask; the last trade when there is no two-sided market.
-    var mid: Double? {
-        if let b = bid, let a = ask, b > 0, a > 0, a >= b { return (a + b) / 2 }
-        if let a = ask, a > 0, (bid ?? 0) == 0 { return last.map { min($0, a) } ?? a / 2 }
-        return last
-    }
-}
-
-enum OptionModel: String, Codable, Sendable { case bsm, black76 }
-
-struct OptionChain: Sendable {
-    var symbol: String
-    var underlying: Double          // spot (stocks) or the expiry's forward (Deribit)
-    var expiries: [Date]
-    var expiry: Date
-    var calls: [OptionContract]
-    var puts: [OptionContract]
-    var source: String
-    var asOf: Date
-    var rate: Double
-    var yield: Double
-    var model: OptionModel
-    var multiplier: Double          // 100 for US equity options, 1 for Deribit (one coin)
-    var currency = "USD"
-
-    var strikes: [Double] { Array(Set(calls.map(\.strike) + puts.map(\.strike))).sorted() }
-    var carry: Double { model == .black76 ? rate : yield }
-
-    func call(_ k: Double) -> OptionContract? { calls.first { $0.strike == k } }
-    func put(_ k: Double) -> OptionContract? { puts.first { $0.strike == k } }
-    func contract(_ r: OptionRight, _ k: Double) -> OptionContract? { r == .call ? call(k) : put(k) }
-
-    /// Implied volatility, greeks and theoretical value for every contract (option_chain.rs).
-    mutating func price(now: Date = Date()) {
-        let all = calls + puts
-        let rows = all.map { (c: OptionContract) -> [Any] in
-            [c.right == .call ? "C" : "P", RustCore.hex(c.strike), RustCore.hex(c.expiry.timeIntervalSince1970),
-             Self.opt(c.bid), Self.opt(c.ask), Self.opt(c.last), Self.opt(c.sourceIV)]
-        }
-        var a: [String: Any] = ["underlying": RustCore.hex(underlying), "rate": RustCore.hex(rate), "carry": RustCore.hex(carry)]
-        a["t"] = RustCore.hex(now.timeIntervalSince1970)
-        a["contracts"] = rows
-        guard let out = RustCore.call("optPrice", a)?["r"] as? [[Any]], out.count == all.count else { return }
-        func fill(_ c: inout OptionContract, _ r: [Any]) {
-            c.iv = RustCore.num(r[0])
-            if let d = RustCore.num(r[1]), let g = RustCore.num(r[2]), let th = RustCore.num(r[3]), let v = RustCore.num(r[4]),
-               let rho = RustCore.num(r[5]) {
-                c.greeks = OptionGreeks(delta: d, gamma: g, theta: th, vega: v, rho: rho)
-            }
-            if let t = RustCore.num(r[6]) { c.theo = t }
-        }
-        for i in calls.indices { fill(&calls[i], out[i]) }
-        for i in puts.indices { fill(&puts[i], out[calls.count + i]) }
-    }
-
-    private static func opt(_ x: Double?) -> Any { x.map(RustCore.hex) ?? NSNull() }
-
-    /// Strike nearest the underlying.
-    var atmStrike: Double? { strikes.min { abs($0 - underlying) < abs($1 - underlying) } }
-
-    /// Volatility at the money (average of the call and put there).
-    var atmIV: Double? {
-        guard let k = atmStrike else { return nil }
-        let v = [call(k)?.iv, put(k)?.iv].compactMap { $0 }
-        return v.isEmpty ? nil : v.reduce(0, +) / Double(v.count)
-    }
-}
-
-/// Which venue serves options for a chart symbol.
-enum OptionVenue: Equatable {
-    case yahoo(String)          // Yahoo ticker
-    case deribit(String)        // BTC, ETH
-    case futures(String)        // no chain; theoretical only
-    case none
-
-    /// The core's (chartizer_data option_venue).
-    static func of(_ raw: String) -> OptionVenue {
-        guard let r = RustCore.call("optVenue", ["raw": raw]) else { return .none }
-        let v = (r["value"] as? String) ?? ""
-        switch r["kind"] as? String {
-        case "yahoo": return .yahoo(v)
-        case "deribit": return .deribit(v)
-        case "futures": return .futures(v)
-        default: return .none
-        }
-    }
-}
-
-/// Option chains, loaded by the core (chartizer_data::options: a connected broker first, Yahoo or Deribit otherwise, the
-/// expiry nearest a month out when none is asked for, kept for a minute) and priced there.
-enum OptionsProvider {
-    enum Loaded {
-        case chain(OptionChain)
-        /// A future has no free chain: its last price, volatility, rate and multiplier to price legs from.
-        case futures(spot: Double, iv: Double, rate: Double, multiplier: Double)
-    }
-
-    static func load(_ symbol: String, expiry: Date?, reload: Bool = false) async throws -> Loaded {
-        var a = RustRoute.args(brokers: true)
-        a["symbol"] = symbol
-        a["reload"] = reload
-        if let expiry { a["expiry"] = RustCore.hex(expiry.timeIntervalSince1970) }
-        guard let r = await RustData.reply("optLoad", a) else { throw DataError.badResponse("Unexpected response") }
-        RustRoute.apply(r, brokers: true)
-        if let f = r["futures"] as? [String: Any] {
-            return .futures(spot: RustCore.num(f["spot"]) ?? 0, iv: RustCore.num(f["iv"]) ?? 0, rate: RustCore.num(f["rate"]) ?? 0,
-                            multiplier: RustCore.num(f["multiplier"]) ?? 1)
-        }
-        return .chain(try RustOptions.chain(r))
-    }
-
-    /// The chain alone (nil for a future).
-    static func chain(_ symbol: String, expiry: Date?) async throws -> OptionChain? {
-        if case .chain(let c) = try await load(symbol, expiry: expiry) { return c }
-        return nil
-    }
-}
-
-/// Chains from the Rust core's answers (swift_options.rs: numbers as bit patterns).
-enum RustOptions {
-    private static func date(_ v: Any?) -> Date { Date(timeIntervalSince1970: RustCore.num(v) ?? 0) }
-
-    private static func contract(_ d: [String: Any]) -> OptionContract {
-        let g = ((d["greeks"] as? [Any]) ?? []).compactMap { RustCore.num($0) }
-        return OptionContract(id: (d["id"] as? String) ?? "", right: (d["right"] as? String) == "C" ? .call : .put,
-                       strike: RustCore.num(d["strike"]) ?? 0, expiry: date(d["expiry"]),
-                       bid: RustCore.num(d["bid"]), ask: RustCore.num(d["ask"]), last: RustCore.num(d["last"]),
-                       change: RustCore.num(d["change"]), volume: (d["volume"] as? NSNumber)?.intValue,
-                       openInterest: (d["openInterest"] as? NSNumber)?.intValue, sourceIV: RustCore.num(d["sourceIV"]),
-                       iv: RustCore.num(d["iv"]),
-                       greeks: g.count == 5 ? OptionGreeks(delta: g[0], gamma: g[1], theta: g[2], vega: g[3], rho: g[4]) : nil,
-                       theo: RustCore.num(d["theo"]))
-    }
-
-    /// `{"chain"}` or `{"failed"}` (thrown as the data error it is).
-    static func chain(_ r: [String: Any]?) throws -> OptionChain {
-        guard let r else { throw DataError.badResponse("Options didn't load") }
-        guard let c = r["chain"] as? [String: Any] else { throw DataError.badResponse((r["failed"] as? String) ?? "Options didn't load") }
-        let calls = ((c["calls"] as? [[String: Any]]) ?? []).map(contract)
-        let puts = ((c["puts"] as? [[String: Any]]) ?? []).map(contract)
-        let expiries = ((c["expiries"] as? [Any]) ?? []).map(date)
-        return OptionChain(symbol: (c["symbol"] as? String) ?? "", underlying: RustCore.num(c["underlying"]) ?? 0, expiries: expiries,
-                           expiry: date(c["expiry"]), calls: calls, puts: puts, source: (c["source"] as? String) ?? "",
-                           asOf: date(c["asOf"]), rate: RustCore.num(c["rate"]) ?? 0, yield: RustCore.num(c["yield"]) ?? 0,
-                           model: (c["model"] as? String) == "black76" ? .black76 : .bsm, multiplier: RustCore.num(c["multiplier"]) ?? 1)
-    }
-}
-
-// MARK: - Strategies
-
-enum LegKind: String, Codable, CaseIterable, Sendable {
-    case call = "C", put = "P", underlying = "U"
-    var right: OptionRight? { self == .call ? .call : self == .put ? .put : nil }
-    var name: String { self == .call ? "Call" : self == .put ? "Put" : "Shares" }
-}
-
-struct OptionLeg: Codable, Hashable, Identifiable, Sendable {
-    var id = UUID()
-    var kind: LegKind
-    var quantity: Int               // + long, − short (contracts; shares for the underlying)
-    var strike: Double              // the entry price for the underlying
-    var expiry: Date
-    var price: Double               // paid (long) or received (short), per share / coin
-    var iv: Double
-}
-
-/// The payoff chart's zoom: the price range shown, and the P&L range when the user scaled that axis (else it fits).
-struct PayoffView: Codable, Hashable, Sendable {
-    var lo: Double
-    var hi: Double
-    var pnlLo: Double?
-    var pnlHi: Double?
-
-}
-
-struct OptionStrategy: Codable, Hashable, Identifiable, Sendable {
-    var id = UUID()
-    /// Payoff chart zoom (nil: fit the strikes and spot). Saved with the strategy.
-    var view: PayoffView?
-    var name = "Strategy"
-    var symbol: String
-    var legs: [OptionLeg] = []
-    var multiplier = 100.0
-    var model: OptionModel = .bsm
-    var rate = Defaults.optionRate
-    var yield = 0.0
-    var created = Date()
-}
-
-struct StrategyAnalysis: Sendable {
-    var cost: Double                // > 0 debit, < 0 credit
-    var maxProfit: Double?          // nil: unlimited
-    var maxLoss: Double?            // nil: unlimited (as a negative number otherwise)
-    var breakevens: [Double]
-    var probProfit: Double?
-    var greeks: OptionGreeks        // position greeks (× multiplier and quantity)
-    var expiry: Date?               // first option expiry: "at expiry" is valued there
-    var prices: [Double]
-    var atExpiry: [Double]
-    var atDate: [Double]
-    /// The builder's figures (title, value, color) and the line under them, as the core writes them.
-    var rows: [Row] = []
-    var note = ""
-    struct Row: Hashable, Sendable { var title: String, value: String, color: String? }
-}
-
-/// The Options window's words (options_view.rs `words`).
-enum OptionWords {
-    private static let table = RustCore.call("optWords", ["phone": Platform.phoneIdiom]) ?? [:]
-    static func w(_ k: String) -> String { table[k] as? String ?? k }
-    /// The Add Leg menu: title, kind, quantity (shares: one contract's worth).
-    static func addLegs(multiplier: Double) -> [(title: String, kind: LegKind, quantity: Int)] {
-        let items = RustCore.call("optWords", ["multiplier": multiplier])?["addLegItems"] as? [[Any]] ?? []
-        return items.compactMap { i in
-            guard i.count == 4, let t = i[1] as? String, let k = (i[2] as? String).flatMap(LegKind.init(rawValue:)), let q = i[3] as? Int else { return nil }
-            return (t, k, q)
-        }
-    }
-    static func strikes(_ n: Int) -> String { RustCore.call("optText", ["strikes": n])?["r"] as? String ?? "" }
-    static func shift(_ v: Double) -> String { RustCore.call("optText", ["shift": v])?["r"] as? String ?? "" }
-}
-
-extension OptionStrategy {
-    var firstExpiry: Date? { legs.filter { $0.kind != .underlying }.map(\.expiry).min() }
-
-    /// Value of the position per unit at underlying `s` on `date` (legs past expiry at intrinsic value).
-    func value(at s: Double, on date: Date, ivShift: Double = 0) -> Double {
-        RustCore.num(RustCore.strategyEval(self, "value", s: s, date: date, shift: ivShift)) ?? .nan
-    }
-
-    func pnl(at s: Double, on date: Date, ivShift: Double = 0) -> Double {
-        RustCore.num(RustCore.strategyEval(self, "pnl", s: s, date: date, shift: ivShift)) ?? .nan
-    }
-
-    /// Position greeks now (or on `date`) at `spot`.
-    func greeks(spot: Double, on date: Date = Date(), ivShift: Double = 0) -> OptionGreeks {
-        guard let g = RustCore.strategyEval(self, "greeks", s: spot, date: date, shift: ivShift) as? [Any], g.count == 5 else { return OptionGreeks() }
-        let v = g.compactMap(RustCore.num)
-        return v.count == 5 ? OptionGreeks(delta: v[0], gamma: v[1], theta: v[2], vega: v[3], rho: v[4]) : OptionGreeks()
-    }
-
-    /// P&L curves at the first expiry and on `date`, max profit / loss, breakevens and the chance of a profit at
-    /// expiry (log-normal at the legs' average volatility).
-    func analyze(spot: Double, date: Date = Date(), ivShift: Double = 0, range: ClosedRange<Double>? = nil, points: Int = 241) -> StrategyAnalysis {
-        RustCore.analyze(self, spot: spot, date: date, ivShift: ivShift, range: range, points: points)
-            ?? StrategyAnalysis(cost: 0, maxProfit: nil, maxLoss: nil, breakevens: [], probProfit: nil, greeks: OptionGreeks(),
-                                expiry: firstExpiry, prices: [], atExpiry: [], atDate: [])
-    }
-}
-
-/// Ready-made strategies built around the money of a chain, in groups (the Strategies menu and `list_strategy_presets`).
-enum StrategyPreset: String, CaseIterable, Identifiable {
-    // Single legs
-    case longCall = "Long Call", longPut = "Long Put", shortCall = "Short Call", shortPut = "Short Put (Cash-Secured)"
-    // With shares
-    case coveredCall = "Covered Call", protectivePut = "Protective Put", collar = "Collar"
-    // Vertical spreads
-    case bullCall = "Bull Call Spread", bearPut = "Bear Put Spread", bullPut = "Bull Put Spread (Credit)", bearCall = "Bear Call Spread (Credit)"
-    // Volatility
-    case straddle = "Long Straddle", strangle = "Long Strangle", shortStraddle = "Short Straddle", shortStrangle = "Short Strangle"
-    case strip = "Strip", strap = "Strap"
-    // Butterflies and condors
-    case ironCondor = "Iron Condor", reverseIronCondor = "Reverse Iron Condor", ironButterfly = "Iron Butterfly"
-    case butterfly = "Call Butterfly", putButterfly = "Put Butterfly", brokenWing = "Broken-Wing Butterfly", condor = "Call Condor"
-    // Ratios
-    case callRatio = "Call Ratio Spread", putRatio = "Put Ratio Spread", callBackspread = "Call Backspread", putBackspread = "Put Backspread"
-    // Synthetics and combos
-    case syntheticLong = "Synthetic Long", syntheticShort = "Synthetic Short", riskReversal = "Risk Reversal", jadeLizard = "Jade Lizard"
-    // Time spreads
-    case calendar = "Call Calendar", putCalendar = "Put Calendar", diagonal = "Call Diagonal"
-    var id: String { rawValue }
-
-    /// The core's table (presets.rs), read once.
-    private struct Row { let group: String, view: String, blurb: String, legs: [(LegKind, Int, Int, Bool, Double?)] }
-    private static let table: (rows: [String: Row], order: [String], groups: [String]) = {
-        guard let r = RustCore.call("optPresets", [:]), let list = r["presets"] as? [[String: Any]] else { return ([:], [], []) }
-        var rows: [String: Row] = [:]
-        var order: [String] = []
-        for p in list {
-            guard let name = p["name"] as? String, let raw = p["legs"] as? [[Any]] else { continue }
-            let legs = raw.compactMap { (l: [Any]) -> (LegKind, Int, Int, Bool, Double?)? in
-                guard l.count == 5, let k = (l[0] as? String).flatMap(LegKind.init(rawValue:)), let q = l[1] as? Int, let off = l[2] as? Int,
-                      let later = l[3] as? Bool else { return nil }
-                return (k, q, off, later, RustCore.num(l[4]))
-            }
-            rows[name] = Row(group: (p["group"] as? String) ?? "", view: (p["view"] as? String) ?? "", blurb: (p["blurb"] as? String) ?? "", legs: legs)
-            order.append(name)
-        }
-        return (rows, order, (r["groups"] as? [String]) ?? [])
-    }()
-    private var row: Row? { Self.table.rows[rawValue] }
-
-    static let groups: [(String, [StrategyPreset])] = table.groups.map { g in
-        (g, table.order.compactMap { n in table.rows[n]?.group == g ? StrategyPreset(rawValue: n) : nil })
-    }
-    var group: String { row?.group ?? "" }
-
-    /// Market view, for the menu icon.
-    var icon: String {
-        switch row?.view {
-        case "Bullish": "arrow.up.right"
-        case "Bearish": "arrow.down.right"
-        case "BigMove": "arrow.up.and.down"
-        case "Range": "arrow.left.and.right"
-        case "Hedge": "shield"
-        default: "calendar"
-        }
-    }
-
-    /// One line: what it is for.
-    var blurb: String { row?.blurb ?? "" }
-
-    /// Legs: kind, quantity, strike offset in strike steps from the money, use a later expiry, and the target delta
-    /// (absolute) used to pick the strike instead of the offset when the chain has greeks and width is 1.
-    var legs: [(LegKind, Int, Int, Bool, Double?)] { row?.legs ?? [] }
-    /// Without the target deltas (older callers).
-    var shape: [(LegKind, Int, Int, Bool)] { legs.map { ($0.0, $0.1, $0.2, $0.3) } }
-
-    /// By name: exact ("Iron Condor", "iron_condor"), then a prefix, then without "long " (presets.rs).
-    static func named(_ s: String) -> StrategyPreset? {
-        (RustCore.call("optNamed", ["s": s])?["r"] as? String).flatMap(StrategyPreset.init(rawValue:))
-    }
-}
-
-// MARK: - Saved strategies (strategies.json)
-
-/// The file's model is strategies.rs in the Rust core: it reads the file as Swift's decoder did and writes the text.
+/// strategies.json, the saved strategies: the core reads and writes its text.
 enum StrategiesFile {
     static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("strategies.json") }
-    static func load() -> [OptionStrategy] { UserFile.read(url).map(decode) ?? [] }
-
-    /// The strategies in a file's contents (none when it can't be read).
-    static func decode(_ d: Data) -> [OptionStrategy] {
-        guard let t = RustCore.call("strategiesLoad", ["text": String(decoding: d, as: UTF8.self)])?["text"] as? String else { return [] }
-        return list(t) ?? []
-    }
-
-    static func list(_ text: String) -> [OptionStrategy]? {
-        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
-        return try? dec.decode([OptionStrategy].self, from: Data(text.utf8))
-    }
-
-    static func encoded<T: Encodable>(_ v: T) -> String? {
-        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        return (try? enc.encode(v)).map { String(decoding: $0, as: UTF8.self) }
-    }
-
-    static func text(_ s: [OptionStrategy]) -> String? {
-        encoded(s).flatMap { RustCore.call("strategiesText", ["list": $0])?["text"] as? String }
-    }
-
-    static func save(_ s: [OptionStrategy]) {
-        guard let t = text(s) else { return }
+    static var text: String { UserFile.read(url).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+    static func save(_ text: String) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(t.utf8), to: url)
-    }
-
-    /// Store.saveStrategy's change to `saved` (strategies.rs `save_as`): replaces the one with that name and symbol
-    /// (keeping its id) or adds it with `id`. Returns the strategy as saved.
-    static func save(_ strategy: OptionStrategy, name: String, created: Date, id: UUID, in saved: inout [OptionStrategy]) -> OptionStrategy? {
-        guard let l = encoded(saved), let s = encoded(strategy), let c = encoded([created]).map({ String($0.dropFirst(2).dropLast(2)) }),
-              let r = RustCore.call("strategySave", ["list": l, "strategy": s, "name": name, "created": c, "id": id.uuidString]),
-              let nl = (r["list"] as? String).flatMap(list), let st = (r["strategy"] as? String).flatMap({ list("[" + $0 + "]") })?.first else { return nil }
-        saved = nl
-        return st
+        UserFile.write(Data(text.utf8), to: url)
     }
 }
 
-// MARK: - Store
-
-/// Option columns of the chain, in the user's order (prefs.json "options.columns").
-enum OptionColumn: String, CaseIterable, Identifiable, Codable {
-    case bid, ask, mid, last, change, volume, openInterest = "oi", iv, delta, gamma, theta, vega, rho, theo
-    var id: String { rawValue }
-    var title: String { Self.titles[rawValue] ?? rawValue }
-    private static let titles = RustCore.call("optWords", [:])?["columnTitles"] as? [String: String] ?? [:]
+/// The window's words and its Strategies menu, which never change.
+enum OptionWords {
+    private static let table = RustCore.call("optionsWords", ["phone": Platform.phoneIdiom]) ?? [:]
+    static func w(_ k: String) -> String { (table["words"] as? [String: Any])?[k] as? String ?? k }
+    static let presets = FinPage(table).list("presets")
 }
 
 @MainActor @Observable
-final class OptionsState {
-    var chain: OptionChain?
-    var expiry: Date?
-    var loading = false
-    var error: String?
-    var strategy = OptionStrategy(symbol: "")
-    var saved: [OptionStrategy] = StrategiesFile.load()
-    var daysForward = 0.0            // the "now" curve's date, in days from today
-    var ivShift = 0.0                // −0.5…+0.5
-    var spotOverride: Double?        // futures: no chain, the chart's last price
-    var defaultIV = 0.3
-    /// Phone: the chain shows the greeks instead of the prices.
-    var phoneGreeks = false
+final class OptionsDesk {
+    /// The desk in the core (AI control's builder commands name it too).
+    @ObservationIgnored nonisolated let id = UUID().uuidString
+    /// Everything but the table and the payoff chart; each is set only when it changed, so a hover redraws the chart alone.
+    private(set) var page = FinPage([:])
+    private(set) var chain: FinPage?
+    private(set) var payoff: FinPage?
+    var strategyWidth = LocalPrefs.shared.double("options.strategyWidth")
+    @ObservationIgnored weak var store: Store?
+    @ObservationIgnored private var loader: Task<Void, Never>?
+    @ObservationIgnored private var shown = false
 
-    var spot: Double { chain?.underlying ?? spotOverride ?? 0 }
-    /// Phones get their own, shorter column set (three a side fit the screen).
-    static let columnsKey = Platform.isPhone ? "options.columns.phone" : "options.columns"
-    static let defaultColumns = Platform.isPhone ? Defaults.optionColumnsPhone : Defaults.optionColumns
-    var columns: [OptionColumn] {
-        get {
-            if Platform.isPhone, phoneGreeks { return Defaults.optionColumnsPhoneGreeks }
-            return LocalPrefs.shared.strings(Self.columnsKey).compactMap(OptionColumn.init(rawValue:))
+    static let prefKeys = ["options.columns", "options.columns.phone", "options.strikes", "options.allStrikes", "options.twoSided", "options.strategyWidth"]
+
+    func open(_ symbol: String) {
+        shown = true
+        act("open", ["symbol": symbol, "phone": Platform.isPhone].merging(files) { $1 })
+    }
+
+    func close() {
+        act("close", files)
+        shown = false
+    }
+
+    /// Saved strategies as they are now, for the steps that change them.
+    func actOnSaved(_ op: String, _ args: [String: Any]) { act(op, args.merging(files) { $1 }) }
+
+    /// Settings, saved strategies or the strategy changed outside the window (AI control, undo, sync).
+    func refresh() {
+        strategyWidth = LocalPrefs.shared.double("options.strategyWidth")
+        if shown { act("", files) }
+    }
+
+    /// A step (options_desk.rs `act`) and its answer; what must be fetched follows in the background.
+    func act(_ op: String = "", _ args: [String: Any] = [:]) {
+        var a = args
+        a["desk"] = id
+        a["op"] = op
+        if chain != nil, let t = page.string("table") { a["have"] = t }
+        guard var r = RustCore.call("optionsDo", a) else { return }
+        if let p = r["prefs"] as? [String: Any] {
+            for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
+            strategyWidth = LocalPrefs.shared.double("options.strategyWidth")
         }
-        set { LocalPrefs.shared.set(newValue.map(\.rawValue), forKey: Self.columnsKey); colsVersion += 1 }
-    }
-    var strikeCount: Int {
-        get { _ = colsVersion; return LocalPrefs.shared.int("options.strikes") }
-        set { LocalPrefs.shared.set(newValue, forKey: "options.strikes"); colsVersion += 1 }
-    }
-    var allStrikes: Bool {
-        get { _ = colsVersion; return LocalPrefs.shared.bool("options.allStrikes") }
-        set { LocalPrefs.shared.set(newValue, forKey: "options.allStrikes"); colsVersion += 1 }
-    }
-    var twoSidedOnly: Bool {
-        get { _ = colsVersion; return LocalPrefs.shared.bool("options.twoSided") }
-        set { LocalPrefs.shared.set(newValue, forKey: "options.twoSided"); colsVersion += 1 }
-    }
-    var strategyWidth: Double {
-        get { _ = colsVersion; return LocalPrefs.shared.double("options.strategyWidth") }
-        set { LocalPrefs.shared.set(newValue, forKey: "options.strategyWidth"); colsVersion += 1 }
-    }
-    /// Increases with each chain request: an answer that arrives after a newer request is dropped.
-    var requestSeq = 0
-    private var colsVersion = 0
-    var evaluationDate: Date { Date().addingTimeInterval(daysForward * 86400) }
-
-    func analysis() -> StrategyAnalysis? {
-        guard !strategy.legs.isEmpty, spot > 0 else { return nil }
-        return strategy.analyze(spot: spot, date: evaluationDate, ivShift: ivShift, range: strategy.view.map { $0.lo...$0.hi })
+        if let t = r["strategies"] as? String { StrategiesFile.save(t) }
+        if let c = r["chain"] as? [String: Any] { chain = FinPage(c) } else if !(r["table"] is String) { chain = nil }
+        let p = r["payoff"] as? [String: Any]
+        if !same(p, payoff?.v) { payoff = p.map(FinPage.init) }
+        let symbol = r["chartSymbol"] as? String
+        for k in ["prefs", "strategies", "chain", "payoff", "chartSymbol"] { r[k] = nil }
+        if !same(r, page.v) { page = FinPage(r) }
+        if page.bool("load"), shown { load() }
+        if let symbol, let store, store.selectedSymbol != symbol { store.selectedSymbol = symbol }
     }
 
-    /// Sets the payoff zoom on the strategy, and on its saved copy (strategies.json) when it is a saved one.
-    func setPayoffView(_ v: PayoffView?) {
-        guard strategy.view != v else { return }
-        strategy.view = v
-        if let i = saved.firstIndex(where: { $0.id == strategy.id }) { saved[i].view = v; persistSoon() }
-    }
-    private var persistTask: Task<Void, Never>?
-    private func persistSoon() {
-        persistTask?.cancel()
-        persistTask = Task { try? await Task.sleep(for: .milliseconds(500)); if !Task.isCancelled { persist() } }
-    }
+    private func same(_ a: [String: Any]?, _ b: [String: Any]?) -> Bool { (a as NSDictionary?) == (b as NSDictionary?) }
 
-    func persist() { StrategiesFile.save(saved) }
-}
+    private var files: [String: Any] { ["prefs": LocalPrefs.shared.saved(Self.prefKeys), "strategies": StrategiesFile.text] }
 
-extension Store {
-    /// Loads the chain of the chart's symbol (or `symbol`) for an expiry.
-    func loadOptionChain(symbol: String? = nil, expiry: Date? = nil, force: Bool = false) async {
-        let o = options
-        guard let sym = symbol ?? selectedSymbol else { return }
-        o.requestSeq += 1
-        let seq = o.requestSeq
-        o.loading = true; o.error = nil
-        defer { if seq == o.requestSeq { o.loading = false } }
-        // The expiry asked for is the chosen one from now on: its pill is marked at once, and a refresh that starts
-        // while it loads asks for it too (a refresh used to ask for the old expiry and win, so the first click on a
-        // pill seemed to do nothing).
-        if let expiry { o.expiry = expiry }
-        if o.strategy.symbol != sym { o.strategy = OptionStrategy(symbol: sym); o.daysForward = 0; o.ivShift = 0 }
-        do {
-            let want = expiry ?? o.expiry.flatMap { e in o.chain?.symbol == sym ? e : nil }
-            let got = try await OptionsProvider.load(sym, expiry: want, reload: force)
-            // A newer request (another expiry clicked meanwhile) wins.
-            guard seq == o.requestSeq else { return }
-            switch got {
-            case .chain(let c):
-                o.chain = c; o.expiry = c.expiry; o.spotOverride = nil
-                o.strategy.model = c.model; o.strategy.multiplier = c.multiplier; o.strategy.rate = c.rate; o.strategy.yield = c.yield
-                if let v = c.atmIV { o.defaultIV = v }
-            case .futures(let spot, let iv, let rate, let multiplier):
-                o.chain = nil; o.spotOverride = spot; o.defaultIV = iv
-                o.strategy.model = .black76; o.strategy.multiplier = multiplier; o.strategy.rate = rate
-                o.error = OptionWords.w("noChain")
-            }
-        } catch {
-            guard seq == o.requestSeq else { return }
-            o.chain = nil; o.error = error.localizedDescription
+    private func load() {
+        guard loader == nil else { return }
+        let id = id
+        loader = Task {
+            var a = RustRoute.args(brokers: true)
+            a["desk"] = id
+            if let r = await RustData.reply("optionsLoad", a) { RustRoute.apply(r, brokers: true) }
+            loader = nil
+            act()
         }
     }
 
-    /// Adds a leg from the chain: buy at the ask, sell at the bid (the mid when that side is empty).
-    func addOptionLeg(_ c: OptionContract, quantity: Int) {
-        let o = options
-        o.strategy.legs = StrategyBuild.addingOptionLeg(o.strategy.legs, c, quantity: quantity, defaultIV: o.defaultIV)
-    }
+    // MARK: Undo, AI control
 
-    /// A leg priced by the model (futures, or a strike or expiry not in the loaded chain).
-    func addTheoreticalLeg(_ kind: LegKind, quantity: Int, strike: Double, expiry: Date, iv: Double? = nil) {
-        let o = options
-        o.strategy.legs = StrategyBuild.addingTheoreticalLeg(o.strategy, chain: o.chain, kind, quantity: quantity, strike: strike,
-                                                             expiry: expiry, iv: iv, spot: o.spot, defaultIV: o.defaultIV, now: Date())
-    }
-
-    /// Builds a preset around the money of the loaded chain (or the futures price).
-    func applyPreset(_ p: StrategyPreset, width: Int = 1) async {
-        let o = options
-        let sym = o.strategy.symbol.isEmpty ? (selectedSymbol ?? "") : o.strategy.symbol
-        var s = OptionStrategy(symbol: sym)
-        s.model = o.strategy.model; s.multiplier = o.strategy.multiplier; s.rate = o.strategy.rate; s.yield = o.strategy.yield
-        s.name = p.rawValue
-        o.strategy = s
-        var nextChain: OptionChain?
-        if let c = o.chain, let ne = StrategyBuild.laterExpiry(p, c) {
-            nextChain = try? await OptionsProvider.chain(sym, expiry: ne)
+    /// The strategy for an undo step, as JSON text.
+    var state: String {
+        get { RustCore.call("optionsState", ["desk": id]).flatMap(Self.json) ?? "null" }
+        set {
+            guard newValue != state else { return }
+            let v = try? JSONSerialization.jsonObject(with: Data(newValue.utf8), options: .fragmentsAllowed)
+            _ = RustCore.call("optionsState", ["desk": id, "set": v ?? NSNull()])
         }
-        o.strategy.legs = StrategyBuild.presetLegs(p, s, chain: o.chain, next: nextChain, spot: o.spot, defaultIV: o.defaultIV,
-                                                   width: width, now: Date())
     }
 
-    func saveStrategy(name: String) {
-        let o = options
-        var saved = o.saved
-        guard let s = StrategiesFile.save(o.strategy, name: name, created: Date(), id: UUID(), in: &saved) else { return }
-        o.saved = saved
-        o.strategy = s
-        o.persist()
+    /// The chain's settings, as JSON text.
+    static var prefs: String {
+        get { json(LocalPrefs.shared.saved(prefKeys)) ?? "{}" }
+        set {
+            guard newValue != prefs, let m = (try? JSONSerialization.jsonObject(with: Data(newValue.utf8))) as? [String: Any] else { return }
+            for k in prefKeys { LocalPrefs.shared.set(m[k], forKey: k) }
+        }
     }
 
-    func deleteStrategy(_ id: UUID) {
-        options.saved.removeAll { $0.id == id }; options.persist()
+    private static func json(_ v: [String: Any]) -> String? {
+        (try? JSONSerialization.data(withJSONObject: v, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) }
     }
-
-    func loadStrategy(_ s: OptionStrategy) async {
-        if selectedSymbol != s.symbol { selectedSymbol = s.symbol }
-        let exp = s.legs.filter { $0.kind != .underlying }.map(\.expiry).min()
-        await loadOptionChain(symbol: s.symbol, expiry: exp)
-        options.strategy = s
-    }
-}
-
-/// The strategy builder's logic: legs from the chain or the model, presets, strike lists (options_view.rs). Without an
-/// answer from the core the legs stay as they were. "Same expiry" is the core's: the same New York day.
-enum StrategyBuild {
-    /// A contract as swift_options.rs reads it: right, strike, expiry, bid, ask, last, source IV, IV, greeks, theo,
-    /// change, volume, open interest.
-    static func contractRow(_ c: OptionContract) -> [Any] {
-        let g: Any = c.greeks.map { [RustCore.hex($0.delta), RustCore.hex($0.gamma), RustCore.hex($0.theta), RustCore.hex($0.vega), RustCore.hex($0.rho)] } ?? NSNull()
-        let o: (Double?) -> Any = { $0.map(RustCore.hex) ?? NSNull() }
-        let i: (Int?) -> Any = { $0.map { $0 as Any } ?? NSNull() }
-        return [c.right == .call ? "C" : "P", RustCore.hex(c.strike), RustCore.hex(c.expiry.timeIntervalSince1970), o(c.bid), o(c.ask), o(c.last),
-                o(c.sourceIV), o(c.iv), g, o(c.theo), o(c.change), i(c.volume), i(c.openInterest)]
-    }
-
-    static func chainJSON(_ c: OptionChain?) -> Any {
-        guard let c else { return NSNull() }
-        var d: [String: Any] = ["symbol": c.symbol, "underlying": RustCore.hex(c.underlying), "expiry": RustCore.hex(c.expiry.timeIntervalSince1970)]
-        d["expiries"] = c.expiries.map { RustCore.hex($0.timeIntervalSince1970) }
-        d["calls"] = c.calls.map(contractRow)
-        d["puts"] = c.puts.map(contractRow)
-        d["rate"] = RustCore.hex(c.rate); d["yield"] = RustCore.hex(c.yield)
-        d["model"] = c.model.rawValue; d["multiplier"] = RustCore.hex(c.multiplier)
-        return d
-    }
-
-    private static func leg(_ v: Any?) -> OptionLeg? {
-        guard let d = v as? [String: Any], let kind = (d["kind"] as? String).flatMap(LegKind.init(rawValue:)), let q = d["q"] as? Int,
-              let k = RustCore.num(d["k"]), let e = RustCore.num(d["e"]), let p = RustCore.num(d["p"]), let iv = RustCore.num(d["iv"]) else { return nil }
-        return OptionLeg(kind: kind, quantity: q, strike: k, expiry: Date(timeIntervalSince1970: e), price: p, iv: iv)
-    }
-
-    private static func legs(_ v: Any?) -> [OptionLeg]? {
-        guard let list = v as? [Any] else { return nil }
-        let out = list.compactMap(leg)
-        return out.count == list.count ? out : nil
-    }
-
-    /// The core's legs after an edit, keeping the ids of the legs that were there.
-    private static func edited(_ r: [String: Any]?, _ old: [OptionLeg]) -> [OptionLeg] {
-        guard let r, var out = legs(r["legs"]), let e = r["edit"] as? [Any], let what = e.first as? String else { return old }
-        var ids = old.map(\.id)
-        if what == "removed", let i = e.last as? Int, ids.indices.contains(i) { ids.remove(at: i) }
-        for i in out.indices where i < ids.count { out[i].id = ids[i] }
-        return out
-    }
-
-    static func addingOptionLeg(_ legs0: [OptionLeg], _ c: OptionContract, quantity: Int, defaultIV: Double) -> [OptionLeg] {
-        var s = OptionStrategy(symbol: "")
-        s.legs = legs0
-        let a: [String: Any] = ["strategy": RustCore.strategyJSON(s), "contract": contractRow(c), "q": quantity, "iv": RustCore.hex(defaultIV)]
-        return edited(RustCore.call("optAddLeg", a), legs0)
-    }
-
-    static func addingTheoreticalLeg(_ s: OptionStrategy, chain: OptionChain?, _ kind: LegKind, quantity: Int, strike: Double, expiry: Date,
-                                     iv: Double?, spot: Double, defaultIV: Double, now: Date) -> [OptionLeg] {
-        var a: [String: Any] = ["strategy": RustCore.strategyJSON(s), "chain": chainJSON(chain), "kind": kind.rawValue, "q": quantity]
-        a["k"] = RustCore.hex(strike); a["e"] = RustCore.hex(expiry.timeIntervalSince1970)
-        a["iv"] = iv.map(RustCore.hex) ?? NSNull()
-        a["spot"] = RustCore.hex(spot); a["div"] = RustCore.hex(defaultIV)
-        a["t"] = RustCore.hex(now.timeIntervalSince1970)
-        return edited(RustCore.call("optTheoLeg", a), s.legs)
-    }
-
-    /// The expiry a preset's later legs (calendars, diagonals) use: two after the chain's (the last when fewer).
-    static func laterExpiry(_ p: StrategyPreset, _ c: OptionChain) -> Date? {
-        guard p.shape.contains(where: { $0.3 }) else { return nil }
-        let r = RustCore.call("optLater", ["name": p.rawValue, "chain": chainJSON(c)])
-        return RustCore.num(r?["r"]).map { Date(timeIntervalSince1970: $0) }
-    }
-
-    /// The legs of preset `p` around the money (`s`: the new strategy's pricing settings, no legs).
-    static func presetLegs(_ p: StrategyPreset, _ s: OptionStrategy, chain: OptionChain?, next: OptionChain?, spot: Double,
-                           defaultIV: Double, width: Int, now: Date) -> [OptionLeg] {
-        var a: [String: Any] = ["name": p.rawValue, "strategy": RustCore.strategyJSON(s), "chain": chainJSON(chain), "next": chainJSON(next)]
-        a["spot"] = RustCore.hex(spot); a["div"] = RustCore.hex(defaultIV); a["width"] = width
-        a["t"] = RustCore.hex(now.timeIntervalSince1970)
-        return legs(RustCore.call("optPresetLegs", a)?["legs"]) ?? s.legs
-    }
-
-    /// Round strikes around `k` for a leg without a chain (futures).
-    static func roundStrikes(around k: Double, spot: Double) -> [Double] {
-        let r = RustCore.call("optNum", ["op": "roundStrikes", "k": RustCore.hex(k), "spot": RustCore.hex(spot)])
-        return RustCore.dec(r?["r"]) ?? []
-    }
-
-    /// Leg `l` moved to strike `k`: the chain's fill when it lists that contract, else the model's price.
-    static func settingStrike(_ l: OptionLeg, _ k: Double, _ s0: OptionStrategy, chain: OptionChain?, spot: Double, now: Date) -> OptionLeg {
-        var s = s0
-        s.legs = [l]
-        var a: [String: Any] = ["strategy": RustCore.strategyJSON(s), "k": RustCore.hex(k), "chain": chainJSON(chain), "spot": RustCore.hex(spot)]
-        a["t"] = RustCore.hex(now.timeIntervalSince1970)
-        guard var out = leg(RustCore.call("optSetStrike", a)?["leg"]) else { return l }
-        out.id = l.id
-        return out
-    }
-
-    /// A leg's quantity after the − / + buttons: steps of 100 shares or 1 contract, skipping 0.
-    static func bumped(_ quantity: Int, _ kind: LegKind, by d: Int) -> Int {
-        (RustCore.call("optNum", ["op": "bump", "q": quantity, "kind": kind.rawValue, "d": d])?["r"] as? Int) ?? quantity
-    }
-
-    /// Where "Add Leg" puts an at-the-money leg: the chain's ATM strike (round ~1% steps without one) and expiry.
-    static func atmTarget(_ kind: LegKind, chain: OptionChain?, _ s: OptionStrategy, spot: Double, now: Date) -> (strike: Double, expiry: Date) {
-        let a: [String: Any] = ["kind": kind.rawValue, "chain": chainJSON(chain), "strategy": RustCore.strategyJSON(s), "spot": RustCore.hex(spot),
-                                "t": RustCore.hex(now.timeIntervalSince1970)]
-        let r = RustCore.call("optAtm", a)
-        let e = RustCore.num(r?["e"]) ?? now.addingTimeInterval(30 * 86400).timeIntervalSince1970
-        return (RustCore.num(r?["k"]) ?? spot, Date(timeIntervalSince1970: e))
-    }
-}
-
-/// Expiry dates as shown and passed around: YYYY-MM-DD in New York time, and days left.
-enum OptionDays {
-    static let nyDay: DateFormatter = {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "America/New_York"); return f
-    }()
-
-    static func day(_ d: Date) -> String { RustCore.optionDays("day", d) as? String ?? nyDay.string(from: d) }
-    static func dteValue(_ d: Date) -> Double { d.timeIntervalSinceNow / 86400 }
-    /// Days to expiry: calendar days from today to the expiry date, both in New York time (Dec 12 → Jan 8 is 27).
-    static func dte(_ d: Date, from now: Date = Date()) -> Int { (RustCore.optionDays("dte", d, now: now) as? NSNumber)?.intValue ?? 0 }
-    /// "Jan 8 '27": the expiry as shown in the app (always with the year, so contracts a year apart don't look alike).
-    static func label(_ d: Date) -> String { RustCore.optionDays("label", d) as? String ?? day(d) }
-    static func year(_ d: Date) -> Int { (RustCore.optionDays("year", d) as? NSNumber)?.intValue ?? 0 }
-    /// "Same expiry": the same New York calendar day (the core's rule on every platform, whatever the device's zone).
-    static func sameDay(_ a: Date, _ b: Date) -> Bool { day(a) == day(b) }
 }

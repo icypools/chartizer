@@ -186,7 +186,7 @@ Desktop "options-agent-built" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "option
 Desktop "options-saved-menu" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_SAVED = "1" }
 if (-not ((Get-Content "$env:APPDATA\Chartizer\strategies.json" -Raw) -match 'Test spread')) { Write-Host "::error::strategy not saved"; $script:failed = $true }
 Remove-Item "$env:APPDATA\Chartizer\strategies.json" -ErrorAction SilentlyContinue
-Desktop "options-payoff-zoomed" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron Condor"; CHARTIZER_PAYOFF_ZOOM = "5" }
+Desktop "options-payoff-zoomed" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron Condor"; CHARTIZER_PAYOFF_ZOOM = "0.6" }
 # A panel's title switches the symbol: the switcher open over Financials.
 Desktop "panel-switcher" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "financials"; CHARTIZER_PANEL_SWITCH = "1" }
 Desktop "options-condor-dark" @{ CHARTIZER_DEMO = "1"; CHARTIZER_POPUP = "options"; CHARTIZER_OPTIONS_PRESET = "Iron Condor"; CHARTIZER_DARK = "1" }

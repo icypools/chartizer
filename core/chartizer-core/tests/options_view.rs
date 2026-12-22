@@ -44,7 +44,7 @@ fn demo_chain_is_realistic() {
 #[test]
 fn chain_json_rows() {
     let c = ov::demo("SPY", None, NOW);
-    let v = ov::chain(&c, &ChainOptions::default(), None, NOW);
+    let v = ov::chain(&c, &ChainOptions::default(), None, false, false, None, NOW);
     let rows = v["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 31, "±15 strikes");
     let atm = v["atmIndex"].as_u64().unwrap() as usize;
@@ -54,23 +54,29 @@ fn chain_json_rows() {
     // The spot line sits between the last strike below and the first above.
     let spot = v["spotIndex"].as_u64().unwrap() as usize;
     assert!(rows[spot - 1]["strike"].as_f64().unwrap() < c.underlying && rows[spot]["strike"].as_f64().unwrap() >= c.underlying);
-    assert_eq!(rows[0]["callItm"], true);
-    assert_eq!(rows[0]["putItm"], false);
-    assert_eq!(rows[30]["putItm"], true);
+    assert_eq!(rows[0]["call"]["itm"], true);
+    assert_eq!(rows[0]["put"]["itm"], false);
+    assert_eq!(rows[30]["put"]["itm"], true);
+    let q = c.call(c.atm_strike().unwrap()).unwrap();
     let cell = &rows[atm]["call"];
-    assert!(cell["text"]["iv"].as_str().unwrap().ends_with('%'));
-    assert_eq!(cell["text"]["bid"].as_str().unwrap(), format!("{:.2}", cell["bid"].as_f64().unwrap()));
-    let cols: Vec<&str> = v["columns"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap()).collect();
-    assert_eq!(cols, ov::DEFAULT_COLUMNS);
+    let titles: Vec<&str> = v["columns"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+    let at = |t: &str| titles.iter().position(|x| *x == t).unwrap();
+    assert_eq!(titles.len(), ov::DEFAULT_COLUMNS.len());
+    assert!(cell["text"][at("IV")].as_str().unwrap().ends_with('%'));
+    let (bid, ask) = (at("Bid"), at("Ask"));
+    assert_eq!(cell["text"][bid], format!("{:.2}", q.bid.unwrap()));
+    assert_eq!((v["columns"][bid]["tap"].as_i64(), v["columns"][ask]["tap"].as_i64()), (Some(-1), Some(1)));
+    assert_eq!(cell["hint"][ask], format!("Buy 1 call at {:.2}", q.ask.unwrap()));
     assert_eq!(v["expiries"].as_array().unwrap().iter().filter(|e| e["selected"] == true).count(), 1);
-    assert!(v["expiry"]["label"].as_str().unwrap().contains(" '2"));
-    assert_eq!(v["title"], "SPY Options");
+    assert!(v["expiryLabel"].as_str().unwrap().contains(" '2"));
+    // The year is marked once, where it turns.
+    assert_eq!(v["expiries"].as_array().unwrap().iter().filter(|e| e["newYear"] == "2027").count(), 1);
     // All strikes, and columns without data dropped.
     let mut c2 = c.clone();
     c2.calls.iter_mut().chain(c2.puts.iter_mut()).for_each(|q| q.volume = None);
-    let v2 = ov::chain(&c2, &ChainOptions { all_strikes: true, ..Default::default() }, None, NOW);
+    let v2 = ov::chain(&c2, &ChainOptions { all_strikes: true, ..Default::default() }, None, false, false, None, NOW);
     assert_eq!(v2["rows"].as_array().unwrap().len(), c.strikes().len());
-    assert!(!v2["columns"].as_array().unwrap().iter().any(|c| c["key"] == "volume"));
+    assert!(!v2["columns"].as_array().unwrap().iter().any(|c| c["title"] == "Volume"));
 }
 
 #[test]
@@ -79,17 +85,17 @@ fn chain_two_sided_and_strategy_marks() {
     // A strike listed with a call only is hidden while enough two-sided strikes remain.
     let k = c.calls.last().unwrap().strike;
     c.puts.retain(|p| p.strike != k);
-    let all = ov::chain(&c, &ChainOptions { all_strikes: true, ..Default::default() }, None, NOW);
+    let all = ov::chain(&c, &ChainOptions { all_strikes: true, ..Default::default() }, None, false, false, None, NOW);
     assert!(!all["rows"].as_array().unwrap().iter().any(|r| r["strike"].as_f64() == Some(k)));
-    let one = ov::chain(&c, &ChainOptions { all_strikes: true, two_sided_only: false, ..Default::default() }, None, NOW);
+    let one = ov::chain(&c, &ChainOptions { all_strikes: true, two_sided_only: false, ..Default::default() }, None, false, false, None, NOW);
     let last = one["rows"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["strike"].as_f64(), Some(k));
     assert!(last["put"].is_null());
     let s = ov::build_preset(presets::named("Long Straddle").unwrap(), &c, None, 1, NOW);
-    let v = ov::chain(&c, &ChainOptions::default(), Some(&s), NOW);
+    let v = ov::chain(&c, &ChainOptions::default(), Some(&s), false, false, None, NOW);
     let row = &v["rows"][v["atmIndex"].as_u64().unwrap() as usize];
-    assert_eq!(row["call"]["inStrategy"], true);
-    assert_eq!(row["put"]["inStrategy"], true);
+    assert_eq!(row["call"]["held"], true);
+    assert_eq!(row["put"]["held"], true);
 }
 
 #[test]
@@ -140,8 +146,8 @@ fn preset_shapes() {
     assert_eq!(cc.legs[0].strike, c.underlying);
 
     let st = build("Long Straddle");
-    let v = ov::strategy_json(&st);
-    assert_eq!(v["legs"][0]["kind"], "C");
+    let v = ov::strategy_view(&st, &ov::Desk::of(&c, NOW), &ChainOptions::default());
+    assert_eq!(v["legs"][0]["kindName"], "Call");
     assert_eq!(v["legs"][1]["kindName"], "Put");
     assert_eq!(v["legs"][0]["quantityText"], "+1");
     // Without the later chain, a calendar's back leg is priced by the model 28 days out.
@@ -150,41 +156,16 @@ fn preset_shapes() {
 }
 
 #[test]
-fn legs_from_json() {
-    let c = ov::demo("SPY", None, NOW);
-    let atm = c.atm_strike().unwrap();
-    let legs = json!([
-        {"kind": "C", "quantity": 1, "strike": atm},
-        {"kind": "call", "qty": -1, "strike": atm + 20.0, "price": 1.5, "iv": 0.2},
-        {"kind": "P", "quantity": 1, "strike": atm, "expiry": oc::day(c.expiries[c.expiries.len() - 1])},
-        {"kind": "U", "quantity": 100},
-    ]);
-    let s = ov::strategy_from_legs(&legs, &c, Some("Mine"), NOW);
-    assert_eq!(s.name, "Mine");
-    assert_eq!(s.legs.len(), 4);
-    assert_eq!(s.legs[0].price, c.call(atm).unwrap().ask.unwrap());
-    assert_eq!((s.legs[1].price, s.legs[1].iv), (1.5, 0.2));
-    assert!(oc::same_day(s.legs[2].expiry, *c.expiries.last().unwrap()));
-    assert!(s.legs[2].price > c.put(atm).unwrap().mid().unwrap(), "a later put costs more");
-    assert_eq!(s.legs[3].strike, c.underlying);
-    assert_eq!(s.multiplier, 100.0);
-}
-
-#[test]
 fn payoff_stats_and_draw_list() {
     let c = ov::demo("SPY", None, NOW);
     let s = ov::build_preset(presets::named("Long Straddle").unwrap(), &c, None, 1, NOW);
     let (v, ops) = ov::payoff(&s, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, Some(200.0));
-    assert_eq!(v["costLabel"], "Net Debit");
-    assert!(v["costText"].as_str().unwrap().starts_with('$'));
-    assert_eq!(v["maxProfitText"], "Unlimited");
-    assert!(v["maxLossText"].as_str().unwrap().starts_with("−$"));
-    assert_eq!(v["breakevens"].as_array().unwrap().len(), 2);
-    let be: Vec<f64> = v["breakevens"].as_array().unwrap().iter().map(|b| b.as_f64().unwrap()).collect();
-    assert!(be[0] < c.underlying && be[1] > c.underlying);
+    let row = |v: &serde_json::Value, t: &str| v["rows"].as_array().unwrap().iter().find(|r| r[0] == t).map(|r| r[1].as_str().unwrap().to_string());
+    assert!(row(&v, "Net Debit").unwrap().starts_with('$'), "{v}");
+    assert_eq!(row(&v, "Max Profit").unwrap(), "Unlimited");
+    assert!(row(&v, "Max Loss").unwrap().starts_with("−$"));
     assert_eq!(v["dateLabel"], "Today");
     assert!(v["maxDays"].as_i64().unwrap() > 20);
-    assert!(v["probProfit"].as_f64().unwrap() > 0.1 && v["probProfit"].as_f64().unwrap() < 0.7);
     assert!(v["note"].as_str().unwrap().contains("Black-Scholes at 4.00%"));
     assert_eq!(v["rows"].as_array().unwrap().len(), 10);
     let t = texts(&ops);
@@ -200,13 +181,12 @@ fn payoff_stats_and_draw_list() {
 
     // Later date and IV shift move the "on date" curve; the credit spread reports a credit.
     let (v2, _) = ov::payoff(&s, c.underlying, NOW, NOW + 10.0 * 86400.0, 0.2, 420.0, 250.0, true, None);
-    assert_eq!(v2["daysForward"], 10.0);
+    assert_eq!(v2["days"], 10.0);
     assert_eq!(v2["ivShiftText"], "+20%");
     assert_ne!(v2["dateLabel"], "Today");
     let bp = ov::build_preset(presets::named("Bull Put Spread (Credit)").unwrap(), &c, None, 1, NOW);
     let (v3, _) = ov::payoff(&bp, c.underlying, NOW, NOW, 0.0, 420.0, 250.0, false, None);
-    assert_eq!(v3["costLabel"], "Net Credit");
-    assert!(v3["maxProfit"].as_f64().unwrap() > 0.0 && v3["maxLoss"].as_f64().unwrap() < 0.0);
+    assert!(row(&v3, "Net Credit").is_some());
 }
 
 #[test]
@@ -432,9 +412,7 @@ fn edits_from_the_window() {
     go(&mut s, json!({"op": "price", "i": 0, "v": 2.5}));
     go(&mut s, json!({"op": "iv", "i": 0, "v": 40.0}));
     assert_eq!((s.legs[0].price, s.legs[0].iv), (2.5, 0.4));
-    // What the window sends back is the same strategy; its menus point at the leg's strike and expiry.
-    let again = ov::strategy_from(&ov::strategy_state(&s)["legs"], &d, Some("Strategy"));
-    assert_eq!(again.legs, s.legs);
+    // The leg's menus point at its strike and expiry.
     let v = ov::strategy_view(&s, &d, &ov::ChainOptions::default());
     let l = &v["legs"][0];
     assert_eq!(l["strikes"][l["strikeIndex"].as_u64().unwrap() as usize][0], atm + 5.0);
@@ -446,7 +424,7 @@ fn edits_from_the_window() {
     go(&mut s, json!({"op": "remove", "i": 0}));
     assert_eq!(s.legs.len(), 1);
     go(&mut s, json!({"op": "clear"}));
-    assert!(s.legs.is_empty() && ov::strategy_state(&s).is_null());
+    assert!(s.legs.is_empty());
 }
 
 #[test]
@@ -470,4 +448,86 @@ fn phone_columns_spread_over_a_wide_screen() {
     let fit = |w, fill| chartizer_core::options_view::fit_scale(&cols, w, fill);
     assert_eq!((fit(669.0, false), fit(200.0, true), fit(0.0, true)), (1.0, 0.7, 1.0));
     assert!(fit(669.0, true) > 1.5 && fit(402.0, true) == fit(402.0, false));
+}
+
+/// The window's state: opening, loading, stale answers, legs, settings, the payoff's zoom and saved strategies.
+#[test]
+fn the_options_desk() {
+    use chartizer_core::options_desk::{Loaded, OptionsDesk};
+    let mut d = OptionsDesk::default();
+    let id = || "0F8FAD5B-D9CB-469F-A165-70867728950E".to_string();
+    let load = |d: &mut OptionsDesk| {
+        while let Some(w) = d.wants() {
+            let c = ov::demo(&w.symbol, w.expiry, NOW);
+            let next = w.preset.as_deref().and_then(presets::named).and_then(|p| ov::later_expiry(p, &c)).map(|e| Box::new(ov::demo(&w.symbol, Some(e), NOW)));
+            assert!(d.took(&w, Ok(Loaded::Chain(Box::new(c), next)), NOW));
+        }
+    };
+    let go = |d: &mut OptionsDesk, v: serde_json::Value| d.act(&v, NOW, id);
+    go(&mut d, json!({"op": "open", "symbol": "SPY", "w": 420, "h": 250, "prefs": "{\"options.strikes\": 4}", "strategies": ""}));
+    let v = d.view(None, NOW);
+    assert_eq!((v["load"].as_bool(), v["title"].as_str(), v["chain"].is_null()), (Some(true), Some("SPY Options"), true));
+    // An answer to an older question is dropped.
+    let old = d.wants().unwrap();
+    go(&mut d, json!({"op": "reload"}));
+    assert!(!d.took(&old, Err("late".into()), NOW));
+    load(&mut d);
+    let v = d.view(None, NOW);
+    assert_eq!((v["load"].as_bool(), v["chain"]["rows"].as_array().unwrap().len()), (Some(false), 9));
+    // The table comes along only when it changed.
+    let key = v["table"].as_str().unwrap().to_string();
+    assert!(d.view(Some(&key), NOW)["chain"].is_null());
+    // Settings answer what to save; the strikes stop at their limits.
+    for _ in 0..3 {
+        go(&mut d, json!({"op": "strikes", "d": -1}));
+    }
+    let v = d.view(Some(&key), NOW);
+    assert_eq!((v["settings"]["canFewer"].as_bool(), v["settings"]["strikesText"].as_str(), v["chain"]["rows"].as_array().unwrap().len()), (Some(false), Some("±3 Strikes"), 7));
+    assert_eq!(go(&mut d, json!({"op": "column", "key": "delta", "on": false}))["prefs"]["options.columns"].as_array().unwrap().iter().filter(|k| *k == "delta").count(), 0);
+    assert!(go(&mut d, json!({"op": "resetChain"}))["prefs"]["options.strikes"].is_null());
+    // A calendar waits for the later expiry's chain.
+    go(&mut d, json!({"op": "preset", "name": "Call Calendar"}));
+    assert!(d.strategy.legs.is_empty() && d.wants().is_some());
+    load(&mut d);
+    assert!(d.strategy.legs[1].expiry > d.strategy.legs[0].expiry);
+    go(&mut d, json!({"op": "preset", "name": "Iron Condor"}));
+    assert_eq!((d.strategy.legs.len(), d.wants().is_none()), (4, true));
+    // Another expiry is marked at once, while its chain loads.
+    let later = d.chain.as_ref().unwrap().expiries.last().copied().unwrap();
+    go(&mut d, json!({"op": "expiry", "t": later}));
+    let v = d.view(None, NOW);
+    assert_eq!((v["load"].as_bool(), v["chain"]["expiries"].as_array().unwrap().last().unwrap()["selected"].as_bool()), (Some(true), Some(true)));
+    load(&mut d);
+    // A price typed with a comma.
+    go(&mut d, json!({"op": "price", "i": 0, "v": "1,25"}));
+    assert_eq!(d.strategy.legs[0].price, 1.25);
+    go(&mut d, json!({"op": "price", "i": 0, "v": "abc"}));
+    assert_eq!(d.strategy.legs[0].price, 1.25);
+    // Saved, zoomed (in the plot, then along the P&L axis), closed: the zoom is saved with it.
+    let t = go(&mut d, json!({"op": "save", "name": "Mine", "strategies": ""}))["strategies"].as_str().unwrap().to_string();
+    assert_eq!(d.view(None, NOW)["saved"].as_array().unwrap().len(), 1);
+    go(&mut d, json!({"op": "payoffDown", "x": 200, "y": 100}));
+    go(&mut d, json!({"op": "payoffDrag", "x": 201, "y": 100}));
+    assert!(d.strategy.view.is_none(), "a click isn't a drag");
+    go(&mut d, json!({"op": "payoffDrag", "x": 150, "y": 100}));
+    go(&mut d, json!({"op": "payoffUp"}));
+    let lo = d.strategy.view.unwrap().lo;
+    go(&mut d, json!({"op": "payoffDown", "x": 10, "y": 100}));
+    go(&mut d, json!({"op": "payoffDrag", "x": 10, "y": 60}));
+    let z = d.strategy.view.unwrap();
+    assert!(z.pnl_lo.is_some() && (z.lo - lo).abs() < 1e-9);
+    let t = go(&mut d, json!({"op": "close", "strategies": t}))["strategies"].as_str().unwrap().to_string();
+    let saved = chartizer_core::strategies::parse(&t).unwrap();
+    assert_eq!(saved[0].view, Some(z));
+    // An undo step puts it all back; a saved strategy of another symbol moves the chart there.
+    let step = d.snapshot();
+    go(&mut d, json!({"op": "open", "symbol": "QQQ"}));
+    assert!(d.strategy.legs.is_empty());
+    let out = go(&mut d, json!({"op": "load", "id": saved[0].id, "strategies": t}));
+    assert_eq!((out["chartSymbol"].as_str(), d.strategy.legs.len()), (Some("SPY"), 4));
+    d.restore(&step);
+    assert_eq!(d.snapshot(), step);
+    // Without a strategy nothing is saved.
+    go(&mut d, json!({"op": "clear"}));
+    assert!(go(&mut d, json!({"op": "save", "name": "Empty", "strategies": t}))["failed"].is_string());
 }

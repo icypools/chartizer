@@ -215,6 +215,7 @@ pub(crate) fn state_json(state: &Shared) -> Value {
         "layouts": st.grid.layouts.text(),
         "portfolios": crate::portfolios::read(),
         "strategies": crate::user_read(config_dir().join("strategies.json")).unwrap_or_default(),
+        "desk": crate::windows::key(state).to_string(),
         "demo": env("CHARTIZER_DEMO").is_some(),
         "symbol": st.s.symbol,
         "interval": st.s.interval.name(),
@@ -457,7 +458,9 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     }
     // The options builder's commands show the Options window, as on the Mac.
     if ch["panel"] == "options" {
-        crate::options::show_builder(ui);
+        crate::options::show_builder(state, ui);
+    } else if ch["options"] == true {
+        crate::options::refresh();
     }
     if ch["chart"] == true {
         crate::settings::save(state);

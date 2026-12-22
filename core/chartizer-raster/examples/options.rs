@@ -18,7 +18,6 @@ fn main() {
     let (w, h) = (420.0, 250.0);
     let (stats, ops) = ov::payoff(&s, c.underlying, now, now + 10.0 * 86400.0, 0.0, w, h, dark, Some(260.0));
     println!("{}", serde_json::to_string_pretty(&stats["rows"]).unwrap());
-    println!("breakevens {}", stats["breakevensText"]);
     let bg = Op::Fill { path: vec![Seg::Rect(Rect { x: 0.0, y: 0.0, w, h })], color: Rgba::hex(if dark { "#131722" } else { "#FFFFFF" }) };
     let mut p = Painter::new(w, h, 2.0, &font, None);
     p.paint(&[bg]);

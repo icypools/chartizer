@@ -28,12 +28,13 @@ final class LiveTests: XCTestCase {
     func testSessionFetches() async throws {
         let f = try await FinancialsProvider.shared.load("AAPL")
         XCTAssertGreaterThan(f.marketCap ?? 0, 1e11)
-        for s in ["AAPL", "COINBASE:BTCUSD"] {
-            guard case .chain(let c) = try await OptionsProvider.load(s, expiry: nil) else { return XCTFail(s) }
-            XCTAssertFalse(c.calls.isEmpty, s)
+        for s in ["AAPL", "COINBASE:BTCUSD", "CL1!"] {
+            _ = RustCore.call("optionsDo", ["desk": s, "op": "open", "symbol": s])
+            _ = await RustData.reply("optionsLoad", ["desk": s])
+            let v = FinPage(try XCTUnwrap(RustCore.call("optionsDo", ["desk": s])))
+            XCTAssertFalse(v.bool("load"), s)
+            XCTAssertEqual(v.string("table") == nil, s == "CL1!", "\(s): \(v.string("note") ?? "")")
         }
-        guard case .futures(_, _, _, let multiplier) = try await OptionsProvider.load("CL1!", expiry: nil) else { return XCTFail("a future") }
-        XCTAssertEqual(multiplier, 1000)
         let curve = await CurveProvider.shared.load(try XCTUnwrap(CurveSpec.of("CL1!")))
         XCTAssertGreaterThan(curve.count, 6)
         let hits = await SearchHit.online("apple")

@@ -11,7 +11,6 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chartizer_core::futures::{self, Now};
 use chartizer_core::indicators::{MaKind, PriceSource, Study, StudyKind, StudyOutput, StudyStyle};
-use chartizer_core::options::{LegKind, OptionLeg, OptionModel, OptionStrategy};
 use chartizer_core::{symbols as sm, vwap, Bar, Interval};
 use chrono_tz::Tz;
 use serde_json::{json, Value};
@@ -36,7 +35,6 @@ fn dispatch(f: &str, v: &Value) -> R {
             let k = MaKind::from_name(st(&v["kind"])).ok_or("kind")?;
             Ok(json!({ "out": enc(&k.compute(&dec(&v["x"])?, usize_of(&v["n"])?, &dec(&v["volume"])?)) }))
         }
-        "analyze" => analyze(v),
         // show_event_card: the bubble meant among the chart's (control::event_card, as Linux and Windows pick it).
         "eventCard" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
@@ -53,7 +51,7 @@ fn dispatch(f: &str, v: &Value) -> R {
             "value": r.bars.last().map(|b| b.close), "weights": r.weights.last(), "pnl": r.pnl, "fxRates": r.fx_rates,
             "startedAt": r.started_at, "rebalances": r.rebalances.len() })) })),
         "symbol" => symbol(v),
-        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_options::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
+        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
     }
 }
 
@@ -181,50 +179,6 @@ pub(crate) fn output_json(o: &StudyOutput) -> Value {
 // MARK: - Formulas
 
 // MARK: - Options
-
-/// `{"strategy":{"legs":[{"kind","q","k","e","p","iv"}],"multiplier","model","rate","yield"},"spot","date","shift",
-/// "range"?:[lo,hi],"points"}` → OptionStrategy::analyze.
-fn analyze(v: &Value) -> R {
-    let stg = strategy_from(&v["strategy"])?;
-    let range = match v["range"].as_array() {
-        Some(r) if r.len() == 2 => Some((num(&r[0])?, num(&r[1])?)),
-        _ => None,
-    };
-    let a = stg.analyze(num(&v["spot"])?, num(&v["date"])?, num(&v["shift"])?, range, usize_of(&v["points"])?);
-    let g = a.greeks;
-    Ok(json!({
-        "cost": hex(a.cost), "maxProfit": opt_hex(a.max_profit), "maxLoss": opt_hex(a.max_loss),
-        "breakevens": enc(&a.breakevens), "pop": opt_hex(a.prob_profit),
-        "greeks": [hex(g.delta), hex(g.gamma), hex(g.theta), hex(g.vega), hex(g.rho)], "expiry": opt_hex(a.expiry),
-        "prices": enc(&a.prices), "atExpiry": enc(&a.at_expiry), "atDate": enc(&a.at_date),
-        "rows": chartizer_core::options_view::stat_rows(&a), "note": chartizer_core::options_view::stats_note(&stg),
-    }))
-}
-
-/// `{"legs":[{"kind","q","k","e","p","iv"}],"multiplier","model","rate","yield"}`.
-pub(crate) fn strategy_from(s: &Value) -> Result<OptionStrategy, String> {
-    let mut stg = OptionStrategy::new("");
-    stg.multiplier = num(&s["multiplier"])?;
-    stg.model = if st(&s["model"]) == "black76" { OptionModel::Black76 } else { OptionModel::Bsm };
-    stg.rate = num(&s["rate"])?;
-    stg.yield_ = num(&s["yield"])?;
-    stg.legs = s["legs"]
-        .as_array()
-        .ok_or("legs")?
-        .iter()
-        .map(|l| {
-            Ok(OptionLeg {
-                kind: LegKind::from_code(st(&l["kind"])).ok_or("leg kind")?,
-                quantity: int(&l["q"])?,
-                strike: num(&l["k"])?,
-                expiry: num(&l["e"])?,
-                price: num(&l["p"])?,
-                iv: num(&l["iv"])?,
-            })
-        })
-        .collect::<Result<_, String>>()?;
-    Ok(stg)
-}
 
 // MARK: - Symbols
 

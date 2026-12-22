@@ -151,46 +151,6 @@ pub extern "C" fn cz_swift_call(json: *const c_char) -> *mut c_char {
     string_out(&swift_call::call(&v).to_string())
 }
 
-// MARK: - Payoff chart (per frame)
-
-/// The payoff chart's P&L range (options_view::pnl_range) into `out` (2): the view's when `has_view`, else fitted
-/// to the curves.
-#[no_mangle]
-pub extern "C" fn cz_payoff_range(at_expiry: *const f64, n_exp: usize, at_date: *const f64, n_date: usize, has_view: i32, pnl_lo: f64, pnl_hi: f64, out: *mut f64) {
-    if out.is_null() {
-        return;
-    }
-    let r = catch_unwind(AssertUnwindSafe(|| {
-        let v = chartizer_core::options::PayoffView { lo: 0.0, hi: 1.0, pnl_lo: Some(pnl_lo), pnl_hi: Some(pnl_hi) };
-        chartizer_core::options_view::pnl_range_of(slice(at_expiry, n_exp), slice(at_date, n_date), (has_view != 0).then_some(&v))
-    }))
-    .unwrap_or((-1.0, 1.0));
-    unsafe { std::slice::from_raw_parts_mut(out, 2).copy_from_slice(&[r.0, r.1]) };
-}
-
-/// The payoff chart's round ticks (options_view::payoff_ticks): one per line, the value's bits in hex, a tab and the
-/// label; the P&L ticks, a line "|", then the price ticks. Freed with cz_free.
-#[no_mangle]
-pub extern "C" fn cz_payoff_ticks(lo: f64, hi: f64, x0: f64, x1: f64) -> *mut c_char {
-    let text = catch_unwind(|| {
-        let (ys, xs) = chartizer_core::options_view::payoff_ticks(lo, hi, x0, x1);
-        let line = |(v, l): &(f64, String)| format!("{:016x}\t{l}\n", v.to_bits());
-        let mut s: String = ys.iter().map(line).collect();
-        s.push_str("|\n");
-        s.extend(xs.iter().map(line));
-        s
-    });
-    string_out(&text.unwrap_or_default())
-}
-
-/// The payoff chart's hover readout at `fraction` of the width (options_view::payoff_readout); the three curves hold
-/// n points each. Freed with cz_free.
-#[no_mangle]
-pub extern "C" fn cz_payoff_readout(prices: *const f64, at_expiry: *const f64, at_date: *const f64, n: usize, fraction: f64) -> *mut c_char {
-    let text = catch_unwind(AssertUnwindSafe(|| chartizer_core::options_view::payoff_readout(slice(prices, n), slice(at_expiry, n), slice(at_date, n), fraction)));
-    string_out(&text.unwrap_or_default())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

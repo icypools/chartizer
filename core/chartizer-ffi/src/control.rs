@@ -332,11 +332,6 @@ fn files_of(state: &Value) -> Value {
 }
 
 /// Forgets the agent's undo history (tests; a shell may call it when the person turns AI control off).
-/// The options builder for a shell's Options window (more::options_builder).
-pub fn options_builder(v: &Value) -> Value {
-    more::options_builder(v)
-}
-
 pub fn clear_undo() {
     if let Ok(mut u) = UNDO.lock() {
         u.clear();
@@ -2043,14 +2038,11 @@ mod tests {
         assert_eq!(r["result"]["legs"].as_array().unwrap().len(), 4, "{r}");
         assert_eq!(r["result"]["days_forward"], 3.0, "{r}");
         assert!(r["result"]["max_profit"].is_number(), "{r}");
-        // A shell whose Options window keeps the strategy (the Mac) sends it and takes the builder back.
-        let window = json!({"strategy": {"name": "Mine", "symbol": "SPY", "multiplier": 100.0, "model": "bsm", "rate": 0.04, "yield": 0.0, "view": null,
-            "legs": [{"kind": "C", "quantity": 1, "strike": 500.0, "expiry": 4102444800.0, "price": 2.0, "iv": 0.2}]}, "spot": 500.0, "daysForward": 2.0, "ivShift": 0.0});
-        let r = run(None, &json!({"command": "remove_option_leg", "args": {"all": true}, "state": {"demo": true, "builder": window}}));
-        assert_eq!((r["result"]["name"].clone(), r["result"]["days_forward"].clone(), r["result"]["legs"].clone()), (json!("Mine"), json!(2.0), json!([])), "{r}");
-        assert_eq!(r["changes"]["builder"]["strategy"]["legs"], json!([]), "{r}");
-        let r = run(None, &json!({"command": "get_payoff", "args": {}, "state": {"demo": true, "builder": null}}));
-        assert_eq!((r["result"]["symbol"].clone(), r["changes"]["builder"]["spot"].clone()), (json!(""), json!(0.0)), "no window strategy: none in the builder: {r}");
+        // Each window has its own strategy.
+        let r = run(None, &json!({"command": "remove_option_leg", "args": {"all": true}, "state": {"demo": true}}));
+        assert_eq!((r["result"]["legs"].clone(), r["changes"]["options"].clone()), (json!([]), json!(true)), "{r}");
+        let r = run(None, &json!({"command": "get_payoff", "args": {}, "state": {"demo": true, "desk": "another"}}));
+        assert_eq!(r["result"]["symbol"], "", "nothing built in this one: {r}");
         let r = run(None, &json!({"command": "get_option_chain", "args": {"symbol": "SPY", "strikes": 1}, "state": {"demo": true}}));
         assert_eq!(r["result"]["strikes"].as_array().map(Vec::len), Some(3), "{r}");
         assert!(r["result"]["strikes"][1]["call"]["contract"].is_string() && r["result"]["expiry"].as_str().is_some_and(|d| d.len() == 10), "{r}");
