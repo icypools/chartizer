@@ -18,7 +18,7 @@
 use crate::Quote;
 use chartizer_core::crypto::{Pair, Venue};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -296,7 +296,7 @@ pub fn tick_guard(p: f64, reference: Option<f64>, crypto: bool, held: &mut Vec<f
 #[derive(Default)]
 pub struct Board {
     pub quotes: HashMap<String, Quote>,
-    /// "up" / "down" per symbol since the last `take_flashes`.
+    /// "up" or not per symbol since the last `take_flashes`.
     flashes: HashMap<String, bool>,
     last_flash: HashMap<String, Instant>,
     /// Prices held back by the guard, per symbol.
@@ -344,12 +344,28 @@ impl Board {
     }
 
     pub fn take_flashes(&mut self) -> HashMap<String, bool> {
-        std::mem::take(&mut self.flashes)
+        self.last_flash.retain(|_, t| t.elapsed() < FLASH_AGE);
+        let mut f = std::mem::take(&mut self.flashes);
+        f.retain(|s, _| self.last_flash.contains_key(s));
+        f
     }
 }
 
+/// What one window (or tab) shows.
+struct Shown {
+    symbols: Vec<String>,
+    charts: Vec<String>,
+    active: bool,
+    visible: bool,
+}
+
+/// A flash not read within this isn't shown.
+const FLASH_AGE: Duration = Duration::from_secs(2);
+
 struct Shared {
     board: Board,
+    /// By window. The fields below are what all of them need together.
+    windows: BTreeMap<String, Shown>,
     symbols: Vec<String>,
     /// The symbols charts show (asked more often, pace.rs `cadence`; always among `symbols`).
     charts: Vec<String>,
@@ -380,6 +396,7 @@ fn shared() -> &'static Arc<Mutex<Shared>> {
     S.get_or_init(|| {
         Arc::new(Mutex::new(Shared {
             board: Board::new(),
+            windows: BTreeMap::new(),
             symbols: vec![],
             charts: vec![],
             chart_ticks: HashSet::new(),
@@ -405,6 +422,32 @@ fn wake() -> &'static Condvar {
 }
 
 impl Shared {
+    /// What the windows that show need together; with none, the last one's symbols, asleep.
+    fn join_windows(&mut self) {
+        let visible = self.windows.values().any(|w| w.visible);
+        let (mut symbols, mut charts, mut active) = (vec![], vec![], false);
+        for w in self.windows.values().filter(|w| w.visible == visible) {
+            for (from, to) in [(&w.symbols, &mut symbols), (&w.charts, &mut charts)] {
+                for x in from {
+                    if !to.contains(x) {
+                        to.push(x.clone());
+                    }
+                }
+            }
+            active |= w.active;
+        }
+        for c in &charts {
+            if !symbols.contains(c) {
+                symbols.push(c.clone());
+            }
+        }
+        if self.generation == 0 || (&self.symbols, &self.charts, self.active, self.visible) != (&symbols, &charts, active, visible) {
+            (self.symbols, self.charts, self.active, self.visible) = (symbols, charts, active, visible);
+            self.generation += 1;
+            wake().notify_all();
+        }
+    }
+
     fn bump(&mut self) {
         self.changed = self.changed.wrapping_add(1);
         wake().notify_all();
@@ -422,40 +465,15 @@ fn started() -> &'static Mutex<bool> {
     B.get_or_init(|| Mutex::new(false))
 }
 
-/// The symbols to keep live (watchlist rows, the chart and its compares, grid charts). `demo`: no network (quotes
-/// come only from `inject`). `active`: the app is in front (pace.rs FRONT, else BACK).
-pub fn set_symbols(symbols: &[String], active: bool, demo: bool) {
-    set_symbols_visible(symbols, active, true, demo)
-}
-
-/// `set_symbols` with whether a window shows them: a minimised or hidden window (`visible` false) asks for nothing
-/// and streams nothing; showing it again asks for what is due at once.
-pub fn set_symbols_visible(symbols: &[String], active: bool, visible: bool, demo: bool) {
-    set_symbols_charts(symbols, &[], active, visible, demo)
-}
-
-/// `set_symbols_visible` with the symbols the charts show (`charts`: the chart in front, grid charts and compares):
-/// they are kept live whether or not a watchlist row shows them, asked at the chart's pace, and a change to one is
-/// reported in `poll`'s "charts" so the shell redraws.
-pub fn set_symbols_charts(symbols: &[String], charts: &[String], active: bool, visible: bool, demo: bool) {
+/// What `window` keeps live: `symbols` (its watchlist's rows) and `charts` (what its charts show, compares too: asked at
+/// the chart's pace, and a change to one is in `poll`'s "charts" so the shell redraws). `active`: it is in front
+/// (pace.rs FRONT, else BACK). A minimised or hidden one (`visible` false) asks for nothing and streams nothing; showing
+/// it again asks for what is due at once. `demo`: no network (quotes come only from `inject`).
+pub fn set_symbols(window: &str, symbols: &[String], charts: &[String], active: bool, visible: bool, demo: bool) {
     let clean = |v: &[String]| -> Vec<String> { v.iter().filter(|s| !s.starts_with("###") && !s.trim().is_empty()).map(|s| s.trim().to_string()).collect() };
-    let charts = clean(charts);
-    let mut syms = clean(symbols);
-    for c in &charts {
-        if !syms.contains(c) {
-            syms.push(c.clone());
-        }
-    }
-    {
-        let Ok(mut s) = shared().lock() else { return };
-        if !(s.symbols == syms && s.charts == charts && s.active == active && s.visible == visible && s.generation > 0) {
-            s.charts = charts;
-            s.symbols = syms;
-            s.active = active;
-            s.visible = visible;
-            s.generation += 1;
-            wake().notify_all();
-        }
+    if let Ok(mut s) = shared().lock() {
+        s.windows.insert(window.to_string(), Shown { symbols: clean(symbols), charts: clean(charts), active, visible });
+        s.join_windows();
     }
     if demo {
         return;
@@ -472,6 +490,14 @@ pub fn set_symbols_charts(symbols: &[String], charts: &[String], active: bool, v
         for v in Venue::ALL {
             std::thread::spawn(move || venue_thread(v));
         }
+    }
+}
+
+/// `window` closed: what only it showed is no longer kept live.
+pub fn close_window(window: &str) {
+    if let Ok(mut s) = shared().lock() {
+        s.windows.remove(window);
+        s.join_windows();
     }
 }
 
@@ -565,7 +591,7 @@ pub fn force_flash(symbol: &str, up: bool) {
 }
 
 /// What changed for the shell: every quote known for the symbols asked for (`{"SYM":[price, previousClose]}`), the
-/// flashes since the last poll (`{"SYM":"up"|"down"}`), the streamed symbols, and the flash look.
+/// flashes since the last poll (`{"SYM":"up"|"down"}`; none older than `FLASH_AGE`, from while the app was away), and the flash look.
 pub fn poll() -> Value {
     let Ok(mut s) = shared().lock() else { return json!({}) };
     poll_locked(&mut s)
@@ -598,7 +624,6 @@ fn poll_locked(s: &mut Shared) -> Value {
             quotes.insert(sym.clone(), json!([q.price, q.previous_close, q.ext, q.ext_label]));
         }
     }
-    let streaming: Vec<&String> = s.symbols.iter().filter(|x| s.last_tick.get(*x).is_some_and(|t| t.elapsed() < Duration::from_secs(60))).collect();
     // Rows that will have no quote, with the reason to show instead (a FRED series without the key FRED needs here).
     let missing: serde_json::Map<String, Value> =
         s.symbols.iter().filter(|x| !quotes.contains_key(*x)).filter_map(|x| crate::router::missing_reason(x).map(|r| (x.clone(), json!(r)))).collect();
@@ -606,7 +631,6 @@ fn poll_locked(s: &mut Shared) -> Value {
         "quotes": quotes,
         "missing": missing,
         "flash": flashes.iter().filter(|(k, _)| s.symbols.contains(k)).map(|(k, up)| (k.clone(), json!(if *up { "up" } else { "down" }))).collect::<serde_json::Map<_, _>>(),
-        "streaming": streaming,
         "charts": chart_ticks,
         "style": {"up": flash::UP, "down": flash::DOWN, "strength": flash::STRENGTH, "half": flash::HALF, "stepMs": flash::STEP_MS},
     })

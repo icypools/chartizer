@@ -51,7 +51,7 @@ pub(super) fn get(ctx: &mut Ctx) -> R {
     Ok(json!({
         "symbol": symbol, "symbol_name": name,
         "timeframe": s.interval.name(), "chart_type": s.chart.style.kind.name(),
-        "magnet_mode": snap["settings"]["magnet"],
+        "magnet_mode": s.prefs.magnet,
         "visual_order": order["back_to_front"], "time_zone": s.prefs.time_zone,
         "theme": look["showing"], "appearance": look["mode"], "light_theme": look["light_theme"], "dark_theme": look["dark_theme"],
         "chart_style": snap["style"],

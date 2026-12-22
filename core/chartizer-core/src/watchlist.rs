@@ -178,19 +178,19 @@ pub fn instrument_key(symbol: &str) -> Option<String> {
 
 /// A list's rows with one row per instrument, each future under its contract symbol (USOIL shows as CL1!), each stock
 /// index under its one name (SPX and US500 show as SPX500): a later
-/// name of a future already in the list is dropped (the first stays where it is).
+/// name of a future already in the list is dropped (the first stays where it is), and so is a repeated row.
 pub fn one_row_each(symbols: Vec<String>) -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     symbols
         .into_iter()
         .map(|s| if is_header(&s) { s } else { crate::symbols::contract_symbol(&s) })
-        .filter(|s| match instrument_key(s) {
-            Some(k) if seen.contains(&k) => false,
-            Some(k) => {
+        .filter(|s| {
+            let k = if is_header(s) { s.clone() } else { instrument_key(s).unwrap_or_else(|| s.clone()) };
+            let new = !seen.contains(&k);
+            if new {
                 seen.push(k);
-                true
             }
-            None => true,
+            new
         })
         .collect()
 }
@@ -393,7 +393,8 @@ fn list_edit(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Val
         "moveList" => {
             let j = at.map(|i| i as i64 + op["by"].as_i64().unwrap_or(0));
             if let (Some(i), Some(j)) = (at, j.filter(|j| *j >= 0 && (*j as usize) < lists.len())) {
-                lists.swap(i, j as usize);
+                let l = lists.remove(i);
+                lists.insert(j as usize, l);
             }
         }
         "select" => {

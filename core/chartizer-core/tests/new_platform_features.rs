@@ -164,7 +164,7 @@ fn volume_profiles_draw_and_report() {
     let ops = s.render(1000.0, 700.0);
     assert!(profile_fills(&ops, &up) >= 10, "rows drawn");
     assert!(ops.iter().any(|o| matches!(o, Op::Text { text, .. } if text.starts_with("POC "))));
-    let vp = s.command(&json!({"cmd": "volumeProfile", "id": id}));
+    let vp = s.volume_profile_json(Some(&id));
     let p = &vp[0]["profiles"][0];
     assert_eq!(p["rows"].as_array().unwrap().len(), 24);
     assert!(p["val"].as_f64().unwrap() <= p["poc"].as_f64().unwrap() && p["poc"].as_f64().unwrap() <= p["vah"].as_f64().unwrap());
@@ -173,7 +173,7 @@ fn volume_profiles_draw_and_report() {
     s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![(req.fine[0], fine)], asked: req.fine.clone(), net_volume: vec![] });
     assert!(s.extras_request().is_none());
     // Options in the Swift shape; outline only draws no filled rows.
-    s.command(&json!({"cmd": "updateStudy", "id": id, "vp": {"style": "outline", "outline": true}}));
+    s.update_study(&id, &json!({"vp": {"style": "outline", "outline": true}}));
     assert_eq!(s.settings_json()["studies"][0]["vp"]["style"], "outline");
     assert_eq!(profile_fills(&s.render(1000.0, 700.0), &up), 0);
     // Fixed period: one profile per day on an hourly chart, with the period's levels.
@@ -181,7 +181,7 @@ fn volume_profiles_draw_and_report() {
     s.interval = Interval::H1;
     s.set_bars(demo_bars(400, 7, Interval::H1));
     let id = s.command(&json!({"cmd": "addStudy", "kind": "Volume Profile (Fixed Period)"}))["id"].as_str().unwrap().to_string();
-    s.command(&json!({"cmd": "updateStudy", "id": id, "period": "D", "vp": {"priorLevels": true}}));
+    s.update_study(&id, &json!({"period": "D", "vp": {"priorLevels": true}}));
     let d = s.command(&json!({"cmd": "studies"}));
     assert_eq!(d[0]["period"], "D");
     assert_eq!(d[0]["vp"]["priorLevels"], true);
@@ -195,7 +195,7 @@ fn volume_profiles_draw_and_report() {
     assert!(s.chart.profiles.is_empty());
     // Reset clears the options.
     s.prefs.set_hidden(&format!("st:{id}"), false);
-    s.command(&json!({"cmd": "updateStudy", "id": id, "reset": true}));
+    s.update_study(&id, &json!({"reset": true}));
     assert!(s.settings_json()["studies"][0].get("period").is_none());
 }
 
@@ -243,11 +243,11 @@ fn net_dollar_volume_from_venue_sums() {
     let key = req.net_volume[0].data_key(&s.symbol, s.interval);
     s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![], asked: vec![], net_volume: vec![(key, d.clone())] });
     assert_eq!(s.chart.panes[0].out.lines[0].values[0], 7.0);
-    let j = s.command(&json!({"cmd": "netVolume", "id": id}));
+    let j = s.net_volume_json(Some(&id));
     assert_eq!(j["loaded"], true);
     assert_eq!(j["note"], "2 venues · 2 filtered");
     // Another mode is drawn from the same sums (no new fetch).
-    s.command(&json!({"cmd": "updateStudy", "id": id, "nv": {"mode": "gross"}}));
+    s.update_study(&id, &json!({"nv": {"mode": "gross"}}));
     assert!(s.extras_request().is_none());
     assert_eq!(s.chart.panes[0].out.lines[0].values[0], 9.0);
     assert_eq!(s.settings_json()["studies"][0]["nv"]["mode"], "gross");

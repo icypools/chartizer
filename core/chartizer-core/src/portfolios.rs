@@ -410,7 +410,7 @@ pub fn started_note(started: f64, rebalances: usize) -> String {
 /// `{"id","name","symbol","geoSymbol","saved","start","startIso","startValue","rebalance","rebalanceOptions",
 /// "dividends","base","currencies","holdings":[{"id","symbol","display","weight","short","side","currency"(set or
 /// null),"detected","shown","foreign","pinned","weightNow"?,"pnl"?}],"longWeight","shortWeight","cashWeight",
-/// "weightSummary","overLong","newHoldingWeight","problems","chartable","now":{"columns","rows":[{"symbol","start","now","pnl","up"}],"valueLine","value","gain","startedAt","rebalances",
+/// "weightSummary","overLong","problems","chartable","now":{"columns","rows":[{"symbol","start","now","pnl","up"}],"valueLine","value","gain","startedAt","rebalances",
 /// "cash","note"}|null,"portfolios":[{"id","name","symbol","summary","gain"}]}`.
 pub fn view(
     file: &PortfoliosFile,
@@ -503,7 +503,6 @@ pub fn view(
         "cashWeight": cw,
         "weightSummary": weight_summary(lw, sw, cw),
         "overLong": lw > 100.0001,
-        "newHoldingWeight": p.new_holding_weight(),
         "chartable": problems.is_empty(),
         "problems": problems,
         "now": now,

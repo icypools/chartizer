@@ -83,7 +83,7 @@ fn due_symbols_and_the_next_wake() {
 
 #[test]
 fn wait_returns_on_a_change_only() {
-    stream::set_symbols(&["WAIT1".into()], true, true);
+    stream::set_symbols("", &["WAIT1".into()], &[], true, true, true);
     stream::inject("WAIT1", 10.0, Some(9.0));
     let p = stream::wait(Duration::from_secs(5));
     assert_eq!(p["quotes"]["WAIT1"][0], 10.0);
@@ -130,4 +130,12 @@ fn the_next_pass() {
     assert_eq!(at(Some(("NEXT-PASS", D1, 1e6)), false, true), (false, 3600.0));
     assert_eq!(at(Some(("NEXT-PASS", D1, 1e6)), true, true), (false, 60.0));
     assert_eq!(at(Some(("NEXT-PASS", M5, 61.0)), true, false), (false, 3600.0));
+    // A failed load is tried again on any timeframe, further apart each time, until one works.
+    let failed = |came| pace::note_load("NEXT-FAIL", D1, came);
+    failed(false);
+    assert_eq!(at(Some(("NEXT-FAIL", D1, 4.0)), false, true), (false, 6.5));
+    failed(false);
+    assert_eq!(at(Some(("NEXT-FAIL", D1, 21.0)), false, true), (true, 20.0));
+    failed(true);
+    assert_eq!(at(Some(("NEXT-FAIL", D1, 1e6)), false, true), (false, 3600.0));
 }

@@ -112,7 +112,7 @@ pub fn data_words(platform: &str) -> Value {
     json!({
         "title": "Data Sources",
         "entry": "Brokerage accounts for real-time quotes, charts and option chains (read-only), and the FRED API key",
-        "brokers": "Brokers", "connected": "Connected", "notConnected": "Not Connected", "resetOrder": "Reset Order",
+        "brokers": "Brokers", "resetOrder": "Reset Order",
         "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in {store}.{}",
             if phone { " Interactive Brokers and moomoo are desktop only: their gateway programs run on a computer." } else { "" }),
         "helpFooter": format!("Market data only: Chartizer never places orders. Keys stay in {store}."),
@@ -152,7 +152,6 @@ pub fn sync_words(platform: &str) -> Value {
         "fileFooter": format!("{}{} in one file. Importing merges it in item by item; nothing here is dropped.", synced[..1].to_uppercase(), &synced[1..]),
         "export": "Export Settings…", "import": "Import…", "exportTitle": "Export Settings", "importTitle": "Import Settings",
         "fileName": "Chartizer settings", "exported": "Exported", "exportFailed": "Export failed", "importFailed": "Import failed",
-        "nothingNew": NOTHING_NEW, "imported": IMPORTED,
     })
 }
 
@@ -192,10 +191,11 @@ pub fn ai_words(platform: &str) -> Value {
 }
 
 /// The question Reset to Defaults asks first.
-pub fn reset_confirm() -> Value {
+pub fn reset_confirm(platform: &str) -> Value {
+    let off = if matches!(platform, "ios" | "android") { "Sync and the brokers are" } else { "Sync, the brokers and AI control are" };
     json!({
         "title": "Reset all settings to defaults?",
-        "message": "Chart options, indicators, moving averages, timeframe and app preferences go back to their defaults. Watchlists, drawings and saved layouts are kept.",
+        "message": format!("Chart options, indicators, moving averages, timeframe, theme and app preferences go back to their defaults. {off} switched off; the sign-ins and the sync folder stay. Watchlists, drawings and saved layouts are kept."),
         "button": "Reset",
     })
 }
@@ -213,7 +213,7 @@ pub fn all(platform: &str, prefs: &Value) -> Value {
         "data": data_words(platform),
         "sync": sync_words(platform),
         "ai": ai_words(platform),
-        "reset": reset_confirm(),
+        "reset": reset_confirm(platform),
     })
 }
 

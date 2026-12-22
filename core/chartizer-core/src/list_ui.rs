@@ -22,9 +22,9 @@ fn shown(f: &WatchlistFile) -> Option<&Watchlist> {
 /// The panel: the shown list's `id`, `name` and `readOnly` (the Portfolios list: its rows don't move), every list's
 /// name for the tabs (`lists`), the `rows` that show (watchlist.rs `shown_rows`, each header with its `title` as an
 /// edit prompt starts with it, each ticker with its `display`), how many entries there are (`count`), where a new
-/// symbol can go (`places`: the sections, then the end) and what an empty list says (`emptyTitle`, `emptyText`).
-/// `collapsed`: the saved keys.
-pub fn view(f: &WatchlistFile, collapsed: &[String], phone: bool) -> Value {
+/// symbol can go (`places`: the sections, then the end), what its + does (`add`: a menu item's `id` and `label`) and
+/// what an empty list says (`emptyTitle`, `emptyText`). `collapsed`: the saved keys.
+pub fn view(f: &WatchlistFile, collapsed: &[String], platform: &str) -> Value {
     let Some(l) = shown(f) else { return json!({"rows": [], "lists": [], "places": []}) };
     let mut rows = watchlist::shown_rows(&l.symbols, &l.id, collapsed);
     for r in rows.as_array_mut().into_iter().flatten() {
@@ -35,11 +35,32 @@ pub fn view(f: &WatchlistFile, collapsed: &[String], phone: bool) -> Value {
     }
     let mut places: Vec<Value> = l.sections().iter().map(|s| json!({"section": s, "label": named("inNamed", &section_title(s))})).collect();
     places.push(json!({"section": null, "label": w("atTheEnd")}));
+    let (add, label) = if l.is_portfolios() { ("newPortfolio", "newPortfolioMore") } else { ("addSymbol", "addSymbolMore") };
+    let empty = match platform {
+        "ios" => "emptyListPhone",
+        "android" => "emptyListAndroid",
+        _ => "emptyList",
+    };
     json!({
-        "id": l.id, "name": l.name, "readOnly": l.is_portfolios(), "count": l.symbols.len(), "rows": rows, "places": places,
+        "add": {"id": add, "label": w(label)}, "id": l.id, "name": l.name, "readOnly": l.is_portfolios(), "count": l.symbols.len(), "rows": rows, "places": places,
         "lists": f.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name})).collect::<Vec<_>>(),
-        "emptyTitle": w("noSymbolsYet"), "emptyText": named(if phone { "emptyListPhone" } else { "emptyList" }, &l.name),
+        "emptyTitle": w("noSymbolsYet"), "emptyText": named(empty, &l.name),
     })
+}
+
+/// The symbol the arrow keys go to from `symbol` in the shown list (headers and folded sections passed over): the next,
+/// or the previous with `back`; None in an empty list.
+pub fn step(f: &WatchlistFile, collapsed: &[String], symbol: &str, back: bool) -> Option<String> {
+    let l = shown(f)?;
+    let rows = watchlist::shown_rows(&l.symbols, &l.id, collapsed);
+    let syms: Vec<&str> = rows.as_array()?.iter().filter(|r| !r["section"].is_string()).filter_map(|r| r["symbol"].as_str()).collect();
+    let at = syms.iter().position(|s| *s == symbol);
+    let to = match (at, back) {
+        (Some(i), true) => i.saturating_sub(1),
+        (Some(i), false) => (i + 1).min(syms.len().saturating_sub(1)),
+        (None, _) => 0,
+    };
+    syms.get(to).map(|s| s.to_string())
 }
 
 /// The watchlist's menus (menus.rs), by `menu`: "row" (`symbol`; `drag`, `open`: menus.rs `row`), "section" (`section`),
@@ -68,10 +89,24 @@ pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
         "area" => area_menu(f),
         "add" => return add_menu(f, sym),
         // A search result's own menu (right click, long press).
-        "hit" => json!([{"id": "openHit", "label": w("openChart"), "icon": "chart"}, {"id": "compare", "label": w("compareWithChart"), "icon": "compare"}]),
+        "hit" => hit_menu(),
+        // A screener match's: the same, and where it can be added.
+        "match" => {
+            let mut m = hit_menu();
+            let add = add_menu(f, sym);
+            if let (Some(m), Some(add)) = (m.as_array_mut(), add["items"].as_array().filter(|a| !a.is_empty())) {
+                m.push(json!({"separator": true}));
+                m.extend(add.iter().cloned());
+            }
+            m
+        }
         _ => json!([]),
     };
     json!({"items": items})
+}
+
+fn hit_menu() -> Value {
+    json!([{"id": "open", "label": w("openChart"), "icon": "chart"}, {"id": "compare", "label": w("compareWithChart"), "icon": "compare"}])
 }
 
 /// The menu of the panel's empty area (right-click on the desktops).
@@ -132,7 +167,7 @@ fn add_menu(f: &WatchlistFile, symbol: &str) -> Value {
 ///
 /// The answer holds what to do, any of: `edit` (a list edit), `ask` (`{"title","name","placeholder"}`: ask for a name
 /// first and put it in `edit.name`), `flag` (a flags.rs edit), `toggle` (the section to fold or unfold), `compare`,
-/// `show` (the symbol the chart changes to), `open` (the same, and go to the chart), `panel` ("search", "portfolio",
+/// `problem` (why nothing is done), `done` (the search it came from closes), `show` (the symbol the chart changes to), `open` (the same, and go to the chart), `panel` ("search", "portfolio",
 /// "flagColors").
 pub fn run(f: &WatchlistFile, v: &Value) -> Value {
     let id = v["id"].as_str().unwrap_or("");
@@ -177,7 +212,11 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
         // A search result's +: into the shown list, which opens it too, or into another.
         "add" => {
             let (to, sec) = arg.split_once('|').unwrap_or((arg, ""));
-            let mut out = json!({"edit": {"op": "add", "symbol": sym, "section": part(sec), "list": part(to)}});
+            let there = f.watchlists.iter().find(|l| l.id == to).filter(|l| has(l, &watchlist::normalize(sym.as_str().unwrap_or(""))));
+            if let Some(l) = there {
+                return json!({"problem": named("alreadyIn", &l.name)});
+            }
+            let mut out = json!({"edit": {"op": "add", "symbol": sym, "section": part(sec), "list": part(to)}, "done": true});
             if shown(f).is_some_and(|c| c.id == to) {
                 out["show"] = json!(watchlist::normalize(sym.as_str().unwrap_or("")));
             }
@@ -264,7 +303,7 @@ mod tests {
 
     #[test]
     fn panel() {
-        let v = view(&file(), &[format!("{B}|US STOCKS")], false);
+        let v = view(&file(), &[format!("{B}|US STOCKS")], "linux");
         assert_eq!((&v["name"], &v["count"], &v["readOnly"]), (&json!("Mine"), &json!(4), &json!(false)));
         assert_eq!(v["rows"].as_array().unwrap().len(), 2);
         assert_eq!(v["rows"][1]["title"], "Us Stocks");
@@ -286,6 +325,8 @@ mod tests {
         assert_eq!(a["show"], "AAPL");
         assert!(f.apply(&a["edit"]));
         assert_eq!(f.current().symbols[4], "AAPL");
+        assert_eq!(run(&f, &json!({"id": format!("add:{B}|"), "symbol": "aapl"})), json!({"problem": "Already in Mine"}));
+        assert_eq!(menu(&f, &json!({"menu": "match", "symbol": "TLT"}))["items"][3]["section"], "Add to Mine");
         let a = run(&f, &json!({"id": format!("add:{C}|"), "symbol": "TLT"}));
         assert!(a["show"].is_null() && f.apply(&a["edit"]));
         assert_eq!(f.watchlists[2].symbols.last().unwrap(), "TLT");

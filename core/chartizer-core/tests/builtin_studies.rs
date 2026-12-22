@@ -114,7 +114,7 @@ fn removing_the_averages_removes_their_row_and_adding_them_back_gives_the_set() 
     assert_eq!(s.averages.len(), 1);
     assert_eq!(s.chart.averages.len(), 1);
     // Taking the last average out in the editor takes the set off, as before.
-    s.command(&json!({"cmd": "setAverages", "averages": []}));
+    s.set_averages(&json!([]));
     assert!(!s.has_builtin("ma"));
 }
 

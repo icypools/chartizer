@@ -107,7 +107,7 @@ pub fn contract_items(sym: &str) -> Vec<Value> {
     let choices = crate::futures::contract_choices(sym, crate::names::now());
     let pick = |c: &crate::futures::ContractChoice| {
         let label = format!("{}{} ({})", c.label, c.detail.as_ref().map(|d| format!(" · {d}")).unwrap_or_default(), c.symbol);
-        json!({"id": format!("contract:{}", c.symbol), "label": label, "checked": c.current})
+        json!({"id": format!("contract:{}", c.symbol), "label": label, "checked": c.current, "symbol": c.symbol})
     };
     if choices.is_empty() {
         return vec![];
@@ -270,10 +270,14 @@ const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
 /// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "sync": {"symbol","interval",
 /// "crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts` menu's input,
 /// "note": the chart type button's, "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
-/// "compares": n, "inverted": bool, "undo", "redo" (as `chart`), "omit": [ids the phone shows elsewhere, as toolbar buttons or chips]}`.
+/// "compares": n, "inverted": bool, "undo", "redo" (as `chart`), "platform": "iphone" | "android"}`: what the phone shows elsewhere, as a toolbar button or a chip, is left out.
 /// "dataSource" has no items: the phone shows its own source list there.
 pub fn phone_chart(v: &Value) -> Value {
-    let omit: Vec<&str> = v["omit"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+    let omit: &[&str] = match v["platform"].as_str() {
+        Some("iphone") => &["options", "curve", "financials"],
+        Some("android") => &["indicators", "chartType", "invert", "clearCompares"],
+        _ => &[],
+    };
     let mut out = undo(v["undo"] == true, v["redo"] == true);
     let mut push = |it: Value| {
         if it["separator"] == true || !omit.contains(&it["id"].as_str().unwrap_or("")) {
@@ -475,6 +479,24 @@ pub fn chart(v: &Value) -> Value {
     Value::Array(top)
 }
 
+/// A saved screen's menu in the screener's list, or a portfolio's: `first` runs or charts it.
+pub fn saved_item(first: (&str, &str), edit: bool, own: bool) -> Value {
+    let more = |id: &str, key: &str| item(id, crate::words::w(key));
+    let mut m = vec![item(first.0, first.1)];
+    if edit {
+        m.push(more("edit", "edit"));
+    }
+    m.push(item("duplicate", if edit { crate::words::w("duplicate").to_string() } else { format!("{}…", crate::words::w("duplicate")) }));
+    if own {
+        if !edit {
+            m.push(more("rename", "renameMore"));
+        }
+        m.push(sep());
+        m.push(json!({"id": "delete", "label": crate::words::w("deleteMore"), "icon": "trash", "destructive": true}));
+    }
+    Value::Array(m)
+}
+
 /// Undo and Redo with a line after them, while there is something to undo or redo.
 pub fn undo(can_undo: bool, can_redo: bool) -> Vec<Value> {
     if !can_undo && !can_redo {
@@ -627,7 +649,7 @@ pub fn indicator_picker(v: &Value) -> Value {
                     1 => "Added".to_string(),
                     n => format!("{n} Added"),
                 };
-                json!({"id": format!("study:{}", k.name()), "label": k.name(), "detail": detail})
+                json!({"id": format!("study:{}", k.name()), "label": k.name(), "detail": detail, "added": n})
             })
             .collect();
         if !items.is_empty() {
@@ -705,10 +727,10 @@ mod tests {
         let d = crate::layouts::DEFAULT_LAYOUT_ID;
         let v = json!({"type": "Line", "grid": {"groups": [1, 1], "sync": {"symbol": true}}, "layout": {"name": "Default", "modified": true},
                        "layouts": {"layouts": [{"id": d, "name": "Default"}], "current": d}, "panels": {"options": false, "curve": false, "financials": true},
-                       "compares": 1, "inverted": false, "omit": ["indicators", "chartType", "invert"]});
+                       "compares": 1, "inverted": false, "platform": "android"});
         let m = phone_chart(&v);
         let ids: Vec<&str> = m.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap_or("-")).collect();
-        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials", "-", "clearCompares"]);
+        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials"]);
         assert_eq!(m[0]["label"], "Charts: 2");
         let grid = m[0]["items"].as_array().unwrap();
         assert_eq!(grid.len(), 4 + 1 + 4);

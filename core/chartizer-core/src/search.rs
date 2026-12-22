@@ -546,83 +546,6 @@ pub fn trim_spaces(s: &str) -> &str {
     s.trim_matches(sp)
 }
 
-/// Swift's `hasPrefix`, by Characters (a prefix that ends inside a Character doesn't count).
-fn has_prefix(s: &str, p: &str) -> bool {
-    if !s.starts_with(p) {
-        return false;
-    }
-    if p.is_empty() || s.len() == p.len() {
-        return true;
-    }
-    let next = s[p.len()..].chars().next().unwrap();
-    let last = p.chars().last().unwrap();
-    !(crate::swift_json::extends(next) || last == '\u{200D}' || (last == '\r' && next == '\n'))
-}
-
-fn builtin_matches(sym: &str, name: &str, words: &str, lq: &str) -> bool {
-    let disp = symbols::display(sym).to_lowercase();
-    has_prefix(&disp, lq)
-        || has_prefix(&sym.to_lowercase(), lq)
-        || (crate::swift_json::characters(lq).len() >= 2 && (name.to_lowercase().contains(lq) || words.contains(lq)))
-}
-
-/// What a typed query matches without the network: the built-in instruments (as hits), the watchlist symbols whose
-/// display starts with it (in order, repeats kept: the caller names them), and the continuous future to look up
-/// (root + 1!/2! that no built-in matched).
-pub struct Matches {
-    pub builtin: Vec<SearchHit>,
-    pub watchlist: Vec<SearchHit>,
-    pub continuous: Option<String>,
-}
-
-pub fn matches(q: &str, watchlist: &[String], now: Now) -> Matches {
-    let raw = trim_spaces(q);
-    if raw.is_empty() {
-        return Matches { builtin: vec![], watchlist: vec![], continuous: None };
-    }
-    let lq = raw.to_lowercase();
-    let mut builtin: Vec<SearchHit> = vec![];
-    for (sym, name, kind, words) in BUILT_IN {
-        // A stock index's own row comes from its family below.
-        if symbols::index_row_name(sym).is_some() {
-            continue;
-        }
-        if builtin_matches(sym, name, words, &lq) && !builtin.iter().any(|h| h.symbol == *sym) {
-            builtin.push(SearchHit { symbol: sym.to_string(), name: name.to_string(), exchange: exchange_name(sym, None, None, now), kind: kind.to_string() });
-        }
-    }
-    for h in fred_hits(raw, &lq, has_prefix, crate::swift_json::characters(&lq).len() >= 2) {
-        if !builtin.iter().any(|b| b.symbol == h.symbol) {
-            builtin.push(h);
-        }
-    }
-    let wl = watchlist
-        .iter()
-        .filter(|s| !s.starts_with("###") && has_prefix(&symbols::display(s).to_lowercase(), &lq))
-        .map(|s| SearchHit { symbol: s.clone(), name: String::new(), exchange: exchange_name(s, None, None, now), kind: instrument_kind(s, now).into() })
-        .collect();
-    let uq = raw.to_uppercase();
-    let continuous = (swift_continuous(&uq) && !builtin.iter().any(|h| h.symbol == uq)).then_some(uq);
-    Matches { builtin, watchlist: wl, continuous }
-}
-
-/// `^[A-Z0-9]{1,4}[12]!$` on the typed query (a Swift String, whose `$` is the very end).
-fn swift_continuous(uq: &str) -> bool {
-    let Some(root) = uq.strip_suffix("1!").or_else(|| uq.strip_suffix("2!")) else { return false };
-    (1..=4).contains(&root.len()) && root.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
-}
-
-/// The instant results: built-ins, then the named watchlist symbols, each symbol once.
-pub fn local(builtin: Vec<SearchHit>, watchlist: Vec<SearchHit>) -> Vec<SearchHit> {
-    let mut out: Vec<SearchHit> = vec![];
-    for h in builtin.into_iter().chain(watchlist) {
-        if !out.iter().any(|e| e.symbol == h.symbol) {
-            out.push(h);
-        }
-    }
-    out
-}
-
 /// Orders search results (the owner's rule, 2026-12-19): the symbol typed exactly first, then stocks and ETFs, then
 /// futures, indexes and the other listed instruments, then crypto and perpetuals; inside a group by how well the
 /// hit matches (symbol starts with the query, a word of the name starts with it, anything else). The sort is stable,
@@ -655,32 +578,4 @@ pub fn rank(hits: &mut [SearchHit], q: &str) {
         (group, quality)
     };
     hits.sort_by_cached_key(key);
-}
-
-/// The full search from what was fetched, ranked (`rank`); before ranking in Swift's order: built-ins, the continuous future in front, the named
-/// watchlist symbols, crypto, FRED's own series search (with a key), then Yahoo's hits (a hit without a name takes a
-/// later one's).
-pub fn assemble(
-    builtin: Vec<SearchHit>,
-    continuous: Option<SearchHit>,
-    watchlist: Vec<SearchHit>,
-    crypto: Vec<SearchHit>,
-    fred: Vec<SearchHit>,
-    yahoo: Vec<SearchHit>,
-    q: &str,
-) -> Vec<SearchHit> {
-    let mut out: Vec<SearchHit> = vec![];
-    for h in builtin {
-        add_hit(&mut out, h);
-    }
-    if let Some(c) = continuous {
-        if !out.iter().any(|h| h.symbol == c.symbol) {
-            out.insert(0, c);
-        }
-    }
-    for h in watchlist.into_iter().chain(crypto).chain(fred).chain(yahoo) {
-        add_hit(&mut out, h);
-    }
-    rank(&mut out, q);
-    out
 }

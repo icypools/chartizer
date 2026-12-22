@@ -19,6 +19,14 @@ pub fn local_zone() -> Tz {
     iana_time_zone::get_timezone().ok().and_then(|id| id.parse().ok()).unwrap_or(chrono_tz::America::New_York)
 }
 
+/// The moment in `to` whose clock reads what `t`'s does in `from`: a date field shows the device's clock, so a date of the
+/// chart's goes to it and back this way.
+pub fn same_clock(t: f64, from: Tz, to: Tz) -> f64 {
+    chrono::DateTime::from_timestamp(t as i64, 0)
+        .and_then(|d| d.with_timezone(&from).naive_local().and_local_timezone(to).earliest())
+        .map_or(t, |d| d.timestamp() as f64)
+}
+
 /// The zone of the second row of times under the axis (ChartTimeZone.second on the Mac and iPhone): this device's
 /// zone `mine`, on intraday charts with "Also show my time zone" on, when it differs from the chart's `primary` (a
 /// different offset now or at any point of the next year, which catches a different daylight-saving rule).

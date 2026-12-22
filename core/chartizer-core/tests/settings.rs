@@ -9,7 +9,7 @@ fn study_settings_and_averages_round_trip() {
     let d = s.command(&json!({"cmd":"studies"}));
     assert_eq!(d[0]["params"][0]["value"], 14.0);
     assert_eq!(d[0]["source"], "close");
-    s.command(&json!({"cmd":"updateStudy","id":id,"params":[7.0],"color":"#112233","source":"hl2"}));
+    s.update_study(&id, &json!({"params":[7.0],"color":"#112233","source":"hl2"}));
     let d = s.command(&json!({"cmd":"studies"}));
     assert_eq!(d[0]["params"][0]["value"], 7.0);
     assert_eq!(d[0]["color"], "#112233");
@@ -26,11 +26,11 @@ fn study_settings_and_averages_round_trip() {
     t.apply_settings(&saved);
     assert_eq!(t.settings_json(), saved);
     // Reset, MA editing, MA reset.
-    s.command(&json!({"cmd":"updateStudy","id":id,"reset":true}));
+    s.update_study(&id, &json!({"reset":true}));
     assert_eq!(s.command(&json!({"cmd":"studies"}))[0]["params"][0]["value"], 14.0);
-    let r = s.command(&json!({"cmd":"setAverages","averages":[{"kind":"WMA","length":9,"colorHex":"#ff0000"},{"kind":"EMA","length":0,"colorHex":"#00ff00"}]}));
-    assert_eq!(r.as_array().unwrap().len(), 1, "invalid length dropped");
-    assert!(!r[0]["id"].as_str().unwrap().is_empty());
+    s.set_averages(&json!([{"kind":"WMA","length":9,"colorHex":"#ff0000"},{"kind":"EMA","length":0,"colorHex":"#00ff00"}]));
+    assert_eq!(s.averages.len(), 1, "invalid length dropped");
+    assert!(!s.averages[0].id.is_empty());
     assert_eq!(s.chart.averages.len(), 1);
     assert_eq!(s.command(&json!({"cmd":"resetAverages"}))["rows"].as_array().unwrap().len(), 1);
     // Unknown fields from other platforms survive.
@@ -56,8 +56,8 @@ fn study_style_applies_and_round_trips() {
     assert!(names.len() >= 3, "{names:?}");
     assert_eq!(d[1]["levels"], json!([30.0, 50.0, 70.0]));
     assert_eq!(d[1]["offset"], serde_json::Value::Null);
-    s.command(&json!({"cmd":"updateStudy","id":bb,"maType":"EMA","offset":3,"lines":{names[0]:{"color":"#00FF00","width":2.5,"dashed":true,"hidden":true}}}));
-    s.command(&json!({"cmd":"updateStudy","id":rsi,"levels":[20,80],"levelFill":false,"precision":1}));
+    s.update_study(&bb, &json!({"maType":"EMA","offset":3,"lines":{names[0]:{"color":"#00FF00","width":2.5,"dashed":true,"hidden":true}}}));
+    s.update_study(&rsi, &json!({"levels":[20,80],"levelFill":false,"precision":1}));
     let d = s.command(&json!({"cmd":"studies"}));
     assert_eq!(d[0]["maType"], "EMA");
     assert_eq!(d[0]["offset"], 3);
@@ -76,9 +76,9 @@ fn study_style_applies_and_round_trips() {
     t.apply_settings(&saved);
     assert_eq!(t.settings_json(), saved);
     // Back to the default MA type clears it; showLevels false hides guides.
-    s.command(&json!({"cmd":"updateStudy","id":bb,"maType":"SMA","offset":0}));
+    s.update_study(&bb, &json!({"maType":"SMA","offset":0}));
     assert!(s.settings_json()["studies"][0]["style"].get("maType").is_none());
-    s.command(&json!({"cmd":"updateStudy","id":rsi,"showLevels":false}));
+    s.update_study(&rsi, &json!({"showLevels":false}));
     assert!(s.chart.panes[0].out.levels.is_empty());
 }
 
@@ -93,7 +93,7 @@ fn chart_style_commands_and_saved_with_settings() {
     assert_eq!(saved["chartStyle"]["areaOpacity"], 0.3);
     let mut t = Session::new(false);
     t.apply_settings(&saved);
-    assert_eq!(t.command(&json!({"cmd":"chartStyle"}))["style"], r["style"]);
+    assert_eq!(t.chart_style_json()["style"], r["style"]);
     let b = s.command(&json!({"cmd":"chartType"}));
     assert_eq!((b["type"].as_str(), b["tip"].as_str()), (Some("Area"), Some("Chart Type: Area")));
     let back = s.command(&json!({"cmd":"setChartStyle","reset":true}));
@@ -161,7 +161,7 @@ fn vwap_anchor_bands_and_fill_from_the_settings_sheet() {
     let anchors = &s.command(&json!({"cmd":"studyPage","id":id}))["sections"][1]["rows"][0]["options"];
     assert_eq!(anchors[0]["title"], "Auto (Year)");
     let lines0 = s.chart.overlays[0].lines.len();
-    s.command(&json!({"cmd":"updateStudy","id":id,"vwap":{"anchor":"M","bands":[true,false,true],"fill":false}}));
+    s.update_study(&id, &json!({"vwap":{"anchor":"M","bands":[true,false,true],"fill":false}}));
     let d = &s.command(&json!({"cmd":"studies"}))[0]["vwap"];
     assert_eq!(d["anchor"], "M");
     assert_eq!(d["bands"], json!([true, false, true]));
@@ -170,12 +170,12 @@ fn vwap_anchor_bands_and_fill_from_the_settings_sheet() {
     let saved = s.settings_json();
     assert_eq!(saved["studies"][0]["vw"]["anchor"], "M");
     // "From a Date…": the latest bar's day; a bad anchor is auto.
-    s.command(&json!({"cmd":"updateStudy","id":id,"vwap":{"anchor":"date"}}));
+    s.update_study(&id, &json!({"vwap":{"anchor":"date"}}));
     let a = s.command(&json!({"cmd":"studies"}))[0]["vwap"]["anchor"].as_str().unwrap().to_string();
     assert!(a.starts_with("t:"), "{a}");
-    s.command(&json!({"cmd":"updateStudy","id":id,"vwap":{"anchor":"nope"}}));
+    s.update_study(&id, &json!({"vwap":{"anchor":"nope"}}));
     assert_eq!(s.command(&json!({"cmd":"studies"}))[0]["vwap"]["anchor"], json!(null));
     // Reset: back to the defaults.
-    s.command(&json!({"cmd":"updateStudy","id":id,"reset":true}));
+    s.update_study(&id, &json!({"reset":true}));
     assert!(s.settings_json()["studies"][0].get("vw").is_none());
 }

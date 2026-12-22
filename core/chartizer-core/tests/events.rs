@@ -39,7 +39,7 @@ fn bubbles_stack_and_hit_test() {
     // A new symbol drops the old one's events.
     s.symbol = "QQQ".into();
     s.set_bars(demo_bars(300, 8, Interval::D1));
-    assert!(s.command(&json!({"cmd":"events"}))["events"].as_array().unwrap().is_empty());
+    assert!(s.events_json()["events"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -74,8 +74,8 @@ fn dense_dividends_merge_into_one_row() {
     s.set_bars(bars.clone());
     s.render(420.0, 600.0);
     // Four quarterly dividends a year.
-    let evs: Vec<_> = (0..bars.len() * 4).map(|k| json!({"time": bars[0].time + 10.0 * 86_400.0 + k as f64 * 91.3 * 86_400.0, "kind": "dividend", "value": 1.0})).collect();
-    s.command(&json!({"cmd": "setEvents", "symbol": "SPY", "events": evs}));
+    let evs: Vec<_> = (0..bars.len() * 4).map(|k| ChartEvent { time: bars[0].time + 10.0 * 86_400.0 + k as f64 * 91.3 * 86_400.0, kind: EventKind::Dividend, value: Some(1.0), estimate: None }).collect();
+    s.set_events("SPY", evs, None);
     s.render(420.0, 600.0);
     let spots = s.command(&json!({"cmd":"eventSpots"}));
     let spots = spots.as_array().unwrap();
@@ -87,7 +87,7 @@ fn dense_dividends_merge_into_one_row() {
         assert!(w[1] - w[0] >= 2.0 * MARKER_R + 2.0 - 1e-9, "{xs:?}");
     }
     let shown: usize = spots.iter().map(|x| 1 + x["merged"].as_u64().unwrap() as usize).sum();
-    let in_view = s.command(&json!({"cmd": "events"}))["events"].as_array().unwrap().len();
+    let in_view = s.events_json()["events"].as_array().unwrap().len();
     assert!(shown <= in_view && spots.iter().any(|x| x["merged"].as_u64().unwrap() > 0));
     assert!(spots.iter().any(|x| x["title"].as_str().unwrap().contains("earlier")));
     // A click on a merged bubble opens its latest event.

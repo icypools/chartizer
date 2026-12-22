@@ -435,6 +435,8 @@ pub struct Prefs {
     /// "chart.events": the earnings and dividend bubbles, switched like an indicator.
     pub events: bool,
     pub flash_ticks: bool,
+    /// "draw.magnet": drawing points snap to the bars.
+    pub magnet: bool,
     /// "watchlist.futuresNames".
     pub show_futures_names: bool,
     /// "tf.favorites": starred timeframes, always in the picker's order.
@@ -478,6 +480,7 @@ impl Default for Prefs {
             ext_price_line: EXT_PRICE_LINE,
             events: EVENTS,
             flash_ticks: FLASH_TICKS,
+            magnet: MAGNET_MODE,
             show_futures_names: SHOW_FUTURES_NAMES,
             favorite_intervals: FAVORITE_INTERVALS.iter().map(|s| s.to_string()).collect(),
             custom_intervals: vec![],
@@ -535,6 +538,9 @@ impl Prefs {
         }
         if let Some(x) = b("chart.events") {
             self.events = x;
+        }
+        if let Some(x) = b("draw.magnet") {
+            self.magnet = x;
         }
         if let Some(x) = b("flashTicks") {
             self.flash_ticks = x;
@@ -698,6 +704,7 @@ impl Prefs {
             "chart.extPriceLine": self.ext_price_line,
             "chart.events": self.events,
             "flashTicks": self.flash_ticks,
+            "draw.magnet": self.magnet,
             "watchlist.futuresNames": self.show_futures_names,
             "tf.favorites": self.favorite_intervals,
             "tf.custom": self.custom_intervals,

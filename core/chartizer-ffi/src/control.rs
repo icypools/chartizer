@@ -563,7 +563,13 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
     }
     if c.kind == Kind::Shell {
         // The shell runs it with the arguments checked here.
+        let none = |a: &Value| {
+            let (panel, sym) = (a["panel"].as_str().unwrap_or(""), s.as_ref().map(|s| s.symbol.clone()).or_else(|| state["symbol"].as_str().map(String::from))?);
+            let no = matches!(panel, "financials" | "curve" | "options") && name == "open_panel" && crate::panels_for(&json!({"symbol": sym}))[panel] == false;
+            no.then(|| format!("{} has no {panel} panel", chartizer_core::symbols::display(&sym)))
+        };
         return match validate(&name, args, state["windows"].as_i64()) {
+            Ok(a) if none(&a).is_some() => json!({"ok": false, "error": none(&a), "mutates": false, "changes": {}}),
             Ok(a) => json!({"ok": false, "error": format!("{name} is run by the app"), "shell": true, "args": a}),
             Err(e) => json!({"ok": false, "error": e, "mutates": false, "changes": {}}),
         };

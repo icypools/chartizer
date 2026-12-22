@@ -66,6 +66,25 @@ impl Session {
         json!({"runs": runs, "narrow": narrow})
     }
 
+    /// The chart for a screen reader: its symbol, timeframe, the bar under the crosshair (else the last) and the time in view.
+    pub fn spoken(&self) -> String {
+        let symbol = crate::symbols::display(&self.symbol);
+        let name = crate::names::legend_label(&self.symbol, crate::names::now());
+        let title: Vec<String> = [Some(symbol), name, Some(self.interval.long_name())].into_iter().flatten().collect();
+        let bars = &self.chart.bars;
+        let Some(last) = bars.len().checked_sub(1) else { return title.join(", ") };
+        let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(last);
+        let (c, pc) = crate::legend::change(bars, i);
+        let (mv, _) = crate::format::move_text(&self.symbol, c, pc, bars[i].close);
+        let at = if i == last { "last".into() } else { self.chart.date_label(bars[i].time) };
+        let mut out = format!("{}. {at} {}, {mv}.", title.join(", "), price_in(bars[i].close, &self.symbol));
+        let times: Vec<f64> = bars.iter().map(|b| b.time).collect();
+        if let Some((s, e)) = crate::viewport::view_times(&times, self.chart.visible_count, self.chart.right_offset) {
+            out += &format!(" {} to {}.", self.chart.date_label(s), self.chart.date_label(e));
+        }
+        out
+    }
+
     /// The first line as plain text ("SPY · W    O 1.00  H …").
     pub fn legend(&self) -> String {
         let i = self.chart.bars.len().checked_sub(1).map(|n| self.chart.legend_index(self.size.0, self.size.1).unwrap_or(n));

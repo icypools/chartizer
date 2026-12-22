@@ -107,7 +107,8 @@ fn shared_crosshair_time() {
     let t = a.command(&json!({"cmd": "hoverTime"}))["time"].as_f64().unwrap();
     assert!(a.chart.bars.iter().any(|b| b.time == t));
     // The other chart draws a vertical line at the same time, and only when it has no crosshair of its own.
-    let x = b.command(&json!({"cmd": "syncTime", "time": t}))["x"].as_f64().unwrap();
+    b.chart.sync_time = Some(t);
+    let x = b.chart.time_x(t, 600.0, 400.0).unwrap();
     let dashed = |ops: &[chartizer_core::chart::Op]| ops.iter().filter(|o| matches!(o, chartizer_core::chart::Op::Stroke { dash, .. } if dash == &vec![4.0, 4.0])).count();
     let with = b.render(600.0, 400.0);
     assert_eq!(dashed(&with), 1);
@@ -115,6 +116,6 @@ fn shared_crosshair_time() {
     // Between bars: the last bar at or before; before the first bar: nothing.
     assert_eq!(b.chart.sync_index(t + 3600.0), b.chart.sync_index(t));
     assert_eq!(b.chart.sync_index(b.chart.bars[0].time - 1.0), None);
-    b.command(&json!({"cmd": "syncTime", "time": null}));
+    b.chart.sync_time = None;
     assert_eq!(dashed(&b.render(600.0, 400.0)), 0);
 }

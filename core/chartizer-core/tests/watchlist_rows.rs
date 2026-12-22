@@ -21,7 +21,7 @@ fn names_of_one_future_share_a_row() {
     assert_eq!(one_row_each(rows(&["VIX", "^VIX", "DX-Y.NYB", "DXY", "EURUSD=X", "EURUSD", "GC=F", "GC1!", "CBOE:VIX"])), rows(&["VIX", "DXY", "EURUSD", "GC1!", "CBOE:VIX"]));
     assert_eq!(
         one_row_each(rows(&["###MACRO", "USOIL", "GOLD", "###FUTURES", "CL1!", "NG1!", "CL2!", "NATURALGAS", "AAPL", "AAPL"])),
-        rows(&["###MACRO", "CL1!", "GOLD", "###FUTURES", "NG1!", "CL2!", "AAPL", "AAPL"])
+        rows(&["###MACRO", "CL1!", "GOLD", "###FUTURES", "NG1!", "CL2!", "AAPL"])
     );
     assert_eq!(
         one_row_each(rows(&["WHEAT", "SOYBEAN", "UKOIL", "TVC:USOIL", "COPPER", "PLATINUM", "SILVER", "US10Y", "DXY", "NAS100"])),

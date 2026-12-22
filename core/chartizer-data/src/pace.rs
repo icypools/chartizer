@@ -120,10 +120,36 @@ pub fn is_open(symbol: &str, now: f64) -> bool {
     leaves.iter().any(|s| t.get(s).and_then(|e| e.hours.as_ref()).is_none_or(|h| h.periods.is_empty() || h.open_at(now)))
 }
 
-/// Seconds until an intraday chart's bars are loaded again, `age` seconds after its last load: a minute, so new candles,
-/// volumes and corrections come in; 0 when due. None: a daily or longer chart, or a closed market.
+/// How many loads of a chart's bars failed in a row, by symbol and timeframe.
+fn failures() -> &'static Mutex<HashMap<(String, chartizer_core::Interval), u32>> {
+    static F: OnceLock<Mutex<HashMap<(String, chartizer_core::Interval), u32>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// Whether a chart's load brought bars.
+pub fn note_load(symbol: &str, interval: chartizer_core::Interval, came: bool) {
+    if let Ok(mut f) = failures().lock() {
+        let k = (symbol.to_string(), interval);
+        if came {
+            f.remove(&k);
+        } else {
+            *f.entry(k).or_default() += 1;
+        }
+    }
+}
+
+/// Seconds from a failed load to the next try (10, 20, 40 … to 5 minutes); None when the last one worked.
+fn retry_after(symbol: &str, interval: chartizer_core::Interval) -> Option<f64> {
+    let n = *failures().lock().ok()?.get(&(symbol.to_string(), interval))?;
+    Some((10.0 * 2f64.powi(n.min(6) as i32 - 1)).min(300.0))
+}
+
+/// Seconds until a chart's bars are loaded again, `age` seconds after its last load: an intraday one's after a minute,
+/// so new candles, volumes and corrections come in, and any after a failed load (`retry_after`); 0 when due. None: a
+/// daily or longer chart, or a closed market.
 pub fn bars_due(symbol: &str, interval: chartizer_core::Interval, age: f64, now: f64) -> Option<f64> {
-    (interval.is_intraday() && is_open(symbol, now)).then(|| (60.0 - age).max(0.0))
+    let every = retry_after(symbol, interval).or((interval.is_intraday() && is_open(symbol, now)).then_some(60.0))?;
+    Some((every - age).max(0.0))
 }
 
 /// An app that sleeps between its charts' refreshes: whether to load `chart`'s bars (symbol, timeframe, seconds since
@@ -136,7 +162,8 @@ pub fn next_pass(chart: Option<(&str, chartizer_core::Interval, f64)>, others: b
     let wait = chart.and_then(|(s, i, age)| bars_due(s, i, age, now));
     let due = wait == Some(0.0);
     // Half a second past the minute, so the source has the new bar.
-    let next = wait.map_or(3600.0, |w| if due { 60.0 } else { w + 0.5 });
+    let again = chart.and_then(|(s, i, _)| retry_after(s, i)).unwrap_or(60.0);
+    let next = wait.map_or(3600.0, |w| if due { again } else { w + 0.5 });
     (due, if others { next.min(60.0) } else { next })
 }
 

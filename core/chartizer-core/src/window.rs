@@ -6,7 +6,7 @@
 use crate::layouts::{same_setup, GridPreset, GridShares, GridSync, LayoutFile, DEFAULT_LAYOUT_ID, MAX_CELLS};
 use crate::model::Interval;
 use crate::session::Session;
-use crate::words::{counted, w};
+use crate::words::{counted, named, w};
 use serde_json::{json, Value};
 
 /// One chart of a window.
@@ -121,12 +121,14 @@ pub struct Window {
     /// The charts (0-based) with their own timeframe.
     pub own: Vec<usize>,
     pub show_watchlist: bool,
+    /// Each chart's id, what its zoom is saved under (ui_state.rs); a chart saved before there were ids has its place.
+    pub ids: Vec<String>,
 }
 
 impl Default for Window {
     fn default() -> Self {
         let preset = GridPreset::single();
-        Window { shares: GridShares::even(&preset), preset, active: 0, sync: GridSync::default(), shared: None, own: vec![], show_watchlist: true }
+        Window { shares: GridShares::even(&preset), preset, active: 0, sync: GridSync::default(), shared: None, own: vec![], show_watchlist: true, ids: vec!["0".into()] }
     }
 }
 
@@ -148,7 +150,7 @@ impl Done {
 
 impl Window {
     pub fn to_json(&self) -> Value {
-        let mut v = json!({"preset": self.preset.to_json(), "active": self.active, "sync": self.sync.to_json(), "showWatchlist": self.show_watchlist});
+        let mut v = json!({"preset": self.preset.to_json(), "active": self.active, "sync": self.sync.to_json(), "showWatchlist": self.show_watchlist, "cellIDs": self.ids});
         if let Some(i) = self.shared {
             v["sharedInterval"] = json!(i.name());
         }
@@ -170,6 +172,7 @@ impl Window {
             shared: v["sharedInterval"].as_str().and_then(Interval::from_name),
             own: v["ownInterval"].as_array().into_iter().flatten().filter_map(Value::as_u64).map(|k| k as usize).filter(|k| *k < n).collect(),
             show_watchlist: v["showWatchlist"].as_bool().unwrap_or(true),
+            ids: (0..n).map(|k| v["cellIDs"][k].as_str().map_or_else(|| k.to_string(), String::from)).collect(),
             preset,
         }
     }
@@ -211,7 +214,7 @@ impl Window {
         m
     }
 
-    /// The phones' chart menu (menus.rs `phone_chart`): `view` has what the app knows ("wide", "panels", "crypto", "omit").
+    /// The phones' chart menu (menus.rs `phone_chart`): `view` has what the app knows ("wide", "panels", "crypto", "platform").
     /// Its grid, sync and layout items are the "menu" edit's.
     pub fn phone_menu<C: ChartCell>(&self, cells: &[C], file: &LayoutFile, view: &Value) -> Value {
         let (l, layouts, mut v) = (cells[self.active].setup(), self.layout_menu(cells, file), view.clone());
@@ -265,6 +268,14 @@ impl Window {
                "sync": {"title": crate::menus::GRID_SYNC_TITLE, "items": crate::menus::grid_sync(&self.sync.to_json())},
                "shared": follow, "reset": w("resetToDefaults"),
                "help": "Click a chart to make it the one the top bar and the watchlist change. A timeframe picked then is that chart's own, unless Same Timeframe is on. Drawings belong to the symbol, so they show on every chart of it."})
+    }
+
+    /// The mark on each chart with a timeframe of its own ("label": the timeframe, "tooltip", "item": the way back, the
+    /// "interval" edit without one); null for the others.
+    pub fn marks<C: ChartCell>(&self, cells: &[C]) -> Value {
+        let (shared, own) = self.timeframes(cells);
+        let mark = |k: usize| json!({"label": cells[k].interval().name(), "tooltip": named("ownTimeframe", shared.name()), "item": named("useSharedTimeframe", shared.name())});
+        (0..cells.len()).map(|k| if own.contains(&k) { mark(k) } else { Value::Null }).collect()
     }
 
     /// The shared timeframe and the charts with their own: those marked, and any that shows another one.
@@ -329,6 +340,7 @@ impl Window {
         self.shared = Some(shared);
         if self.active >= n {
             cells.swap(self.active, n - 1);
+            self.ids.swap(self.active, n - 1);
             own = own.into_iter().map(|k| if k == self.active { n - 1 } else if k == n - 1 { self.active } else { k }).collect();
             own.sort_unstable();
             self.active = n - 1;
@@ -337,10 +349,12 @@ impl Window {
         self.own = own;
         let old = cells.len();
         cells.truncate(n);
+        self.ids.truncate(n);
         while cells.len() < n {
             let mut c = cells[self.active].copy();
             c.set_interval(shared);
             cells.push(c);
+            self.ids.push(crate::watchlist::new_id());
         }
         if n == 1 {
             // One chart: its timeframe is the shared one.
@@ -365,7 +379,11 @@ impl Window {
             }
             cells[k].restore(&l);
         }
+        let ids = std::mem::take(&mut self.ids);
         *self = Window::from_json(g);
+        if !g["cellIDs"].is_array() {
+            self.ids = ids;
+        }
         if g["showWatchlist"].is_null() {
             self.show_watchlist = watchlist;
         }
@@ -440,8 +458,8 @@ impl Window {
     /// - `sync` {"sync": the switches that change}, `follow` (the active chart's symbol or timeframe just changed);
     /// - `symbol` {"cell", "symbol"}, `interval` {"cell", "interval"?: null follows the shared one}, `shared` {"interval"},
     ///   `clear` (every chart back on the shared timeframe), `reset` (one chart, the shipped sync);
-    /// - `restore` {"snapshot"}, `start` {"snapshot"} (the window saved last time: one chart keeps its own setup, saved
-    ///   apart), `demo` {"grid": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k shows symbol k);
+    /// - `restore` {"snapshot"}, `start` {"snapshot"} (the window saved last time: one chart takes only its symbol and
+    ///   timeframe, its setup is saved apart), `demo` {"grid": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k shows symbol k);
     /// - `layout` {"layout"} applies one, `layoutAction` {"file": layouts.json, "id": the menu item's, "name"?};
     /// - `menu` {"id", "file", "name"?}: the phones' chart menu's grid, sync and layout items; an error for any other;
     /// - `command` {"name", "args"}: AI control's window commands (`COMMANDS`), checked and run as one of the above.
@@ -508,9 +526,15 @@ impl Window {
                 if g["cells"].as_array().is_some_and(|c| c.len() > 1) {
                     self.restore(cells, g, false)
                 } else {
-                    self.sync = GridSync::from_json(&g["sync"]);
-                    self.show_watchlist = g["showWatchlist"].as_bool().unwrap_or(true);
-                    vec![]
+                    let c = &g["cells"][0];
+                    if let Some(s) = c["symbol"].as_str().filter(|s| !s.is_empty()) {
+                        cells[0].set_symbol(s);
+                    }
+                    if let Some(i) = c["interval"].as_str().and_then(Interval::from_name) {
+                        cells[0].set_interval(i);
+                    }
+                    *self = Window::from_json(g);
+                    vec![0]
                 }
             }
             "demo" => {
@@ -553,7 +577,7 @@ impl Window {
 
     /// `run` with everything as JSON, for the apps that keep the window as text: `{"grid": the window, "op", …}` →
     /// `{"grid", "load", "prefs"?, "file"?, "ask"?}` or `{"error"}`. Reads: "snapshot", "layoutMenu" {"file"}, "capture"
-    /// {"name", "includeSymbol"}, "info" {"window"}, "panel" {"timeframes"} and "phoneMenu" {"file", "view"} answer `{"result"}`; a "command" answers with the window's info too.
+    /// {"name", "includeSymbol"}, "info" {"window"}, "panel" {"timeframes"}, "marks" and "phoneMenu" {"file", "view"} answer `{"result"}`; a "command" answers with the window's info too.
     pub fn call<C: ChartCell>(cells: &mut Vec<C>, v: &Value) -> Value {
         if cells.is_empty() {
             return json!({"error": counted("noChartN", 1, 0)});
@@ -563,6 +587,7 @@ impl Window {
         if win.preset.count() != cells.len() {
             win.preset = GridPreset::new(&[cells.len()], false);
             win.shares = GridShares::even(&win.preset);
+            win.ids = (0..cells.len()).map(|k| v["grid"]["cellIDs"][k].as_str().map_or_else(|| k.to_string(), String::from)).collect();
             win.active = (v["grid"]["active"].as_u64().unwrap_or(0) as usize).min(cells.len() - 1);
         }
         let number = v["window"].as_i64().unwrap_or(1);
@@ -570,6 +595,7 @@ impl Window {
             "snapshot" => return json!({"result": win.snapshot(cells)}),
             "info" => return json!({"result": win.info(cells, number)}),
             "panel" => return json!({"result": win.panel(cells, &v["timeframes"])}),
+            "marks" => return json!({"result": win.marks(cells)}),
             "layoutMenu" => return json!({"result": win.layout_menu(cells, &LayoutFile::parse(v["file"].as_str().unwrap_or("")))}),
             "phoneMenu" => return json!({"result": win.phone_menu(cells, &LayoutFile::parse(v["file"].as_str().unwrap_or("")), &v["view"])}),
             "capture" => return json!({"result": win.capture(cells, v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false))}),

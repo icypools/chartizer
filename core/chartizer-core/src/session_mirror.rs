@@ -146,9 +146,6 @@ impl Session {
                 self.drawings.insert(self.symbol.clone(), self.chart.drawings.clone());
                 self.drawings_symbol = self.symbol.clone();
             }
-            if let Some(m) = s["magnet"].as_bool() {
-                self.chart.magnet = m;
-            }
             if let Some(a) = s["compareSymbols"].as_array() {
                 self.compare_symbols = a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
                 self.compare_bars.retain(|k, _| self.compare_symbols.contains(k));

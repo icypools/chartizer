@@ -342,7 +342,7 @@ impl OptionsDesk {
             "save" => {
                 let name = text("name");
                 if name.is_empty() || self.strategy.legs.is_empty() {
-                    out.insert("failed".into(), json!("No strategy: add legs first"));
+                    out.insert("failed".into(), json!(if name.is_empty() { "Give the strategy a name first." } else { "No strategy: add legs first." }));
                 } else {
                     let mut list = self.file(v);
                     let s = sf::save_as(&mut list, sf::from_strategy(&self.strategy, now, &new_id), &name, now as i64, &new_id());
@@ -614,7 +614,9 @@ impl OptionsDesk {
             },
             // How much the table's columns shrink or grow to fit the room it has.
             "fit": self.chain.as_ref().map(|c| ov::fit_scale(&ov::table_columns(c, &o.columns), l.table, l.phone)),
-            "strategy": strategy, "payoff": payoff, "saved": self.menu,
+            // "empty": no legs yet (with legs but no price there is no payoff). The tab's label counts them.
+            "strategy": strategy, "payoff": payoff, "empty": s.legs.is_empty(), "saved": self.menu,
+            "strategyTab": if s.legs.is_empty() { words["strategy"].clone() } else { json!(format!("{} ({})", words["strategy"].as_str().unwrap_or(""), s.legs.len())) },
         });
         if let Some(c) = self.chain.as_ref().filter(|_| have.is_none() || have != key.as_deref()) {
             out["chain"] = ov::chain(c, &o, Some(s), l.dark, l.phone, self.expiry, now);

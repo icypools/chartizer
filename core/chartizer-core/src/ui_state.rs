@@ -333,7 +333,7 @@ static STUDY: T = T::Obj(&[
     ]), OPT),
 ]);
 static UI_STATE: T = T::Obj(&[
-    ("locked", T::Bool, REQ), ("logScale", T::Bool, REQ), ("percentScale", T::Bool, REQ), ("inverted", T::Bool, REQ),
+    ("locked", T::Bool, REQ), ("logScale", T::Bool, REQ), ("percentScale", T::Bool, REQ), ("percentFromCompare", T::Bool, OPT), ("inverted", T::Bool, REQ),
     ("autoScale", T::Bool, REQ), ("compareSymbols", T::Arr(&STR), REQ), ("drawings", T::Map(&DRAWINGS), REQ),
     ("watchlistWidth", T::Double, OPT), ("studies", T::Arr(&STUDY), OPT), ("symbol", T::Str, OPT), ("interval", T::Interval, OPT),
     ("movingAverages", T::Arr(&AVERAGE), OPT), ("chartStyle", T::Lenient, OPT),

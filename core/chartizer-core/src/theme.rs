@@ -905,6 +905,13 @@ pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value
         .map(|mut f| {
             let (l, d) = (f["light"] == light, f["dark"] == dark);
             f["current"] = (f["light"] == showing || f["dark"] == showing).into();
+            // Its menu: a custom theme's own, or a copy of a built-in one to change.
+            let item = |id: &str, k: &str| serde_json::json!({"id": id, "label": word(k)});
+            f["menu"] = if f["custom"] == true {
+                serde_json::json!([item("edit", "editItem"), item("duplicate", "duplicate"), item("export", "export"), {"id": "delete", "label": word("deleteButton"), "icon": "trash", "destructive": true}])
+            } else {
+                serde_json::json!([item("customize", "customizeCopy")])
+            };
             f["tile"] = word("tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
             (f["lightPicked"], f["darkPicked"], f["picked"]) = (l.into(), d.into(), (l && d).into());
             f

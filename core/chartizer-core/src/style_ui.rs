@@ -53,15 +53,25 @@ pub fn page(style: &Value, applied: &Value, prefs: &Value, tint: &str) -> Value 
     })
 }
 
-/// What a row's change saves: {"style": {field: value}} or {"prefs": {key: value}}. The row "reset" puts everything on
+/// What a row's change saves: {"style": {field: value}} or {"prefs": {key: value}}, with "text" as a slider or width shows the new value. The row "reset" puts everything on
 /// the page back: {"reset": true, "prefs"} ("reset": the whole chart style).
 pub fn edit(row: &str, value: &Value) -> Value {
     match row {
         "reset" => json!({"reset": true, "prefs": {"chart.extHoursColor": defaults::EXT_HOURS_COLOR, "chart.extHoursOpacity": defaults::EXT_HOURS_OPACITY,
                                                   "chart.overnightOpacity": defaults::OVERNIGHT_OPACITY}}),
         "chart.extHoursColor" => json!({"prefs": { row: value.as_str().unwrap_or("") }}),
-        r if r.starts_with("chart.") => json!({"prefs": { r: value.as_f64().unwrap_or(0.0).round() }}),
-        "thickness" | "areaOpacity" | "baselineLevel" => json!({"style": { row: value.as_f64().unwrap_or(0.0).round() / 100.0 }}),
+        r if r.starts_with("chart.") => {
+            let n = value.as_f64().unwrap_or(0.0).round();
+            json!({"prefs": { r: n }, "text": format!("{n}%")})
+        }
+        "thickness" | "areaOpacity" | "baselineLevel" => {
+            let n = value.as_f64().unwrap_or(0.0).round();
+            json!({"style": { row: n / 100.0 }, "text": format!("{n}%")})
+        }
+        "lineWidth" => {
+            let n = value.as_f64().unwrap_or(1.5).clamp(0.5, 5.0);
+            json!({"style": { row: n }, "text": format!("{n:.1} pt")})
+        }
         r => json!({"style": { r: value }}),
     }
 }
@@ -79,9 +89,10 @@ mod tests {
         assert_eq!((row("thickness")["value"].clone(), row("thickness")["text"].clone()), (json!(70.0), json!("70%")));
         assert_eq!(row("chart.overnightOpacity")["value"], 40.0);
         assert_eq!((row("chart.extHoursColor")["color"].clone(), row("chart.extHoursColor")["custom"].clone()), (json!("#C9BBA8"), json!(false)));
-        assert_eq!(edit("thickness", &json!(55.0)), json!({"style": {"thickness": 0.55}}));
-        assert_eq!(edit("chart.extHoursOpacity", &json!(12.4)), json!({"prefs": {"chart.extHoursOpacity": 12.0}}));
+        assert_eq!(edit("thickness", &json!(55.0)), json!({"style": {"thickness": 0.55}, "text": "55%"}));
+        assert_eq!(edit("chart.extHoursOpacity", &json!(12.4)), json!({"prefs": {"chart.extHoursOpacity": 12.0}, "text": "12%"}));
         assert_eq!(edit("showWick", &json!(false)), json!({"style": {"showWick": false}}));
+        assert_eq!(edit("lineWidth", &json!(9.0)), json!({"style": {"lineWidth": 5.0}, "text": "5.0 pt"}));
         assert_eq!(edit("reset", &Value::Null)["reset"], true);
     }
 }

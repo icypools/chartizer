@@ -33,7 +33,18 @@ fn dispatch(f: &str, v: &Value) -> R {
             Ok(crate::control::event_card(&v["spots"], &v["args"], now))
         }
         "syncExport" | "syncImport" => Ok(crate::sync_call::call(v)),
-        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
+        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).unwrap_or_else(|| shared(other, v)),
+    }
+}
+
+/// Every other app's function by the same name; an answer that isn't an object comes as `{"r"}`.
+fn shared(f: &str, v: &Value) -> R {
+    let mut v = v.clone();
+    v["fn"] = json!(f);
+    match crate::call(&v) {
+        r if r["error"].as_str().is_some_and(|e| e.starts_with("unknown fn")) => Err(format!("unknown fn swift.{f}")),
+        r @ Value::Object(_) => Ok(r),
+        r => Ok(json!({ "r": r })),
     }
 }
 
@@ -45,15 +56,6 @@ pub(crate) fn hex(x: f64) -> Value {
 
 pub(crate) fn opt_hex(x: Option<f64>) -> Value {
     x.map(hex).unwrap_or(Value::Null)
-}
-
-/// A scalar: 16 hex digits (the bit pattern), or a plain JSON number (exact for integers).
-pub(crate) fn num(v: &Value) -> Result<f64, String> {
-    match v {
-        Value::String(s) if s.len() == 16 => u64::from_str_radix(s, 16).map(f64::from_bits).map_err(|e| e.to_string()),
-        Value::Number(n) => n.as_f64().ok_or_else(|| "number".into()),
-        _ => Err(format!("number expected, got {v}")),
-    }
 }
 
 pub(crate) fn flag(v: &Value) -> bool {
@@ -109,7 +111,6 @@ mod tests {
         let x = [0.1, f64::NAN, -0.0, f64::INFINITY, 1e-310, 123.456];
         let back = dec(&enc(&x)).unwrap();
         assert!(x.iter().zip(&back).all(|(a, b)| a.to_bits() == b.to_bits()));
-        assert_eq!(num(&hex(0.1)).unwrap(), 0.1);
     }
 
 }

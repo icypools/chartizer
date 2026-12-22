@@ -248,8 +248,7 @@ pub(crate) fn hold_extras(e: chartizer_core::session::Extras) -> u64 {
 }
 
 /// Stateless helpers as JSON in, JSON out, so new ones don't grow the ABI:
-/// `{"fn":"gridFrames","preset","w","h","gap","outer","inner"}`, `{"fn":"financials","symbol","reportedOn"?}` (`Financials::to_json`, or
-/// `{"error"}`; blocks). 
+/// `{"fn":"gridFrames","preset","w","h","gap","outer","inner"}`.
 #[no_mangle]
 pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
     let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
@@ -374,7 +373,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
     use serde_json::{json, Value};
     let r = match v["fn"].as_str().unwrap_or("") {
         "loadFetch" => load::fetch(v),
-        "listView" | "listMenu" | "listRun" | "searchView" | "searchChoice" => list_call(v["fn"].as_str().unwrap_or(""), v),
+        "listView" | "listStep" | "searchPick" | "listMenu" | "listRun" | "searchView" | "searchChoice" => list_call(v["fn"].as_str().unwrap_or(""), v),
         // What quotes show (format.rs `quote_text`), for every watchlist row and the quote at the top:
         // {quotes: {symbol: [price, previousClose, ext?, extLabel?]}} → {symbol: {price, change, dir, move, ext?, …}}.
         "quoteText" => Value::Object(
@@ -435,18 +434,11 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // greyed out where they don't, the futures curve's button shows only for a future with a curve.
         "panelsFor" => panels_for(v),
         "shortcuts" => chartizer_core::shortcuts::all(),
-        // Blocks (network). `reportedOn` (unix seconds, optional): adds "reportedQuarter", the key of the quarter an
-        // earnings release on that date reports (the E marker's popover).
-        "financials" => match chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim()) {
-            Ok(f) => {
-                let mut j = f.to_json();
-                if let Some(t) = v["reportedOn"].as_f64() {
-                    j["reportedQuarter"] = json!(f.quarter_reported_on(t).map(|p| p.key.clone()));
-                }
-                j
-            }
-            Err(e) => json!({"error": e.to_string()}),
-        },
+        // AI control was switched off: an agent's undo steps are gone.
+        "controlStopped" => {
+            control::clear_undo();
+            json!({})
+        }
         // The cache folder (Settings): {"bytes","files","limit","text"}; "Clear cache" → {"files","bytes"} removed.
         "cacheStatus" => chartizer_data::cache::status().to_json(),
         "cacheClear" => {
@@ -565,14 +557,15 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
     r
 }
 
-/// Live quotes (`chartizer_data::stream`): `{"fn":"streamSet","symbols":[…],"charts"?:[the symbols charts show: kept
+/// Live quotes (`chartizer_data::stream`): `{"fn":"streamSet","window"?: its key (each window or tab sends its own;
+/// "streamClose" {"window"} once it is gone),"symbols":[…],"charts"?:[the symbols charts show: kept
 /// live at the chart's pace; streamPoll's "charts" lists those whose quote changed, redraw the charts then],"collapsed"?:[section
 /// names: with the list's "###SECTION" headers among `symbols`, the rows under these aren't quoted or streamed],"active"?:true,"visible"?:true,"demo"?:false,"flash"?:true}`
 /// keeps those symbols live (websocket trades for crypto, polling for the rest at pace.rs's pace; `visible` false: a
 /// minimised or hidden window, nothing asked or streamed) → `{"ok":true}`; `{"fn":"streamWait","ms"?:30000}` blocks until
 /// something changed (or `ms` passed) and answers like `streamPoll` (shells loop on it off the UI thread);
-/// `{"fn":"streamPoll"}` → `{"quotes":{"SYM":[price, previousClose, ext or null, extLabel ("pre" / "post") or null]},"missing":{"SYM":"FRED key needed"} (rows
-/// with no quote and the reason to show in their place),"flash":{"SYM":"up"|"down"},"streaming":[…],
+/// `{"fn":"streamRefresh"}` asks for everything again now (Reload, pull to refresh); `{"fn":"streamPoll"}` → `{"quotes":{"SYM":[price, previousClose, ext or null, extLabel ("pre" / "post") or null]},"missing":{"SYM":"FRED key needed"} (rows
+/// with no quote and the reason to show in their place),"flash":{"SYM":"up"|"down"},
 /// "style":{"up","down","strength","half","stepMs"}}` (call a few times a second; flash a row's background in `up` /
 /// `down` at `strength` opacity for `stepMs`, then at `strength × half` for `stepMs`, then clear);
 /// `{"fn":"streamInject","symbol","price","previousClose"?,"ext"?,"extLabel"?}` (demo ticks, with a pre / post-market price) and `{"fn":"streamFlash","symbol","up"}` (a
@@ -591,7 +584,15 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
             let collapsed: Vec<String> = v["collapsed"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
             let syms = chartizer_core::watchlist::open_symbols(&syms, &collapsed);
             let charts: Vec<String> = v["charts"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim().to_uppercase())).collect()).unwrap_or_default();
-            stream::set_symbols_charts(&syms, &charts, v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), v["demo"].as_bool().unwrap_or(false));
+            stream::set_symbols(v["window"].as_str().unwrap_or(""), &syms, &charts, v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), v["demo"].as_bool().unwrap_or(false));
+            json!({"ok": true})
+        }
+        "streamClose" => {
+            stream::close_window(v["window"].as_str().unwrap_or(""));
+            json!({"ok": true})
+        }
+        "streamRefresh" => {
+            stream::refresh();
             json!({"ok": true})
         }
         "streamPoll" => stream::poll(),
@@ -615,7 +616,8 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
 }
 
 /// The watchlist panel and symbol search (list_ui.rs), about the lists in `file` (watchlists.json's text) or `lists` and
-/// `selected`: `listView` {collapsed, phone}, `listMenu` {menu, …}, `listRun` {id, …}, `searchView` {q, online, moved,
+/// `selected`: `listView` {collapsed, platform}, `listStep` {collapsed, symbol, back} → {symbol} (the arrow keys),
+/// `searchPick` {moved, symbols} → {pick}: the row picked after the list changed, `listMenu` {menu, …}, `listRun` {id, …}, `searchView` {q, online, moved,
 /// panel, compare, platform} (blocks when `online`) and `searchChoice` {q, picked} → {symbol}: what Enter opens.
 pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::list_ui as ui;
@@ -623,10 +625,21 @@ pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     let q = v["q"].as_str().unwrap_or("");
     let known = || -> Vec<String> { file.watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !watchlist::is_header(s)).cloned().collect() };
     match f {
-        "listView" => ui::view(&file, &texts(&v["collapsed"]), v["phone"] == true),
+        "listView" => ui::view(&file, &texts(&v["collapsed"]), v["platform"].as_str().unwrap_or("")),
+        "listStep" => serde_json::json!({"symbol": ui::step(&file, &texts(&v["collapsed"]), v["symbol"].as_str().unwrap_or(""), v["back"] == true)}),
+        "searchPick" => {
+            let symbols = texts(&v["symbols"]);
+            serde_json::json!({"pick": chartizer_core::search::pick_after_update(v["moved"].as_str(), &symbols.iter().map(String::as_str).collect::<Vec<_>>())})
+        }
         "listMenu" => ui::menu(&file, v),
         "listRun" => ui::run(&file, v),
-        "searchView" => ui::search_view(&chartizer_data::search(q, &known(), v["online"] == true), &file, v),
+        "searchView" => {
+            let mut s = ui::search_view(&chartizer_data::search(q, &known(), v["online"] == true), &file, v);
+            for h in s["hits"].as_array_mut().into_iter().flatten() {
+                h["delay"] = chartizer_data::index::delay_json(h["symbol"].as_str().unwrap_or(""));
+            }
+            s
+        }
         _ => serde_json::json!({"symbol": ui::search_choice(q, v["picked"].as_str(), || chartizer_data::search(q, &known(), false).first().map(|h| h.symbol.clone()))}),
     }
 }
@@ -868,7 +881,7 @@ mod tests {
         desk("new", json!({"file": file}));
         desk("set", json!({"name": "sixty-forty"}));
         let r = desk("save", json!({"file": file}));
-        assert_eq!((r["file"].is_null(), r["problem"].as_str()), (true, Some("Another portfolio already has this name.")));
+        assert_eq!((r["file"].is_null(), r["editor"]["problems"][0].as_str()), (true, Some("Another portfolio already has this name.")));
         desk("open", json!({"file": file, "symbol": "PF:SIXTY_FORTY"}));
         let v = desk("holding", json!({"i": 1, "weight": "50"}));
         assert_eq!(v["editor"]["weightSummary"], "Long 110 % · Short 0 % · Cash -10 %");

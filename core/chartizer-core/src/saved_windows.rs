@@ -12,7 +12,16 @@ pub const MAIN: &str = "main";
 pub fn parse(text: &str) -> Vec<Value> {
     let mut v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
     if let Value::Array(a) = v["windows"].take() {
-        return a.into_iter().filter(Value::is_object).collect();
+        let mut all: Vec<Value> = a.into_iter().filter(Value::is_object).collect();
+        // The Mac's first windows.json named the charts with a timeframe of their own by id.
+        for w in &mut all {
+            let ids = w["cellIDs"].clone();
+            let at = |x: &Value| ids.as_array().into_iter().flatten().position(|i| i == x);
+            if let Some(own) = w.get_mut("ownInterval").and_then(Value::as_array_mut).filter(|o| o.iter().any(Value::is_string)) {
+                *own = own.iter().filter_map(at).map(|i| json!(i)).collect();
+            }
+        }
+        return all;
     }
     if !v["preset"].is_object() {
         return vec![];
@@ -80,6 +89,8 @@ mod tests {
         assert_eq!(parse(&f)[1]["active"], 2);
         assert_eq!(ids(&parse(&forget(&f, "main").unwrap())), ["b", "c"]);
         assert_eq!(forget(&f, "x"), None);
+        let old = parse(r#"{"windows":[{"id":"A","cellIDs":["X","Y"],"ownInterval":["Y"]}]}"#);
+        assert_eq!(old[0]["ownInterval"], json!([1]));
         assert!(parse("junk").is_empty() && parse("{}").is_empty());
     }
 

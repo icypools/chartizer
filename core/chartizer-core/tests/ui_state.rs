@@ -76,9 +76,7 @@ fn shells_write_a_settings_json_the_mac_reads() {
     assert_eq!(state["studies"].as_array().unwrap().len(), 2);
     assert_eq!(state["compareSymbols"], json!(["QQQ"]));
     // Written as the Mac writes it: what the Mac reads back and saves gives the same bytes (but for the shells' own keys).
-    let mut mac = state.clone();
-    mac["magnet"] = serde_json::from_str::<serde_json::Value>(&text).unwrap()["magnet"].clone();
-    assert_eq!(u::settings_text(&mac), text);
+    assert_eq!(u::settings_text(&state), text);
     // The lock is the shells' too: another device's lock comes in with the settings, and this device's goes out.
     let theirs: serde_json::Value = serde_json::from_str(&text.replace("\"locked\" : false", "\"locked\" : true")).unwrap();
     s.apply_settings(&theirs);

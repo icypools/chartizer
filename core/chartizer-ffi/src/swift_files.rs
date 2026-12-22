@@ -4,7 +4,6 @@
 //! byte for byte what the Swift app wrote before (chartizer_core::swift_json).
 
 use crate::swift_call::{st, R};
-use chartizer_core::layouts as ly;
 use chartizer_core::sync;
 use chartizer_core::theme;
 use chartizer_core::watchlist::{self as wl, Lists};
@@ -16,7 +15,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
-    "window", "gridNormalized", "gridMoved", 
+    "window", 
     "themesLoad", "themeCreate", "themeDuplicate", "themeRename", "themeSetColor", "themeSetMonospaced", "themeReset", "themeDelete", "themeExport",
     "themeImport", "themePreview", "themePicker", "themeBuiltins", "themeUi",
     "flags", "flagEdit", "tfEdit", "tfView",
@@ -87,8 +86,6 @@ fn run(f: &str, v: &Value) -> R {
             }
             Ok(r)
         }
-        "gridNormalized" => Ok(json!({"r": hexes(&ly::normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
-        "gridMoved" => Ok(json!({"r": hexes(&ly::moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
         // Each theme with its `extended` color, which ChartTheme reads but doesn't write (BuiltInThemes.extended).
         "themeBuiltins" => Ok(json!({"text": json!({
             "themes": theme::builtin().iter().map(|t| {
@@ -122,15 +119,6 @@ fn run(f: &str, v: &Value) -> R {
         }),
         other => Err(format!("unknown fn swift.{other}")),
     }
-}
-
-/// Numbers that crossed as 16 hex digits (their bits) or plain JSON numbers.
-fn nums(v: &Value) -> Vec<f64> {
-    v.as_array().map(|a| a.iter().filter_map(|x| crate::swift_call::num(x).ok()).collect()).unwrap_or_default()
-}
-
-fn hexes(x: &[f64]) -> Vec<Value> {
-    x.iter().map(|f| crate::swift_call::hex(*f)).collect()
 }
 
 /// A value Swift's encoder wrote, sent as its JSON text (so numbers aren't read by Foundation on the way).

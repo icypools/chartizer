@@ -28,7 +28,7 @@ fn compares_switch_to_percent_and_round_trip() {
     t.apply_settings(&saved);
     assert_eq!(t.compare_symbols, vec!["QQQ".to_string()]);
     // The last one going turns % off again, unless the person chose it.
-    s.command(&json!({"cmd":"removeCompare","symbol":"QQQ"}));
+    s.remove_compare("QQQ");
     assert!(!s.chart.options.percent);
     s.add_compare("IWM");
     s.set_scale(false, false);

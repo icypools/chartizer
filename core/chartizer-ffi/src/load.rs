@@ -253,6 +253,9 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz) -> (Loaded, Option<Receiver<L
         l.bars = (p["bars"].as_bool() == Some(true)).then(|| {
             if demo { Ok(session::demo_bars(600, 42, interval)) } else { get(&symbol, interval).map_err(|e| e.to_string()) }
         });
+        if let Some(b) = l.bars.as_ref().filter(|_| !demo) {
+            chartizer_data::pace::note_load(&symbol, interval, b.as_ref().is_ok_and(|b| !b.is_empty()));
+        }
         // The live price goes into the first paint when it comes soon after the bars.
         if live && matches!(l.bars, Some(Ok(_))) {
             let by = std::time::Instant::now() + QUOTE_WAIT;
@@ -294,6 +297,7 @@ pub fn take(c: &mut Session, v: &Value) -> Value {
         c.interval = interval;
         c.done_wanting();
         let error = failure(&c.symbol, &bars);
+        c.load_error = error.clone();
         if error.is_none() {
             c.set_bars(bars.unwrap_or_default());
             c.forget_extras();

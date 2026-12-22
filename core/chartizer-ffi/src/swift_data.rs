@@ -31,7 +31,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // The Options window, as the other apps' (options_call.rs).
         "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => Ok(crate::options_call::dispatch(f, v).unwrap_or_default()),
         "panelsFor" => Ok(crate::panels_for(v)),
-        "shortcuts" => Ok(chartizer_core::shortcuts::all()),
         // The Portfolios window (see `portfolio_desk_call`).
         "portfolioDo" | "portfolioRun" | "portfoliosChanged" => {
             let (r, tz) = (route_setup(v), route_tz(v));

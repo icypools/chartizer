@@ -3,10 +3,10 @@
 //! with their own controls and send a row's edit back as `updateStudy` (records.rs `update` applies the rules: the
 //! first line's color is the indicator's, a value back at its default is dropped, percentages stay within 1–100).
 //! Row kinds: number, percent, stepper, choice {options}, toggle {value, detail?}, toggles {items: [{id, title, long,
-//! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value: seconds,
-//! time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two marks on a row:
+//! value}]} (small boxes on one line, or one switch row each, labelled `long`), line, levels, date {value, min, max: seconds,
+//! on the device's clock what the chart's shows; time: ask for the time too}, note (a line in place of rows), heading and caption (small text). Two marks on a row:
 //! "redraw": other rows come or go with its value, so a shell that keeps its controls draws the page again; "loads":
-//! the edit may need other data (finer bars, venue sums). "pointer": for apps with a mouse only.
+//! the edit may need other data (finer bars, venue sums). The page "waits" while that is on its way: read it again then. "pointer": for apps with a mouse only.
 
 use crate::{crypto::Venue, records::StudyRecord, volume_profile, Interval};
 use serde_json::{json, Value};
@@ -31,10 +31,13 @@ pub fn default_buttons(saved: bool) -> Value {
     })
 }
 
+/// The earliest date a date row takes: 1900.
+const FIRST_DATE: f64 = -2_208_988_800.0;
+
 /// The page for one indicator, from its description (records.rs `describe`). `saved`: its kind has a default of the
 /// person's own ("To My Default" is offered).
-/// `at`: the chart's timeframe; `venues`: what net volume counted and filtered, once it is in.
-pub fn page(d: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Value {
+/// `at`: the chart's timeframe, `tz` its time zone; `venues`: what net volume counted and filtered, once it is in.
+pub fn page(d: &Value, saved: bool, at: Interval, tz: chrono_tz::Tz, venues: Option<&str>) -> Value {
     let kind = d["kind"].as_str().unwrap_or("");
     let profile = d["vp"].is_object();
     let mut inputs = vec![];
@@ -69,7 +72,7 @@ pub fn page(d: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Value
     if profile {
         sections.push(json!({"title": "Profile", "rows": profile_rows(d, at)}));
     } else if d["vwap"].is_object() {
-        sections.push(json!({"title": "Anchor and Bands", "rows": vwap_rows(&d["vwap"], at)}));
+        sections.push(json!({"title": "Anchor and Bands", "rows": vwap_rows(&d["vwap"], at, tz)}));
     } else if d["nv"].is_object() {
         sections.push(json!({"title": "Volume", "rows": net_volume_rows(&d["nv"], venues)}));
     }
@@ -160,7 +163,7 @@ fn profile_rows(d: &Value, at: Interval) -> Vec<Value> {
 }
 
 /// A VWAP's anchor (automatic, a period, the bars in view, or a date), its ±σ bands and their fill.
-fn vwap_rows(v: &Value, at: Interval) -> Vec<Value> {
+fn vwap_rows(v: &Value, at: Interval, tz: chrono_tz::Tz) -> Vec<Value> {
     let intraday = at.is_intraday();
     let raw = v["anchor"].as_str().unwrap_or("");
     let date = raw.strip_prefix("t:").and_then(|t| t.parse::<f64>().ok());
@@ -169,7 +172,8 @@ fn vwap_rows(v: &Value, at: Interval) -> Vec<Value> {
                            ("visible", "Bars in View"), ("date", "From a Date…")]));
     let mut rows = vec![marked(choice("vwap:anchor", "Anchor", if date.is_some() { "date" } else { raw }, &anchors), &["redraw"])];
     if let Some(t) = date {
-        rows.push(json!({"kind": "date", "id": "vwap:date", "label": "From", "value": t, "time": intraday}));
+        let shown = |t: f64| crate::timezones::same_clock(t, tz, crate::timezones::local_zone());
+        rows.push(json!({"kind": "date", "id": "vwap:date", "label": "From", "value": shown(t), "time": intraday, "min": FIRST_DATE, "max": shown(crate::names::now().t)}));
     }
     let bands: Vec<Value> = (0..3)
         .map(|k| {
@@ -220,8 +224,8 @@ pub fn clamped(page: &Value, row: &str, field: Option<&str>, value: &Value) -> V
 
 /// A row's edit as the `updateStudy` command it sends: `id` the row's id, `value` what the control holds (a number,
 /// the choice's value, the levels' text, true / false), `field` for a line row ("shown", "color", "width", "dashed").
-/// `now`: the indicator as it is (an input replaces one of its params, a band one of its three, a venue one of those left out).
-pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord) -> Value {
+/// `tz`: the chart's time zone. `now`: the indicator as it is (an input replaces one of its params, a band one of its three, a venue one of those left out).
+pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord, tz: chrono_tz::Tz) -> Value {
     let (head, arg) = row.split_once(':').unwrap_or((row, ""));
     match head {
         "param" => {
@@ -248,7 +252,7 @@ pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord) ->
         },
         "vwap" => match arg {
             "anchor" => json!({"vwap": {"anchor": if value == "" { &Value::Null } else { value }}}),
-            "date" => json!({"vwap": {"anchor": value.as_f64().map(|t| format!("t:{}", t as i64))}}),
+            "date" => json!({"vwap": {"anchor": value.as_f64().map(|t| format!("t:{}", crate::timezones::same_clock(t, crate::timezones::local_zone(), tz) as i64))}}),
             "fill" => json!({"vwap": {"fill": value}}),
             _ => {
                 let mut b = now.study.vwap_options().bands;
@@ -306,14 +310,19 @@ mod tests {
     fn page_for_saved(study: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Option<Value> {
         let r = StudyRecord::from_json(study)?;
         let bars = crate::session::demo_bars(120, 1, at);
-        Some(page(&r.describe(&bars, at.is_intraday()), saved, at, venues))
+        Some(page(&r.describe(&bars, at.is_intraday()), saved, at, tz(), venues))
     }
 
     fn edit_saved(study: &Value, row: &str, value: &Value, field: Option<&str>, day: i64) -> Option<Value> {
         let mut r = StudyRecord::from_json(study)?;
-        let e = edit(row, value, field, &r);
+        let e = edit(row, value, field, &r, tz());
         r.update(&from_date(e, day));
         Some(r.to_json())
+    }
+
+    /// (The device's own: dates pass through.)
+    fn tz() -> chrono_tz::Tz {
+        crate::timezones::local_zone()
     }
 
     fn rec(params: &[f64]) -> StudyRecord {
@@ -347,7 +356,13 @@ mod tests {
         st = go(&st, "vwap:anchor", json!("date"));
         st = go(&st, "vwap:band:2", json!(true));
         let p = pg(&st, Interval::H1);
-        assert_eq!(find(&p, "vwap:date"), json!({"kind": "date", "id": "vwap:date", "label": "From", "value": 432_000.0, "time": true}));
+        assert_eq!(find(&p, "vwap:date"), json!({"kind": "date", "id": "vwap:date", "label": "From", "value": 432_000.0, "time": true, "min": FIRST_DATE, "max": find(&p, "vwap:date")["max"]}));
+        // On the device's clock what the chart's shows, and back.
+        let (utc, day) = (chrono_tz::UTC, 1_767_571_200);
+        let d = page(&StudyRecord::from_json(&edit_saved(&st, "vwap:anchor", &json!("date"), None, day).unwrap()).unwrap().describe(&[], true), false, Interval::H1, utc, None);
+        let shown = find(&d, "vwap:date")["value"].clone();
+        assert_eq!(day_start(shown.as_f64().unwrap(), tz()), shown.as_f64().unwrap() as i64);
+        assert_eq!(edit("vwap:date", &shown, None, &rec(&[]), utc)["vwap"]["anchor"], format!("t:{day}"));
         assert_eq!(find(&p, "vwap:bands")["items"][2]["value"], true);
         st = go(&st, "vwap:anchor", json!(""));
         assert_eq!(find(&pg(&st, Interval::H1), "vwap:anchor")["options"][0]["title"], "Auto (Session)");
@@ -369,7 +384,7 @@ mod tests {
         let d = json!({"kind": "RSI", "params": [{"name": "Length", "value": 21.0, "default": 14.0, "integer": true}],
                        "source": "close", "lines": [{"name": "RSI", "color": "#7E57C2", "width": 1.5, "dashable": true, "sized": true}],
                        "levels": [30.0, 70.0], "shippedLevels": [30.0, 70.0], "showLevels": true, "levelFill": true});
-        let p = page(&d, false, Interval::D1, None);
+        let p = page(&d, false, Interval::D1, tz(), None);
         let rows = p["sections"][0]["rows"].as_array().unwrap();
         assert_eq!(rows[0]["hint"], "Default 14");
         assert_eq!(rows[1]["label"], "Source");
@@ -377,9 +392,9 @@ mod tests {
         assert_eq!(style.iter().map(|r| r["label"].as_str().unwrap()).collect::<Vec<_>>(), ["RSI", "Levels", "Level Fill", "Decimals"]);
         assert_eq!(style[1]["text"], "30, 70");
         assert!(p["defaults"]["mine"].is_null());
-        assert_eq!(edit("param:0", &json!(9.0), None, &rec(&[21.0])), json!({"params": [9.0]}));
-        assert_eq!(edit("line:RSI", &json!(false), Some("shown"), &rec(&[])), json!({"lines": {"RSI": {"hidden": true}}}));
-        assert_eq!(edit("levels", &json!("20, 80"), None, &rec(&[])), json!({"levels": [20.0, 80.0]}));
-        assert_eq!(edit("precision", &json!("auto"), None, &rec(&[])), json!({"precision": null}));
+        assert_eq!(edit("param:0", &json!(9.0), None, &rec(&[21.0]), tz()), json!({"params": [9.0]}));
+        assert_eq!(edit("line:RSI", &json!(false), Some("shown"), &rec(&[]), tz()), json!({"lines": {"RSI": {"hidden": true}}}));
+        assert_eq!(edit("levels", &json!("20, 80"), None, &rec(&[]), tz()), json!({"levels": [20.0, 80.0]}));
+        assert_eq!(edit("precision", &json!("auto"), None, &rec(&[]), tz()), json!({"precision": null}));
     }
 }

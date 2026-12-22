@@ -60,7 +60,7 @@ pub const BUILTIN_STUDIES: [(&str, &str, &str); 2] = [("ma", "MA", "Moving Avera
 pub fn builtin_study(name: &str) -> Option<&'static str> {
     let l = name.trim().to_lowercase();
     match l.as_str() {
-        "ma" | "mas" | "moving averages" | "moving average" | "averages" => Some("ma"),
+        "ma" | "mas" | "moving averages" | "moving average" => Some("ma"),
         "volume" | "vol" => Some("volume"),
         _ => None,
     }
@@ -177,6 +177,8 @@ pub struct Session {
     pub(crate) net_volume_at: HashMap<String, f64>,
     /// A load under way: the chart's symbol and timeframe when it began, and the ones it brings (`wanted`).
     wants: Option<(String, Interval, String, Interval)>,
+    /// Why its last load brought no bars.
+    pub load_error: Option<String>,
     /// When its bars were last asked for (seconds since 1970).
     pub asked_at: f64,
     /// The first bar in view the visible-range VWAPs were last computed from.
@@ -255,6 +257,7 @@ impl Session {
             fine_at: HashMap::new(),
             net_volume_at: HashMap::new(),
             wants: None,
+            load_error: None,
             asked_at: 0.0,
             vwap_from: None,
             net_volume: HashMap::new(),
@@ -317,6 +320,7 @@ impl Session {
         if bubbles != self.prefs.events || hidden != self.prefs.hidden {
             self.recompute();
         }
+        self.chart.magnet = self.prefs.magnet;
         self.apply_theme();
         self.apply_time_zone();
         // The extended-hours shading (its color, opacity or the theme's tint) is worked out in recompute.
@@ -781,8 +785,10 @@ impl Session {
     /// `set_averages` without the recompute, for a caller that has more to set.
     pub(crate) fn take_averages(&mut self, v: &Value) {
         if let Some(a) = v.as_array() {
-            self.averages = a
+            let keep = crate::ui_state::deduped_averages(a);
+            self.averages = keep
                 .iter()
+                .map(|i| &a[*i])
                 .filter_map(MovingAverage::from_json)
                 .filter(|m| (1..=2000).contains(&m.length))
                 .map(|mut m| {
@@ -866,12 +872,12 @@ impl Session {
     }
 
     /// One command from a shell, as JSON `{"cmd": …, …}`; returns the JSON answer (`{"error": …}` when unknown).
-    /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, updateStudy {id, params?, color?, source?, reset?},
-    /// studyPage {id}, studyEdit {id, row, value, field?},
-    /// studyDefault {id}, saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
-    /// builtins, averages, setAverages {averages}, maKinds, averagesPage, averagesEdit {id, field, value}, averageAdd,
+    /// Commands: studies, addStudy {kind, averages?}, removeStudy {id}, studyPage {id},
+    /// studyEdit {id, row, value, field?},
+    /// saveStudyDefault {id}, resetStudy {id, to: mine|shipped},
+    /// builtins, averagesPage, averagesEdit {id, field, value}, averageAdd,
     /// averageRemove {id}, saveAveragesDefault, resetAverages {to?: mine|shipped}, settings, applySettings {settings},
-    /// hoverTime, syncTime {time}. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
+    /// hoverTime. The built-in indicators go through addStudy (kind "Volume", "Moving Averages" or
     /// their short names; `averages`: the person's saved set for the averages) and removeStudy (id "volume", "ma").
     pub fn command(&mut self, v: &Value) -> Value {
         let id = v.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -909,10 +915,6 @@ impl Session {
                 self.remove_study(id);
                 self.studies_json()
             }
-            "updateStudy" => {
-                self.update_study(id, v);
-                self.studies_json()
-            }
             // One indicator's settings page (study_ui.rs), and a row's edit on it ({id, row, value, field?}): the
             // edit goes through updateStudy; the answer is the page again.
             "studyPage" | "studyEdit" => {
@@ -920,8 +922,8 @@ impl Session {
                     let d = self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()).unwrap_or_default();
                     if let Some(now) = self.studies.iter().find(|s| s.id == id) {
                         let (row, field) = (v["row"].as_str().unwrap_or(""), v["field"].as_str());
-                        let value = crate::study_ui::clamped(&crate::study_ui::page(&d, false, self.interval, None), row, field, &v["value"]);
-                        let e = crate::study_ui::edit(row, &value, field, now);
+                        let value = crate::study_ui::clamped(&crate::study_ui::page(&d, false, self.interval, self.chart.tz, None), row, field, &v["value"]);
+                        let e = crate::study_ui::edit(row, &value, field, now, self.chart.tz);
                         self.update_study(id, &e);
                     }
                 }
@@ -930,24 +932,16 @@ impl Session {
                 match self.studies_json().as_array().and_then(|a| a.iter().find(|d| d["id"] == id).cloned()) {
                     Some(d) => {
                         let venues = kind.filter(|k| *k == StudyKind::NetVolume).map(|_| self.net_volume_json(Some(id)));
-                        crate::study_ui::page(&d, saved, self.interval, venues.as_ref().and_then(|x| x["detail"].as_str()))
+                        let mut p = crate::study_ui::page(&d, saved, self.interval, self.chart.tz, venues.as_ref().and_then(|x| x["detail"].as_str()));
+                        p["waits"] = json!(venues.is_some_and(|x| x["loaded"] == false));
+                        p
                     }
                     None => json!({"error": "no such indicator"}),
                 }
             }
-            // The three actions of every indicator's settings (DefaultButtons on the Mac and iPhone): whether its kind has
-            // a saved default, save this one as it, reset to it ("mine") or to the shipped settings ("shipped").
-            "studyDefault" => {
-                let kind = self.studies.iter().find(|s| s.id == id).map(|s| s.study.kind);
-                json!({"saved": kind.is_some_and(|k| self.study_default(k).is_some())})
-            }
             "saveStudyDefault" => self.save_study_default(id),
             "resetStudy" => self.reset_study(id, v["to"].as_str().unwrap_or("mine")),
             "averages" => self.averages_json(),
-            "setAverages" => {
-                self.set_averages(v.get("averages").unwrap_or(&Value::Null));
-                self.averages_json()
-            }
             "averagesPage" | "averagesEdit" | "averageAdd" | "averageRemove" | "saveAveragesDefault" | "resetAverages" => self.averages_command(c, v),
             // Grid crosshair sync: the time under this chart's crosshair (at its last rendered size), and another
             // chart's time to show as a vertical line here (null clears it).
@@ -999,11 +993,6 @@ impl Session {
                 };
                 json!({"moved": moved})
             }
-            "syncTime" => {
-                self.chart.sync_time = v.get("time").and_then(Value::as_f64);
-                json!({"x": self.chart.sync_time.and_then(|t| self.chart.time_x(t, self.size.0, self.size.1))})
-            }
-            "maKinds" => json!(MaKind::ALL.iter().map(|k| k.name()).collect::<Vec<_>>()),
             "tools" => json!(DrawingTool::ALL
                 .iter()
                 .map(|t| json!({"name": t.name(), "title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint(), "icon": crate::drawings::icon_path(&t.icon())}))
@@ -1033,18 +1022,39 @@ impl Session {
                 }
                 json!({"locked": self.locked})
             }
+            // A tool in hand picked again is put down.
             "setTool" => {
                 self.sync_drawings();
-                self.chart.active_tool = v.get("tool").and_then(Value::as_str).and_then(DrawingTool::from_name).filter(|_| !self.locked);
+                let had = self.chart.active_tool;
+                self.chart.active_tool = v.get("tool").and_then(Value::as_str).and_then(DrawingTool::from_name).filter(|t| !self.locked && Some(*t) != had);
                 self.chart.pending.clear();
                 self.chart.selected = None;
                 json!({"tool": self.chart.active_tool.map(|t| t.name())})
             }
+            // Escape: the tool in hand and its points go, and what is selected.
+            "escape" => {
+                self.chart.active_tool = None;
+                self.chart.pending.clear();
+                (self.chart.selected, self.chart.selected_series) = (None, None);
+                json!({})
+            }
+            // The magnet button (saved: "prefs"), or a key held for it ("held": for now only).
             "magnet" => {
-                if let Some(on) = v.get("on").and_then(Value::as_bool) {
+                if let Some(on) = v["on"].as_bool() {
                     self.chart.magnet = on;
+                    self.prefs.magnet = on;
+                    return json!({"magnet": on, "prefs": {"draw.magnet": on}});
+                }
+                if let Some(held) = v["held"].as_bool() {
+                    self.chart.magnet = held || self.prefs.magnet;
                 }
                 json!({"magnet": self.chart.magnet})
+            }
+            // What covers the chart (its legend, the drawing tools), [[x, y, width, height]]: drawing labels keep clear.
+            "keepouts" => {
+                let n = |b: &Value, i: usize| b[i].as_f64().unwrap_or(0.0);
+                self.chart.label_keepouts = Some(v["boxes"].as_array().into_iter().flatten().map(|b| crate::chart::Rect { x: n(b, 0), y: n(b, 1), w: n(b, 2), h: n(b, 3) }).collect());
+                json!({})
             }
             // What the pointer does (pointer.rs), in the chart's coordinates: "pointerDown" {x, y, touch}, "pointerMove"
             // {x, y}, "pointerUp", "pinch" {x, y, magnification}, "pinchEnd", "wheel" {dx, dy, precise}, "click" {x, y,
@@ -1134,6 +1144,8 @@ impl Session {
             // Everything in the Settings window back to the shipped defaults.
             "resetPrefs" => {
                 self.prefs = crate::prefs::Prefs::default();
+                self.chart.magnet = self.prefs.magnet;
+                self.locked = false;
                 self.apply_theme();
                 self.apply_time_zone();
                 self.reset_view();
@@ -1143,14 +1155,6 @@ impl Session {
                 self.prefs_view()
             }
             "choices" => self.choices(v),
-            // The chart symbol's live quote (`{"symbol"?,"quote": {price, time, ext, extTime, session} | null}`) and
-            // the extended-hours price it gives (null when none).
-            "liveQuote" => {
-                let sym = v["symbol"].as_str().map(str::to_string).unwrap_or_else(|| self.symbol.clone());
-                self.set_live_quote(&sym, crate::symbols::LiveQuote::from_json(&v["quote"]));
-                self.extended_json()
-            }
-            "extendedPrice" => self.extended_json(),
             // Debug hook (CI screenshots, CHARTIZER_EXT_LINE): an after-hours quote on the chart's symbol, 0.6 % over
             // the last close (`pct` to change it), kept over the live quotes.
             "demoExtended" => {
@@ -1164,13 +1168,6 @@ impl Session {
                     self.quote_pinned = true;
                 }
                 self.extended_json()
-            }
-            "events" => self.events_json(),
-            "setEvents" => {
-                let evs = v["events"].as_array().map(|a| a.iter().filter_map(crate::events::ChartEvent::from_json).collect()).unwrap_or_default();
-                let sym = v["symbol"].as_str().map(str::to_string).unwrap_or_else(|| self.symbol.clone());
-                self.set_events(&sym, evs, v["nextEarnings"].as_f64());
-                self.events_json()
             }
             // Every bubble on screen, left to right.
             "eventSpots" => {
@@ -1229,19 +1226,11 @@ impl Session {
                 json!({"load": to.filter(|s| *s != symbol || changed.contains(&s.as_str())), "compares": self.compare_symbols != compares,
                        "now": {"symbol": self.symbol, "compares": self.compare_symbols, "netVolume": self.studies.iter().any(|s| s.study.kind == StudyKind::NetVolume)}})
             }
-            "removeCompare" => {
-                self.remove_compare(v["symbol"].as_str().unwrap_or(""));
-                self.compares_json()
-            }
             "clearCompares" => {
                 for s in self.compare_symbols.clone() {
                     self.remove_compare(&s);
                 }
                 self.compares_json()
-            }
-            "drawings" => {
-                self.sync_drawings();
-                Value::Array(self.chart.drawings.iter().map(Drawing::to_json).collect())
             }
             "settings" => self.settings_json(),
             "layout" => self.capture_layout(v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false)),
@@ -1254,7 +1243,7 @@ impl Session {
                 self.settings_json()
             }
             // Scale switches and the price axis stretch.
-            "scale" => self.scale_json(),
+            "scale" => self.scale_json(v["platform"].as_str().unwrap_or("")),
             "setScale" => self.set_scale_options(v),
             // Timeframes: picker groups, stars (prefs.json "tf.favorites": save prefs after a change).
             "timeframes" => self.timeframes_json(),
@@ -1262,6 +1251,8 @@ impl Session {
             "legendRows" => self.legend_command(v),
             // The rows as text lines for a chart that isn't the live one (a grid's others).
             "legendLines" => self.legend_lines(v),
+            // The chart in words, for a screen reader (read again as the bars or the crosshair change).
+            "spoken" => json!({"text": self.spoken()}),
             // What to fetch beside the bars ("fetchExtras", then "takeExtras"), or {} when nothing is needed.
             "extrasRequest" => self.extras_request().map(|r| r.to_json()).unwrap_or(json!({})),
             // How far in a legend line starts, clear of the drawing tools (legend::inset): {"tools": {x, y, w, h} | null,
@@ -1287,9 +1278,11 @@ impl Session {
                 r["changed"] = json!(ok);
                 r
             }
-            // A timeframe of the person's own ({interval: "90m"}): `added` its name, or `error`. Save prefs after.
+            // A timeframe of the person's own ({count: as typed or a number, unit: one of `units`' suffixes}): `added` its
+            // name, or `error`. Save prefs after.
             "addTimeframe" => {
-                let res = self.prefs.add_custom_interval(v["interval"].as_str().unwrap_or(""));
+                let count = v["count"].as_str().map(|s| s.trim().to_string()).unwrap_or_else(|| v["count"].to_string());
+                let res = self.prefs.add_custom_interval(&(count + v["unit"].as_str().unwrap_or("")));
                 let mut r = self.timeframes_json();
                 match res {
                     Ok(n) => r["added"] = json!(n),
@@ -1309,9 +1302,6 @@ impl Session {
                 r["changed"] = json!(ok);
                 r
             }
-            // Volume profiles and net dollar volume.
-            "volumeProfile" => self.volume_profile_json(v["id"].as_str()),
-            "netVolume" => self.net_volume_json(v["id"].as_str()),
             "needsExtras" => json!({"needs": self.extras_request().is_some()}),
             // The chart style (type, candle parts, bar thickness, area fill, baseline level …): `style` as saved,
             // `applied` with the theme's colors for fields still at their defaults (what the color pickers show).
@@ -1491,17 +1481,8 @@ impl Session {
                 }
                 json!({"ok": self.pending_width.is_some()})
             }
-            "chartStyle" => self.chart_style_json(),
             // The chart type button and its menu (menus.rs).
             "chartType" => crate::menus::chart_type_button(self.chart.style.kind, self.chart.close_only),
-            // The style settings' rows (style_ui.rs); a row's change goes through "styleEdit" (a cz_call), which says
-            // what to send to setChartStyle and what to save in the prefs.
-            "stylePage" => {
-                let s = self.chart_style_json();
-                let p = json!({"chart.extHoursColor": self.prefs.ext_hours_color, "chart.extHoursOpacity": self.prefs.ext_hours_opacity,
-                               "chart.overnightOpacity": self.prefs.overnight_opacity});
-                crate::style_ui::page(&s["style"], &s["applied"], &p, self.chart.theme.session_tint())
-            }
             "resetColors" => {
                 self.reset_colors();
                 self.chart_style_json()
@@ -1599,12 +1580,11 @@ impl Session {
                 drawings.insert(self.drawings_symbol.clone(), self.chart.drawings.clone());
             }
         }
-        json!({
+        let mut v = json!({
             "studies": self.studies.iter().map(StudyRecord::to_json).collect::<Vec<_>>(),
             "movingAverages": self.averages_json(),
             "volume": self.volume,
             "drawings": drawings.iter().map(|(k, v)| (k.clone(), Value::Array(v.iter().map(Drawing::to_json).collect()))).collect::<serde_json::Map<_, _>>(),
-            "magnet": self.chart.magnet,
             "locked": self.locked,
             "compareSymbols": self.compare_symbols,
             // The Mac's settings.json keys for the scale switches.
@@ -1613,7 +1593,11 @@ impl Session {
             "inverted": self.chart.options.inverted,
             "autoScale": self.chart.options.auto_scale,
             "chartStyle": serde_json::to_value(&self.chart.style).unwrap_or(Value::Null),
-        })
+        });
+        if self.percent_from_compare {
+            v["percentFromCompare"] = json!(true);
+        }
+        v
     }
 
     pub fn apply_settings(&mut self, v: &Value) {
@@ -1648,9 +1632,6 @@ impl Session {
             self.chart.drawings.clear();
             self.sync_drawings();
         }
-        if let Some(m) = v.get("magnet").and_then(Value::as_bool) {
-            self.chart.magnet = m;
-        }
         if let Some(l) = v.get("locked").and_then(Value::as_bool) {
             self.locked = l;
         }
@@ -1667,7 +1648,7 @@ impl Session {
             }
         }
         if v.get("percentScale").is_some() {
-            self.percent_from_compare = false;
+            self.percent_from_compare = v["percentFromCompare"] == true;
         }
         self.recompute();
     }
@@ -1782,7 +1763,7 @@ impl Session {
         self.recompute();
     }
 
-    fn events_json(&self) -> Value {
+    pub fn events_json(&self) -> Value {
         json!({
             "symbol": self.events_symbol,
             "events": self.events.iter().map(|e| e.to_json()).collect::<Vec<_>>(),
@@ -2162,14 +2143,14 @@ impl Session {
 
     /// The scale switches (ScaleControls: % log invert ETH auto), and whether ETH applies to this symbol.
     /// The switches by their `setScale` keys, and `chips`: the row every app shows them in, in order ({key, label,
-    /// tip, on}; "ETH" only for a symbol with extended hours).
-    pub fn scale_json(&self) -> Value {
+    /// tip, on}; "ETH" only for a symbol with extended hours; no "invert" on the iPhone, whose chart menu has it).
+    pub fn scale_json(&self, platform: &str) -> Value {
         let o = self.chart.options;
         let eth = crate::symbols::has_extended_session(&self.symbol, crate::names::now());
         let chips = [
             ("percent", "%", "scalePercent", Some(o.percent)),
             ("log", "log", "scaleLog", Some(o.log)),
-            ("inverted", "invert", "scaleInvert", Some(o.inverted)),
+            ("inverted", "invert", "scaleInvert", (platform != "iphone").then_some(o.inverted)),
             ("eth", "ETH", "scaleExtended", eth.then_some(self.prefs.extended_hours)),
             ("autoScale", "auto", "scaleAuto", Some(o.auto_scale)),
         ];
@@ -2201,7 +2182,7 @@ impl Session {
                 reload = self.interval.is_intraday();
             }
         }
-        let mut r = self.scale_json();
+        let mut r = self.scale_json(v["platform"].as_str().unwrap_or(""));
         // What the app saves and gives its other charts: extended hours are one setting for all.
         r["prefs"] = prefs;
         r["reload"] = json!(reload);
@@ -2293,7 +2274,35 @@ impl Session {
         self.chart.second_zone = self.own_second_zone();
         self.fit_zoom();
         self.fit_visible_vwap();
-        self.chart.render(w, h)
+        let mut ops = self.chart.render(w, h);
+        if self.chart.bars.is_empty() {
+            self.draw_message(&mut ops, w, h);
+        }
+        ops
+    }
+
+    /// What a chart without bars says in their place: that it loads, why it couldn't, or how to start.
+    fn draw_message(&self, ops: &mut Vec<crate::chart::Op>, w: f64, h: f64) {
+        use crate::chart::{measure_text, Anchor, Face, Op, Rgba, Weight};
+        let (symbol, _) = self.wanted();
+        let title = match (&self.load_error, symbol.is_empty()) {
+            (Some(_), _) => "couldntLoad",
+            (None, true) => "typeASymbol",
+            (None, false) => "loading",
+        };
+        let color = Rgba::hex(&self.chart.theme.text);
+        let mut lines = vec![(crate::words::w(title).to_string(), 15.0, Weight::Semibold, color)];
+        for word in self.load_error.iter().flat_map(|e| e.split_whitespace()) {
+            let wide = |t: &str| measure_text(t, 12.0, Weight::Regular, Face::Plain).0 > (w - 40.0).min(420.0);
+            match lines[1..].last_mut() {
+                Some((t, ..)) if !wide(&format!("{t} {word}")) => *t += &format!(" {word}"),
+                _ => lines.push((word.to_string(), 12.0, Weight::Regular, color.opacity(0.75))),
+            }
+        }
+        let top = (h - 20.0 * (lines.len() - 1) as f64) / 2.0;
+        for (k, (text, size, weight, color)) in lines.into_iter().enumerate() {
+            ops.push(Op::Text { text, x: w / 2.0, y: top + 20.0 * k as f64, anchor: Anchor::Center, size, weight, face: Face::Plain, color });
+        }
     }
 
     /// A visible-range VWAP starts at the first bar in view: computed again when that moved (`recompute` asks anew).

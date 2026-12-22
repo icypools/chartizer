@@ -54,39 +54,23 @@ fn futures_names_lose_their_contract_month_as_swift_cut_it() {
     assert_eq!(cut("Soy,Aug-27,Sep-27"), "Soy,Aug-27");
 }
 
-#[test]
-fn the_swift_search_steps_keep_swifts_order() {
-    use chartizer_core::search::{local, matches};
-    let m = matches("cl1!", &["CL1!".into(), "###x".into(), "CL1!".into()], now());
-    assert_eq!(m.builtin.len(), 1);
-    assert_eq!(m.watchlist.len(), 2);
-    assert_eq!(m.continuous, None);
-    assert_eq!(local(m.builtin.clone(), m.watchlist.clone()).len(), 1);
-    let m = matches("6E2!", &[], now());
-    assert_eq!(m.continuous.as_deref(), Some("6E2!"));
-    assert!(matches("CL2!\n", &[], now()).continuous.is_none());
-    assert!(matches(" \t ", &["A".into()], now()).watchlist.is_empty());
-}
-
 /// Economic data (validation 2026-12-16: nothing found on all five): the curated FRED series by id, by `FRED:` symbol
-/// and by name, in both search paths (Linux / Windows / Android `search_local`, the Mac and iPhone `matches`), and any
+/// and by name, and any
 /// series typed as `FRED:<id>`.
 #[test]
 fn economic_data_found_offline() {
     for q in ["unrate", "UNRATE", "FRED:UNRATE", "fred:unrate", "unemployment rate", "Unemployment"] {
-        for hits in [search_local(q, &[], now()), matches(q, &[], now()).builtin] {
-            let h = hits.iter().find(|h| h.symbol == "FRED:UNRATE").unwrap_or_else(|| panic!("{q}: {hits:?}"));
-            assert_eq!((h.name.as_str(), h.exchange.as_str(), h.kind.as_str()), ("Unemployment Rate", "🇺🇸 FRED", "econ"), "{q}");
-        }
+        let hits = search_local(q, &[], now());
+        let h = hits.iter().find(|h| h.symbol == "FRED:UNRATE").unwrap_or_else(|| panic!("{q}: {hits:?}"));
+        assert_eq!((h.name.as_str(), h.exchange.as_str(), h.kind.as_str()), ("Unemployment Rate", "🇺🇸 FRED", "econ"), "{q}");
     }
     for (q, sym) in [("cpi", "FRED:CPIAUCSL"), ("core pce", "FRED:PCEPILFE"), ("payrolls", "FRED:PAYEMS"), ("sofr", "FRED:SOFR"), ("m2", "FRED:M2SL")] {
         assert!(search_local(q, &[], now()).iter().any(|h| h.symbol == sym), "{q}");
-        assert!(matches(q, &[], now()).builtin.iter().any(|h| h.symbol == sym), "{q}");
     }
     // Any series typed in full, curated or not, first.
     let h = search_local("FRED:DEXJPUS", &[], now());
     assert_eq!((h[0].symbol.as_str(), h[0].kind.as_str()), ("FRED:DEXJPUS", "econ"));
-    assert_eq!(matches("economics:dexjpus", &[], now()).builtin[0].symbol, "FRED:DEXJPUS");
+    assert_eq!(search_local("economics:dexjpus", &[], now())[0].symbol, "FRED:DEXJPUS");
     assert!(!search_local("FRED:", &[], now()).iter().any(|h| h.symbol == "FRED:"));
     // Each curated series charts as FRED (the symbol routes there) and names itself.
     for (id, _, _) in FRED_SERIES {

@@ -339,7 +339,7 @@ impl ScreenerDesk {
         let d = self.draft.clone().unwrap_or_default();
         let original = self.original();
         let changed = original.as_ref().is_some_and(|o| *o != d);
-        let row = |s: &Screen| json!({"id": s.id, "name": s.name, "summary": s.summary(), "builtin": s.builtin, "selected": self.draft.is_some() && s.id == d.id});
+        let row = |s: &Screen| json!({"id": s.id, "name": s.name, "summary": s.summary(), "builtin": s.builtin, "menu": crate::menus::saved_item(("run", sc::word("runShort")), false, !s.builtin), "selected": self.draft.is_some() && s.id == d.id});
         let section = |title: &str, l: &[Screen]| json!({"title": sc::word(title), "screens": l.iter().map(row).collect::<Vec<_>>()});
         let mut sections = vec![section("builtIn", &sc::builtin())];
         if !saved.is_empty() {

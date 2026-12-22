@@ -266,7 +266,7 @@ impl PortfolioDesk {
                     d.name = s.into();
                 }
                 if let Some(t) = v.get("start").and_then(pfs::parse_date) {
-                    d.start = t;
+                    d.start = t.min(crate::names::now().t);
                 }
                 if let Some(s) = typed(&v["startValue"]) {
                     d.start_value = number(&s);
@@ -377,6 +377,7 @@ impl PortfolioDesk {
             let name = p["name"].as_str().unwrap_or("").to_string();
             p["selected"] = json!(p["id"] == d.id.as_str());
             p["up"] = json!(p["gain"].as_f64().unwrap_or(0.0) >= 0.0);
+            p["menu"] = crate::menus::saved_item(("chart", w("chart")), true, true);
             p["chartHelp"] = json!(named("chartNamed", &name));
             p["editHelp"] = json!(named("editNamed", &name));
         }
@@ -407,6 +408,7 @@ impl PortfolioDesk {
             "canSave": dirty && chartable,
             "saveLabel": if saved { w("saveChanges") } else { w("save") },
             "canChart": chartable,
+            // Why the last step did nothing (a basket that has no symbols, a name that is taken).
             "problem": self.error,
             "running": self.running,
             "deleteTitle": named("deleteNamed", self.saved().map_or(&d.name, |p| &p.name)),

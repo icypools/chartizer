@@ -60,7 +60,7 @@ fn flashes_and_the_bad_tick_guard() {
 
 #[test]
 fn demo_ticks_through_poll() {
-    stream::set_symbols(&["DEMO1".into(), "###HEADER".into()], true, true);
+    stream::set_symbols("", &["DEMO1".into(), "###HEADER".into()], &[], true, true, true);
     stream::inject("DEMO1", 10.0, Some(9.0));
     stream::inject("DEMO1", 10.5, None);
     let p = stream::poll();
@@ -71,4 +71,13 @@ fn demo_ticks_through_poll() {
     assert!(stream::poll()["flash"].as_object().unwrap().is_empty(), "flashes are read once");
     stream::force_flash("DEMO1", false);
     assert_eq!(stream::poll()["flash"]["DEMO1"], "down");
+    // Each window keeps its own symbols live; a minimised one needs none, a closed one is forgotten.
+    stream::set_symbols("b", &["DEMO2".into()], &["DEMO3".into()], false, true, true);
+    stream::inject("DEMO2", 5.0, None);
+    let has = |s: &str| stream::poll()["quotes"][s].is_array();
+    assert!(has("DEMO1") && has("DEMO2"));
+    stream::set_symbols("b", &["DEMO2".into()], &[], false, false, true);
+    assert!(has("DEMO1") && !has("DEMO2"));
+    stream::close_window("b");
+    assert!(has("DEMO1") && !has("DEMO2"));
 }

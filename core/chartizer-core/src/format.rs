@@ -276,16 +276,19 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
     }
 }
 
-/// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color.
+/// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color, or `flat`.
 /// `mark`: a delayed feed's "D" and a special dividend; `star`: a starred timeframe; `swatches`: the colors a color picker of an app's own offers.
 pub fn move_colors() -> serde_json::Value {
-    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED, "mark": MARK, "star": STAR, "swatches": SWATCHES})
+    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED, "mark": MARK, "star": STAR, "warn": WARN, "flat": {"light": secondary(false), "dark": secondary(true)}, "swatches": SWATCHES})
 }
 
 const SWATCHES: [&str; 16] = [
     "#2962FF", "#00BCD4", "#089981", "#4CAF50", "#8BC34A", "#FFEB3B", "#FF9800", "#F23645",
     "#E91E63", "#9C27B0", "#673AB7", "#795548", "#9E9E9E", "#607D8B", "#212121", "#FFFFFF",
 ];
+
+/// Something that needs a look, such as a broker to sign in to again.
+const WARN: &str = "#E08A00";
 
 /// A starred timeframe.
 const STAR: &str = "#F7C600";

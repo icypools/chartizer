@@ -1656,7 +1656,7 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     b.zoom_to(None);
                     return Ok(payoff_range(&b.strategy));
                 }
-                let an = b.analysis(now()).ok_or("No strategy: add legs first")?;
+                let an = b.analysis(now()).ok_or("No strategy: add legs first.")?;
                 let lo = a.f64("min").or(an.prices.first().copied()).unwrap_or(0.0);
                 let hi = a.f64("max").or(an.prices.last().copied()).unwrap_or(1.0);
                 if hi <= lo {

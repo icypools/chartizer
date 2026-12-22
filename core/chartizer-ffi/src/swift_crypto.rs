@@ -31,12 +31,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             crate::swift_data::route_setup(v);
             let list = |k: &str| -> Vec<String> { v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect() };
             stream::set_flash_enabled(v["flash"].as_bool().unwrap_or(true));
-            stream::set_symbols_charts(&list("symbols"), &list("charts"), v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), false);
+            stream::set_symbols("", &list("symbols"), &list("charts"), v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), false);
             Ok(json!({}))
         }
         // Blocks until a price or a flash changed (or `ms` passed): `{"quotes": `quote_json` by symbol, "traded": {chart
         // symbol: size on its stream so far}, "charts": [those whose price changed], "flash": {symbol: "up" | "down"},
-        // "style"}`, with the brokers' state.
+        // "style", "missing": {symbol: why it has no quote}}`, with the brokers' state.
         "liveWait" => {
             let a = stream::wait(std::time::Duration::from_millis(v["ms"].as_u64().unwrap_or(60_000)));
             let quotes: serde_json::Map<String, Value> = a["quotes"]
@@ -47,7 +47,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 .collect();
             let traded: serde_json::Map<String, Value> =
                 a["charts"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(|s| (s.to_string(), hex(stream::traded(s))))).collect();
-            let out = json!({ "quotes": quotes, "traded": traded, "charts": a["charts"], "flash": a["flash"], "style": a["style"] });
+            let out = json!({ "quotes": quotes, "traded": traded, "charts": a["charts"], "flash": a["flash"], "style": a["style"], "missing": a["missing"] });
             let r = chartizer_data::router::Route { extended: false, brokers: true };
             Ok(crate::swift_data::route_reply(out, r))
         }

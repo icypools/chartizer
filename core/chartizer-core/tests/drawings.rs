@@ -4,6 +4,12 @@ use chartizer_core::model::Interval;
 use chartizer_core::session::{demo_bars, Session};
 use serde_json::json;
 
+/// The drawings on the chart, as they are saved.
+fn drawings(s: &mut Session) -> serde_json::Value {
+    s.command(&json!({"cmd":"drawState"}));
+    json!(s.chart.drawings.iter().map(|d| d.to_json()).collect::<Vec<_>>())
+}
+
 fn session() -> Session {
     let mut s = Session::new(false);
     s.symbol = "SPY".into();
@@ -31,25 +37,25 @@ fn place_select_drag_delete() {
     assert_eq!(s.command(&json!({"cmd":"click","x":900,"y":600}))["selected"], serde_json::Value::Null);
     assert_eq!(s.command(&json!({"cmd":"click","x":450,"y":250}))["selected"], id.as_str());
     // Drag the second handle.
-    let before = s.command(&json!({"cmd":"drawings"}))[0]["b"]["price"].as_f64().unwrap();
+    let before = drawings(&mut s)[0]["b"]["price"].as_f64().unwrap();
     assert_eq!(s.command(&json!({"cmd":"pointerDown","x":600,"y":200}))["on"], "drawing");
     s.command(&json!({"cmd":"pointerMove","x":600,"y":120}));
     s.command(&json!({"cmd":"pointerUp"}));
-    let after = s.command(&json!({"cmd":"drawings"}))[0]["b"]["price"].as_f64().unwrap();
+    let after = drawings(&mut s)[0]["b"]["price"].as_f64().unwrap();
     assert!(after > before);
     // Body drag moves both points by the same price.
-    let d0 = s.command(&json!({"cmd":"drawings"}))[0].clone();
+    let d0 = drawings(&mut s)[0].clone();
     assert_eq!(s.command(&json!({"cmd":"pointerDown","x":450,"y":210}))["on"], "drawing");
     s.command(&json!({"cmd":"pointerMove","x":450,"y":310}));
     s.command(&json!({"cmd":"pointerUp"}));
-    let d1 = s.command(&json!({"cmd":"drawings"}))[0].clone();
+    let d1 = drawings(&mut s)[0].clone();
     let da = d1["a"]["price"].as_f64().unwrap() - d0["a"]["price"].as_f64().unwrap();
     let db = d1["b"]["price"].as_f64().unwrap() - d0["b"]["price"].as_f64().unwrap();
     assert!(da < 0.0 && (da - db).abs() < 1e-9);
     // Not on the drawing: the shell pans.
     assert_eq!(s.command(&json!({"cmd":"pointerDown","x":900,"y":650}))["on"], "plot");
     s.command(&json!({"cmd":"setDrawingColor","color":"#FF9800"}));
-    assert_eq!(s.command(&json!({"cmd":"drawings"}))[0]["colorHex"], "#FF9800");
+    assert_eq!(drawings(&mut s)[0]["colorHex"], "#FF9800");
     assert_eq!(s.command(&json!({"cmd":"deleteSelected"}))["removed"], true);
 }
 
@@ -81,7 +87,7 @@ fn magnet_snaps_to_ohlc() {
     s.command(&json!({"cmd":"magnet","on":true}));
     s.command(&json!({"cmd":"setTool","tool":"Horizontal line"}));
     s.command(&json!({"cmd":"click","x":500,"y":333}));
-    let d = &s.command(&json!({"cmd":"drawings"}))[0];
+    let d = &drawings(&mut s)[0];
     let (t, p) = (d["a"]["time"].as_f64().unwrap() + SWIFT_EPOCH, d["a"]["price"].as_f64().unwrap());
     let b = s.chart.bars.iter().find(|b| b.time == t).expect("snapped to a bar's time");
     assert!([b.open, b.high, b.low, b.close].contains(&p));
@@ -104,7 +110,7 @@ fn every_tool_renders_and_saves_per_symbol() {
         assert!(finite(&s.render(1000.0, 700.0)), "{}", t.name());
         s.command(&json!({"cmd":"setTool","tool":null}));
     }
-    assert_eq!(s.command(&json!({"cmd":"drawings"})).as_array().unwrap().len(), 11);
+    assert_eq!(drawings(&mut s).as_array().unwrap().len(), 11);
     for touch in [false, true] {
         s.chart.hover = None;
         assert!(finite(&s.render(400.0, 300.0)), "touch {touch}");
@@ -112,7 +118,7 @@ fn every_tool_renders_and_saves_per_symbol() {
     // Another symbol has its own (none); switching back restores them; settings carry them in Swift's shape.
     s.symbol = "AAPL".into();
     s.set_bars(demo_bars(200, 5, Interval::D1));
-    assert_eq!(s.command(&json!({"cmd":"drawings"})).as_array().unwrap().len(), 0);
+    assert_eq!(drawings(&mut s).as_array().unwrap().len(), 0);
     let saved = s.settings_json();
     assert_eq!(saved["drawings"]["SPY"].as_array().unwrap().len(), 11);
     assert!(saved["drawings"]["SPY"][0]["a"]["time"].as_f64().unwrap() < 1e9, "seconds since 2001");
@@ -120,7 +126,7 @@ fn every_tool_renders_and_saves_per_symbol() {
     t.apply_settings(&saved);
     t.symbol = "SPY".into();
     t.set_bars(demo_bars(300, 3, Interval::D1));
-    assert_eq!(t.command(&json!({"cmd":"drawings"})), s.settings_json()["drawings"]["SPY"]);
+    assert_eq!(drawings(&mut t), s.settings_json()["drawings"]["SPY"]);
 }
 
 #[test]

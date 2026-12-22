@@ -297,7 +297,7 @@ fn ported_commands() {
     run(None, &json!({"command": "remove_option_leg", "args": {"all": true}, "state": state}));
     // An empty strategy isn't saved (the Mac's save_strategy answers the same).
     let r = run(None, &json!({"command": "save_strategy", "args": {"name": "Empty"}, "state": state}));
-    assert_eq!(r["error"], "No strategy: add legs first", "{r}");
+    assert_eq!(r["error"], "No strategy: add legs first.", "{r}");
     let l = go(&mut s, &state, "load_strategy", json!({"name": "condor"}));
     assert_eq!(l["result"]["legs"].as_array().unwrap().len(), 4, "{l}");
     assert_eq!(l["result"]["payoff_range"]["min"], 400.0);

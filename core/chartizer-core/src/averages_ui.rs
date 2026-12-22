@@ -51,7 +51,7 @@ pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) 
         .collect();
     json!({
         "title": "Moving Averages", "help": "Drawn on the price chart, in this order.",
-        "empty": if list.is_empty() { json!("No moving averages. Add one below.") } else { Value::Null },
+        "empty": if list.is_empty() { json!("No moving averages. Add one.") } else { Value::Null },
         "add": "Add Moving Average", "footer": "Your default is used on new charts and when you reset.",
         "defaults": crate::study_ui::default_buttons(saved),
         "words": {
