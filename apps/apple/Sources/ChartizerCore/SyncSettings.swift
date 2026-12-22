@@ -88,8 +88,7 @@ struct SyncSettingsSection: View {
             return (u.path as NSString).abbreviatingWithTildeInPath
             #endif
         } ?? CoreSettings.sync("noFolder")
-        let state = switch s.state { case .off: "off"; case .needsFolder: "needsFolder"; case .error: "error"; case .syncing, .idle: "syncing" }
-        let t = RustCore.call("syncStatusText", ["state": state, "synced": s.lastSync != nil, "changes": s.lastChanges, "error": s.lastError ?? "unknown"])?["text"] as? String ?? ""
+        let t = RustCore.call("syncStatusText", ["state": s.state.rawValue, "synced": s.lastSync != nil, "changes": s.lastChanges, "error": s.lastError ?? "unknown"])?["text"] as? String ?? ""
         status = t.replacingOccurrences(of: "{time}", with: s.lastSync?.formatted(date: .omitted, time: .shortened) ?? "")
     }
 }

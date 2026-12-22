@@ -19,11 +19,11 @@ public sealed partial class MainWindow
         box.KeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Enter) return;
-            if (AddCompare(box.Text)) box.Text = "";
+            Add();
             e.Handled = true;
         };
         var add = new Button { Content = W("add"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        add.Click += (_, _) => { if (AddCompare(box.Text)) box.Text = ""; };
+        add.Click += (_, _) => Add();
         var clear = new HyperlinkButton { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
         clear.Click += (_, _) => RunMenu("clearCompares");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, add } };
@@ -32,6 +32,11 @@ public sealed partial class MainWindow
             Text = W("compareAbout"), TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         };
+        void Add()
+        {
+            if (AddCompare(box.Text) is { } why) hint.Text = why; else box.Text = "";
+        }
+        box.TextChanged += (_, _) => hint.Text = W("compareAbout");
         CompareButton.Flyout = new Flyout
         {
             Placement = FlyoutPlacementMode.Bottom,
@@ -42,14 +47,16 @@ public sealed partial class MainWindow
             foreach (var s in list.Split(',')) Cmd(new { cmd = "addCompare", symbol = s });
     }
 
-    private bool AddCompare(string text)
+    /// <summary>Adds a compare; the reason when the core refuses it.</summary>
+    private string? AddCompare(string text)
     {
-        if ((bool?)Cmd(new { cmd = "addCompare", symbol = text })?["added"] != true) return false;
+        var r = Cmd(new { cmd = "addCompare", symbol = text });
+        if ((bool?)r?["added"] != true) return (string?)r?["problem"];
         SaveChartSettings();
         RefreshCompares();
         Canvas.Invalidate();
         FetchCompares();
-        return true;
+        return null;
     }
 
     private async void FetchCompares()

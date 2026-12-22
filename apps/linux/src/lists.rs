@@ -499,8 +499,7 @@ pub fn move_color(dir: i64, dark: bool) -> &'static str {
     match (dir.signum(), dark) {
         (1, _) => chartizer_core::fin_view::GREEN,
         (-1, _) => chartizer_core::fin_view::RED,
-        (_, false) => "#787B86",
-        (_, true) => "#9598A1",
+        _ => chartizer_core::format::secondary(dark),
     }
 }
 

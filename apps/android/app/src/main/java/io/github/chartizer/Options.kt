@@ -203,7 +203,7 @@ private fun Payoff(pay: JSONObject, act: Act) {
     Text("${ow("date")}  ${pay.optString("dateLabel")}", fontSize = 12.sp)
     Slider(pay.optDouble("days").toFloat(), { act("days", JSONObject().put("v", it.toDouble())) }, valueRange = 0f..maxOf(1f, pay.optDouble("maxDays", 1.0).toFloat()))
     Text("${ow("ivChange")}  ${pay.optString("ivShiftText")}", fontSize = 12.sp)
-    Slider(pay.optDouble("ivPercent").toFloat(), { act("ivShift", JSONObject().put("v", it.toDouble())) }, valueRange = -50f..50f)
+    Slider(pay.optDouble("ivPercent").toFloat(), { act("ivShift", JSONObject().put("v", it.toDouble())) }, valueRange = pay.optDouble("ivRange").toFloat().let { -it..it })
     val rows = pay.optJSONArray("rows") ?: JSONArray()
     for (r in 0 until (rows.length() + 2) / 3) {
         Row(Modifier.fillMaxWidth()) {

@@ -56,6 +56,7 @@ const TABLE: &[(&str, &str)] = &[
     ("removeCompare", "Remove {name} from the comparison"),
     ("compareHelp", "Compare with other symbols or formulas ({shift}{cmd}K)"),
     ("comparePrompt", "Symbol or formula, e.g. QQQ or AAPL/MSFT"),
+    ("compareRefused", "{name} is already on the chart."),
     ("compareAbout", "Drawn in % from the first visible bar. Formulas take + − × ÷ and parentheses."),
     ("removeAll", "Remove All"),
     ("switchContract", "Switch contract"),
@@ -91,6 +92,7 @@ const TABLE: &[(&str, &str)] = &[
     ("expandSection", "Expand section"),
     // Flags
     ("flagged", "Flagged"),
+    ("flagKey", "Flag or Unflag the Selected Symbol"),
     ("flagColors", "Flag Colors"),
     ("newColor", "New Color"),
     ("addColor", "Add Color"),
@@ -114,7 +116,7 @@ const TABLE: &[(&str, &str)] = &[
     ("timeframeUnit", "Unit"),
     ("timeframesFailed", "Couldn't change the timeframes"),
     // Chart type, scale and tools
-    ("chartType", "Chart type"),
+    ("chartType", "Chart Type"),
     ("chartStyleSettings", "Chart style settings"),
     ("drawingTools", "Drawing tools"),
     ("showDrawingTools", "Show drawing tools"),

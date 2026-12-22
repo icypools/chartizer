@@ -23,6 +23,9 @@ pub const GROUPS: &[(&str, &[(&str, &[&str], &str)])] = &[
         ("stopDrawing", &["escape"], "stopDrawing"),
         ("delete", &["delete"], "deleteSelected"),
     ]),
+    ("watchlist", &[
+        ("flag", &["alt+return"], "flagKey"),
+    ]),
     ("panels", &[
         ("financials", &["mod+e"], "financials"),
         ("options", &["mod+o"], "options"),
@@ -42,12 +45,15 @@ pub fn text(id: &str) -> String {
     let Some(k) = (if windows && id == "redo" { k.last() } else { k.first() }) else { return String::new() };
     let mut parts: Vec<&str> = k.split('+').collect();
     if mac {
-        parts.sort_by_key(|p| match *p { "shift" => 0, "mod" => 1, _ => 2 });
+        parts.sort_by_key(|p| match *p { "alt" => 0, "shift" => 1, "mod" => 2, _ => 3 });
     }
     let one = |p: &str| match (p, mac) {
         ("mod", true) => "⌘".to_string(),
         ("mod", false) => "Ctrl".into(),
         ("shift", true) => "⇧".into(),
+        ("alt", true) => "⌥".into(),
+        ("return", true) => "↩".into(),
+        ("return", false) if windows => "Enter".into(),
         ("escape", _) => "Esc".into(),
         (p, _) => p[..1].to_uppercase() + &p[1..],
     };

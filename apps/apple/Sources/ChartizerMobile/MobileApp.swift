@@ -454,7 +454,7 @@ struct ChartTab: View {
     /// the controls change.
     private func chartMenuItems() -> [[String: Any]] {
         store.readWindow("phoneMenu", ["file": store.layoutsFile, "view": [
-            "wide": beside, "omit": ["options", "curve", "financials"],
+            "wide": beside, "note": store.chartAnswer(["cmd": "chartType"])["note"] ?? NSNull(), "omit": ["options", "curve", "financials"],
         ] as [String: Any]]) as? [[String: Any]] ?? []
     }
 

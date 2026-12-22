@@ -90,8 +90,12 @@ pub fn color(raw: &str, custom: &[String]) -> Result<String, String> {
     }
 }
 
+/// The color set last, which the shortcut flags with.
+static LAST: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 /// One edit on a prefs.json text; the new text (the two keys are removed when empty).
-/// `{"op":"set","symbol","color"?}` (red without a color), `{"op":"clear","symbol"}`, `{"op":"toggle","symbol","color"?}`,
+/// `{"op":"set","symbol","color"?}` (red without a color), `{"op":"clear","symbol"}`, `{"op":"toggle","symbol","color"?}`
+/// (the color set last without one),
 /// `{"op":"clearAll"}`, `{"op":"addColor","color":"#RRGGBB"}`, `{"op":"removeColor","color"}` (its flags go too),
 /// `{"op":"resetColors"}` (back to the built-in ones). A toggle with a color that is gone uses red.
 pub fn edit(text: &str, op: &Value) -> Result<String, String> {
@@ -104,12 +108,14 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
         "set" => {
             let col = color(st("color").unwrap_or("red"), &c)?;
             f.insert(sym()?, json!(col));
+            *LAST.lock().unwrap() = Some(col);
         }
         "toggle" => {
             let s = sym()?;
             if f.remove(&s).is_none() {
-                // The color used last may have been removed since: red then.
-                f.insert(s, json!(color(st("color").unwrap_or("red"), &c).unwrap_or("red".into())));
+                let last = LAST.lock().unwrap().clone();
+                // It may have been removed since: red then.
+                f.insert(s, json!(color(st("color").or(last.as_deref()).unwrap_or("red"), &c).unwrap_or("red".into())));
             }
         }
         "clear" => {

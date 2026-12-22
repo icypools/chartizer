@@ -235,7 +235,7 @@ pub fn index_at(n: usize, w: f64, x: f64) -> Option<usize> {
 /// The curve chart: grid and value axis, overlays (older first) as dotted lines, today in blue, contract labels
 /// (thinned to fit), the hovered contract's guide and dot.
 pub fn chart(cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Vec<Op> {
-    let secondary = Rgba::hex(if dark { "#9598A1" } else { "#787B86" });
+    let secondary = Rgba::hex(crate::format::secondary(dark));
     let (top, bottom) = (10.0, 20.0);
     let plot = Rect { x: PLOT_LEFT, y: top, w: (w - AXIS_W - PLOT_LEFT).max(10.0), h: (h - top - bottom).max(10.0) };
     let Model { lo, hi, ticks, .. } = model(cs, overlays, now);

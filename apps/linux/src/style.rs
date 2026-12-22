@@ -191,16 +191,20 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
 
 /// Changes the active chart's style (`{"style": {field: value}}` or `{"reset": true}`), saves it and redraws; the
 /// header's type follows.
-fn set_style(state: &Shared, ui: &Rc<Ui>, mut cmd: Value) -> Value {
+fn set_style(state: &Shared, ui: &Rc<Ui>, mut cmd: Value) {
     cmd["cmd"] = json!("setChartStyle");
-    let r = state.borrow_mut().s.command(&cmd);
+    state.borrow_mut().s.command(&cmd);
     crate::settings::save(state);
-    let k = state.borrow().s.chart.style.kind;
-    if let Some(i) = ChartType::ALL.iter().position(|t| *t == k) {
-        ui.syncing.set(true);
-        ui.type_drop.set_selected(i as u32);
-        ui.syncing.set(false);
-    }
+    sync_type(state, ui);
     ui.area.queue_draw();
-    r
+}
+
+/// The header's type control shows the active chart's type; dimmed, with why, while the chart is a line anyway.
+pub fn sync_type(state: &Shared, ui: &Rc<Ui>) {
+    let b = state.borrow_mut().s.command(&json!({"cmd": "chartType"}));
+    ui.syncing.set(true);
+    ui.type_drop.set_selected(ChartType::ALL.iter().position(|t| b["type"] == t.name()).unwrap_or(0) as u32);
+    ui.syncing.set(false);
+    ui.type_drop.set_tooltip_text(b["tip"].as_str());
+    ui.type_drop.set_opacity(if b["note"].is_string() { 0.45 } else { 1.0 });
 }

@@ -48,7 +48,7 @@ private fun perpLine(model: ChartModel, sym: String, demo: Boolean, version: Int
             val r = Ci.io { callJson(JSONObject().put("fn", "swift.perpLine").put("symbol", sym).put("demo", demo)) }
             if (r?.optBoolean("perp") != true) { line = null; return@LaunchedEffect }
             if (!r.isNull("line")) line = r.getString("line")
-            delay(30_000)
+            delay(r.getLong("everyMs"))
         }
     }
     return line

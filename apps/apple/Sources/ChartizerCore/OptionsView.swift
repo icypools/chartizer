@@ -437,7 +437,7 @@ private struct StrategyBuilderView: View {
             }
             HStack {
                 Text(OptionWords.w("ivChange")).foregroundStyle(.secondary).lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
-                Slider(value: Binding(get: { p.double("ivPercent") ?? 0 }, set: { o.act("ivShift", ["v": $0]) }), in: -50...50)
+                Slider(value: Binding(get: { p.double("ivPercent") ?? 0 }, set: { o.act("ivShift", ["v": $0]) }), in: -(p.double("ivRange") ?? 1)...(p.double("ivRange") ?? 1))
                 Text(p.string("ivShiftText") ?? "").monospacedDigit().frame(width: 70, alignment: .trailing)
             }
         }

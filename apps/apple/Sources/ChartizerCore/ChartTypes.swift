@@ -27,21 +27,21 @@ struct ChartTypeMenu: View {
     @StateVar private var showStyle = false
 
     var body: some View {
-        let type = store.chartType
-        let b = RustCore.call("chartTypeButton", ["type": type.rawValue, "symbol": store.barsSymbol ?? "", "flat": store.bars.suffix(200).map { $0.high == $0.low }]) ?? [:]
+        let _ = store.barsSymbol  // another symbol's bars can change the note
+        let b = store.chartAnswer(["cmd": "chartType"])
         HStack(spacing: 2) {
             Menu {
-                CoreMenuItems(items: RustCore.call("chartTypeMenu", ["type": type.rawValue])?.list("items") ?? []) { id in
+                CoreMenuItems(items: b.list("items")) { id in
                     if id == "style" { showStyle = true } else { store.runMenu(id) }
                 }
             } label: {
-                Image(systemName: type.icon)
+                Image(systemName: store.chartType.icon)
             }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
             .opacity(b["note"] is String ? 0.45 : 1)
             .tip(b.text("tip"))
             if let note = b["note"] as? String {
-                Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize().tip(b.text("noteTip"))
+                Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize().tip(b.text("tip"))
             }
             Button { showStyle.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                 .buttonStyle(.borderless).tip(W("chartStyleSettings"))

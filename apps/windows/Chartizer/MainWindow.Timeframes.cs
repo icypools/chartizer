@@ -277,10 +277,11 @@ public sealed partial class MainWindow
             columns.Children.Add(col);
         }
         // Add timeframe: a count and a unit.
-        var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => ((string?)u?["suffix"] ?? "", (string?)u?["name"] ?? "")).ToList();
-        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = (double?)tf?["units"]?[0]?["max"] ?? 1, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
+        var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => (Suffix: (string?)u?["suffix"] ?? "", Name: (string?)u?["name"] ?? "", Max: (double?)u?["max"] ?? 1)).ToList();
+        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = units.Count > 0 ? units[0].Max : 1, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
         ToolTipService.SetToolTip(count, W("timeframeCountHelp"));
-        var unit = new ComboBox { ItemsSource = units.Select(u => u.Item2).ToList(), SelectedIndex = 0, MinWidth = 110 };
+        var unit = new ComboBox { ItemsSource = units.Select(u => u.Name).ToList(), SelectedIndex = 0, MinWidth = 110 };
+        unit.SelectionChanged += (_, _) => { if (unit.SelectedIndex >= 0) count.Maximum = units[unit.SelectedIndex].Max; };
         ToolTipService.SetToolTip(unit, W("timeframeUnit"));
         var add = new Button { Content = W("add") };
         ToolTipService.SetToolTip(add, W("addTimeframeHelp"));
@@ -292,7 +293,7 @@ public sealed partial class MainWindow
         add.Click += (_, _) =>
         {
             var n = double.IsNaN(count.Value) ? 0 : (int)Math.Round(count.Value);
-            var suffix = unit.SelectedIndex >= 0 && unit.SelectedIndex < units.Count ? units[unit.SelectedIndex].Item1 : "m";
+            var suffix = unit.SelectedIndex >= 0 && unit.SelectedIndex < units.Count ? units[unit.SelectedIndex].Suffix : "m";
             var r = Cmd(new { cmd = "addTimeframe", interval = n + suffix });
             if ((string?)r?["error"] is { } e) { error.Text = e; error.Visibility = Visibility.Visible; return; }
             TookTimeframes(r);

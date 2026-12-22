@@ -14,7 +14,7 @@ pub const MAX_STRIKES: i64 = 60;
 /// A chain older than this is asked for again when the window opens.
 const FRESH: f64 = 60.0;
 /// The IV change's slider: ±50 %, in whole percent.
-const IV_LIMIT: f64 = 0.5;
+pub const IV_LIMIT: f64 = 0.5;
 /// A wheel's notch, sideways, in points (as on the main chart).
 const NOTCH: f64 = 40.0;
 /// What the Columns picker's reset puts back.

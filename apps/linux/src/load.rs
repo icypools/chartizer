@@ -89,6 +89,7 @@ fn shown(state: &Shared, ui: &Rc<Ui>, error: Option<&str>) {
     }
     legend::show(ui, &state.borrow().s);
     show_empty(ui, state, error);
+    crate::style::sync_type(state, ui);
     scale::refresh(state, ui);
     crate::debug_loaded(state, ui);
 }

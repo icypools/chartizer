@@ -14,31 +14,16 @@ public sealed partial class MainWindow
 
     private void StyleButton_Click(object sender, RoutedEventArgs e) => _ = OpenChartStyle();
 
-    /// <summary>Style fields go to every chart in the window (each keeps its own type, except when the type is what changed).</summary>
-    private void SetChartStyle(JsonObject? fields, bool reset = false)
-    {
-        lock (chartLock)
-            foreach (var h in cells)
-            {
-                var own = h == chart;
-                var f = fields?.DeepClone().AsObject();
-                if (!own) f?.Remove("type");
-                Native.Command(h, new JsonObject { ["cmd"] = "setChartStyle", ["style"] = f, ["reset"] = reset, ["keepType"] = !own }.ToJsonString());
-            }
-        SaveChartSettings();
-        SyncTypeBox();
-        Canvas.Invalidate();
-    }
-
-    /// <summary>The type picker shows the active chart's type.</summary>
+    /// <summary>The type picker shows the active chart's type; dimmed, with why, while the chart is a line anyway.</summary>
     private void SyncTypeBox()
     {
-        var type = (string?)Cmd(new { cmd = "chartStyle" })?["style"]?["type"];
-        var i = typeNames.IndexOf(type ?? "");
-        if (i < 0 || i == TypeBox.SelectedIndex) return;
+        var b = Cmd(new { cmd = "chartType" });
+        var was = syncingHeader;
         syncingHeader = true;
-        TypeBox.SelectedIndex = i;
-        syncingHeader = false;
+        TypeBox.SelectedIndex = Math.Max(0, typeIds.IndexOf("type:" + (string?)b?["type"]));
+        syncingHeader = was;
+        ToolTipService.SetToolTip(TypeBox, (string?)b?["tip"]);
+        TypeBox.Opacity = b?["note"] != null ? 0.45 : 1;
     }
 
     private async Task OpenChartStyle()
@@ -69,8 +54,13 @@ public sealed partial class MainWindow
     private void EditStyle(string row, JsonNode? value)
     {
         var e = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "styleEdit", ["row"] = row, ["value"] = value }.ToJsonString()));
-        if ((bool?)e?["reset"] == true) SetChartStyle(null, reset: true);
-        else if (e?["style"] is JsonObject s) SetChartStyle((JsonObject)s.DeepClone());
+        if ((bool?)e?["reset"] == true || e?["style"] is JsonObject)
+        {
+            Cmd(new { cmd = "setChartStyle", style = e["style"]?.DeepClone(), reset = (bool?)e["reset"] == true });
+            SaveChartSettings();
+            SyncTypeBox();
+            Canvas.Invalidate();
+        }
         if (e?["prefs"] is JsonObject p) SetPref((JsonObject)p.DeepClone());
     }
 

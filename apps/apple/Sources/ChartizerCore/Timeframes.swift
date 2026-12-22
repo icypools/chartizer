@@ -15,15 +15,14 @@ struct TimeframeGroup: Identifiable {
 struct TimeframeUnit: Identifiable, Hashable {
     let suffix: String
     let name: String
-    let max: Int
     var id: String { suffix }
 
-    /// The units "Add Timeframe" offers, and each one's limit (the core's).
+    /// The units "Add Timeframe" offers (the core's).
     static let all: [TimeframeUnit] = {
         let v = RustCore.call("tfView", ["prefs": "{}", "current": "D"]) ?? [:]
         return (v["units"] as? [[String: Any]] ?? []).compactMap { u in
-            guard let s = u["suffix"] as? String, let n = u["name"] as? String, let m = u["max"] as? Int else { return nil }
-            return TimeframeUnit(suffix: s, name: n, max: m)
+            guard let s = u["suffix"] as? String, let n = u["name"] as? String else { return nil }
+            return TimeframeUnit(suffix: s, name: n)
         }
     }()
 }

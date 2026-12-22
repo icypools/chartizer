@@ -290,6 +290,11 @@ const SWATCHES: [&str; 16] = [
 /// A starred timeframe.
 const STAR: &str = "#F7C600";
 
+/// Text that steps back: labels, axis numbers, a move that rounds to nothing.
+pub fn secondary(dark: bool) -> &'static str {
+    if dark { "#9598A1" } else { "#787B86" }
+}
+
 /// The orange of small marks.
 pub const MARK: &str = "#FF9800";
 

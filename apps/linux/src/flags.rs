@@ -8,24 +8,15 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-thread_local! {
-    /// The color used last, which Alt+Return flags with.
-    static LAST: RefCell<String> = RefCell::new("red".into());
-}
-
 /// `{"colors", "flags": {SYM: {color, hex, name}}, "count"}`.
 pub fn view() -> Value {
     chartizer_core::flags::view(&crate::prefs::text())
 }
 
-/// One edit (flags.rs `edit`), saved; the list redraws. The core's message when it is refused. Keeps the color set as
-/// the one Alt+Return flags with.
+/// One edit (flags.rs `edit`), saved; the list redraws. The core's message when it is refused.
 pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
     match chartizer_core::flags::edit(&crate::prefs::text(), &op) {
         Ok(t) => {
-            if let (Some("set"), Some(c)) = (op["op"].as_str(), op["color"].as_str()) {
-                LAST.with(|l| *l.borrow_mut() = c.to_string());
-            }
             crate::prefs::take_text(Some(&t));
             crate::fill_list(state, ui);
             None
@@ -36,8 +27,7 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
 
 /// Alt+Return: flags with the color used last, or removes the flag.
 pub fn toggle(state: &Shared, ui: &Rc<Ui>, symbol: &str) {
-    let last = LAST.with(|l| l.borrow().clone());
-    edit(state, ui, json!({"op": "toggle", "symbol": symbol, "color": last}));
+    edit(state, ui, json!({"op": "toggle", "symbol": symbol}));
 }
 
 /// The marker a flagged row starts with: a 3 px bar in the flag's color.

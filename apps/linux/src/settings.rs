@@ -13,12 +13,16 @@ pub fn load(state: &Shared) {
     }
 }
 
+/// The chart's settings, saved: with its window, and the first window's in chart.json too.
 pub fn save(state: &Shared) {
-    let d = config_dir();
-    let _ = std::fs::create_dir_all(&d);
-    // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
-    let old = crate::user_read(d.join("chart.json")).unwrap_or_default();
-    crate::user_write(d.join("chart.json"), chartizer_core::sync::overlay(&old, &state.borrow().s.settings_json()));
+    if crate::windows::number(state) == 1 {
+        let d = config_dir();
+        let _ = std::fs::create_dir_all(&d);
+        // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
+        let old = crate::user_read(d.join("chart.json")).unwrap_or_default();
+        crate::user_write(d.join("chart.json"), chartizer_core::sync::overlay(&old, &state.borrow().s.settings_json()));
+    }
+    crate::grid::save_windows();
     crate::undo::changed();
 }
 
@@ -382,9 +386,8 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
         let row = adw::ExpanderRow::builder().use_markup(false).title(ma["title"].as_str().unwrap_or_default()).show_enable_switch(true)
             .enable_expansion(ma["shown"] != false).build();
         let set: Rc<dyn Fn(&str, Value)> = {
-            let (run, id) = (run.clone(), id.clone());
-            // A new name in the title (type, length, source, offset) needs the page again; other values don't.
-            Rc::new(move |field: &str, value: Value| run(json!({"cmd": "averagesEdit", "id": id, "field": field, "value": value}), matches!(field, "kind" | "length" | "source" | "offset")))
+            let (run, id, redraw) = (run.clone(), id.clone(), pg["redraw"].as_array().cloned().unwrap_or_default());
+            Rc::new(move |field: &str, value: Value| run(json!({"cmd": "averagesEdit", "id": id, "field": field, "value": value}), redraw.iter().any(|f| f == field)))
         };
         {
             let set = set.clone();

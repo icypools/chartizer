@@ -10,12 +10,8 @@ import SwiftUI
 @MainActor final class CloudSync {
     static let shared = CloudSync()
 
-    /// Files that sync, with the keys that stay per device (what this screen shows, panel widths, the sync switch):
-    /// sync.rs `FILES`.
-    static let files: [(name: String, localOnly: Set<String>)] = ((RustCore.call("syncFiles", [:])?["files"] as? [[Any]]) ?? []).compactMap { f in
-        guard f.count == 2, let n = f[0] as? String, let lo = f[1] as? [String] else { return nil }
-        return (n, Set(lo))
-    }
+    /// The files that sync (sync.rs `FILES`).
+    static let files = RustCore.call("syncFiles", [:])?["files"] as? [String] ?? []
 
     enum State: String { case off, idle, syncing, error, needsFolder }
     private(set) var state: State = .off
@@ -156,9 +152,9 @@ import SwiftUI
     }
 
     private static func times(local: URL, place: URL) -> [Date] {
-        let shared = isFile(place) ? [place] : (files.map(\.name) + [bundle]).map(place.appendingPathComponent)
+        let shared = isFile(place) ? [place] : (files + [bundle]).map(place.appendingPathComponent)
         for u in shared { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
-        return (files.map { local.appendingPathComponent($0.name) } + shared).map(modified)
+        return (files.map(local.appendingPathComponent) + shared).map(modified)
     }
 
     /// The one file with the whole sync in it (sync.rs `BUNDLE`).
@@ -172,7 +168,7 @@ import SwiftUI
         if !one { try coordinatedCreate(at) }
         let url = { (n: String) in one ? at : at.appendingPathComponent(n) }
         var remote: [String: Any] = [:]
-        for n in one ? [bundle] : files.map(\.name) + [bundle] {
+        for n in one ? [bundle] : files + [bundle] {
             guard let d = coordinatedRead(url(n)) else { continue }
             remote[n] = ["text": String(decoding: d, as: UTF8.self), "modified": max(0, modified(url(n)).timeIntervalSince1970 * 1000)] as [String: Any]
         }
@@ -247,7 +243,7 @@ import SwiftUI
     var status: [String: Any] {
         ["enabled": enabled, "state": state.rawValue, "folder": folder?.path ?? NSNull(), "one_file": fileOnly,
          "last_sync": lastSync.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull(),
-         "last_changes": lastChanges, "error": lastError ?? NSNull(), "files": Self.files.map(\.name)]
+         "last_changes": lastChanges, "error": lastError ?? NSNull(), "files": Self.files]
     }
 }
 

@@ -62,6 +62,8 @@ pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) 
         "kinds": MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect::<Vec<_>>(),
         "sources": PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect::<Vec<_>>(),
         "ranges": {"length": [1, 2000], "offset": [-500, 500], "width": [0.5, 6.0, 0.5]},
+        // The fields in an average's title: a change to one needs the page again.
+        "redraw": ["kind", "length", "source", "offset"],
         "rows": rows,
     })
 }

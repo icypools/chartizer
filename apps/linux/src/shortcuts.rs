@@ -9,6 +9,8 @@ fn accelerator(keys: &str) -> String {
         out.push_str(match k {
             "mod" => "<Control>",
             "shift" => "<Shift>",
+            "alt" => "<Alt>",
+            "return" => "Return",
             "," => "comma",
             "/" => "slash",
             "?" => "question",

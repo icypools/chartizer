@@ -243,7 +243,7 @@ fn agent_undo(state: &Shared, ui: &Rc<Ui>, q: Value) -> Value {
                 let _ = crate::grid::run(&s, &u, back);
                 u.window.present();
                 // The window the agent works in stays the one in front for AI control.
-                crate::windows::focus_now(state, ui);
+                crate::windows::focus(state, ui);
             }
             _ => {}
         }
@@ -488,12 +488,12 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 s2.borrow_mut().s.symbol = sym.into();
                 crate::load(&s2, &u2);
             }
-            crate::windows::focus_now(&s2, &u2);
+            crate::windows::focus(&s2, &u2);
             return ok(json!({"window": crate::windows::number(&s2)}));
         }
         "select_tab" => {
             crate::windows::select(ui);
-            crate::windows::focus_now(state, ui);
+            crate::windows::focus(state, ui);
             return ok(json!({"window": crate::windows::number(state)}));
         }
         // close_window / close_tab: window 1 is refused by the core ("The main window stays open").

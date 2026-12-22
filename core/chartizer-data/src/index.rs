@@ -188,6 +188,9 @@ pub fn set_choice(prefs_file: &str, raw: &str, kind: Option<&str>) -> Result<Str
     Ok(serde_json::to_string_pretty(&v).unwrap_or_default())
 }
 
+/// How often a chart asks for the line again while it shows.
+pub const PERP_LINE_EVERY_S: u32 = 30;
+
 /// "funding 0.0013%/1h · OI $1.24B" under a perpetual's quote (CryptoFeedLabel's line).
 pub fn perp_line(stats: &Value) -> String {
     let fr = stats["funding_rate"].as_f64().unwrap_or(0.0) * 100.0;

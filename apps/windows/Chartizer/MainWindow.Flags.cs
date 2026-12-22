@@ -16,8 +16,6 @@ namespace Chartizer;
 /// Mac's keys), which AI control's flag tools write too.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The color used last, which Alt+Enter flags with.</summary>
-    private string lastFlagColor = "red";
     private bool flagKeysHooked;
 
     /// <summary>{"colors", "flags": {SYM: {color, hex, name}}, "count"}.</summary>
@@ -28,7 +26,6 @@ public sealed partial class MainWindow
     {
         var r = Call(new JsonObject { ["fn"] = "flagEdit", ["prefs"] = PrefsText(), ["op"] = op });
         if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("flagFailed");
-        if ((string?)op["op"] == "set") lastFlagColor = (string?)op["color"] ?? lastFlagColor;
         WritePrefs(text);
         foreach (var w in OpenWindows) w.ApplyFlags();
         return null;
@@ -45,7 +42,7 @@ public sealed partial class MainWindow
             {
                 var alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
                 if (e.Key != VirtualKey.Enter || !alt || Watchlist.SelectedItem is not Row r || r.IsSection) return;
-                FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = r.Symbol, ["color"] = lastFlagColor });
+                FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = r.Symbol });
                 e.Handled = true;
             };
         }

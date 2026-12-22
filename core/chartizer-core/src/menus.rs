@@ -202,29 +202,28 @@ pub fn layouts(v: &Value) -> Value {
 }
 
 /// The chart type menu (the Mac's toolbar control, the desktops' and phones' type menus): every type, the current
-/// one checked, then Style Settings…. `v`: `{"type": saved name}`.
+/// one checked, then Style Settings…. `v`: `{"type": saved name, "note": what `chart_type_button` says, if anything}`.
 pub fn chart_type(v: &Value) -> Value {
     let cur = v["type"].as_str().unwrap_or("Candles");
-    let mut out: Vec<Value> = crate::theme::ChartType::ALL
-        .iter()
-        .map(|t| json!({"id": format!("type:{}", t.name()), "label": t.label(), "icon": format!("chartType:{}", t.name()), "checked": t.name() == cur}))
+    let note = v["note"].as_str().map(|n| json!({"id": "", "label": n, "enabled": false}));
+    let mut out: Vec<Value> = note
+        .into_iter()
+        .chain(crate::theme::ChartType::ALL.iter().map(|t| json!({"id": format!("type:{}", t.name()), "label": t.label(), "icon": format!("chartType:{}", t.name()), "checked": t.name() == cur})))
         .collect();
     out.push(sep());
     out.push(item("style", "Style Settings…"));
     Value::Array(out)
 }
 
-/// The chart type button (`type`): what it says on hover, and the note beside it while a series that only has closing
-/// prices (`flat`: whether each of the last bars has no range, `symbol`) is drawn as a line whatever the type.
-pub fn chart_type_button(v: &Value) -> Value {
-    let ty = crate::theme::ChartType::from_name(v["type"].as_str().unwrap_or("")).unwrap_or(crate::theme::ChartType::Candles);
-    let flat = v["flat"].as_array().into_iter().flatten().map(|f| f == true);
-    let line = !ty.uses_line() && crate::theme::mostly_flat(flat, crate::feeds::around_the_clock(v["symbol"].as_str().unwrap_or("")));
-    json!({
-        "tip": format!("Chart Type: {}", ty.label()),
-        "note": line.then_some("Line (Close-Only Data)"),
-        "noteTip": line.then_some("This series only has closing prices, so it's drawn as a line. Your chart type is unchanged."),
-    })
+/// The chart type button: the type, its menu, what it says on hover, and the note while a series that only has closing
+/// prices (`close_only`) is drawn as a line whatever the type.
+pub fn chart_type_button(ty: crate::theme::ChartType, close_only: bool) -> Value {
+    let note = (close_only && !ty.uses_line()).then_some("Line (Close-Only Data)");
+    let tip = match note {
+        Some(_) => "This series only has closing prices, so it's drawn as a line. Your chart type is unchanged.".into(),
+        None => format!("Chart Type: {}", ty.label()),
+    };
+    json!({"type": ty.name(), "tip": tip, "note": note, "items": chart_type(&json!({"type": ty.name()}))})
 }
 
 /// A window's or tab's title: what its active chart shows ("NVDA · D"), or the app's name.
@@ -233,6 +232,11 @@ pub fn window_title(symbol: &str, interval: &str) -> String {
         return "Chartizer".into();
     }
     format!("{} · {interval}", crate::symbols::display(symbol))
+}
+
+/// The chart's first line while its bars load.
+pub fn loading_title(symbol: &str, interval: &str) -> String {
+    format!("{}   {}", window_title(symbol, interval), crate::words::w("loading"))
 }
 
 /// The panels a chart opens, in the toolbars' order: `applies` (panelsFor's answers for its symbol) greys out Financials
@@ -265,7 +269,7 @@ const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
 /// The phones' chart menu (the iPhone's chart menu button, Android's overflow): what the Mac's toolbar holds, in one
 /// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "sync": {"symbol","interval",
 /// "crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts` menu's input,
-/// "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
+/// "note": the chart type button's, "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
 /// "compares": n, "inverted": bool, "undo", "redo" (as `chart`), "omit": [ids the phone shows elsewhere, as toolbar buttons or chips]}`.
 /// "dataSource" has no items: the phone shows its own source list there.
 pub fn phone_chart(v: &Value) -> Value {

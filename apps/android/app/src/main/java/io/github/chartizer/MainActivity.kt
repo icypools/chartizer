@@ -30,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -290,6 +291,8 @@ class ChartModel(dark: Boolean, val filesDir: File) {
             val value = JSONObject(v).put("zoom", zoom)
             call(JSONObject().put("fn", "syncOverlay").put("file", old).put("value", value))?.let { writeUser(settingsFile, JSONObject(it).optString("text", v)) }
         }
+        // chart.json is the active chart: the others, and what this one looks like among them, are the grid's.
+        if (cells.size > 1) saveGrid()
         cmd("studies")?.let { studyInfo = org.json.JSONArray(it) }
         cmd("averages")?.let { averages = org.json.JSONArray(it) }
         cmd("builtins")?.let { builtins = org.json.JSONArray(it) }
@@ -575,14 +578,12 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     }
                 }
                 Box {
-                    IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, w("chartType")) }
+                    val type = remember(model.version, typeMenu) { model.ask("chartType") }
+                    val line = type?.isNull("note") == false
+                    IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, type?.optString("tip"), Modifier.alpha(if (line) 0.45f else 1f)) }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
-                        // The core's chart type menu (menus.rs `chart_type`): the types, then Style Settings….
-                        val items = remember(model.version, typeMenu) {
-                            val cur = model.ask("chartStyle")?.optJSONObject("style")?.optString("type") ?: ""
-                            callJson(JSONObject().put("fn", "chartTypeMenu").put("type", cur))?.optJSONArray("items") ?: org.json.JSONArray()
-                        }
-                        CoreMenuItems(items, close = { typeMenu = false }, run = { id ->
+                        // The core's chart type menu (menus.rs `chart_type_button`): the types, then Style Settings….
+                        CoreMenuItems(type?.optJSONArray("items") ?: org.json.JSONArray(), close = { typeMenu = false }, run = { id ->
                             if (id == "style") styleSheet = true
                             else model.runMenu(id)
                         })

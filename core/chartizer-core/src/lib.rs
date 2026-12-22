@@ -58,6 +58,7 @@ pub mod timezones;
 pub mod ui_state;
 pub mod userfile;
 pub mod strategies;
+pub mod saved_windows;
 pub mod swift_json;
 pub mod sync;
 pub mod ta;

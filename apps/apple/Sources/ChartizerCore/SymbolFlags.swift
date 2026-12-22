@@ -36,13 +36,12 @@ extension Store {
     @discardableResult func editFlags(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("flagEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
         guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("flagFailed") }
-        if op["op"] as? String == "set", let c = op["color"] as? String { lastFlagColor = c }
         takePrefs(t)
         return nil
     }
 
     /// ⌥Return: flags with the color used last, or removes the flag.
-    func toggleFlag(_ symbol: String) { editFlags(["op": "toggle", "symbol": symbol, "color": lastFlagColor]) }
+    func toggleFlag(_ symbol: String) { editFlags(["op": "toggle", "symbol": symbol]) }
 }
 
 /// A filled dot in a flag's color for menus (menus draw template symbols in one color).

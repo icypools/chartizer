@@ -41,22 +41,6 @@ pub mod defaults {
     pub const MOVING_AVERAGES: [(MaKind, usize, &str); 1] = [(MaKind::Sma, 50, "#EE8E3C")];
 }
 
-/// Timeframes offered in the shells' pickers.
-pub const PICKER_INTERVALS: [Interval; 12] = [
-    Interval::M1,
-    Interval::M5,
-    Interval::M15,
-    Interval::M30,
-    Interval::H1,
-    Interval::H4,
-    Interval::D1,
-    Interval::W1,
-    Interval::Mo1,
-    Interval::Mo3,
-    Interval::Mo6,
-    Interval::Mo12,
-];
-
 /// What a built-in indicator's settings card says under its name.
 fn builtin_detail(key: &str) -> &'static str {
     match key {
@@ -394,7 +378,7 @@ impl Session {
     }
 
     /// Changes the fields of `fields` (the saved shape: "upBody", "thickness" …); `reset` first goes back to the
-    /// default style (with `keep_type` the chart type stays).
+    /// default style (with `keep_type`, AI control's reset, the chart type stays).
     pub fn set_chart_style(&mut self, fields: Option<&serde_json::Map<String, Value>>, reset: bool, keep_type: bool) {
         if reset {
             let k = self.chart.style.kind;
@@ -1021,7 +1005,7 @@ impl Session {
                 .iter()
                 .map(|t| json!({"name": t.name(), "title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint(), "icon": crate::drawings::icon_path(&t.icon())}))
                 .collect::<Vec<_>>()),
-            "icons" => json!({"magnet": crate::drawings::icon_path(&crate::drawings::magnet_icon())}),
+            "icons" => json!({"magnet": crate::drawings::icon_path(&crate::drawings::magnet_icon()), "cursor": crate::drawings::CURSOR_ICON}),
             "drawState" => {
                 self.sync_drawings();
                 json!({
@@ -1214,9 +1198,12 @@ impl Session {
             }
             "compares" => self.compares_json(),
             "addCompare" => {
-                let ok = self.add_compare(v["symbol"].as_str().unwrap_or(""));
+                let sym = crate::search::typed(v["symbol"].as_str().unwrap_or(""));
+                let ok = self.add_compare(&sym);
                 let mut r = self.compares_json();
                 r["added"] = json!(ok);
+                // Why not, for the person who typed it (nothing typed says nothing).
+                r["problem"] = if ok || sym.is_empty() { Value::Null } else { json!(crate::words::named("compareRefused", &display(&sym))) };
                 r
             }
             // What the portfolios' window or a change of them does to the chart: "chart" (`chart_portfolio`), "renames"
@@ -1502,6 +1489,8 @@ impl Session {
                 json!({"ok": self.pending_width.is_some()})
             }
             "chartStyle" => self.chart_style_json(),
+            // The chart type button and its menu (menus.rs).
+            "chartType" => crate::menus::chart_type_button(self.chart.style.kind, self.chart.close_only),
             // The style settings' rows (style_ui.rs); a row's change goes through "styleEdit" (a cz_call), which says
             // what to send to setChartStyle and what to save in the prefs.
             "stylePage" => {
@@ -1515,7 +1504,7 @@ impl Session {
                 self.chart_style_json()
             }
             "setChartStyle" => {
-                self.set_chart_style(v["style"].as_object(), v["reset"].as_bool().unwrap_or(false), v["keepType"].as_bool().unwrap_or(false));
+                self.set_chart_style(v["style"].as_object(), v["reset"].as_bool().unwrap_or(false), false);
                 self.chart_style_json()
             }
             other => json!({"error": format!("unknown command {other}")}),

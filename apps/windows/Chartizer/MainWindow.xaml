@@ -56,7 +56,7 @@
                 <!-- Starred timeframes as chips, then every timeframe in groups (stars there pick the chips). -->
                 <StackPanel x:Name="IntervalChips" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
                 <DropDownButton x:Name="IntervalMore" AutomationProperties.Name="{local:Word Key=allTimeframes}" ToolTipService.ToolTip="{local:Word Key=allTimeframes}" MinWidth="0" Padding="8,4" />
-                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" ToolTipService.ToolTip="{local:Word Key=chartType}" />
+                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" AutomationProperties.Name="{local:Word Key=chartType}" />
                 <Button x:Name="StyleButton" AutomationProperties.Name="{local:Word Key=chartStyleSettings}" Click="StyleButton_Click" ToolTipService.ToolTip="{local:Word Key=chartStyleSettings}">
                     <FontIcon Glyph="&#xE790;" FontSize="14" />
                 </Button>

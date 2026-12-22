@@ -74,16 +74,6 @@ fn timeframes(state: &Shared) -> Value {
     state.borrow_mut().s.command(&json!({"cmd":"timeframes"}))
 }
 
-fn long_names(tf: &Value) -> Vec<(String, String)> {
-    tf["groups"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|g| g["intervals"].as_array().cloned().unwrap_or_default())
-        .map(|i| (i["name"].as_str().unwrap_or("").to_string(), i["long"].as_str().unwrap_or("").to_string()))
-        .collect()
-}
-
 /// Switches the active chart to `name`.
 fn pick(state: &Shared, ui: &Rc<Ui>, name: &str) {
     let Some(iv) = Interval::from_name(name) else { return };
@@ -100,30 +90,23 @@ fn pick(state: &Shared, ui: &Rc<Ui>, name: &str) {
 /// Rebuilds the chips from the stars and marks the current timeframe.
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let tf = timeframes(state);
-    let cur = tf["current"].as_str().unwrap_or("").to_string();
-    let longs = long_names(&tf);
-    let long = |n: &str| longs.iter().find(|(k, _)| k == n).map(|(_, l)| l.clone()).unwrap_or_default();
+    let cur = tf["current"].as_str().unwrap_or("");
     let chips = &ui.tf.chips;
     while let Some(c) = chips.first_child() {
         chips.remove(&c);
     }
     // The core's chips (the starred timeframes and the current one, in order), as on every platform.
-    let favs: Vec<String> = tf["chips"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str().map(String::from)).collect();
-    for f in &favs {
-        let b = gtk::ToggleButton::builder().label(f.as_str()).active(*f == cur).visible(*f == cur || !ui.tf.compact.get()).tooltip_text(long(f)).build();
+    for c in tf["chips"].as_array().into_iter().flatten() {
+        let (f, long) = (c["name"].as_str().unwrap_or(""), c["long"].as_str().unwrap_or(""));
+        let b = gtk::ToggleButton::builder().label(f).active(f == cur).visible(f == cur || !ui.tf.compact.get()).tooltip_text(long).build();
+        if f == cur {
+            ui.tf.picker.set_tooltip_text(Some(&chartizer_core::words::named("timeframesNow", long)));
+        }
         b.add_css_class("numeric");
-        let (state, ui, name) = (state.clone(), ui.clone(), f.clone());
+        let (state, ui, name) = (state.clone(), ui.clone(), f.to_string());
         b.connect_clicked(move |_| pick(&state, &ui, &name));
         chips.append(&b);
     }
-    // A timeframe that isn't starred shows on the picker button itself.
-    if favs.contains(&cur) || cur.is_empty() {
-        ui.tf.picker.set_icon_name("pan-down-symbolic");
-    } else {
-        ui.tf.picker.set_label(&cur);
-        ui.tf.picker.set_always_show_arrow(true);
-    }
-    ui.tf.picker.set_tooltip_text(Some(&chartizer_core::words::named("timeframesNow", &long(&cur))));
 }
 
 /// The popover's list: each group, each timeframe with its star.
@@ -200,20 +183,19 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
     let count = gtk::SpinButton::with_range(1.0, tf["units"][0]["max"].as_f64().unwrap_or(1.0), 1.0);
     count.set_tooltip_text(Some(crate::w("timeframeCountHelp")));
-    let units: Vec<(String, String)> = tf["units"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|u| (u["suffix"].as_str().unwrap_or("").to_string(), u["name"].as_str().unwrap_or("").to_string()))
-        .collect();
-    let unit = gtk::DropDown::from_strings(&units.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
+    let units = tf["units"].as_array().cloned().unwrap_or_default();
+    let unit = gtk::DropDown::from_strings(&units.iter().filter_map(|u| u["name"].as_str()).collect::<Vec<_>>());
+    {
+        let (count, units) = (count.clone(), units.clone());
+        unit.connect_selected_notify(move |u| count.set_range(1.0, units.get(u.selected() as usize).and_then(|u| u["max"].as_f64()).unwrap_or(1.0)));
+    }
     unit.set_tooltip_text(Some(crate::w("timeframeUnit")));
     let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addTimeframeHelp")).build();
     let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
     {
         let (state, ui, count, unit, error) = (state.clone(), ui.clone(), count.clone(), unit.clone(), error.clone());
         add.connect_clicked(move |_| {
-            let suffix = units.get(unit.selected() as usize).map(|u| u.0.clone()).unwrap_or_default();
+            let suffix = units.get(unit.selected() as usize).and_then(|u| u["suffix"].as_str()).unwrap_or("");
             let name = format!("{}{suffix}", count.value_as_int());
             let r = state.borrow_mut().s.command(&json!({"cmd": "addTimeframe", "interval": name}));
             match r["error"].as_str() {
@@ -252,17 +234,7 @@ fn took(state: &Shared, ui: &Rc<Ui>, r: &Value) {
     });
 }
 
-/// Stars or unstars a timeframe, saves prefs.json and gives every chart of the grid the same stars.
+/// Stars or unstars a timeframe.
 pub fn toggle_star(state: &Shared, ui: &Rc<Ui>, name: &str) {
-    let r = state.borrow_mut().s.command(&json!({"cmd":"toggleFavorite","interval": name}));
-    if r["changed"] != true {
-        return;
-    }
-    crate::prefs::apply_all(state, &json!({"tf.favorites": r["favorites"]}));
-    crate::prefs::save(state);
-    let (state, ui) = (state.clone(), ui.clone());
-    glib::idle_add_local_once(move || {
-        refresh(&state, &ui);
-        fill_list(&state, &ui);
-    });
+    edit(state, ui, json!({"cmd": "toggleFavorite", "interval": name}));
 }

@@ -213,7 +213,7 @@ pub const AXIS_W: f64 = 58.0;
 /// The grouped bar chart (GroupedBarChart): reported blue, estimates grey, forecasts orange and dashed over a hatched
 /// zone, value axis on the right, period labels under the bars (every other one, or fewer, when they would overlap), the hovered group shaded.
 pub fn bar_chart(groups: &[BarGroup], f: Format, w: f64, h: f64, dark: bool, hover: Option<usize>, compact_labels: bool) -> Vec<Op> {
-    let secondary = Rgba::hex(if dark { "#9598A1" } else { "#787B86" });
+    let secondary = Rgba::hex(crate::format::secondary(dark));
     let (top, bottom) = (16.0, 18.0);
     let plot = Rect { x: 0.0, y: top, w: (w - AXIS_W).max(10.0), h: (h - top - bottom).max(10.0) };
     let vals: Vec<f64> = groups.iter().flat_map(|g| [g.reported, g.estimate]).flatten().collect();
@@ -508,7 +508,7 @@ fn window_of(all: &[BarGroup], shift: usize, window: usize) -> (Vec<BarGroup>, u
 }
 
 fn secondary(dark: bool) -> Rgba {
-    Rgba::hex(if dark { "#9598A1" } else { "#787B86" })
+    Rgba::hex(crate::format::secondary(dark))
 }
 
 // MARK: Estimates (EstimatesTab): actuals, then the consensus fan

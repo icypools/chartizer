@@ -6,7 +6,6 @@
 //! JSON shapes: the draw list is `session::ops_json`; quotes are `{"SPY":[price, previousClose], …}`.
 
 use chartizer_core::session::{self, Session};
-use chartizer_core::theme::ChartType;
 use chartizer_core::watchlist::{self, WatchlistFile};
 use std::ffi::{c_char, CStr, CString};
 
@@ -400,7 +399,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             chartizer_data::crypto::load_feeds(v["prefs"].as_str().unwrap_or(""));
             serde_json::Value::Null
         }
-        "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
         // A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol",
         // "listId", "inList"}`; the markets come from the exchanges (network on the first call).
         "feedMenu" => feed_menu(v),
@@ -414,7 +412,10 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // The notice after an agent's change (words.rs `agent_note`): {command} → {text, seconds}.
         "agentNote" => chartizer_core::words::agent_note(v["command"].as_str().unwrap_or("")),
         // A window's title: {symbol, interval} → {text}.
-        "windowTitle" => json!({"text": chartizer_core::menus::window_title(v["symbol"].as_str().unwrap_or(""), v["interval"].as_str().unwrap_or(""))}),
+        "windowTitle" => {
+            let (s, i) = (v["symbol"].as_str().unwrap_or(""), v["interval"].as_str().unwrap_or(""));
+            json!({"text": chartizer_core::menus::window_title(s, i), "loading": chartizer_core::menus::loading_title(s, i)})
+        }
         // A stepper row's label with its value: {row, value} ("Right Margin: 6 bars").
         "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
         // prefs.json's keys, read and written the same way by every app: `prefsEdit` {prefs: the file's text, set: {key:
@@ -486,6 +487,17 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "controlOtherChart" => json!({"chart": control::other_chart(v["command"].as_str().unwrap_or(""), &v["args"], v["active"].as_u64().unwrap_or(0) as usize, v["count"].as_u64().unwrap_or(0) as usize)}),
         "controlEventCard" => control::event_card(&v["spots"], &v["args"], std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)),
         // Settings sync through a picked folder: see `sync_call`.
+        // grid.json's windows (saved_windows.rs): `put` a `window` in or `forget` an `id` → {"text": the new file, null: no
+        // change}, else {"windows"}.
+        "savedWindows" => {
+            use chartizer_core::saved_windows as sw;
+            let file = v["file"].as_str().unwrap_or("");
+            match v["op"].as_str() {
+                Some("put") => json!({"text": sw::put(file, v["window"].clone())}),
+                Some("forget") => json!({"text": sw::forget(file, v["id"].as_str().unwrap_or(""))}),
+                _ => json!({"windows": sw::parse(file)}),
+            }
+        }
         f if f.starts_with("sync") => sync_call::call(v),
         // Settings > Data sources (broker market data; secrets stay in the shell's secure store): see `broker_call`.
         f if f.starts_with("broker") || f == "sourceLabel" => broker_call::call(v),
@@ -646,18 +658,6 @@ pub fn live_quote(c: &mut Session) {
     // The newest bar follows the quote (live.rs); nothing happens without a new price.
     let now = chartizer_data::net::now();
     c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now), chartizer_data::stream::traded(&sym));
-}
-
-/// Picker contents as JSON: `{"intervals":[…],"types":[…] (saved names),"typeLabels":[…] (shown, Title Case)}` (the
-/// indicator picker is the session's "indicatorPicker").
-#[no_mangle]
-pub extern "C" fn cz_catalog() -> *mut c_char {
-    let v = serde_json::json!({
-        "intervals": session::PICKER_INTERVALS.iter().map(|i| i.name()).collect::<Vec<_>>(),
-        "types": ChartType::ALL.iter().map(|t| t.name()).collect::<Vec<_>>(),
-        "typeLabels": ChartType::ALL.iter().map(|t| t.label()).collect::<Vec<_>>(),
-    });
-    out(v.to_string())
 }
 
 /// The display name of a symbol ("COINBASE:BTCUSD" → "BTCUSD").

@@ -43,7 +43,7 @@ everywhere (Linux, Windows and Android keep `settings.json` as `chart.json`):
 - `watchlists.json`: your watchlists
 - `strategies.json`: saved option strategies
 - `portfolios.json`, `themes.json`: portfolios and custom themes
-- `windows.json` (Mac and iPhone) or `grid.json` (Linux, Windows, Android): the windows and chart grids; not synced
+- `windows.json` (Mac and iPhone) or `grid.json` (Linux, Windows, Android): every window and tab with its charts; not synced
 
 A file that can't be read is never written over: Chartizer moves it aside as `<name>-damaged-<date and time>.json`
 in the same folder, tells you, and starts from the defaults for that file (or from your sync folder's copy, see

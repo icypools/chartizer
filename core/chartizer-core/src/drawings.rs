@@ -436,6 +436,9 @@ impl DrawingTool {
     }
 }
 
+/// The pointer arrow of the strip's cursor button (16 × 16, as the tools' icons).
+pub const CURSOR_ICON: &str = "M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z";
+
 /// A horseshoe magnet: two arms and the bend, with the poles at the top.
 pub fn magnet_icon() -> Icon {
     let mut arc = vec![];

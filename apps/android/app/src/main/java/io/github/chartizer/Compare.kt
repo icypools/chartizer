@@ -32,16 +32,16 @@ fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.p
 /** The colors offered first where one is picked. */
 val swatches: List<String> by lazy { moveColors.optJSONArray("swatches")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList() }
 
-/** Adds a compare symbol or formula and fetches its bars off the main thread. */
-fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.CoroutineScope): Boolean {
-    val r = ask("addCompare", "symbol" to sym) ?: return false
-    if (!r.optBoolean("added")) return false
+/** Adds a compare symbol or formula and fetches its bars off the main thread; the reason when the core refuses it. */
+fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.CoroutineScope): String? {
+    val r = ask("addCompare", "symbol" to sym) ?: return null
+    if (!r.optBoolean("added")) return if (r.isNull("problem")) null else r.optString("problem")
     afterSettingsChange()
     scope.launch {
         Ci.io { loadChart(handle, "", "", demo, "compares") }
         afterSettingsChange()
     }
-    return true
+    return null
 }
 
 /** The Compare dialog: a symbol or formula field, and the compares with remove buttons. */
@@ -49,20 +49,20 @@ fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.
 fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
-    var bad by remember { mutableStateOf(false) }
-    fun submit() { if (model.addCompare(text, demo, scope)) text = "" else bad = text.isNotBlank() }
+    var why by remember { mutableStateOf<String?>(null) }
+    fun submit() { why = model.addCompare(text, demo, scope); if (why == null) text = "" }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("compare")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it; bad = false }, singleLine = true, isError = bad,
+                    value = text, onValueChange = { text = it; why = null }, singleLine = true, isError = why != null,
                     label = { Text(w("symbolOrFormula")) }, placeholder = { Text(w("comparePrompt")) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(w("compareAbout"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(why ?: w("compareAbout"), style = MaterialTheme.typography.bodySmall, color = if (why == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                 val list = model.compares.optJSONArray("compares")
                 if (list != null) for (i in 0 until list.length()) {
                     val c = list.getJSONObject(i)

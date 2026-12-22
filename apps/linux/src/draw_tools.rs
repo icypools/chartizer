@@ -123,7 +123,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     // Guards re-entry while refresh() sets the toggles.
     let syncing = Rc::new(std::cell::Cell::new(false));
     // The cursor: lit while no tool is being placed; a click puts the tool down.
-    let cursor = gtk::ToggleButton::builder().child(&glyph("M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z")).tooltip_text(crate::w("cursor")).css_classes(["flat"]).build();
+    let cursor = gtk::ToggleButton::builder().child(&glyph(icons["cursor"].as_str().unwrap_or(""))).tooltip_text(crate::w("cursor")).css_classes(["flat"]).build();
     {
         let (set_tool, syncing) = (set_tool.clone(), syncing.clone());
         cursor.connect_toggled(move |_| {

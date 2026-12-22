@@ -63,7 +63,7 @@ public sealed partial class MainWindow
             BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
         };
         ChartGrid.Children.Add(sourceBadge);
-        perpTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        perpTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) }; // then the core's pace
         perpTimer.Tick += (_, _) => _ = RefreshPerpLine();
         perpTimer.Start();
     }
@@ -74,8 +74,10 @@ public sealed partial class MainWindow
         var token = ++perpToken;
         if (feedButton.Visibility != Visibility.Visible) { perpText.Visibility = Visibility.Collapsed; return; }
         var (symbol, isDemo) = (Native.Symbol(chart), demo);
-        var line = await Ci.Run(() => (string?)Call(new { fn = "swift.perpLine", symbol, demo = isDemo })?["line"]);
+        var r = await Ci.Run(() => Call(new { fn = "swift.perpLine", symbol, demo = isDemo }));
         if (token != perpToken) return;
+        perpTimer.Interval = TimeSpan.FromMilliseconds((double?)r?["everyMs"] ?? 30_000);
+        var line = (string?)r?["line"];
         perpText.Text = line is { Length: > 0 } ? "· " + line : "";
         perpText.Visibility = line is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
     }

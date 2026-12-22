@@ -1,9 +1,9 @@
 //! Several windows and window tabs (File ▸ New Window / New Tab on the Mac: Ctrl+N, Ctrl+T and the main menu here,
 //! and the AI's new_window / new_tab). Each tab has its own chart (or grid of charts), starting as a copy of the one
 //! it was opened from; a window's tabs are an AdwTabView with a tab bar from two tabs. The watchlists, prefs.json
-//! and the quote stream are shared: an edit in one tab shows in the others. The first tab keeps the saved grid, and
-//! the first window's other tabs come back next time (grid.json "tabs"). AI control, the undo shortcuts and the
-//! keyboard shortcuts follow the tab in front. Tabs and windows are numbered together, in the order they opened.
+//! and the quote stream are shared: an edit in one tab shows in the others. The windows still open when the app
+//! quits come back with their tabs (grid.json, core saved_windows.rs). AI control, the undo shortcuts and the keyboard
+//! shortcuts follow the tab in front. Tabs and windows are numbered together, in the order they opened.
 
 use crate::{Shared, Ui};
 use adw::prelude::*;
@@ -65,13 +65,8 @@ pub fn is_shown(ui: &Ui) -> bool {
     ui.tabs.selected_page().is_some_and(|p| p.child() == *ui.root.upcast_ref::<gtk::Widget>())
 }
 
-/// A window AI control brought to the front (before the window manager says so).
-pub fn focus_now(state: &Shared, ui: &Rc<Ui>) {
-    focus(state, ui);
-}
-
 /// The tab in front follows AI control and the undo shortcuts; only the shown tab's keyboard shortcuts are live.
-fn focus(state: &Shared, ui: &Rc<Ui>) {
+pub fn focus(state: &Shared, ui: &Rc<Ui>) {
     crate::control::set_ctx(state, ui);
     crate::undo::set_app(state, ui);
 }
@@ -114,16 +109,9 @@ pub fn add(state: &Shared, ui: &Rc<Ui>) {
                 }
             }
             refocus();
-            if let Some((s, _)) = get(1) {
-                glib::idle_add_local_once(move || crate::grid::save_window(&s));
-            }
             glib::Propagation::Proceed
         });
-        ui.tabs.connect_page_reordered(|_, _, _| {
-            if let Some((s, _)) = get(1) {
-                crate::grid::save_window(&s);
-            }
-        });
+        ui.tabs.connect_page_reordered(|_, _, _| crate::grid::save_windows());
         let tabs = ui.tabs.clone();
         ui.window.connect_close_request(move |_| {
             WINDOWS.with(|w| w.borrow_mut().retain(|(_, u)| u.tabs != tabs));
@@ -135,14 +123,15 @@ pub fn add(state: &Shared, ui: &Rc<Ui>) {
     focus(state, ui);
     // (The first tab's own grid is saved once it is restored.)
     if all().len() > 1 {
-        crate::grid::save_window(state);
+        crate::grid::save_windows();
     }
 }
 
-/// After a close: the first tab left takes AI control.
+/// After a close: the first tab left takes AI control, and is the one chart.json keeps.
 fn refocus() {
     if let Some((s, u)) = all().first() {
         focus(s, u);
+        crate::settings::save(s);
     }
 }
 

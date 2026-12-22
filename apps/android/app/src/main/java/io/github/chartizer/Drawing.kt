@@ -87,15 +87,13 @@ fun ChartModel.afterPointer(r: JSONObject?) {
     refresh()
 }
 
-/** The pointer arrow of the strip's cursor button (16 × 16, as the tools' glyphs). */
-private const val CURSOR_GLYPH = "M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z"
-
 /** The drawing tools over the chart's left edge: the cursor, favorites, more tools, magnet, lock, color and delete for
  *  a selection, and remove-all. */
 @Composable
 fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boolean = false) {
     val tools = remember { model.cmd("tools")?.let { JSONArray(it) } ?: JSONArray() }
-    val magnetIcon = remember { model.ask("icons")?.optString("magnet") ?: "" }
+    val icons = remember { model.ask("icons") }
+    val magnetIcon = icons?.optString("magnet") ?: ""
     val ds = model.drawState
     var more by remember { mutableStateOf(moreOpen) }
     fun setTool(name: String?) { model.cmd("setTool", "tool" to name); model.afterSettingsChange() }
@@ -114,7 +112,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             }
             // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).
             val noTool = !ds.has("tool") || ds.isNull("tool")
-            IconToggleButton(checked = noTool, onCheckedChange = { setTool(null) }) { Icon(glyph(CURSOR_GLYPH), w("cursor")) }
+            IconToggleButton(checked = noTool, onCheckedChange = { setTool(null) }) { Icon(glyph(icons?.optString("cursor") ?: ""), w("cursor")) }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
             for (i in 0 until tools.length()) {
                 val t = tools.getJSONObject(i)

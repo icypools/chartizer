@@ -40,16 +40,16 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     ui.compare_list.set_visible(ui.compare_list.first_child().is_some());
 }
 
-pub fn add(state: &Shared, ui: &Rc<Ui>, sym: &str) -> bool {
+/// Adds a compare; the reason when the core refuses it.
+pub fn add(state: &Shared, ui: &Rc<Ui>, sym: &str) -> Option<String> {
     let r: Value = state.borrow_mut().s.command(&json!({"cmd":"addCompare","symbol":sym}));
-    let ok = r["added"].as_bool() == Some(true);
-    if ok {
+    if r["added"] == true {
         settings::save(state);
         refresh(state, ui);
         crate::load::active(state, ui, "compares");
         ui.area.queue_draw();
     }
-    ok
+    r["problem"].as_str().map(String::from)
 }
 
 /// The header's Compare button: a field for a symbol or formula, and the compares with remove buttons.
@@ -64,17 +64,22 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     body.append(&clear);
     let pop = gtk::Popover::builder().child(&body).build();
     {
-        let (state, ui) = (state.clone(), ui.clone());
+        let (state, ui, said) = (state.clone(), ui.clone(), hint.clone());
         entry.connect_activate(move |e| {
             let t = e.text().to_string();
-            if add(&state, &ui, &t) {
-                e.set_text("");
-            } else if !t.trim().is_empty() {
-                e.add_css_class("error");
+            match add(&state, &ui, &t) {
+                Some(why) => {
+                    e.add_css_class("error");
+                    said.set_label(&why);
+                }
+                None => e.set_text(""),
             }
         });
     }
-    entry.connect_changed(|e| e.remove_css_class("error"));
+    entry.connect_changed(move |e| {
+        e.remove_css_class("error");
+        hint.set_label(crate::w("compareAbout"));
+    });
     {
         let (state, ui) = (state.clone(), ui.clone());
         clear.connect_clicked(move |_| {

@@ -7,7 +7,6 @@ use crate::{compare, env, load, paint, settings, Shared, Ui};
 use adw::prelude::*;
 use chartizer_core::layouts::{GridDivider, GridPreset, LayoutFile};
 use chartizer_core::session::Session;
-use chartizer_core::theme::ChartType;
 use chartizer_core::window::{Done, Window};
 use gtk::{cairo, gio, glib};
 use serde_json::{json, Value};
@@ -148,7 +147,7 @@ pub fn divider_end(state: &Shared) -> bool {
     if state.borrow_mut().grid.dragging.take().is_none() {
         return false;
     }
-    save_window(state);
+    save_windows();
     true
 }
 
@@ -159,7 +158,7 @@ pub fn divider_even(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64) -> bool {
     let p = st.grid.preset.clone();
     st.grid.shares.even_out(&p, d);
     drop(st);
-    save_window(state);
+    save_windows();
     ui.area.queue_draw();
     true
 }
@@ -310,17 +309,12 @@ pub fn place_legend(st: &crate::State, legend_box: &gtk::Box) {
 
 /// Puts the legend and compare chips over the active chart, and the header controls in step with it.
 pub fn sync_ui(state: &Shared, ui: &Rc<Ui>) {
-    let kind = state.borrow().s.chart.style.kind;
     place_legend(&state.borrow(), &ui.legend_box);
     crate::legend::refresh(state, ui);
     crate::toolbar::refresh(state, ui);
     crate::timeframes::refresh(state, ui);
     crate::scale::refresh(state, ui);
-    ui.syncing.set(true);
-    if let Some(i) = ChartType::ALL.iter().position(|x| *x == kind) {
-        ui.type_drop.set_selected(i as u32);
-    }
-    ui.syncing.set(false);
+    crate::style::sync_type(state, ui);
     compare::refresh(state, ui);
     crate::feeds::sync(state);
     if let Some(f) = ui.refresh_tools.borrow().as_ref() {
@@ -354,7 +348,7 @@ pub fn run(state: &Shared, ui: &Rc<Ui>, op: Value) -> Result<Option<Value>, Stri
         ui.split.set_show_sidebar(shown);
     }
     show(state, ui, &done);
-    save_window(state);
+    save_windows();
     sync_ui(state, ui);
     Ok(done.ask)
 }
@@ -385,7 +379,7 @@ pub fn follow(state: &Shared, ui: &Rc<Ui>) {
     let done = with_window(&mut state.borrow_mut(), |w, cells| w.run(cells, &json!({"op": "follow"})));
     if let Ok(done) = done {
         show(state, ui, &done);
-        save_window(state);
+        save_windows();
     }
 }
 
@@ -394,47 +388,88 @@ pub(crate) fn snapshot(state: &Shared) -> Value {
     with_window(&mut state.borrow_mut(), |w, cells| w.snapshot(cells))
 }
 
-/// windows.json-like local state: this window's grid, so it comes back next time.
-/// The first window comes back with its tabs: the first tab's grid, and the other tabs' grids in tab-bar order
-/// ("tabs"); other windows are for this run.
-pub fn save_window(state: &Shared) {
-    if RESTORING.with(|r| r.get()) {
-        return;
-    }
-    let Some((main, main_ui)) = crate::windows::get(1) else { return };
-    let Some((_, ui)) = crate::windows::get(crate::windows::number(state)) else { return };
-    if ui.tabs != main_ui.tabs {
-        return;
-    }
-    let mut v = snapshot(&main);
-    let tabs: Vec<Value> = crate::windows::tabs_of(&main_ui).iter().filter(|(s, _)| !Rc::ptr_eq(s, &main)).map(|(s, _)| snapshot(s)).collect();
-    if !tabs.is_empty() {
-        v["tabs"] = json!(tabs);
-    }
-    let _ = std::fs::create_dir_all(crate::config_dir());
-    crate::user_write(crate::config_dir().join("grid.json"), v.to_string());
-}
-
 thread_local! {
-    static RESTORING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SAVING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The first window's other tabs, as saved last time.
-pub fn restore_tabs(state: &Shared, ui: &Rc<Ui>) {
-    let Some(g) = crate::user_read(crate::config_dir().join("grid.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return };
-    let tabs = g["tabs"].as_array().cloned().unwrap_or_default();
-    if tabs.is_empty() {
+/// Every window and tab with its charts, saved when the change is done, so they open again next time. A closed window is
+/// gone from the file; the last one's closing keeps it.
+pub fn save_windows() {
+    if SAVING.with(|s| s.replace(true)) {
         return;
     }
-    RESTORING.with(|r| r.set(true));
-    let mut last = ui.clone();
-    for t in &tabs {
-        let (s2, u2) = crate::windows::open_tab(state, &last);
-        let _ = run(&s2, &u2, json!({"op": "restore", "snapshot": t}));
-        last = u2;
+    glib::idle_add_local_once(|| {
+        SAVING.with(|s| s.set(false));
+        let all = crate::windows::all();
+        if all.is_empty() {
+            return;
+        }
+        let mut out: Vec<Value> = vec![];
+        let mut done: Vec<adw::TabView> = vec![];
+        for (_, ui) in &all {
+            if done.contains(&ui.tabs) {
+                continue;
+            }
+            let (group, tabs) = (done.len().to_string(), crate::windows::tabs_of(ui));
+            done.push(ui.tabs.clone());
+            for (s, u) in &tabs {
+                let mut v = snapshot(s);
+                v["id"] = json!(crate::windows::number(s).to_string());
+                v["frame"] = json!([0, 0, u.window.default_width(), u.window.default_height()]);
+                if tabs.len() > 1 {
+                    v["tabGroup"] = json!(group);
+                    v["tabShown"] = json!(crate::windows::is_shown(u));
+                }
+                out.push(v);
+            }
+        }
+        let _ = std::fs::create_dir_all(crate::config_dir());
+        crate::user_write(crate::config_dir().join("grid.json"), chartizer_core::saved_windows::text(&out));
+    });
+}
+
+/// The windows saved last time: the first one's grid in this one, its other tabs, then the other windows with theirs.
+fn restore_windows(state: &Shared, ui: &Rc<Ui>) {
+    let Some(file) = crate::user_read(crate::config_dir().join("grid.json")) else { return };
+    let size = |ui: &Rc<Ui>, v: &Value| {
+        if let (Some(w), Some(h), None) = (v["frame"][2].as_i64(), v["frame"][3].as_i64(), env("CHARTIZER_WINDOW_SIZE")) {
+            ui.window.set_default_size(w as i32, h as i32);
+        }
+    };
+    let mut front = ui.clone();
+    for (g, tabs) in chartizer_core::saved_windows::groups(chartizer_core::saved_windows::parse(&file)).into_iter().enumerate() {
+        let mut last: Option<Rc<Ui>> = None;
+        let mut shown = None;
+        for v in tabs {
+            let u = match &last {
+                None if g == 0 => {
+                    size(ui, &v);
+                    let _ = run(state, ui, json!({"op": "start", "snapshot": v}));
+                    ui.clone()
+                }
+                _ => {
+                    let (s2, u2) = match &last {
+                        Some(l) => crate::windows::open_tab(state, l),
+                        None => crate::windows::open(state),
+                    };
+                    size(&u2, &v);
+                    let _ = run(&s2, &u2, json!({"op": "restore", "snapshot": v}));
+                    u2
+                }
+            };
+            if v["tabShown"] != false {
+                shown = Some(u.clone());
+            }
+            last = Some(u);
+        }
+        if let Some(u) = shown {
+            u.tabs.set_selected_page(&u.page());
+            if g == 0 {
+                front = u;
+            }
+        }
     }
-    RESTORING.with(|r| r.set(false));
-    crate::windows::select(ui);
+    crate::windows::select(&front);
 }
 
 /// Restores the window saved last time (or CHARTIZER_GRID=RxC, a debug hook).
@@ -446,13 +481,7 @@ pub fn restore(state: &Shared, ui: &Rc<Ui>) {
         let _ = run(state, ui, json!({"op": "demo", "grid": g, "sizes": env("CHARTIZER_GRID_SIZES"), "symbols": syms}));
         return;
     }
-    if let Some(g) = crate::user_read(crate::config_dir().join("grid.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-        // The tabs stay in the file until they are back (`restore_tabs` reads it again).
-        RESTORING.with(|r| r.set(true));
-        let _ = run(state, ui, json!({"op": "start", "snapshot": g}));
-        RESTORING.with(|r| r.set(false));
-    }
-    restore_tabs(state, ui);
+    restore_windows(state, ui);
 }
 
 /// The grid button's popover, the core's panel (`Window::panel`), refilled whenever it opens and after each edit.

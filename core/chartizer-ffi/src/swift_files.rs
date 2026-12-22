@@ -66,7 +66,7 @@ fn run(f: &str, v: &Value) -> R {
             l.apply(&v["op"]);
             l.to_json()
         }),
-        "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|(n, lo)| json!([n, lo])).collect::<Vec<_>>()})),
+        "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|f| f.0).collect::<Vec<_>>()})),
         // A window's edit or read (window.rs `Window::call`) on the Apple apps' charts, saved setups in `cells`; what the
         // app decodes comes back as text.
         "window" => {

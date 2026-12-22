@@ -45,6 +45,8 @@ public sealed partial class MainWindow
         value["zoom"] = ZoomJson(file);
         var merged = Native.Call(new JsonObject { ["fn"] = "syncOverlay", ["file"] = file, ["value"] = value }.ToJsonString());
         WriteUser(ChartSettingsPath, (string?)JsonNode.Parse(merged)?["text"] ?? "{}");
+        // chart.json is the active chart: the others, and what this one looks like among them, are the grid's.
+        if (cells.Count > 1) SaveGrid();
         NoteEdit();
     }
 
@@ -493,13 +495,13 @@ public sealed partial class MainWindow
         panel.Children.Add(top);
         var ranges = pg["ranges"];
         double R(string k, int i) => (double?)ranges?[k]?[i] ?? 0;
+        var redraw = (pg["redraw"]?.AsArray() ?? new JsonArray()).Select(f => (string?)f).ToHashSet();
         var rows = pg["rows"]?.AsArray() ?? new JsonArray();
         for (var i = 0; i < rows.Count; i++)
         {
             var ma = rows[i]!;
             var id = (string?)ma["id"] ?? "";
-            // A new name in the title (type, length, source, offset) needs the page again; other values don't.
-            void Set(string field, JsonNode? v) => Run(new JsonObject { ["cmd"] = "averagesEdit", ["id"] = id, ["field"] = field, ["value"] = v }, field is "kind" or "length" or "source" or "offset");
+            void Set(string field, JsonNode? v) => Run(new JsonObject { ["cmd"] = "averagesEdit", ["id"] = id, ["field"] = field, ["value"] = v }, redraw.Contains(field));
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             var shown = new CheckBox { IsChecked = (bool?)ma["shown"] != false, MinWidth = 0, Padding = new Thickness(0) };
             ToolTipService.SetToolTip(shown, Word("show"));

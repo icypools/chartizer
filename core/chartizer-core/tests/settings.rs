@@ -94,10 +94,10 @@ fn chart_style_commands_and_saved_with_settings() {
     let mut t = Session::new(false);
     t.apply_settings(&saved);
     assert_eq!(t.command(&json!({"cmd":"chartStyle"}))["style"], r["style"]);
-    let back = s.command(&json!({"cmd":"setChartStyle","reset":true,"keepType":true}));
-    assert_eq!(back["style"]["thickness"], 0.7);
-    assert_eq!(back["style"]["type"], "Area");
+    let b = s.command(&json!({"cmd":"chartType"}));
+    assert_eq!((b["type"].as_str(), b["tip"].as_str()), (Some("Area"), Some("Chart Type: Area")));
     let back = s.command(&json!({"cmd":"setChartStyle","reset":true}));
+    assert_eq!(back["style"]["thickness"], 0.7);
     assert_eq!(back["style"]["type"], "Candles");
 }
 

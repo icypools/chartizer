@@ -22,7 +22,6 @@ internal static partial class Native
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_symbol(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_interval(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_render(IntPtr h, double width, double height);
-    [LibraryImport(Lib)] private static partial IntPtr cz_catalog();
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_display(string symbol);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlists(string json, string seed);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlist_apply(string json, string op);
@@ -85,7 +84,6 @@ internal static partial class Native
     internal static string Symbol(IntPtr h) => Take(cz_chart_symbol(h)) ?? "";
     internal static string Interval(IntPtr h) => Take(cz_chart_interval(h)) ?? "";
     internal static string Render(IntPtr h, double w, double hgt) => Take(cz_chart_render(h, w, hgt)) ?? "[]";
-    internal static string Catalog() => Take(cz_catalog()) ?? "{}";
     internal static string Display(string symbol) => Take(cz_display(symbol)) ?? symbol;
     internal static string Watchlists(string json, string seed) => Take(cz_watchlists(json, seed)) ?? "";
     /// <summary>Stateless core helpers, JSON in and out (grid presets and frames, layouts.json edits).</summary>

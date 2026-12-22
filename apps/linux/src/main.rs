@@ -245,7 +245,7 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
         let st = state.borrow();
         (st.s.symbol.clone(), st.s.interval)
     };
-    ui.legend.set_text(&format!("{}  ·  {}   {}", display(&symbol), interval.name(), w("loading")));
+    ui.legend.set_text(&chartizer_core::menus::loading_title(&symbol, interval.name()));
     ui.empty.set_visible(false);
     ui.page().set_title(&chartizer_core::menus::window_title(&symbol, interval.name()));
     load::active(state, ui, "");
@@ -554,8 +554,6 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let tf = timeframes::widgets();
     let type_names: Vec<&str> = ChartType::ALL.iter().map(|t| t.label()).collect();
     let type_drop = gtk::DropDown::from_strings(&type_names);
-    type_drop.set_selected(1);
-    type_drop.set_tooltip_text(Some(crate::w("chartType")));
     let ind_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     ind_box.set_margin_top(6);
     ind_box.set_margin_bottom(6);
@@ -1001,9 +999,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if ui.syncing.get() {
                 return;
             }
-            state.borrow_mut().s.chart.style.kind = ChartType::ALL[d.selected() as usize];
-            settings::save(&state);
-            ui.area.queue_draw();
+            series::run(&state, &ui, &format!("type:{}", ChartType::ALL[d.selected() as usize].name()), "");
         });
     }
     {

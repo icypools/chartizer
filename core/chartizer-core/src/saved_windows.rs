@@ -1,0 +1,92 @@
+//! The windows a desktop app opens again: grid.json, `{"windows": [snapshot + "id", …]}` in the order they opened. A
+//! snapshot is `Window::snapshot`, with "tabGroup" (the tabs of one window share it), "tabShown" (false: another tab of
+//! the group is in front) and "frame" ([x, y, width, height]). An older file is one snapshot, with its other tabs under
+//! "tabs".
+
+use serde_json::{json, Value};
+
+/// The id of the window an older file holds.
+pub const MAIN: &str = "main";
+
+/// The windows of a grid.json, none for a missing or damaged one.
+pub fn parse(text: &str) -> Vec<Value> {
+    let mut v: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    if let Value::Array(a) = v["windows"].take() {
+        return a.into_iter().filter(Value::is_object).collect();
+    }
+    if !v["preset"].is_object() {
+        return vec![];
+    }
+    let tabs = v.as_object_mut().and_then(|o| o.remove("tabs"));
+    let mut out = vec![v];
+    out.extend(tabs.iter().flat_map(|t| t.as_array().into_iter().flatten()).cloned());
+    let several = out.len() > 1;
+    for (k, w) in out.iter_mut().enumerate() {
+        w["id"] = json!(if k == 0 { MAIN.to_string() } else { format!("{MAIN}-{}", k + 1) });
+        if several {
+            w["tabGroup"] = json!(MAIN);
+            w["tabShown"] = json!(k == 0);
+        }
+    }
+    out
+}
+
+pub fn text(windows: &[Value]) -> String {
+    json!({"windows": windows}).to_string()
+}
+
+/// The file with `window` in the place of the one with its id, or added at the end.
+pub fn put(file: &str, window: Value) -> String {
+    let mut all = parse(file);
+    match all.iter_mut().find(|w| w["id"] == window["id"]) {
+        Some(w) => *w = window,
+        None => all.push(window),
+    }
+    text(&all)
+}
+
+/// The file without the closed window `id`; None when it wasn't there.
+pub fn forget(file: &str, id: &str) -> Option<String> {
+    let mut all = parse(file);
+    let n = all.len();
+    all.retain(|w| w["id"] != id);
+    (all.len() < n).then(|| text(&all))
+}
+
+/// The windows with their tabs together, in the order each window's first tab opened.
+pub fn groups(windows: Vec<Value>) -> Vec<Vec<Value>> {
+    let mut out: Vec<Vec<Value>> = vec![];
+    for w in windows {
+        match out.iter_mut().find(|g| w["tabGroup"].is_string() && g[0]["tabGroup"] == w["tabGroup"]) {
+            Some(g) => g.push(w),
+            None => out.push(vec![w]),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_are_replaced_forgotten_and_grouped() {
+        let w = |id: &str, g: Value| json!({"id": id, "preset": {}, "tabGroup": g});
+        let f = put(&put(&put("", w("main", json!("a"))), w("b", Value::Null)), w("c", json!("a")));
+        let ids = |v: &[Value]| v.iter().map(|w| w["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(&parse(&f)), ["main", "b", "c"]);
+        assert_eq!(groups(parse(&f)).iter().map(|g| ids(g)).collect::<Vec<_>>(), [vec!["main", "c"], vec!["b"]]);
+        let f = put(&f, json!({"id": "b", "active": 2}));
+        assert_eq!(parse(&f)[1]["active"], 2);
+        assert_eq!(ids(&parse(&forget(&f, "main").unwrap())), ["b", "c"]);
+        assert_eq!(forget(&f, "x"), None);
+        assert!(parse("junk").is_empty() && parse("{}").is_empty());
+    }
+
+    #[test]
+    fn an_older_file_is_one_window_with_its_tabs() {
+        let v = parse(r#"{"preset":{"groups":[1]},"active":0,"tabs":[{"preset":{"groups":[2]}}]}"#);
+        assert_eq!((v.len(), &v[0]["id"], &v[1]["tabGroup"], &v[1]["tabShown"], &v[0]["tabs"]), (2, &json!("main"), &json!("main"), &json!(false), &Value::Null));
+        assert_eq!(parse(r#"{"preset":{"groups":[1]}}"#)[0]["tabGroup"], Value::Null);
+    }
+}

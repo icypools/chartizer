@@ -237,7 +237,7 @@ pub fn source_label_quoted(symbols: &[String]) {
     }
 }
 
-/// The line under the legend; refreshed every 30 seconds while a perpetual is shown.
+/// The line under the legend; refreshed while a perpetual is shown.
 pub fn perp_label(state: &Shared) -> gtk::Label {
     let l = gtk::Label::builder().xalign(0.0).halign(gtk::Align::Start).margin_start(10).visible(false).css_classes(["caption", "dim-label", "numeric"]).build();
     l.set_can_target(false);
@@ -245,7 +245,7 @@ pub fn perp_label(state: &Shared) -> gtk::Label {
     PERP.with(|p| p.borrow_mut().insert(key, (l.downgrade(), String::new())));
     sync(state);
     let l2 = l.downgrade();
-    glib::timeout_add_seconds_local(30, move || {
+    glib::timeout_add_seconds_local(chartizer_data::index::PERP_LINE_EVERY_S, move || {
         // Until the window closes.
         let Some(l2) = l2.upgrade() else {
             // Unless a newer tab took over the key (the state's address) and has its own line.

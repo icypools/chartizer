@@ -725,7 +725,7 @@ fn primary(dark: bool) -> Rgba {
     Rgba::hex(if dark { "#D1D4DC" } else { "#131722" })
 }
 fn secondary(dark: bool) -> Rgba {
-    Rgba::hex(if dark { "#9598A1" } else { "#787B86" })
+    Rgba::hex(crate::format::secondary(dark))
 }
 
 /// The plot area inside a `w` × `h` payoff chart (P&L labels on the left, prices underneath).
@@ -937,7 +937,7 @@ pub fn payoff(s: &OptionStrategy, spot: f64, now: f64, date: f64, iv_shift: f64,
     let stats = json!({
         "rows": stat_rows(&a), "note": stats_note(s),
         "dateLabel": if days == 0.0 { "Today".to_string() } else { oc::label(date) }, "days": days, "maxDays": max_days,
-        "ivPercent": (iv_shift * 100.0).round(), "ivShiftText": iv_shift_text(iv_shift),
+        "ivPercent": (iv_shift * 100.0).round(), "ivRange": crate::options_desk::IV_LIMIT * 100.0, "ivShiftText": iv_shift_text(iv_shift),
     });
     (stats, ops)
 }

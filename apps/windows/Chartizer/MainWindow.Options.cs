@@ -77,9 +77,9 @@ public sealed partial class MainWindow
         var chainBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 6) };
         var legs = new StackPanel { Spacing = 4 };
         var payoff = new OpsChart(260);
-        var daysSlider = new Slider { Minimum = 0, Maximum = 30, StepFrequency = 1 };
+        var daysSlider = new Slider { StepFrequency = 1 };
         var daysLabel = new TextBlock { FontSize = 12 };
-        var ivSlider = new Slider { Minimum = -50, Maximum = 50, StepFrequency = 1 };
+        var ivSlider = new Slider { StepFrequency = 1 };
         var ivLabel = new TextBlock { FontSize = 12 };
         var stats = new Grid { ColumnSpacing = 16, RowSpacing = 6 };
         for (int i = 0; i < 3; i++) stats.ColumnDefinitions.Add(new ColumnDefinition());
@@ -167,6 +167,8 @@ public sealed partial class MainWindow
             daysSlider.Maximum = Math.Max(1, (double?)pay["maxDays"] ?? 1);
             daysSlider.Value = (double?)pay["days"] ?? 0;
             daysLabel.Text = $"{W("date")}  {(string?)pay["dateLabel"]}";
+            ivSlider.Maximum = (double?)pay["ivRange"] ?? 1;
+            ivSlider.Minimum = -ivSlider.Maximum;
             ivSlider.Value = (double?)pay["ivPercent"] ?? 0;
             ivLabel.Text = $"{W("ivChange")}  {(string?)pay["ivShiftText"]}";
             note.Text = (string?)pay["note"] ?? "";

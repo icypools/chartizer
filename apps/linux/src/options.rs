@@ -154,6 +154,8 @@ impl Desk {
         if pay.is_null() {
             return;
         }
+        let iv = pay["ivRange"].as_f64().unwrap_or(1.0);
+        p.iv.set_range(-iv, iv);
         p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0).max(1.0));
         p.days.set_value(pay["days"].as_f64().unwrap_or(0.0));
         p.days_label.set_text(&format!("{}  {}", w("date"), pay["dateLabel"].as_str().unwrap_or("")));
@@ -343,10 +345,9 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     let strategy_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let legs = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
     let payoff = gtk::DrawingArea::builder().content_height(260).hexpand(true).build();
-    let days = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 30.0, 1.0);
+    let days = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 1.0);
     let days_label = gtk::Label::builder().xalign(0.0).css_classes(["caption"]).build();
-    let iv = gtk::Scale::with_range(gtk::Orientation::Horizontal, -50.0, 50.0, 1.0);
-    iv.set_value(0.0);
+    let iv = gtk::Scale::with_range(gtk::Orientation::Horizontal, -1.0, 1.0, 1.0);
     let iv_label = gtk::Label::builder().xalign(0.0).css_classes(["caption"]).build();
     let stats = gtk::Grid::builder().column_spacing(16).row_spacing(4).column_homogeneous(true).build();
     let note = gtk::Label::builder().wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build();

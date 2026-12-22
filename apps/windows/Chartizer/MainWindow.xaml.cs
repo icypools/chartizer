@@ -80,9 +80,8 @@ public sealed partial class MainWindow : Window
     private IntPtr chart;
     private readonly object chartLock = new();
     private readonly ObservableCollection<Row> rows = new();
-    private readonly List<string> intervals = new();
     /// <summary>The chart types' saved names, in the type picker's order (it shows their labels).</summary>
-    private readonly List<string> typeNames = new();
+    private readonly List<string> typeIds = new();
     private int loadToken;
     private bool dragging;
     private readonly bool demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
@@ -124,12 +123,11 @@ public sealed partial class MainWindow : Window
         InitGrid();
         Root.ActualThemeChanged += (_, _) => { foreach (var h in cells) Native.cz_chart_set_dark(h, IsDark ? 1 : 0); Canvas.Invalidate(); FillQuotes(null); ApplyWindowTheme(); };
 
-        using (var cat = JsonDocument.Parse(Native.Catalog()))
+        // The core's chart type menu (its last item, Style Settings…, is the button beside).
+        foreach (var t in (Cmd(new { cmd = "chartType" })?["items"]?.AsArray() ?? new JsonArray()).Where(t => ((string?)t?["id"])?.StartsWith("type:") == true))
         {
-            foreach (var i in cat.RootElement.GetProperty("intervals").EnumerateArray()) intervals.Add(i.GetString()!);
-            // Shown by their labels ("Hollow Candles"); `typeNames` keeps the saved names in the same order.
-            foreach (var t in cat.RootElement.GetProperty("types").EnumerateArray()) typeNames.Add(t.GetString()!);
-            foreach (var t in cat.RootElement.GetProperty("typeLabels").EnumerateArray()) TypeBox.Items.Add(t.GetString());
+            typeIds.Add((string)t!["id"]!);
+            TypeBox.Items.Add((string?)t["label"]);
         }
         if (IsMainWindow) LoadChartSettings();
         else ApplyStartChart();
@@ -141,9 +139,7 @@ public sealed partial class MainWindow : Window
         BuildIndicatorPicker();
         SyncStudiesMenu();
         // The saved chart type (settings' chartStyle), without saving it again.
-        syncingHeader = true;
-        TypeBox.SelectedIndex = Math.Max(0, typeNames.IndexOf((string?)Cmd(new { cmd = "chartStyle" })?["style"]?["type"] ?? ""));
-        syncingHeader = false;
+        SyncTypeBox();
 
         // The header's controls fit beside the caption buttons at every width (the watchlist stays 300 wide: narrower,
         // a row with an after-hours line cut off its Chg%).
@@ -316,7 +312,7 @@ public sealed partial class MainWindow : Window
     {
         var token = ++loadToken;
         shownLegendRows = null;
-        Legend.Text = $"{Native.Display(symbol ?? Native.Symbol(chart))}  ·  {interval ?? Native.Interval(chart)}   {W("loading")}";
+        Legend.Text = (string?)Call(new { fn = "windowTitle", symbol = symbol ?? Native.Symbol(chart), interval = interval ?? Native.Interval(chart) })?["loading"] ?? "";
         var h = chart;
         var (stale, err, more) = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
@@ -338,6 +334,7 @@ public sealed partial class MainWindow : Window
         }
         else Error.IsOpen = false;
         ShowLegend();
+        SyncTypeBox();
         // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
         AppWindow.Title = (string?)Call(new { fn = "windowTitle", symbol = Native.Symbol(chart), interval = Native.Interval(chart) })?["text"] ?? "";
         ShowTopQuote();
@@ -508,7 +505,7 @@ public sealed partial class MainWindow : Window
     private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (syncingHeader) return;
-        if (TypeBox.SelectedIndex >= 0) RunMenu("type:" + typeNames[TypeBox.SelectedIndex]);
+        if (TypeBox.SelectedIndex >= 0) RunMenu(typeIds[TypeBox.SelectedIndex]);
     }
 
     // MARK: Screenshots (debug hook CHARTIZER_SCREENSHOT)

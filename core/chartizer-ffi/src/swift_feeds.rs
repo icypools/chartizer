@@ -31,7 +31,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             next.map(|(k, t)| json!({"prefs": {k: chartizer_core::prefs::parse_file(&t).and_then(|m| m.get(k).cloned())}}))
         }
         // The funding and open interest under a perpetual's chart: the symbol's own, the picked feed's or the one an index
-        // name is shown from (blocks): `{"perp", "line": text | null}`.
+        // name is shown from (blocks): `{"perp", "line": text | null, "everyMs": when to ask again}`.
         "perpLine" => {
             let sym = st(&v["symbol"]);
             let picked = index::perp_of(sym).map(str::to_string).or_else(|| crypto::feed(sym));
@@ -43,7 +43,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             } else {
                 crypto::perp_stats(perp)
             };
-            Ok(json!({ "perp": shown, "line": shown.then(stats).flatten().map(|s| index::perp_line(&s)) }))
+            Ok(json!({ "perp": shown, "line": shown.then(stats).flatten().map(|s| index::perp_line(&s)), "everyMs": index::PERP_LINE_EVERY_S * 1000 }))
         }
         "validateList" => Ok(json!({
             "symbols": validate::SYMBOLS.iter().map(|(f, s)| json!([f, s])).collect::<Vec<_>>(),

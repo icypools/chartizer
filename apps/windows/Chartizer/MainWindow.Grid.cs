@@ -344,9 +344,7 @@ public sealed partial class MainWindow
     {
         syncingHeader = true;
         BuildIntervalChips();
-        var type = (string?)CommandOn(chart, new { cmd = "layout" })?["chartStyle"]?["type"];
-        var ti = typeNames.IndexOf(type ?? "");
-        if (ti >= 0) TypeBox.SelectedIndex = ti;
+        SyncTypeBox();
         syncingHeader = false;
         ShowLegend();
         SyncStudiesMenu();
