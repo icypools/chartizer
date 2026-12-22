@@ -184,7 +184,7 @@ fun ChartModel.runWindowMenu(id: String, name: String? = null): JSONObject? =
 @Composable
 fun LayoutNameDialog(model: ChartModel, ask: JSONObject?, onDone: () -> Unit) {
     if (ask == null) return
-    NameDialog(ask.optString("title"), ask.optString("name"), onDismiss = onDone) { name ->
+    NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = onDone) { name ->
         onDone()
         model.runWindowMenu(ask.optString("id"), name)
     }

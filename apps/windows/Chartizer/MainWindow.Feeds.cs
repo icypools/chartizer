@@ -132,8 +132,8 @@ public sealed partial class MainWindow
     private async Task ShowFeedMenu()
     {
         var sym = Native.Symbol(chart);
-        var inList = new JsonArray(rows.Select(r => (JsonNode?)JsonValue.Create(r.Symbol)).ToArray());
-        var menu = await Ci.Run(() => Call(new JsonObject { ["fn"] = "feedMenu", ["symbol"] = sym, ["inList"] = inList, ["listId"] = CurrentListId }));
+        var file = watchlistJson;
+        var menu = await Ci.Run(() => Call(new JsonObject { ["fn"] = "feedMenu", ["symbol"] = sym, ["file"] = file }));
         if (menu?["items"] is not JsonArray items) return;
         var fly = CoreMenu(items, id => PickSource(sym, id));
         fly.Placement = FlyoutPlacementMode.Bottom;

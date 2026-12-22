@@ -12,7 +12,6 @@ internal static partial class Native
     [LibraryImport(Lib)] internal static partial IntPtr cz_chart_new(int dark);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_call(string json);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_control(IntPtr h, string json);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_search(string query, string watchlist, int online);
     [LibraryImport(Lib)] internal static partial void cz_chart_free(IntPtr h);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_window([In, Out] IntPtr[] charts, ref int n, string request);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_dark(IntPtr h, int dark);
@@ -28,7 +27,6 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_display(string symbol);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlists(string json, string seed);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlist_apply(string json, string op);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_uuid(string seed);
 
     private static string? Take(IntPtr p)
     {
@@ -95,9 +93,6 @@ internal static partial class Native
     internal static string Call(string json) => Take(cz_call(json)) ?? "null";
     /// <summary>AI control (core control module): a command on the chart h, or IntPtr.Zero for data commands run off the UI thread.</summary>
     internal static string Control(IntPtr h, string json) => Take(cz_control(h, json)) ?? "{\"ok\":false}";
-    /// <summary>Symbol search hits as JSON; online false is the instant offline part (built-ins, the watchlists).</summary>
-    internal static string Search(string query, string watchlistSymbols, bool online) => Take(cz_search(query, watchlistSymbols, online ? 1 : 0)) ?? "[]";
     /// <summary>The edited watchlists.json, or null when the edit changed nothing.</summary>
     internal static string? WatchlistApply(string json, string op) => Take(cz_watchlist_apply(json, op));
-    internal static string NewId() => Take(cz_uuid(Convert.ToHexString(Guid.NewGuid().ToByteArray()))) ?? Guid.NewGuid().ToString().ToUpperInvariant();
 }

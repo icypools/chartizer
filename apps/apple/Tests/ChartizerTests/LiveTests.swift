@@ -37,10 +37,11 @@ final class LiveTests: XCTestCase {
         }
         let curve = await RustData.reply("curveView", ["symbol": "CL1!"])
         XCTAssertGreaterThan(curve?["count"] as? Int ?? 0, 6)
-        let hits = await SearchHit.online("apple")
-        XCTAssertTrue(hits.contains { $0.symbol == "AAPL" })
-        let fut = await SearchHit.online("HE1!")     // lean hogs: not built in, so Yahoo's chart is asked
-        XCTAssertEqual(fut.first?.symbol, "HE1!")
+        // "HE1!", lean hogs: not built in, so Yahoo's chart is asked.
+        for (q, symbol) in [("apple", "AAPL"), ("HE1!", "HE1!")] {
+            let v = await RustData.reply("searchView", ["q": q, "online": true])
+            XCTAssertTrue(v?.list("hits").contains { $0.text("symbol") == symbol } == true, q)
+        }
     }
 
     /// Bitcoin's trades arrive through the app's websockets: several prices within seconds, and the size traded grows.

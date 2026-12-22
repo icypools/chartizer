@@ -272,12 +272,13 @@ pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
     out(call(&v).to_string())
 }
 
-/// A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol", "listId",
-/// "inList"}`; the markets come from the exchanges (network on the first call).
+/// A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol"}` and the
+/// watchlists (`file`, or `lists` and `selected`); the markets come from the exchanges (network on the first call).
 pub(crate) fn feed_menu(v: &serde_json::Value) -> serde_json::Value {
     use serde_json::json;
     let sym = v["symbol"].as_str().unwrap_or("");
-    let (l, a) = (&v["inList"], &v["listId"]);
+    let f = chartizer_core::list_ui::lists_of(v);
+    let (l, a) = f.watchlists.get(f.current_index()).map_or((json!([]), json!("")), |l| (json!(l.symbols), json!(l.id)));
     match chartizer_data::index::info(sym) {
         Some(info) => json!({"items": chartizer_core::menus::index_feed(&json!({"info": info, "inList": l, "listId": a}))}),
         None => {
@@ -389,15 +390,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
     use serde_json::{json, Value};
     let r = match v["fn"].as_str().unwrap_or("") {
         "loadFetch" => load::fetch(v),
-        // The read-only list's id, for the pickers that leave it out.
-        "portfoliosListId" => json!(chartizer_core::watchlist::PORTFOLIOS_ID),
-        // Menus defined once (menus.rs): a watchlist row's, a section header's, the watchlists menu, a list tab's; a
-        // section's name as shown.
-        "rowMenu" => chartizer_core::menus::row(v),
-        "sectionMenu" => chartizer_core::menus::section_header(v),
-        "watchlistsMenu" => chartizer_core::menus::watchlists(v),
-        "listTabMenu" => chartizer_core::menus::list_tab(v),
-        "sectionTitle" => serde_json::json!({"title": chartizer_core::menus::section_title(v["name"].as_str().unwrap_or(""))}),
+        "listView" | "listMenu" | "listRun" | "searchView" | "searchChoice" => list_call(v["fn"].as_str().unwrap_or(""), v),
         // What quotes show (format.rs `quote_text`), for every watchlist row and the quote at the top:
         // {quotes: {symbol: [price, previousClose, ext?, extLabel?]}} → {symbol: {price, change, dir, move, ext?, …}}.
         "quoteText" => Value::Object(
@@ -429,8 +422,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // The indicator picker's rows (menus.rs `indicator_picker`).
         "indicatorPicker" => serde_json::json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)}),
         // Settings' sections, its General / Appearance / Chart rows and the reset question (settings_ui.rs).
-        // A list's rows that show, with collapsed sections' tickers left out: {symbols, list, collapsed: the saved keys}.
-        "watchRows" => json!({"rows": chartizer_core::watchlist::shown_rows(&texts(&v["symbols"]), v["list"].as_str().unwrap_or(""), &texts(&v["collapsed"]))}),
         // Collapses or expands a section: {list, name, collapsed: the saved keys} → the keys to save.
         "toggleSection" => json!({"collapsed": chartizer_core::watchlist::set_collapsed(v["list"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or(""), None, &texts(&v["collapsed"]))}),
         // A move's green and red, wherever a number is up or down outside the chart.
@@ -453,12 +444,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // Which of the toolbar's symbol panels apply to a symbol (the Mac's panelsGroup): Financials and Options are
         // greyed out where they don't, the futures curve's button shows only for a future with a curve.
         "panelsFor" => panels_for(v),
-        // A future's contract menu (futures.rs `contract_choices_json`): the front, next and third month, then the
-        // dated contracts; "choices" empty where there is nothing to switch to.
-        "contractChoices" => {
-            let sym = v["symbol"].as_str().unwrap_or("").trim();
-            chartizer_core::futures::contract_choices_json(sym, chartizer_core::names::now())
-        }
         // Blocks (network). `reportedOn` (unix seconds, optional): adds "reportedQuarter", the key of the quarter an
         // earnings release on that date reports (the E marker's popover).
         "financials" => match chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim()) {
@@ -623,13 +608,21 @@ fn stream_call(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// Symbol search: `[{"symbol","display","name","exchange","kind"}, …]`. `watchlist`: a JSON array of the watchlists'
-/// symbols; `online` 0 gives the instant offline part only (no network), 1 adds Yahoo's search (blocks).
-#[no_mangle]
-pub extern "C" fn cz_search(query: *const c_char, watchlist: *const c_char, online: i32) -> *mut c_char {
-    let wl: Vec<String> = serde_json::from_str(&s(watchlist)).unwrap_or_default();
-    let hits = chartizer_data::search(&s(query), &wl, online != 0);
-    out(serde_json::Value::Array(hits.iter().map(|h| h.to_json()).collect()).to_string())
+/// The watchlist panel and symbol search (list_ui.rs), about the lists in `file` (watchlists.json's text) or `lists` and
+/// `selected`: `listView` {collapsed, phone}, `listMenu` {menu, …}, `listRun` {id, …}, `searchView` {q, online, moved,
+/// panel, compare, platform} (blocks when `online`) and `searchChoice` {q, picked} → {symbol}: what Enter opens.
+pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
+    use chartizer_core::list_ui as ui;
+    let file = ui::lists_of(v);
+    let q = v["q"].as_str().unwrap_or("");
+    let known = || -> Vec<String> { file.watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !watchlist::is_header(s)).cloned().collect() };
+    match f {
+        "listView" => ui::view(&file, &texts(&v["collapsed"]), v["phone"] == true),
+        "listMenu" => ui::menu(&file, v),
+        "listRun" => ui::run(&file, v),
+        "searchView" => ui::search_view(&chartizer_data::search(q, &known(), v["online"] == true), &file, v),
+        _ => serde_json::json!({"symbol": ui::search_choice(q, v["picked"].as_str(), || chartizer_data::search(q, &known(), false).first().map(|h| h.symbol.clone()))}),
+    }
 }
 
 /// The draw list for a `width` × `height` chart (points), as JSON. The chart first takes its symbol's live quote
@@ -719,16 +712,6 @@ pub extern "C" fn cz_watchlist_apply(json: *const c_char, op: *const c_char) -> 
     }
 }
 
-/// A new list or watchlist id (upper-case UUID) from 32 hex digits of randomness.
-#[no_mangle]
-pub extern "C" fn cz_uuid(seed: *const c_char) -> *mut c_char {
-    let hex = s(seed);
-    let mut b = [0u8; 16];
-    for (i, x) in b.iter_mut().enumerate() {
-        *x = hex.get(i * 2..i * 2 + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or(0);
-    }
-    out(watchlist::uuid_from(b))
-}
 
 /// A bubble's card (fin_view::event_card): `{"fn":"eventDetail","spot","symbol","load","demo"}`. Without "load" what is
 /// known at once (the bubble's own numbers, else the financials kept from last time); with it the financials are

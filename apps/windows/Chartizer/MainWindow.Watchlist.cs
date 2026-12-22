@@ -18,8 +18,8 @@ public sealed partial class MainWindow
 {
     private string CurrentListId = "", CurrentListName = "";
     private List<(string Id, string Name)> ListNames = new();
-    /// <summary>The read-only list of the portfolios (watchlist.rs).</summary>
-    private static readonly string PortfoliosId = (string?)Call(new { fn = "portfoliosListId" }) ?? "";
+    /// <summary>The core's view of the shown list (list_ui.rs `view`): its rows, where a new symbol can go, what an empty one says.</summary>
+    private JsonNode? listView;
     private bool reorderPending;
 
     private void Edit(JsonObject op)
@@ -39,10 +39,6 @@ public sealed partial class MainWindow
         return o;
     }
 
-    private List<string> Sections() => rows.Where(r => r.IsSection).Select(r => r.Name).ToList();
-
-    private static string Title(string s) => Call(new JsonObject { ["fn"] = "sectionTitle", ["name"] = s })?["title"]?.GetValue<string>() ?? s;
-
     private async Task<string?> AskName(string title, string initial = "")
     {
         var box = new TextBox { Text = initial, Width = 280 };
@@ -59,32 +55,52 @@ public sealed partial class MainWindow
 
     private void ListButton_Click(object sender, RoutedEventArgs e) => ListMenu().ShowAt(ListButton);
 
-    /// <summary>The core's watchlists menu (menus.rs), the same items on every platform.</summary>
-    private MenuFlyout ListMenu() =>
-        CoreMenu(Call(new JsonObject { ["fn"] = "watchlistsMenu", ["lists"] = ListsJson(), ["current"] = CurrentListId, ["choices"] = true }),
-            id => RunListMenu(id, CurrentListId, CurrentListName));
+    private MenuFlyout ListMenu() => WatchMenu(new JsonObject { ["menu"] = "lists", ["choices"] = true }, new JsonObject());
 
-    private JsonArray ListsJson() => new(ListNames.Select(l => (JsonNode)new JsonObject { ["id"] = l.Id, ["name"] = l.Name }).ToArray());
+    /// <summary>A watchlist menu, the core's (list_ui.rs `menu`): the same items on every platform. <paramref name="about"/>:
+    /// the row's symbol, the section or the list it is for.</summary>
+    private MenuFlyout WatchMenu(JsonObject ask, JsonObject about) => CoreMenu(ListCall("listMenu", ask)?["items"], id => RunWatchItem(id, about));
 
-    /// <summary>A watchlists or tab menu's item on one list.</summary>
-    private async void RunListMenu(string item, string id, string name)
+    private JsonNode? ListCall(string fn, JsonObject about)
     {
-        if (item.StartsWith("list:")) { Edit(Op("select", ("id", item[5..]))); return; }
-        switch (item)
+        var q = (JsonObject)about.DeepClone();
+        (q["fn"], q["file"]) = (fn, watchlistJson);
+        return Call(q);
+    }
+
+    /// <summary>Runs a watchlist menu's item: what it does is the core's answer (list_ui.rs `run`).</summary>
+    private async void RunWatchItem(string id, JsonObject about)
+    {
+        var q = (JsonObject)about.DeepClone();
+        (q["id"], q["charted"]) = (id, Native.Symbol(chart));
+        if (ListCall("listRun", q) is not { } r) return;
+        if (r["edit"] is JsonObject edit)
         {
-            case "addSection": if (await AskName(W("newSection")) is { } s) Edit(Op("addSection", ("name", s))); break;
-            case "newList": if (await AskName(W("newWatchlist")) is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); break;
-            case "renameList": if (await AskName(W("renameWatchlist"), name) is { } r) Edit(Op("renameList", ("id", id), ("name", r))); break;
-            case "deleteList": Edit(Op("deleteList", ("id", id))); break;
-            case "moveLeft": Edit(Op("moveList", ("id", id), ("by", -1))); break;
-            case "moveRight": Edit(Op("moveList", ("id", id), ("by", 1))); break;
+            var op = (JsonObject)edit.DeepClone();
+            if (r["ask"] is { } ask)
+            {
+                if (await AskName((string?)ask["title"] ?? "", (string?)ask["name"] ?? "") is not { } name) return;
+                op["name"] = name;
+            }
+            Edit(op);
+        }
+        if (r["flag"] is JsonObject flag) FlagEdit((JsonObject)flag.DeepClone());
+        if ((string?)r["toggle"] is { } section) ToggleCollapsed(section);
+        if ((string?)r["compare"] is { } other) AddCompare(other);
+        if (((string?)r["show"] ?? (string?)r["open"]) is { } symbol)
+        {
+            if (SymbolChip.Visibility != Visibility.Visible) LeaveSearch();
+            Load(symbol, null);
+        }
+        switch ((string?)r["panel"])
+        {
+            case "search": SymbolBox.Focus(FocusState.Programmatic); break;
+            case "portfolio": _ = OpenPortfolios(); break;
+            case "flagColors": FlagColorsDialog(); break;
         }
     }
 
     // MARK: Collapsed sections and the tab strip
-
-    /// <summary>How many entries the shown list has (sections included), hidden rows too.</summary>
-    private int listCount;
 
     /// <summary>prefs.json "watchlist.collapsed": "&lt;list id&gt;|&lt;SECTION&gt;" for each collapsed section (the Mac's keys;
     /// AI control's collapse_section writes the same).</summary>
@@ -120,25 +136,22 @@ public sealed partial class MainWindow
             };
             ToolTipService.SetToolTip(tab, W("rowHelp"));
             tab.Click += (_, _) => { if (id != CurrentListId) Edit(Op("select", ("id", id))); else tab.IsChecked = true; };
-            tab.ContextFlyout = TabMenu(id, name);
+            tab.ContextFlyout = WatchMenu(new JsonObject { ["menu"] = "tab", ["list"] = id }, new JsonObject { ["list"] = id });
             ListStrip.Children.Add(tab);
             if (on) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { HorizontalAlignmentRatio = 0.5, AnimationDesired = false });
         }
     }
 
-    /// <summary>A watchlist tab's menu, the core's (menus.rs).</summary>
-    private MenuFlyout TabMenu(string id, string name) =>
-        CoreMenu(Call(new JsonObject { ["fn"] = "listTabMenu", ["lists"] = ListsJson(), ["id"] = id }), item => RunListMenu(item, id, name));
-
     // MARK: Add flyout
+
+    private List<JsonNode?> Places() => (listView?["places"] as JsonArray)?.ToList() ?? new();
 
     private void AddFlyout_Opening(object sender, object e)
     {
         AddSection.Items.Clear();
-        foreach (var s in Sections()) AddSection.Items.Add("In " + Title(s));
-        AddSection.Items.Add(W("atTheEnd"));
+        foreach (var p in Places()) AddSection.Items.Add((string?)p?["label"] ?? "");
         AddSection.SelectedIndex = 0;
-        AddSection.Visibility = Sections().Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AddSection.Visibility = Places().Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void AddSymbol_Click(object sender, RoutedEventArgs e) => AddFromFlyout();
@@ -152,9 +165,8 @@ public sealed partial class MainWindow
     {
         var sym = AddBox.Text.Trim();
         if (sym.Length == 0) return;
-        var secs = Sections();
-        JsonNode? sec = AddSection.SelectedIndex >= 0 && AddSection.SelectedIndex < secs.Count ? secs[AddSection.SelectedIndex] : null;
-        Edit(Op("add", ("symbol", sym), ("section", sec)));
+        var place = Places().ElementAtOrDefault(AddSection.SelectedIndex);
+        Edit(Op("add", ("symbol", sym), ("section", place?["section"]?.DeepClone())));
         AddBox.Text = "";
         AddFlyout.Hide();
     }
@@ -168,6 +180,13 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
+    /// <summary>Right-click below the rows: the list's own menu.</summary>
+    private void Watchlist_RightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        WatchMenu(new JsonObject { ["menu"] = "area" }, new JsonObject()).ShowAt(Watchlist, e.GetPosition(Watchlist));
+        e.Handled = true;
+    }
+
     private void Row_Holding(object sender, HoldingRoutedEventArgs e)
     {
         if (e.HoldingState != Microsoft.UI.Input.HoldingState.Started || (sender as FrameworkElement)?.DataContext is not Row r) return;
@@ -175,52 +194,10 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
-    private MenuFlyout RowMenu(Row r)
-    {
-        if (r.IsSection)
-        {
-            // The core's section menu (menus.rs), the same items on every platform.
-            var sec = Call(new JsonObject { ["fn"] = "sectionMenu", ["name"] = r.Name, ["collapsed"] = r.Folded });
-            return CoreMenu(sec, async id =>
-            {
-                switch (id)
-                {
-                    case "toggle": ToggleCollapsed(r.Name); break;
-                    case "rename": if (await AskName(W("renameSection"), Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); break;
-                    case "addSection": if (await AskName(W("newSection")) is { } a) Edit(Op("addSection", ("name", a))); break;
-                    case "removeSection": Edit(Op("removeSection", ("name", r.Name))); break;
-                    case "deleteSection": Edit(Op("deleteSection", ("name", r.Name))); break;
-                }
-            });
-        }
-        // A ticker: the core's row menu (menus.rs), the same items as every platform's. Rows are dragged to reorder.
-        var list = JsonNode.Parse(watchlistJson)?["watchlists"]?.AsArray().FirstOrDefault(w => (string?)w?["id"] == CurrentListId);
-        var items = Call(new JsonObject
-        {
-            ["fn"] = "rowMenu", ["symbol"] = r.Symbol, ["drag"] = true, ["flags"] = FlagsView(),
-            ["list"] = new JsonObject { ["id"] = CurrentListId, ["symbols"] = list?["symbols"]?.DeepClone() ?? new JsonArray() },
-        });
-        return CoreMenu(items, id => RunRowMenu(id, r));
-    }
-
-    private async void RunRowMenu(string id, Row r)
-    {
-        var colon = id.IndexOf(':');
-        var (head, arg) = colon < 0 ? (id, "") : (id[..colon], id[(colon + 1)..]);
-        switch (head)
-        {
-            case "compare": AddCompare(r.Symbol); break;
-            case "flag": lastFlagColor = arg; FlagEdit(new JsonObject { ["op"] = "set", ["symbol"] = r.Symbol, ["color"] = arg }); break;
-            case "flagColors": FlagColorsDialog(); break;
-            case "unflag": FlagEdit(new JsonObject { ["op"] = "clear", ["symbol"] = r.Symbol }); break;
-            case "unflagAll": FlagEdit(new JsonObject { ["op"] = "clearAll" }); break;
-            case "editPortfolio": _ = OpenPortfolios(); break;
-            case "contract": SwitchRowContract(r, arg); break;
-            case "section": Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", arg.Length == 0 ? null : arg))); break;
-            case "addSectionAbove": if (await AskName(W("newSection")) is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); break;
-            case "remove": Edit(Op("remove", ("symbol", r.Symbol))); break;
-        }
-    }
+    /// <summary>A ticker's or a section header's menu. Rows are dragged to reorder.</summary>
+    private MenuFlyout RowMenu(Row r) => r.IsSection
+        ? WatchMenu(new JsonObject { ["menu"] = "section", ["section"] = r.Name, ["collapsed"] = CollapsedSections().DeepClone() }, new JsonObject { ["section"] = r.Name })
+        : WatchMenu(new JsonObject { ["menu"] = "row", ["symbol"] = r.Symbol, ["drag"] = true, ["prefs"] = PrefsText() }, new JsonObject { ["symbol"] = r.Symbol });
 
     // MARK: Drag to reorder
 
@@ -233,7 +210,7 @@ public sealed partial class MainWindow
         var to = rows.IndexOf(moved);
         if (to < 0) return;
         // Rows of collapsed sections aren't shown: insert before the row now after it, as positions in the full list.
-        var dst = to + 1 < rows.Count ? rows[to + 1].Index : listCount;
+        var dst = to + 1 < rows.Count ? rows[to + 1].Index : (int?)listView?["count"] ?? 0;
         if (dst == moved.Index || dst == moved.Index + 1) { ShowWatchlist(); return; }
         Edit(Op("move", ("from", moved.Index), ("to", dst)));
     }
@@ -299,8 +276,6 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>(Re)subscribes the stream to the watchlist's symbols: on start, after list edits, when the window
-    /// gains or loses focus (5 s or 30 s polls) and when "Flash Price Changes" changes.</summary>
     /// <summary>Symbol → why its row has no quote (streamPoll's "missing"); shown under a dash in the price column.</summary>
     private Dictionary<string, string> missingQuotes = new();
 
@@ -316,6 +291,8 @@ public sealed partial class MainWindow
             }
     }
 
+    /// <summary>(Re)subscribes the stream to the watchlist's symbols: on start, after list edits, when the window
+    /// gains or loses focus (5 s or 30 s polls) and when "Flash Price Changes" changes.</summary>
     private void RefreshQuotes()
     {
         // One stream for the app: the main window's (the others show its quotes).

@@ -242,10 +242,6 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
             "brokerHubBeginOAuth" => {
                 hub_state(broker::begin_oauth(b()?, v["values"].as_object().unwrap_or(&serde_json::Map::new())).unwrap_or_else(|e| json!({"error": e.to_string()})))
             }
-            "brokerHubSearch" => {
-                let h = broker::route_search(&s("query"));
-                hub_state(json!({"hits": h.iter().map(|x| json!([x.symbol, x.name, x.exchange, x.kind])).collect::<Vec<_>>()}))
-            }
             _ => return Err(String::new()),
         })
     })();
@@ -288,13 +284,6 @@ pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, 
             match broker::chart_bars(b()?, &c, &s("symbol"), i) {
                 Ok(x) => json!({"bars": enc_bars(&x)}),
                 Err(e) => err(&e),
-            }
-        }
-        "brokerSearch" => {
-            let c = ctx(v);
-            match broker::search(b()?, &c, &s("query")) {
-                Ok(h) => with_saved(&c, json!({"hits": h.iter().map(|x| json!([x.symbol, x.name, x.exchange, x.kind])).collect::<Vec<_>>()})),
-                Err(e) => with_saved(&c, err(&e)),
             }
         }
         "brokerDxlinkPlan" => {
@@ -356,7 +345,7 @@ mod tests {
         let v = json!({"broker": "tradier", "credential": {"token": "fake-token"}, "call": 7, "symbols": ["SPY"], "now": 1.797e9});
         let r = call("brokerQuotes", &v).unwrap();
         assert_eq!(crate::swift_call::num(&r["quotes"]["SPY"]["p"]).unwrap(), 705.29);
-        let r = call("brokerSearch", &v).unwrap();
+        let r = call("brokerBars", &json!({"broker": "tradier", "credential": {"token": "fake-token"}, "call": 7, "symbol": "SPY", "interval": "D"})).unwrap();
         assert_eq!(r["brokerError"]["kind"], "auth");
         assert!(!r.to_string().contains("fake-token"), "no secret in an answer");
         let r = call("brokerQuotes", &json!({"broker": "alpaca", "credential": {}, "call": 7, "symbols": ["SPY"]})).unwrap();

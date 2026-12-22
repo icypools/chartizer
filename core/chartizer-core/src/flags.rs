@@ -92,7 +92,8 @@ pub fn color(raw: &str, custom: &[String]) -> Result<String, String> {
 
 /// One edit on a prefs.json text; the new text (the two keys are removed when empty).
 /// `{"op":"set","symbol","color"?}` (red without a color), `{"op":"clear","symbol"}`, `{"op":"toggle","symbol","color"?}`,
-/// `{"op":"clearAll"}`, `{"op":"addColor","color":"#RRGGBB"}`, `{"op":"removeColor","color"}` (its flags go too).
+/// `{"op":"clearAll"}`, `{"op":"addColor","color":"#RRGGBB"}`, `{"op":"removeColor","color"}` (its flags go too),
+/// `{"op":"resetColors"}` (back to the built-in ones). A toggle with a color that is gone uses red.
 pub fn edit(text: &str, op: &Value) -> Result<String, String> {
     let mut m = map_of(text);
     let mut f = flags(&m);
@@ -107,7 +108,8 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
         "toggle" => {
             let s = sym()?;
             if f.remove(&s).is_none() {
-                f.insert(s, json!(color(st("color").unwrap_or("red"), &c)?));
+                // The color used last may have been removed since: red then.
+                f.insert(s, json!(color(st("color").unwrap_or("red"), &c).unwrap_or("red".into())));
             }
         }
         "clear" => {
@@ -132,6 +134,10 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
             c.retain(|x| *x != h);
             f.retain(|_, v| v.as_str() != Some(h.as_str()));
         }
+        "resetColors" => {
+            f.retain(|_, v| !v.as_str().is_some_and(|v| c.iter().any(|x| x == v)));
+            c.clear();
+        }
         other => return Err(format!("Unknown flag edit {other}")),
     }
     if f.is_empty() {
@@ -148,7 +154,8 @@ pub fn edit(text: &str, op: &Value) -> Result<String, String> {
     Ok(crate::prefs::file_text(&m))
 }
 
-/// What the shells draw: `{"colors":[{"id","name","hex","custom"}], "flags":{symbol: {"color","hex","name"}}, "count"}`.
+/// What the shells draw: `{"colors":[{"id","name","hex","custom"}], "flags":{symbol: {"color","hex","name"}}, "count",
+/// "canReset": there are added colors, "newColor": what the picker for another one starts on}`.
 pub fn view(text: &str) -> Value {
     let m = map_of(text);
     let c = custom(&m);
@@ -163,7 +170,7 @@ pub fn view(text: &str) -> Value {
             out.insert(s, json!({"color": x["id"], "hex": x["hex"], "name": x["name"]}));
         }
     }
-    json!({"colors": colors, "count": out.len(), "flags": out})
+    json!({"colors": colors, "count": out.len(), "flags": out, "canReset": !c.is_empty(), "newColor": "#FFD600"})
 }
 
 #[cfg(test)]

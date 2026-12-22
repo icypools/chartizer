@@ -42,8 +42,6 @@ enum USSession { case regular, pre, post, overnight
 
 extension SymbolMap {
     /// US-listed stock or ETF on Yahoo (has pre/post-market sessions), as opposed to futures, indices, FX, crypto, bonds.
-    /// A company (stock/ETF on Yahoo) that can have earnings, i.e. not an index, future, FX pair, crypto, bond, macro series or formula.
-    static func hasFinancials(_ raw: String) -> Bool { RustCore.flag("hasFinancials", raw) ?? false }
     /// Whether a symbol panel ("financials", "options", "curve", "portfolio") applies to `raw`.
     static func has(_ panel: String, _ raw: String?) -> Bool { raw.flatMap { RustCore.call("panelsFor", ["symbol": $0])?[panel] as? Bool } ?? false }
 
@@ -127,7 +125,6 @@ struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
     /// Minutes per bar for intraday timeframes, nil otherwise.
     var minutes: Int? { unit == "m" ? count : unit == "h" ? count * 60 : nil }
     var days: Int? { unit == "D" ? count : nil }
-    var months: Int? { unit == "M" ? count : nil }
     var isIntraday: Bool { minutes != nil }
 }
 
@@ -136,10 +133,8 @@ struct Watchlist: Codable, Identifiable, Hashable {
     var name: String
     var symbols: [String]
 
-    /// The "Portfolios" list: every saved portfolio, kept up to date by the app (one fixed id, so synced devices
-    /// share it). Read-only in the watchlist; portfolios are edited in the Portfolios panel.
-    static let portfoliosID = UUID(uuidString: "0F0F0F0F-0000-4000-8000-00000000F0F0")!
-    var isPortfolios: Bool { id == Self.portfoliosID }
+    /// A section's header row ("###NAME").
+    static func isHeader(_ s: String) -> Bool { s.hasPrefix("###") }
 }
 
 struct MovingAverage: Codable, Identifiable, Hashable {

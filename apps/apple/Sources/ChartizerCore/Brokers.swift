@@ -201,12 +201,10 @@ protocol BrokerAdapter: Sendable {
     /// Quotes by broker symbol (the hub translates Chartizer symbols first).
     func quotes(_ symbols: [String]) async throws -> [String: Quote]
     func bars(_ symbol: String, interval: Interval) async throws -> [Bar]
-    func search(_ query: String) async throws -> [SearchHit]
 }
 
 extension BrokerAdapter {
     func bars(_ symbol: String, interval: Interval) async throws -> [Bar] { throw BrokerError.unsupported }
-    func search(_ query: String) async throws -> [SearchHit] { throw BrokerError.unsupported }
 }
 
 // MARK: - Hub: order, status, routing
@@ -513,10 +511,6 @@ extension BrokerHub {
     func label(_ symbol: String) -> String? {
         core("brokerHubSources", ["symbol": symbol])?["label"] as? String
     }
-
-    func search(_ q: String) async -> [SearchHit] {
-        RustBrokerClient.hits(await routed("brokerHubSearch", ["query": q]))
-    }
 }
 
 // MARK: - The core's adapters (swift_broker.rs)
@@ -709,17 +703,5 @@ struct RustBrokerClient: BrokerAdapter {
         }
         let r = try await run("brokerBars", ["symbol": symbol, "interval": interval.rawValue])
         return RustCore.bars(r["bars"]) ?? []
-    }
-
-    func search(_ query: String) async throws -> [SearchHit] {
-        guard broker.capabilities.contains(.search) else { throw BrokerError.unsupported }
-        return Self.hits(try await run("brokerSearch", ["query": query]))
-    }
-
-    /// The hits in a broker call's answer.
-    static func hits(_ r: [String: Any]?) -> [SearchHit] {
-        ((r?["hits"] as? [[String]]) ?? []).compactMap { (h: [String]) -> SearchHit? in
-            h.count == 4 ? SearchHit(symbol: h[0], name: h[1], exchange: h[2], kind: h[3]) : nil
-        }
     }
 }

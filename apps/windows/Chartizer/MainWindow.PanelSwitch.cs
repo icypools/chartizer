@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -44,57 +45,63 @@ public sealed partial class MainWindow
     {
         var panel = new StackPanel { Spacing = 8, Width = 380 };
         var box = new TextBox { PlaceholderText = W("switchPrompt") };
-        var caption = new TextBlock { Text = CurrentListName, FontSize = 12, Foreground = Secondary };
+        var caption = new TextBlock { FontSize = 12, Foreground = Secondary };
         var list = new ListView { Height = 300, SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         panel.Children.Add(box);
         panel.Children.Add(caption);
         panel.Children.Add(list);
-        var results = new List<(string Symbol, string Name)>();
-        void Show(List<(string Symbol, string Name)> hits)
+        var (results, shownFor, token) = (new List<Hit>(), "", 0);
+        string? moved = null;
+        // The core's rows (list_ui.rs `search_view`): the shown list before typing, then the matches.
+        void Show(string q, JsonNode? view)
         {
-            results = hits;
+            (results, shownFor) = (Hits(view), q);
             list.Items.Clear();
-            foreach (var (s, n) in hits)
+            foreach (var h in results)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Tag = s };
-                var logo = Logo(s, 20);
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Tag = h.Symbol };
+                var logo = Logo(h.Symbol, 20);
                 logo.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(logo);
-                row.Children.Add(new TextBlock { Text = Native.Display(s), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-                row.Children.Add(new TextBlock { Text = n, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
-                if (s.Equals(current, StringComparison.OrdinalIgnoreCase)) row.Children.Add(new FontIcon { Glyph = "", FontSize = 12, Opacity = 0.6 });
+                row.Children.Add(new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(new TextBlock { Text = h.Name, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
+                if (h.Symbol.Equals(current, StringComparison.OrdinalIgnoreCase)) row.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 12, Opacity = 0.6 });
                 list.Items.Add(row);
             }
-            if (list.Items.Count > 0) list.SelectedIndex = 0;
+            // The row the arrow keys moved to stays picked when the online matches come.
+            var at = results.FindIndex(h => h.Symbol == moved);
+            if (list.Items.Count > 0) list.SelectedIndex = Math.Max(at, 0);
+            caption.Text = (string?)view?["caption"] ?? "";
+            caption.Visibility = caption.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-        // Before typing: the current watchlist.
-        Show(rows.Where(r => !r.IsSection).Select(r => (r.Symbol, r.Subtitle)).ToList());
-        list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: string s }) pick(s); };
-        var token = 0;
-        box.TextChanged += async (_, _) =>
+        async void Look()
         {
-            var q = box.Text.Trim();
-            caption.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            var t = ++token;
-            if (q.Length == 0) { Show(rows.Where(r => !r.IsSection).Select(r => (r.Symbol, r.Subtitle)).ToList()); return; }
-            var wl = WatchlistSymbolsJson();
-            Show(Hits(Native.Search(q, wl, false)).Select(h => (h.Symbol, h.Name)).ToList());
-            await Ci.Delay(150);
+            var (q, t) = (box.Text.Trim(), ++token);
+            moved = null;
+            var local = await SearchView(new JsonObject { ["q"] = q, ["panel"] = true });
+            Show(q, local);
+            if (q.Length == 0) return;
+            await Ci.Delay((int?)local?["pauseMs"] ?? 0);
             if (t != token) return;
-            var online = await Ci.Run(() => Native.Search(q, wl, true));
-            if (t == token) Show(Hits(online).Select(h => (h.Symbol, h.Name)).ToList());
-        };
+            var online = await SearchView(new JsonObject { ["q"] = q, ["online"] = true });
+            if (t == token) Show(q, online);
+        }
+        void Move(int step)
+        {
+            if (results.Count == 0) return;
+            list.SelectedIndex = Math.Clamp(list.SelectedIndex + step, 0, results.Count - 1);
+            moved = results[list.SelectedIndex].Symbol;
+        }
+        Look();
+        list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: string s }) pick(s); };
+        box.TextChanged += (_, _) => Look();
         box.KeyDown += (_, e) =>
         {
-            if (e.Key == Windows.System.VirtualKey.Down) { list.SelectedIndex = Math.Min(list.SelectedIndex + 1, list.Items.Count - 1); e.Handled = true; }
-            else if (e.Key == Windows.System.VirtualKey.Up) { list.SelectedIndex = Math.Max(list.SelectedIndex - 1, 0); e.Handled = true; }
-            else if (e.Key == Windows.System.VirtualKey.Enter)
-            {
-                var q = box.Text.Trim().ToUpperInvariant();
-                if (list.SelectedIndex >= 0 && list.SelectedIndex < results.Count) pick(results[list.SelectedIndex].Symbol);
-                else if (q.Length > 0) pick(q);
-                e.Handled = true;
-            }
+            if (e.Key == Windows.System.VirtualKey.Down) Move(1);
+            else if (e.Key == Windows.System.VirtualKey.Up) Move(-1);
+            else if (e.Key != Windows.System.VirtualKey.Enter) return;
+            else if (SearchChoice(box.Text, results.ElementAtOrDefault(list.SelectedIndex), shownFor) is { } s) pick(s);
+            e.Handled = true;
         };
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
         return panel;

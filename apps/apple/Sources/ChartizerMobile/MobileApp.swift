@@ -91,24 +91,17 @@ private extension View {
 struct WatchlistsTab: View {
     @Environment(Store.self) private var store
     let openChart: () -> Void
-    @StateVar private var newList = false
-    @StateVar private var newSection = false
-    /// The new section goes right above this ticker (the row menu's "Add Section Above…", as on the Mac).
-    @StateVar private var sectionBefore: String?
-    @StateVar private var name = ""
-    @StateVar private var renameList = false
-    @StateVar private var renamingSection: String?
 
     var body: some View {
         NavigationStack {
-            let all = store.currentList?.symbols ?? []
-            let visible: [(Int, String)] = store.shownRows.map { ($0.index, $0.symbol) }
+            let panel = store.listPanel
+            let visible = panel.rows
             ScrollViewReader { rows in
             List {
-                ForEach(visible, id: \.1) { _, sym in row(sym) }
+                ForEach(visible) { row($0) }
                 .onMove { from, to in
-                    let src = IndexSet(from.map { visible[$0].0 })
-                    let dst = to < visible.count ? visible[to].0 : all.count
+                    let src = IndexSet(from.map { visible[$0].index })
+                    let dst = to < visible.count ? visible[to].index : panel.count
                     store.moveSymbols(from: src, to: dst)
                 }
             }
@@ -122,19 +115,18 @@ struct WatchlistsTab: View {
             }
             // Back on the list after picking a symbol elsewhere (Search, a typed ticker): show it, scrolling only as
             // far as needed (nothing if it's on screen).
-            .onAppear { if let s = store.selectedSymbol, visible.contains(where: { $0.1 == s }) { rows.scrollTo(s) } }
+            .onAppear { if let s = store.selectedSymbol, visible.contains(where: { $0.symbol == s }) { rows.scrollTo(s) } }
             }
             .overlay {
-                if all.isEmpty {
-                    ContentUnavailableView("No symbols yet", systemImage: "list.bullet",
-                                           description: Text("Find a symbol in Search, then add it to \(store.currentList?.name ?? "this list")."))
+                if panel.count == 0 {
+                    ContentUnavailableView(panel.emptyTitle, systemImage: "list.bullet", description: Text(panel.emptyText))
                 }
             }
             .refreshable { store.refreshQuotes() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
             .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }
-            .modifier(ListAlerts(store: store, name: $name, newList: $newList, renameList: $renameList, newSection: $newSection, sectionBefore: $sectionBefore, renamingSection: $renamingSection))
+            .namePrompt(Bindable(store).listAsk)
         }
     }
 
@@ -144,22 +136,9 @@ struct WatchlistsTab: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 UndoRedoItems()
-                // The core's watchlists menu (menus.rs); the title's picker lists the watchlists.
-                if let l = store.currentList {
-                    CoreMenuItems(items: store.watchlistsMenu(choices: false)) { runListMenu($0, l) }
-                }
+                // (The title's picker lists the watchlists.)
+                CoreMenuItems(items: store.listMenu("lists")) { store.runListItem($0) }
             } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Watchlist actions") }
-        }
-    }
-
-    /// A watchlists or tab menu's item on list `l` (renaming selects it: the prompt renames the shown list).
-    private func runListMenu(_ id: String, _ l: Watchlist) {
-        if store.runListMenu(id, list: l.id) { return }
-        switch id {
-        case "addSection": name = ""; sectionBefore = nil; newSection = true
-        case "newList": name = ""; newList = true
-        case "renameList": store.selectedListID = l.id; name = l.name; renameList = true
-        default: break
         }
     }
 
@@ -177,8 +156,9 @@ struct WatchlistsTab: View {
                                 .selectedHighlight(on)
                         }
                         .buttonStyle(.plain).id(l.id)
-                        // The core's tab menu (menus.rs), as on the Mac's strip.
-                        .contextMenu { CoreMenuItems(items: store.listTabMenu(l.id)) { id in withAnimation { runListMenu(id, l) } } }
+                        .contextMenu {
+                            CoreMenuItems(items: store.listMenu("tab", ["list": l.id.uuidString])) { id in withAnimation { store.runListItem(id, ["list": l.id.uuidString]) } }
+                        }
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
@@ -205,36 +185,22 @@ struct WatchlistsTab: View {
         }
     }
 
-    @ViewBuilder private func row(_ sym: String) -> some View {
-        if Watchlist.isHeader(sym) {
-            sectionRow(String(sym.dropFirst(3)))
-        } else {
-            symbolRow(sym)
-        }
+    @ViewBuilder private func row(_ r: ListPanel.Row) -> some View {
+        if let s = r.section { sectionRow(s, collapsed: r.collapsed) } else { symbolRow(r.symbol) }
     }
 
     /// A section header: tap to fold it; long-press to rename or remove it.
-    private func sectionRow(_ sec: String) -> some View {
+    private func sectionRow(_ sec: String, collapsed: Bool) -> some View {
         Button { store.toggleCollapsed(sec) } label: {
             HStack {
-                Image(systemName: store.isCollapsed(sec) ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
+                Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
                 Text(sec).font(.caption.weight(.semibold))
                 Spacer()
             }
             .foregroundStyle(.secondary)
         }
         .listRowBackground(Color.secondary.opacity(0.06))
-        // The core's section menu (menus.rs), the same items on every platform.
-        .contextMenu {
-            CoreMenuItems(items: store.sectionMenu(sec)) { id in
-                if store.runSectionMenu(id, sec) { return }
-                switch id {
-                case "rename": name = sec.capitalized; renamingSection = sec
-                case "addSection": name = ""; sectionBefore = nil; newSection = true
-                default: break
-                }
-            }
-        }
+        .contextMenu { CoreMenuItems(items: store.listMenu("section", ["section": sec])) { store.runListItem($0, ["section": sec]) } }
     }
 
     /// A symbol's row: opens its chart; swipe to remove; long-press for its menu.
@@ -246,60 +212,13 @@ struct WatchlistsTab: View {
             .listRowBackground(Capsule().fill(store.selectedSymbol == sym ? Color.accentColor.opacity(0.22) : .clear)
                 .padding(.horizontal, 6).padding(.vertical, 2))
             .swipeActions {
-                if store.currentList?.isPortfolios != true {
+                if !store.listPanel.readOnly {
                     Button(role: .destructive) { store.removeSymbol(sym) } label: { Label(W("remove"), systemImage: "trash") }
                 }
             }
-            .contextMenu { rowMenu(sym) }
-    }
-
-    /// The core's row menu (menus.rs), the same items as every platform's, with "Open Chart" first on the phone.
-    private func rowMenu(_ sym: String) -> some View {
-        CoreMenuItems(items: store.rowMenu(sym, drag: true, open: true)) { id in
-            if store.runRowMenu(id, sym) { return }
-            switch id {
-            case "open": store.selectedSymbol = sym; openChart()
-            case "flagColors": store.flagColorsShown = true
-            case "editPortfolio": store.selectedSymbol = sym; openChart(); store.panelRequest = PanelRequest(name: "portfolio")
-            case "addSectionAbove": name = ""; sectionBefore = sym; newSection = true
-            default: break
+            .contextMenu {
+                CoreMenuItems(items: store.listMenu("row", ["symbol": sym, "drag": true, "open": true])) { store.runListItem($0, ["symbol": sym], openChart: openChart) }
             }
-        }
-    }
-}
-
-/// The watchlist tab's name prompts: new / rename watchlist, rename / new section.
-private struct ListAlerts: ViewModifier {
-    let store: Store
-    @Binding var name: String
-    @Binding var newList: Bool
-    @Binding var renameList: Bool
-    @Binding var newSection: Bool
-    @Binding var sectionBefore: String?
-    @Binding var renamingSection: String?
-
-    func body(content: Content) -> some View {
-        content
-        .alert(W("newWatchlist"), isPresented: $newList) {
-            TextField(W("name"), text: $name)
-            Button(W("create")) { if !name.isEmpty { store.addList(name) } }
-            Button(W("cancel"), role: .cancel) {}
-    }
-    .alert(W("renameWatchlist"), isPresented: $renameList) {
-        TextField(W("name"), text: $name)
-        Button(W("rename")) { if !name.isEmpty, let id = store.currentList?.id { store.renameList(id, to: name) } }
-        Button(W("cancel"), role: .cancel) {}
-    }
-    .alert(W("renameSection"), isPresented: Binding(get: { renamingSection != nil }, set: { if !$0 { renamingSection = nil } })) {
-        TextField(W("name"), text: $name)
-        Button(W("rename")) { if let old = renamingSection, !name.isEmpty { store.editCurrentList { $0.renameSection(old, to: name) } } }
-        Button(W("cancel"), role: .cancel) {}
-    }
-    .alert(W("newSection"), isPresented: $newSection) {
-        TextField(W("name"), text: $name)
-        Button(W("add")) { let n = name, b = sectionBefore; if !n.isEmpty { store.editCurrentList { $0.addSection(n, before: b) } } }
-        Button(W("cancel"), role: .cancel) {}
-    }
     }
 }
 
@@ -361,7 +280,6 @@ struct ChartTab: View {
     @StateVar private var layoutName: NameAsk?
     // Debug hook: CHARTIZER_DO with tool:… or magnet opens the drawing tools (Store applies the actions).
     @StateVar private var drawing = ProcessInfo.processInfo.environment["CHARTIZER_DO"].map { $0.contains("tool:") || $0.contains("magnet") } ?? false
-    @StateVar private var nameText = ""
 
     enum MobileSheet: String, Identifiable { case financials, curve, options, indicators, style, portfolio, screener, ma, study; var id: String { rawValue } }
 
@@ -458,15 +376,7 @@ struct ChartTab: View {
                 // iPad: the chain, statements and curve need the room of a page sheet, not a narrow form.
                 .modifier(PageSheetSizing())
             }
-            .alert(layoutName?.title ?? "",
-                   isPresented: Binding(get: { layoutName != nil }, set: { if !$0 { layoutName = nil } })) {
-                TextField(W("layoutName"), text: $nameText)
-                Button(W("save")) {
-                    let n = nameText.trimmingCharacters(in: .whitespaces)
-                    if !n.isEmpty, let a = layoutName { store.runWindowMenu(a.action, name: n) }
-                }
-                Button(W("cancel"), role: .cancel) {}
-            }
+            .namePrompt($layoutName)
             .onChange(of: store.panelRequest) { _, r in
                 if let r { sheet = MobileSheet(rawValue: r.name) }
             }
@@ -497,22 +407,15 @@ struct ChartTab: View {
         return HStack(spacing: 10) {
             TickerLogo(symbol: sym, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                if ContractChoices.of(sym).isEmpty {
-                    Text(SymbolMap.display(sym)).font(.headline).lineLimit(1)
-                } else {
-                    // A future: a tap on its symbol lists the other contracts.
-                    Menu {
-                        ContractMenuItems(symbol: sym) { store.selectedSymbol = $0 }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(SymbolMap.display(sym)).font(.headline).lineLimit(1)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
+                // A future: a tap on its symbol lists the other contracts.
+                ContractMenu(symbol: sym) { hasMenu in
+                    HStack(spacing: 4) {
+                        Text(SymbolMap.display(sym)).font(.headline).lineLimit(1)
+                        if hasMenu { Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
                     }
-                    .buttonStyle(.plain).foregroundStyle(.primary)
-                    .accessibilityLabel("\(SymbolMap.display(sym)), switch contract").accessibilityIdentifier("contractMenu")
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).foregroundStyle(.primary)
                 TopQuote(cell: store.cell(sym)).font(.caption)
             }
             Spacer()
@@ -574,7 +477,6 @@ struct ChartTab: View {
         case _ where id.hasPrefix("type:"): if let t = ChartType(rawValue: arg) { store.chartStyle.type = t }
         default:
             layoutName = store.runWindowMenu(id)
-            nameText = layoutName?.name ?? ""
         }
     }
 
@@ -632,16 +534,17 @@ struct SearchTab: View {
             List {
                 if store.searchForCompare {
                     HStack {
-                        Label("Pick a symbol to compare with \(SymbolMap.display(store.selectedSymbol ?? ""))", systemImage: "plus.forwardslash.minus")
+                        Label(W("pickToCompare", SymbolMap.display(store.selectedSymbol ?? "")), systemImage: "plus.forwardslash.minus")
                             .font(.subheadline)
                         Spacer()
                         Button(W("cancel")) { store.searchForCompare = false }.buttonStyle(.borderless)
                     }
                     .listRowBackground(Color.accentColor.opacity(0.1))
                 }
-                if SymbolInfo.of(text).formula {
-                    Button { open(text) } label: { Label("Chart the Formula \(text.uppercased())", systemImage: "function") }
+                if let f = search.formula {
+                    Button { open(f.symbol) } label: { Label(f.label, systemImage: "function") }
                 }
+                if search.hits.isEmpty, !search.status.isEmpty { Text(search.status).foregroundStyle(.secondary) }
                 ForEach(search.hits) { h in
                     HStack(spacing: 10) {
                         Button { open(h.symbol) } label: {
@@ -649,10 +552,11 @@ struct SearchTab: View {
                                 TickerLogo(symbol: h.symbol, size: 28)
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 4) {
-                                        Text(SymbolMap.display(h.symbol)).font(.body.weight(.semibold))
+                                        Text(h.display).font(.body.weight(.semibold))
                                         DelayBadge(symbol: h.symbol)
                                     }
                                     Text(h.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    if !h.lists.isEmpty { Text(h.lists).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 1) {
@@ -669,7 +573,7 @@ struct SearchTab: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button { store.searchForCompare = false; open(h.symbol) } label: { Label(W("openChart"), systemImage: "chart.xyaxis.line") }
-                            Button { compare(h.symbol) } label: { Label("Compare with Current Chart", systemImage: "plus.forwardslash.minus") }
+                            Button { compare(h.symbol) } label: { Label(W("compareWithChart"), systemImage: "plus.forwardslash.minus") }
                         }
                         .swipeActions(edge: .leading) {
                             Button { compare(h.symbol) } label: { Label(W("compare"), systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
@@ -685,18 +589,16 @@ struct SearchTab: View {
             // Debug: CHARTIZER_QUERY=<text> fills the search field for screenshots.
             .onAppear { if text.isEmpty, let q = ProcessInfo.processInfo.environment["CHARTIZER_QUERY"] { text = q.uppercased() } }
             .searchable(text: Binding(get: { text }, set: { text = $0.uppercased() }),
-                        placement: .navigationBarDrawer(displayMode: .always), prompt: "Ticker, name, or AAPL/COST")
+                        placement: .navigationBarDrawer(displayMode: .always), prompt: W("searchPrompt"))
             .textInputAutocapitalization(.characters)
             .autocorrectionDisabled()
-            .onSubmit(of: .search) { if SymbolInfo.of(text).formula { open(text) } else if let h = search.hits.first { open(h.symbol) } }
-            .task(id: text) { await search.run(text, in: store.watchlists.flatMap(\.symbols)) }
+            .onSubmit(of: .search) { if let s = search.choice(text, store) { open(s) } }
+            .task(id: text) { await search.run(text, store) }
         }
     }
 
     /// Opens the symbol, or adds it as a compare when "Compare With…" sent the person here.
-    private func open(_ raw: String) {
-        let s = raw.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "")
-        guard !s.isEmpty else { return }
+    private func open(_ s: String) {
         if store.searchForCompare { compare(s); return }
         store.selectedSymbol = s
         openChart()

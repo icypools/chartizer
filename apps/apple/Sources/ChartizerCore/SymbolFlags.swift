@@ -36,23 +36,13 @@ extension Store {
     @discardableResult func editFlags(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("flagEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
         guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("flagFailed") }
+        if op["op"] as? String == "set", let c = op["color"] as? String { lastFlagColor = c }
         takePrefs(t)
         return nil
     }
 
-    func setFlag(_ symbol: String, _ color: String) {
-        lastFlagColor = color
-        editFlags(["op": "set", "symbol": symbol, "color": color])
-    }
-    func unflag(_ symbol: String) { editFlags(["op": "clear", "symbol": symbol]) }
     /// ⌥Return: flags with the color used last, or removes the flag.
-    func toggleFlag(_ symbol: String) {
-        if editFlags(["op": "toggle", "symbol": symbol, "color": lastFlagColor]) != nil {
-            lastFlagColor = "red"
-            editFlags(["op": "toggle", "symbol": symbol])
-        }
-    }
-    func unflagAll() { editFlags(["op": "clearAll"]) }
+    func toggleFlag(_ symbol: String) { editFlags(["op": "toggle", "symbol": symbol, "color": lastFlagColor]) }
 }
 
 /// A filled dot in a flag's color for menus (menus draw template symbols in one color).
@@ -99,36 +89,11 @@ struct FlagMarker: View {
     }
 }
 
-/// A row menu's flag entries: Flag (the colors), Unflag, Unflag all.
-struct FlagMenuItems: View {
-    @Environment(Store.self) private var store
-    let symbol: String
-
-    var body: some View {
-        let cur: String? = store.flagColorID(symbol)
-        Menu {
-            ForEach(store.flagPalette) { c in
-                Button { store.setFlag(symbol, c.id) } label: {
-                    Label { Text(c.name) } icon: { FlagSwatch.image(c.hex, checked: cur == c.id) }
-                }
-            }
-            Divider()
-            Button(W("flagColors") + "…") { store.flagColorsShown = true }
-        } label: { Label(W("flag"), systemImage: "flag") }
-        if cur != nil {
-            Button { store.unflag(symbol) } label: { Label(W("unflag"), systemImage: "flag.slash") }
-        }
-        if !store.flags.isEmpty {
-            Button { store.unflagAll() } label: { Label(W("unflagAll"), systemImage: "flag.slash") }
-        }
-    }
-}
-
 /// The flag colors: the seven built in, the ones the person added (up to 12), and the way back to the seven.
 struct FlagColorsView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var pick: Color = Color(hex: "#FFD600")
+    @StateVar private var pick: Color = Color(hex: RustCore.call("flags", ["prefs": ""])?["newColor"] as? String ?? "")
     @StateVar private var error: String?
 
     var body: some View {
@@ -141,7 +106,7 @@ struct FlagColorsView: View {
                     Spacer()
                     if c.custom {
                         Button { error = store.editFlags(["op": "removeColor", "color": c.id]) } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless).help(W("flagRemoveHelp")).accessibilityLabel("Remove \(c.name)")
+                            .buttonStyle(.borderless).help(W("flagRemoveHelp")).accessibilityLabel(W("removeFlagNamed", c.name))
                     }
                 }
             }
@@ -152,10 +117,7 @@ struct FlagColorsView: View {
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
-                Button(W("resetToDefaults")) {
-                    for c in store.flagPalette where c.custom { store.editFlags(["op": "removeColor", "color": c.id]) }
-                    error = nil
-                }
+                Button(W("resetToDefaults")) { error = store.editFlags(["op": "resetColors"]) }
                 .disabled(store.flagColors.isEmpty)
                 .help(W("flagResetHelp"))
                 Spacer()

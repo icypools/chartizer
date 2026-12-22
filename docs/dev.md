@@ -125,6 +125,9 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   send each step (`portfolioDo`), save the file it names and run `portfolioRun` in the background when it says `load`.
   A saved file goes through `portfoliosChanged`, which says what follows: the watchlists' edit, the layouts, and what
   the charts reload or rename (the session's `portfolio`).
+  The watchlist panel and symbol search are list_ui.rs: `listView` (the rows that show), `listMenu` and `listRun` (a
+  menu and what its item does: a list edit, a name to ask for first, a symbol to show, a panel to open), `searchView`
+  and `searchChoice` (what Return opens). The apps draw the answer and apply the steps.
   prefs.json too: the core knows every key, its type and default (prefs.rs), reads and writes the file
   (swift_prefs.rs); `LocalPrefs` keeps the dictionary and file I/O.
   settings.json is read and written by ui_state.rs (Swift's decoder's rules; Swift builds `Store.UIState` from the

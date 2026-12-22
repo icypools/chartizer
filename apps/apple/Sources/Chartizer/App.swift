@@ -315,7 +315,6 @@ struct ToolRail: View {
 struct WatchlistView: View {
     @Environment(Store.self) private var store
     @Environment(\.colorScheme) private var scheme
-    @StateVar private var sectionEdit: SectionEdit?
     @StateVar private var dragList: UUID?
     @StateVar private var dragX: CGFloat = 0
     @StateVar private var dragOrigin: CGFloat = 0
@@ -338,46 +337,23 @@ struct WatchlistView: View {
         }
     }
 
-    struct SectionEdit: Identifiable {
-        var id: String { (old ?? "") + "|new|" + (before ?? "") }
-        let old: String?   // nil = new section
-        var before: String? = nil   // new section goes right above this ticker
-    }
-    struct ListNameEdit: Identifiable {
-        var id: String { (list?.uuidString ?? "new") }
-        let list: UUID?    // nil = new watchlist
-        let name: String
-    }
-    @StateVar private var listNameEdit: ListNameEdit?
     @StateVar private var rowFrames = RowFrames()
     @StateVar private var clickedSymbol: String?
     @FocusState private var listFocused: Bool
-
-    /// A watchlists or tab menu's item on list `w`.
-    private func runListMenu(_ id: String, _ w: Watchlist) {
-        if store.runListMenu(id, list: w.id) { return }
-        switch id {
-        case "addSection": sectionEdit = SectionEdit(old: nil)
-        case "newList": listNameEdit = ListNameEdit(list: nil, name: "")
-        case "renameList": listNameEdit = ListNameEdit(list: w.id, name: w.name)
-        default: break
-        }
-    }
 
     var body: some View {
         @Bindable var store = store
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Menu {
-                    // The core's watchlists menu (menus.rs), the same items on every platform.
-                    if let l = store.currentList { CoreMenuItems(items: store.watchlistsMenu(choices: true)) { runListMenu($0, l) } }
+                    CoreMenuItems(items: store.listMenu("lists", ["choices": true])) { store.runListItem($0) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("listsAndSections"))
                 Text(store.currentList?.name ?? W("watchlist")).font(.headline).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
-                Button { store.searchForCompare = false; store.searchText = ""; store.showSearch = true } label: {
+                Button { store.runListItem("addSymbol") } label: {
                     Image(systemName: "plus")
                 }.buttonStyle(.borderless).help(W("addSymbol"))
             }
@@ -415,8 +391,9 @@ struct WatchlistView: View {
                                     .onEnded { _ in
                                         withAnimation(.spring(duration: 0.25)) { dragList = nil; dragX = 0; dragShift = 0 }
                                     })
-                                // The core's tab menu (menus.rs).
-                                .contextMenu { CoreMenuItems(items: store.listTabMenu(w.id)) { id in withAnimation { runListMenu(id, w) } } }
+                                .contextMenu {
+                                    CoreMenuItems(items: store.listMenu("tab", ["list": w.id.uuidString])) { id in withAnimation { store.runListItem(id, ["list": w.id.uuidString]) } }
+                                }
                                 .help(W("rowHelp"))
                                 .id(w.id)
                         }
@@ -438,17 +415,18 @@ struct WatchlistView: View {
             .padding(.bottom, 8)
             ColumnHeader()
             Divider()
-            let all = store.currentList?.symbols ?? []
             // Rows that are shown: every section header, and tickers whose section isn't collapsed.
-            let visible: [(Int, String)] = store.shownRows.map { ($0.index, $0.symbol) }
+            let panel = store.listPanel
+            let visible = panel.rows
             // No List selection: the table's own selection scrolled rows into view and re-laid out the list when a row
             // was clicked (the jump). A click sets the symbol and the row gets the app's soft highlight; the list
             // scrolls only to bring a symbol picked elsewhere (typed, search, MCP) into view, and only if it's off-screen.
             ScrollViewReader { rows in
             List {
-                ForEach(visible, id: \.1) { _, sym in
-                    if sym.hasPrefix("###") {
-                        SectionHeader(name: String(sym.dropFirst(3)), onEdit: { sectionEdit = $0 })
+                ForEach(visible) { row in
+                    let sym = row.symbol
+                    if let name = row.section {
+                        SectionHeader(name: name, title: row.title, collapsed: row.collapsed)
                             .listRowInsets(EdgeInsets(top: 0, leading: watchInset,
                                                       bottom: 0, trailing: watchInset))
                             .selectionDisabled()
@@ -464,23 +442,14 @@ struct WatchlistView: View {
                             .listRowBackground(Capsule().fill(sym == store.selectedSymbol ? Color.accentColor.opacity(0.22) : .clear)
                                 .padding(.horizontal, 4).padding(.vertical, 1))
                             .contextMenu {
-                                // The core's row menu (menus.rs), the same items on every platform.
-                                CoreMenuItems(items: store.rowMenu(sym, drag: true)) { id in
-                                    if store.runRowMenu(id, sym) { return }
-                                    switch id {
-                                    case "flagColors": store.flagColorsShown = true
-                                    case "editPortfolio": store.selectedSymbol = sym; store.panelRequest = PanelRequest(name: "portfolio")
-                                    case "addSectionAbove": sectionEdit = SectionEdit(old: nil, before: sym)
-                                    default: break
-                                    }
-                                }
+                                CoreMenuItems(items: store.listMenu("row", ["symbol": sym, "drag": true])) { store.runListItem($0, ["symbol": sym]) }
                             }
                     }
                 }
                 // Drag and drop within and between sections; map visible positions back to the full list.
                 .onMove { from, to in
-                    let src = IndexSet(from.map { visible[$0].0 })
-                    let dst = to < visible.count ? visible[to].0 : all.count
+                    let src = IndexSet(from.map { visible[$0].index })
+                    let dst = to < visible.count ? visible[to].index : panel.count
                     store.moveSymbols(from: src, to: dst)
                 }
             }
@@ -490,12 +459,12 @@ struct WatchlistView: View {
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { rowFrames.list = $0 }
             .onChange(of: store.selectedSymbol) { _, sym in
                 defer { clickedSymbol = nil }
-                guard let sym, sym != clickedSymbol, visible.contains(where: { $0.1 == sym }), !rowFrames.fullyShown(sym) else { return }
+                guard let sym, sym != clickedSymbol, visible.contains(where: { $0.symbol == sym }), !rowFrames.fullyShown(sym) else { return }
                 rows.scrollTo(sym)      // no anchor: the least scrolling that shows it (animated, List skipped it)
             }
             // ↑ / ↓ move through the symbols, skipping section headers.
             .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { k in
-                let syms = visible.map(\.1).filter { !$0.hasPrefix("###") }
+                let syms = store.openListSymbols
                 guard !syms.isEmpty else { return .ignored }
                 let i = store.selectedSymbol.flatMap { syms.firstIndex(of: $0) }
                 let n = k.key == .upArrow ? max((i ?? 1) - 1, 0) : min((i ?? -1) + 1, syms.count - 1)
@@ -504,53 +473,34 @@ struct WatchlistView: View {
             }
             }
             .overlay {
-                if all.isEmpty {
-                    ContentUnavailableView("No symbols yet", systemImage: "list.bullet",
-                                           description: Text("Search for a symbol (or just start typing), then add it to \(store.currentList?.name ?? "this list")."))
+                if panel.count == 0 {
+                    ContentUnavailableView(panel.emptyTitle, systemImage: "list.bullet", description: Text(panel.emptyText))
                 }
             }
             .contextMenu {
                 // Right-click on empty space in the list (rows have their own menu).
-                if store.currentList?.isPortfolios == true {
-                    Button(W("newPortfolioMore")) { store.panelRequest = PanelRequest(name: "portfolio") }
-                } else {
-                Button(W("addSymbolMore")) { store.searchForCompare = false; store.searchText = ""; store.showSearch = true }
-                Button(W("addSectionMore")) { sectionEdit = SectionEdit(old: nil) }
-                Divider()
-                Button(W("newWatchlistMore")) { listNameEdit = ListNameEdit(list: nil, name: "") }
-                if let l = store.currentList { Button(W("renameListMore")) { listNameEdit = ListNameEdit(list: l.id, name: l.name) } }
-                }
+                CoreMenuItems(items: store.listMenu("area")) { store.runListItem($0) }
             }
             // ⌘⌫ removes the selected symbol (as in Finder). A plain Delete did too, so one stray Backspace, say
             // while correcting a ticker being typed, silently dropped a row.
             // ⌥Return: flag the selected symbol (the color used last), or remove its flag.
             .onKeyPress(keys: [.return], phases: .down) { k in
-                guard k.modifiers.contains(.option), let s = store.selectedSymbol, !s.hasPrefix("###") else { return .ignored }
+                guard k.modifiers.contains(.option), let s = store.selectedSymbol else { return .ignored }
                 store.toggleFlag(s); return .handled
             }
             .onKeyPress(keys: [.delete, .deleteForward], phases: .down) { k in
-                guard k.modifiers.contains(.command), let s = store.selectedSymbol, !s.hasPrefix("###") else { return .ignored }
+                guard k.modifiers.contains(.command), let s = store.selectedSymbol else { return .ignored }
                 store.removeSymbol(s); return .handled
             }
         }
         .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
         .coreMenuConfirmations()
-        .sheet(item: $sectionEdit) { e in
-            SectionNameSheet(title: e.old == nil ? W("newSection") : W("renameSection"), name: e.old?.capitalized ?? "") { n in
-                if let old = e.old { store.editCurrentList { $0.renameSection(old, to: n) } }
-                else { store.editCurrentList { $0.addSection(n, before: e.before) } }
-            }
-        }
+        .namePrompt(Bindable(store).listAsk)
         .background(GeometryReader { g in
             Color.clear
                 .onAppear { store.watchlistWidth = g.size.width }
                 .onChange(of: g.size.width) { _, w in store.watchlistWidth = w }
         })
-        .sheet(item: $listNameEdit) { e in
-            SectionNameSheet(title: e.list == nil ? W("newWatchlist") : W("renameWatchlist"), name: e.name, placeholder: W("watchlistName")) { n in
-                if let id = e.list { store.renameList(id, to: n) } else { store.addList(n) }
-            }
-        }
     }
 }
 
@@ -658,15 +608,13 @@ struct ColumnHeader: View {
 /// Section header: chevron to collapse, ••• menu on hover, double-click to rename inline.
 struct SectionHeader: View {
     @Environment(Store.self) private var store
-    let name: String
-    let onEdit: (WatchlistView.SectionEdit) -> Void
+    let name: String, title: String, collapsed: Bool
     @StateVar private var hovering = false
     @StateVar private var renaming = false
     @StateVar private var draft = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        let collapsed = store.isCollapsed(name)
         HStack(spacing: 4) {
             // The arrow folds at once; the rest of the row waits out a possible double-click (rename).
             Image(systemName: collapsed ? "chevron.right" : "chevron.down")
@@ -695,28 +643,25 @@ struct SectionHeader: View {
         .frame(height: 26)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture(count: 2) { draft = name.capitalized; renaming = true; focused = true }
+        .onTapGesture(count: 2) { rename() }
         .onTapGesture { store.toggleCollapsed(name) }
         .contextMenu { menuItems }
     }
 
-    /// The core's section menu (menus.rs), the same items on every platform.
+    /// The core's section menu; a rename is typed in the row itself.
     private var menuItems: some View {
-        CoreMenuItems(items: store.sectionMenu(name)) { id in
-            if store.runSectionMenu(id, name) { return }
-            switch id {
-            case "rename": draft = name.capitalized; renaming = true; focused = true
-            case "addSection": onEdit(.init(old: nil))
-            default: break
-            }
+        CoreMenuItems(items: store.listMenu("section", ["section": name])) { id in
+            if id == "rename" { rename() } else { store.runListItem(id, ["section": name]) }
         }
     }
+
+    private func rename() { draft = title; renaming = true; focused = true }
 
     private func commit() {
         guard renaming else { return }
         renaming = false
         let n = draft.trimmingCharacters(in: .whitespaces)
-        if !n.isEmpty, n.uppercased() != name { store.editCurrentList { $0.renameSection(name, to: n) } }
+        if !n.isEmpty, n.uppercased() != name { store.applyListEdit(["op": "renameSection", "old": name, "name": n]) }
     }
 }
 
@@ -754,17 +699,17 @@ struct SearchPanel: View {
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder).font(.title3)
                 .focused($focused)
-                .onSubmit { choose(currentChoice) }
+                .onSubmit { choose() }
                 .onKeyPress(.downArrow) { search.move(1); return .handled }
                 // ⌘Return compares, ⌥Return adds to the watchlist (at the end), whatever the panel was opened for.
                 .onKeyPress(.return, phases: .down) { k in
-                    if k.modifiers.contains(.command) { compare(currentChoice); return .handled }
-                    if k.modifiers.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss(); return .handled }
+                    if k.modifiers.contains(.command) { choose(compare: true); return .handled }
+                    if k.modifiers.contains(.option) { addChoice(); return .handled }
                     return .ignored
                 }
                 .onKeyPress(.upArrow) { search.move(-1); return .handled }
-            if SymbolInfo.of(store.searchText).formula {
-                Text("Formula: press Return to chart it. Any tickers with + − × ÷ and parentheses work.")
+            if let f = search.formula {
+                Text(f.hint)
                     .font(.caption).foregroundStyle(.secondary)
             }
             List(Array(search.hits.enumerated()), id: \.element.id) { k, h in
@@ -772,11 +717,11 @@ struct SearchPanel: View {
                 HStack(spacing: 8) {
                     TickerLogo(symbol: h.symbol).frame(width: 30, alignment: .leading)
                     HStack(spacing: 2) {
-                        Text(SymbolMap.display(h.symbol)).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
+                        Text(h.display).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
                         DelayBadge(symbol: h.symbol)
-                        if store.watchlists.contains(where: { $0.symbols.contains(h.symbol) }) {
+                        if !h.lists.isEmpty {
                             Image(systemName: "list.bullet").font(.system(size: 9)).foregroundStyle(.secondary)
-                                .help("In your watchlists: \(store.watchlists.filter { $0.symbols.contains(h.symbol) }.map(\.name).joined(separator: ", "))")
+                                .help(h.lists)
                         }
                     }.frame(width: 120, alignment: .leading)
                     Text(h.name).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
@@ -796,14 +741,13 @@ struct SearchPanel: View {
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 ? h.id : (hovered == h.id ? nil : hovered) }
                 .listRowBackground(Capsule().fill(k == search.pick ? Color.accentColor.opacity(0.22) : Color.clear).padding(.horizontal, 2))
-                .onTapGesture { choose(h.symbol) }
+                .onTapGesture { take(h.symbol, compare: store.searchForCompare) }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .frame(height: 300)
             HStack {
-                Text(store.searchForCompare ? "Return: compare · ⌥Return: add to watchlist · Esc: close"
-                                            : "Return: open · ⌘Return: compare · ⌥Return: add to watchlist · Esc: close")
+                Text(search.status)
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
             }
@@ -820,9 +764,9 @@ struct SearchPanel: View {
                 case 125: search.move(1)
                 case 126: search.move(-1)
                 default:
-                    if mods.contains(.command) { compare(currentChoice) }
-                    else if mods.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss() }
-                    else { choose(currentChoice) }
+                    if mods.contains(.command) { choose(compare: true) }
+                    else if mods.contains(.option) { addChoice() }
+                    else { choose() }
                 }
                 return true
             }
@@ -835,22 +779,25 @@ struct SearchPanel: View {
             }
         }
         .task(id: store.searchText) {
-            await search.run(store.searchText, in: store.watchlists.flatMap(\.symbols))
+            await search.run(store.searchText, store)
         }
     }
 
-    private var currentChoice: String { search.choice(store.searchText, in: store.watchlists.flatMap(\.symbols)) }
-
-    private func compare(_ raw: String) {
-        let s = raw.trimmingCharacters(in: .whitespaces).uppercased()
-        guard !s.isEmpty else { return }
-        store.addCompare(s); store.searchText = ""; dismiss()
+    /// Opens (or compares) what Return takes for the typed text.
+    private func choose(compare: Bool = false) {
+        if let s = search.choice(store.searchText, store) { take(s, compare: compare || store.searchForCompare) }
     }
 
-    private func choose(_ raw: String) {
-        let s = raw.trimmingCharacters(in: .whitespaces).uppercased()
-        guard !s.isEmpty else { return }
-        if store.searchForCompare { store.addCompare(s) } else { store.selectedSymbol = s.replacingOccurrences(of: " ", with: "") }
+    private func take(_ s: String, compare: Bool) {
+        if compare { store.addCompare(s) } else { store.selectedSymbol = s }
+        store.searchText = ""
+        dismiss()
+    }
+
+    /// ⌥Return: at the end of the shown list.
+    private func addChoice() {
+        guard let s = search.choice(store.searchText, store), let l = store.currentList else { return }
+        store.runListItem("add:\(l.id.uuidString)|", ["symbol": s])
         store.searchText = ""
         dismiss()
     }
@@ -1115,15 +1062,12 @@ struct DetailView: View {
                 }
             }.buttonStyle(.borderless).tip(W("symbolSearchHelp")).fixedSize()
             // A future: its other contracts (front, next, third month and the dated ones).
-            if let sel = store.topSymbol, !ContractChoices.of(sel).isEmpty {
-                Menu {
-                    ContractMenuItems(symbol: sel) { store.selectedSymbol = $0 }
-                } label: { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .padding(.leading, -4)
-                    .tip(W("switchContractHelp"))
-                    .accessibilityLabel(W("switchContract")).accessibilityIdentifier("contractMenu")
+            ContractMenu(symbol: store.topSymbol ?? "") { hasMenu in
+                if hasMenu { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)) }
             }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .padding(.leading, -4)
+            .tip(W("switchContractHelp"))
             Button { store.searchForCompare = true; store.searchText = ""; store.showSearch = true } label: {
                 Image(systemName: "plus.circle")
             }.buttonStyle(.borderless).tip("Compare or add symbol")

@@ -88,7 +88,7 @@ fn run(state: &Shared, ui: &Rc<Ui>, id: &str) {
 pub fn legend_menu(state: &Shared, ui: &Rc<Ui>, key: &str, x: f64, y: f64) {
     let items = state.borrow_mut().s.command(&json!({"cmd":"legendMenu","key":key}))["items"].clone();
     let k = key.to_string();
-    let menu = crate::lists::core_menu(&items, &|id| Some(("win.legend-menu", format!("{k}|{id}"))));
+    let menu = crate::lists::core_menu(&items, &|it| Some(("win.legend-menu".into(), format!("{k}|{}", it["id"].as_str()?))));
     let pop = gtk::PopoverMenu::from_model(Some(&menu));
     pop.set_parent(&ui.area);
     pop.set_has_arrow(false);
@@ -130,7 +130,7 @@ pub fn menu(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64, lx: f64, ly: f64) {
         state.borrow_mut().s.command(&json!({"cmd":"chartMenu","x":lx,"y":ly}))["items"].clone()
     };
     ui.area.queue_draw();
-    let menu = crate::lists::core_menu(&items, &|id| Some(("win.chart-menu", id.to_string())));
+    let menu = crate::lists::core_menu(&items, &|it| Some(("win.chart-menu".into(), it["id"].as_str()?.to_string())));
     let pop = gtk::PopoverMenu::from_model(Some(&menu));
     pop.set_parent(&ui.area);
     pop.set_has_arrow(false);

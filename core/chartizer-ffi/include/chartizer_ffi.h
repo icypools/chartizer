@@ -85,13 +85,11 @@ void cz_set_sockets(CzSocket handler);
 void cz_socket_event(const char *venue, uint64_t id, int32_t kind, const char *text);
 void cz_http_reply(void *slot, int32_t status, const uint8_t *body, size_t len, const char *error);
 
-char *cz_search(const char *query, const char *watchlist, int32_t online);
 char *cz_catalog(void);
 char *cz_quotes(const char *symbols);
 char *cz_display(const char *symbol);
 char *cz_watchlists(const char *json, const char *seed);
 char *cz_watchlist_apply(const char *json, const char *op);
-char *cz_uuid(const char *seed);
 
 #ifdef __cplusplus
 }

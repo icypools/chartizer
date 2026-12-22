@@ -4,7 +4,7 @@
 //! called on every frame or bar have direct calls in swift_fast.rs instead.
 
 use crate::swift_call::{dec, flag, hex, int, interval, num, opt_hex, output_json, st, zone, R};
-use chartizer_core::futures::{self, Now};
+use chartizer_core::futures::Now;
 use chartizer_core::indicators::{self as ind, LineOverride, LineStyle, MaKind, Study, StudyKind, StudyLine, StudyOutput, StudyStyle};
 use chartizer_core::instrument::Instrument;
 use chartizer_core::timezones as tzs;
@@ -20,11 +20,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
         "quoteText" => Ok(crate::quote_text_of(v["symbol"].as_str().unwrap_or(""), &v["q"])),
-        // A watchlist row's menu (menus.rs `row`).
-        "rowMenu" => Ok(json!({"items": chartizer_core::menus::row(v)})),
-        "sectionMenu" => Ok(json!({"items": chartizer_core::menus::section_header(v)})),
-        "watchlistsMenu" => Ok(json!({"items": chartizer_core::menus::watchlists(v)})),
-        "listTabMenu" => Ok(json!({"items": chartizer_core::menus::list_tab(v)})),
+        "listView" | "listMenu" | "listRun" | "searchView" | "searchChoice" => Ok(crate::list_call(f, v)),
         "chartTypeMenu" => Ok(json!({"items": chartizer_core::menus::chart_type(v)})),
         "indicatorPicker" => Ok(json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)})),
         // The iCloud sync's status line (CloudSync.swift's state): {"state","synced","changes","error"}.
@@ -33,7 +29,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let text = chartizer_core::settings_ui::sync_status(v["state"].as_str().unwrap_or("off"), v["synced"] == true, &changes, v["error"].as_str());
             Ok(json!({"text": text}))
         }
-        "watchRows" => Ok(json!({"rows": chartizer_core::watchlist::shown_rows(&crate::texts(&v["symbols"]), st(&v["list"]), &crate::texts(&v["collapsed"]))})),
         "toggleSection" => Ok(json!({"collapsed": chartizer_core::watchlist::set_collapsed(st(&v["list"]), st(&v["name"]), None, &crate::texts(&v["collapsed"]))})),
         "moveColors" => Ok(chartizer_core::format::move_colors()),
         "stepperText" => Ok(json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))})),
@@ -57,11 +52,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 chartizer_core::live::Step::Add(b) => json!({ "add": crate::swift_call::enc_bars(&[b]) }),
             })
         })(),
-        // The row the arrow keys were on (`moved`), found again among new results.
-        "searchPick" => {
-            let syms: Vec<&str> = v["symbols"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-            Ok(json!({ "r": chartizer_core::search::pick_after_update(v["moved"].as_str(), &syms) }))
-        }
         "tzZone" => tz_zone(v),
         "tzOffset" => Ok(json!({ "r": tzs::offset_label(int(&v["secs"]).unwrap_or(0)) })),
         "tzAbbr" => Ok(json!({ "r": st(&v["id"]).parse::<chrono_tz::Tz>().ok().map(|z| tzs::abbr(z, num(&v["t"]).unwrap_or(0.0))) })),
@@ -84,7 +74,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let rec: Vec<String> = v["recents"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
             Ok(json!({ "r": tzs::note_recent(&rec, st(&v["id"])) }))
         }
-        "contractChoices" => now(v).map(|n| json!({ "r": futures::contract_choices_json(st(&v["raw"]), n) })),
         "studyKinds" => Ok(study_kinds()),
         // One indicator's settings page (study_ui.rs) for a saved Study, and a row's edit on it (the Study again).
         "studyDefaultButtons" => Ok(chartizer_core::study_ui::default_buttons(true)),

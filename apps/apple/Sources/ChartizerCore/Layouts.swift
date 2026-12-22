@@ -21,16 +21,6 @@ struct ChartLayout: Codable, Identifiable, Equatable {
     var volume: Bool? = nil
 }
 
-/// A name the core asks for before it runs a menu item (window.rs `Done::ask`).
-struct NameAsk: Identifiable {
-    let id = UUID()
-    let action: String, title: String, name: String
-    init?(_ v: Any?) {
-        guard let d = v as? [String: Any], let a = d["id"] as? String else { return nil }
-        action = a; title = d.text("title"); name = d.text("name")
-    }
-}
-
 extension Store {
     func captureLayout(name: String, includeSymbol: Bool) -> ChartLayout {
         ChartLayout(name: name, interval: interval, chartStyle: chartStyle, studies: studies, movingAverages: movingAverages,
@@ -55,7 +45,8 @@ extension Store {
 
     /// Runs a grid, sync or layout item of a core menu; one that needs a name asks for it, and runs again with it.
     @discardableResult func runWindowMenu(_ id: String, name: String? = nil) -> NameAsk? {
-        NameAsk(editWindow(["op": "menu", "id": id, "name": name ?? NSNull(), "file": layoutsFile])["ask"])
+        let r = editWindow(["op": "menu", "id": id, "name": name ?? NSNull(), "file": layoutsFile])
+        return (r["ask"] as? [String: Any]).map { a in NameAsk(a) { [weak self] n in self?.runWindowMenu(a.text("id"), name: n) } }
     }
 }
 
@@ -86,8 +77,6 @@ struct LayoutMenu: View {
             .keyboardShortcut("s", modifiers: [.command]).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         #endif
-        .sheet(item: $ask) { a in
-            SectionNameSheet(title: a.title, name: a.name, placeholder: W("layoutName")) { store.runWindowMenu(a.action, name: $0) }
-        }
+        .namePrompt($ask)
     }
 }

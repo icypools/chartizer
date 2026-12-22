@@ -121,18 +121,6 @@ fun CoreMenuConfirmDialog() {
     )
 }
 
-/** The watchlists menu (menus.rs `watchlists`), the watchlists to pick from included. */
-fun ChartModel.watchlistsMenu(): JSONArray {
-    val req = JSONObject().put("fn", "watchlistsMenu").put("lists", listsJson()).put("current", listId).put("choices", true)
-    return call(req)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
-}
-
-/** A watchlist tab's menu (menus.rs `list_tab`). */
-fun ChartModel.listTabMenu(id: String): JSONArray =
-    call(JSONObject().put("fn", "listTabMenu").put("lists", listsJson()).put("id", id))?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
-
-private fun ChartModel.listsJson() = JSONArray().apply { lists.forEach { (id, name) -> put(JSONObject().put("id", id).put("name", name)) } }
-
 /** The core's icon names as Material icons; the ones a Material menu shows no icon for are left out. */
 private fun coreIcon(name: String) = when (name) {
     "chart" -> Icons.AutoMirrored.Filled.ShowChart
@@ -148,13 +136,4 @@ private fun coreIcon(name: String) = when (name) {
     "curve" -> Icons.AutoMirrored.Filled.ShowChart
     "financials" -> Icons.Filled.BarChart
     else -> null
-}
-
-/** A watchlist row's menu (menus.rs `row`): rows move with Move Up / Move Down here, and the menu opens the chart. */
-fun ChartModel.rowMenu(symbol: String): JSONArray {
-    val list = JSONObject(watchlistJson).getJSONArray("watchlists").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        .firstOrNull { it.getString("id") == listId }
-    val req = JSONObject().put("fn", "rowMenu").put("symbol", symbol).put("drag", false).put("open", true).put("flags", flagView)
-        .put("list", JSONObject().put("id", listId).put("symbols", list?.optJSONArray("symbols") ?: JSONArray()))
-    return call(req)?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
 }

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -36,17 +37,41 @@ private fun op(name: String, vararg kv: Pair<String, Any?>) = JSONObject().apply
     kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
 }
 
-/** A section's name as every platform shows it ("STOCKS" → "Stocks", menus.rs `section_title`). */
-private fun titlecase(s: String) = call(JSONObject().put("fn", "sectionTitle").put("name", s))?.let { JSONObject(it).optString("title") } ?: s
+/** The objects of a JSON list; none without one. */
+fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> List(a.length()) { a.getJSONObject(it) } } ?: emptyList()
+
+/** A watchlist or search question to the core (list_ui.rs) about the saved lists. "searchView" with "online" blocks. */
+fun ChartModel.listCall(fn: String, about: JSONObject): JSONObject =
+    call(about.put("fn", fn).put("file", watchlistJson))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+
+/** A watchlist menu's items (list_ui.rs `menu`), the same on every platform. */
+fun ChartModel.listMenu(menu: String, about: JSONObject = JSONObject()): JSONArray = listCall("listMenu", about.put("menu", menu)).optJSONArray("items") ?: JSONArray()
+
+/** Runs a watchlist menu's item for the `about` row, section or list: what it does is the core's answer (list_ui.rs
+ *  `run`). `open` shows a symbol on the chart's screen. */
+fun ChartModel.runListItem(id: String, about: JSONObject, scope: CoroutineScope, open: (String) -> Unit) {
+    val r = listCall("listRun", about.put("id", id).put("charted", Core.take(Core.lib.cz_chart_symbol(handle))))
+    r.optJSONObject("edit")?.let { e -> r.optJSONObject("ask")?.let { listAsk = it to e } ?: editList(e) }
+    r.optJSONObject("flag")?.let { flagEdit(it) }
+    r.optString("toggle").takeIf { it.isNotEmpty() }?.let { toggleCollapsed(it) }
+    r.optString("compare").takeIf { it.isNotEmpty() }?.let { addCompare(it, demoMode, scope) }
+    r.optString("open").takeIf { it.isNotEmpty() }?.let(open)
+    val show = r.optString("show").takeIf { it.isNotEmpty() }
+    when (r.optString("panel")) {
+        "portfolio" -> { portfoliosRequested = true; show?.let(open) }
+        "flagColors" -> flagColorsShown = true
+        else -> if (show != null) scope.launch { load(show, null, demoMode) }
+    }
+}
 
 /** A name prompt for lists and sections. */
 @Composable
-fun NameDialog(title: String, initial: String = "", onDismiss: () -> Unit, onSave: (String) -> Unit) {
+fun NameDialog(title: String, initial: String, placeholder: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
+        text = { OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text(placeholder) }, singleLine = true) },
         confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()); onDismiss() }) { Text(w("save")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
@@ -60,24 +85,13 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     var listMenu by remember { mutableStateOf(popup == "lists") }
     val undoScope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(popup == "add") }
-    var naming by remember { mutableStateOf<Triple<String, String, (String) -> Unit>?>(null) }
-    var flagColors by remember { mutableStateOf(false) }
     // Debug hooks popup=row:<i> (a row's menu) and contract-row:<i> (that menu's Contract submenu).
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
     fun edit(o: JSONObject) { model.editList(o) }
     var tabMenu by remember { mutableStateOf<String?>(null) }
-    /** A watchlists or tab menu's item on one list. */
-    fun runListMenu(item: String, id: String, name: String) {
-        when {
-            item.startsWith("list:") -> edit(op("select", "id" to item.removePrefix("list:")))
-            item == "addSection" -> naming = Triple(w("newSection"), "") { n -> edit(op("addSection", "name" to n)) }
-            item == "newList" -> naming = Triple(w("newWatchlist"), "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
-            item == "renameList" -> naming = Triple(w("renameWatchlist"), name) { n -> edit(op("renameList", "id" to id, "name" to n)) }
-            item == "deleteList" -> edit(op("deleteList", "id" to id))
-            item == "moveLeft" -> edit(op("moveList", "id" to id, "by" to -1))
-            item == "moveRight" -> edit(op("moveList", "id" to id, "by" to 1))
-        }
-    }
+    /** The item picked in the menu of the `about` row, section or list. */
+    fun run(id: String, vararg about: Pair<String, String>) =
+        model.runListItem(id, JSONObject().apply { about.forEach { (k, v) -> put(k, v) } }, undoScope, open)
 
     Column {
         TopAppBar(
@@ -91,7 +105,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                     DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }) {
                         UndoRedoItems(model, onDone = { listMenu = false }) { op -> undoScope.launch { model.undoRedo(op, model.demoMode) } }
                         // The core's watchlists menu (menus.rs), the same items on every platform.
-                        CoreMenuItems(remember(model.lists, model.listId) { model.watchlistsMenu() }, close = { listMenu = false }, run = { id -> runListMenu(id, model.listId, model.listName) })
+                        CoreMenuItems(remember(model.listView) { model.listMenu("lists", JSONObject().put("choices", true)) }, close = { listMenu = false }, run = { id -> run(id) })
                     }
                 }
             },
@@ -108,16 +122,21 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             Text(name, maxLines = 1, modifier = Modifier.combinedClickable(onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, onLongClick = { tabMenu = id }))
                         })
                         DropdownMenu(expanded = tabMenu == id, onDismissRequest = { tabMenu = null }) {
-                            CoreMenuItems(remember(model.lists) { model.listTabMenu(id) }, close = { tabMenu = null }, run = { item -> runListMenu(item, id, name) })
+                            CoreMenuItems(remember(model.lists) { model.listMenu("tab", JSONObject().put("list", id)) }, close = { tabMenu = null }, run = { item -> run(item, "list" to id) })
                         }
                     }
                 }
             }
         }
-        // The core's rows (watchlist.rs `shown_rows`): the headers, and the tickers outside folded sections.
-        val shown = remember(model.rows, model.listId, model.collapsed) { model.shownRows().map { IndexedValue(it, model.rows[it]) } }
+        if (model.listView.optInt("count") == 0) Column(
+            Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(model.listView.optString("emptyTitle"), style = MaterialTheme.typography.titleMedium)
+            Text(model.listView.optString("emptyText"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(shown, key = { it.value.symbol }) { (i, r) ->
+            items(model.rows, key = { it.symbol }) { r ->
+                val i = r.index
                 Box {
                     if (r.section) {
                         // Tap to fold it; long-press to rename or remove it.
@@ -126,8 +145,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                                 .padding(start = 12.dp, top = 16.dp, bottom = 4.dp, end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(if (model.isCollapsed(r.name)) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-                                if (model.isCollapsed(r.name)) w("expandSection") else w("collapseSection"),
+                            Icon(if (r.folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                                if (r.folded) w("expandSection") else w("collapseSection"),
                                 tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).padding(end = 2.dp))
                             Text(r.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                         }
@@ -136,7 +155,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             if (v == SwipeToDismissBoxValue.EndToStart) { edit(op("remove", "symbol" to r.symbol)); true } else false
                         })
                         SwipeToDismissBox(
-                            state = dismiss, enableDismissFromStartToEnd = false,
+                            state = dismiss, enableDismissFromStartToEnd = false, gesturesEnabled = !model.listView.optBoolean("readOnly"),
                             backgroundContent = {
                                 Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
                                     Icon(Icons.Filled.Delete, w("remove"), tint = MaterialTheme.colorScheme.error)
@@ -145,48 +164,26 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
                     }
                     DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        if (r.section) CoreMenuItems(remember(r.name, model.isCollapsed(r.name)) {
-                            call(JSONObject().put("fn", "sectionMenu").put("name", r.name).put("collapsed", model.isCollapsed(r.name)))?.let { JSONArray(it) } ?: JSONArray()
-                        }, close = { rowMenu = -1 }, run = { id ->
-                            when (id) {
-                                "toggle" -> model.toggleCollapsed(r.name)
-                                "rename" -> naming = Triple(w("renameSection"), titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) }
-                                "addSection" -> naming = Triple(w("newSection"), "") { n -> edit(op("addSection", "name" to n)) }
-                                "removeSection" -> edit(op("removeSection", "name" to r.name))
-                                "deleteSection" -> edit(op("deleteSection", "name" to r.name))
-                            }
-                        })
-                        else CoreMenuItems(remember(r.symbol, model.rows, model.flagView) { model.rowMenu(r.symbol) }, startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null, close = { rowMenu = -1 }, run = { id ->
-                            val head = id.substringBefore(':'); val arg = id.substringAfter(':', "")
-                            when (head) {
-                                "open" -> open(r.symbol)
-                                "compare" -> model.addCompare(r.symbol, model.demoMode, undoScope)
-                                "flag" -> model.flagEdit(JSONObject().put("op", "set").put("symbol", r.symbol).put("color", arg))
-                                "flagColors" -> flagColors = true
-                                "unflag" -> model.flagEdit(JSONObject().put("op", "clear").put("symbol", r.symbol))
-                                "unflagAll" -> model.flagEdit(JSONObject().put("op", "clearAll"))
-                                "editPortfolio" -> { model.portfoliosRequested = true; open(r.symbol) }
-                                "contract" -> if (arg != r.symbol) {
-                                    val charted = Core.take(Core.lib.cz_chart_symbol(model.handle)) == r.symbol
-                                    edit(op("replace", "symbol" to r.symbol, "with" to arg))
-                                    if (charted) undoScope.launch { model.load(arg, null, model.demoMode) }
-                                }
-                                // One step past the next ticker up or down (section headers aren't steps).
-                                "moveUp" -> model.rows.lastOrNull { !it.section && it.index < r.index }?.let { edit(op("move", "from" to r.index, "to" to it.index)) }
-                                "moveDown" -> model.rows.firstOrNull { !it.section && it.index > r.index }?.let { edit(op("move", "from" to r.index, "to" to it.index + 1)) }
-                                "section" -> edit(op("moveToSection", "symbol" to r.symbol, "section" to arg.ifEmpty { null }))
-                                "addSectionAbove" -> naming = Triple(w("newSection"), "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) }
-                                "remove" -> edit(op("remove", "symbol" to r.symbol))
-                            }
-                        })
+                        if (r.section) CoreMenuItems(
+                            remember(r) { model.listMenu("section", JSONObject().put("section", r.name).put("collapsed", JSONArray(model.collapsed.toList()))) },
+                            close = { rowMenu = -1 }, run = { id -> run(id, "section" to r.name) },
+                        )
+                        // Rows move with Move Up / Move Down here, and the menu opens the chart.
+                        else CoreMenuItems(
+                            remember(r.symbol, model.rows, model.flagView) { model.listMenu("row", JSONObject().put("symbol", r.symbol).put("drag", false).put("open", true).put("prefs", model.prefsText())) },
+                            startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null,
+                            close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to r.symbol) },
+                        )
                     }
                 }
             }
         }
     }
-    if (flagColors) FlagColorsDialog(model) { flagColors = false }
+    if (model.flagColorsShown) FlagColorsDialog(model) { model.flagColorsShown = false }
     if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> edit(op("add", "symbol" to sym, "section" to sec)) }
-    naming?.let { (t, init, f) -> NameDialog(t, init, onDismiss = { naming = null }, onSave = f) }
+    model.listAsk?.let { (ask, edit) ->
+        NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = { model.listAsk = null }) { name -> model.editList(edit.put("name", name)) }
+    }
 }
 
 /** What a quote shows (the core's format.rs quote_text): price, change, direction, and the extended-hours line. */
@@ -291,21 +288,21 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
 @Composable
 private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (String, String?) -> Unit) {
     var text by remember { mutableStateOf("") }
-    val secs = model.sections
-    var section by remember { mutableStateOf(secs.firstOrNull()) }
+    // Where it goes: the core's places, the sections and then the end.
+    val places = model.listView.optJSONArray("places").objects()
+    var place by remember { mutableIntStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("addToNamed", model.listName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text(w("symbolOrFormula")) })
-                if (secs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    secs.forEach { s -> FilterChip(selected = section == s, onClick = { section = s }, label = { Text(titlecase(s)) }) }
-                    FilterChip(selected = section == null, onClick = { section = null }, label = { Text(w("atTheEnd")) })
+                if (places.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    places.forEachIndexed { i, p -> FilterChip(selected = place == i, onClick = { place = i }, label = { Text(p.optString("label")) }) }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim(), section); onDismiss() }) { Text(w("add")) } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim(), places.getOrNull(place)?.takeUnless { it.isNull("section") }?.optString("section")); onDismiss() }) { Text(w("add")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
 }

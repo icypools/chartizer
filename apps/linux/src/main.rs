@@ -344,12 +344,16 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let dark = st.s.chart.theme.dark;
     let show_futures = st.s.prefs.show_futures_names;
     let mut rows = vec![];
-    let (folded, list_id) = (lists::collapsed(), st.lists.current().id.clone());
     let flagged = flags::view();
     let badges = lists::delay_badges(&st.lists.current().symbols.iter().filter(|s| watchlist::section(s).is_none()).cloned().collect::<Vec<_>>());
-    // The core's rows (watchlist.rs `shown_rows`): the headers, and the tickers outside collapsed sections.
-    let shown = watchlist::shown_rows(&st.lists.current().symbols, &list_id, &folded);
-    for r in shown.as_array().into_iter().flatten() {
+    // The core's rows (list_ui.rs `view`): the headers, and the tickers outside collapsed sections.
+    let shown = chartizer_core::list_ui::view(&st.lists, &lists::collapsed(), false);
+    let text = |k: &str| shown[k].as_str().unwrap_or("");
+    if shown["count"] == 0 {
+        let empty = adw::StatusPage::builder().icon_name("view-list-symbolic").title(text("emptyTitle")).description(esc(text("emptyText"))).css_classes(["compact"]).build();
+        ui.list.set_placeholder(Some(&empty));
+    }
+    for r in shown["rows"].as_array().into_iter().flatten() {
         let (index, s) = (r["index"].as_u64().unwrap_or(0) as usize, r["symbol"].as_str().unwrap_or(""));
         if let Some(sec) = r["section"].as_str() {
             // The header: a chevron and the name; a click collapses or expands the section.
@@ -380,7 +384,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         hb.append(&logos::widget(s, 20));
         // The ticker over its name ("Corn · Dec 2026" for futures), then price and change.
         let names = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).valign(gtk::Align::Center).build();
-        let name = gtk::Label::builder().label(display(s)).xalign(0.0).width_chars(5).ellipsize(gtk::pango::EllipsizeMode::End).build();
+        let name = gtk::Label::builder().label(r["display"].as_str().unwrap_or(s)).xalign(0.0).width_chars(5).ellipsize(gtk::pango::EllipsizeMode::End).build();
         name.add_css_class("heading");
         // The ticker, then its "D" / "EOD" badge when the feed is delayed or end of day.
         let top = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(3).build();
@@ -547,7 +551,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     side.set_content(Some(&scroller));
 
     // Header bar: symbol, timeframe, chart type, indicators.
-    let search = gtk::SearchEntry::builder().placeholder_text(crate::w("searchPrompt")).width_chars(14).search_delay(150).build();
+    let search = gtk::SearchEntry::builder().placeholder_text(crate::w("searchPrompt")).width_chars(14).search_delay(chartizer_core::list_ui::SEARCH_PAUSE_MS as u32).build();
     let tf = timeframes::widgets();
     let type_names: Vec<&str> = ChartType::ALL.iter().map(|t| t.label()).collect();
     let type_drop = gtk::DropDown::from_strings(&type_names);
@@ -763,7 +767,6 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         }
     }
     lists::install_actions(&state, &ui);
-    flags::install_actions(&state, &ui);
     // Alt+Return on the watchlist: flag the selected symbol (the color used last), or remove its flag.
     {
         let keys = gtk::EventControllerKey::new();
@@ -1106,7 +1109,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             r if r.starts_with("row:") => {
                 if let Ok(i) = r[4..].parse::<usize>() {
                     if let Some(row) = ui.list.row_at_index(i as i32) {
-                        lists::open_row_menu(&state, &row, i, 120.0, 20.0);
+                        lists::open_row_menu(&state, &ui, &row, i, 120.0, 20.0);
                     }
                 }
             }

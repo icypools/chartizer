@@ -131,7 +131,7 @@ impl Default for Window {
 }
 
 /// What an edit leaves to the app: the charts to load, the prefs.json keys to save (null: remove the key), the new
-/// layouts.json, a name to ask for (`{"id", "title", "name"}`: the action to send again with the name).
+/// layouts.json, a name to ask for (`{"id", "title", "name", "placeholder"}`: the action to send again with the name).
 #[derive(Debug, Default, PartialEq)]
 pub struct Done {
     pub load: Vec<usize>,
@@ -401,7 +401,7 @@ impl Window {
         let cur = f.current_id();
         let built_in = cur == DEFAULT_LAYOUT_ID;
         let old = f.layout(&cur);
-        let ask = |id: &str, title: &str, name: Value| Done { ask: Some(json!({"id": id, "title": w(title), "name": name})), ..Done::default() };
+        let ask = |id: &str, title: &str, name: Value| Done { ask: Some(json!({"id": id, "title": w(title), "name": name, "placeholder": w("layoutName")})), ..Done::default() };
         let mut done = Done::default();
         let changed = match (id, name) {
             ("save", _) if !built_in => {

@@ -59,7 +59,6 @@ suspend fun ChartModel.undoRedo(op: String, demo: Boolean) {
         back.optString("watchlists").takeIf { it.isNotEmpty() && it != watchlistJson }?.let { w ->
             watchlistJson = w
             writeUser(watchlistFile, w)
-            showWatchlist()
         }
         back.optJSONObject("files")?.let { files ->
             val changed = call(JSONObject().put("fn", "swift.userFilesPutBack").put("dir", filesDir.path).put("files", files))?.let { JSONObject(it).optJSONArray("changed") }

@@ -39,24 +39,3 @@ extension LocalWatchlists {
         RustCore.call("wlSave", RustCore.listsJSON(lists, selected))?["text"] as? String
     }
 }
-
-extension Watchlist {
-    /// A section edit (`{"op": "add" | "move" | "addSection" | "renameSection" | "removeSection" | "deleteSection", …}`).
-    mutating func apply(_ op: [String: Any]) {
-        var l = [self], sel: UUID? = id
-        _ = Self.apply(["op": "edit", "edit": op], lists: &l, selected: &sel)
-        if let w = l.first { self = w }
-    }
-
-    /// One of Store's list edits on `lists` and `selected` (watchlist.rs `Lists::apply`); returns the symbol to show
-    /// when the edit opens one. Leaves both untouched when nothing changed.
-    @discardableResult
-    static func apply(_ op: [String: Any], lists: inout [Watchlist], selected: inout UUID?) -> String? {
-        var req = RustCore.listsJSON(lists, selected)
-        req["op"] = op
-        guard let reply = RustCore.call("wlApply", req), let r = RustCore.lists(reply) else { return nil }
-        if r.lists != lists { lists = r.lists }
-        if r.selected != selected { selected = r.selected }
-        return reply["symbol"] as? String
-    }
-}

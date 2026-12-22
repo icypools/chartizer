@@ -442,7 +442,7 @@ pub fn restore(state: &Shared, ui: &Rc<Ui>) {
     if let Some(g) = env("CHARTIZER_GRID") {
         // Different symbols in each chart, from the watchlist, for screenshots; CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7"
         // moves the dividers (the rows' shares, then each row's cells').
-        let syms: Vec<String> = state.borrow().lists.current().symbols.iter().filter(|s| !s.starts_with("###")).cloned().collect();
+        let syms: Vec<String> = state.borrow().lists.current().symbols.iter().filter(|s| !chartizer_core::watchlist::is_header(s)).cloned().collect();
         let _ = run(state, ui, json!({"op": "demo", "grid": g, "sizes": env("CHARTIZER_GRID_SIZES"), "symbols": syms}));
         return;
     }
@@ -641,14 +641,15 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
 }
 
 /// The Layouts menu's items as the window's actions.
-fn layout_target(id: &str) -> Option<(&'static str, String)> {
+fn layout_target(it: &Value) -> Option<(String, String)> {
+    let id = it["id"].as_str()?;
     if let Some(l) = id.strip_prefix("layout:") {
-        return Some(("win.layout-select", l.to_string()));
+        return Some(("win.layout-select".into(), l.to_string()));
     }
     if id == "includeSymbol" {
-        return Some(("win.layout-include-symbol", String::new()));
+        return Some(("win.layout-include-symbol".into(), String::new()));
     }
-    LAYOUT_ITEMS.iter().find(|(_, i)| *i == id).map(|(a, _)| (*a, String::new()))
+    LAYOUT_ITEMS.iter().find(|(_, i)| *i == id).map(|(a, _)| (a.to_string(), String::new()))
 }
 
 fn layout_menu(state: &Shared) -> Value {

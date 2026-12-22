@@ -65,7 +65,8 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-data class Row(val symbol: String, val name: String, val section: Boolean, val index: Int = 0)
+/** A watchlist row that shows: a ticker, or a section's header (`folded`: its tickers are hidden). */
+data class Row(val symbol: String, val name: String, val section: Boolean, val index: Int, val folded: Boolean)
 
 /** One chart (a core session handle) and the app's state around it. */
 class ChartModel(dark: Boolean, val filesDir: File) {
@@ -113,22 +114,23 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     val types: List<String>
     /** The types' names as shown ("Hollow Candles"), in `types`' order. */
     val typeLabels: List<String>
-    var rows by mutableStateOf(listOf<Row>())
-    var lists by mutableStateOf(listOf<Pair<String, String>>())
-    var listId by mutableStateOf("")
-    var listName by mutableStateOf("")
+    /** watchlists.json's text, and the folded sections as the Mac keeps them in prefs.json "watchlist.collapsed":
+     *  "<list id>|<SECTION>". */
+    var watchlistJson by mutableStateOf("")
+    var collapsed by mutableStateOf(setOf<String>())
+    /** The shown list as the core gives it (list_ui.rs `view`): its rows, every list's name, where a new symbol can go. */
+    val listView: JSONObject by derivedStateOf { listCall("listView", JSONObject().put("collapsed", JSONArray(collapsed.toList())).put("phone", true)) }
+    val rows: List<Row> by derivedStateOf {
+        listView.optJSONArray("rows").objects().map { Row(it.optString("symbol"), it.optString("section").ifEmpty { it.optString("display") }, it.has("section"), it.optInt("index"), it.optBoolean("collapsed")) }
+    }
+    val lists: List<Pair<String, String>> by derivedStateOf { listView.optJSONArray("lists").objects().map { it.optString("id") to it.optString("name") } }
+    val listId: String get() = listView.optString("id")
+    val listName: String get() = listView.optString("name")
+    /** The name a watchlist menu's item asks for before its edit (`ask` to `edit`), and the flag colors' dialog (Watchlist.kt). */
+    var listAsk by mutableStateOf<Pair<JSONObject, JSONObject>?>(null)
+    var flagColorsShown by mutableStateOf(false)
     /** Set by a Portfolios-list row's "Edit Portfolio…": the chart screen opens its portfolios sheet. */
     var portfoliosRequested by mutableStateOf(false)
-    var watchlistJson = ""
-
-    /** Every watchlist's symbols, for search (a JSON array). */
-    fun allWatchlistSymbols(): String {
-        val all = JSONObject(watchlistJson).getJSONArray("watchlists")
-        val out = org.json.JSONArray()
-        val seen = HashSet<String>()
-        for (i in 0 until all.length()) all.getJSONObject(i).getJSONArray("symbols").let { a -> for (j in 0 until a.length()) if (seen.add(a.getString(j))) out.put(a.getString(j)) }
-        return out.toString()
-    }
     val watchlistFile = File(filesDir, "watchlists.json")
 
     init {
@@ -139,41 +141,10 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         val stored = readUser(watchlistFile) ?: ""
         watchlistJson = Core.take(Core.lib.cz_watchlists(stored, UUID.randomUUID().toString().replace("-", ""))) ?: ""
         if (stored.isEmpty()) writeUser(watchlistFile, watchlistJson)
-        showWatchlist()
     }
 
-    fun showWatchlist() {
-        val doc = JSONObject(watchlistJson)
-        val all = doc.getJSONArray("watchlists")
-        val sel = doc.optString("selectedListID")
-        var list = all.getJSONObject(0)
-        for (i in 0 until all.length()) if (all.getJSONObject(i).getString("id") == sel) list = all.getJSONObject(i)
-        lists = List(all.length()) { all.getJSONObject(it).let { w -> w.getString("id") to w.getString("name") } }
-        listId = list.getString("id")
-        listName = list.getString("name")
-        val syms = list.getJSONArray("symbols")
-        rows = List(syms.length()) { i ->
-            val s = syms.getString(i)
-            if (s.startsWith("###")) Row(s, s.drop(3), true, i) else Row(s, Core.take(Core.lib.cz_display(s)) ?: s, false, i)
-        }
-    }
-
-    val sections: List<String> get() = rows.filter { it.section }.map { it.name }
-
-    /** Folded watchlist sections, as the Mac keeps them in prefs.json "watchlist.collapsed": "<list id>|<SECTION>". */
-    var collapsed by mutableStateOf(setOf<String>())
     /** Symbol flags as the core reads prefs.json: {"colors", "flags": {SYM: {color, hex, name}}, "count"} (Flags.kt). */
     var flagView by mutableStateOf(JSONObject())
-    /** The rows that show (watchlist.rs `shown_rows`), as positions in `rows`; the folded sections' names in `folded`. */
-    private fun watchRows(): List<JSONObject> {
-        val r = call(JSONObject().put("fn", "watchRows").put("symbols", JSONArray(rows.map { it.symbol })).put("list", listId).put("collapsed", JSONArray(collapsed.toList())))
-        val a = r?.let { JSONObject(it).optJSONArray("rows") } ?: return emptyList()
-        return List(a.length()) { a.getJSONObject(it) }
-    }
-    fun shownRows(): List<Int> = watchRows().map { it.getInt("index") }
-    /** The folded sections of the shown list. */
-    val foldedSections: Set<String> by derivedStateOf { watchRows().filter { it.optBoolean("collapsed") }.map { it.getString("section") }.toSet() }
-    fun isCollapsed(section: String) = section in foldedSections
     /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     var railFolded by mutableStateOf(false)
     var legendFolded by mutableStateOf(false)
@@ -192,7 +163,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         val next = Core.take(Core.lib.cz_watchlist_apply(watchlistJson, op.toString())) ?: return false
         watchlistJson = next
         writeUser(watchlistFile, next)
-        showWatchlist()
         noteEdit()
         return true
     }
@@ -201,10 +171,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun replaceWatchlists(json: String) {
         watchlistJson = json
         writeUser(watchlistFile, json)
-        showWatchlist()
     }
-
-    fun newId(): String = Core.take(Core.lib.cz_uuid(UUID.randomUUID().toString().replace("-", ""))) ?: UUID.randomUUID().toString().uppercase()
 
     fun refresh() {
         if (!lock.tryLock()) return
@@ -580,8 +547,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     // The header shows the chart's symbol and price (ChartHeader.kt); a tap on it turns it into the search field.
     var searching by remember { mutableStateOf(searchDemo != null) }
     fun endSearch() { query = ""; searching = false }
-    // The first search hit, which the keyboard's search key opens (else the text as typed).
-    var firstHit by remember { mutableStateOf<String?>(null) }
+    // What the search shows (Search.kt): the keyboard's search key opens the core's choice of it.
+    var found by remember { mutableStateOf(JSONObject()) }
     var typeMenu by remember { mutableStateOf(popup == "type-menu") }
     var contractMenu by remember { mutableStateOf(popup == "contracts") }
     var studySheet by remember { mutableStateOf(popup == "indicators") }
@@ -666,7 +633,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
                     trailingIcon = { IconButton(onClick = { endSearch() }) { Icon(Icons.Filled.Close, w("close")) } },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { val s = firstHit ?: query.trim(); if (s.isNotEmpty()) { endSearch(); scope.launch { model.load(s, null, demo) } } }),
+                    keyboardActions = KeyboardActions(onSearch = { model.searchChoice(query, found)?.let { s -> endSearch(); scope.launch { model.load(s, null, demo) } } }),
                     shape = MaterialTheme.shapes.extraLarge,
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp).focusRequester(searchFocus),
                     // The bar's title style is too tall for the field.
@@ -677,12 +644,12 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 if (!searching) {
                 // A future: its other contracts (front, next, third month and the dated ones).
                 val chartSym = panelSymbol(model)
-                val contracts = remember(chartSym) { contractChoices(chartSym) }
-                if (contracts.isNotEmpty()) {
+                val contracts = remember(chartSym) { model.listMenu("contract", JSONObject().put("symbol", chartSym)) }
+                if (contracts.length() > 0) {
                     Box {
                         IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, w("switchContract")) }
                         DropdownMenu(expanded = contractMenu, onDismissRequest = { contractMenu = false }) {
-                            ContractMenuItems(contracts) { s -> contractMenu = false; scope.launch { model.load(s, null, demo) } }
+                            CoreMenuItems(contracts, close = { contractMenu = false }, run = { id -> scope.launch { model.load(id.removePrefix("contract:"), null, demo) } })
                         }
                     }
                 }
@@ -829,7 +796,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             if (model.version >= 0) LegendRows(model) { key -> settingsOnly = key; settingsPage = if (key == "ma") 1 else 0 }
             SelectionBar(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp)) { key -> settingsOnly = key; settingsPage = if (key == "ma") 1 else 0 }
             if (drawing) DrawingTools(model, Modifier.align(Alignment.CenterStart).padding(start = 6.dp), moreOpen = popup == "draw-tools")
-            if (query.isNotBlank()) SearchResults(model, query, demo, Modifier.align(Alignment.TopCenter), onFirst = { firstHit = it }) { sym ->
+            if (query.isNotBlank()) SearchResults(model, query, demo, Modifier.align(Alignment.TopCenter), onView = { found = it }) { sym ->
                 endSearch()
                 if (sym != null) scope.launch { model.load(sym, null, demo) }
             }

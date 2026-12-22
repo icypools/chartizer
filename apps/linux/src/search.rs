@@ -1,62 +1,96 @@
 //! Symbol search under the header's field (Store.searchSymbols): built-in instruments and the watchlists at once,
 //! then Yahoo's search of every instrument type. Each hit opens the chart, or adds to the watchlist or compares.
 
-use crate::{compare, lists, load, Shared, Ui};
+use crate::{compare, lists, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::search::SearchHit;
+use chartizer_core::list_ui;
 use gtk::glib;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-fn watchlist_symbols(state: &Shared) -> Vec<String> {
-    let st = state.borrow();
-    let mut v: Vec<String> = st.lists.watchlists.iter().flat_map(|w| w.symbols.iter().cloned()).collect();
-    v.dedup();
-    v
+/// The call for what a search shows (the core's list_ui.rs `search_view`): `v` holds `q`, `panel` and `online` (then it
+/// blocks on the network).
+pub fn request(state: &Shared, v: Value) -> Value {
+    let mut q = v;
+    q["fn"] = json!("searchView");
+    q["platform"] = json!("linux");
+    q["file"] = json!(state.borrow().lists.to_json());
+    q
 }
 
-fn row(state: &Shared, ui: &Rc<Ui>, h: &SearchHit, pop: &gtk::Popover, entry: &gtk::SearchEntry) -> gtk::ListBoxRow {
-    let display = chartizer_core::symbols::display(&h.symbol);
-    let sym = gtk::Label::builder().label(&display).xalign(0.0).css_classes(["heading"]).width_chars(10).build();
-    let name = gtk::Label::builder().label(&h.name).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(26).max_width_chars(34).build();
-    let exch = gtk::Label::builder()
-        .label(if h.kind.is_empty() { h.exchange.clone() } else { format!("{} · {}", h.exchange, h.kind) })
-        .css_classes(["dim-label", "caption"])
-        .build();
-    let in_list = state.borrow().lists.current().symbols.contains(&h.symbol.to_uppercase());
-    let add = gtk::Button::builder()
-        .icon_name(if in_list { "object-select-symbolic" } else { "list-add-symbolic" })
-        .tooltip_text(if in_list { crate::w("inTheWatchlist") } else { crate::w("addToTheWatchlist") })
-        .sensitive(!in_list)
-        .css_classes(["flat", "circular"])
-        .build();
-    let cmp = gtk::Button::builder().label("vs").tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
-    {
-        let (state, ui, s, pop) = (state.clone(), ui.clone(), h.symbol.clone(), pop.clone());
-        add.connect_clicked(move |b| {
-            lists::edit(&state, &ui, json!({"op":"add","symbol":s}));
-            b.set_icon_name("object-select-symbolic");
-            b.set_sensitive(false);
-            let _ = &pop;
-        });
-    }
-    {
-        let (state, ui, s, pop, entry) = (state.clone(), ui.clone(), h.symbol.clone(), pop.clone(), entry.clone());
-        cmp.connect_clicked(move |_| {
-            compare::add(&state, &ui, &s);
-            pop.popdown();
-            entry.set_text("");
-        });
-    }
+/// The symbol Enter opens: `picked` is the selected row's, when the list shows what is typed.
+pub fn choice(state: &Shared, q: &str, picked: Option<String>) -> Option<String> {
+    let file = state.borrow().lists.to_json();
+    chartizer_ffi::call(&json!({"fn": "searchChoice", "q": q, "picked": picked, "file": file}))["symbol"].as_str().map(String::from)
+}
+
+/// The row the arrow keys moved to while `v` was asked for stays picked.
+pub fn keep_pick(v: &mut Value, moved: &Rc<RefCell<Option<String>>>) {
+    let symbols: Vec<&str> = v["hits"].as_array().into_iter().flatten().filter_map(|h| h["symbol"].as_str()).collect();
+    let at = chartizer_core::search::pick_after_update(moved.borrow().as_deref(), &symbols);
+    v["pick"] = json!(at);
+}
+
+/// ↑ / ↓ in `entry` move the selection of `results` without leaving the field; `moved` keeps the symbol they moved to.
+pub fn arrow_keys(entry: &gtk::SearchEntry, results: &gtk::ListBox, moved: &Rc<RefCell<Option<String>>>) {
+    let keys = gtk::EventControllerKey::new();
+    let (results, moved) = (results.clone(), moved.clone());
+    keys.connect_key_pressed(move |_, key, _, _| {
+        let step = match key {
+            gtk::gdk::Key::Down => 1,
+            gtk::gdk::Key::Up => -1,
+            _ => return glib::Propagation::Proceed,
+        };
+        let i = results.selected_row().map(|r| r.index()).unwrap_or(-1) + step;
+        if let Some(r) = results.row_at_index(i.max(0)) {
+            results.select_row(Some(&r));
+            *moved.borrow_mut() = Some(r.widget_name().to_string());
+        }
+        glib::Propagation::Stop
+    });
+    entry.add_controller(keys);
+}
+
+/// Closes the header's search and puts the symbol back.
+pub fn close(ui: &Ui) {
+    ui.search.set_text("");
+    crate::toolbar::search_done(ui);
+}
+
+fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
+    let text = |k: &str| h[k].as_str().unwrap_or("");
+    let symbol = text("symbol").to_string();
+    let sym = gtk::Label::builder().label(text("display")).xalign(0.0).css_classes(["heading"]).width_chars(10).build();
+    let name = gtk::Label::builder().label(text("name")).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(26).max_width_chars(34).build();
+    let exch = gtk::Label::builder().label(text("where")).css_classes(["dim-label", "caption"]).build();
     let b = gtk::Box::builder().spacing(10).margin_top(4).margin_bottom(4).margin_start(6).margin_end(4).build();
     b.append(&sym);
+    if !text("lists").is_empty() {
+        b.append(&gtk::Image::builder().icon_name("view-list-symbolic").pixel_size(12).tooltip_text(text("lists")).css_classes(["dim-label"]).build());
+    }
     b.append(&name);
     b.append(&exch);
-    b.append(&add);
+    // The +: a section of the shown list or its end, or another list (list_ui.rs `add_menu`); a check once it is in.
+    let m = list_ui::menu(&state.borrow().lists, &json!({"menu": "add", "symbol": symbol}));
+    let tip = m["tip"].as_str().unwrap_or("");
+    if m["inList"] == true {
+        b.append(&gtk::Image::builder().icon_name("object-select-symbolic").tooltip_text(tip).margin_start(9).margin_end(9).build());
+    } else {
+        let menu = lists::list_menu(ui, "list-pick", &m["items"], &json!({"symbol": symbol}));
+        b.append(&gtk::MenuButton::builder().icon_name("list-add-symbolic").tooltip_text(tip).css_classes(["flat", "circular"]).menu_model(&menu).build());
+    }
+    let cmp = gtk::Button::builder().label("vs").tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
+    {
+        let (state, ui, s) = (state.clone(), ui.clone(), symbol.clone());
+        cmp.connect_clicked(move |_| {
+            compare::add(&state, &ui, &s);
+            close(&ui);
+        });
+    }
     b.append(&cmp);
     let r = gtk::ListBoxRow::builder().child(&b).build();
-    r.set_widget_name(&h.symbol);
+    r.set_widget_name(&symbol);
     r
 }
 
@@ -75,7 +109,8 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
     pop.set_parent(entry);
     pop.set_position(gtk::PositionType::Bottom);
     pop.set_halign(gtk::Align::Start);
-    let hits: Rc<RefCell<Vec<SearchHit>>> = Rc::default();
+    // The text the list shows the matches of.
+    let shown: Rc<RefCell<String>> = Rc::default();
     let token = Rc::new(Cell::new(0u64));
     // Tickers read best in capitals: what is typed shows in uppercase at once (name searches ignore case).
     entry.connect_changed(|e| {
@@ -88,28 +123,22 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         }
     });
     // The symbol the arrow keys moved the pick to for the query being typed (None: Enter opens the top row).
-    let moved: Rc<std::cell::RefCell<Option<String>>> = Rc::new(std::cell::RefCell::new(None));
-    let show: Rc<dyn Fn(Vec<SearchHit>, bool)> = {
-        let (state, ui, results, pop, entry, hits, status, moved) = (state.clone(), ui.clone(), results.clone(), pop.clone(), entry.clone(), hits.clone(), status.clone(), moved.clone());
-        Rc::new(move |list: Vec<SearchHit>, done: bool| {
+    let moved: Rc<RefCell<Option<String>>> = Rc::default();
+    let show: Rc<dyn Fn(&str, Value)> = {
+        let (state, ui, results, pop, shown, status) = (state.clone(), ui.clone(), results.clone(), pop.clone(), shown.clone(), status.clone());
+        Rc::new(move |q: &str, v: Value| {
             while let Some(c) = results.first_child() {
                 results.remove(&c);
             }
-            for h in &list {
-                results.append(&row(&state, &ui, h, &pop, &entry));
+            for h in v["hits"].as_array().into_iter().flatten() {
+                results.append(&row(&state, &ui, h));
             }
-            // The top row, unless the arrows moved the pick for this query (search.rs `pick_after_update`).
-            let syms: Vec<&str> = list.iter().map(|h| h.symbol.as_str()).collect();
-            let at = chartizer_core::search::pick_after_update(moved.borrow().as_deref(), &syms);
-            if let Some(r) = results.row_at_index(at as i32) {
+            // The top row, unless the arrows moved the pick for this query.
+            if let Some(r) = results.row_at_index(v["pick"].as_i64().unwrap_or(0) as i32) {
                 results.select_row(Some(&r));
             }
-            status.set_text(match (list.is_empty(), done) {
-                (_, false) => crate::w("searching"),
-                (true, true) => crate::w("noMatches"),
-                (false, true) => crate::w("searchKeys"),
-            });
-            *hits.borrow_mut() = list;
+            status.set_text(v["formula"]["hint"].as_str().or(v["status"].as_str()).unwrap_or(""));
+            *shown.borrow_mut() = q.to_string();
             // Answers that come after the tab closed (or while it is hidden) show nothing.
             if !pop.parent().is_some_and(|w| w.is_mapped()) {
                 return;
@@ -120,7 +149,7 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
                 pop.popup();
             }
             if crate::env("CHARTIZER_SEARCH").is_some() {
-                eprintln!("search: {} hits, done {done}, popover visible {}", hits.borrow().len(), pop.is_visible());
+                eprintln!("search: {} hits, popover visible {}", v["hits"].as_array().map_or(0, Vec::len), pop.is_visible());
             }
         })
     };
@@ -137,28 +166,25 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
                 pop.popdown();
                 return;
             }
-            let wl = watchlist_symbols(&state);
-            show(chartizer_data::search(&q, &wl, false), false);
-            let (show, token, t) = (show.clone(), token.clone(), token.get());
+            show(&q, chartizer_ffi::call(&request(&state, json!({"q": q}))));
+            let (state, show, token, moved, t) = (state.clone(), show.clone(), token.clone(), moved.clone(), token.get());
             glib::spawn_future_local(async move {
-                let r = crate::ci::blocking(move || chartizer_data::search(&q, &wl, true)).await;
-                if token.get() == t {
-                    if let Ok(list) = r {
-                        show(list, true);
-                    }
+                let ask = request(&state, json!({"q": q, "online": true}));
+                let r = crate::ci::blocking(move || chartizer_ffi::call(&ask)).await;
+                if let (true, Ok(mut v)) = (token.get() == t, r) {
+                    keep_pick(&mut v, &moved);
+                    show(&q, v);
                 }
             });
         });
     }
     let open: Rc<dyn Fn(String)> = {
-        let (state, ui, pop, entry, token) = (state.clone(), ui.clone(), pop.clone(), entry.clone(), token.clone());
+        let (state, ui, pop, token) = (state.clone(), ui.clone(), pop.clone(), token.clone());
         Rc::new(move |s: String| {
             token.set(token.get() + 1);
             pop.popdown();
-            entry.set_text("");
-            crate::toolbar::search_done(&ui);
-            state.borrow_mut().s.symbol = s.to_uppercase();
-            load(&state, &ui);
+            close(&ui);
+            lists::show_symbol(&state, &ui, &s);
         })
     };
     {
@@ -166,37 +192,16 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         results.connect_row_activated(move |_, r| open(r.widget_name().to_string()));
     }
     {
-        let (open, results) = (open.clone(), results.clone());
+        let (state, open, results) = (state.clone(), open.clone(), results.clone());
         entry.connect_activate(move |e| {
-            let typed = e.text().trim().to_string();
-            if typed.is_empty() {
-                return;
-            }
-            match results.selected_row() {
-                Some(r) if !r.widget_name().is_empty() => open(r.widget_name().to_string()),
-                _ => open(typed),
+            let q = e.text().trim().to_string();
+            let picked = results.selected_row().filter(|_| *shown.borrow() == q).map(|r| r.widget_name().to_string());
+            if let Some(s) = choice(&state, &q, picked).filter(|_| !q.is_empty()) {
+                open(s);
             }
         });
     }
-    // ↑ / ↓ move the selection without leaving the field.
-    let keys = gtk::EventControllerKey::new();
-    {
-        let (results, moved) = (results.clone(), moved.clone());
-        keys.connect_key_pressed(move |_, key, _, _| {
-            let step = match key {
-                gtk::gdk::Key::Down => 1,
-                gtk::gdk::Key::Up => -1,
-                _ => return glib::Propagation::Proceed,
-            };
-            let i = results.selected_row().map(|r| r.index()).unwrap_or(-1) + step;
-            if let Some(r) = results.row_at_index(i.max(0)) {
-                results.select_row(Some(&r));
-                *moved.borrow_mut() = Some(r.widget_name().to_string()).filter(|n| !n.is_empty());
-            }
-            glib::Propagation::Stop
-        });
-    }
-    entry.add_controller(keys);
+    arrow_keys(entry, &results, &moved);
     {
         let (pop, ui) = (pop.clone(), ui.clone());
         entry.connect_stop_search(move |e| {

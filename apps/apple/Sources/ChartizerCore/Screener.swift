@@ -370,7 +370,7 @@ struct ScreenerView: View {
         Button(SW("compare")) { store.addCompare(symbol); dismiss() }
         Menu(SW("addToWatchlist")) {
             ForEach(page.list("addTo").dropFirst(), id: \.id) { l in
-                Button(l.label) { store.applyListEdit(["op": "addToList", "raw": symbol, "list": l.id]) }
+                Button(l.label) { store.applyListEdit(["op": "add", "symbol": symbol, "list": l.id]) }
             }
         }
     }

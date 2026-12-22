@@ -269,13 +269,6 @@ pub fn perp_label(state: &Shared) -> gtk::Label {
     l
 }
 
-/// The open list's symbols and id (the core's source menus: "Add One Source as Its Own Watchlist Row").
-fn rows_context(state: &Shared) -> (Value, Value) {
-    let st = state.borrow();
-    let l = st.lists.current();
-    (json!(l.symbols), json!(l.id))
-}
-
 /// Draws a core source menu (menus.rs `crypto_feed` / `index_feed`) in the popover: choices as radio checks, sections
 /// under a heading, the "Add One Source…" submenu folded; a choice runs `run` with its id.
 fn render(body: &gtk::Box, pop: &gtk::Popover, items: &Value, run: Rc<dyn Fn(&str)>, group: &mut Option<gtk::CheckButton>) {
@@ -354,10 +347,10 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         body.append(&gtk::Label::builder().label(crate::w("feedLoading")).css_classes(["dim-label"]).build());
         let sym = state2.borrow().s.symbol.clone();
         let (body, pop, state, ui) = (body.clone(), pop.clone(), state2.clone(), ui2.clone());
-        let (in_list, list_id) = rows_context(&state);
+        let file = state.borrow().lists.to_json();
         glib::spawn_future_local(async move {
             // The core's source menu: an index name's sources, else a crypto symbol's markets (network on the first).
-            let req = json!({"fn": "feedMenu", "symbol": sym, "inList": in_list, "listId": list_id});
+            let req = json!({"fn": "feedMenu", "symbol": sym, "file": file});
             let m: Value = crate::ci::blocking(move || chartizer_ffi::call(&req)).await.unwrap_or(Value::Null);
             while let Some(c) = body.first_child() {
                 body.remove(&c);

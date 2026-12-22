@@ -1,76 +1,129 @@
 import SwiftUI
 
-// Section editing for watchlists. Sections are "###NAME" rows: a section holds every
-// ticker below its header until the next header. Tickers above the first header belong to no section.
-
-extension Watchlist {
-    static func isHeader(_ s: String) -> Bool { s.hasPrefix("###") }
-    /// A section's header row ("###NAME"), as the iOS "New Section" prompt appends it.
-    static func header(_ name: String) -> String { "###" + name.trimmingCharacters(in: .whitespaces).uppercased() }
-
-    var sections: [String] { RustCore.call("wlSections", ["symbols": symbols])?["sections"] as? [String] ?? [] }
-
-    func section(of symbol: String) -> String? {
-        RustCore.call("wlSections", ["symbols": symbols, "of": symbol])?["of"] as? String
+/// The shown watchlist as the core gives it (list_ui.rs `view`).
+struct ListPanel {
+    /// A row that shows: a ticker, or a section's header (`section`, with its `title` as a rename starts from).
+    struct Row: Identifiable {
+        let index: Int, symbol: String, section: String?, title: String, collapsed: Bool
+        var id: String { symbol }
     }
+    let rows: [Row]
+    /// The Portfolios list: its rows don't move.
+    let readOnly: Bool
+    let count: Int, emptyTitle: String, emptyText: String
 
-    /// Adds a ticker at the end of a section, or at the very end of the list when section is nil.
-    mutating func add(_ symbol: String, toSection name: String?) {
-        apply(["op": "add", "symbol": symbol, "section": name ?? NSNull()])
+    fileprivate init(_ v: [String: Any]) {
+        rows = v.list("rows").map {
+            Row(index: $0["index"] as? Int ?? 0, symbol: $0.text("symbol"), section: $0["section"] as? String, title: $0.text("title"), collapsed: $0["collapsed"] as? Bool ?? false)
+        }
+        readOnly = v["readOnly"] as? Bool ?? false
+        count = v["count"] as? Int ?? 0
+        emptyTitle = v.text("emptyTitle"); emptyText = v.text("emptyText")
     }
-
-    mutating func move(_ symbol: String, toSection name: String?) {
-        apply(["op": "move", "symbol": symbol, "section": name ?? NSNull()])
-    }
-
-    /// New section at the end, or right above `before` (a ticker row).
-    mutating func addSection(_ name: String, before: String? = nil) {
-        apply(["op": "addSection", "name": name, "before": before ?? NSNull()])
-    }
-
-    mutating func renameSection(_ old: String, to new: String) { apply(["op": "renameSection", "old": old, "name": new]) }
-
-    /// Removes the header only; its tickers join the section above.
-    mutating func removeSection(_ name: String) { apply(["op": "removeSection", "name": name]) }
-
-    /// Removes the header and every ticker in the section.
-    mutating func deleteSectionAndTickers(_ name: String) { apply(["op": "deleteSection", "name": name]) }
 }
 
 extension Store {
+    /// A watchlist or search question to the core (list_ui.rs) about the saved lists.
+    func listCall(_ fn: String, _ args: [String: Any]) -> [String: Any] { RustCore.call(fn, aboutLists(args)) ?? [:] }
+    func aboutLists(_ args: [String: Any]) -> [String: Any] { args.merging(RustCore.listsJSON(watchlists, selectedListID)) { a, _ in a } }
+
+    /// The shown list; asked again when it or the collapsed sections change.
+    var listPanel: ListPanel {
+        let l = currentList
+        if let c = listPanelCache, c.list == l, c.collapsed == collapsedSections { return c.panel }
+        let p = ListPanel(listCall("listView", ["collapsed": Array(collapsedSections), "phone": !Platform.isMac]))
+        listPanelCache = (l, collapsedSections, p)
+        return p
+    }
+
+    /// A watchlist menu's items (list_ui.rs `menu`), the same on every platform.
+    func listMenu(_ menu: String, _ about: [String: Any] = [:]) -> [[String: Any]] {
+        var a = about; a["menu"] = menu
+        if menu == "row" { a["prefs"] = LocalPrefs.shared.fileText() }
+        if menu == "section" { a["collapsed"] = Array(collapsedSections) }
+        return listCall("listMenu", a).list("items")
+    }
+
+    /// Runs a watchlist menu's item for the `about` row ("symbol"), "section" or "list": what it does is the core's
+    /// answer (list_ui.rs `run`). `openChart` goes to the chart (the phone's tab).
+    func runListItem(_ id: String, _ about: [String: Any] = [:], openChart: () -> Void = {}) {
+        var a = about; a["id"] = id; a["charted"] = selectedSymbol ?? ""
+        let r = listCall("listRun", a)
+        if let e = r["edit"] as? [String: Any] {
+            if let q = r["ask"] as? [String: Any] {
+                listAsk = NameAsk(q) { [weak self] n in self?.applyListEdit(e.merging(["name": n]) { $1 }) }
+            } else { applyListEdit(e) }
+        }
+        if let f = r["flag"] as? [String: Any] { editFlags(f) }
+        if let s = r["toggle"] as? String { toggleCollapsed(s) }
+        if let s = r["compare"] as? String { addCompare(s) }
+        let panel = r["panel"] as? String
+        if let s = (r["open"] ?? r["show"]) as? String {
+            selectedSymbol = s
+            if r["open"] != nil || panel != nil { openChart() }
+        }
+        switch panel {
+        case "search": searchForCompare = false; searchText = ""; showSearch = true
+        case "portfolio": panelRequest = PanelRequest(name: "portfolio")
+        case "flagColors": flagColorsShown = true
+        default: break
+        }
+    }
+
     /// One of the list edits in watchlist.rs (`Lists::apply`) on the watchlists and the selection.
-    @discardableResult func applyListEdit(_ op: [String: Any]) -> String? {
-        var l = watchlists, sel = selectedListID
-        let shown = Watchlist.apply(op, lists: &l, selected: &sel)
-        if l != watchlists { watchlists = l }
-        if sel != selectedListID { selectedListID = sel }
-        return shown
-    }
-
-    func editCurrentList(_ change: (inout Watchlist) -> Void) {
-        guard let i = watchlists.firstIndex(where: { $0.id == currentList?.id }) else { return }
-        change(&watchlists[i])
-    }
-
-    /// Adds a ticker (or formula) to the current list, in a section or at the end, and opens it.
-    func add(_ raw: String, toSection section: String?) {
-        // Keep spaces inside formulas ("US10Y - US02Y"); plain tickers have none.
-        if let s = applyListEdit(["op": "add", "raw": raw, "section": section ?? NSNull()]) { selectedSymbol = s }
+    func applyListEdit(_ op: [String: Any]) {
+        guard let r = RustCore.call("wlApply", aboutLists(["op": op])).flatMap(RustCore.lists) else { return }
+        if r.lists != watchlists { watchlists = r.lists; showLive() }
+        if r.selected != selectedListID { selectedListID = r.selected }
     }
 }
 
-/// Name prompt used for new / renamed sections.
-struct SectionNameSheet: View {
-    let title: String
+/// A name the core asks for before it runs a menu item (window.rs `Done::ask`, list_ui.rs `run`).
+struct NameAsk: Identifiable {
+    let id = UUID()
+    let title: String, name: String, placeholder: String
+    let save: (String) -> Void
+    init(_ d: [String: Any], save: @escaping (String) -> Void) {
+        title = d.text("title"); name = d.text("name"); placeholder = d.text("placeholder"); self.save = save
+    }
+}
+
+extension View {
+    /// Asks for the name in `ask`: a sheet on the Mac, an alert on the phone.
+    func namePrompt(_ ask: Binding<NameAsk?>) -> some View { modifier(NamePrompt(ask: ask)) }
+}
+
+private struct NamePrompt: ViewModifier {
+    @Binding var ask: NameAsk?
+    #if os(macOS)
+    func body(content: Content) -> some View { content.sheet(item: $ask) { NameSheet(ask: $0, name: $0.name) } }
+    #else
+    @StateVar private var text = ""
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: ask?.id) { if let ask { text = ask.name } }
+            .alert(ask?.title ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
+                TextField(a.placeholder, text: $text)
+                Button(W("save")) {
+                    let n = text.trimmingCharacters(in: .whitespaces)
+                    if !n.isEmpty { a.save(n) }
+                }
+                Button(W("cancel"), role: .cancel) {}
+            }
+    }
+    #endif
+}
+
+#if os(macOS)
+private struct NameSheet: View {
+    let ask: NameAsk
     @StateVar var name: String
-    var placeholder = W("sectionName")
-    let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline)
-            TextField(placeholder, text: $name).textFieldStyle(.roundedBorder).frame(width: 260)
+            Text(ask.title).font(.headline)
+            TextField(ask.placeholder, text: $name).textFieldStyle(.roundedBorder).frame(width: 260)
                 .onSubmit { save() }
             HStack {
                 Spacer()
@@ -86,21 +139,10 @@ struct SectionNameSheet: View {
     private func save() {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return }
-        onSave(n); dismiss()
+        ask.save(n); dismiss()
     }
 }
-
-
-// MARK: - Click outside to close
-
-extension Store {
-    /// Adds a symbol to any watchlist (not the automatic Portfolios list), in a section or at the end.
-    func add(_ raw: String, toList id: UUID, section: String?) {
-        let before = watchlists
-        applyListEdit(["op": "addToList", "raw": raw, "list": id.uuidString, "section": section ?? NSNull()])
-        if watchlists != before { showLive() }
-    }
-}
+#endif
 
 /// A search result's buttons: + (add to the current watchlist, into a section, or to another list; a check when it's
 /// already in the list) and compare (the toolbar's compare icon).
@@ -113,39 +155,16 @@ struct SearchHitButtons: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            let list = store.currentList
-            if let list, list.symbols.contains(symbol.uppercased()) {
+            // The core's "add" menu (list_ui.rs `add_menu`): places in the shown list, then the other lists.
+            let m = store.listCall("listMenu", ["menu": "add", "symbol": symbol])
+            if m["inList"] as? Bool == true {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).frame(width: 26, height: 22)
                     .contentShape(Rectangle())
-                    .tip(W("alreadyIn", list.name))
-                    .accessibilityLabel(W("alreadyIn", list.name))
+                    .tip(m.text("tip"))
+                    .accessibilityLabel(m.text("tip"))
             } else {
                 Menu {
-                    if let list, !list.isPortfolios {
-                        Section(W("addToNamed", list.name)) {
-                            ForEach(list.sections, id: \.self) { s in
-                                Button(s.capitalized) { store.add(symbol, toSection: s); onDone() }
-                            }
-                            Button(list.sections.isEmpty ? W("add") : W("endOfList")) { store.add(symbol, toSection: nil); onDone() }
-                        }
-                    }
-                    let others = store.watchlists.filter { $0.id != list?.id && !$0.isPortfolios }
-                    if !others.isEmpty {
-                        Menu(W("otherWatchlist")) {
-                            ForEach(others) { w in
-                                if w.sections.isEmpty {
-                                    Button(w.name) { store.add(symbol, toList: w.id, section: nil); onDone() }
-                                        .disabled(w.symbols.contains(symbol.uppercased()))
-                                } else {
-                                    Menu(w.name) {
-                                        ForEach(w.sections, id: \.self) { s in Button(s.capitalized) { store.add(symbol, toList: w.id, section: s); onDone() } }
-                                        Button(W("endOfList")) { store.add(symbol, toList: w.id, section: nil); onDone() }
-                                    }
-                                    .disabled(w.symbols.contains(symbol.uppercased()))
-                                }
-                            }
-                        }
-                    }
+                    CoreMenuItems(items: m.list("items")) { store.runListItem($0, ["symbol": symbol]); onDone() }
                 } label: {
                     Image(systemName: "plus").frame(width: 26, height: 22).contentShape(Rectangle())
                 }
@@ -154,14 +173,14 @@ struct SearchHitButtons: View {
                 #if os(macOS)
                 .fixedSize()
                 #endif
-                .tip("Add to watchlist (⌥Return)")
-                .accessibilityLabel(W("addToWatchlist"))
+                .tip(m.text("tip"))
+                .accessibilityLabel(m.text("tip"))
             }
             Button { if let onCompare { onCompare(symbol) } else { store.addCompare(symbol); onDone() } } label: {
                 Image(systemName: "plus.circle").frame(width: 26, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
-            .tip("Compare with the chart (⌘Return)")
+            .tip(W("compareWithChart"))
             .accessibilityLabel(W("compareWithChart"))
         }
     }

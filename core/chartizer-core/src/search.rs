@@ -359,6 +359,11 @@ pub fn add_hit(out: &mut Vec<SearchHit>, h: SearchHit) {
     }
 }
 
+/// A typed symbol or formula as a chart's or a compare's symbol: capitals, no spaces.
+pub fn typed(raw: &str) -> String {
+    raw.split_whitespace().collect::<String>().to_uppercase()
+}
+
 /// Which result row Return opens after the list changes (the online answers coming in after the instant ones): the top
 /// one, unless the person moved the pick with the arrow keys for this query, then the row with the symbol they moved
 /// to (the top one when it is gone). A match the instant list had first must not keep the pick when better ones come.

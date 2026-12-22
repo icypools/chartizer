@@ -12,6 +12,7 @@
 use crate::{env, fill_list, refresh_quotes, save_lists, Shared, Ui};
 use adw::prelude::*;
 use chartizer_core::format::price_in;
+use chartizer_core::list_ui;
 use chartizer_core::watchlist;
 use chartizer_data::Quote;
 use gtk::{gio, glib};
@@ -36,33 +37,82 @@ pub fn rebuild_menu(state: &Shared, ui: &Rc<Ui>) {
     let st = state.borrow();
     let cur = st.lists.current();
     ui.list_button.set_label(&cur.name);
-    if let Some(a) = ui.actions.lookup_action("select-list").and_downcast::<gio::SimpleAction>() {
-        a.set_state(&cur.id.to_variant());
-    }
-    // The core's watchlists menu (menus.rs), the same items on every platform; the actions act on the shown list
-    // (delete-list asks first, as the item's "confirm" says).
-    let items = chartizer_core::menus::watchlists(&json!({"lists": lists_json(&st), "current": cur.id, "choices": true}));
-    ui.list_button.set_menu_model(Some(&core_menu(&items, &list_target)));
+    // The core's watchlists menu (list_ui.rs), the same items on every platform.
+    let items = list_ui::menu(&st.lists, &json!({"menu": "lists", "choices": true}))["items"].clone();
+    ui.list_button.set_menu_model(Some(&list_menu(ui, "list-pick", &items, &json!({}))));
     drop(st);
     rebuild_tabs(state, ui);
 }
 
-fn lists_json(st: &crate::State) -> Value {
-    Value::Array(st.lists.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name})).collect())
+/// A watchlist menu (list_ui.rs `menu`) whose items run by `run_item` with `about` (the row's symbol, the section, the
+/// list). The shown list, or a row's own contract, is the state of the window's action `pick`, which marks it.
+pub fn list_menu(ui: &Rc<Ui>, pick: &str, items: &Value, about: &Value) -> gio::Menu {
+    let target = |it: &Value| {
+        let mut v = about.clone();
+        v["id"] = it["id"].clone();
+        if it["confirm"].is_object() {
+            v["confirm"] = it["confirm"].clone();
+        }
+        v.to_string()
+    };
+    let picks = |it: &Value| it["id"].as_str().is_some_and(|i| i.starts_with("list:") || i.starts_with("contract:")) && it.get("checked").is_some();
+    let all = items.as_array().into_iter().flatten().flat_map(|i| std::iter::once(i).chain(i["items"].as_array().into_iter().flatten()));
+    if let (Some(on), Some(a)) = (all.into_iter().find(|i| picks(i) && i["checked"] == true), ui.actions.lookup_action(pick)) {
+        a.change_state(&target(on).to_variant());
+    }
+    core_menu(items, &|it| Some((if picks(it) { format!("win.{pick}") } else { "win.list-item".into() }, target(it))))
 }
 
-/// The watchlists and tab menus' items as the window's actions on the shown list.
-fn list_target(id: &str) -> Option<(&'static str, String)> {
-    Some(match id {
-        _ if id.starts_with("list:") => ("win.select-list", id[5..].to_string()),
-        "addSection" => ("win.add-section", String::new()),
-        "newList" => ("win.new-list", String::new()),
-        "renameList" => ("win.rename-list", String::new()),
-        "deleteList" => ("win.delete-list", String::new()),
-        "moveLeft" => ("win.list-up", String::new()),
-        "moveRight" => ("win.list-down", String::new()),
-        _ => return None,
-    })
+/// Runs a watchlist menu's item: `{"id", "symbol"?, "section"?, "list"?, "confirm"?}` (list_ui.rs `run`).
+fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
+    if v["confirm"].is_object() {
+        let mut then = v.clone();
+        then["confirm"] = Value::Null;
+        let (state, ui2) = (state.clone(), ui.clone());
+        return ask_confirm(ui, &v["confirm"], move || run_item(&state, &ui2, then.clone()));
+    }
+    let r = {
+        let st = state.borrow();
+        let mut q = v.clone();
+        q["charted"] = json!(st.s.symbol);
+        list_ui::run(&st.lists, &q)
+    };
+    if r["ask"].is_object() {
+        let (state, ui2, edit_op) = (state.clone(), ui.clone(), r["edit"].clone());
+        return ask_name(ui, r["ask"]["title"].as_str().unwrap_or(""), r["ask"]["name"].as_str().unwrap_or(""), move |n| {
+            let mut op = edit_op.clone();
+            op["name"] = json!(n);
+            edit(&state, &ui2, op)
+        });
+    }
+    if r["edit"].is_object() {
+        edit(state, ui, r["edit"].clone());
+    }
+    if r["flag"].is_object() {
+        crate::flags::edit(state, ui, r["flag"].clone());
+    }
+    if let Some(s) = r["toggle"].as_str() {
+        toggle_collapsed(state, ui, s);
+    }
+    if let Some(s) = r["compare"].as_str() {
+        crate::compare::add(state, ui, s);
+    }
+    if let Some(s) = r["show"].as_str().or(r["open"].as_str()) {
+        crate::search::close(ui);
+        show_symbol(state, ui, s);
+    }
+    match r["panel"].as_str() {
+        Some("search") => crate::toolbar::search(ui, Some("")),
+        Some("portfolio") => crate::portfolios::open(state, ui),
+        Some("flagColors") => crate::flags::colors_dialog(state, ui),
+        _ => {}
+    }
+}
+
+/// The chart changed to `symbol`.
+pub fn show_symbol(state: &Shared, ui: &Rc<Ui>, symbol: &str) {
+    state.borrow_mut().s.symbol = symbol.to_uppercase();
+    crate::load(state, ui);
 }
 
 // MARK: - Tab strip
@@ -110,7 +160,8 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
                 if state.borrow().lists.current().id != id {
                     edit(&state, &ui, json!({"op":"select","id":id}));
                 }
-                tab_menu(&state, &b2, &id, x, y);
+                let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "tab", "list": id}))["items"].clone();
+                popup_menu(&b2, &list_menu(&ui, "list-pick", &items, &json!({"list": id})), x, y);
             });
         }
         b.add_controller(right);
@@ -144,11 +195,10 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
     }
 }
 
-fn tab_menu(state: &Shared, tab: &gtk::Button, id: &str, x: f64, y: f64) {
-    let items = chartizer_core::menus::list_tab(&json!({"lists": lists_json(&state.borrow()), "id": id}));
-    let menu = core_menu(&items, &list_target);
-    let pop = gtk::PopoverMenu::from_model(Some(&menu));
-    pop.set_parent(tab);
+/// A menu at (x, y) of `on`, let go when it closes.
+fn popup_menu(on: &impl IsA<gtk::Widget>, menu: &gio::Menu, x: f64, y: f64) {
+    let pop = gtk::PopoverMenu::from_model(Some(menu));
+    pop.set_parent(on);
     pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     pop.set_has_arrow(false);
     pop.connect_closed(|p| {
@@ -224,167 +274,43 @@ pub fn ask_name(ui: &Rc<Ui>, title: &str, initial: &str, done: impl Fn(String) +
     d.present(Some(&ui.window));
 }
 
-/// Window actions behind the list menu and the row menus.
+/// The window's actions behind the watchlist's menus; each item's target is what `run_item` takes.
 pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
-    let win = &ui.actions;
-    let add = |name: &str, ty: Option<&glib::VariantTy>, f: Box<dyn Fn(Option<&glib::Variant>)>| {
-        let a = gio::SimpleAction::new(name, ty);
-        a.connect_activate(move |_, v| f(v));
-        win.add_action(&a);
-    };
-    let s = |v: Option<&glib::Variant>| v.and_then(|v| v.get::<String>()).unwrap_or_default();
-    macro_rules! with {
-        ($body:expr) => {{
-            let (state, ui) = (state.clone(), ui.clone());
-            Box::new(move |v: Option<&glib::Variant>| $body(&state, &ui, v))
-        }};
-    }
-    let str_ty = Some(glib::VariantTy::STRING);
-    {
-        // Stateful: the menu marks the shown list (rebuild_menu keeps the state).
-        let a = gio::SimpleAction::new_stateful("select-list", str_ty, &state.borrow().lists.current().id.to_variant());
-        let f = with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"select","id":s(v)})));
-        a.connect_activate(move |_, v| f(v));
-        win.add_action(&a);
-    }
-    add("new-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, crate::w("newWatchlist"), "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":watchlist::new_id()})));
-    }));
-    add("rename-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let (id, name) = { let b = st.borrow(); (b.lists.current().id.clone(), b.lists.current().name.clone()) };
-        let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, crate::w("renameWatchlist"), &name, move |n| edit(&st, &ui2, json!({"op":"renameList","id":id,"name":n})));
-    }));
-    add("delete-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let (id, items) = { let b = st.borrow(); (b.lists.current().id.clone(), chartizer_core::menus::watchlists(&json!({"lists": lists_json(&b), "current": b.lists.current().id}))) };
-        let confirm = items.as_array().into_iter().flatten().find(|i| i["id"] == "deleteList").map(|i| i["confirm"].clone()).unwrap_or_default();
-        let (st, ui2) = (st.clone(), ui.clone());
-        ask_confirm(ui, &confirm, move || edit(&st, &ui2, json!({"op":"deleteList","id":id})));
-    }));
-    add("list-up", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let id = st.borrow().lists.current().id.clone();
-        edit(st, ui, json!({"op":"moveList","id":id,"by":-1}))
-    }));
-    add("list-down", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let id = st.borrow().lists.current().id.clone();
-        edit(st, ui, json!({"op":"moveList","id":id,"by":1}))
-    }));
-    add("add-section", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
-        let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, crate::w("newSection"), "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n})));
-    }));
-    {
-        // A future's contract menus (toolbar and row): stateful, so the menu marks the contract shown.
-        let a = gio::SimpleAction::new_stateful("chart-contract", str_ty, &"".to_variant());
-        let f = with!(|st: &Shared, ui: &Rc<Ui>, v| {
-            st.borrow_mut().s.symbol = s(v);
-            crate::load(st, ui);
+    let ty = Some(glib::VariantTy::STRING);
+    let text = |v: Option<&glib::Variant>| v.and_then(|v| v.get::<String>()).unwrap_or_default();
+    // The stateful ones mark the shown list, a row's contract and the chart's contract.
+    for (name, marks) in [("list-item", false), ("list-pick", true), ("row-pick", true), ("chart-contract", true)] {
+        let a = if marks { gio::SimpleAction::new_stateful(name, ty, &"".to_variant()) } else { gio::SimpleAction::new(name, ty) };
+        let (state, ui2) = (state.clone(), ui.clone());
+        a.connect_activate(move |_, v| match name {
+            "chart-contract" => show_symbol(&state, &ui2, &text(v)),
+            _ => run_item(&state, &ui2, serde_json::from_str(&text(v)).unwrap_or_default()),
         });
-        a.connect_activate(move |_, v| f(v));
-        win.add_action(&a);
-        // "ROW\nCONTRACT": the row's symbol replaced in place; the chart follows when it shows that row.
-        let a = gio::SimpleAction::new_stateful("row-contract", str_ty, &"".to_variant());
-        let f = with!(|st: &Shared, ui: &Rc<Ui>, v| {
-            let raw = s(v);
-            let Some((row, to)) = raw.split_once('\n') else { return };
-            if row == to {
-                return;
-            }
-            edit(st, ui, json!({"op":"replace","symbol":row,"with":to}));
-            refresh_quotes(st, ui);
-            if st.borrow().s.symbol == row {
-                st.borrow_mut().s.symbol = to.to_string();
-                crate::load(st, ui);
-            }
-        });
-        a.connect_activate(move |_, v| f(v));
-        win.add_action(&a);
-        ROW_CONTRACT.with(|r| r.borrow_mut().push(a));
+        ui.actions.add_action(&a);
     }
-    add("remove-symbol", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"remove","symbol":s(v)}))));
-    // "SYMBOL\nSECTION" (empty section: end of the list).
-    add("to-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
-        let raw = s(v);
-        let (sym, sec) = raw.split_once('\n').unwrap_or((&raw, ""));
-        let sec = if sec.is_empty() { Value::Null } else { json!(sec) };
-        edit(st, ui, json!({"op":"moveToSection","symbol":sym,"section":sec}))
-    }));
-    add("compare-row", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
-        crate::compare::add(st, ui, &s(v));
-    }));
-    add("section-above", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
-        let before = s(v);
-        let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, crate::w("newSection"), "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n,"before":before})));
-    }));
-    add("rename-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
-        let old = s(v);
-        let (st, ui2) = (st.clone(), ui.clone());
-        let o2 = old.clone();
-        ask_name(ui, crate::w("renameSection"), &old, move |n| edit(&st, &ui2, json!({"op":"renameSection","old":o2,"name":n})));
-    }));
-    add("toggle-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| toggle_collapsed(st, ui, &s(v))));
-    add("remove-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"removeSection","name":s(v)}))));
-    add("delete-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"deleteSection","name":s(v)}))));
+    // Right-click below the rows: the list's own menu.
+    let right = gtk::GestureClick::builder().button(3).build();
+    let (state, ui2) = (state.clone(), ui.clone());
+    right.connect_pressed(move |_, _, x, y| {
+        if ui2.list.row_at_y(y as i32).is_none() {
+            let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "area"}))["items"].clone();
+            popup_menu(&ui2.list, &list_menu(&ui2, "list-pick", &items, &json!({})), x, y);
+        }
+    });
+    ui.list.add_controller(right);
 }
 
-/// The row's menu, the core's (menus.rs): a ticker's or a section header's.
-fn row_menu(state: &Shared, index: usize) -> gio::Menu {
+/// The row's menu, the core's (list_ui.rs): a ticker's or a section header's. Rows are dragged to reorder.
+fn row_menu(state: &Shared, ui: &Rc<Ui>, index: usize) -> gio::Menu {
     let st = state.borrow();
-    let w = st.lists.current();
-    let sym = &w.symbols[index];
-    if let Some(sec) = watchlist::section(sym) {
-        // The core's section menu (menus.rs), the same items on every platform.
-        let folded = watchlist::is_collapsed(&w.id, sec, &collapsed());
-        let items = chartizer_core::menus::section_header(&json!({"name": sec, "collapsed": folded}));
-        let sec = sec.to_string();
-        let target = |id: &str| -> Option<(&'static str, String)> {
-            Some(match id {
-                "toggle" => ("win.toggle-section", sec.clone()),
-                "rename" => ("win.rename-section", sec.clone()),
-                "addSection" => ("win.add-section", String::new()),
-                "removeSection" => ("win.remove-section", sec.clone()),
-                "deleteSection" => ("win.delete-section", sec.clone()),
-                _ => return None,
-            })
-        };
-        return core_menu(&items, &target);
-    }
-    // A ticker: the core's row menu (menus.rs), the same items as every platform's. Rows are dragged to reorder.
-    let flags = crate::flags::view();
-    let list = json!({"id": w.id, "symbols": w.symbols});
-    let items = chartizer_core::menus::row(&json!({"symbol": sym, "list": list, "drag": true, "flags": flags}));
-    let sym = sym.clone();
-    drop(st);
-    let target = |id: &str| -> Option<(&'static str, String)> {
-        let (head, arg) = id.split_once(':').unwrap_or((id, ""));
-        Some(match head {
-            "compare" => ("win.compare-row", sym.clone()),
-            "flag" => ("win.flag", format!("{sym}\n{arg}")),
-            "flagColors" => ("win.flag-colors", String::new()),
-            "unflag" => ("win.unflag", sym.clone()),
-            "unflagAll" => ("win.unflag-all", String::new()),
-            "editPortfolio" => ("win.portfolios", String::new()),
-            "contract" => ("win.row-contract", format!("{sym}\n{arg}")),
-            "section" => ("win.to-section", format!("{sym}\n{arg}")),
-            "addSectionAbove" => ("win.section-above", sym.clone()),
-            "remove" => ("win.remove-symbol", sym.clone()),
-            _ => return None,
-        })
+    let sym = &st.lists.current().symbols[index];
+    let (ask, about) = match watchlist::section(sym) {
+        Some(sec) => (json!({"menu": "section", "section": sec, "collapsed": collapsed()}), json!({"section": sec})),
+        None => (json!({"menu": "row", "symbol": sym, "drag": true, "prefs": crate::prefs::text()}), json!({"symbol": sym})),
     };
-    // The row's own contract is the stateful action's state, which the menu marks.
-    let current = items.as_array().into_iter().flatten().filter(|i| i["id"] == "contract").flat_map(|i| i["items"].as_array().cloned().unwrap_or_default())
-        .find(|c| c["checked"] == true).and_then(|c| c["id"].as_str().and_then(|id| target(id)).map(|t| t.1));
-    if let Some(cur) = current {
-        ROW_CONTRACT.with(|a| a.borrow().iter().for_each(|a| a.change_state(&cur.to_variant())));
-    }
-    core_menu(&items, &target)
+    list_menu(ui, "row-pick", &list_ui::menu(&st.lists, &ask)["items"], &about)
 }
 
-/// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a disabled item is greyed
-/// out (an action the window doesn't have: GTK greys out a whole action, not one item), a checked one is marked
-/// (stateful actions mark their own).
 /// Asks a core menu item's "confirm" question ({title, message, button}); `then` runs on the destructive answer.
 pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
@@ -395,13 +321,20 @@ pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
     d.present(Some(&ui.window));
 }
 
-pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, String)>) -> gio::Menu {
+/// A menu the core defines (menus.rs) as a GTK menu model: a separator starts a section, a titled group is one, a
+/// disabled item is greyed out (an action the window doesn't have: GTK greys out a whole action, not one item), a
+/// checked one is marked (stateful actions mark their own). `target`: an item's action and its target.
+pub fn core_menu(items: &Value, target: &dyn Fn(&Value) -> Option<(String, String)>) -> gio::Menu {
     let menu = gio::Menu::new();
     let mut sec = gio::Menu::new();
     for it in items.as_array().into_iter().flatten() {
         if it["separator"] == true {
             menu.append_section(None, &sec);
             sec = gio::Menu::new();
+            continue;
+        }
+        if let Some(title) = it["section"].as_str() {
+            menu.append_section(Some(title), &core_menu(&it["items"], target));
             continue;
         }
         let label = it["label"].as_str().unwrap_or("");
@@ -413,14 +346,14 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, S
             sec.append_submenu(Some(label), &core_menu(&it["items"], target));
             continue;
         }
-        let Some((action, arg)) = target(it["id"].as_str().unwrap_or("")) else { continue };
-        // Stateful actions (a row's contract, the shown list) mark their own item.
-        let label = if it["checked"] == true && !["win.row-contract", "win.select-list", "win.layout-select", "win.layout-include-symbol"].contains(&action) { format!("✓ {label}") } else { label.to_string() };
+        let Some((action, arg)) = target(it) else { continue };
+        let marks = ["win.row-pick", "win.list-pick", "win.chart-contract", "win.layout-select", "win.layout-include-symbol"].contains(&action.as_str());
+        let label = if it["checked"] == true && !marks { format!("✓ {label}") } else { label.to_string() };
         let i = gio::MenuItem::new(Some(&label), None);
         if arg.is_empty() {
-            i.set_detailed_action(action);
+            i.set_detailed_action(&action);
         } else {
-            i.set_action_and_target_value(Some(action), Some(&arg.to_variant()));
+            i.set_action_and_target_value(Some(&action), Some(&arg.to_variant()));
         }
         sec.append_item(&i);
     }
@@ -428,52 +361,27 @@ pub fn core_menu(items: &Value, target: &dyn Fn(&str) -> Option<(&'static str, S
     menu
 }
 
-thread_local! {
-    /// Each window's "row-contract" action: a row's menu sets their state to the row's own contract, which it marks.
-    static ROW_CONTRACT: RefCell<Vec<gio::SimpleAction>> = const { RefCell::new(Vec::new()) };
+/// The toolbar's contract menu for the chart's symbol, its own contract marked; None for anything but a future with others.
+pub fn contract_menu(state: &Shared, ui: &Rc<Ui>, symbol: &str) -> Option<gio::Menu> {
+    let items = list_ui::menu(&state.borrow().lists, &json!({"menu": "contract", "symbol": symbol}))["items"].clone();
+    let to = |it: &Value| it["id"].as_str().unwrap_or("").trim_start_matches("contract:").to_string();
+    let on = items.as_array()?.iter().find(|i| i["checked"] == true).map(to);
+    if let Some(a) = ui.actions.lookup_action("chart-contract") {
+        a.change_state(&on.unwrap_or_default().to_variant());
+    }
+    items.as_array().filter(|i| !i.is_empty())?;
+    Some(core_menu(&items, &|it| Some(("win.chart-contract".into(), to(it)))))
 }
 
-/// A future's contract menu (the core's `contract_choices`): the front, next and third month, then the dated
-/// contracts, each activating `action` with `target(symbol)`; with it, the target of the symbol's own contract (the
-/// action's state, so the menu marks it). None for anything that isn't a future with other contracts.
-pub fn contract_menu(symbol: &str, action: &str, target: impl Fn(&str) -> String) -> Option<(gio::Menu, String)> {
-    let choices = chartizer_core::futures::contract_choices(symbol, chartizer_core::names::now());
-    if choices.is_empty() {
-        return None;
-    }
-    let menu = gio::Menu::new();
-    for continuous in [true, false] {
-        let sec = gio::Menu::new();
-        for c in choices.iter().filter(|c| c.continuous == continuous) {
-            let detail = c.detail.as_ref().map(|d| format!(" · {d}")).unwrap_or_default();
-            let i = gio::MenuItem::new(Some(&format!("{}{detail} ({})", c.label, c.symbol)), None);
-            i.set_action_and_target_value(Some(action), Some(&target(&c.symbol).to_variant()));
-            sec.append_item(&i);
-        }
-        menu.append_section(None, &sec);
-    }
-    let current = choices.iter().find(|c| c.current).map(|c| target(&c.symbol)).unwrap_or_default();
-    Some((menu, current))
-}
-
-
-pub fn open_row_menu(state: &Shared, row: &gtk::ListBoxRow, index: usize, x: f64, y: f64) {
-    let pop = gtk::PopoverMenu::from_model(Some(&row_menu(state, index)));
-    pop.set_parent(row);
-    pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    pop.set_has_arrow(false);
-    pop.connect_closed(|p| {
-        let p = p.clone();
-        glib::idle_add_local_once(move || p.unparent());
-    });
-    pop.popup();
+pub fn open_row_menu(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: usize, x: f64, y: f64) {
+    popup_menu(row, &row_menu(state, ui, index), x, y);
 }
 
 /// Right-click / long-press menu and drag-to-reorder for one row.
 pub fn decorate_row(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: usize) {
     let open = {
-        let (state, row2) = (state.clone(), row.clone());
-        move |x: f64, y: f64| open_row_menu(&state, &row2, index, x, y)
+        let (state, ui, row2) = (state.clone(), ui.clone(), row.clone());
+        move |x: f64, y: f64| open_row_menu(&state, &ui, &row2, index, x, y)
     };
     let right = gtk::GestureClick::builder().button(3).build();
     {
@@ -527,13 +435,11 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     {
         let (state, sections) = (state.clone(), sections.clone());
         pop.connect_show(move |_| {
-            let secs = state.borrow().lists.current().sections();
-            let mut items: Vec<String> = secs.iter().map(|s| chartizer_core::words::named("inNamed", &chartizer_core::menus::section_title(s))).collect();
-            items.push(crate::w("atTheEnd").into());
-            let refs: Vec<&str> = items.iter().map(String::as_str).collect();
-            sections.set_model(Some(&gtk::StringList::new(&refs)));
+            let v = list_ui::view(&state.borrow().lists, &[], false);
+            let labels: Vec<&str> = v["places"].as_array().into_iter().flatten().filter_map(|p| p["label"].as_str()).collect();
+            sections.set_model(Some(&gtk::StringList::new(&labels)));
             sections.set_selected(0);
-            sections.set_visible(!secs.is_empty());
+            sections.set_visible(labels.len() > 1);
         });
     }
     let go = {
@@ -543,8 +449,7 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
             if sym.trim().is_empty() {
                 return;
             }
-            let secs = state.borrow().lists.current().sections();
-            let sec = secs.get(sections.selected() as usize).cloned();
+            let sec = list_ui::view(&state.borrow().lists, &[], false)["places"][sections.selected() as usize]["section"].clone();
             edit(&state, &ui, json!({"op":"add","symbol":sym,"section":sec}));
             entry.set_text("");
             pop.popdown();

@@ -57,7 +57,6 @@ enum Defaults {
     /// Local AI control server for the chartizer-mcp bridge (Control.swift). Off until the user turns it on.
     static let aiControl = b("aiControl")
     /// Magnet mode for drawing (snap to high/low/open/close); ⌘ flips it while held.
-    static let magnetMode = b("magnetMode")
     /// Chart theme (Theme.swift): Paper is black and white candles on white.
     static let chartTheme = s("chartTheme")
     /// Appearance: follow the system's light / dark mode, with a chart theme for each.

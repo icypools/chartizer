@@ -4,7 +4,6 @@
 
 use crate::{Shared, Ui};
 use adw::prelude::*;
-use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,10 +18,14 @@ pub fn view() -> Value {
     chartizer_core::flags::view(&crate::prefs::text())
 }
 
-/// One edit (flags.rs `edit`), saved; the list redraws. The core's message when it is refused.
+/// One edit (flags.rs `edit`), saved; the list redraws. The core's message when it is refused. Keeps the color set as
+/// the one Alt+Return flags with.
 pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
     match chartizer_core::flags::edit(&crate::prefs::text(), &op) {
         Ok(t) => {
+            if let (Some("set"), Some(c)) = (op["op"].as_str(), op["color"].as_str()) {
+                LAST.with(|l| *l.borrow_mut() = c.to_string());
+            }
             crate::prefs::take_text(Some(&t));
             crate::fill_list(state, ui);
             None
@@ -34,10 +37,7 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
 /// Alt+Return: flags with the color used last, or removes the flag.
 pub fn toggle(state: &Shared, ui: &Rc<Ui>, symbol: &str) {
     let last = LAST.with(|l| l.borrow().clone());
-    if edit(state, ui, json!({"op": "toggle", "symbol": symbol, "color": last})).is_some() {
-        LAST.with(|l| *l.borrow_mut() = "red".into());
-        edit(state, ui, json!({"op": "toggle", "symbol": symbol}));
-    }
+    edit(state, ui, json!({"op": "toggle", "symbol": symbol, "color": last}));
 }
 
 /// The marker a flagged row starts with: a 3 px bar in the flag's color.
@@ -52,33 +52,8 @@ pub fn marker(hex: &str) -> gtk::DrawingArea {
     a
 }
 
-pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
-    let str_ty = Some(glib::VariantTy::STRING);
-    let add = |name: &str, ty: Option<&glib::VariantTy>, f: Box<dyn Fn(&Shared, &Rc<Ui>, Option<&glib::Variant>)>| {
-        let a = gio::SimpleAction::new(name, ty);
-        let (state, ui2) = (state.clone(), ui.clone());
-        a.connect_activate(move |_, v| f(&state, &ui2, v));
-        ui.window.add_action(&a);
-    };
-    let s = |v: Option<&glib::Variant>| v.and_then(|v| v.get::<String>()).unwrap_or_default();
-    add("flag", str_ty, Box::new(move |st, ui, v| {
-        let t = s(v);
-        if let Some((sym, color)) = t.split_once('\n') {
-            LAST.with(|l| *l.borrow_mut() = color.to_string());
-            edit(st, ui, json!({"op": "set", "symbol": sym, "color": color}));
-        }
-    }));
-    add("unflag", str_ty, Box::new(move |st, ui, v| {
-        edit(st, ui, json!({"op": "clear", "symbol": s(v)}));
-    }));
-    add("unflag-all", None, Box::new(|st, ui, _| {
-        edit(st, ui, json!({"op": "clearAll"}));
-    }));
-    add("flag-colors", None, Box::new(|st, ui, _| colors_dialog(st, ui)));
-}
-
 /// The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.
-fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
+pub fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
     let dialog = adw::Dialog::builder().title(crate::w("flagColors")).content_width(320).build();
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
     let tv = adw::ToolbarView::new();
@@ -102,13 +77,11 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             }
             let v = view();
             let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
-            let mut added = 0;
             for c in v["colors"].as_array().into_iter().flatten() {
                 let (id, name, hex) = (c["id"].as_str().unwrap_or("").to_string(), c["name"].as_str().unwrap_or(""), c["hex"].as_str().unwrap_or("#888888"));
                 let row = adw::ActionRow::builder().title(name).build();
                 row.add_prefix(&marker(hex));
                 if c["custom"] == true {
-                    added += 1;
                     let b = gtk::Button::builder().icon_name("list-remove-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(crate::w("flagRemoveHelp")).build();
                     let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
                     b.connect_clicked(move |_| {
@@ -120,12 +93,13 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
                 list.append(&row);
             }
             body.append(&list);
-            let pick = Rc::new(RefCell::new("#FFD600".to_string()));
+            let first = v["newColor"].as_str().unwrap_or("").to_string();
+            let pick = Rc::new(RefCell::new(first.clone()));
             let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
             hb.append(&gtk::Label::builder().label(crate::w("newColor")).hexpand(true).xalign(0.0).build());
             {
                 let pick = pick.clone();
-                hb.append(&crate::settings::color_button("#FFD600", move |h| *pick.borrow_mut() = h));
+                hb.append(&crate::settings::color_button(&first, move |h| *pick.borrow_mut() = h));
             }
             let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addColorHelp")).build();
             let err = gtk::Label::builder().xalign(0.0).visible(false).wrap(true).css_classes(["error", "caption"]).build();
@@ -142,14 +116,11 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             hb.append(&add);
             body.append(&hb);
             body.append(&err);
-            let reset = gtk::Button::builder().label(crate::w("resetToDefaults")).sensitive(added > 0).halign(gtk::Align::Start).tooltip_text(crate::w("flagResetHelp")).build();
+            let reset = gtk::Button::builder().label(crate::w("resetToDefaults")).sensitive(v["canReset"] == true).halign(gtk::Align::Start).tooltip_text(crate::w("flagResetHelp")).build();
             {
                 let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
                 reset.connect_clicked(move |_| {
-                    let v = view();
-                    for c in v["colors"].as_array().into_iter().flatten().filter(|c| c["custom"] == true) {
-                        edit(&state, &ui, json!({"op": "removeColor", "color": c["id"]}));
-                    }
+                    edit(&state, &ui, json!({"op": "resetColors"}));
                     run();
                 });
             }

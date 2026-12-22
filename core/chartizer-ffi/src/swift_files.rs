@@ -7,7 +7,7 @@ use crate::swift_call::{st, R};
 use chartizer_core::layouts as ly;
 use chartizer_core::sync;
 use chartizer_core::theme;
-use chartizer_core::watchlist::{self as wl, Lists, Watchlist};
+use chartizer_core::watchlist::{self as wl, Lists};
 use serde_json::{json, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
@@ -15,7 +15,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 }
 
 const FNS: &[&str] = &[
-    "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncFiles",
+    "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
     "flags", "flagEdit", "tfEdit", "tfView",
@@ -99,15 +99,9 @@ fn run(f: &str, v: &Value) -> R {
         "wlSave" => Lists::from_json(v).ok_or_else(|| "lists".to_string()).map(|l| json!({"text": wl::file_text(&l.lists, l.selected.as_deref())})),
         "wlDefaults" => Ok(Lists { lists: wl::defaults(wl::swift_uuid(st(&v["id"])).unwrap_or_else(wl::new_id)), selected: None }.to_json()),
         "wlApply" => Lists::from_json(v).ok_or_else(|| "lists".to_string()).map(|mut l| {
-            let shown = l.apply(&v["op"]);
-            let mut out = l.to_json();
-            out["symbol"] = json!(shown);
-            out
+            l.apply(&v["op"]);
+            l.to_json()
         }),
-        "wlSections" => {
-            let w = Watchlist { id: String::new(), name: String::new(), symbols: strings(&v["symbols"]) };
-            Ok(json!({"sections": w.sections(), "of": v["of"].as_str().map(|s| w.section_of(s))}))
-        }
         "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|(n, lo)| json!([n, lo])).collect::<Vec<_>>()})),
         // A window's edit or read (window.rs `Window::call`) on the Apple apps' charts, saved setups in `cells`; what the
         // app decodes comes back as text.

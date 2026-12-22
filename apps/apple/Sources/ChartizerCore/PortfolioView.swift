@@ -406,6 +406,7 @@ private struct HoldingRow: View {
 
 /// A symbol text field with the app's search as you type: matches drop down under it; pick one or keep typing.
 struct SymbolField: View {
+    @Environment(Store.self) private var store
     @Binding var text: String
     var prompt = W("symbol")
     @StateVar private var search = SymbolSearch()
@@ -430,7 +431,7 @@ struct SymbolField: View {
                     ForEach(search.hits.prefix(5)) { h in
                         Button { choose(h) } label: {
                             HStack(spacing: 6) {
-                                Text(SymbolMap.display(h.symbol)).fontWeight(.medium)
+                                Text(h.display).fontWeight(.medium)
                                 Text(h.name).foregroundStyle(.secondary).lineLimit(1)
                                 Spacer(minLength: 4)
                                 Text(h.exchange).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
@@ -448,7 +449,7 @@ struct SymbolField: View {
         .task(id: text) {
             let q = text.trimmingCharacters(in: .whitespaces)
             guard focused, q.count >= 1, q.uppercased() != picked else { search.clear(); return }
-            await search.run(q)
+            await search.run(q, store)
         }
         .onChange(of: focused) { _, f in if !f { search.clear() } }
     }

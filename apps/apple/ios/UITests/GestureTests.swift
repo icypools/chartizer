@@ -97,7 +97,7 @@ final class GestureTests: XCTestCase {
         tapMenuItem("Rename…")
         replaceAlertText("Benchmarks")
         shot("rename section alert")
-        app.alerts.buttons["Rename"].tap()
+        app.alerts.buttons["Save"].tap()
         wait("the renamed section") { _ in self.sections().keys.contains { $0.uppercased() == "BENCHMARKS" } }
 
         let spy = element(app.buttons, labelStarts: "SPY")
@@ -114,7 +114,7 @@ final class GestureTests: XCTestCase {
         more.tap()
         tapMenuItem("Rename", prefix: true)
         replaceAlertText("Core")
-        app.alerts.buttons["Rename"].tap()
+        app.alerts.buttons["Save"].tap()
         wait("the renamed list") { ($0["list"] as? String) == "Core" }
         shot("after renames and move")
     }

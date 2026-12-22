@@ -261,13 +261,10 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
             None => bar.badge.set_visible(false),
         }
         // A future: its contract menu beside the symbol, the chart's own contract marked.
-        let contracts = lists::contract_menu(&symbol, "win.chart-contract", |c| c.to_string());
+        let contracts = lists::contract_menu(state, ui, &symbol);
         bar.contract.set_visible(contracts.is_some());
-        if let Some((menu, current)) = contracts {
-            if let Some(a) = ui.actions.lookup_action("chart-contract") {
-                a.change_state(&current.to_variant());
-            }
-            bar.contract.set_menu_model(Some(&menu));
+        if contracts.is_some() {
+            bar.contract.set_menu_model(contracts.as_ref());
         }
         // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
         // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).

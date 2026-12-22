@@ -15,45 +15,59 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun search(q: String, wl: String, online: Boolean): List<JSONObject> =
-    (Core.take(Core.lib.cz_search(q, wl, if (online) 1 else 0)) ?: "[]").let { s -> JSONArray(s).let { a -> List(a.length()) { a.getJSONObject(it) } } }
+/** What a search shows (list_ui.rs `search_view`), with its text as "q": the local matches at once, the online ones after
+ *  a pause in typing ("done"). `panel`: a panel's symbol switcher, which lists the shown watchlist before typing. */
+@Composable
+fun searchView(model: ChartModel, query: String, panel: Boolean = false): JSONObject {
+    var view by remember { mutableStateOf(JSONObject()) }
+    LaunchedEffect(query) {
+        fun ask(online: Boolean) = model.listCall("searchView", JSONObject().put("q", query).put("panel", panel).put("online", online).put("platform", "android")).put("q", query)
+        val local = ask(false)
+        view = local
+        if (query.isBlank()) return@LaunchedEffect
+        Ci.delay(local.optLong("pauseMs"))
+        view = Ci.io { ask(true) }.put("done", true)
+    }
+    return view
+}
+
+/** The symbol the keyboard's search key opens for `q`; the first row of `view` counts when it is for that very text. */
+fun ChartModel.searchChoice(q: String, view: JSONObject): String? {
+    val picked = view.optJSONArray("hits")?.optJSONObject(view.optInt("pick"))?.takeIf { view.optString("q") == q }?.optString("symbol")
+    return listCall("searchChoice", JSONObject().put("q", q).put("picked", picked)).optString("symbol").takeIf { it.isNotEmpty() && it != "null" }
+}
 
 /**
- * Symbol search results under the field (Store.searchSymbols): built-in instruments and the watchlists at once, then
- * Yahoo's search. A tap opens the chart (`onDone(symbol)`); the buttons add to the watchlist or compare.
+ * Symbol search results under the field: a tap opens the chart (`onDone(symbol)`); the buttons add to a watchlist or
+ * compare. `onView`: what shows, for the search key.
  */
 @Composable
-fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Modifier = Modifier, onFirst: (String?) -> Unit = {}, onDone: (String?) -> Unit) {
+fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Modifier = Modifier, onView: (JSONObject) -> Unit, onDone: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
-    var hits by remember { mutableStateOf(listOf<JSONObject>()) }
-    var searching by remember { mutableStateOf(true) }
-    LaunchedEffect(query) {
-        val wl = model.allWatchlistSymbols()
-        hits = search(query, wl, false)
-        searching = true
-        Ci.delay(200)
-        hits = Ci.io { search(query, wl, true) }
-        searching = false
-    }
-    LaunchedEffect(hits) { onFirst(hits.firstOrNull()?.getString("symbol")) }
+    val view = searchView(model, query)
+    val hits = remember(view) { view.optJSONArray("hits").objects() }
+    val searching = !view.optBoolean("done")
+    LaunchedEffect(view) { onView(view) }
     // New results are read from the top (the list would otherwise stay on the row it had, with better hits above it).
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(hits) { list.scrollToItem(0) }
     ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(max = 480.dp)) {
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (hits.isEmpty() && !searching) {
-            Text(w("noMatches"), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            Text(view.optString("status"), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
         LazyColumn(state = list) {
+            view.optJSONObject("formula")?.let { f ->
+                item {
+                    ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.clickable { onDone(f.optString("symbol")) },
+                        headlineContent = { Text(f.optString("label"), fontWeight = FontWeight.SemiBold) }, supportingContent = { Text(f.optString("hint")) })
+                }
+            }
             items(hits, key = { it.getString("symbol") }) { h ->
                 val sym = h.getString("symbol")
-                val inList = model.rows.any { !it.section && it.symbol.equals(sym, ignoreCase = true) }
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { onDone(sym) },
@@ -65,13 +79,26 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                         }
                     },
                     supportingContent = {
-                        Text(listOf(h.optString("exchange"), h.optString("kind")).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        Column {
+                            Text(h.optString("where"), style = MaterialTheme.typography.bodySmall)
+                            h.optString("lists").takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
                     },
                     trailingContent = {
                         Row {
-                            var added by remember { mutableStateOf(inList) }
-                            IconButton(enabled = !added, onClick = { model.editList(JSONObject().put("op", "add").put("symbol", sym)); added = true }) {
-                                Icon(if (added) Icons.Filled.CheckCircle else Icons.Filled.Add, if (added) w("inTheWatchlist") else w("addToTheWatchlist"))
+                            // The +: a place in the shown list, or another list; a check once it is in.
+                            val add = remember(model.listView, sym) { model.listCall("listMenu", JSONObject().put("menu", "add").put("symbol", sym)) }
+                            var adding by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(enabled = !add.optBoolean("inList"), onClick = { adding = true }) {
+                                    Icon(if (add.optBoolean("inList")) Icons.Filled.CheckCircle else Icons.Filled.Add, add.optString("tip"))
+                                }
+                                DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
+                                    CoreMenuItems(add.optJSONArray("items") ?: JSONArray(), close = { adding = false }, run = { id ->
+                                        model.runListItem(id, JSONObject().put("symbol", sym), scope, open = {})
+                                        onDone(null)
+                                    })
+                                }
                             }
                             IconButton(onClick = { model.addCompare(sym, demo, scope); onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
                         }

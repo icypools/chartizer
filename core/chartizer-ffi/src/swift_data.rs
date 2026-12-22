@@ -116,12 +116,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let out = json!({ "quotes": q.iter().map(|(s, q)| (s.clone(), quote_json(q))).collect::<Map<_, _>>() });
             Ok(route_reply(out, r))
         }
-        // Symbol search (blocks when "online"): `{"q", "watchlist", "online"}` → `{"hits": [{symbol, display, name, exchange, kind}]}`.
-        "search" => {
-            let wl: Vec<String> = v["watchlist"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-            let hits = chartizer_data::search(st(&v["q"]), &wl, v["online"] == true);
-            Ok(json!({ "hits": hits.iter().map(|h| h.to_json()).collect::<Vec<_>>() }))
-        }
         _ => return crate::swift_crypto::dispatch(f, v),
     })
 }

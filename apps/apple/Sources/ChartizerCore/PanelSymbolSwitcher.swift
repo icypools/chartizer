@@ -36,9 +36,6 @@ struct PanelSymbolSearch: View {
     let pick: (String) -> Void
     @StateVar private var text = ""
     @StateVar private var search = SymbolSearch()
-    /// The arrow keys' row while the watchlist shows (nothing typed).
-    @StateVar private var listed = 0
-    private var sel: Int { text.isEmpty ? listed : search.pick }
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -50,27 +47,27 @@ struct PanelSymbolSearch: View {
                 .textInputAutocapitalization(.characters)
                 #endif
                 .focused($focused)
-                .onSubmit { if rows.indices.contains(sel) { pick(rows[sel].symbol) } else if !text.isEmpty { pick(text) } }
-                .onKeyPress(.downArrow) { move(1); return .handled }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-            if text.isEmpty {
+                .onSubmit { if let s = search.choice(text, store) { pick(s) } }
+                .onKeyPress(.downArrow) { search.move(1); return .handled }
+                .onKeyPress(.upArrow) { search.move(-1); return .handled }
+            if !search.caption.isEmpty {
                 // Before typing: the current watchlist, for one-click hops between its companies.
-                Text(store.currentList?.name ?? W("watchlist")).font(.caption).foregroundStyle(.secondary)
+                Text(search.caption).font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { k, h in
+                    ForEach(Array(search.hits.enumerated()), id: \.element.id) { k, h in
                         Button { pick(h.symbol) } label: {
                             HStack(spacing: 8) {
                                 TickerLogo(symbol: h.symbol)
-                                Text(SymbolMap.display(h.symbol)).fontWeight(.semibold).lineLimit(1)
+                                Text(h.display).fontWeight(.semibold).lineLimit(1)
                                 Text(h.name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                                 Spacer(minLength: 4)
                                 if h.symbol == current { Image(systemName: "checkmark").foregroundStyle(.secondary) }
                             }
                             .padding(.horizontal, 8).padding(.vertical, 5)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Capsule().fill(k == sel ? Color.accentColor.opacity(0.22) : .clear))
+                            .background(Capsule().fill(k == search.pick ? Color.accentColor.opacity(0.22) : .clear))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -82,17 +79,6 @@ struct PanelSymbolSearch: View {
         .padding(12)
         .frame(width: 380)
         .onAppear { focused = true }
-        .task(id: text) { listed = 0; await search.run(text, in: store.watchlists.flatMap(\.symbols)) }
-    }
-
-    private func move(_ step: Int) {
-        if text.isEmpty { listed = min(max(listed + step, 0), max(rows.count - 1, 0)) } else { search.move(step) }
-    }
-
-    private var rows: [SearchHit] {
-        guard text.isEmpty else { return search.hits }
-        return (store.currentList?.symbols ?? []).filter { !Watchlist.isHeader($0) }.map { s in
-            SearchHit(symbol: s, name: SymbolInfo.of(s).name, exchange: "", kind: "")
-        }
+        .task(id: text) { await search.run(text, store, panel: true) }
     }
 }

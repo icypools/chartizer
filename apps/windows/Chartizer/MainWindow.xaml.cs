@@ -23,8 +23,6 @@ public sealed class Row : INotifyPropertyChanged
     public string Symbol { get; init; } = "";
     public string Name { get; init; } = "";
     public bool IsSection { get; init; }
-    /// <summary>A collapsed section's header.</summary>
-    public bool Folded { get; init; }
     /// <summary>Position in the list's symbols (sections included), for move operations.</summary>
     public int Index { get; init; }
     public Style NameStyle => (Style)Application.Current.Resources[IsSection ? "CaptionTextBlockStyle" : "BodyStrongTextBlockStyle"];
@@ -229,27 +227,24 @@ public sealed partial class MainWindow : Window
     /// <summary>Rebuilds the rows and the list picker from watchlistJson.</summary>
     private void ShowWatchlist()
     {
-        using var doc = JsonDocument.Parse(watchlistJson);
-        var lists = doc.RootElement.GetProperty("watchlists");
-        var selected = doc.RootElement.TryGetProperty("selectedListID", out var s) ? s.GetString() : null;
-        var list = lists.EnumerateArray().FirstOrDefault(l => l.GetProperty("id").GetString() == selected);
-        if (list.ValueKind == JsonValueKind.Undefined) list = lists[0];
-        CurrentListId = list.GetProperty("id").GetString() ?? "";
-        CurrentListName = list.GetProperty("name").GetString() ?? "";
-        ListNames = lists.EnumerateArray().Select(l => (l.GetProperty("id").GetString() ?? "", l.GetProperty("name").GetString() ?? "")).ToList();
+        // The core's view (list_ui.rs): every section header, and the tickers outside collapsed ones (Index stays the
+        // position in the full list).
+        listView = ListCall("listView", new JsonObject { ["collapsed"] = CollapsedSections().DeepClone() });
+        CurrentListId = (string?)listView?["id"] ?? "";
+        CurrentListName = (string?)listView?["name"] ?? "";
+        ListNames = (listView?["lists"] as JsonArray ?? new()).Select(l => ((string?)l!["id"] ?? "", (string?)l["name"] ?? "")).ToList();
         rows.Clear();
-        // The core's rows (watchlist.rs `shown_rows`): every section header, and the tickers outside collapsed ones
-        // (Index stays the position in the full list).
-        var all = JsonNode.Parse(list.GetProperty("symbols").GetRawText())!.AsArray();
-        listCount = all.Count;
-        var shown = Call(new JsonObject { ["fn"] = "watchRows", ["symbols"] = all, ["list"] = CurrentListId, ["collapsed"] = CollapsedSections() });
-        foreach (var r in shown?["rows"] as JsonArray ?? new())
+        foreach (var r in listView?["rows"] as JsonArray ?? new())
         {
-            var (sym, index) = ((string?)r!["symbol"] ?? "", (int)r["index"]!);
+            var (sym, index, folded) = ((string?)r!["symbol"] ?? "", (int)r["index"]!, (bool?)r["collapsed"] == true);
             rows.Add((string?)r["section"] is { } section
-                ? new Row { Symbol = sym, Name = section, IsSection = true, Index = index, Folded = (bool?)r["collapsed"] == true, Logo = Chevron((bool?)r["collapsed"] == true) }
-                : new Row { Symbol = sym, Name = Native.Display(sym), Index = index, Logo = Logo(sym) });
+                ? new Row { Symbol = sym, Name = section, IsSection = true, Index = index, Logo = Chevron(folded) }
+                : new Row { Symbol = sym, Name = (string?)r["display"] ?? sym, Index = index, Logo = Logo(sym) });
         }
+        // The Portfolios list follows the saved portfolios: its rows have a menu but don't move.
+        Watchlist.CanDragItems = Watchlist.CanReorderItems = (bool?)listView?["readOnly"] != true;
+        EmptyList.Visibility = (int?)listView?["count"] == 0 ? Visibility.Visible : Visibility.Collapsed;
+        (EmptyTitle.Text, EmptyText.Text) = ((string?)listView?["emptyTitle"] ?? "", (string?)listView?["emptyText"] ?? "");
         ListButton.Content = CurrentListName;
         BuildListStrip();
         FillQuotes(null);
@@ -502,10 +497,10 @@ public sealed partial class MainWindow : Window
 
     private void SymbolBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        // A chosen hit, else the first one, else the text as typed (formulas too).
+        // A chosen hit, else the core's rule: a formula as typed, the first row, the text's own first match, the text.
         var s = args.ChosenSuggestion is Grid { Tag: Hit h } ? h.Symbol
-            : (sender.ItemsSource as List<Grid>)?.FirstOrDefault()?.Tag is Hit first ? first.Symbol : args.QueryText.Trim();
-        if (s.Length == 0) return;
+            : SearchChoice(args.QueryText, (sender.ItemsSource as List<Grid>)?.FirstOrDefault()?.Tag as Hit, hitsQuery);
+        if (s == null || args.QueryText.Trim().Length == 0) return;
         LeaveSearch();
         Load(s, null);
     }

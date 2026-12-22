@@ -28,6 +28,7 @@ public sealed partial class MainWindow
     {
         var r = Call(new JsonObject { ["fn"] = "flagEdit", ["prefs"] = PrefsText(), ["op"] = op });
         if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("flagFailed");
+        if ((string?)op["op"] == "set") lastFlagColor = (string?)op["color"] ?? lastFlagColor;
         WritePrefs(text);
         foreach (var w in OpenWindows) w.ApplyFlags();
         return null;
@@ -44,11 +45,7 @@ public sealed partial class MainWindow
             {
                 var alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
                 if (e.Key != VirtualKey.Enter || !alt || Watchlist.SelectedItem is not Row r || r.IsSection) return;
-                if (FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = r.Symbol, ["color"] = lastFlagColor }) is not null)
-                {
-                    lastFlagColor = "red";
-                    FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = r.Symbol });
-                }
+                FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = r.Symbol, ["color"] = lastFlagColor });
                 e.Handled = true;
             };
         }
@@ -71,8 +68,8 @@ public sealed partial class MainWindow
         void Fill()
         {
             list.Children.Clear();
-            var added = 0;
-            foreach (var c in FlagsView()?["colors"] as JsonArray ?? new JsonArray())
+            var view = FlagsView();
+            foreach (var c in view?["colors"] as JsonArray ?? new JsonArray())
             {
                 var id = (string?)c?["id"] ?? "";
                 var row = new Grid { ColumnSpacing = 8 };
@@ -85,7 +82,6 @@ public sealed partial class MainWindow
                 row.Children.Add(name);
                 if ((bool?)c?["custom"] == true)
                 {
-                    added++;
                     var rm = new Button { Content = new FontIcon { Glyph = "\uE738", FontSize = 12 }, Padding = new Thickness(6, 2, 6, 2) };
                     ToolTipService.SetToolTip(rm, W("flagRemoveHelp"));
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(rm, W("removeNamed", id));
@@ -95,10 +91,10 @@ public sealed partial class MainWindow
                 }
                 list.Children.Add(row);
             }
-            reset.IsEnabled = added > 0;
+            reset.IsEnabled = (bool?)view?["canReset"] == true;
         }
         Fill();
-        var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = Hex("#FFD600") };
+        var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = Hex((string?)FlagsView()?["newColor"]) };
         var add = new Button { Content = W("addColor") };
         add.Click += (_, _) =>
         {
@@ -109,8 +105,7 @@ public sealed partial class MainWindow
         };
         reset.Click += (_, _) =>
         {
-            foreach (var c in (FlagsView()?["colors"] as JsonArray ?? new JsonArray()).Where(c => (bool?)c?["custom"] == true).ToList())
-                FlagEdit(new JsonObject { ["op"] = "removeColor", ["color"] = (string?)c?["id"] });
+            FlagEdit(new JsonObject { ["op"] = "resetColors" });
             Fill();
         };
         panel.Children.Add(list);

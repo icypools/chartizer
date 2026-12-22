@@ -128,7 +128,8 @@ Where each platform stands: [parity.md](parity.md).
 - The watchlists menu (the Mac's ⋯ beside the list's name, the phones' ⋯, the Linux and Windows title button) and a
   list tab's menu (right-click, long-press) are the core's too: Add Section…, the lists to pick from, New Watchlist…,
   Rename Watchlist…, Delete This Watchlist; a tab's Move Left, Move Right, Rename…, Delete. Deleting a list asks
-  first everywhere
+  first everywhere. Right-click below the rows on the desktops: Add Symbol…, Add Section…, New Watchlist…, Rename
+  Watchlist…. A new symbol goes to the section picked or the end, and an empty list says how to fill it
 - A future is one row under its contract symbol: USOIL, UKOIL, SILVER or WHEAT, typed or in a saved list, shows as
   CL1!, BZ1!, SI1! or ZW1! (its flag too); the old names still find it in search. A name that is also a listed
   ticker is the ticker: GOLD is Gold.com's stock and CORN Teucrium's corn ETF (a list or flag saved before
@@ -136,9 +137,10 @@ Where each platform stands: [parity.md](parity.md).
 - Watchlist: the chart's symbol has the app's soft capsule highlight; clicking a row never scrolls the list, and a
   symbol picked elsewhere (typed, searched, from MCP) is scrolled into view only when it's off-screen; ↑ / ↓ step
   through the symbols. Removing a row from the keyboard takes ⌘⌫ (a plain Delete doesn't).
-- Symbol search: each result has + (add to the watchlist, into a section, or to another list; a check when it's
-  already there) and the compare button (the toolbar's ⊕). Return opens the top result (or the row you moved to with ↑↓), ⌘Return compares, ⌥Return adds. Symbols
-  already in a watchlist show their name and a list icon. `open_panel` with `search` takes a `query`.
+- Symbol search (its rows, menus, texts and what Return opens are the core's, list_ui.rs): each result has + (a section
+  or the end of the shown list, which opens it too, or another list; a check when it's already there) and the compare
+  button (the toolbar's ⊕). A typed formula is charted as it is. Return opens the top result (or the row you moved to with ↑↓), ⌘Return compares, ⌥Return adds. Symbols
+  already in a watchlist say which ones. `open_panel` with `search` takes a `query`.
 
 ## Data
 

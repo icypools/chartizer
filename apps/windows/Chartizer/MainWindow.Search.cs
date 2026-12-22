@@ -14,6 +14,8 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private int searchToken;
+    /// <summary>The text the shown results are for.</summary>
+    private string hitsQuery = "";
 
     public sealed class Hit
     {
@@ -21,21 +23,28 @@ public sealed partial class MainWindow
         public string Display { get; init; } = "";
         public string Name { get; init; } = "";
         public string Where { get; init; } = "";
+        /// <summary>"In your watchlists: Tech", empty when in none.</summary>
+        public string Lists { get; init; } = "";
         public override string ToString() => Display;
     }
 
-    private string WatchlistSymbolsJson()
+    /// <summary>What a search shows (list_ui.rs `search_view`); with "online" in <paramref name="q"/> it blocks on the network.</summary>
+    private Task<JsonNode?> SearchView(JsonObject q)
     {
-        var all = JsonNode.Parse(watchlistJson)?["watchlists"]?.AsArray() ?? new JsonArray();
-        return JsonSerializer.Serialize(all.SelectMany(w => w?["symbols"]?.AsArray() ?? new JsonArray()).Select(s => (string?)s ?? "").Distinct());
+        (q["fn"], q["file"], q["platform"]) = ("searchView", watchlistJson, "windows");
+        return (bool?)q["online"] == true ? Ci.Run(() => Call(q)) : Task.FromResult(Call(q));
     }
 
-    private static List<Hit> Hits(string json) =>
-        (JsonNode.Parse(json)?.AsArray() ?? new JsonArray()).Select(h => new Hit
+    private static List<Hit> Hits(JsonNode? view) =>
+        (view?["hits"] as JsonArray ?? new()).Select(h => new Hit
         {
             Symbol = (string?)h!["symbol"] ?? "", Display = (string?)h["display"] ?? "", Name = (string?)h["name"] ?? "",
-            Where = string.Join(" · ", new[] { (string?)h["exchange"], (string?)h["kind"] }.Where(x => !string.IsNullOrEmpty(x))),
+            Where = (string?)h["where"] ?? "", Lists = (string?)h["lists"] ?? "",
         }).ToList();
+
+    /// <summary>The symbol Enter opens for <paramref name="q"/>; <paramref name="picked"/> counts when it is a match of that very text.</summary>
+    private string? SearchChoice(string q, Hit? picked, string pickedFor) =>
+        (string?)ListCall("searchChoice", new JsonObject { ["q"] = q, ["picked"] = pickedFor == q.Trim() ? picked?.Symbol : null })?["symbol"];
 
     /// <summary>A result row (built in code: the list shows the elements themselves, each tagged with its hit).</summary>
     private Grid HitRow(Hit h)
@@ -44,7 +53,17 @@ public sealed partial class MainWindow
         foreach (var w in new[] { 90.0, -1, 0, 0, 0 })
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = w > 0 ? new GridLength(w) : w < 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         void Put(FrameworkElement e, int col) { Grid.SetColumn(e, col); g.Children.Add(e); }
-        Put(new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold }, 0);
+        var name = new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold };
+        if (h.Lists.Length > 0)
+        {
+            var listed = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            var mark = new FontIcon { Glyph = "\uE8FD", FontSize = 10, Foreground = Secondary };
+            ToolTipService.SetToolTip(mark, h.Lists);
+            listed.Children.Add(name);
+            listed.Children.Add(mark);
+            Put(listed, 0);
+        }
+        else Put(name, 0);
         Put(new TextBlock { Text = h.Name, TextTrimming = TextTrimming.CharacterEllipsis }, 1);
         // "🇯🇵 Tokyo · stock": the flag as its image (Windows draws flag emoji as letters), then the text.
         var where = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
@@ -56,25 +75,23 @@ public sealed partial class MainWindow
         }
         where.Children.Add(new TextBlock { Text = whereText, Opacity = 0.65, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
         Put(where, 2);
-        Button Small(string glyph, string tip, Action click)
+        Button Small(string glyph, string tip)
         {
             var b = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 12 }, Padding = new Thickness(6, 3, 6, 3), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
             ToolTipService.SetToolTip(b, tip);
-            b.Click += (_, _) => click();
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, tip);
             return b;
         }
-        var inList = JsonNode.Parse(watchlistJson)?["watchlists"]?.AsArray().FirstOrDefault(w => (string?)w?["id"] == CurrentListId)?["symbols"]?.AsArray()
-            .Any(x => (string?)x == h.Symbol.ToUpperInvariant()) == true;
-        Button? add = null;
-        add = Small(inList ? "\uE73E" : "\uE710", inList ? W("inTheWatchlist") : W("addToTheWatchlist"), () =>
-        {
-            Edit(Op("add", ("symbol", h.Symbol)));
-            add!.Content = new FontIcon { Glyph = "\uE73E", FontSize = 12 };
-            add.IsEnabled = false;
-        });
+        // The +: a section of the shown list or its end, or another list (list_ui.rs `add_menu`); a check once it is in.
+        var menu = ListCall("listMenu", new JsonObject { ["menu"] = "add", ["symbol"] = h.Symbol });
+        var inList = (bool?)menu?["inList"] == true;
+        var add = Small(inList ? "\uE73E" : "\uE710", (string?)menu?["tip"] ?? "");
         add.IsEnabled = !inList;
+        if (!inList) add.Flyout = CoreMenu(menu?["items"], id => RunWatchItem(id, new JsonObject { ["symbol"] = h.Symbol }));
         Put(add, 3);
-        Put(Small("\uE8A9", W("compareWithChart"), () => { AddCompare(h.Symbol); searchToken++; SymbolBox.Text = ""; SymbolBox.ItemsSource = null; }), 4);
+        var compare = Small("\uE8A9", W("compareWithChart"));
+        compare.Click += (_, _) => { AddCompare(h.Symbol); LeaveSearch(); };
+        Put(compare, 4);
         return g;
     }
 
@@ -118,9 +135,11 @@ public sealed partial class MainWindow
             var q = box.Text.Trim();
             var token = ++searchToken;
             if (q.Length == 0) { box.ItemsSource = null; return; }
-            var wl = WatchlistSymbolsJson();
-            box.ItemsSource = Hits(Native.Search(q, wl, false)).Select(HitRow).ToList();
-            var online = await Ci.Run(() => Native.Search(q, wl, true));
+            var local = await SearchView(new JsonObject { ["q"] = q });
+            (box.ItemsSource, hitsQuery) = (Hits(local).Select(HitRow).ToList(), q);
+            await Ci.Delay((int?)local?["pauseMs"] ?? 0);
+            if (token != searchToken) return;
+            var online = await SearchView(new JsonObject { ["q"] = q, ["online"] = true });
             if (token == searchToken) box.ItemsSource = Hits(online).Select(HitRow).ToList();
         };
         // Debug hook: CHARTIZER_SEARCH=text shows the results for it (CI screenshots).
@@ -131,9 +150,8 @@ public sealed partial class MainWindow
                 await Ci.Delay(1500);
                 SymbolBox.Text = q;
                 SymbolBox.Focus(FocusState.Programmatic);
-                var wl = WatchlistSymbolsJson();
-                var online = await Ci.Run(() => Native.Search(q, wl, true));
-                SymbolBox.ItemsSource = Hits(online).Select(HitRow).ToList();
+                var online = await SearchView(new JsonObject { ["q"] = q, ["online"] = true });
+                (SymbolBox.ItemsSource, hitsQuery) = (Hits(online).Select(HitRow).ToList(), q);
                 SymbolBox.IsSuggestionListOpen = true;
             };
         }

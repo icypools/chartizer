@@ -148,8 +148,12 @@
             <TextBlock Grid.Column="1" Text="{local:Word Key=last}" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
             <TextBlock Grid.Column="2" Text="{local:Word Key=changePercent}" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
         </Grid>
+        <StackPanel x:Name="EmptyList" Grid.Row="3" Visibility="Collapsed" VerticalAlignment="Center" Margin="24,0" Spacing="6" IsHitTestVisible="False">
+            <TextBlock x:Name="EmptyTitle" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="EmptyText" TextWrapping="Wrap" HorizontalTextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
         <ListView x:Name="Watchlist" Grid.Row="3" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Watchlist_ItemClick" Padding="4,0,4,8"
-                  CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                  Background="Transparent" RightTapped="Watchlist_RightTapped" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
                   DragItemsStarting="Watchlist_DragItemsStarting" DragItemsCompleted="Watchlist_DragItemsCompleted">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Row" xmlns:local="using:Chartizer">

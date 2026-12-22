@@ -1692,11 +1692,10 @@ impl Session {
         self.recompute();
     }
 
-    /// Moving averages and indicators on the current bars.
     /// Adds a compare symbol or formula; false when it is empty, the chart's own symbol or already there. The first
     /// compare switches the price scale to % (as on the Mac).
     pub fn add_compare(&mut self, sym: &str) -> bool {
-        let sym = sym.trim().to_uppercase();
+        let sym = crate::search::typed(sym);
         if sym.is_empty() || sym == self.symbol || self.compare_symbols.contains(&sym) {
             return false;
         }

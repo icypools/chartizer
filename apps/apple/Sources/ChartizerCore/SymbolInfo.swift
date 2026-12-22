@@ -115,8 +115,7 @@ struct SourceLabel: View {
         .task(id: "\(symbol)|\(store.feedVersion)|\(store.currentList?.symbols.count ?? 0)") {
             said = Self.text(symbol)
             guard SymbolInfo.of(symbol).sourceMenu else { return }
-            let a: [String: Any] = ["symbol": symbol, "inList": store.currentList?.symbols ?? [], "listId": store.currentList?.id.uuidString ?? ""]
-            items = await RustData.reply("feedMenu", a)?["items"] as? [[String: Any]] ?? []
+            items = await RustData.reply("feedMenu", store.aboutLists(["symbol": symbol]))?["items"] as? [[String: Any]] ?? []
             perpLine = nil
             while !Task.isCancelled {
                 guard let r = await RustData.reply("perpLine", ["symbol": symbol]), r["perp"] as? Bool == true else { break }
@@ -156,20 +155,16 @@ struct SourceLabel: View {
 
 // MARK: - Search
 
-struct SearchHit: Identifiable, Hashable {
-    let symbol: String; let name: String; let exchange: String; var kind: String = ""
+/// A row of a search (list_ui.rs `search_view`).
+struct SearchHit: Identifiable {
+    let symbol, display, name, exchange, kind: String
+    /// "In your watchlists: Tech", empty when in none.
+    let lists: String
     var id: String { symbol }
 
-    /// The core's search (chartizer_data::search): what it knows without a request, or everything (`online`).
-    static func find(_ q: String, in watchlist: [String] = []) -> [SearchHit] { hits(RustCore.call("search", args(q, watchlist, false))) }
-    static func online(_ q: String, in watchlist: [String] = []) async -> [SearchHit] { hits(await RustData.reply("search", args(q, watchlist, true))) }
-
-    private static func args(_ q: String, _ wl: [String], _ online: Bool) -> [String: Any] { ["q": q, "watchlist": wl, "online": online] }
-    private static func hits(_ r: [String: Any]?) -> [SearchHit] {
-        (r?["hits"] as? [[String: Any]] ?? []).map {
-            SearchHit(symbol: $0["symbol"] as? String ?? "", name: $0["name"] as? String ?? "", exchange: $0["exchange"] as? String ?? "",
-                      kind: $0["kind"] as? String ?? "")
-        }
+    init(_ d: [String: Any]) {
+        symbol = d.text("symbol"); display = d.text("display"); name = d.text("name")
+        exchange = d.text("exchange"); kind = d.text("kind"); lists = d.text("lists")
     }
 }
 
@@ -179,33 +174,47 @@ struct SearchHit: Identifiable, Hashable {
 final class SymbolSearch {
     private(set) var hits: [SearchHit] = []
     private(set) var pick = 0
+    /// The line under the results (the keys, "Searching…", no matches), and the list's name before typing in a panel.
+    private(set) var status = "", caption = ""
+    /// The typed formula: what it charts, the hint and the button that charts it.
+    private(set) var formula: (symbol: String, hint: String, label: String)?
     private var query = ""
     private var moved: String?
 
-    /// Run from the field's `.task(id:)`: a newer text cancels it.
-    func run(_ q: String, in watchlist: [String] = []) async {
-        let local = SearchHit.find(q, in: watchlist)
+    /// Run from the field's `.task(id:)`: a newer text cancels it. `panel`: the shown watchlist before typing.
+    func run(_ q: String, _ store: Store, panel: Bool = false) async {
         moved = nil
-        if !local.isEmpty || q.isEmpty { hits = local; query = q; pick = 0 }
-        guard !q.isEmpty, (try? await Task.sleep(for: .milliseconds(120))) != nil else { return }
-        let r = await SearchHit.online(q, in: watchlist)
-        guard !Task.isCancelled else { return }
-        hits = r; query = q
-        pick = RustCore.call("searchPick", ["moved": moved as Any, "symbols": r.map(\.symbol)])?["r"] as? Int ?? 0
+        func ask(online: Bool) -> [String: Any] {
+            store.aboutLists(["q": q, "online": online, "panel": panel, "compare": store.searchForCompare, "platform": Platform.isMac ? "mac" : "ios", "moved": moved ?? NSNull()])
+        }
+        let local = RustCore.call("searchView", ask(online: false)) ?? [:]
+        take(local, q)
+        guard !q.isEmpty, (try? await Task.sleep(for: .milliseconds(local["pauseMs"] as? Int ?? 0))) != nil else { return }
+        let r = await RustData.reply("searchView", ask(online: true))
+        guard !Task.isCancelled, var r else { return }
+        // The keys may have moved while it was asked.
+        if let moved, let i = r.list("hits").firstIndex(where: { $0.text("symbol") == moved }) { r["pick"] = i }
+        take(r, q)
     }
 
-    func clear() { hits = []; query = ""; pick = 0; moved = nil }
+    private func take(_ v: [String: Any], _ q: String) {
+        hits = v.list("hits").map(SearchHit.init)
+        pick = v["pick"] as? Int ?? 0
+        status = v.text("status"); caption = v.text("caption")
+        formula = (v["formula"] as? [String: Any]).map { ($0.text("symbol"), $0.text("hint"), $0.text("label")) }
+        query = q
+    }
+
+    func clear() { take([:], ""); moved = nil }
 
     func move(_ step: Int) {
         pick = min(max(pick + step, 0), max(hits.count - 1, 0))
         moved = hits.indices.contains(pick) ? hits[pick].symbol : nil
     }
 
-    /// What Return takes for `q`: the formula typed, the picked row, or (pressed before the list caught up with the
-    /// typing) the text's own first match.
-    func choice(_ q: String, in watchlist: [String] = []) -> String {
-        if SymbolInfo.of(q).formula { return q }
-        if query == q { return hits.indices.contains(pick) ? hits[pick].symbol : q }
-        return SearchHit.find(q, in: watchlist).first?.symbol ?? q
+    /// What Return takes for `q` (list_ui.rs `search_choice`); the picked row counts once the list caught up with the typing.
+    func choice(_ q: String, _ store: Store) -> String? {
+        let picked = query == q && hits.indices.contains(pick) ? hits[pick].symbol : nil
+        return store.listCall("searchChoice", ["q": q, "picked": picked ?? NSNull()])["symbol"] as? String
     }
 }

@@ -17,11 +17,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 // A panel's title (Financials, Options, futures curve) as a button (PanelSymbolSwitcher): tap it to search for
 // another symbol and switch the panel to it in place, without going back to the chart. The chart follows, so closing
@@ -50,41 +45,28 @@ fun PanelSymbolSwitcher(model: ChartModel, symbol: String, onPick: (String) -> U
 @Composable
 fun PanelSymbolSearch(model: ChartModel, current: String, onDismiss: () -> Unit, pick: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
-    var hits by remember { mutableStateOf(listOf<Pair<String, String>>()) }
-    fun search(q: String, online: Boolean): List<Pair<String, String>> =
-        (Core.take(Core.lib.cz_search(q, model.allWatchlistSymbols(), if (online) 1 else 0)) ?: "[]").let { s ->
-            JSONArray(s).let { a -> List(a.length()) { a.getJSONObject(it).let { h -> h.getString("symbol") to h.optString("name") } } }
-        }
-    LaunchedEffect(text) {
-        if (text.isEmpty()) { hits = emptyList(); return@LaunchedEffect }
-        val q = text
-        val local = search(q, false)
-        if (local.isNotEmpty()) hits = local
-        Ci.delay(150)
-        val r = Ci.io { search(q, true) }
-        if (q == text) hits = r
-    }
-    val rows = if (text.isEmpty()) model.rows.filter { !it.section }.map { it.symbol to it.name } else hits
+    val view = searchView(model, text, panel = true)
+    val rows = remember(view) { view.optJSONArray("hits").objects().map { Triple(it.optString("symbol"), it.optString("display"), it.optString("name")) } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { if (rows.isNotEmpty()) pick(rows[0].first) else if (text.isNotBlank()) pick(text.trim()) }) { Text("Open") } },
+        confirmButton = { TextButton(onClick = { model.searchChoice(text, view)?.let(pick) }) { Text("Open") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
         title = { Text(w("switchSymbol")) },
         text = {
             Column {
                 OutlinedTextField(text, { text = it.uppercase() }, placeholder = { Text(w("switchPrompt")) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.fillMaxWidth())
-                if (text.isEmpty()) Text(model.lists.firstOrNull { it.first == model.listId }?.second ?: w("watchlist"),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                view.optString("caption").takeIf { it.isNotEmpty() }?.let { Text(it,
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(rows, key = { it.first }) { (sym, name) ->
+                    items(rows, key = { it.first }) { (sym, display, name) ->
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable { pick(sym) },
                             leadingContent = { TickerLogo(sym, 24.dp) },
                             headlineContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(Core.take(Core.lib.cz_display(sym)) ?: sym, fontWeight = FontWeight.SemiBold)
+                                    Text(display, fontWeight = FontWeight.SemiBold)
                                     Spacer(Modifier.width(8.dp))
                                     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

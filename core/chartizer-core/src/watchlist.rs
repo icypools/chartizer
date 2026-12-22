@@ -329,20 +329,12 @@ impl WatchlistFile {
 
     /// Applies one edit, given as JSON (the shells' common format):
     /// `{"op":"add","symbol":"AAPL","section":"STOCKS"?,"list":id?}`, `remove`, `replace` (`symbol`, `with`: the
-    /// row's symbol changed in place), `move` (`from`, `to`),
-    /// `moveToSection` (`symbol`, `section`?), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`),
-    /// `removeSection` (`name`), `deleteSection` (`name`), `newList` (`name`, `id`; an id in use selects that list), `renameList` (`id`, `name`),
+    /// row's symbol changed in place) and the other row edits (`Watchlist::edit`), `newList` (`name`, `id`; an id in use selects that list), `renameList` (`id`, `name`),
     /// `deleteList` (`id`), `moveList` (`id`, `by`), `select` (`id`), `addMatches` (`add_matches`). Edits to the Portfolios list are ignored.
     /// Returns whether anything changed.
     pub fn apply(&mut self, op: &serde_json::Value) -> bool {
         let before = self.clone();
-        let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
-        if !list_edit(&mut self.watchlists, &mut self.selected_list_id, op) {
-            let at = index_of(&self.watchlists, st("list").as_deref()).unwrap_or(self.current_index());
-            if let Some(w) = self.watchlists.get_mut(at).filter(|w| !w.is_portfolios()) {
-                w.edit(op);
-            }
-        }
+        edit_lists(&mut self.watchlists, &mut self.selected_list_id, op);
         *self != before
     }
 }
@@ -350,6 +342,15 @@ impl WatchlistFile {
 fn index_of(lists: &[Watchlist], id: Option<&str>) -> Option<usize> {
     let id = id?;
     lists.iter().position(|w| w.id.eq_ignore_ascii_case(id))
+}
+
+fn edit_lists(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Value) {
+    if !list_edit(lists, selected, op) {
+        let at = index_of(lists, op["list"].as_str()).or(index_of(lists, selected.as_deref())).unwrap_or(0);
+        if let Some(w) = lists.get_mut(at).filter(|w| !w.is_portfolios()) {
+            w.edit(op);
+        }
+    }
 }
 
 /// The edits of the lists themselves (not of one list's rows), the same for every app: `newList` (`addList`; `name`,
@@ -569,8 +570,8 @@ impl Watchlist {
     }
 
     /// One edit of the list's rows: `add` (`symbol`, `section`?), `remove` (`symbol`), `replace` (`symbol`, `with`: the
-    /// row's symbol changed in place), `move` (`from`, `to`: rows; or as `moveToSection`), `moveToSection` (`symbol`,
-    /// `section`?), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
+    /// row's symbol changed in place), `move` (`from`, `to`: rows; or as `moveToSection`), `moveRows`, `moveToSection` (`symbol`,
+    /// `section`?), `moveStep` (`symbol`, `by`), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
     /// `deleteSection` (`name`: with its tickers).
     pub fn edit(&mut self, op: &Value) {
         let st = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
@@ -582,10 +583,27 @@ impl Watchlist {
             "replace" => {
                 self.replace(st("symbol"), &normalize(st("with")));
             }
+            // One step past the next ticker up (`by` -1) or down (1); section headers aren't steps.
+            "moveStep" => {
+                let is = |s: &String| !is_header(s);
+                let Some(i) = self.symbols.iter().position(|s| s == st("symbol")) else { return };
+                let to = match op["by"].as_i64() {
+                    Some(-1) => self.symbols[..i].iter().rposition(is),
+                    _ => self.symbols[i + 1..].iter().position(is).map(|k| i + k + 2),
+                };
+                if let Some(t) = to {
+                    self.move_row(i, t)
+                }
+            }
             "move" if op.get("from").is_some() => {
                 if let (Some(f), Some(t)) = (row("from"), row("to")) {
                     self.move_row(f, t)
                 }
+            }
+            // Rows dragged together, as SwiftUI's lists report it: `from` offsets, `to` counted before they leave.
+            "moveRows" => {
+                let from: Vec<usize> = op["from"].as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect();
+                self.move_offsets(&from, op["to"].as_u64().unwrap_or(0) as usize);
             }
             "move" | "moveToSection" => self.move_to_section(st("symbol"), section),
             "addSection" => self.add_section(st("name"), op.get("before").and_then(Value::as_str)),
@@ -620,52 +638,9 @@ impl Lists {
         self.selected.as_ref().and_then(|id| self.lists.iter().position(|w| &w.id == id)).or(if self.lists.is_empty() { None } else { Some(0) })
     }
 
-    /// One of Store's list edits. Returns the symbol to show, when the edit opens one.
-    ///
-    /// `addSymbol` (`raw`: spaces dropped), `add` (`raw`, `section`?: into the current list, spaces inside kept),
-    /// `addToList` (`raw`, `list`, `section`?), `remove` (`symbol`), `moveRows` (`from`: offsets, `to`), `edit`
-    /// (`edit`: an edit of the current list's rows, `Watchlist::edit`), `deleteCurrentList`, and the edits of the lists
-    /// themselves (`list_edit`). The read-only Portfolios list takes none of the first six.
-    pub fn apply(&mut self, op: &Value) -> Option<String> {
-        if list_edit(&mut self.lists, &mut self.selected, op) {
-            return None;
-        }
-        let st = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
-        let section = op.get("section").and_then(Value::as_str);
-        let raw = swift_trim(st("raw")).to_uppercase();
-        let name = st("op");
-        let at = if name == "addToList" { index_of(&self.lists, op.get("list").and_then(Value::as_str)) } else { self.current() };
-        if name == "deleteCurrentList" {
-            let id = self.lists[at?].id.clone();
-            list_edit(&mut self.lists, &mut self.selected, &json!({"op": "deleteList", "id": id}));
-            return None;
-        }
-        let list = at.map(|i| &mut self.lists[i]).filter(|w| !w.is_portfolios());
-        match name {
-            "addSymbol" => {
-                let s = raw.replace(' ', "");
-                let w = list?;
-                let n = w.symbols.len();
-                w.add(&s, None);
-                return (w.symbols.len() > n).then_some(s);
-            }
-            // (The symbol opens whether or not the list takes it.)
-            "add" => {
-                if let Some(w) = list {
-                    w.add(&raw, section);
-                }
-                return Some(raw).filter(|s| !s.is_empty());
-            }
-            "addToList" => list?.add(&raw, section),
-            "remove" => list?.remove(st("symbol")),
-            "moveRows" => {
-                let from: Vec<usize> = op["from"].as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect();
-                list?.move_offsets(&from, op["to"].as_u64().unwrap_or(0) as usize);
-            }
-            "edit" => list?.edit(&op["edit"]),
-            _ => {}
-        }
-        None
+    /// One edit, as `WatchlistFile::apply` takes it.
+    pub fn apply(&mut self, op: &Value) {
+        edit_lists(&mut self.lists, &mut self.selected, op)
     }
 }
 

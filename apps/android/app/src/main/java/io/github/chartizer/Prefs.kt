@@ -166,7 +166,6 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                     model.resetSync()
                     model.resetDataSources()
                     model.rereadPrefs()
-                    model.showWatchlist()
                     // The scale switches are chart settings.
                     model.afterSettingsChange()
                     scope.launch { model.load(null, null, demo) }

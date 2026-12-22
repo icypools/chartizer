@@ -72,15 +72,8 @@ pub fn row(v: &Value) -> Value {
         return Value::Array(out);
     }
 
-    let choices = crate::futures::contract_choices(sym, crate::names::now());
-    if !choices.is_empty() {
-        let pick = |c: &crate::futures::ContractChoice| {
-            let label = format!("{}{} ({})", c.label, c.detail.as_ref().map(|d| format!(" · {d}")).unwrap_or_default(), c.symbol);
-            json!({"id": format!("contract:{}", c.symbol), "label": label, "checked": c.current})
-        };
-        let mut items: Vec<Value> = choices.iter().filter(|c| c.continuous).map(pick).collect();
-        items.push(sep());
-        items.extend(choices.iter().filter(|c| !c.continuous).map(pick));
+    let items = contract_items(sym);
+    if !items.is_empty() {
         out.push(json!({"id": "contract", "label": "Contract", "icon": "calendar", "items": items}));
     }
 
@@ -108,7 +101,24 @@ pub fn row(v: &Value) -> Value {
     Value::Array(out)
 }
 
-/// A watchlist section header's menu. `v`: `{"name", "collapsed": bool}`.
+/// The contracts a future can be switched to (futures.rs `contract_choices`): the front, next and third month, then the
+/// dated ones, the symbol's own checked. Empty for anything else.
+pub fn contract_items(sym: &str) -> Vec<Value> {
+    let choices = crate::futures::contract_choices(sym, crate::names::now());
+    let pick = |c: &crate::futures::ContractChoice| {
+        let label = format!("{}{} ({})", c.label, c.detail.as_ref().map(|d| format!(" · {d}")).unwrap_or_default(), c.symbol);
+        json!({"id": format!("contract:{}", c.symbol), "label": label, "checked": c.current})
+    };
+    if choices.is_empty() {
+        return vec![];
+    }
+    let mut items: Vec<Value> = choices.iter().filter(|c| c.continuous).map(pick).collect();
+    items.push(sep());
+    items.extend(choices.iter().filter(|c| !c.continuous).map(pick));
+    items
+}
+
+/// A watchlist section header's menu. `v`: `{"collapsed": bool}`.
 pub fn section_header(v: &Value) -> Value {
     let folded = v["collapsed"].as_bool() == Some(true);
     json!([

@@ -17,8 +17,6 @@ import org.json.JSONObject
 // Symbol flags: a colored marker at the left edge of a symbol's row in every watchlist, set from the row's long-press
 // menu (the core's flags.rs; Prefs.kt reads and saves them).
 
-private fun colorsOf(view: JSONObject): List<JSONObject> = view.optJSONArray("colors")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
-
 /** The color of a symbol's flag, null without one. */
 fun ChartModel.flagColor(symbol: String): Color? =
     flagView.optJSONObject("flags")?.optJSONObject(symbol.uppercase())?.optString("hex")?.takeIf { it.isNotEmpty() }?.let { hexColor(it) }
@@ -32,9 +30,9 @@ fun FlagMarker(color: Color) {
 /** The flag colors: the seven built in, the ones added (with Remove), a new one by its hex value, Reset to defaults. */
 @Composable
 fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
-    var hex by remember { mutableStateOf("#FFD600") }
+    var hex by remember { mutableStateOf(model.flagView.optString("newColor")) }
     var error by remember { mutableStateOf<String?>(null) }
-    val colors = colorsOf(model.flagView)
+    val colors = model.flagView.optJSONArray("colors").objects()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("flagColors")) },
@@ -62,11 +60,8 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onDismiss) { Text(w("done")) } },
         dismissButton = {
             TextButton(
-                enabled = colors.any { it.optBoolean("custom") },
-                onClick = {
-                    colors.filter { it.optBoolean("custom") }.forEach { model.flagEdit(JSONObject().put("op", "removeColor").put("color", it.optString("id"))) }
-                    error = null
-                },
+                enabled = model.flagView.optBoolean("canReset"),
+                onClick = { error = model.flagEdit(JSONObject().put("op", "resetColors")) },
             ) { Text(w("resetToDefaults")) }
         },
     )

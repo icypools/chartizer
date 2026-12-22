@@ -235,7 +235,7 @@ final class Store {
                             self.watchlists.append(Watchlist(name: n, symbols: syms))
                         }
                         pickList()
-                    case "collapse": pickList(); if !self.isCollapsed(arg) { self.toggleCollapsed(arg) }
+                    case "collapse": pickList(); if self.listPanel.rows.contains(where: { $0.section == arg && !$0.collapsed }) { self.toggleCollapsed(arg) }
                     case "type": if let t = ChartType.allCases.first(where: { $0.rawValue.lowercased().hasPrefix(arg.lowercased()) }) { self.chartStyle.type = t }
                     case "log": self.logScale = true
                     case "pct": self.percentScale = true
@@ -291,14 +291,6 @@ final class Store {
         guard loaded else { return }
         LocalWatchlists.save(watchlists, selected: selectedListID)
         scheduleUISave()
-    }
-
-    // MARK: Data
-
-    var dataProvider: DataProvider {
-        // Every symbol goes through the core's router: crypto venues, "AAPL/COST"-style expressions, and stocks,
-        // ETFs and indices from connected brokers first (Settings → Data sources), Yahoo for the rest.
-        RoutedProvider()
     }
 
     // MARK: Chart UI state used by App/ChartView (missing from the v2 Store.swift)
@@ -692,23 +684,8 @@ final class Store {
     /// The shown list's rows outside collapsed sections: only these are quoted and streamed (a collapsed section
     /// fetches when it is expanded).
     var openListSymbols: [String] {
-        shownRows.filter { $0.section == nil }.map(\.symbol)
+        listPanel.rows.filter { $0.section == nil }.map(\.symbol)
     }
-
-    /// The shown list's rows with collapsed sections' tickers left out, the core's (watchlist.rs `shown_rows`); kept
-    /// while the list and the collapsed sections stay the same.
-    var shownRows: [ShownRow] {
-        guard let l = currentList else { return [] }
-        if let c = shownRowsCache, c.list == l.id, c.symbols == l.symbols, c.collapsed == collapsedSections { return c.rows }
-        let r = RustCore.call("watchRows", ["symbols": l.symbols, "list": l.id.uuidString, "collapsed": Array(collapsedSections)])
-        let rows: [ShownRow] = ((r?["rows"] as? [[String: Any]]) ?? []).map {
-            ShownRow(index: $0["index"] as? Int ?? 0, symbol: $0["symbol"] as? String ?? "", section: $0["section"] as? String, collapsed: $0["collapsed"] as? Bool ?? false)
-        }
-        shownRowsCache = (l.id, l.symbols, collapsedSections, rows)
-        return rows
-    }
-    struct ShownRow { let index: Int; let symbol: String; let section: String?; let collapsed: Bool }
-    @ObservationIgnored private var shownRowsCache: (list: UUID, symbols: [String], collapsed: Set<String>, rows: [ShownRow])?
 
     /// Moves the newest bar with the latest quote, or starts the next one, so the chart ticks between full reloads
     /// (the core's rule, live.rs, through RustCore.liveStep).
@@ -769,12 +746,6 @@ final class Store {
     }
 
     // MARK: Watchlist editing
-
-    func addSymbol(_ raw: String) {
-        guard let s = applyListEdit(["op": "addSymbol", "raw": raw]) else { return }
-        selectedSymbol = s
-        showLive()
-    }
 
     func removeSymbol(_ s: String) { applyListEdit(["op": "remove", "symbol": s]) }
 
@@ -985,6 +956,9 @@ final class Store {
     }
     /// The screen an agent asked the Screener panel to open on (open_panel's query).
     @ObservationIgnored var screenerRequest: String?
+    @ObservationIgnored var listPanelCache: (list: Watchlist?, collapsed: Set<String>, panel: ListPanel)?
+    /// The name a watchlist menu's item asks for (WatchlistEdit.swift).
+    var listAsk: NameAsk?
     /// The flag colors sheet.
     var flagColorsShown = false
     @ObservationIgnored var lastFlagColor = "red"
@@ -994,7 +968,6 @@ final class Store {
     var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed")) {
         didSet { if oldValue != collapsedSections { LocalPrefs.shared.set(collapsedSections.isEmpty ? nil : collapsedSections.sorted(), forKey: "watchlist.collapsed") } }
     }
-    func isCollapsed(_ section: String) -> Bool { shownRows.contains { $0.section == section && $0.collapsed } }
     func toggleCollapsed(_ section: String) {
         guard let next = RustCore.call("toggleSection", ["list": currentList?.id.uuidString ?? "", "name": section, "collapsed": Array(collapsedSections)])?["collapsed"] as? [String] else { return }
         collapsedSections = Set(next)
@@ -1030,14 +1003,9 @@ final class Store {
 
     func moveSymbols(from: IndexSet, to: Int) { applyListEdit(["op": "moveRows", "from": Array(from), "to": to]) }
 
-    func addList(_ name: String) { applyListEdit(["op": "addList", "name": name, "id": UUID().uuidString]) }
-
     /// Reorders the list strip; the order is saved with the lists.
     func moveList(_ id: UUID, by delta: Int) { applyListEdit(["op": "moveList", "id": id.uuidString, "by": delta]) }
 
-    func renameList(_ id: UUID, to name: String) { applyListEdit(["op": "renameList", "id": id.uuidString, "name": name]) }
-
-    func deleteList(_ id: UUID) { applyListEdit(["op": "deleteList", "id": id.uuidString]) }
 }
 
 enum Keychain {

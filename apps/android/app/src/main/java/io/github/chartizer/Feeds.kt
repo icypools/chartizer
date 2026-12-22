@@ -36,7 +36,8 @@ fun ChartModel.loadCryptoFeeds(cacheDir: File) {
 /** A crypto symbol's or an index name's source menu, the core's (lib.rs "feedMenu"), with the open list for "Add One
  *  Source as Its Own Watchlist Row"; "source" is the market in use (crypto). Network on the first call. */
 fun ChartModel.feedMenu(sym: String): JSONObject? {
-    val list = JSONObject(watchlistJson).getJSONArray("watchlists").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.firstOrNull { it.getString("id") == listId }
+    return call(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("file", watchlistJson))?.let { runCatching { JSONObject(it) }.getOrNull() }
+}
     return call(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("listId", listId).put("inList", list?.optJSONArray("symbols") ?: JSONArray()))
         ?.let { runCatching { JSONObject(it) }.getOrNull() }
 }
