@@ -60,14 +60,6 @@ enum ChartTimeZone {
     /// A zone id's city: "America/New_York" -> "New York".
     static func city(_ id: String) -> String { RustCore.city(id) ?? id }
 
-    /// Short label for the time axis corner: "UTC", "UTC−5", or the zone's abbreviation where it has a common one (EST).
-    static func short(_ setting: String, symbol: String) -> String {
-        let tz = zone(setting, symbol: symbol)
-        if tz.identifier == "UTC" || tz.identifier == "GMT" { return "UTC" }
-        if let a = tz.abbreviation(), !a.hasPrefix("GMT") { return a }
-        return offset(tz)
-    }
-
     /// A legible abbreviation for axis labels: ET, CT, PT, GMT/BST, CET/CEST, JST, …; else "UTC+9".
     static func abbr(_ tz: TimeZone, at d: Date = Date()) -> String {
         RustCore.zoneAbbr(tz.identifier, at: d) ?? offset(tz, at: d)
@@ -167,8 +159,7 @@ struct TimeZoneCornerButton: View {
     var body: some View {
         Button { show = true } label: {
             VStack(spacing: 1) {
-                Text(second == nil ? ChartTimeZone.short(store.chartTimeZone, symbol: symbol)
-                     : ChartTimeZone.abbr(ChartTimeZone.zone(store.chartTimeZone, symbol: symbol)))
+                Text(ChartTimeZone.abbr(ChartTimeZone.zone(store.chartTimeZone, symbol: symbol)))
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(color)
                 if let second {
                     Text(ChartTimeZone.abbr(second)).font(.system(size: 9)).foregroundStyle(color.opacity(0.6))

@@ -190,11 +190,11 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
 }
 
 /** What a quote shows (the core's format.rs quote_text): price, change, direction, and the extended-hours line. */
-internal fun quoteText(price: Double, prev: Double, ext: Pair<Double, String>?): JSONObject {
+internal fun quoteText(symbol: String, price: Double, prev: Double, ext: Pair<Double, String>?): JSONObject {
     val q = JSONArray().put(price).put(prev)
     if (ext != null) q.put(ext.first).put(ext.second)
-    val r = call(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put("q", q)))
-    return r?.let { runCatching { JSONObject(it).optJSONObject("q") }.getOrNull() } ?: JSONObject()
+    val r = call(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put(symbol, q)))
+    return r?.let { runCatching { JSONObject(it).optJSONObject(symbol) }.getOrNull() } ?: JSONObject()
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -247,7 +247,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         trailingContent = {
             if (q != null) {
                 // The core's text (format.rs quote_text), the same on every platform: "0.00%" when a move rounds to nothing.
-                val t = remember(q, ext) { quoteText(q.first, q.second, ext) }
+                val t = remember(q, ext) { quoteText(sym, q.first, q.second, ext) }
                 // As on the Mac: the price (which flashes, in its pill) with "post 814.25" under it, and beside it the
                 // change as plain green / red text with the after-hours move under it. Body size with even-width digits.
                 val flat = MaterialTheme.colorScheme.onSurfaceVariant

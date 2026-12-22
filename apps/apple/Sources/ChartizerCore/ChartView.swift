@@ -160,6 +160,7 @@ struct ChartView: View {
 
     @StateVar private var visibleCount: Double = 150
     @StateVar private var zoomSave: Task<Void, Never>?
+    @StateVar private var marginSave: Task<Void, Never>?
     @StateVar private var restoringZoom = false
     // Bars hidden past the right edge; negative leaves empty room after the last candle. Starts at the right margin.
     @StateVar private var rightOffset: Double = -Double(LocalPrefs.shared.int("chart.rightMargin"))
@@ -306,6 +307,7 @@ struct ChartView: View {
                 .onChanged { g in eventPopover = nil; drag(g, plot: plot) }
                 .onEnded { _ in
                     let moved = dragStart != nil && !options.autoScale
+                    if let s = dragStart, !s.axis { keepMargin() }
                     dragStart = nil; dragHandle = nil; core.viewOp(4, 1); _ = core.priceOp(3, 1)
                     if moved { reportPriceScale() }
                     endPaneStretch()
@@ -535,6 +537,14 @@ struct ChartView: View {
 
     /// Trackpad / mouse wheel: scroll down zooms in, scroll up zooms out; sideways scroll pans.
 
+    /// A scroll is over: the empty bars it left past the newest candle are the right margin of every chart (the core's
+    /// `keepMargin`), a stored setting.
+    private func keepMargin() {
+        guard paneEditable, let p = core.command(["cmd": "keepMargin", "margin": store.rightMargin])["prefs"] as? [String: Any],
+              let m = p["chart.rightMargin"] as? Int else { return }
+        store.keepMargin(m)
+    }
+
     private func installScrollMonitor() {
         #if os(macOS)
         if scrollMonitor != nil { return }
@@ -545,6 +555,13 @@ struct ChartView: View {
             let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
             // Sideways pans; dy > 0 zooms in, dy < 0 zooms out.
             adopt(core.viewOp(1, Double(dx), Double(dy), e.hasPreciseScrollingDeltas ? 1 : 0, Double(ref.plotWidth)))
+            if abs(dx) > abs(dy) {
+                marginSave?.cancel()
+                marginSave = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if !Task.isCancelled { keepMargin() }
+                }
+            }
             return nil
         }
         #endif

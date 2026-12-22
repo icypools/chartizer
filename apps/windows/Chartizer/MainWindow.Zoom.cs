@@ -39,6 +39,27 @@ public sealed partial class MainWindow
         zoomSave.Start();
     }
 
+    private DispatcherTimer? marginSave;
+
+    /// <summary>Once a scroll has ended, the empty bars it left past the newest candle are the right margin of every
+    /// chart (the core's keepMargin), saved in prefs.json. A scroll is no edit: it makes no undo step.</summary>
+    private void NoteScroll()
+    {
+        if (marginSave == null)
+        {
+            marginSave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+            marginSave.Tick += (_, _) =>
+            {
+                marginSave.Stop();
+                if (Cmd(new { cmd = "keepMargin" })?["prefs"] is not JsonObject p) return;
+                SetFilePrefs((JsonObject)p.DeepClone());
+                ResetUndoBase();
+            };
+        }
+        marginSave.Stop();
+        marginSave.Start();
+    }
+
     private DispatcherTimer NewZoomTimer()
     {
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

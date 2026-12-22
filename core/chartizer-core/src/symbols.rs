@@ -84,6 +84,79 @@ pub fn crypto_product(raw: &str) -> Option<String> {
     Some(format!("{b}-{}", if q == "USDT" || q == "USDC" { "USD" } else { &q }))
 }
 
+/// The listing's Yahoo suffix ("KS"); None for a US ticker, an index, an exchange rate, a future, crypto or a formula.
+fn listing_suffix(raw: &str) -> Option<&str> {
+    let (root, suffix) = raw.trim().rsplit_once('.')?;
+    let plain = !root.is_empty() && root.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    (plain && suffix.chars().all(|c| c.is_ascii_uppercase())).then_some(suffix)
+}
+
+/// The symbol is priced in a currency without cents: Some(true) when its cheap stocks trade in tenths (yen),
+/// Some(false) in whole units only (won).
+pub fn centless(raw: &str) -> Option<bool> {
+    match listing_suffix(raw)? {
+        "KS" | "KQ" => Some(false),
+        "T" => Some(true),
+        _ => None,
+    }
+}
+
+/// What the numbers on a symbol's price axis are: a currency ("USD", "KRW", "GBp"), "%" for a yield, "pts" for an
+/// index; None when nobody says (a formula's ratio, an economic series, a portfolio). `known`: the currency its quotes
+/// gave (names.rs `currency`).
+pub fn price_unit(raw: &str, now: Now, known: Option<&str>) -> Option<String> {
+    use crate::instrument::AssetClass;
+    let u = raw.trim().to_uppercase();
+    if u.starts_with("PF:") || u.starts_with("PFGEO:") {
+        return None;
+    }
+    // An exchange rate is in its second currency (USDKRW=X; Yahoo's KRW=X is dollars in won).
+    if let Some(pair) = yahoo(&u, now).strip_suffix("=X") {
+        return pair.get(pair.len().checked_sub(3)?..).map(str::to_string);
+    }
+    let i = crate::instrument::Instrument::parse(&u, now)?;
+    if i.asset_class == AssetClass::Rate || matches!(u.as_str(), "^TNX" | "^TYX" | "^FVX" | "^IRX" | "TNX" | "TYX" | "FVX" | "IRX") {
+        return Some("%".into());
+    }
+    match i.asset_class {
+        AssetClass::Econ => return None,
+        // Market caps (CRYPTOCAP:TOTAL).
+        _ if cap_series(&u).is_some() => return Some("USD".into()),
+        AssetClass::Index => return Some("pts".into()),
+        _ if u.starts_with('^') || index_family(&u).is_some() || matches!(u.as_str(), "DXY" | "DX-Y.NYB") => return Some("pts".into()),
+        AssetClass::Crypto => return i.currency.clone().map(|c| if c == "USDT" || c == "USDC" { "USD".into() } else { c }),
+        _ => {}
+    }
+    if let Some(k) = known.filter(|k| !k.is_empty()) {
+        // Yahoo's name for US cents (grains).
+        return Some(if k == "USX" { "US¢".into() } else { k.to_string() });
+    }
+    if i.asset_class != AssetClass::Equity {
+        return None;
+    }
+    let by_suffix = match listing_suffix(&u) {
+        Some("KS" | "KQ") => "KRW",
+        Some("T") => "JPY",
+        Some("TW" | "TWO") => "TWD",
+        Some("HK") => "HKD",
+        Some("SS" | "SZ") => "CNY",
+        Some("L") => "GBp",
+        Some("DE" | "F" | "PA" | "AS" | "MI" | "MC" | "HE") => "EUR",
+        Some("SW") => "CHF",
+        Some("TO" | "V") => "CAD",
+        Some("AX") => "AUD",
+        Some("NS" | "BO") => "INR",
+        Some("SI") => "SGD",
+        Some("SA") => "BRL",
+        Some("ST") => "SEK",
+        Some("CO") => "DKK",
+        Some("OL") => "NOK",
+        Some(_) => return None,
+        None => "USD",
+    };
+    Some(by_suffix.into())
+}
+
 const CURRENCIES: [&str; 25] = [
     "USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD", "CNY", "CNH", "HKD", "SGD", "SEK", "NOK", "DKK", "MXN", "ZAR", "TRY",
     "INR", "KRW", "BRL", "PLN", "ILS", "TWD", "THB",
@@ -846,5 +919,25 @@ pub fn index_source_title(f: &IndexFamily, k: IndexKind) -> String {
             format!("{exchange} {root} futures")
         }
         IndexKind::Cash => format!("{} cash index", f.name),
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn price_units() {
+        let n = crate::names::now();
+        let u = |s: &str| price_unit(s, n, None).unwrap_or_default();
+        for (s, want) in [
+            ("SPY", "USD"), ("BRK-B", "USD"), ("000660.KS", "KRW"), ("7203.T", "JPY"), ("VOD.L", "GBp"), ("SAP.DE", "EUR"),
+            ("^GSPC", "pts"), ("^N225", "pts"), ("^TNX", "%"), ("US10Y", "%"), ("COINBASE:BTCUSD", "USD"), ("BTC-USD", "USD"),
+            ("USDKRW=X", "KRW"), ("EURUSD", "USD"), ("FRED:UNRATE", ""), ("AAPL/MSFT", ""), ("PF:SIXTY_FORTY", ""),
+        ] {
+            assert_eq!(u(s), want, "{s}");
+        }
+        assert_eq!(price_unit("ZC1!", n, Some("USX")).as_deref(), Some("US¢"));
+        assert_eq!(price_unit("CL1!", n, Some("USD")).as_deref(), Some("USD"));
     }
 }

@@ -134,7 +134,7 @@ final class Store {
     @ObservationIgnored private var quoteCells: [String: QuoteCell] = [:]
     func cell(_ symbol: String) -> QuoteCell {
         if let c = quoteCells[symbol] { return c }
-        let c = QuoteCell(); c.quote = quotes[symbol]; quoteCells[symbol] = c
+        let c = QuoteCell(); c.symbol = symbol; c.quote = quotes[symbol]; quoteCells[symbol] = c
         return c
     }
     /// Live crypto over websocket; REST polling only refreshes the daily-change baseline for those symbols.
@@ -1085,6 +1085,12 @@ final class Store {
             if oldValue != rightMargin { LocalPrefs.shared.set(rightMargin, forKey: "chart.rightMargin") }
         }
     }
+    /// The margin a scroll left (ChartView.keepMargin): no edit of its own, so no undo step.
+    func keepMargin(_ bars: Int) {
+        restoringUndo = true
+        defer { restoringUndo = false }
+        rightMargin = bars
+    }
     var showLocalTime: Bool = LocalPrefs.shared.bool("chart.showLocalTime") {
         willSet { if newValue != showLocalTime { noteUserChange() } }
         didSet { if oldValue != showLocalTime { LocalPrefs.shared.set(showLocalTime, forKey: "chart.showLocalTime") } }
@@ -1366,6 +1372,7 @@ func searchSymbols(_ q: String, watchlistSymbols: [String] = []) async -> [Searc
 /// One symbol's live quote, observed individually by the views that show it.
 @MainActor @Observable
 final class QuoteCell {
+    @ObservationIgnored var symbol = ""
     var quote: Quote?
     /// Bumped on each price change (at most 4×/s) so views can flash green/red.
     private(set) var flash = TickFlash()

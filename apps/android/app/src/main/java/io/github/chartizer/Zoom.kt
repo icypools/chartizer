@@ -13,6 +13,14 @@ fun ChartModel.restoreZoom(i: Int, h: Pointer) {
     commandOn(h, JSONObject().put("cmd", "setCandleWidth").put("chart", i).put("zoom", zoom))
 }
 
+/** A scroll is over: the empty bars it left past the newest candle are the right margin of every chart (the core's
+ *  keepMargin), saved in prefs.json. A scroll is no edit: it makes no undo step. */
+fun ChartModel.keepMargin() {
+    val p = cmd("keepMargin")?.let { JSONObject(it).optJSONObject("prefs") } ?: return
+    setFilePrefs(p)
+    lastSnap = snapNow()
+}
+
 /** Saves the active chart's zoom once a pinch or a reset is over (not restores of a saved one). */
 fun ChartModel.saveZoom() {
     zoom = cmd("candleWidth", "chart" to active, "zoom" to zoom)?.let { JSONObject(it).optJSONObject("zoom") } ?: return

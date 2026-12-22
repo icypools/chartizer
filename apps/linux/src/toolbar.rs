@@ -295,7 +295,7 @@ pub fn quote(state: &Shared, ui: &Rc<Ui>) {
     let st = state.borrow();
     let text = match st.quotes.get(&st.s.symbol) {
         Some(q) => {
-            let t = crate::lists::quote_text(q);
+            let t = crate::lists::quote_text(&st.s.symbol, q);
             let c = crate::lists::move_color(t["dir"].as_i64().unwrap_or(0), st.s.chart.theme.dark);
             let s = |k: &str| t[k].as_str().unwrap_or("").to_string();
             let change = match ui.bar.level.get() {

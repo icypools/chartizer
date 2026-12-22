@@ -3,7 +3,7 @@
 //! for the axis corner. An indicator in a pane of its own has its row at the top of that pane. Every row carries the
 //! buttons it shows under the pointer (hide, move, settings, remove).
 
-use crate::format::{compact, fmt};
+use crate::format::{compact, price_in};
 use crate::session::Session;
 use serde_json::{json, Value};
 
@@ -51,11 +51,11 @@ impl Session {
         if let Some(b) = i.and_then(|i| self.chart.bars.get(i)) {
             for (k, x) in [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)] {
                 runs.push(json!([k, null, true]));
-                runs.push(json!([fmt(x), null, false]));
+                runs.push(json!([price_in(x, &self.symbol), null, false]));
             }
             if !narrow {
                 let (c, pc) = crate::legend::change(&self.chart.bars, i.unwrap_or(0));
-                let (text, dir) = crate::format::move_text(c, pc, b.close);
+                let (text, dir) = crate::format::move_text(&self.symbol, c, pc, b.close);
                 let color = match dir { 1 => Some(&self.chart.theme.up), -1 => Some(&self.chart.theme.down), _ => None };
                 runs.push(json!([text, color, false]));
                 if self.chart.close_only {
@@ -156,7 +156,7 @@ impl Session {
         }
         let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(bars.len() - 1);
         let at = |v: &[f64]| v.get(i).copied().filter(|x| x.is_finite());
-        let text = |v: Option<f64>| v.map(fmt).unwrap_or_else(|| "–".into());
+        let text = |v: Option<f64>| v.map(|v| price_in(v, &self.symbol)).unwrap_or_else(|| "–".into());
         let themed = |hex: &str| self.chart.theme.resolve(hex);
         let mut rows = vec![];
         let plot_w = self.chart.plot_rect(self.size.0, self.size.1).w;
@@ -183,7 +183,7 @@ impl Session {
             let say = |x: Option<f64>| match (x, precision) {
                 (None, _) => "–".to_string(),
                 (Some(x), Some(p)) => crate::format::pane_label(x, Some(p)),
-                (Some(x), None) if overlay => fmt(x),
+                (Some(x), None) if overlay => price_in(x, &self.symbol),
                 (Some(x), None) => crate::format::pane_label(x, None),
             };
             let take = if r.study.kind == crate::indicators::StudyKind::Vwap { 1 } else { usize::MAX };
@@ -257,7 +257,7 @@ impl Session {
         let theme = &self.chart.theme;
         [("POC", p.map(|p| p.poc_price()), &theme.poc), ("VAH", p.map(|p| p.vah()), &theme.value_area), ("VAL", p.map(|p| p.val()), &theme.value_area)]
             .into_iter()
-            .map(|(name, x, c)| json!({"text": x.map(fmt).unwrap_or_else(|| "–".into()), "color": theme.resolve(c), "name": name}))
+            .map(|(name, x, c)| json!({"text": x.map(|v| price_in(v, &self.symbol)).unwrap_or_else(|| "–".into()), "color": theme.resolve(c), "name": name}))
             .collect()
     }
 
@@ -274,7 +274,7 @@ impl Session {
             let text = match value {
                 Some(v) if self.chart.options.percent => line.and_then(|l| crate::chart::compare_base(l, view.0, view.1)).filter(|b| *b != 0.0)
                     .map_or("–".to_string(), |b| crate::format::pct((v / b - 1.0) * 100.0)),
-                Some(v) => fmt(v),
+                Some(v) => price_in(v, s),
                 None if self.compare_bars.contains_key(s) => "–".into(),
                 None if error.is_some() => "unavailable".into(),
                 None => crate::words::w("loading").into(),

@@ -92,12 +92,13 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel, demo: Boolean = f
             return@awaitEachGesture
         }
         var zoomed = false
+        var panned = false
         do {
             val event = awaitPointerEvent()
             if (event.changes.any { it.positionChanged() }) {
                 val pan = event.calculatePan()
                 val zoom = event.calculateZoom()
-                if (zoom != 1f) zoomed = true
+                if (zoom != 1f) zoomed = true else panned = true
                 model.edit {
                     Core.lib.cz_chart_pan(it, (pan.x / density).toDouble())
                     if (zoom != 1f) Core.lib.cz_chart_zoom(it, (1.0 / zoom))
@@ -106,7 +107,7 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel, demo: Boolean = f
             }
         } while (event.changes.any { it.pressed })
         // The pinch is over: remember the zoom (Zoom.kt).
-        if (zoomed) model.saveZoom()
+        if (zoomed) model.saveZoom() else if (panned) model.keepMargin()
     }
 }
 

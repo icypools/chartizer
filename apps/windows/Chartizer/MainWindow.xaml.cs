@@ -462,6 +462,7 @@ public sealed partial class MainWindow : Window
             drawingDrag = false;
             if (moved) { SaveChartSettings(); return; }
         }
+        else if (moved) NoteScroll();
         if (!moved)
         {
             if (Cmd(new { cmd = "drawState" })?["tool"] is null && EventClick(pressX, pressY, touch)) { Canvas.Invalidate(); return; }
@@ -486,7 +487,7 @@ public sealed partial class MainWindow : Window
             if (pt.Properties.IsHorizontalMouseWheel) Native.cz_chart_pan(chart, -delta / 2.0);
             else Native.cz_chart_zoom(chart, delta > 0 ? 0.9 : 1.1);
         }
-        if (!pt.Properties.IsHorizontalMouseWheel) NoteZoom(active);
+        if (pt.Properties.IsHorizontalMouseWheel) NoteScroll(); else NoteZoom(active);
         Canvas.Invalidate();
         e.Handled = true;
     }

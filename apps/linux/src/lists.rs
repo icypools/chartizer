@@ -11,7 +11,7 @@
 
 use crate::{env, fill_list, refresh_quotes, save_lists, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::format::fmt;
+use chartizer_core::format::price_in;
 use chartizer_core::watchlist;
 use chartizer_data::Quote;
 use gtk::{gio, glib};
@@ -604,8 +604,8 @@ pub struct RowWidgets {
 
 /// The pre / post-market or overnight line under the price ("pre 231.40", "night 231.40"), hidden when the quote has
 /// none. Its move against the day's close goes under the day's change (change_markup), as on the Mac.
-pub fn set_ext(l: &gtk::Label, q: &Quote, _dark: bool) {
-    match quote_text(q)["ext"].as_str() {
+pub fn set_ext(l: &gtk::Label, sym: &str, q: &Quote) {
+    match quote_text(sym, q)["ext"].as_str() {
         Some(x) => {
             l.set_label(x);
             l.set_visible(true);
@@ -615,8 +615,8 @@ pub fn set_ext(l: &gtk::Label, q: &Quote, _dark: bool) {
 }
 
 /// What a quote shows, as on every platform (the core's format.rs `quote_text`).
-pub fn quote_text(q: &Quote) -> serde_json::Value {
-    chartizer_core::format::quote_text(q.price, q.previous_close, q.ext, q.ext_label)
+pub fn quote_text(sym: &str, q: &Quote) -> serde_json::Value {
+    chartizer_core::format::quote_text(sym, q.price, q.previous_close, q.ext, q.ext_label)
 }
 
 /// A move's color: the core's up green or down red, or the dim text color when it rounds to nothing.
@@ -686,8 +686,8 @@ pub fn register_row(symbol: &str, w: RowWidgets) {
 }
 
 /// The change label's markup, in the theme's up / down colors.
-pub fn change_markup(q: &Quote, dark: bool) -> String {
-    let t = quote_text(q);
+pub fn change_markup(sym: &str, q: &Quote, dark: bool) -> String {
+    let t = quote_text(sym, q);
     let day = format!("<span foreground=\"{}\">{}</span>", move_color(t["dir"].as_i64().unwrap_or(0), dark), t["change"].as_str().unwrap_or(""));
     match t["extChange"].as_str() {
         // The pre / post-market move under it, lined up with "post 814.25" under the price.
@@ -931,9 +931,9 @@ fn update_rows(state: &Shared, _ui: &Rc<Ui>, syms: &[String]) {
         let sub = subtitle(state, sym);
         ROWS.with(|r| {
             for w in r.borrow().get(sym).into_iter().flatten() {
-                w.price.set_label(&fmt(q.price));
-                set_ext(&w.ext, &q, dark);
-                w.change.set_markup(&change_markup(&q, dark));
+                w.price.set_label(&price_in(q.price, sym));
+                set_ext(&w.ext, sym, &q);
+                w.change.set_markup(&change_markup(sym, &q, dark));
                 w.subtitle.set_label(&sub);
                 w.subtitle.set_visible(!sub.is_empty());
             }

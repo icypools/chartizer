@@ -27,6 +27,23 @@ pub fn note(symbol: &str, name: Option<&str>, exchange: Option<&str>) {
     }
 }
 
+fn currencies() -> &'static Mutex<HashMap<String, String>> {
+    static C: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Remembers the currency ("USD", "GBp" for pence) a symbol's quotes or bars said it trades in.
+pub fn note_currency(symbol: &str, currency: &str) {
+    if let (false, Ok(mut m)) = (currency.is_empty(), currencies().lock()) {
+        m.insert(symbol.trim().to_uppercase(), currency.to_string());
+    }
+}
+
+/// The currency noted for a symbol.
+pub fn currency(symbol: &str) -> Option<String> {
+    currencies().lock().ok()?.get(&symbol.trim().to_uppercase()).cloned()
+}
+
 fn cached(symbol: &str) -> Option<(String, Option<String>)> {
     cache().lock().ok()?.get(&symbol.trim().to_uppercase()).cloned()
 }

@@ -589,16 +589,13 @@ struct WatchRow: View {
                     } else if let n = subtitle {
                         // Yields, economic series, crypto, indices, spreads: what the ticker is.
                         Text(n).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                    } else if quote?.ext != nil, quote?.extLabel != nil {
-                        // The pre / post line under the price runs under the ticker: the ticker stays on the price's line.
-                        Text(" ").font(.system(size: 9))
                     }
                 }
             }
             .help(SymbolNames.shared.legendLabel(symbol) ?? "")
         } last: {
             VStack(alignment: .trailing, spacing: 0) {
-                let t = quote?.text
+                let t = cell.text
                 Text(t?.price ?? "–").tickFlash(cell.flash)
                 if let x = t?.ext {
                     // "post 814.25" under the price; its move against the day's close under the day's change.
@@ -608,7 +605,7 @@ struct WatchRow: View {
             .monospacedDigit().lineLimit(1)
         } chg: {
             VStack(alignment: .trailing, spacing: 0) {
-                let t = quote?.text
+                let t = cell.text
                 Text(t?.change ?? "").foregroundStyle(Color.move(t?.dir ?? 0))
                 if let t, let x = t.extChange {
                     Text(x).font(.system(size: 9)).foregroundStyle(Color.move(t.extDir))
@@ -1283,7 +1280,7 @@ struct SettingsView: View {
         .id(resets)
         // A grouped form keeps its rows within about 700 points, centered: up to 780 wide they fill the window.
         .frame(minWidth: 600, idealWidth: 720, maxWidth: 780, minHeight: 420, idealHeight: 600, maxHeight: .infinity)
-        .background(SettingsWindowSetup())
+        .background(SettingsWindowSetup(section: store.settingsSection))
         .background {
             // Esc closes the window, like ⌘W.
             Button("") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut(.cancelAction).hidden()
@@ -1335,6 +1332,8 @@ private struct SettingsOpener: View {
 
 /// The Settings window's frame: resizable, centered the first time, then where the person left it.
 private struct SettingsWindowSetup: NSViewRepresentable {
+    let section: SettingsSection
+
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
         DispatchQueue.main.async {
@@ -1349,7 +1348,28 @@ private struct SettingsWindowSetup: NSViewRepresentable {
         }
         return v
     }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    /// A page opens at its top: macOS gives the cursor to its first text field (on Data Sources the FRED key, at the
+    /// bottom) and scrolls there. Tab still goes to the fields.
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard context.coordinator.shown != section else { return }
+        context.coordinator.shown = section
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            guard let w = nsView.window else { return }
+            w.makeFirstResponder(nil)
+            func top(_ v: NSView) {
+                if let s = v as? NSScrollView, let d = s.documentView, !(d is NSTextView) {
+                    s.contentView.scroll(to: NSPoint(x: 0, y: d.isFlipped ? -s.contentInsets.top : d.frame.height - s.contentView.bounds.height))
+                    s.reflectScrolledClipView(s.contentView)
+                }
+                v.subviews.forEach(top)
+            }
+            if let c = w.contentView { top(c) }
+        }
+    }
+
+    final class Coordinator { var shown: SettingsSection? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 }
 
 

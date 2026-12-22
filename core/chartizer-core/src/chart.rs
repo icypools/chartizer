@@ -4,7 +4,7 @@
 //!
 //! Coordinates are points, origin top left. Text is placed by an anchor point; the painter measures it.
 
-use crate::format::{fmt, pane_label, pct};
+use crate::format::{pane_label, pct, price_in};
 use crate::indicators::{LineStyle, StudyOutput};
 use crate::model::Interval;
 use crate::ta::{max2, min2};
@@ -17,6 +17,14 @@ use chrono_tz::Tz;
 pub const AXIS_WIDTH: f64 = 76.0;
 /// Height of the time axis at the bottom.
 pub const TIME_AXIS_HEIGHT: f64 = 24.0;
+/// The extended-hours tag's height (two lines).
+const EXT_TAG: f64 = 30.0;
+
+/// The size a price tag's text takes so all of it fits the axis: `size`, smaller for a very long price.
+fn fit_size(text: &str, size: f64, weight: Weight) -> f64 {
+    let w = measure_text(text, size, weight, Face::Digits).0;
+    size * (max2(AXIS_WIDTH - 8.0, 1.0) / max2(w, 1.0)).min(1.0)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rgba {
@@ -224,6 +232,9 @@ pub struct Chart {
     pub manual_range: Option<(f64, f64)>,
     /// Empty bars past the last one (negative) or bars scrolled off the right (positive).
     pub right_offset: f64,
+    /// The charted symbol (how its prices are written) and what they are in (symbols.rs `price_unit`).
+    pub symbol: String,
+    pub unit: Option<String>,
     /// Bars across the plot.
     pub visible_count: f64,
     pub show_volume: bool,
@@ -422,6 +433,8 @@ impl Chart {
             price_scale: None,
             manual_range: None,
             right_offset: -6.0,
+            symbol: String::new(),
+            unit: None,
             visible_count: 150.0,
             show_volume: true,
             close_only: false,
@@ -621,9 +634,30 @@ impl Chart {
 
         // Price axis labels.
         let o = self.options;
-        for (p, y) in crate::axis::price_ticks(&f) {
+        let unit = if o.percent { Some("%") } else { self.unit.as_deref() };
+        // The unit sits at the axis' top; a label too close to it is left out.
+        let ticks: Vec<(f64, f64)> = crate::axis::price_ticks(&f).into_iter().filter(|(_, y)| unit.is_none() || *y > plot.y + 24.0).collect();
+        let labels = if o.percent {
+            ticks.iter().map(|(p, _)| pct(*p)).collect()
+        } else {
+            let prices: Vec<f64> = ticks.iter().map(|(p, _)| *p).collect();
+            crate::format::axis_prices(&prices, &self.symbol, |t| measure_text(t, 11.0, Weight::Regular, mono).0 <= AXIS_WIDTH - 10.0)
+        };
+        if let Some(u) = unit {
             ops.push(Op::Text {
-                text: if o.percent { pct(p) } else { fmt(p) },
+                text: u.to_string(),
+                x: plot.max_x() + 6.0,
+                y: plot.y + 10.0,
+                anchor: Anchor::Leading,
+                size: 9.0,
+                weight: Weight::Regular,
+                face: Face::Plain,
+                color: text.opacity(0.7),
+            });
+        }
+        for (label, (_, y)) in labels.into_iter().zip(ticks) {
+            ops.push(Op::Text {
+                text: label,
                 x: plot.max_x() + 6.0,
                 y,
                 anchor: Anchor::Leading,
@@ -671,17 +705,18 @@ impl Chart {
         self.profile_axis_tags(&mut ops, &f, plot);
         let last_shown = y > plot.y && y < plot.max_y();
         if last_shown {
-            let label = if o.percent { pct(f.label_from_v(f.v(last.close, None))) } else { fmt(last.close) };
+            let label = if o.percent { pct(f.label_from_v(f.v(last.close, None))) } else { price_in(last.close, &self.symbol) };
             self.tag(&mut ops, label, y, plot.max_x(), ink, 20.0, 11.0);
         }
         if let Some((p, ey)) = ext {
-            let value = if o.percent { pct(f.label_from_v(f.v(p, None))) } else { fmt(p) };
-            let ty = crate::axis::clear_tag_y(last_shown.then_some(y), ey, 20.0, plot.y, plot.max_y());
-            self.wide_tag(&mut ops, format!("Extended {value}"), ty, plot.max_x(), ext_color, 20.0, 11.0);
+            let value = if o.percent { pct(f.label_from_v(f.v(p, None))) } else { price_in(p, &self.symbol) };
+            // Two lines inside the axis, so it never covers a candle; clear of the last price's tag (20 tall).
+            let ty = crate::axis::clear_tag_y(last_shown.then_some(y), ey, (20.0 + EXT_TAG) / 2.0, plot.y, plot.max_y());
+            self.ext_tag(&mut ops, value, ty, plot.max_x(), ext_color);
         }
         for c in &self.compares {
             if let Some((y, v)) = compare_tag(&f, &c.values) {
-                let label = if o.percent { pct(v) } else { fmt(v) };
+                let label = if o.percent { pct(v) } else { price_in(v, &c.name) };
                 self.tag(&mut ops, label, y, plot.max_x(), self.tc(&c.color), 20.0, 11.0);
             }
         }
@@ -709,7 +744,7 @@ impl Chart {
                 cross.ln(x, full.max_y());
                 ops.push(Op::Stroke { path: cross.0, color: text.opacity(0.5), width: 1.0, dash: vec![4.0, 4.0] });
                 if let Some(pv) = c.price {
-                    let label = if o.percent { pct(f.label_from_v(f.v(pv, None))) } else { fmt(pv) };
+                    let label = if o.percent { pct(f.label_from_v(f.v(pv, None))) } else { price_in(pv, &self.symbol) };
                     self.tag(&mut ops, label, hy, plot.max_x(), Rgba::hex(&t.tag), 20.0, 11.0);
                 }
                 let bt = self.bars[i].time;
@@ -793,8 +828,10 @@ impl Chart {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tag(&self, ops: &mut Vec<Op>, text: String, y: f64, x: f64, color: Rgba, h: f64, size: f64) {
         ops.push(Op::Fill { path: vec![Seg::Rect(Rect { x, y: y - h / 2.0, w: AXIS_WIDTH, h })], color });
+        let size = fit_size(&text, size, Weight::Semibold);
         ops.push(Op::Text {
             text,
             x: x + 6.0,
@@ -807,22 +844,14 @@ impl Chart {
         });
     }
 
-    /// A tag ending at the price axis's right edge, widened into the plot when its text needs more than the axis.
-    #[allow(clippy::too_many_arguments)]
-    fn wide_tag(&self, ops: &mut Vec<Op>, text: String, y: f64, x: f64, color: Rgba, h: f64, size: f64) {
-        let w = max2(AXIS_WIDTH, measure_text(&text, size, Weight::Semibold, Face::Digits).0 + 12.0);
-        let x0 = x + AXIS_WIDTH - w;
-        ops.push(Op::Fill { path: vec![Seg::Rect(Rect { x: x0, y: y - h / 2.0, w, h })], color });
-        ops.push(Op::Text {
-            text,
-            x: x0 + 6.0,
-            y,
-            anchor: Anchor::Leading,
-            size,
-            weight: Weight::Semibold,
-            face: Face::Digits,
-            color: if color.is_light() { Rgba::BLACK } else { Rgba::WHITE },
-        });
+    /// The extended-hours price's tag: "Extended" small over the price, as wide as the axis.
+    fn ext_tag(&self, ops: &mut Vec<Op>, value: String, y: f64, x: f64, color: Rgba) {
+        ops.push(Op::Fill { path: vec![Seg::Rect(Rect { x, y: y - EXT_TAG / 2.0, w: AXIS_WIDTH, h: EXT_TAG })], color });
+        let ink = if color.is_light() { Rgba::BLACK } else { Rgba::WHITE };
+        for (text, dy, size, weight) in [("Extended".to_string(), -8.0, 9.0, Weight::Regular), (value, 5.5, 11.0, Weight::Semibold)] {
+            let size = fit_size(&text, size, weight);
+            ops.push(Op::Text { text, x: x + 6.0, y: y + dy, anchor: Anchor::Leading, size, weight, face: Face::Digits, color: ink });
+        }
     }
 
     fn stroke_line(&self, ops: &mut Vec<Op>, line: &[f64], f: &Frame, color: Rgba, width: f64, base: Option<f64>, dashed: bool) {

@@ -14,7 +14,9 @@ struct ScaleControls: View {
                 if !compact {
                     button("invert", on: store.inverted, help: W("scaleInvert")) { store.inverted.toggle() }
                 }
-                button("ETH", on: store.extendedHours, help: W("scaleExtended")) { store.extendedHours.toggle() }
+                if let s = store.selectedSymbol, SymbolMap.hasExtendedSession(s) {
+                    button("ETH", on: store.extendedHours, help: W("scaleExtended")) { store.extendedHours.toggle() }
+                }
                 button("auto", on: store.autoScale, help: W("scaleAuto")) { store.autoScale.toggle() }
             }
         }

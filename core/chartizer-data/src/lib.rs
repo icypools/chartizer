@@ -254,23 +254,14 @@ fn quote_with(symbol: &str, brokers: bool) -> Result<Quote, DataError> {
 
 /// Remembers the currency a shell already knows a symbol trades in (the Mac's SymbolNames), as if a quote had said it.
 pub fn remember_currency(symbol: &str, currency: &str) {
-    if let (false, Ok(mut m)) = (currency.is_empty(), currencies().lock()) {
-        m.insert(symbol.trim().to_uppercase(), currency.to_string());
-    }
-}
-
-fn currencies() -> &'static Mutex<HashMap<String, String>> {
-    static C: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    C.get_or_init(|| Mutex::new(HashMap::new()))
+    chartizer_core::names::note_currency(symbol, currency);
 }
 
 fn note_currency(symbol: &str, meta: &Value) {
     // The name and exchange the chart meta carries, for the legend and watchlist subtitles (chartizer_core::names).
     let name = meta["longName"].as_str().or(meta["shortName"].as_str());
     chartizer_core::names::note(symbol, name, meta["fullExchangeName"].as_str().or(meta["exchangeName"].as_str()));
-    if let (Some(c), Ok(mut m)) = (meta["currency"].as_str().filter(|c| !c.is_empty()), currencies().lock()) {
-        m.insert(symbol.trim().to_uppercase(), c.to_string());
-    }
+    chartizer_core::names::note_currency(symbol, meta["currency"].as_str().unwrap_or(""));
 }
 
 /// The currency a symbol trades in ("USD", "GBp" for pence), as its quotes or bars said, when they have been loaded
@@ -280,7 +271,7 @@ pub fn currency(symbol: &str) -> Option<String> {
     if let Some(p) = symbols::crypto_product(&u) {
         return p.split_once('-').map(|(_, q)| q.to_string());
     }
-    currencies().lock().ok()?.get(&u).cloned()
+    chartizer_core::names::currency(&u)
 }
 
 /// A symbol's Yahoo bars for a timeframe as Yahoo sent them (daily FX closes repaired), with the currency; not yet

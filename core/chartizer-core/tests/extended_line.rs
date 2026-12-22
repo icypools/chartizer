@@ -1,5 +1,5 @@
 //! The extended-hours price line on daily and longer charts (symbols.rs `extended_price`, chart.rs, session.rs): a
-//! dotted line and an "Extended <price>" tag beside the last close when the quote's newest price is a pre-market,
+//! dotted line and a tag ("Extended" over the price, inside the axis) beside the last close when the quote's newest price is a pre-market,
 //! after-hours or overnight one; the candle, studies and legend stay as they are. Synthetic quotes, no clock times.
 use chartizer_core::chart::{Op, Rgba};
 use chartizer_core::session::{demo_bars, Session};
@@ -68,7 +68,10 @@ fn texts(ops: &[Op]) -> Vec<(String, f64, Rgba)> {
 }
 
 fn ext_tag(ops: &[Op]) -> Option<(String, f64)> {
-    texts(ops).into_iter().find(|t| t.0.starts_with("Extended ")).map(|t| (t.0, t.1))
+    // "Extended", then the price under it; the tag's middle.
+    let t = texts(ops);
+    let i = t.iter().position(|t| t.0 == "Extended")?;
+    Some((t[i + 1].0.clone(), t[i].1 + 8.0))
 }
 
 fn render(s: &mut Session) -> Vec<Op> {
@@ -86,14 +89,14 @@ fn shown_on_daily_weekly_monthly_in_extended_sessions() {
             s.set_live_quote("avgo", Some(quote(Some(sess))));
             let after = render(&mut s);
             let (label, _) = ext_tag(&after).unwrap_or_else(|| panic!("{} {sess}: no tag", iv.name()));
-            assert_eq!(label, "Extended 350.50");
+            assert_eq!(label, "350.50");
             // The candle, its OHLC, studies and legend values don't change.
             assert_eq!(s.chart.bars, bars);
             assert_eq!(s.legend(), legend);
-            // The draw list is the old one plus the dotted line, the tag's box and text.
+            // The draw list is the old one plus the dotted line, the tag's box and its two texts.
             let dotted = after.iter().filter(|o| matches!(o, Op::Stroke { dash, .. } if dash == &vec![1.0, 3.0])).count();
             assert_eq!(dotted, 1);
-            assert_eq!(after.len(), before.len() + 3, "{} {sess}", iv.name());
+            assert_eq!(after.len(), before.len() + 4, "{} {sess}", iv.name());
             assert_eq!(s.extended_json(), json!({"price": 350.5, "session": sess, "shown": true}));
         }
     }
@@ -141,15 +144,15 @@ fn close_tags_keep_apart() {
     let ops = render(&mut s);
     let (_, ey) = ext_tag(&ops).unwrap();
     let last = texts(&ops).into_iter().find(|t| t.0 == "349.95").expect("last close tag");
-    // 0.55 apart in price is a few points on screen: the extended tag moves a whole tag height away, above (its price
+    // 0.55 apart in price is a few points on screen: the extended tag moves clear of the last close's tag (20 and 30 tall), above (its price
     // is higher).
-    assert!((ey - (last.1 - 20.0)).abs() < 1e-9, "{ey} vs {}", last.1);
+    assert!((ey - (last.1 - 25.0)).abs() < 1e-9, "{ey} vs {}", last.1);
     // Far apart: each at its own price.
     s.set_live_quote("AVGO", Some(LiveQuote { ext: Some(330.0), ..quote(Some("post")) }));
     let ops = render(&mut s);
     let (label, ey) = ext_tag(&ops).unwrap();
-    assert_eq!(label, "Extended 330.00");
-    assert!(ey - last.1 > 20.0);
+    assert_eq!(label, "330.00");
+    assert!(ey - last.1 > 25.0);
 }
 
 #[test]
@@ -182,12 +185,12 @@ fn theme_colors_and_the_debug_hook() {
     assert_eq!(m.chart.theme.extended_color(), "#FF9800");
 }
 
-/// The last-price and "Extended …" tags end at the chart's right edge, whatever its width: the extended tag, wider than
-/// the price axis, grows left into the plot (the shells show the whole draw list only when their chart view is as wide
+/// The last-price and extended tags stay inside the price axis, whatever the chart's width: they never cover a candle,
+/// nor end past the right edge (the shells show the whole draw list only when their chart view is as wide
 /// as the size they render it at; a Linux window laid out wider than itself cut both tags).
 #[test]
-fn tags_stay_inside_the_chart() {
-    use chartizer_core::chart::{measure_text, Anchor, Face, Seg, Weight, AXIS_WIDTH};
+fn tags_stay_inside_the_axis() {
+    use chartizer_core::chart::{measure_text, Anchor, Seg, AXIS_WIDTH};
     let mut s = session(Interval::D1);
     s.set_live_quote("AVGO", Some(quote(Some("post"))));
     for w in [1360.0, 1098.0, 760.0, 420.0] {
@@ -202,20 +205,16 @@ fn tags_stay_inside_the_chart() {
                         }
                     }
                 }
-                Op::Text { text, x, size, weight, face, anchor: Anchor::Leading, .. } if text.starts_with("Extended ") || text == "349.95" => {
+                Op::Text { text, x, size, weight, face, anchor: Anchor::Leading, .. } if ["Extended", "350.50", "349.95"].contains(&text.as_str()) => {
                     tags += 1;
                     let end = x + measure_text(text, *size, *weight, *face).0;
                     assert!(end <= w - 6.0 + 1e-9, "{w}: {text} ends at {end}");
-                    if text.starts_with("Extended ") {
-                        let tw = measure_text(text, *size, Weight::Semibold, Face::Digits).0 + 12.0;
-                        assert!(tw > AXIS_WIDTH, "the label is wider than the axis, so the tag grows into the plot");
-                        assert!((x - 6.0 - (w - tw)).abs() < 1e-9, "{w}: the extended tag ends at the right edge");
-                    }
+                    assert!(*x >= w - AXIS_WIDTH, "{w}: {text} starts at {x}, over the candles");
                 }
                 _ => {}
             }
         }
-        assert_eq!(tags, 2, "{w}: both tags drawn");
+        assert_eq!(tags, 3, "{w}: both tags drawn");
         assert!(right <= w + 1e-9, "{w}: a fill ends at {right}");
     }
 }

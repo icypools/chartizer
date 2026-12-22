@@ -71,7 +71,7 @@ pub fn page(section: &str, platform: &str, prefs: &Value) -> Value {
                 {"key": "chart.showLocalTime", "kind": "toggle", "label": "Also Show My Time Zone",
                  "help": "A second row on the time axis and crosshair with the same times in this device's zone (intraday)"},
                 {"key": "chart.rightMargin", "kind": "stepper", "label": "Right Margin", "min": 0, "max": 50, "unit": "bars",
-                 "help": "Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar"},
+                 "help": "Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar. Scrolling the chart sets it too"},
                 {"key": "chart.events", "kind": "toggle", "label": "Earnings and Dividend Bubbles",
                  "help": "The E and D bubbles along the bottom of the chart; also in the indicator picker"},
                 {"key": "chart.extPriceLine", "kind": "toggle", "label": "Extended-Hours Price Line",

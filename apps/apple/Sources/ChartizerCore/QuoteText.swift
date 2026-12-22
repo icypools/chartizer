@@ -12,9 +12,9 @@ struct QuoteText: Equatable {
     var ext: String? { extLabel.flatMap { l in extPrice.map { "\(l) \($0)" } } }
 }
 
-extension Quote {
+extension QuoteCell {
     /// This quote's text (memoized: rows draw it on every tick of every row).
-    var text: QuoteText { QuoteTextCache.shared.text(self) }
+    var text: QuoteText? { quote.map { QuoteTextCache.shared.text($0, symbol) } }
 }
 
 final class QuoteTextCache: @unchecked Sendable {
@@ -22,13 +22,13 @@ final class QuoteTextCache: @unchecked Sendable {
     private let lock = NSLock()
     private var memo: [String: QuoteText] = [:]
 
-    func text(_ q: Quote) -> QuoteText {
-        let key = "\(q.price)|\(q.previousClose)|\(q.ext ?? .nan)|\(q.extLabel ?? "")"
+    func text(_ q: Quote, _ symbol: String) -> QuoteText {
+        let key = "\(symbol)|\(q.price)|\(q.previousClose)|\(q.ext ?? .nan)|\(q.extLabel ?? "")"
         lock.lock(); defer { lock.unlock() }
         if let t = memo[key] { return t }
         var args: [Any] = [q.price, q.previousClose]
         if let e = q.ext, let l = q.extLabel { args += [e, l] }
-        let r = RustCore.call("quoteText", ["q": args]) ?? [:]
+        let r = RustCore.call("quoteText", ["q": args, "symbol": symbol]) ?? [:]
         let t = QuoteText(price: r["price"] as? String ?? fmt(q.price), change: r["change"] as? String ?? "",
                           move: r["move"] as? String ?? "", dir: r["dir"] as? Int ?? 0,
                           extLabel: r["extLabel"] as? String, extPrice: r["extPrice"] as? String,

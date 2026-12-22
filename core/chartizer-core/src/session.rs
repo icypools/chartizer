@@ -592,6 +592,15 @@ impl Session {
         }
     }
 
+    /// The person's scroll is over: the empty bars left past the newest candle become the right margin, which every
+    /// chart opens with. `{"prefs": {"chart.rightMargin": n}}` for the shell to save, or `{}` when nothing changed (the
+    /// newest candle is off screen, or the margin is the same).
+    pub fn keep_margin(&mut self) -> Value {
+        let Some(m) = crate::viewport::margin_left(self.chart.right_offset).filter(|m| *m != self.prefs.right_margin) else { return json!({}) };
+        self.prefs.right_margin = m;
+        json!({"prefs": {"chart.rightMargin": m}})
+    }
+
     /// A zoom set from outside (the saved candle width, an agent): `target` bars across, the room past the last bar
     /// shrunk with it. False when the count hardly changes (nothing moves).
     pub fn view_zoom(&mut self, target: f64, plot_width: f64) -> bool {
@@ -1605,6 +1614,13 @@ impl Session {
             }
             // With `chart` (its place in the grid) and `zoom` (the saved zooms, ui_state.rs `zoom_noted`): what to save
             // now, null when nothing changed; and the way back.
+            "keepMargin" => {
+                // The Mac's session doesn't keep the setting: it gives the one it has.
+                if let Some(m) = v["margin"].as_i64() {
+                    self.prefs.right_margin = m;
+                }
+                self.keep_margin()
+            }
             "candleWidth" => {
                 let w = self.candle_width();
                 let noted = w.filter(|_| !v["chart"].is_null()).and_then(|w| crate::ui_state::zoom_noted(&v["zoom"], &v["chart"].to_string(), w));
@@ -1887,6 +1903,13 @@ impl Session {
     }
 
     pub fn recompute(&mut self) {
+        // How this symbol's prices are written, and what they are in.
+        if self.chart.symbol != self.symbol || self.chart.unit.is_none() {
+            let n = crate::names::now();
+            let known = crate::names::currency(&self.symbol).or_else(|| crate::names::currency(&crate::symbols::yahoo(&self.symbol, n)));
+            self.chart.unit = crate::symbols::price_unit(&self.symbol, n, known.as_deref());
+            self.chart.symbol = self.symbol.clone();
+        }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(f64::MAX);
         // Each event's position rides through index_events in its estimate's place (index_events doesn't read it).
         let tagged: Vec<crate::events::ChartEvent> =

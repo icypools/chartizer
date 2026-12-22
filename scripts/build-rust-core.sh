@@ -100,13 +100,13 @@ build() {   # target → its static library's path
     *-apple-darwin) export "CFLAGS_${t//-/_}=-mmacosx-version-min=14.0" ;;
   esac
   # No ureq: URLSession sends every request (cz_set_http, cz_broker_set_http).
-  (cd core && cargo rustc -q -p chartizer-ffi --lib --release --no-default-features --target "$t" --crate-type staticlib) >&2
+  (cd core && cargo rustc -q -p chartizer-ffi --lib --release --no-default-features --target "$t" --crate-type staticlib) >&2 || exit 1   # (set -e is off inside $(build …))
   echo "$TARGET_DIR/$t/release/libchartizer_ffi.a"
 }
 
 for name in "${stale[@]}"; do
   libs=()
-  for t in $(targets_of "$name"); do lib=$(build "$t"); libs+=("$lib"); done   # (a failed build must stop here)
+  for t in $(targets_of "$name"); do lib=$(build "$t"); libs+=("$lib"); done
   mkdir -p "$OUT/lib/$name"
   lipo -create "${libs[@]}" -output "$OUT/lib/$name/libchartizer_ffi.a.tmp"
   strip -S -x "$OUT/lib/$name/libchartizer_ffi.a.tmp" 2>/dev/null || true

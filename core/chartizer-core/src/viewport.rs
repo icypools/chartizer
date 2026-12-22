@@ -88,6 +88,12 @@ pub fn apply_zoom(target: f64, count: f64, offset: f64, plot_width: f64, n: usiz
     Some((c, if offset < 0.0 { max2(offset, -c * 0.3) } else { offset }))
 }
 
+/// The right margin (whole empty bars, 0 to 50) a scroll that ended at `offset` leaves; None when it ended back in the
+/// history, which says nothing about the margin.
+pub fn margin_left(offset: f64) -> Option<i64> {
+    (offset <= 0.0).then(|| (-offset).round().min(50.0) as i64)
+}
+
 /// Dragging the price axis: stretches (down, `ty` > 0) or squeezes the range around its middle.
 pub fn axis_stretch(range: (f64, f64), ty: f64) -> (f64, f64) {
     let mid = (range.0 + range.1) / 2.0;
@@ -229,5 +235,15 @@ mod tests {
         let ps = price_scale_of((2.0, 12.0), (0.0, 10.0)).unwrap();
         assert_eq!((ps.stretch, ps.shift), (1.0, 0.2));
         assert_eq!(ps.apply(0.0, 10.0), (2.0, 12.0));
+    }
+}
+
+#[cfg(test)]
+mod margin_tests {
+    use super::margin_left;
+
+    #[test]
+    fn a_scroll_past_the_newest_candle_sets_the_margin() {
+        assert_eq!((margin_left(-12.4), margin_left(0.0), margin_left(-80.0), margin_left(3.0)), (Some(12), Some(0), Some(50), None));
     }
 }

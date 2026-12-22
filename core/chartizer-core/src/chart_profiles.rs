@@ -272,7 +272,7 @@ impl Chart {
             for (v, s) in [(prev.high(), "H"), (prev.lo, "L")] {
                 let y = f.y(v, None);
                 if y > plot.y + 8.0 && y < plot.max_y() - 8.0 {
-                    self.tag(ops, format!("p{}{} {}", l.level_name, s, fmt(v)), y, plot.max_x(), Rgba::hex(&self.theme.text).opacity(0.55), 18.0, 10.0);
+                    self.tag(ops, format!("p{}{} {}", l.level_name, s, price_in(v, &self.symbol)), y, plot.max_x(), Rgba::hex(&self.theme.text).opacity(0.55), 18.0, 10.0);
                 }
             }
         }
@@ -332,7 +332,7 @@ impl Chart {
                 }
             }
             if o.stats == Some(true) && x1 - x0 > 40.0 {
-                let txt = format!("{} · {}", crate::format::compact(p.total()), fmt(p.high() - p.lo));
+                let txt = format!("{} · {}", crate::format::compact(p.total()), price_in(p.high() - p.lo, &self.symbol));
                 let y = f.y(p.lo, None) + 3.0;
                 ops.push(Op::Text { text: txt, x: (x0 + x1) / 2.0, y, anchor: Anchor::Top, size: 9.0, weight: Weight::Medium, face: Face::Digits, color: text.opacity(0.6) });
             }
@@ -351,11 +351,11 @@ impl Chart {
                 ops.push(Op::Text { text: s, x: lx, y, anchor, size: 9.0, weight: Weight::Medium, face: Face::Digits, color: c });
             };
             if o.poc {
-                label(ops, format!("POC {}", fmt(p.poc_price())), poc_y - 1.0, poc_c, true);
+                label(ops, format!("POC {}", price_in(p.poc_price(), &self.symbol)), poc_y - 1.0, poc_c, true);
             }
             if o.value_area && l.visible {
-                label(ops, format!("VAH {}", fmt(p.vah())), f.y(p.vah(), None) - 1.0, text.opacity(0.7), true);
-                label(ops, format!("VAL {}", fmt(p.val())), f.y(p.val(), None) + 1.0, text.opacity(0.7), false);
+                label(ops, format!("VAH {}", price_in(p.vah(), &self.symbol)), f.y(p.vah(), None) - 1.0, text.opacity(0.7), true);
+                label(ops, format!("VAL {}", price_in(p.val(), &self.symbol)), f.y(p.val(), None) + 1.0, text.opacity(0.7), false);
             }
         }
     }

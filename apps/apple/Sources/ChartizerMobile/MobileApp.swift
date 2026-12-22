@@ -322,7 +322,7 @@ struct MobileWatchRow: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 1) {
-                let t = q?.text
+                let t = cell.text
                 Text(t?.price ?? "–").font(.body.monospacedDigit()).tickFlash(cell.flash)
                 if let x = t?.ext {
                     // "post 814.25" under the price; its move against the day's close under the day's change.
@@ -333,7 +333,7 @@ struct MobileWatchRow: View {
             .lineLimit(1).fixedSize()
             // As on the Mac: the change as plain green / red text (only the price flashes, in its pill).
             VStack(alignment: .trailing, spacing: 1) {
-                let t = q?.text
+                let t = cell.text
                 Text(t?.change ?? "").font(.body.monospacedDigit()).foregroundStyle(Color.move(t?.dir ?? 0))
                 if let t, let x = t.extChange {
                     Text(x).font(.caption.monospacedDigit()).foregroundStyle(Color.move(t.extDir))

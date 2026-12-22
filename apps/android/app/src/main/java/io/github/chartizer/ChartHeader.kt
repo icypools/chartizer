@@ -38,7 +38,7 @@ fun ChartHeader(model: ChartModel, demo: Boolean, onSearch: () -> Unit) {
         Column {
             Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
             if (quote != null) {
-                val t = remember(quote) { quoteText(quote.first, quote.second, null) }
+                val t = remember(sym, quote) { quoteText(sym, quote.first, quote.second, null) }
                 val dir = t.optInt("dir")
                 val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

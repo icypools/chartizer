@@ -11,6 +11,7 @@ use std::cell::RefCell;
 
 thread_local! {
     static PENDING: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
+    static MARGIN: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
 }
 
 fn path() -> std::path::PathBuf {
@@ -50,6 +51,25 @@ pub fn remember(state: &Shared) {
         *p.borrow_mut() = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
             PENDING.with(|p| p.borrow_mut().take());
             save_now(&state);
+        }));
+    });
+}
+
+/// Once a scroll has ended, the empty bars it left past the newest candle are the right margin of every chart (the
+/// core's `keepMargin`), saved in prefs.json. A scroll is no edit: it makes no undo step.
+pub fn remember_margin(state: &Shared) {
+    MARGIN.with(|p| {
+        if let Some(id) = p.borrow_mut().take() {
+            id.remove();
+        }
+        let state = state.clone();
+        *p.borrow_mut() = Some(glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            MARGIN.with(|p| p.borrow_mut().take());
+            let r = state.borrow_mut().s.command(&json!({"cmd": "keepMargin"}));
+            if r["prefs"].is_object() {
+                crate::prefs::set_file_prefs(&state, &r["prefs"]);
+                crate::undo::rebase(&state);
+            }
         }));
     });
 }

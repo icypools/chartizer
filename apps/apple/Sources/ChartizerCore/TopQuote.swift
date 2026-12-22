@@ -20,7 +20,7 @@ struct TopQuote: View {
 
     private func content(showChange: Bool, showExt: Bool) -> some View {
         HStack(spacing: 8) {
-            if let t = cell.quote?.text {
+            if let t = cell.text {
                 Text(t.price).monospacedDigit().fontWeight(.semibold).tickFlash(cell.flash, pill: true)
                 if showChange {
                     Text(t.move).monospacedDigit().foregroundStyle(Color.move(t.dir))
@@ -46,12 +46,12 @@ struct TopQuoteMeasure: View {
 
     var body: some View {
         TopQuote(cell: copy, detail: detail)
-            .onChange(of: Self.shape(cell.quote), initial: true) { copy.quote = cell.quote }
+            .onChange(of: Self.shape(cell.text), initial: true) { copy.symbol = cell.symbol; copy.quote = cell.quote }
     }
 
     /// The quote's texts with every digit as 0: equal shapes have equal widths (the digits are monospaced).
-    static func shape(_ q: Quote?) -> String {
-        guard let x = q?.text else { return "" }
+    static func shape(_ q: QuoteText?) -> String {
+        guard let x = q else { return "" }
         let t = [x.price, x.move, x.ext ?? "", x.extChange ?? ""].joined(separator: "|")
         return String(t.map { $0.isNumber ? "0" : $0 })
     }

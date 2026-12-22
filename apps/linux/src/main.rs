@@ -47,7 +47,7 @@ mod zoom;
 
 use adw::prelude::*;
 use chartizer_core::chart::AXIS_WIDTH;
-use chartizer_core::format::fmt;
+use chartizer_core::format::price_in;
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::symbols::display;
 use chartizer_core::theme::ChartType;
@@ -521,9 +521,9 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         last.append(&ext);
         let chg = gtk::Label::builder().xalign(1.0).width_chars(lists::CHANGE_CHARS).css_classes(["numeric"]).build();
         if let Some(q) = st.quotes.get(s) {
-            price.set_label(&fmt(q.price));
-            lists::set_ext(&ext, q, dark);
-            chg.set_markup(&lists::change_markup(q, dark));
+            price.set_label(&price_in(q.price, s));
+            lists::set_ext(&ext, s, q);
+            chg.set_markup(&lists::change_markup(s, q, dark));
         } else {
             lists::show_missing(s, &price, &ext);
         }
@@ -1031,6 +1031,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if was {
                 state.borrow_mut().s.drag_end();
                 settings::save(&state);
+            } else {
+                zoom::remember_margin(&state);
             }
         });
     }
@@ -1055,6 +1057,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             if dx.abs() > dy.abs() {
                 let per_bar = (pw / st.s.chart.visible_count).max(0.5);
                 st.s.chart.pan(-dx * if precise { 1.0 } else { 40.0 } / per_bar * per_bar, pw);
+                zoom::remember_margin(&state);
             } else {
                 st.s.chart.zoom(1.0 + dy * if precise { 0.01 } else { 0.1 }, pw);
                 drop(st);

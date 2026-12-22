@@ -21,7 +21,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
         "intervalBase" => interval_base(v),
         // A quote's text (format.rs `quote_text`): {q: [price, previousClose, ext?, extLabel?]}.
-        "quoteText" => Ok(crate::quote_text_of(&v["q"])),
+        "quoteText" => Ok(crate::quote_text_of(v["symbol"].as_str().unwrap_or(""), &v["q"])),
         // A watchlist row's menu (menus.rs `row`).
         "rowMenu" => Ok(json!({"items": chartizer_core::menus::row(v)})),
         "sectionMenu" => Ok(json!({"items": chartizer_core::menus::section_header(v)})),
