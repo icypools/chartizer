@@ -55,6 +55,7 @@ fn a_timeframe_right_after_a_zoom_keeps_it() {
     s.interval = Interval::from_name("W").unwrap();
     s.set_bars(demo_bars(300, 7, s.interval));
     s.command(&json!({"cmd": "setCandleWidth", "chart": 0, "zoom": {"0|w": 3.0, "*|w": 3.0}}));
+    assert!((s.candle_width().unwrap() - w).abs() < 0.01, "already before the next render");
     s.render(1000.0, 600.0);
     assert!((s.candle_width().unwrap() - w).abs() < 0.01);
     // Saved: from now on the file counts.

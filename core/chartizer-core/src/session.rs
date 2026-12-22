@@ -1641,6 +1641,11 @@ impl Session {
                     Value::Null => v["width"].as_f64().filter(|w| *w > 0.0),
                     chart => self.unsaved_width.take().or_else(|| crate::ui_state::zoom_saved(&v["zoom"], &chart.to_string())),
                 };
+                // At once where the plot's width is known, so a command right after new bars reads this zoom; the next
+                // render does it again with the size it draws at.
+                if let Some(w) = self.pending_width.filter(|_| !self.chart.bars.is_empty()) {
+                    self.set_candle_width(w);
+                }
                 json!({"ok": self.pending_width.is_some()})
             }
             "chartStyle" => self.chart_style_json(),
