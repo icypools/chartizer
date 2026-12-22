@@ -654,7 +654,9 @@ impl OptionsDesk {
     pub fn restore(&mut self, v: &Value) {
         let mut s = strategy_from_value(&v["strategy"]);
         if s.symbol.is_empty() {
-            s.symbol = self.strategy.symbol.clone();
+            // (Its contract terms came with the chain and stay.)
+            let name = std::mem::take(&mut s.name);
+            s = OptionStrategy { name, legs: vec![], view: None, ..self.strategy.clone() };
         }
         if s.symbol.is_empty() {
             return;
@@ -702,4 +704,18 @@ fn strategy_from_value(v: &Value) -> OptionStrategy {
         })
         .unwrap_or_default();
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_from_before_the_symbol_keeps_its_terms() {
+        let mut d = OptionsDesk::new("BTC");
+        d.strategy.multiplier = 1.0;
+        d.strategy.name = "Mine".into();
+        d.restore(&Value::Null);
+        assert_eq!((d.strategy.symbol.as_str(), d.strategy.multiplier, d.strategy.name.as_str()), ("BTC", 1.0, "Strategy"));
+    }
 }
