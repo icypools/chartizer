@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -16,6 +17,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -29,15 +33,35 @@ fun ColorChoice(hex: String?, title: String, onPick: (String) -> Unit) {
     if (open) ColorSheet(title, hex ?: "", onDismiss = { open = false }, onPick = onPick)
 }
 
-/** A number field that reports the values the core's `range` allows as they're typed. */
+/** A text field that keeps what is typed to itself until Done or until you leave it, then sends it if it changed. */
+@Composable
+fun DraftField(label: String, value: String, modifier: Modifier = Modifier, keyboard: KeyboardType = KeyboardType.Text, unit: String = "", help: String? = null, set: (String) -> Unit) {
+    var draft by remember(value) { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
+    fun commit() {
+        val typed = draft ?: return
+        draft = null
+        if (typed != value) set(typed)
+    }
+    val leave by rememberUpdatedState(::commit)
+    // Closed or scrolled away while it is typed in.
+    DisposableEffect(Unit) { onDispose { leave() } }
+    OutlinedTextField(draft ?: value, { draft = it }, modifier.onFocusChanged { if (!it.isFocused) commit() }, label = { Text(label) }, singleLine = true,
+        suffix = if (unit.isEmpty()) null else ({ Text(unit) }), supportingText = help?.let { { Text(it) } },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+}
+
+/** A number field that reports the values the core's `range` allows as they're typed; what is typed stays as it is until
+ *  you leave the field. */
 @Composable
 private fun NumberField(label: String, value: Double, integer: Boolean, range: ClosedFloatingPointRange<Double>, modifier: Modifier = Modifier, onValue: (Double) -> Unit) {
-    var text by remember(value) { mutableStateOf(if (integer) value.toLong().toString() else value.toString()) }
+    var draft by remember { mutableStateOf<String?>(null) }
+    val text = draft ?: if (integer || value % 1.0 == 0.0) value.toLong().toString() else value.toString()
     OutlinedTextField(
-        value = text, singleLine = true, label = { Text(label) }, modifier = modifier,
+        value = text, singleLine = true, label = { Text(label) }, modifier = modifier.onFocusChanged { if (!it.isFocused) draft = null },
         keyboardOptions = KeyboardOptions(keyboardType = if (integer) KeyboardType.Number else KeyboardType.Decimal),
         isError = text.toDoubleOrNull()?.let { it !in range } ?: true,
-        onValueChange = { t -> text = t; t.toDoubleOrNull()?.takeIf { it in range }?.let(onValue) },
+        onValueChange = { t -> draft = t; t.toDoubleOrNull()?.takeIf { it in range }?.let(onValue) },
     )
 }
 
@@ -143,18 +167,15 @@ private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
         }
         "levels" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(checked = r.optBoolean("shown", true), onCheckedChange = { send(it) })
-            var text by remember(r.toString()) { mutableStateOf(r.optString("text")) }
-            OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text(label) },
-                supportingText = { Text(r.optString("help")) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { send(text) }), modifier = Modifier.weight(1f))
+            DraftField(label, r.optString("text"), Modifier.weight(1f), help = r.optString("help")) { send(it) }
         }
         "toggle" -> OptionSwitch(label, r.optBoolean("value"), r.optString("detail")) { send(it) }
         "toggles" -> r.optJSONArray("items")?.let { items ->
             for (k in 0 until items.length()) items.getJSONObject(k).let { it2 -> OptionSwitch(it2.optString("long"), it2.optBoolean("value")) { send(it, row = it2.optString("id")) } }
         }
-        "date" -> DateField(label, localDateOf(r.optDouble("value")), Modifier.fillMaxWidth(), at = if (r.optBoolean("time")) minutesOf(r.optDouble("value")) else null) { d, min ->
-            send(d.startSeconds() + min * 60L)
+        "date" -> DateField(label, localDateOf(r.optDouble("value")), Modifier.fillMaxWidth(),
+            min = localDateOf(r.optDouble("min")), max = localDateOf(r.optDouble("max")), at = if (r.optBoolean("time")) minutesOf(r.optDouble("value")) else null) { d, minutes ->
+            send(d.startSeconds() + minutes * 60L)
         }
         "heading" -> Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         "caption" -> if (!r.optBoolean("pointer")) Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

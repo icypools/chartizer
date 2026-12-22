@@ -1,12 +1,17 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
@@ -43,27 +48,36 @@ fun parseDateTime(raw: String): Pair<LocalDate, Int>? =
 
 fun parseDate(raw: String): LocalDate? = parseDateTime(raw)?.first
 
-/** A date field: text, calendar and quick dates. `max` is the latest date allowed (today by default); `at`, the minutes
+/** A date field: text (sent with Done or on leaving it), calendar and quick dates. `min` and `max` are the first and last dates allowed (any, and today, by default); `at`, the minutes
  *  into the day, asks for a time too (`onPick`'s second value, else 0). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max: LocalDate = LocalDate.now(), presets: Boolean = true, at: Int? = null, onPick: (LocalDate, Int) -> Unit) {
-    fun shown(d: LocalDate, min: Int?) = formatDate(d) + (min?.let { " %02d:%02d".format(it / 60, it % 60) } ?: "")
-    var text by remember(date, at) { mutableStateOf(shown(date, at)) }
-    var invalid by remember { mutableStateOf(false) }
+fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, min: LocalDate = LocalDate.MIN, max: LocalDate = LocalDate.now(), presets: Boolean = true, at: Int? = null, onPick: (LocalDate, Int) -> Unit) {
+    // What is typed, until it is sent; one that isn't a date stays to be put right.
+    var draft by remember { mutableStateOf<String?>(null) }
+    val text = draft ?: (formatDate(date) + (at?.let { " %02d:%02d".format(it / 60, it % 60) } ?: ""))
+    val wrong = text.isNotBlank() && parseDate(text) == null
+    val focus = LocalFocusManager.current
     var calendar by remember { mutableStateOf(false) }
     var quick by remember { mutableStateOf(false) }
-    fun set(d: LocalDate) {
-        val c = if (d.isAfter(max)) max else d
-        text = shown(c, at); invalid = false
-        onPick(c, at ?: 0)
+    fun set(d: LocalDate, minutes: Int = at ?: 0) {
+        val c = if (d.isAfter(max)) max else if (d.isBefore(min)) min else d
+        draft = null
+        if (c != date || minutes != (at ?: 0)) onPick(c, minutes)
     }
+    fun commit() {
+        val t = draft ?: return
+        if (t.isBlank()) draft = null else parseDateTime(t)?.let { (d, minutes) -> set(d, if (at == null) 0 else minutes) }
+    }
+    // Closed while it is typed in.
+    val leave by rememberUpdatedState(::commit)
+    DisposableEffect(Unit) { onDispose { leave() } }
     Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         OutlinedTextField(
-            text, { text = it; invalid = false; parseDateTime(it)?.let { (d, min) -> if (!d.isAfter(max)) onPick(d, if (at == null) 0 else min) } },
-            label = { Text(label) }, singleLine = true, isError = invalid || (text.isNotBlank() && parseDate(text) == null),
-            supportingText = if (text.isNotBlank() && parseDate(text) == null) { { Text(w("notADate")) } } else null,
-            modifier = Modifier.weight(1f),
+            text, { draft = it }, label = { Text(label) }, placeholder = { Text(w(if (at == null) "dateHint" else "dateTimeHint")) }, singleLine = true, isError = wrong,
+            supportingText = if (wrong) { { Text(w("notADate")) } } else null,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) commit() },
         )
         IconButton(onClick = { calendar = true }) { Icon(Icons.Filled.CalendarMonth, w("calendar")) }
         if (presets) Box {
@@ -77,7 +91,7 @@ fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max
         val state = rememberDatePickerState(
             initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
             selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = !Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate().isAfter(max)
+                override fun isSelectableDate(utcTimeMillis: Long) = Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() in min..max
             },
         )
         DatePickerDialog(
@@ -86,7 +100,7 @@ fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max
                 TextButton(onClick = {
                     calendar = false
                     state.selectedDateMillis?.let { set(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                }) { Text("OK") }
+                }) { Text(w("ok")) }
             },
             dismissButton = { TextButton(onClick = { calendar = false }) { Text(w("cancel")) } },
         ) {

@@ -95,7 +95,7 @@ private fun StyleRow(r: JSONObject, edit: (String, Any?) -> Unit) {
         }
         "line" -> r.optJSONObject("width")?.let { w ->
             val v = w.optDouble("value")
-            fun step(n: Int) = edit(w.optString("id"), (v + n * w.optDouble("step")).coerceIn(w.optDouble("min"), w.optDouble("max")))
+            fun step(n: Int) = edit(w.optString("id"), v + n * w.optDouble("step"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f))
                 ColorChoice(r.optString("color"), label) { edit(id, it) }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import org.json.JSONObject
 
 /**
  * The chart zone's short name ("ET", "UTC+9") in the corner under the price axis, your own zone after it when the
@@ -19,10 +18,7 @@ import org.json.JSONObject
  */
 @Composable
 fun ZoneCorner(model: ChartModel, modifier: Modifier = Modifier, onZone: () -> Unit) {
-    // The last answer stays while a load holds the chart (the command is refused then).
-    val last = remember { arrayOfNulls<JSONObject>(1) }
-    remember(model.version, model.prefs.toString()) { model.ask("legendRows") }?.let { last[0] = it }
-    val z = last[0] ?: return
+    val z = remember(model.version, model.active, model.prefs.toString()) { model.ask("legendRows") } ?: return
     val second = if (z.isNull("zone2")) "" else z.optString("zone2")
     val text = z.optString("zone") + if (second.isNotEmpty()) " · $second" else ""
     if (text.isEmpty()) return

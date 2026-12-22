@@ -1,6 +1,7 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,9 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -30,9 +33,16 @@ import org.json.JSONObject
 // Estimates (actuals and the consensus fan), Dividends (per share by quarter or year, recent payments) and the income
 // statement. The core fetches the data and draws the charts (cz_call finView).
 
+/// A phone's short names and fewer periods; a window with room (a tablet, a foldable open) has the desktops'.
+private var phone by mutableStateOf(true)
+
+/// The group whose numbers show, by touch: its chart, as each card names it, and its place in it.
+private var reading by mutableStateOf<Pair<String, Int>?>(null)
+private fun reading(chart: String): Int? = reading?.takeIf { it.first == chart }?.second
+
 /// The window's words and tabs, the core's (fin_view.rs `words`); "tab" is the one to open on.
-private fun finWords(tab: String?): JSONObject = callJson(JSONObject().put("fn", "finWords").put("phone", true).put("tab", tab ?: JSONObject.NULL)) ?: JSONObject()
-private val words by lazy { finWords(null) }
+private fun finWords(tab: String?): JSONObject = callJson(JSONObject().put("fn", "finWords").put("phone", phone).put("tab", tab ?: JSONObject.NULL)) ?: JSONObject()
+private val words by derivedStateOf { finWords(null) }
 private fun finWord(key: String): String = words.optString(key, key)
 
 private suspend fun finView(base: JSONObject, extra: JSONObject.() -> Unit): JSONObject? = Ci.io {
@@ -46,7 +56,10 @@ fun FinancialsSheet(model: ChartModel, demo: Boolean, startTab: String?, startAn
     val scope = rememberCoroutineScope()
     // The chart's symbol; the title switches it in place (the chart follows).
     val symbol = panelSymbol(model)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    phone = !model.beside
+    DisposableEffect(Unit) { onDispose { reading = null } }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = if (phone) BottomSheetDefaults.SheetMaxWidth else Dp.Unspecified) {
         key(symbol) { FinancialsBody(model, demo, symbol, startTab, startAnnual) { s -> scope.launch { model.load(s, null, demo) } } }
     }
 }
@@ -56,9 +69,9 @@ fun FinancialsSheet(model: ChartModel, demo: Boolean, startTab: String?, startAn
 private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, startTab: String?, startAnnual: Boolean, switchTo: (String) -> Unit) {
     // The kept copy is showing (the core's "stale"): every tab asks for it.
     var fromCache by remember { mutableStateOf(false) }
-    val base = remember(fromCache) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", true).put("cached", fromCache) }
+    val base = remember(fromCache, phone) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", phone).put("cached", fromCache) }
     // The tab asked for, else the one last used ("fin.tab").
-    val tabs = remember { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
+    val tabs = remember(phone) { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
     var tab by remember { mutableStateOf(finWords(startTab ?: model.rawPref("fin.tab") as? String).optString("tab")) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -95,7 +108,8 @@ private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, sta
                         tabs.forEach { (id, t, _) -> Tab(selected = tab == id, onClick = { tab = id; model.setRawPref("fin.tab", id) }, text = { Text(t, maxLines = 1) }) }
                     }
                     Spacer(Modifier.height(12.dp))
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // A tap beside a chart puts its numbers away.
+                    Column(Modifier.verticalScroll(rememberScrollState()).pointerInput(Unit) { detectTapGestures { reading = null } }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         when (tab) {
                             "overview" -> Overview(ov, base)
                             "estimates" -> EstimatesCard(base, startAnnual)
@@ -121,11 +135,29 @@ private fun FinCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/// The core's chart `ops` for `c` (its height and axis); a tap or a finger drawn sideways shades a column of `items` (a
+/// card's groups, the estimates' points) and shows its "tip" in a bubble.
 @Composable
-private fun Ops(ops: String, heightDp: Int) {
+private fun FinChart(name: String, ops: String, c: JSONObject, items: JSONArray?) {
     val density = LocalDensity.current.density
-    Canvas(Modifier.fillMaxWidth().height(heightDp.dp)) {
-        drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) }
+    val n = items?.length() ?: 0
+    BoxWithConstraints(Modifier.fillMaxWidth().height(c.optInt("height").dp)) {
+        val plot = (maxWidth.value - c.optInt("axisWidth")).coerceAtLeast(10f)
+        val slot = plot / maxOf(n, 1)
+        Canvas(Modifier.fillMaxSize().pointerInput(name, n, plot) {
+            detectReading { x -> reading = if (x / density < plot && n > 0) name to (x / density / slot).toInt().coerceIn(0, n - 1) else null }
+        }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) } }
+        val i = reading(name) ?: return@BoxWithConstraints
+        val tip = items?.optJSONObject(i)?.optJSONArray("tip") ?: return@BoxWithConstraints
+        Surface(Modifier.offset((slot * (i + 0.5f) + 8f).coerceIn(0f, (plot - 130f).coerceAtLeast(0f)).dp, 20.dp),
+            shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 2.dp) {
+            Column(Modifier.padding(6.dp)) {
+                for (k in 0 until tip.length()) {
+                    val (text, tone) = tip.getJSONArray(k).let { it.getString(0) to it.getString(1) }
+                    Text(text, fontSize = 12.sp, fontWeight = if (tone == "title") FontWeight.SemiBold else FontWeight.Normal, color = toneColor(tone))
+                }
+            }
+        }
     }
 }
 
@@ -134,14 +166,17 @@ private fun Overview(ov: JSONObject, base: JSONObject) {
     FinStats(ov.optJSONArray("stats") ?: JSONArray())
     var width by remember { mutableIntStateOf(0) }
     var drawn by remember { mutableStateOf<JSONArray?>(null) }
-    LaunchedEffect(width, base) { if (width > 0) drawn = finView(base) { put("tab", "overview").put("w", width) }?.optJSONArray("charts") }
     val charts = ov.optJSONArray("charts") ?: JSONArray()
+    val touched = (0 until charts.length()).firstOrNull { reading("overview$it") != null }
+    LaunchedEffect(width, base, touched, reading) {
+        if (width > 0) drawn = finView(base) { put("tab", "overview").put("w", width); touched?.let { put("chart", it).put("hover", reading("overview$it")) } }?.optJSONArray("charts")
+    }
     for (i in 0 until charts.length()) {
         val c = charts.getJSONObject(i)
         FinCard {
             Text(c.optString("title"), style = MaterialTheme.typography.titleSmall)
             if (!c.isNull("empty")) Text(c.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else ChartBox({ width = it }, c.optInt("height")) { drawn?.optJSONObject(i)?.let { d -> Ops(d.optString("ops"), c.optInt("height")) } }
+            else ChartBox({ width = it }, c.optInt("height")) { drawn?.optJSONObject(i)?.let { d -> FinChart("overview$i", d.optString("ops"), d, d.optJSONArray("groups")) } }
         }
     }
     ov.optJSONObject("next")?.let { n ->
@@ -164,9 +199,9 @@ private fun ChartBox(onWidth: (Int) -> Unit, height: Int, content: @Composable (
     }
 }
 
-/// A cell's color by its tone (fin_view.rs: "value", "secondary", "up", "down").
+/// A text's color by its tone (fin_view.rs: "title", "value", "secondary", "up", "down").
 @Composable
-private fun toneColor(cell: JSONObject): Color = when (cell.optString("tone")) {
+private fun toneColor(tone: String): Color = when (tone) {
     "up" -> moveColor(1)
     "down" -> moveColor(-1)
     "secondary" -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -185,7 +220,7 @@ private fun FinRows(m: JSONObject) {
         Row(Modifier.fillMaxWidth()) {
             for (i in 0 until cells.length()) {
                 val cell = cells.getJSONObject(i)
-                Text(cellText(cell), Modifier.weight(1f), color = toneColor(cell), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
+                Text(cellText(cell), Modifier.weight(1f), color = toneColor(cell.optString("tone")), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
             }
             Text(row.optString("title"), Modifier.width(m.optInt("axisWidth").dp).padding(start = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
@@ -211,8 +246,9 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
     var shift by remember { mutableIntStateOf(0) }
     var width by remember { mutableIntStateOf(0) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(annual, basis, shift, width, base) {
-        if (width > 0) v = finView(base) { put("tab", which).put("annual", annual).put("basis", basis).put("shift", shift).put("w", width) }
+    val name = "$which $annual $basis $shift"
+    LaunchedEffect(annual, basis, shift, width, base, reading(name)) {
+        if (width > 0) v = finView(base) { put("tab", which).put("annual", annual).put("basis", basis).put("shift", shift).put("w", width).put("hover", reading(name)) }
     }
     FinCard {
         val m = v
@@ -237,8 +273,8 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
             }
         }
         if (m != null) FinLegend(m, "■ ")
-        ChartBox({ width = it }, 210) {
-            if (m != null && !m.isNull("empty")) Text(m.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant) else if (m != null) Ops(m.optString("ops"), 210)
+        ChartBox({ width = it }, m?.optInt("height") ?: 0) {
+            if (m != null && !m.isNull("empty")) Text(m.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant) else if (m != null) FinChart(name, m.optString("ops"), m, m.optJSONArray("groups"))
         }
         if (m != null) {
             FinRows(m)
@@ -285,8 +321,9 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
     var annual by remember { mutableStateOf(startAnnual) }
     var width by remember { mutableIntStateOf(0) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(revenue, annual, width, base) {
-        if (width > 0) v = finView(base) { put("tab", "estimates").put("metric", if (revenue) "revenue" else "eps").put("annual", annual).put("w", width) }
+    val name = "estimates $revenue $annual"
+    LaunchedEffect(revenue, annual, width, base, reading(name)) {
+        if (width > 0) v = finView(base) { put("tab", "estimates").put("metric", if (revenue) "revenue" else "eps").put("annual", annual).put("w", width).put("hover", reading(name)) }
     }
     FinCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -296,9 +333,9 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
         val m = v
         val empty = m != null && !m.isNull("empty")
         if (m != null && !empty) FinLegend(m, "━ ")
-        ChartBox({ width = it }, if (empty) 0 else 260) {
+        ChartBox({ width = it }, if (empty) 0 else m?.optInt("height") ?: 0) {
             if (m != null && empty) Text(m.optString("empty"), Modifier.padding(vertical = 40.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else if (m != null) Ops(m.optString("ops"), 260)
+            else if (m != null) FinChart(name, m.optString("ops"), m, m.optJSONArray("points"))
         }
         if (m != null && !empty) {
             FinRows(m)
@@ -390,7 +427,7 @@ private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
                                     val row = rows.getJSONObject(r)
                                     val cell = row.getJSONArray("cells").getJSONObject(c)
                                     Box(Modifier.height(rowH), contentAlignment = Alignment.CenterEnd) {
-                                        Text(cellText(cell), fontSize = 12.sp, color = toneColor(cell), maxLines = 1)
+                                        Text(cellText(cell), fontSize = 12.sp, color = toneColor(cell.optString("tone")), maxLines = 1)
                                     }
                                 }
                             }

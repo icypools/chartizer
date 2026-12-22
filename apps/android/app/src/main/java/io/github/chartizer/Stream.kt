@@ -5,8 +5,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -79,9 +81,8 @@ fun StreamEffect(model: ChartModel, demo: Boolean, flashHook: String?, extHook: 
     val symbols = model.rows.filter { !it.section }.map { it.symbol }
     // The charts' symbols: kept live at the chart's pace whether or not a row shows them.
     val charts = remember(model.version, model.active, model.cells.size) {
-        if (!model.lock.tryLock()) null else try { model.cells.mapNotNull { Core.take(Core.lib.cz_chart_symbol(it)) }.filter { it.isNotEmpty() }.distinct() } finally { model.lock.unlock() }
-    } ?: model.chartSymbols
-    model.chartSymbols = charts
+        model.locked { model.cells.mapNotNull { Core.take(Core.lib.cz_chart_symbol(it)) } }.filter { it.isNotEmpty() }.distinct()
+    }
     val flashOn = model.prefs.optBoolean("flashTicks", true)
     val active = appForeground.value
     LaunchedEffect(symbols, charts, flashOn, active) {
@@ -92,10 +93,12 @@ fun StreamEffect(model: ChartModel, demo: Boolean, flashHook: String?, extHook: 
     }
     // A chart tick redraws the charts, and an intraday chart whose bars are a minute old reloads them quietly
     // (volumes, corrections), keeping the view: only on a tick, so nothing runs while prices stand still.
+    val reloads = rememberCoroutineScope()
     LaunchedEffect(model.chartTicks) {
         if (model.chartTicks == 0) return@LaunchedEffect
         model.refresh()
-        if (!demo) model.reloadIfStale()
+        // On its own: the next tick would stop it here.
+        if (!demo) reloads.launch { model.reloadIfStale() }
     }
     // Read only while the app is in front: the core keeps the latest quotes, so the first read on return has them
     // all; the ticks seen while away don't flash then.

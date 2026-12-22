@@ -212,20 +212,20 @@ shot s5-signin-ended-settings --es tab settings --es popup data-sources --es fak
 shot s5-freshest-broker --es demo "$(q '')" --es symbol AAPL --es interval D --es fake_fresh etrade
 shot s5-freshest-yahoo --es demo "$(q '')" --es symbol AAPL --es interval D --es fake_fresh "$(q 'etrade:stale')"
 # S6: the cache, data kept between these: live charts and AAPL's financials fill it; then with no network the
-# financials show the copy kept; then Settings' cache line (read when Settings opens) is no longer "0 KB".
+# financials show the copy kept; then Data Sources' cache line (read when it opens) is no longer "0 KB".
 shot s6-cache-fill-aapl --es demo "$(q '')" --es symbol AAPL --es interval D
 keep s6-cache-fill-msft --es demo "$(q '')" --es symbol MSFT --es interval D
 keep s6-cache-fill-btc --es demo "$(q '')" --es symbol "$(q 'COINBASE:BTCUSD')" --es interval 1h
 keep s6-cache-online-financials --es demo "$(q '')" --es symbol AAPL --es popup financials-overview
 keep s6-cache-offline-financials --es demo "$(q '')" --es offline 1 --es symbol AAPL --es popup financials-overview
-keep s6-cache-size --es demo "$(q '')" --es tab settings --es popup sync
+keep s6-cache-size --es demo "$(q '')" --es tab settings --es popup cache
 # T4: a damaged watchlists.json moved aside (kept, never written over) and the person told.
 timeout 30 adb shell pm clear $APP >/dev/null
 printf '{"version":1,"watchlists":[' > /tmp/damaged-watchlists.json
 timeout 30 adb push /tmp/damaged-watchlists.json /data/local/tmp/damaged-watchlists.json >/dev/null && adb shell chmod 644 /data/local/tmp/damaged-watchlists.json
 asapp mkdir -p files; asapp cp /data/local/tmp/damaged-watchlists.json files/watchlists.json || echo "  no root on this emulator"
 keep t4-damaged-kept-aside --es tab watchlist
-keep t4-damaged-settings-line --es tab settings --es popup sync
+keep t4-damaged-settings-line --es tab settings --es popup cache
 asapp ls -la files > "$OUT/t4-damaged-files.txt" 2>&1 || true
 # Bugs under repair, so the next run shows them fixed: QQQ's logo in a light watchlist, the 12M chart's dividend
 # bubbles on live bars, FRED search, the grid legend (grid-2x2), 7203.T / VOD.L / US10Y prices (watchlist-badges-live).

@@ -35,6 +35,20 @@ object ChartPainter {
         return path
     }
 
+    /** The core's text style on a paint: `weight` 0 regular to 3 bold, `face` 0 plain, 1 even-width digits, 2 monospaced. */
+    private fun style(p: Paint, size: Double, weight: Int, face: Int) {
+        p.textSize = size.toFloat()
+        p.typeface = Typeface.create(if (face == 2) Typeface.MONOSPACE else Typeface.SANS_SERIF, 400 + 100 * weight, false)
+        p.fontFeatureSettings = if (face == 1) "tnum" else null
+    }
+
+    /** A text's width and height as `paint` draws it. */
+    fun measure(text: String, size: Double, weight: Int, face: Int): DoubleArray {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.LINEAR_TEXT_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        style(p, size, weight, face)
+        return doubleArrayOf(p.measureText(text).toDouble(), p.fontMetrics.let { it.descent - it.ascent }.toDouble())
+    }
+
     fun paint(canvas: android.graphics.Canvas, json: String, scale: Float) {
         val ops = JSONArray(json)
         canvas.save()
@@ -62,10 +76,7 @@ object ChartPainter {
                 }
                 "t" -> {
                     text.color = color(op.getJSONArray("c"))
-                    text.textSize = op.getDouble("z").toFloat()
-                    val mono = op.getBoolean("m")
-                    text.typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.SANS_SERIF,
-                        if (op.getBoolean("B")) Typeface.BOLD else Typeface.NORMAL)
+                    style(text, op.getDouble("z"), op.getInt("w"), op.getInt("f"))
                     text.textAlign = if (op.getInt("a") == 1) Paint.Align.CENTER else Paint.Align.LEFT
                     val fm = text.fontMetrics
                     val y = op.getDouble("y").toFloat() - (fm.ascent + fm.descent) / 2

@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -62,7 +61,6 @@ private fun perpLine(model: ChartModel, sym: String, demo: Boolean, version: Int
  *  once a second: never on a timer. */
 @Composable
 fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier, openAtStart: Boolean = false, pickAtStart: String? = null) {
-    val scope = rememberCoroutineScope()
     val sym = remember(model.version, model.active) { Core.take(Core.lib.cz_chart_symbol(model.handle)) ?: "" }
     var label by remember(sym) { mutableStateOf<String?>(null) }
     LaunchedEffect(sym) {
@@ -81,15 +79,19 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
     val perpLine = if (picks) perpLine(model, sym, demo, model.cryptoFeedVersion) else null
     var open by remember { mutableStateOf(openAtStart) }
     var menu by remember(sym, model.cryptoFeedVersion) { mutableStateOf<JSONArray?>(null) }
+    var failed by remember(sym, model.cryptoFeedVersion) { mutableStateOf(false) }
     LaunchedEffect(open, sym, model.cryptoFeedVersion) {
-        if (open && menu == null) menu = Ci.io { model.feedMenu(sym)?.optJSONArray("items") }
+        if (!open || menu != null) return@LaunchedEffect
+        failed = false
+        menu = Ci.io { model.feedMenu(sym)?.optJSONArray("items") }
+        failed = menu == null
     }
     fun pick(id: String) {
         val r = callJson(JSONObject().put("fn", "swift.feedPick").put("prefs", model.prefsText()).put("symbol", sym).put("id", id)) ?: return
         r.optJSONObject("listEdit")?.let { model.editList(it); menu = null }
         model.writeKeys(r.optJSONObject("prefs") ?: return)
         model.cryptoFeedVersion++
-        scope.launch { model.load(null, null, demo) }
+        model.reloadSymbol(sym)
     }
     // Debug hook: index_feed=<perp|futures|cash|automatic> picks that source once at start.
     LaunchedEffect(Unit) { if (pickAtStart != null) pick("indexFeed:$pickAtStart") }
@@ -113,7 +115,7 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 val m = menu
-                if (m == null) DropdownMenuItem(text = { Text(w("feedLoading")) }, onClick = {}, enabled = false)
+                if (m == null) DropdownMenuItem(text = { Text(w(if (failed) "couldntLoad" else "feedLoading")) }, onClick = {}, enabled = false)
                 else CoreMenuItems(m, close = { open = false }, run = { id -> pick(id) })
             }
         }
@@ -141,16 +143,16 @@ fun rememberCellSources(model: ChartModel): Map<String, String> {
 }
 
 /** One grid chart's source label where the single chart's sits: bottom left, above the time axis and the lowest row
- *  of event bubbles (`bottom` dp: the core's sourceLabelBottom, above indicator panes too), right of the drawing tools' edge (14 dp), `end` dp short of the chart's right edge (the
- *  single chart's 96 on the last chart, bottom right, under the window's controls); a capsule like SourceLabel's. `w`,
- *  `h`: the chart's size in dp, the canvas already at its corner. */
-fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float, end: Float, bottom: Float, density: Float, dark: Boolean) {
+ *  of event bubbles (`bottom` dp: the core's sourceLabelBottom, above indicator panes too), right of the drawing tools'
+ *  edge (14 dp), as far short of the chart's right edge; a capsule like SourceLabel's. `w`, `h`: the chart's size in dp,
+ *  the canvas already at its corner. */
+fun drawCellSource(nc: android.graphics.Canvas, text: String, w: Float, h: Float, bottom: Float, density: Float, dark: Boolean) {
     val paint = android.text.TextPaint().apply {
         textSize = 11 * density; isAntiAlias = true
         color = if (dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
     }
     val left = 14f; val height = 20f
-    val maxW = (w - left - end - 20f) * density
+    val maxW = (w - 2 * left - 20f) * density
     val top = h - bottom - height
     if (maxW < 30 * density || top < 0) return
     val shown = android.text.TextUtils.ellipsize(text, paint, maxW, android.text.TextUtils.TruncateAt.END).toString()

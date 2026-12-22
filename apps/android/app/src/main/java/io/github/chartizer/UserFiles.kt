@@ -44,7 +44,7 @@ fun FileNotices() {
     if (shown.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { fileNotices.value = emptyList() },
-            confirmButton = { TextButton(onClick = { fileNotices.value = emptyList() }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { fileNotices.value = emptyList() }) { Text(w("ok")) } },
             title = { Text(w("yourFiles")) },
             text = { Text(shown.joinToString("\n\n")) },
         )

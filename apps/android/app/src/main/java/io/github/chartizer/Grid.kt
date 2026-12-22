@@ -4,14 +4,17 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.dp
 import com.sun.jna.Pointer
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -39,22 +42,20 @@ fun commandOn(h: Pointer, o: JSONObject): JSONObject? = Core.take(Core.lib.cz_ch
  *  left it. */
 fun ChartModel.windowCall(q: JSONObject): JSONObject {
     val charts = arrayOfNulls<Pointer>(32)
-    val r = runBlocking {
-        lock.withLock {
-            cells.forEachIndexed { i, h -> charts[i] = h }
-            val n = com.sun.jna.ptr.IntByReference(cells.size)
-            val r = Core.take(Core.lib.cz_window(charts, n, q.put("grid", grid).toString()))
-            cells.clear()
-            for (i in 0 until n.value) cells.add(charts[i]!!)
-            r
-        }
+    val r = locked {
+        cells.forEachIndexed { i, h -> charts[i] = h }
+        val n = com.sun.jna.ptr.IntByReference(cells.size)
+        val r = Core.take(Core.lib.cz_window(charts, n, q.put("grid", grid).toString()))
+        cells.clear()
+        for (i in 0 until n.value) cells.add(charts[i]!!)
+        r
     }
     return r?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 }
 
-/** Runs an edit of the window, then loads, saves and shows what came of it. `note` false: no change to undo. Answers
- *  {"error"} or a name the edit asks for ("ask"). */
-fun ChartModel.editWindow(op: JSONObject, note: Boolean = true): JSONObject {
+/** Runs an edit of the window, then loads, saves and shows what came of it. `note` false: no change to undo; `loadActive`
+ *  false: the caller loads the active chart. Answers {"error"} or a name the edit asks for ("ask"). */
+fun ChartModel.editWindow(op: JSONObject, note: Boolean = true, loadActive: Boolean = true): JSONObject {
     val r = windowCall(op)
     grid = r.optJSONObject("grid") ?: return r
     handle = cells[active]
@@ -65,7 +66,7 @@ fun ChartModel.editWindow(op: JSONObject, note: Boolean = true): JSONObject {
     afterSettingsChange()
     if (!note) rebaseEdits()
     val load = r.optJSONArray("load") ?: JSONArray()
-    for (i in 0 until load.length()) MainScope().launch { loadCell(load.getInt(i)) }
+    for (i in (0 until load.length()).map { load.getInt(it) }) if (loadActive || i != active) MainScope().launch { loadCell(i) }
     if (r.has("prefs")) loadExtrasLater()
     saveGrid()
     return r
@@ -142,11 +143,27 @@ fun ChartModel.activate(i: Int) {
     editWindow(JSONObject().put("op", "activate").put("cell", i), note = false)
 }
 
+/** Loads every chart of `symbol` again (its source changed). */
+fun ChartModel.reloadSymbol(symbol: String) {
+    for (i in cells.indices) if (Core.take(Core.lib.cz_chart_symbol(cells[i])) == symbol) MainScope().launch { loadCell(i) }
+}
+
+/** Reload: the quotes and every chart's bars again. */
+suspend fun ChartModel.reloadAll() {
+    Ci.io { callJson(JSONObject().put("fn", "streamRefresh")) }
+    for (i in cells.indices) MainScope().launch { loadCell(i) }
+}
+
+/** Chart `i`'s id, which its saved zoom goes by. */
+fun ChartModel.cellId(i: Int): String = grid.optJSONArray("cellIDs")?.optString(i) ?: "$i"
+
 /** Loads chart `i`'s bars (the active one goes through `load`). */
 private suspend fun ChartModel.loadCell(i: Int) {
     if (i == active) { load(null, null, demoMode); return }
     val h = cells.getOrNull(i) ?: return
     val r = Ci.io { loadChart(h, "", "", demoMode) }
+    if (r.stale) return
+    took(h, r)
     restoreZoom(cells.indexOf(h), h)
     refresh()
     loadRest(h, r.more)
@@ -155,15 +172,56 @@ private suspend fun ChartModel.loadCell(i: Int) {
 /** The window with every chart's setup, as it is saved. */
 fun ChartModel.saveGrid() = windowCall(JSONObject().put("op", "snapshot")).optJSONObject("result")?.let { writeUser(File(filesDir, "grid.json"), it.toString()) }
 
-/** The grid saved last time, or the `grid` extra (RxC, a debug hook: each chart a different watchlist symbol; with
- *  `grid_sizes`, "0.7,0.3;0.3,0.7": the rows' shares, then each row's cells', as dragged dividers). */
-fun ChartModel.restoreGrid(debug: String?, sizes: String? = null) {
-    if (debug != null) {
-        editWindow(JSONObject().put("op", "demo").put("grid", debug).put("sizes", sizes).put("symbols", JSONArray(rows.filter { !it.section }.map { it.symbol })), note = false)
-        return
-    }
+/** The window saved last time, before anything is loaded or saved; its active chart is left to load. */
+fun ChartModel.startWindow() {
     val g = readUser(File(filesDir, "grid.json"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-    editWindow(JSONObject().put("op", "start").put("snapshot", g), note = false)
+    editWindow(JSONObject().put("op", "start").put("snapshot", g), note = false, loadActive = false)
+}
+
+/** The `grid` extra (RxC, a debug hook): each chart a different watchlist symbol; with `grid_sizes`, "0.7,0.3;0.3,0.7":
+ *  the rows' shares, then each row's cells', as dragged dividers. */
+fun ChartModel.demoGrid(grid: String, sizes: String?) {
+    editWindow(JSONObject().put("op", "demo").put("grid", grid).put("sizes", sizes).put("symbols", JSONArray(rows.filter { !it.section }.map { it.symbol })), note = false)
+}
+
+/** Tells a chart at `f` what covers it (`boxes`, dp in the charts' area), so its drawings' labels stay clear. */
+fun keepClear(chart: Pointer, f: FloatArray, boxes: List<Rect>) {
+    val a = JSONArray()
+    for (b in boxes) a.put(JSONArray(listOf((b.left - f[0]).toDouble(), (b.top - f[1]).toDouble(), b.width.toDouble(), b.height.toDouble())))
+    commandOn(chart, JSONObject().put("cmd", "keepouts").put("boxes", a))
+}
+
+/** A pin with its timeframe on each chart that has its own, bottom right of its prices; its menu goes back to the
+ *  shared one (window.rs `marks`). */
+@Composable
+fun OwnTimeframes(model: ChartModel) {
+    if (model.cells.size <= 1) return
+    val marks = remember(model.version, model.active, model.lastFrames) { model.windowCall(JSONObject().put("op", "marks")).optJSONArray("result") } ?: return
+    for (k in 0 until marks.length()) {
+        val m = marks.optJSONObject(k) ?: continue
+        val f = model.lastFrames.getOrNull(k) ?: continue
+        val (axis, bottom) = remember(model.version, model.lastFrames) {
+            model.locked {
+                val plot = commandOn(model.cells[k], JSONObject().put("cmd", "plotRect"))
+                val low = commandOn(model.cells[k], JSONObject().put("cmd", "sourceLabelBottom"))
+                f[2] - (plot?.let { it.optDouble("x") + it.optDouble("w") }?.toFloat() ?: f[2]) to (low?.optDouble("bottom")?.toFloat() ?: 0f)
+            }
+        }
+        var menu by remember { mutableStateOf(false) }
+        Box(Modifier.offset(f[0].dp, f[1].dp).size(f[2].dp, f[3].dp).padding(end = (axis + 6).coerceAtLeast(0f).dp, bottom = bottom.coerceAtLeast(0f).dp), contentAlignment = Alignment.BottomEnd) {
+            Box {
+                Surface(onClick = { menu = true }, shape = MaterialTheme.shapes.small, tonalElevation = 3.dp) {
+                    Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.PushPin, m.optString("tooltip"), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(m.optString("label"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(text = { Text(m.optString("item")) }, onClick = { menu = false; model.editWindow(JSONObject().put("op", "interval").put("cell", k)) })
+                }
+            }
+        }
+    }
 }
 
 // MARK: Layouts

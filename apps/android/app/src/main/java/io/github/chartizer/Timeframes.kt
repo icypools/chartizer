@@ -17,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
@@ -31,7 +33,7 @@ import org.json.JSONObject
 // star each (prefs.json "tf.favorites"). A group's heading folds it ("tf.collapsed"); "Add Timeframe" at the end adds
 // one of the person's own (any whole number of minutes, hours, days, weeks or months; "tf.custom"), removable. Scale switches (ScaleControls): % log invert ETH auto, saved with the chart.
 
-/** The picker's groups, stars and current timeframe (Session::command "timeframes"); the last answer while a load holds the chart. */
+/** The picker's groups, stars and current timeframe (Session::command "timeframes"). */
 @Composable
 private fun rememberTimeframes(model: ChartModel): JSONObject {
     var tf by remember { mutableStateOf(JSONObject()) }
@@ -149,11 +151,11 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
         Text(w("addTimeframe"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = count, onValueChange = { v -> count = v.filter { it.isDigit() }.take(4); error = null }, singleLine = true,
+                value = count, onValueChange = { count = it; error = null }, singleLine = true,
                 label = { Text(w("timeframeCount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp),
             )
             Button(onClick = {
-                error = model.editTimeframes("addTimeframe", "interval" to (count.ifEmpty { "0" } + suffixes.getOrElse(unit) { "m" }))
+                error = model.editTimeframes("addTimeframe", "count" to count, "unit" to suffixes.getOrNull(unit))
                 if (error == null) count = ""
             }) { Text(w("add")) }
         }
@@ -173,12 +175,18 @@ fun ChartModel.setScaleOption(key: String, on: Boolean, demo: Boolean, scope: Co
 }
 
 /** The core's scale switches (% log invert ETH auto) as toggle chips; selected = on. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScaleChips(model: ChartModel, demo: Boolean) {
     val scope = rememberCoroutineScope()
     model.scale.optJSONArray("chips").objects().forEach { c ->
         val on = c.optBoolean("on")
-        FilterChip(selected = on, onClick = { model.setScaleOption(c.optString("key"), !on, demo, scope) }, label = { Text(c.optString("label")) })
+        val tip = c.optString("tip")
+        // Held, a chip says what it does.
+        TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), tooltip = { PlainTooltip { Text(tip) } }, state = rememberTooltipState()) {
+            FilterChip(selected = on, onClick = { model.setScaleOption(c.optString("key"), !on, demo, scope) },
+                label = { Text(c.optString("label"), Modifier.semantics { contentDescription = tip }) })
+        }
     }
 }
 

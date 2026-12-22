@@ -318,6 +318,7 @@ pub fn phone_chart(v: &Value) -> Value {
     }
     push(json!({"id": "financials", "label": "Financials", "icon": "financials", "enabled": v["panels"]["financials"].as_bool() != Some(false)}));
     push(sep());
+    push(json!({"id": "reload", "label": crate::words::w("reload"), "icon": "reload"}));
     push(json!({"id": "invert", "label": "Invert", "checked": v["inverted"].as_bool() == Some(true)}));
     if v["compares"].as_u64().unwrap_or(0) > 0 {
         push(json!({"id": "clearCompares", "label": "Remove All Compares", "icon": "trash", "destructive": true}));
@@ -730,7 +731,7 @@ mod tests {
                        "compares": 1, "inverted": false, "platform": "android"});
         let m = phone_chart(&v);
         let ids: Vec<&str> = m.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap_or("-")).collect();
-        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials"]);
+        assert_eq!(ids, ["charts", "layouts", "-", "compare", "portfolios", "screener", "-", "options", "financials", "-", "reload"]);
         assert_eq!(m[0]["label"], "Charts: 2");
         let grid = m[0]["items"].as_array().unwrap();
         assert_eq!(grid.len(), 4 + 1 + 4);

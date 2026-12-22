@@ -6,13 +6,12 @@ import org.json.JSONObject
 // ("edit_changed") and what is no edit ("edit_base"); the core tells what changed, what is one step (changes within a
 // second are one), and puts it back: the chart in its session, the files in the app's folder.
 
-/** One command on that history: its whole answer; null while a load holds the chart. */
+/** One command on that history: its whole answer. */
 private fun ChartModel.edit(command: String, redo: Boolean = false): JSONObject? {
-    if (!lock.tryLock()) return null
     val state = JSONObject().put("localDir", filesDir.path).put("writeFiles", true).put("watchlists", watchlistJson)
         .put("grid", JSONObject().put("active", active).put("cells", cells.size))
     val q = JSONObject().put("command", command).put("args", JSONObject().put("redo", redo)).put("state", state)
-    val r = try { Core.take(Core.lib.cz_control(handle, q.toString()))?.let { runCatching { JSONObject(it) }.getOrNull() } } finally { lock.unlock() }
+    val r = locked { Core.take(Core.lib.cz_control(handle, q.toString())) }?.let { runCatching { JSONObject(it) }.getOrNull() }
     r?.optJSONObject("result")?.takeIf { it.has("can_undo") }?.let { canUndo = it.optBoolean("can_undo"); canRedo = it.optBoolean("can_redo") }
     return r
 }

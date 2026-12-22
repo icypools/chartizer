@@ -4,6 +4,12 @@ import com.sun.jna.Library
 import com.sun.jna.Native as Jna
 import com.sun.jna.Pointer
 
+/** How wide and high a text is (cz_set_text_measure): `weight` 0 regular to 3 bold, `face` 0 plain, 1 even-width digits,
+ *  2 monospaced; the size goes to `out` as two doubles. */
+interface TextMeasure : com.sun.jna.Callback {
+    fun invoke(text: Pointer, length: com.sun.jna.NativeLong, size: Double, weight: Int, face: Int, out: Pointer)
+}
+
 /** The Rust core (core/chartizer-ffi) through its C ABI. Strings returned are UTF-8 and freed with cz_free. */
 @Suppress("FunctionName")
 interface CoreLib : Library {
@@ -20,13 +26,25 @@ interface CoreLib : Library {
     fun cz_grid_sync(charts: Array<Pointer>, n: com.sun.jna.NativeLong, active: com.sun.jna.NativeLong, crosshair: Int, time: Int): Double
     fun cz_watchlist_apply(json: String, op: String): Pointer?
     fun cz_call(json: String): Pointer?
+    fun cz_set_text_measure(measure: TextMeasure)
     fun cz_control(h: Pointer?, json: String): Pointer?
 }
 
 object Core {
+    /** Held here: the core calls it for as long as the app runs, from any thread. */
+    private val measure = object : TextMeasure {
+        private val sizes = android.util.LruCache<String, DoubleArray>(2000)
+        override fun invoke(text: Pointer, length: com.sun.jna.NativeLong, size: Double, weight: Int, face: Int, out: Pointer) {
+            val s = String(text.getByteArray(0, length.toInt()), Charsets.UTF_8)
+            val key = "$size|$weight|$face|$s"
+            val wh = sizes.get(key) ?: ChartPainter.measure(s, size, weight, face).also { sizes.put(key, it) }
+            out.write(0, wh, 0, 2)
+        }
+    }
+
     val lib: CoreLib by lazy {
         System.setProperty("jna.encoding", "UTF-8")
-        Jna.load("chartizer_ffi", CoreLib::class.java)
+        Jna.load("chartizer_ffi", CoreLib::class.java).also { it.cz_set_text_measure(measure) }
     }
 
     fun take(p: Pointer?): String? {

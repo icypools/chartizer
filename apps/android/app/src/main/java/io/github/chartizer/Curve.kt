@@ -3,6 +3,11 @@ package io.github.chartizer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +73,8 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
             when {
                 m == null -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 !m.isNull("empty") -> Text(m.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
-                else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // A tap beside the chart puts its numbers away.
+                else -> Column(Modifier.verticalScroll(rememberScrollState()).pointerInput(Unit) { detectTapGestures { hoverX = null } }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val summary = m.optJSONArray("summary") ?: JSONArray()
                     for (r in 0 until (summary.length() + 1) / 2) {
                         Row(Modifier.fillMaxWidth()) {
@@ -105,7 +113,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                         }
                     }
                     Canvas(Modifier.fillMaxWidth().height(260.dp).pointerInput(Unit) {
-                        detectTapOrDrag { x -> hoverX = x / density }
+                        detectReading { x -> hoverX = x / density }
                     }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, m.optString("ops"), density) } }
                     m.optJSONObject("tip")?.let { tip ->
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
@@ -127,13 +135,14 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
     }
 }
 
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectTapOrDrag(on: (Float) -> Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val e = awaitPointerEvent()
-            e.changes.firstOrNull()?.let { if (it.pressed) on(it.position.x) }
-        }
-    }
+/** A finger reading a chart: where it taps or is drawn sideways (px across). Up and down still scrolls what the chart is in. */
+suspend fun PointerInputScope.detectReading(on: (Float) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown()
+    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { c, _ -> c.consume() }
+    if (drag != null) {
+        on(drag.position.x)
+        horizontalDrag(drag.id) { on(it.position.x); it.consume() }
+    } else currentEvent.changes.firstOrNull { it.id == down.id && it.changedToUp() }?.let { it.consume(); on(it.position.x) }
 }
 
 @Composable

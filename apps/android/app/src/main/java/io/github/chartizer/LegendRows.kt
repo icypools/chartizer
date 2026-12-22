@@ -17,7 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -39,11 +43,15 @@ private fun ChartModel.setLegendFold(on: Boolean) {
     legendFolded = on
 }
 
+/** The drawing tools' box as the core's legend calls take it; null without them. */
+private fun ChartModel.toolsJson(): Any = toolsBox?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) } ?: JSONObject.NULL
+
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
 fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.sun.jna.Pointer, f: FloatArray, density: Float) {
-    val v = commandOn(chart, JSONObject().put("cmd", "legendLines").put("x", f[0].toDouble()).put("y", f[1].toDouble()).put("folded", model.legendFolded)) ?: return
+    val v = commandOn(chart, JSONObject().put("cmd", "legendLines").put("x", f[0].toDouble()).put("y", f[1].toDouble()).put("tools", model.toolsJson()).put("folded", model.legendFolded)) ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
+    val boxes = mutableListOf<Rect>()
     val plain = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
     for (l in v.optJSONArray("lines").objects()) {
         var x = l.optDouble("x").toFloat() * density
@@ -59,7 +67,11 @@ fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.su
             if (cut != text) break
             x += paint.measureText(text) + 6 * density
         }
+        val (left, y) = f[0] + l.optDouble("x").toFloat() to f[1] + l.optDouble("y").toFloat()
+        boxes += Rect(left, y - 8, f[0] + minOf(x, end) / density, y + 8)
     }
+    // For the next time it is drawn: where the lines are is known once it has been.
+    keepClear(chart, f, boxes + listOfNotNull(model.toolsBox))
 }
 
 /** The rows over the chart area; `onSettings` opens a row's settings by its key ("st:<id>", "ma"). */
@@ -68,17 +80,25 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     // Read again once the chart has drawn: the panes' places come with its layout.
     var drawn by remember { mutableIntStateOf(0) }
     LaunchedEffect(model.version) { withFrameNanos { }; withFrameNanos { }; drawn = model.version }
-    // The last answer stays while a load holds the chart (the command is refused then).
-    val last = remember { arrayOfNulls<JSONObject>(1) }
-    remember(model.version, drawn, model.active) { model.ask("legendRows") }?.let { last[0] = it }
-    val v = last[0] ?: return
-    val plotTop = remember(model.version, drawn, model.active) { model.ask("plotRect")?.optDouble("y", 0.0) ?: 0.0 }
-    val f = model.lastFrames.getOrNull(model.active)?.takeIf { model.cells.size > 1 }
+    val v = remember(model.version, drawn, model.active) { model.ask("legendRows") } ?: return
+    val plot = remember(model.version, drawn, model.active) { model.ask("plotRect") } ?: return
+    val f = model.lastFrames.getOrNull(model.active)
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
-    val most = Modifier.widthIn(max = ((f?.get(2) ?: 400f) - 90f).coerceAtLeast(60f).dp)
+    // How far in `lines` rows at `top` start, clear of the drawing tools, and how wide they are up to the price axis.
+    fun left(top: Float, lines: Int) = model.ask("legendInset", "tools" to model.toolsJson(), "x" to x.toDouble(), "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
+        ?.optDouble("left")?.toFloat() ?: 4f
+    fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble("w").toFloat() - left - 4f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
     val folded = model.legendFolded && rows.isNotEmpty()
-    Column(Modifier.padding(start = (x + 4).dp, top = (y + plotTop.toFloat() + 2f).dp)) {
+    val compares = v.optJSONArray("compares").objects()
+    val events = v.optJSONArray("events") ?: JSONArray()
+    val top = y + plot.optDouble("y").toFloat() + 2f
+    val start = left(top, 1 + (if (folded) 0 else rows.size) + (if (rows.isEmpty()) 0 else 1) + compares.size + events.length())
+    val most = width(start)
+    val density = LocalDensity.current.density
+    Column(Modifier.padding(start = (x + start).dp, top = top.dp).onGloballyPositioned { c ->
+        model.legendBox = c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) }
+    }) {
         // The first line: the prices of the bar (the symbol and timeframe too where there is room).
         val head = v.optJSONObject("head")?.optJSONArray("runs") ?: JSONArray()
         Text(buildAnnotatedString {
@@ -97,12 +117,14 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
                 if (folded) Text(fold.optString("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        for (r in v.optJSONArray("compares").objects()) LegendRow(model, r, most, onSettings)
-        val events = v.optJSONArray("events") ?: JSONArray()
+        for (r in compares) LegendRow(model, r, most, onSettings)
         for (i in 0 until events.length()) Text(events.getString(i), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
-    for (r in v.optJSONArray("panes").objects())
-        Box(Modifier.padding(start = (x + 4).dp, top = (y + r.optDouble("y", 0.0).toFloat() + 2f).coerceAtLeast(0f).dp)) { LegendRow(model, r, most, onSettings) }
+    for (r in v.optJSONArray("panes").objects()) {
+        val at = (y + r.optDouble("y", 0.0).toFloat() + 2f).coerceAtLeast(0f)
+        val paneStart = left(at, 1)
+        Box(Modifier.padding(start = (x + paneStart).dp, top = at.dp)) { LegendRow(model, r, width(paneStart), onSettings) }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

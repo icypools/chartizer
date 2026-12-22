@@ -71,9 +71,11 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { onDone(sym) },
+                    leadingContent = { TickerLogo(sym, 24.dp) },
                     headlineContent = {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(h.optString("display"), fontWeight = FontWeight.SemiBold)
+                            DelayBadge(h)
                             Spacer(Modifier.width(8.dp))
                             Text(h.optString("name"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -95,12 +97,11 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                                 }
                                 DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
                                     CoreMenuItems(add.optJSONArray("items") ?: JSONArray(), close = { adding = false }, run = { id ->
-                                        model.runListItem(id, JSONObject().put("symbol", sym), scope, open = {})
-                                        onDone(null)
+                                        if (model.runListItem(id, JSONObject().put("symbol", sym), scope, open = {}).optBoolean("done")) onDone(null)
                                     })
                                 }
                             }
-                            IconButton(onClick = { model.addCompare(sym, demo, scope); onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
+                            IconButton(onClick = { model.notice = model.addCompare(sym, demo, scope); onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
                         }
                     },
                 )

@@ -138,7 +138,7 @@ private fun storeSet(ctx: Context, item: String, secret: String?) {
 
 /** At start: the order from prefs.json and the stored secrets into the core. */
 @Composable
-fun DataSourcesEffect(model: ChartModel, demo: Boolean, openNow: Boolean, fakeEnded: String? = null) {
+fun DataSourcesEffect(model: ChartModel, demo: Boolean, popup: String?, fakeEnded: String? = null) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
         if (demo) model.brokerCall("brokerLoad", "fakeEnded" to fakeEnded)
@@ -150,7 +150,7 @@ fun DataSourcesEffect(model: ChartModel, demo: Boolean, openNow: Boolean, fakeEn
             model.brokerCall("brokerLoad", "stored" to stored)
         }
         dataSourcesRevision.intValue++
-        if (openNow) dataSourcesOpen.value = true
+        if (popup == "data-sources" || popup == "cache") dataSourcesOpen.value = true
         // The keep-alive (E*TRADE's renewal; a gateway reconnect noticed): at start, then as often as the core says.
         if (!demo) withContext(Dispatchers.IO) {
             while (true) {
@@ -161,7 +161,7 @@ fun DataSourcesEffect(model: ChartModel, demo: Boolean, openNow: Boolean, fakeEn
         }
     }
     // Drawn here (always composed) rather than in the Settings list, whose rows exist only while scrolled into view.
-    if (dataSourcesOpen.value) DataSourcesDialog(model) { dataSourcesOpen.value = false }
+    if (dataSourcesOpen.value) DataSourcesDialog(model, atEnd = popup == "cache") { dataSourcesOpen.value = false }
 }
 
 /** The one "Reconnect <broker>" prompt (the core's; null when none), refreshed by the keep-alive and the bar. */
@@ -237,10 +237,10 @@ fun DataSourcesEntry(@Suppress("UNUSED_PARAMETER") model: ChartModel) {
     )
 }
 
-/** The cache (financials, chart events, SEC filings, market lists): its size and Clear cache. Settings, layouts and
- *  watchlists aren't in it. */
+/** The cache (financials, chart events, SEC filings, market lists): its size, Clear cache and what it is. Settings,
+ *  layouts and watchlists aren't in it. */
 @Composable
-fun CacheEntry() {
+private fun CacheEntry() {
     fun status() = callJson(JSONObject().put("fn", "cacheStatus"))?.optString("text") ?: ""
     var text by remember { mutableStateOf(status()) }
     ListItem(
@@ -250,13 +250,14 @@ fun CacheEntry() {
             TextButton(onClick = { call(JSONObject().put("fn", "cacheClear")); forgetLogoMisses(); text = status() }) { Text(dataWord("clearCache")) }
         },
     )
+    Text(dataWord("cacheFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** Damaged copies of the user's files kept aside in the app's folder (chartizer_core::userfile: only the newest per
  *  file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear Cache" doesn't touch
  *  them. */
 @Composable
-fun DamagedFilesEntry(model: ChartModel) {
+private fun DamagedFilesEntry(model: ChartModel) {
     fun ask(fn: String) = callJson(JSONObject().put("fn", fn).put("dir", model.filesDir.absolutePath))?.optString("text") ?: ""
     var text by remember { mutableStateOf(ask("swift.userFilesAside")) }
     var confirm by remember { mutableStateOf(false) }
@@ -280,10 +281,12 @@ fun DamagedFilesEntry(model: ChartModel) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DataSourcesDialog(model: ChartModel, onDismiss: () -> Unit) {
+private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -> Unit) {
     val rev = dataSourcesRevision.intValue
     val list = remember(rev) { model.brokerCall("brokerList") }
     var open by remember { mutableStateOf<String?>(null) }
+    val scroll = rememberScrollState()
+    if (atEnd) LaunchedEffect(scroll.maxValue) { if (scroll.maxValue < Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
@@ -292,7 +295,7 @@ private fun DataSourcesDialog(model: ChartModel, onDismiss: () -> Unit) {
                     TextButton(onClick = { model.brokerCall("brokerResetOrder"); dataSourcesRevision.intValue++ }) { Text(dataWord("resetOrder")) }
                     TextButton(onClick = onDismiss) { Text(dataWord("done")) }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
                     Text(
                         dataWord("footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -313,6 +316,9 @@ private fun DataSourcesDialog(model: ChartModel, onDismiss: () -> Unit) {
                     Text(dataWord("freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
                     Text(dataWord("free"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     FredKeyCard(model)
+                    Text(dataWord("cache"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
+                    CacheEntry()
+                    DamagedFilesEntry(model)
                 }
             }
         }
@@ -389,7 +395,9 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
                 Switch(r.optBoolean("enabled"), { v ->
-                    model.brokerCall("brokerSetEnabled", "broker" to id, "enabled" to v); reload()
+                    // Why it stays off, when the core refuses.
+                    s.message = model.brokerCall("brokerSetEnabled", "broker" to id, "enabled" to v).optString("problem")
+                    reload()
                 }, enabled = available && r.optBoolean("switchable"))
                 Column(Modifier.weight(1f).padding(start = 8.dp).clickable(enabled = available) { toggle() }) {
                     Text(r.optString("name"), fontWeight = FontWeight.Medium)
@@ -414,7 +422,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                     Text(text("serves"), style = MaterialTheme.typography.labelSmall)
                     if (!r.optBoolean("testedLive")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(dataWord("untested"), style = MaterialTheme.typography.bodySmall, color = Color(0xFFE08A00))
+                            Text(dataWord("untested"), style = MaterialTheme.typography.bodySmall, color = warnColor)
                             TextButton(onClick = { openPage(ctx, list.optString("issuesUrl")) }) { Text(dataWord("reportIssues")) }
                         }
                     }
@@ -453,9 +461,9 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                     if (setUp) {
                         TextButton(onClick = { step("disconnect") }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(text("disconnect")) }
                     }
-                    if (s.message.isNotEmpty()) Text(s.message, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            if (s.message.isNotEmpty()) Text(s.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
         }
     }
     if (help) {

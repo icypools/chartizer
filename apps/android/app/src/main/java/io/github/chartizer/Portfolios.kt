@@ -1,6 +1,8 @@
 package io.github.chartizer
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,10 +14,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -104,12 +108,15 @@ private fun Typed(form: Any?, value: String, label: String, modifier: Modifier =
         keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Decimal else KeyboardType.Text))
 }
 
-/** A button with a menu of `items` (id, label), the picked one checked. */
+/** A button with a menu of `items` (id, label), the picked one checked; `pin`: a pin before it, and what it says. */
 @Composable
-private fun PickMenu(label: String, items: List<Pair<String?, String>>, picked: String?, onPick: (String?) -> Unit) {
+private fun PickMenu(label: String, items: List<Pair<String?, String>>, picked: String?, pin: String? = null, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(label) }
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            if (pin != null) Icon(Icons.Filled.PushPin, pin, Modifier.size(14.dp))
+            Text(label)
+        }
         DropdownMenu(open, { open = false }) {
             for ((id, text) in items) DropdownMenuItem(text = { Text(text) }, leadingIcon = { CheckMark(id == picked) }, onClick = { open = false; onPick(id) })
         }
@@ -127,30 +134,53 @@ private fun SwitchRow(title: String, note: String?, on: Boolean, onChange: (Bool
     }
 }
 
-/** `chartScope`: outlives the sheet, for the chart it loads as it closes. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** `startNew`: opens on a new portfolio. `chartScope`: outlives the sheet, for the chart it loads as it closes. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean, startEditing: Boolean = false, onDismiss: () -> Unit) {
+fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean, startEditing: Boolean = false, startNew: Boolean = false, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     // Debug hook popup=portfolio-edit: opens in the editor.
-    var editing by remember { mutableStateOf(startEditing) }
+    var editing by remember { mutableStateOf(startEditing || startNew) }
     val desk = remember {
         PortfolioDesk(model, scope, chartScope, demo, onDismiss).apply {
             // Opened on a portfolio's chart: that one.
             val at = model.ask("portfolio")?.optJSONObject("now") ?: JSONObject()
             act("open", *at.keys().asSequence().map { it to at.get(it) }.toList().toTypedArray(), "demo" to demo)
+            if (startNew) act("new")
         }
     }
     DisposableEffect(Unit) { onDispose { desk.act("close") } }
     val p = desk.page
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    // A sector basket is weighted online: the editor waits for it. One that can't be made: back to the list, which says why.
+    val making = p.optBoolean("running")
+    var made by remember { mutableStateOf(false) }
+    LaunchedEffect(making) {
+        if (made && !making && p.text("problem").isNotEmpty()) editing = false
+        made = making
+    }
+    // A row's menu, and the question before its Delete.
+    var rowMenu by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    fun runRow(op: String, id: String) {
+        when (op) {
+            "chart" -> desk.act("chart", "id" to id)
+            "edit", "duplicate" -> { desk.act(op, "id" to id); editing = true }
+            // The question is about the open one.
+            "delete" -> { desk.act("edit", "id" to id); deleting = true }
+        }
+    }
+    if (deleting) AlertDialog(onDismissRequest = { deleting = false },
+        title = { Text(p.text("deleteTitle")) }, text = { Text(p.text("deleteText")) },
+        confirmButton = { TextButton(onClick = { deleting = false; desk.act("delete"); editing = false }) { Text(w("delete")) } },
+        dismissButton = { TextButton(onClick = { deleting = false }) { Text(w("cancel")) } })
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (editing) IconButton(onClick = { editing = false }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, w("portfolios")) }
-                Text(if (editing) p.text("title") else w("portfolios"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(if (editing && !making) p.text("title") else w("portfolios"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
                 if (editing) {
-                    if (p.optBoolean("dirty")) TextButton(onClick = { desk.act("save") }, enabled = p.optBoolean("canSave")) { Text(p.text("saveLabel")) }
+                    if (p.optBoolean("dirty") && !making) TextButton(onClick = { desk.act("save") }, enabled = p.optBoolean("canSave")) { Text(p.text("saveLabel")) }
                 } else {
                     // New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
                     var from by remember { mutableStateOf(false) }
@@ -168,18 +198,28 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                     IconButton(onClick = { desk.act("new"); editing = true }) { Icon(Icons.Filled.Add, w("newPortfolio")) }
                 }
             }
+            if (editing && making) {
+                Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                return@Column
+            }
             if (!editing) {
-                for (x in p.optJSONArray("portfolios").objects()) ListItem(
+                p.text("problem").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+                for (x in p.optJSONArray("portfolios").objects()) Box {
+                  DropdownMenu(rowMenu == x.text("id"), { rowMenu = null }) {
+                      CoreMenuItems(x.optJSONArray("menu") ?: JSONArray(), close = { rowMenu = null }, run = { runRow(it, x.text("id")) })
+                  }
+                  ListItem(
                     headlineContent = { Text(x.text("name"), fontWeight = FontWeight.SemiBold) },
                     supportingContent = { Text(x.text("summary"), maxLines = 1) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             x.text("gainText").takeIf { it.isNotEmpty() }?.let { Text(it, color = moveColor(if (x.optBoolean("up")) 1 else -1)) }
-                            IconButton(onClick = { desk.act("edit", "id" to x.text("id")); editing = true }) { Icon(Icons.Filled.Edit, x.text("editHelp")) }
+                            IconButton(onClick = { runRow("edit", x.text("id")) }) { Icon(Icons.Filled.Edit, x.text("editHelp")) }
                         }
                     },
-                    modifier = Modifier.clickable { desk.act("chart", "id" to x.text("id")) },
-                )
+                    modifier = Modifier.combinedClickable(onLongClick = { rowMenu = x.text("id") }) { runRow("chart", x.text("id")) },
+                  )
+                }
                 p.text("draftName").takeIf { it.isNotEmpty() }?.let { d -> ListItem(headlineContent = { Text(d, color = dim) }, modifier = Modifier.clickable { editing = true }) }
                 Text(w("portfoliosNote"), fontSize = 12.sp, color = dim)
                 return@Column
@@ -211,19 +251,25 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                 IconButton(onClick = { desk.act("addHolding") }) { Icon(Icons.Filled.Add, w("addHolding")) }
             }
             e.optJSONArray("holdings").objects().forEachIndexed { i, h ->
+                // What is typed as a symbol, and its suggestions while it is; a picked one fills the field in again.
+                var typed by remember(form) { mutableStateOf("") }
+                var picks by remember(form) { mutableIntStateOf(0) }
+                val found = searchView(model, typed)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Typed(form, h.text("symbol"), w("symbol"), Modifier.weight(1.3f)) { desk.act("holding", "i" to i, "symbol" to it) }
+                    Typed(form to picks, h.text("symbol"), w("symbol"), Modifier.weight(1.3f).onFocusChanged { if (!it.isFocused) typed = "" }) { typed = it; desk.act("holding", "i" to i, "symbol" to it) }
                     Typed(form, h.text("weightText"), "%", Modifier.weight(0.8f), number = true) { desk.act("holding", "i" to i, "weight" to it) }
                     FilterChip(selected = h.optBoolean("short"), onClick = { desk.act("holding", "i" to i, "short" to !h.optBoolean("short")) },
                         label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
                     IconButton(onClick = { desk.act("removeHolding", "i" to i) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
                 }
+                if (typed.isNotBlank()) SymbolSuggestions(found) { sym -> typed = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(h.text("display"), Modifier.weight(1f), fontSize = 12.sp, color = dim, maxLines = 1)
-                    PickMenu(h.text("shown").ifEmpty { "…" }, listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null }) { desk.act("holding", "i" to i, "currency" to it) }
+                    PickMenu(h.text("shown").ifEmpty { "…" }, listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null },
+                        pin = if (h.optBoolean("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
                 }
             }
-            Text(e.text("weightSummary"), fontSize = 12.sp, color = dim)
+            Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) markColor else dim)
             val problems = e.optJSONArray("problems") ?: JSONArray()
             for (t in (0 until problems.length()).map { problems.getString(it) }) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             Text(w("holdingsNote"), fontSize = 12.sp, color = dim)
@@ -255,12 +301,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                 if (p.optBoolean("saved")) {
                     if (p.optBoolean("dirty")) OutlinedButton(onClick = { desk.act("revert") }) { Text(w("revert")) }
                     IconButton(onClick = { desk.act("duplicate") }) { Icon(Icons.Filled.ContentCopy, w("duplicate")) }
-                    var confirm by remember { mutableStateOf(false) }
-                    IconButton(onClick = { confirm = true }) { Icon(Icons.Filled.Delete, w("delete")) }
-                    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-                        title = { Text(p.text("deleteTitle")) }, text = { Text(p.text("deleteText")) },
-                        confirmButton = { TextButton(onClick = { confirm = false; desk.act("delete"); editing = false }) { Text(w("delete")) } },
-                        dismissButton = { TextButton(onClick = { confirm = false }) { Text(w("cancel")) } })
+                    IconButton(onClick = { deleting = true }) { Icon(Icons.Filled.Delete, w("delete")) }
                 }
             }
         }

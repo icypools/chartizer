@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,20 +47,23 @@ fun ChartModel.listCall(fn: String, about: JSONObject): JSONObject =
 fun ChartModel.listMenu(menu: String, about: JSONObject = JSONObject()): JSONArray = listCall("listMenu", about.put("menu", menu)).optJSONArray("items") ?: JSONArray()
 
 /** Runs a watchlist menu's item for the `about` row, section or list: what it does is the core's answer (list_ui.rs
- *  `run`). `open` shows a symbol on the chart's screen. */
-fun ChartModel.runListItem(id: String, about: JSONObject, scope: CoroutineScope, open: (String) -> Unit) {
+ *  `run`), given back for what only the caller can do ("panel": "search", "done"). `open` shows a symbol on the
+ *  chart's screen. */
+fun ChartModel.runListItem(id: String, about: JSONObject, scope: CoroutineScope, open: (String) -> Unit): JSONObject {
     val r = listCall("listRun", about.put("id", id).put("charted", Core.take(Core.lib.cz_chart_symbol(handle))))
+    r.optString("problem").takeIf { it.isNotEmpty() }?.let { notice = it }
     r.optJSONObject("edit")?.let { e -> r.optJSONObject("ask")?.let { listAsk = it to e } ?: editList(e) }
     r.optJSONObject("flag")?.let { flagEdit(it) }
     r.optString("toggle").takeIf { it.isNotEmpty() }?.let { toggleCollapsed(it) }
-    r.optString("compare").takeIf { it.isNotEmpty() }?.let { addCompare(it, demoMode, scope) }
+    r.optString("compare").takeIf { it.isNotEmpty() }?.let { notice = addCompare(it, demoMode, scope) }
     r.optString("open").takeIf { it.isNotEmpty() }?.let(open)
     val show = r.optString("show").takeIf { it.isNotEmpty() }
     when (r.optString("panel")) {
-        "portfolio" -> { portfoliosRequested = true; show?.let(open) }
+        "portfolio" -> { portfoliosRequested = if (show == null) "new" else "open"; show?.let(open) }
         "flagColors" -> flagColorsShown = true
         else -> if (show != null) scope.launch { load(show, null, demoMode) }
     }
+    return r
 }
 
 /** A name prompt for lists and sections. */
@@ -88,8 +92,10 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     fun edit(o: JSONObject) { model.editList(o) }
     var tabMenu by remember { mutableStateOf<String?>(null) }
     /** The item picked in the menu of the `about` row, section or list. */
-    fun run(id: String, vararg about: Pair<String, String>) =
-        model.runListItem(id, JSONObject().apply { about.forEach { (k, v) -> put(k, v) } }, undoScope, open)
+    fun run(id: String, vararg about: Pair<String, String>) {
+        val r = model.runListItem(id, JSONObject().apply { about.forEach { (k, v) -> put(k, v) } }, undoScope, open)
+        if (r.optString("panel") == "search") adding = true
+    }
 
     Column {
         TopAppBar(
@@ -110,7 +116,11 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                     }
                 }
             },
-            actions = { IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, w("addSymbol")) } },
+            // A symbol, or on the Portfolios list a new portfolio.
+            actions = {
+                val add = model.listView.optJSONObject("add") ?: JSONObject()
+                IconButton(onClick = { run(add.optString("id")) }) { Icon(Icons.Filled.Add, add.optString("label")) }
+            },
         )
         // Every watchlist as a tab, like the Mac's tab strip; tap one to show it.
         if (model.lists.size > 1) {
@@ -135,46 +145,50 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
             Text(model.listView.optString("emptyTitle"), style = MaterialTheme.typography.titleMedium)
             Text(model.listView.optString("emptyText"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(model.rows, key = { it.symbol }) { r ->
-                val i = r.index
-                Box {
-                    if (r.section) {
-                        // Tap to fold it; long-press to rename or remove it.
-                        Row(
-                            Modifier.fillMaxWidth().combinedClickable(onClick = { model.toggleCollapsed(r.name) }, onLongClick = { rowMenu = i })
-                                .padding(start = 12.dp, top = 16.dp, bottom = 4.dp, end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(if (r.folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-                                if (r.folded) w("expandSection") else w("collapseSection"),
-                                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).padding(end = 2.dp))
-                            Text(r.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        // Pulled down, every quote is asked for again.
+        var pulled by remember { mutableStateOf(false) }
+        PullToRefreshBox(pulled, onRefresh = { pulled = true; undoScope.launch { Ci.io { callJson(JSONObject().put("fn", "streamRefresh")) }; pulled = false } }, Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(model.rows, key = { it.symbol }) { r ->
+                    val i = r.index
+                    Box {
+                        if (r.section) {
+                            // Tap to fold it; long-press to rename or remove it.
+                            Row(
+                                Modifier.fillMaxWidth().combinedClickable(onClick = { model.toggleCollapsed(r.name) }, onLongClick = { rowMenu = i })
+                                    .padding(start = 12.dp, top = 16.dp, bottom = 4.dp, end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(if (r.folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                                    if (r.folded) w("expandSection") else w("collapseSection"),
+                                    tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).padding(end = 2.dp))
+                                Text(r.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                            }
+                        } else {
+                            val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+                                if (v == SwipeToDismissBoxValue.EndToStart) { edit(op("remove", "symbol" to r.symbol)); true } else false
+                            })
+                            SwipeToDismissBox(
+                                state = dismiss, enableDismissFromStartToEnd = false, gesturesEnabled = !model.listView.optBoolean("readOnly"),
+                                backgroundContent = {
+                                    Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                                        Icon(Icons.Filled.Delete, w("remove"), tint = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                            ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
                         }
-                    } else {
-                        val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-                            if (v == SwipeToDismissBoxValue.EndToStart) { edit(op("remove", "symbol" to r.symbol)); true } else false
-                        })
-                        SwipeToDismissBox(
-                            state = dismiss, enableDismissFromStartToEnd = false, gesturesEnabled = !model.listView.optBoolean("readOnly"),
-                            backgroundContent = {
-                                Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
-                                    Icon(Icons.Filled.Delete, w("remove"), tint = MaterialTheme.colorScheme.error)
-                                }
-                            },
-                        ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
-                    }
-                    DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                        if (r.section) CoreMenuItems(
-                            remember(r) { model.listMenu("section", JSONObject().put("section", r.name).put("collapsed", JSONArray(model.collapsed.toList()))) },
-                            close = { rowMenu = -1 }, run = { id -> run(id, "section" to r.name) },
-                        )
-                        // Rows move with Move Up / Move Down here, and the menu opens the chart.
-                        else CoreMenuItems(
-                            remember(r.symbol, model.rows, model.flagView) { model.listMenu("row", JSONObject().put("symbol", r.symbol).put("drag", false).put("open", true).put("prefs", model.prefsText())) },
-                            startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null,
-                            close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to r.symbol) },
-                        )
+                        DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
+                            if (r.section) CoreMenuItems(
+                                remember(r) { model.listMenu("section", JSONObject().put("section", r.name).put("collapsed", JSONArray(model.collapsed.toList()))) },
+                                close = { rowMenu = -1 }, run = { id -> run(id, "section" to r.name) },
+                            )
+                            // Rows move with Move Up / Move Down here, and the menu opens the chart.
+                            else CoreMenuItems(
+                                remember(r.symbol, model.rows, model.flagView) { model.listMenu("row", JSONObject().put("symbol", r.symbol).put("drag", false).put("open", true).put("prefs", model.prefsText())) },
+                                startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null,
+                                close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to r.symbol) },
+                            )
+                        }
                     }
                 }
             }
@@ -193,6 +207,18 @@ internal fun quoteText(symbol: String, price: Double, prev: Double, ext: Pair<Do
     if (ext != null) q.put(ext.first).put(ext.second)
     val r = call(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put(symbol, q)))
     return r?.let { runCatching { JSONObject(it).optJSONObject(symbol) }.getOrNull() } ?: JSONObject()
+}
+
+/** A delayed feed's small superscript right of a symbol: an orange "D", a grey "EOD" (`color` null). */
+@Composable
+internal fun DelayBadge(text: String, color: String?) =
+    Text(text, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 3.dp),
+        color = color?.let { hexColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** The same from a search row's "delay". */
+@Composable
+internal fun DelayBadge(row: JSONObject) {
+    row.optJSONObject("delay")?.let { DelayBadge(it.optString("badge"), if (it.isNull("color")) null else it.optString("color")) }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -219,7 +245,8 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         delay(step)
         level.animateTo(0f, tween(step.toInt()))
     }
-    val tint = hexColor(if (flash?.first == false) style.optString("down", "#F23645") else style.optString("up", "#089981"))
+    val up = flash?.first != false
+    val tint = style.optString(if (up) "up" else "down").takeIf { it.isNotEmpty() }?.let { hexColor(it) } ?: moveColor(if (up) 1 else -1)
     ListItem(
         leadingContent = {
             // A flagged symbol's marker at the row's left edge (Flags.kt).
@@ -232,11 +259,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
         headlineContent = {
             Row(verticalAlignment = Alignment.Top) {
                 Text(r.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                // Small orange superscript "D" (or grey "EOD") right of the name: a delayed feed (FeedDelay.swift).
-                badge?.let { (b, late) ->
-                    Text(b, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 3.dp),
-                        color = late?.let { hexColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                badge?.let { (b, late) -> DelayBadge(b, late) }
             }
         },
         supportingContent = if (sub != null) {
@@ -270,11 +293,11 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                         }
                     }
                 }
-            } else if (why != null) {
-                // No quote, and the core says why (a FRED series without the key FRED needs here).
+            } else {
+                // No quote, with the reason when the core has one (a FRED series without the key FRED needs here).
                 Column(horizontalAlignment = Alignment.End) {
                     Text("—", fontFamily = FontFamily.Monospace)
-                    Text(why, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (why != null) Text(why, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         },
@@ -292,18 +315,20 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (String, 
     // Where it goes: the core's places, the sections and then the end.
     val places = model.listView.optJSONArray("places").objects()
     var place by remember { mutableIntStateOf(0) }
+    val view = searchView(model, text)
+    fun add(sym: String) { onAdd(sym, places.getOrNull(place)?.takeUnless { it.isNull("section") }?.optString("section")); onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("addToNamed", model.listName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text(w("symbolOrFormula")) })
                 if (places.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     places.forEachIndexed { i, p -> FilterChip(selected = place == i, onClick = { place = i }, label = { Text(p.optString("label")) }) }
                 }
+                SymbolField(model, text, { text = it }, view, w("symbolOrFormula"), pick = ::add)
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim(), places.getOrNull(place)?.takeUnless { it.isNull("section") }?.optString("section")); onDismiss() }) { Text(w("add")) } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { model.searchChoice(text, view)?.let(::add) }) { Text(w("add")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
 }

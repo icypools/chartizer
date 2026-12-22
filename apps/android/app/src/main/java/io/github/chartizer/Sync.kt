@@ -150,6 +150,7 @@ fun ChartModel.reloadSynced(names: Set<String>) {
     if ("portfolios.json" in names) initPortfolios()
     if ("themes.json" in names) { loadCustomThemes(); customThemesRevision.intValue++ }
     if ("prefs.json" in names) rereadPrefs()
+    if ("strategies.json" in names || "prefs.json" in names) optionsRevision++
     if ("chart.json" in names) loadSettings(null)
     // layouts.json is read when the layouts menu opens.
     refresh()
@@ -290,6 +291,7 @@ fun SyncSection(model: ChartModel) {
                         OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text(syncWord("import")) }
                     }
                     if (fileStatus.isNotEmpty()) Text(fileStatus)
+                    Text(syncWord("fileFooter"), style = MaterialTheme.typography.bodySmall)
                 }
             },
         )

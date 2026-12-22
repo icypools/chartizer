@@ -141,8 +141,6 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
             }
             if (id == "appearance") item { CustomThemesSection(model) { editTheme = it } }
         }
-        item { CacheEntry() }
-        item { DamagedFilesEntry(model) }
         item {
             Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
                 OutlinedButton(onClick = { confirmReset = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(w("resetToDefaultsMore")) }
@@ -237,7 +235,7 @@ private fun ChoiceSheet(title: String, items: List<Pair<String, String>>, curren
     }
 }
 
-/** Exchange, UTC, Local, recent zones, and every zone with a search field. */
+/** Your own zone beside the chart's, then exchange, UTC, Local, recent zones, and every zone with a search field. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String) -> Unit) {
@@ -248,6 +246,8 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
     val current = model.prefs.optString("chart.timeZone")
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(w("timeZone"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        ListItem(headlineContent = { Text(w("alsoMyZone")) }, supportingContent = { Text(w("zonesNote")) },
+            trailingContent = { Switch(model.prefs.optBoolean("chart.showLocalTime"), { model.setPref(JSONObject().put("chart.showLocalTime", it)) }) })
         OutlinedTextField(q, { q = it }, placeholder = { Text(w("searchZones")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             for (part in zones) {
