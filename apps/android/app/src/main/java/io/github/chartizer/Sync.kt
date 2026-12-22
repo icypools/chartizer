@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -93,6 +94,14 @@ private class PickedPlace(private val ctx: Context, private val picked: Uri, pri
     }
 }
 
+/** When the picked folder's files were changed; empty for no picked folder, or one that can't be read now. */
+fun ChartModel.pickedTimes(ctx: Context): Map<String, Long> {
+    val st = syncCall(JSONObject().put("fn", "syncStatus"))
+    val folder = st.optString("folder")
+    if (!st.optBoolean("enabled") || !folder.startsWith("content://")) return emptyMap()
+    return runCatching { PickedPlace(ctx, Uri.parse(folder), st.optString("bundle")).list().mapValues { it.value.second } }.getOrDefault(emptyMap())
+}
+
 /** One pass (off the main thread), then the changed files read back in. */
 suspend fun ChartModel.runSync(ctx: Context) {
     if (!folderSyncMutex.tryLock()) return
@@ -169,9 +178,23 @@ fun SyncEffect(model: ChartModel, demoFolder: Boolean) {
         folderSyncState.value = model.syncCall(JSONObject().put("fn", "syncStatus"))
         model.runSync(ctx)
         while (true) {
-            val r = withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "syncWait")) } ?: break
+            val r = withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "syncWait").put("localDir", model.filesDir.path)) } ?: break
             r.optJSONArray("notices")?.let { a -> fileNotices.value = fileNotices.value + List(a.length()) { a.getString(it) } }
-            if (r.optString("due") == "saved" || r.optString("due") == "timed" && appForeground.value) model.runSync(ctx)
+            if (r.optString("due") == "saved" || r.has("due") && appForeground.value) model.runSync(ctx)
+        }
+    }
+    // Back in front: what other devices saved meanwhile. A picked folder has no path the core can watch: its files' times
+    // are looked at here (a cloud app answers, so less often than the core looks at a folder on the disk).
+    LaunchedEffect(appForeground.value) {
+        if (!appForeground.value) return@LaunchedEffect
+        var seen: Map<String, Long>? = null
+        while (true) {
+            val now = withContext(Dispatchers.IO) { model.pickedTimes(ctx) }
+            if (seen == null || now != seen) {
+                model.runSync(ctx)
+                seen = withContext(Dispatchers.IO) { model.pickedTimes(ctx) }
+            }
+            delay(30_000)
         }
     }
 }

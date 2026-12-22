@@ -10,7 +10,7 @@ use crate::strategies as sf;
 use serde_json::{json, Map, Value};
 
 /// How narrow and wide the strategy beside the chain can be dragged.
-const STRATEGY_WIDTHS: (f64, f64) = (320.0, 760.0);
+pub const STRATEGY_WIDTHS: (f64, f64) = (320.0, 760.0);
 pub const MIN_STRIKES: i64 = 3;
 pub const MAX_STRIKES: i64 = 60;
 /// A chain older than this is asked for again when the window opens.

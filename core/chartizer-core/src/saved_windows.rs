@@ -21,6 +21,7 @@ pub fn parse(text: &str) -> Vec<Value> {
                 *own = own.iter().filter_map(at).map(|i| json!(i)).collect();
             }
         }
+        own_ids(&mut all);
         return all;
     }
     if !v["preset"].is_object() {
@@ -37,7 +38,18 @@ pub fn parse(text: &str) -> Vec<Value> {
             w["tabShown"] = json!(k == 0);
         }
     }
+    own_ids(&mut out);
     out
+}
+
+/// A chart id another window has too (each window's first chart was "0") is replaced: a zoom is saved under it.
+fn own_ids(windows: &mut [Value]) {
+    let mut seen = std::collections::HashSet::new();
+    for id in windows.iter_mut().filter_map(|w| w.get_mut("cellIDs")).filter_map(Value::as_array_mut).flatten() {
+        if !seen.insert(id.as_str().unwrap_or("").to_string()) {
+            *id = json!(crate::watchlist::new_id());
+        }
+    }
 }
 
 pub fn text(windows: &[Value]) -> String {
@@ -99,5 +111,12 @@ mod tests {
         let v = parse(r#"{"preset":{"groups":[1]},"active":0,"tabs":[{"preset":{"groups":[2]}}]}"#);
         assert_eq!((v.len(), &v[0]["id"], &v[1]["tabGroup"], &v[1]["tabShown"], &v[0]["tabs"]), (2, &json!("main"), &json!("main"), &json!(false), &Value::Null));
         assert_eq!(parse(r#"{"preset":{"groups":[1]}}"#)[0]["tabGroup"], Value::Null);
+    }
+
+    #[test]
+    fn two_windows_dont_share_a_chart_id() {
+        let w = parse(r#"{"windows":[{"id":"A","cellIDs":["0"]},{"id":"B","cellIDs":["0","1"]}]}"#);
+        assert_eq!((&w[0]["cellIDs"][0], &w[1]["cellIDs"][1]), (&json!("0"), &json!("1")));
+        assert_ne!(w[1]["cellIDs"][0], "0");
     }
 }

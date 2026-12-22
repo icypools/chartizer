@@ -19,6 +19,8 @@ struct ChartLayout: Codable, Identifiable, Equatable {
     var layers: [String]? = nil
     /// The Volume indicator: nil (on; layouts from before it could be removed) or false (removed).
     var volume: Bool? = nil
+    /// true: a compare turned % on, and removing the last one turns it off.
+    var percentFromCompare: Bool? = nil
 }
 
 extension Store {
@@ -27,7 +29,8 @@ extension Store {
                     hidden: Array(hiddenSeries).sorted(), logScale: logScale, percentScale: percentScale, inverted: inverted,
                     autoScale: autoScale, extendedHours: extendedHours,
                     symbol: includeSymbol ? selectedSymbol : nil, compares: includeSymbol ? compareSymbols : nil,
-                    layers: layerOrder.isEmpty ? nil : layerOrder, volume: volumeOn ? nil : false)
+                    layers: layerOrder.isEmpty ? nil : layerOrder, volume: volumeOn ? nil : false,
+                    percentFromCompare: percentFromCompare ? true : nil)
     }
 
     private static var layoutsURL: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("layouts.json") }

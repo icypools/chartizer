@@ -168,7 +168,7 @@ fn add_menu(f: &WatchlistFile, symbol: &str) -> Value {
 /// The answer holds what to do, any of: `edit` (a list edit), `ask` (`{"title","name","placeholder"}`: ask for a name
 /// first and put it in `edit.name`), `flag` (a flags.rs edit), `toggle` (the section to fold or unfold), `compare`,
 /// `problem` (why nothing is done), `done` (the search it came from closes), `show` (the symbol the chart changes to), `open` (the same, and go to the chart), `panel` ("search", "portfolio",
-/// "flagColors").
+/// "flagColors"), `close` (it shows on the chart: a panel over it closes).
 pub fn run(f: &WatchlistFile, v: &Value) -> Value {
     let id = v["id"].as_str().unwrap_or("");
     let (head, arg) = id.split_once(':').unwrap_or((id, ""));
@@ -178,8 +178,8 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
     let ask = |title: &str, name: Value, placeholder: &str, edit: Value| json!({"ask": {"title": w(title), "name": name, "placeholder": w(placeholder)}, "edit": edit});
     let part = |s: &str| if s.is_empty() { Value::Null } else { json!(s) };
     match head {
-        "open" => json!({"open": sym}),
-        "compare" => json!({"compare": sym}),
+        "open" => json!({"open": sym, "close": true}),
+        "compare" => json!({"compare": sym, "close": true}),
         "flag" => json!({"flag": {"op": "set", "symbol": sym, "color": arg}}),
         "unflag" => json!({"flag": {"op": "clear", "symbol": sym}}),
         "unflagAll" => json!({"flag": {"op": "clearAll"}}),
@@ -215,6 +215,9 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
             let there = f.watchlists.iter().find(|l| l.id == to).filter(|l| has(l, &watchlist::normalize(sym.as_str().unwrap_or(""))));
             if let Some(l) = there {
                 return json!({"problem": named("alreadyIn", &l.name)});
+            }
+            if f.watchlists.iter().any(|l| l.id == to && l.is_portfolios()) {
+                return json!({"problem": w("notIntoPortfolios")});
             }
             let mut out = json!({"edit": {"op": "add", "symbol": sym, "section": part(sec), "list": part(to)}, "done": true});
             if shown(f).is_some_and(|c| c.id == to) {

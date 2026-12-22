@@ -129,7 +129,7 @@ pub(crate) fn feeds_follow(dir: &Path, names: &[impl AsRef<str>]) {
 
 /// The Mac and iPhone: they keep the switch and the picked place in their own settings, so these two know neither.
 /// `syncPass` {"local","base","place","remote","fileOnly"} → {"changes","reload","writeRemote","failed"?}, then
-/// `syncPassDone` {"base"} once `writeRemote` is written.
+/// `syncPassDone` {"base", "failed"?} once `writeRemote` is written, or couldn't be.
 fn apple(f: &str, v: &Value) -> Value {
     let base = PathBuf::from(v["base"].as_str().unwrap_or(""));
     if base.as_os_str().is_empty() {
@@ -137,7 +137,7 @@ fn apple(f: &str, v: &Value) -> Value {
     }
     if f == "syncPassDone" {
         let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == base);
-        let e = pending.and_then(|(_, p)| sync::save_bases(&p.bases).err());
+        let e = pending.filter(|_| !v["failed"].is_string()).and_then(|(_, p)| sync::save_bases(&p.bases).err());
         pass_ended();
         return e.map(|e| json!({"failed": e.to_string()})).unwrap_or(json!({}));
     }

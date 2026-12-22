@@ -31,6 +31,7 @@ public sealed partial class MainWindow
         foreach (var w in OpenWindows)
         {
             w.EachChart(new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = prefs.DeepClone() });
+            w.RefreshDrawTools();     // the magnet's button
             w.Canvas.Invalidate();
         }
     }

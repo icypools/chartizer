@@ -141,12 +141,16 @@ pub fn list_menu(ui: &Rc<Ui>, pick: &str, items: &Value, about: &Value) -> gio::
 }
 
 /// Runs a watchlist menu's item: `{"id", "symbol"?, "section"?, "list"?, "confirm"?}` (list_ui.rs `run`).
-pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
+/// False when it wasn't done (it says why).
+pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) -> bool {
     if v["confirm"].is_object() {
         let mut then = v.clone();
         then["confirm"] = Value::Null;
         let (state, ui2) = (state.clone(), ui.clone());
-        return ask_confirm(ui, &v["confirm"], move || run_item(&state, &ui2, then.clone()));
+        ask_confirm(ui, &v["confirm"], move || {
+            run_item(&state, &ui2, then.clone());
+        });
+        return true;
     }
     let r = {
         let st = state.borrow();
@@ -156,11 +160,12 @@ pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
     };
     if r["ask"].is_object() {
         let (state, ui2, edit_op) = (state.clone(), ui.clone(), r["edit"].clone());
-        return ask_name(ui, r["ask"]["title"].as_str().unwrap_or(""), r["ask"]["name"].as_str().unwrap_or(""), move |n| {
+        ask_name(ui, r["ask"]["title"].as_str().unwrap_or(""), r["ask"]["name"].as_str().unwrap_or(""), move |n| {
             let mut op = edit_op.clone();
             op["name"] = json!(n);
             edit(&state, &ui2, op)
         });
+        return true;
     }
     if r["edit"].is_object() {
         edit(state, ui, r["edit"].clone());
@@ -183,8 +188,8 @@ pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
     if let Some(s) = r["show"].as_str().or(r["open"].as_str()) {
         show_symbol(state, ui, s);
     }
-    // "Open" goes to the chart: the panel over it closes.
-    if let Some(d) = ui.window.visible_dialog().filter(|_| r["open"].is_string()) {
+    // It shows on the chart: the panel over it closes.
+    if let Some(d) = ui.window.visible_dialog().filter(|_| r["close"] == true) {
         d.close();
     }
     match r["panel"].as_str() {
@@ -193,6 +198,7 @@ pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
         Some("flagColors") => crate::flags::colors_dialog(ui),
         _ => {}
     }
+    r["problem"].is_null()
 }
 
 /// The row above or below the chart's symbol on the chart.
@@ -405,7 +411,9 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
         let (state, ui2) = (state.clone(), ui.clone());
         a.connect_activate(move |_, v| match name {
             "chart-contract" => show_symbol(&state, &ui2, &text(v)),
-            _ => run_item(&state, &ui2, serde_json::from_str(&text(v)).unwrap_or_default()),
+            _ => {
+                run_item(&state, &ui2, serde_json::from_str(&text(v)).unwrap_or_default());
+            }
         });
         ui.actions.add_action(&a);
     }
@@ -560,9 +568,11 @@ fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
         let (state2, ui, entry, sections, pop) = (state.clone(), ui.clone(), field.clone(), sections.clone(), pop.clone());
         let pick = move |sym: String| {
             let sec = list_ui::view(&state2.borrow().lists, &[], "linux")["places"][sections.selected() as usize]["section"].clone();
-            edit(&state2, &ui, json!({"op":"add","symbol":sym,"section":sec}));
-            entry.set_text("");
-            pop.popdown();
+            let id = format!("add:{}|{}", state2.borrow().lists.current().id, sec.as_str().unwrap_or(""));
+            if run_item(&state2, &ui, json!({"id": id, "symbol": sym})) {
+                entry.set_text("");
+                pop.popdown();
+            }
         };
         crate::panel_symbol::suggest(state, &field, None, pick, |_| ())
     };
@@ -831,12 +841,14 @@ fn seed_demo(syms: &[String]) {
 pub fn start_stream(state: &Shared, ui: &Rc<Ui>) {
     stream_set(state, ui);
     {
-        let state = state.clone();
         glib::spawn_future_local(async move {
             loop {
                 // Not counted by ci::blocking: it waits for as long as nothing changes.
                 let Ok(r) = gio::spawn_blocking(|| chartizer_ffi::call(&json!({"fn":"streamWait","ms":60_000}))).await else { break };
-                apply(&state, &r);
+                // On a tab that is still open: the rows follow its theme.
+                if let Some((state, _)) = crate::windows::all().first() {
+                    apply(state, &r);
+                }
             }
         });
     }

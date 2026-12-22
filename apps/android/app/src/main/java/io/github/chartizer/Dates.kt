@@ -49,10 +49,10 @@ fun parseDateTime(raw: String): Pair<LocalDate, Int>? =
 fun parseDate(raw: String): LocalDate? = parseDateTime(raw)?.first
 
 /** A date field: text (sent with Done or on leaving it), calendar and quick dates. `min` and `max` are the first and last dates allowed (any, and today, by default); `at`, the minutes
- *  into the day, asks for a time too (`onPick`'s second value, else 0). */
+ *  into the day, asks for a time too (`onPick`'s second value, else 0). `live`: a whole date is sent as it is typed too. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, min: LocalDate = LocalDate.MIN, max: LocalDate = LocalDate.now(), presets: Boolean = true, at: Int? = null, onPick: (LocalDate, Int) -> Unit) {
+fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, min: LocalDate = LocalDate.MIN, max: LocalDate = LocalDate.now(), presets: Boolean = true, at: Int? = null, live: Boolean = false, onPick: (LocalDate, Int) -> Unit) {
     // What is typed, until it is sent; one that isn't a date stays to be put right.
     var draft by remember { mutableStateOf<String?>(null) }
     val text = draft ?: (formatDate(date) + (at?.let { " %02d:%02d".format(it / 60, it % 60) } ?: ""))
@@ -74,7 +74,10 @@ fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, min
     DisposableEffect(Unit) { onDispose { leave() } }
     Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
         OutlinedTextField(
-            text, { draft = it }, label = { Text(label) }, placeholder = { Text(w(if (at == null) "dateHint" else "dateTimeHint")) }, singleLine = true, isError = wrong,
+            text, { t ->
+                draft = t
+                if (live) parseDate(t)?.takeIf { it.year > 1900 && !it.isAfter(max) && !it.isBefore(min) && it != date }?.let { onPick(it, 0) }
+            }, label = { Text(label) }, placeholder = { Text(w(if (at == null) "dateHint" else "dateTimeHint")) }, singleLine = true, isError = wrong,
             supportingText = if (wrong) { { Text(w("notADate")) } } else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.weight(1f).onFocusChanged { if (!it.isFocused) commit() },

@@ -27,6 +27,10 @@ pub fn apply_all(state: &Shared, v: &Value) {
     each(state, &cmd);
     for (s, ui) in crate::windows::others(state) {
         each(&s, &cmd);
+        // The magnet's button.
+        if let Some(f) = ui.refresh_tools.borrow().as_ref() {
+            f();
+        }
         ui.area.queue_draw();
     }
 }

@@ -446,6 +446,10 @@ impl Shared {
                 symbols.push(c.clone());
             }
         }
+        // A symbol that comes back shows the price it had at once, not with its next change.
+        if symbols.iter().any(|s| !self.symbols.contains(s) && self.board.quotes.contains_key(s)) {
+            self.bump();
+        }
         if self.generation == 0 || (&self.symbols, &self.charts, self.active, self.visible) != (&symbols, &charts, active, visible) {
             (self.symbols, self.charts, self.active, self.visible) = (symbols, charts, active, visible);
             self.generation += 1;
@@ -520,6 +524,16 @@ pub fn ahead(symbol: &str) -> bool {
         wake().notify_all();
     }
     true
+}
+
+/// A chart's load failed: the poller looks again at when it is next needed.
+pub(crate) fn replan() {
+    if let Ok(mut s) = shared().lock() {
+        if s.generation > 0 {
+            s.generation += 1;
+            wake().notify_all();
+        }
+    }
 }
 
 /// Turns the tick flash on or off (Settings "Flash price changes", prefs.json "flashTicks").
@@ -674,7 +688,14 @@ fn poller() {
                     }
                 }
             }
-            // Wake for the next due ask, the next baseline, and a streamed pair going quiet.
+            // A chart whose load failed is told to try again when its time comes, also while no price moves.
+            let (again, next_try) = if visible { crate::pace::retries(&charts, t) } else { (vec![], f64::INFINITY) };
+            if !again.is_empty() {
+                s.chart_ticks.extend(again);
+                s.bump();
+            }
+            // Wake for the next due ask or retry, the next baseline, and a streamed pair going quiet.
+            let next_due = next_due.min(next_try);
             let mut wait = if next_due.is_finite() { (next_due - t).max(0.05) } else { 3600.0 };
             if !streamed.is_empty() {
                 let b = s.baseline_at.map_or(0.0, |b| 300.0 - now.duration_since(b).as_secs_f64());

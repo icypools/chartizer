@@ -67,7 +67,6 @@ impl Session {
         }
         if v["prefs"].is_object() {
             self.prefs.apply(&v["prefs"]);
-            self.prefs.apply(&v["look"]);
             // A chart at the latest bar follows a new right margin.
             if self.prefs.right_margin != was.1 && self.chart.right_offset == -(was.1 as f64) {
                 self.chart.right_offset = -(self.prefs.right_margin as f64);

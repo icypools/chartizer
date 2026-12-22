@@ -88,6 +88,7 @@ struct PortfolioView: View {
                     PanelCloseButton()
                     Text(text("title")).font(.title3.weight(.semibold)).lineLimit(1)
                     Text(text("badge")).font(.caption).foregroundStyle(.secondary)
+                    if page.bool("running") { ProgressView().controlSize(.small) }
                     Spacer()
                 }
                 .padding([.horizontal, .top], 14).padding(.bottom, 6)
@@ -190,6 +191,7 @@ struct PortfolioView: View {
         } label: {
             HStack(spacing: 4) {
                 Text(text("title")).fontWeight(.semibold).lineLimit(1)
+                if page.bool("running") { ProgressView().controlSize(.small) }
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold))
             }
             .foregroundStyle(.primary)

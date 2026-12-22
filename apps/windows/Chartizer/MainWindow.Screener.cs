@@ -221,7 +221,13 @@ public sealed partial class MainWindow
                 MenuOn(item, () => CoreMenu(ListCall("listMenu", new JsonObject { ["menu"] = "match", ["symbol"] = sym })?["items"], id =>
                 {
                     if (id == "open") { charted = sym; dlg.Hide(); }
-                    else _ = RunWatchItem(id, new JsonObject { ["symbol"] = sym }, why => status.Text = why);
+                    else _ = Run(id);
+                    async Task Run(string item)
+                    {
+                        var refused = false;
+                        var done = await RunWatchItem(item, new JsonObject { ["symbol"] = sym }, why => { status.Text = why; refused = true; });
+                        if ((bool?)done?["close"] == true && !refused) dlg.Hide();
+                    }
                 }));
                 table.Items.Add(item);
             }

@@ -364,7 +364,7 @@ public sealed partial class MainWindow
             if (basisSync || basisBar.SelectedItem == null) return;
             basis = basisBar.Items.IndexOf(basisBar.SelectedItem); shift = 0; await Refresh();
         };
-        HoverTips(canvas, () => v?["groups"] as JsonArray, () => (double)v!["axisWidth"]!, i => { hover = i; return Refresh(); });
+        HoverTips(canvas, () => v?["groups"] as JsonArray, () => (double?)v?["axisWidth"] ?? 0, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
         Put(PeriodBar(annual, a => { annual = a; shift = 0; return Refresh(); }), 5);
         _ = Refresh();
@@ -413,7 +413,7 @@ public sealed partial class MainWindow
         }
 
         metric.SelectionChanged += async (_, _) => { revenue = metric.SelectedItem == revItem; await Refresh(); };
-        HoverTips(canvas, () => v?["points"] as JsonArray, () => (double)v!["axisWidth"]!, i => { hover = i; return Refresh(); });
+        HoverTips(canvas, () => v?["points"] as JsonArray, () => (double?)v?["axisWidth"] ?? 0, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
         Put(PeriodBar(annual, a => { annual = a; return Refresh(); }), 3);
         _ = Refresh();

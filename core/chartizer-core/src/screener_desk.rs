@@ -439,18 +439,19 @@ fn shown(t: &Value) -> Value {
             json!({"id": c["id"], "label": c["label"], "arrow": arrow, "help": fill("sortHelp", c["title"].as_str().unwrap_or(""), 0, 0)})
         })
         .collect();
+    let compact: Vec<usize> = (0..cols.len().min(2)).chain(sorted.filter(|i| *i > 1)).collect();
     let rows: Vec<Value> = t["rows"]
         .as_array()
         .into_iter()
         .flatten()
         .map(|r| {
             let sym = r["symbol"].as_str().unwrap_or("");
-            let detail: Vec<String> = cols.iter().zip(r["cells"].as_array().into_iter().flatten()).skip(2).map(|(c, x)| format!("{} {}", c["label"].as_str().unwrap_or(""), x.as_str().unwrap_or(""))).collect();
+            let rest = cols.iter().zip(r["cells"].as_array().into_iter().flatten()).enumerate().filter(|(i, _)| !compact.contains(i));
+            let detail: Vec<String> = rest.map(|(_, (c, x))| format!("{} {}", c["label"].as_str().unwrap_or(""), x.as_str().unwrap_or(""))).collect();
             json!({"symbol": sym, "name": r["name"], "cells": r["cells"], "tones": r["tones"], "detail": detail.join("  ·  "),
                 "chartHelp": fill("chartHelp", sym, 0, 0), "addHelp": fill("addOneHelp", sym, 0, 0)})
         })
         .collect();
-    let compact: Vec<usize> = (0..cols.len().min(2)).chain(sorted.filter(|i| *i > 1)).collect();
     json!({"columns": heads, "rows": rows, "compact": compact})
 }
 

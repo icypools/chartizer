@@ -151,8 +151,7 @@ extension Store {
             compareSymbols = cs; compareBars = [:]
             if !loads { Task { await loadCompares() } }
         }
-        // A layout doesn't say whether a compare turned % on.
-        logScale = c.logScale; percentScale = c.percentScale; percentFromCompare = false; inverted = c.inverted; autoScale = c.autoScale
+        logScale = c.logScale; percentScale = c.percentScale; percentFromCompare = c.percentFromCompare == true; inverted = c.inverted; autoScale = c.autoScale
         if let s = c.symbol, s != selectedSymbol {
             // Its own bars stay up while they are loaded again.
             if let w = windowIndex(liveWindow), let f = cellFeeds[chartWindows[w].cellIDs[chartWindows[w].active]], f.symbol == s, f.interval == c.interval {

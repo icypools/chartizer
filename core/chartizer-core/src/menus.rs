@@ -274,7 +274,7 @@ const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
 /// "dataSource" has no items: the phone shows its own source list there.
 pub fn phone_chart(v: &Value) -> Value {
     let omit: &[&str] = match v["platform"].as_str() {
-        Some("iphone") => &["options", "curve", "financials"],
+        Some("iphone") => &["options", "curve", "financials", "clearCompares"],
         Some("android") => &["indicators", "chartType", "invert", "clearCompares"],
         _ => &[],
     };

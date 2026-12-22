@@ -140,11 +140,14 @@ import SwiftUI
             DispatchQueue.global(qos: .utility).async { c.resume(returning: Result { try Self.pass(local: local, folder: at, base: base) }) }
         }
         switch r {
-        case .success(let (changed, reload)):
-            state = enabled ? .idle : .off; lastError = nil; lastSync = Date()
-            if !changed.isEmpty { lastChanges = changed }
-            if !reload.isEmpty { store?.reloadSynced(reload) }
-            return changed
+        case .success(let p):
+            // What came in shows whatever went wrong beside it.
+            if !p.reload.isEmpty { store?.reloadSynced(p.reload) }
+            if !p.changed.isEmpty { lastChanges = p.changed }
+            lastError = p.failed
+            state = !enabled ? .off : p.failed == nil ? .idle : .error
+            if p.failed == nil { lastSync = Date() }
+            return p.changed
         case .failure(let e):
             state = enabled ? .error : .off; lastError = e.localizedDescription
             return []
@@ -156,8 +159,8 @@ import SwiftUI
 
     /// One pass between this device's folder `local` and the shared place: the core compares, merges and writes this
     /// device's side (sync.rs `sync_shared`); the shared side is read and written here (iCloud Drive's file
-    /// coordination). `base` holds the last synced versions. Returns what changed and the local files to reload.
-    nonisolated static func pass(local localDir: URL, folder at: URL, base baseDir: URL) throws -> (changed: [String], reload: Set<String>) {
+    /// coordination). `base` holds the last synced versions. Returns what changed, the local files to reload and the first error.
+    nonisolated static func pass(local localDir: URL, folder at: URL, base baseDir: URL) throws -> (changed: [String], reload: Set<String>, failed: String?) {
         let one = isFile(at)
         if !one { try coordinatedCreate(at) }
         let url = { (n: String) in one ? at : at.appendingPathComponent(n) }
@@ -166,13 +169,15 @@ import SwiftUI
             guard let d = coordinatedRead(url(n)) else { continue }
             remote[n] = ["text": String(decoding: d, as: UTF8.self), "modified": max(0, modified(url(n)).timeIntervalSince1970 * 1000)] as [String: Any]
         }
-        let fail = { (t: String) in NSError(domain: "Chartizer", code: 2, userInfo: [NSLocalizedDescriptionKey: t]) }
         guard let p = RustCore.call("syncPass", ["local": localDir.path, "base": baseDir.path, "place": at.path, "remote": remote, "fileOnly": one]) else {
-            throw fail(W("cantMerge"))
+            throw NSError(domain: "Chartizer", code: 2, userInfo: [NSLocalizedDescriptionKey: W("cantMerge")])
         }
-        for (n, t) in p["writeRemote"] as? [String: String] ?? [:] { try coordinatedWrite(Data(t.utf8), to: url(n), alone: one) }
-        if let e = RustCore.call("syncPassDone", ["base": baseDir.path])?["failed"] as? String ?? p["failed"] as? String { throw fail(e) }
-        return (p["changes"] as? [String] ?? [], Set(p["reload"] as? [String] ?? []))
+        var failed: String?
+        do {
+            for (n, t) in p["writeRemote"] as? [String: String] ?? [:] { try coordinatedWrite(Data(t.utf8), to: url(n), alone: one) }
+        } catch { failed = error.localizedDescription }
+        let done = RustCore.call("syncPassDone", ["base": baseDir.path, "failed": failed ?? NSNull()])
+        return (p["changes"] as? [String] ?? [], Set(p["reload"] as? [String] ?? []), failed ?? done?["failed"] as? String ?? p["failed"] as? String)
     }
 
     nonisolated private static func modified(_ u: URL) -> Date {
@@ -251,8 +256,10 @@ extension Store {
         }
         if names.contains("layouts.json") { loadLayouts() }
         if names.contains("portfolios.json") { let p = PortfoliosFile.text; if p != portfolios { portfolios = p } }
-        if names.contains("themes.json") { CustomThemes.shared.reload(); dropMissingCustomThemes() }
+        if names.contains("themes.json") { CustomThemes.shared.reload() }
         if names.contains("prefs.json") { LocalPrefs.shared.reload(); showPrefs() }
+        // Once the picks are the synced ones: falling back saves prefs.json.
+        if names.contains("themes.json") { dropMissingCustomThemes() }
         if names.contains("settings.json") { reloadSharedUIState() }
         if !names.isDisjoint(with: ["strategies.json", "prefs.json"]) { options.refresh() }
     }

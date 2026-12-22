@@ -238,10 +238,10 @@ public sealed partial class MainWindow
             var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }, RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } } };
             // The start is a calendar day (the core's startDay).
             var invariant = System.Globalization.CultureInfo.InvariantCulture;
-            DateTime? day = DateTime.TryParseExact(Text(e, "startDay"), "yyyy-MM-dd", invariant, System.Globalization.DateTimeStyles.None, out var parsed) ? parsed : null;
+            DateTime? Day(string k) => DateTime.TryParseExact(Text(e, k), "yyyy-MM-dd", invariant, System.Globalization.DateTimeStyles.None, out var parsed) ? parsed : null;
             var fields = new FrameworkElement[]
             {
-                DateField(W("startDate"), day, false, d => Set("start", d.ToString("yyyy-MM-dd", invariant))), Field(W("startingValue"), "startValue", Text(e, "startText")),
+                DateField(W("startDate"), Day("startDay"), false, d => Set("start", d.ToString("yyyy-MM-dd", invariant)), max: Day("lastDay")), Field(W("startingValue"), "startValue", Text(e, "startText")),
                 Choice(W("rebalance"), "rebalanceOptions", "value", "title", "rebalance"), Choice(W("baseCurrency"), "currencies", "id", "label", "base"),
             };
             for (int k = 0; k < 4; k++) { Grid.SetRow(fields[k], k / 2); Grid.SetColumn(fields[k], k % 2); rules.Children.Add(fields[k]); }

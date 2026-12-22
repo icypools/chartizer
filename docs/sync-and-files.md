@@ -16,7 +16,8 @@ The folder holds one file for each kind of setting, plus `Chartizer Sync.json` w
 has the folder keeps both in step. Each device keeps its own copy, so it works offline; changes are merged item by item
 (a symbol added on one device and another removed on the other both count) and the previous version of each file is
 kept as `<file>.bak` in the folder. Moving to another folder or service merges what is there with what this device has;
-nothing is dropped. What a screen shows (symbol, timeframe, window sizes, tabs) stays per device, and so do the
+nothing is dropped. A change is sent two seconds after it is made and shows on another computer within seconds while the
+app is in front (Android looks at a picked folder every 30 seconds), else within two minutes. What a screen shows (symbol, timeframe, window sizes, tabs) stays per device, and so do the
 AI-control switch and the sync settings. AI control can turn sync on and off, but not choose the folder. No paid
 developer account is needed. **Export settings…** / **Import…** (on all five) do the same once, through a single file.
 

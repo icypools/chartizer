@@ -54,6 +54,7 @@ struct ChartPart {
         if k == key, !RustCore.barsDue(sym, iv, asked: askedAt).due { return }
         if k != key {
             key = k
+            error = nil
             if bars.isEmpty { loading = true }
             compareBars = compareBars.filter { compares.contains($0.key) }
         }

@@ -61,7 +61,7 @@ extension Store {
         }
         if let f = r["flag"] as? [String: Any] { editFlags(f) }
         if let s = r["toggle"] as? String { toggleCollapsed(s) }
-        if let s = r["compare"] as? String { addCompare(s) }
+        if let s = r["compare"] as? String, addCompare(s), r["close"] as? Bool == true { openChart() }
         let panel = r["panel"] as? String
         if let s = (r["open"] ?? r["show"]) as? String {
             selectedSymbol = s

@@ -123,7 +123,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
             when {
                 ed == null -> Screens(p, desk::act, ::runScreen)
                 editing -> Editor(p, ed, desk::act) { desk.act("run"); if (desk.page.optBoolean("load")) editing = false }
-                else -> Matches(model, p, desk.table, desk::act, onChart)
+                else -> Matches(model, p, desk.table, desk::act, onChart, onDismiss)
             }
         }
     }
@@ -243,7 +243,7 @@ private fun Editor(p: JSONObject, ed: JSONObject, act: ScreenerAct, run: () -> U
  *  numbers on a line under them. A long press opens a row's menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ColumnScope.Matches(model: ChartModel, p: JSONObject, table: JSONObject?, act: ScreenerAct, onChart: (String) -> Unit) {
+private fun ColumnScope.Matches(model: ChartModel, p: JSONObject, table: JSONObject?, act: ScreenerAct, onChart: (String) -> Unit, onDismiss: () -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val end = androidx.compose.ui.text.style.TextAlign.End
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -272,7 +272,10 @@ private fun ColumnScope.Matches(model: ChartModel, p: JSONObject, table: JSONObj
         val sym = row.optString("symbol")
         DropdownMenu(menu == sym, { menu = null }) {
             CoreMenuItems(remember(sym, model.listView) { model.listMenu("match", JSONObject().put("symbol", sym)) }, close = { menu = null },
-                run = { id -> model.runListItem(id, JSONObject().put("symbol", sym), scope, onChart) })
+                run = { id ->
+                    val r = model.runListItem(id, JSONObject().put("symbol", sym), scope, onChart)
+                    if (r.optBoolean("close") && !r.has("open")) onDismiss()
+                })
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1.6f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

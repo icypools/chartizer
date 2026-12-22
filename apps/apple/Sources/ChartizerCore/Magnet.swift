@@ -1,15 +1,15 @@
 import SwiftUI
 
 /// Magnet mode: drawing points snap to the nearest high, low, open or close of the bar under the pointer. The magnet
-/// button switches it on for good (`Store.setMagnet`, prefs.json "draw.magnet"); on the Mac, holding ⌘ turns it on
-/// for as long as the key is down.
+/// button switches it on for good (`Store.setMagnet`, prefs.json "draw.magnet"); on the Mac, holding ⌘ turns it the
+/// other way for as long as the key is down.
 @Observable @MainActor final class MagnetState {
     static let shared = MagnetState()
     /// ⌘ is down (fed by the Mac app's modifier-key monitor).
     var held = false
     private(set) var mode = LocalPrefs.shared.bool("draw.magnet")
     /// Snapping right now.
-    var active: Bool { mode || held }
+    var active: Bool { mode != held }
 
     func reload() { let m = LocalPrefs.shared.bool("draw.magnet"); if m != mode { mode = m } }
 }

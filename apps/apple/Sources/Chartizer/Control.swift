@@ -119,12 +119,14 @@ enum AppCommands {
             return ["window": a.int("window") ?? 0]
         })
         c.append(AppCommand(name: "close_tab") { (s: Store, a: CommandArgs) async throws -> Any in
+            guard s.chartWindows.count > 1 else { throw ControlError(W("lastWindow")) }
             let id = window(s, a)
             WindowTracker.nsWindow(id)?.close()
             s.windowClosed(id)
             return ["windows": s.chartWindows.count]
         })
         c.append(AppCommand(name: "close_window") { (s: Store, a: CommandArgs) async throws -> Any in
+            guard s.chartWindows.count > 1 else { throw ControlError(W("lastWindow")) }
             let id = window(s, a)
             (WindowTracker.nsWindow(id) ?? NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains(id.uuidString) == true })?.close()
             s.windowClosed(id)

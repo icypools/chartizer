@@ -72,7 +72,10 @@ impl Session {
         let name = crate::names::legend_label(&self.symbol, crate::names::now());
         let title: Vec<String> = [Some(symbol), name, Some(self.interval.long_name())].into_iter().flatten().collect();
         let bars = &self.chart.bars;
-        let Some(last) = bars.len().checked_sub(1) else { return title.join(", ") };
+        let Some(last) = bars.len().checked_sub(1) else {
+            let said = [title.join(", "), self.empty_title().to_string(), self.load_error.clone().unwrap_or_default()];
+            return said.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ");
+        };
         let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(last);
         let (c, pc) = crate::legend::change(bars, i);
         let (mv, _) = crate::format::move_text(&self.symbol, c, pc, bars[i].close);

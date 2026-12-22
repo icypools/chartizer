@@ -120,7 +120,11 @@ public sealed partial class MainWindow
             req["op"] = op;
             req["have"] = (string?)last["table"];
             if (Call(req) is not JsonObject r) return;
-            if (r["prefs"] is JsonObject prefs) WriteKeys(prefs);
+            if (r["prefs"] is JsonObject prefs)
+            {
+                WriteKeys(prefs);
+                if (prefs.ContainsKey("options.strategyWidth")) side.Width = (double?)FilePref("options.strategyWidth") ?? 0;
+            }
             if ((string?)r["strategies"] is { } text)
             {
                 Directory.CreateDirectory(ConfigDir);

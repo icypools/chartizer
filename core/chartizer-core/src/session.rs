@@ -1037,15 +1037,12 @@ impl Session {
                 (self.chart.selected, self.chart.selected_series) = (None, None);
                 json!({})
             }
-            // The magnet button (saved: "prefs"), or a key held for it ("held": for now only).
+            // The magnet button (saved: "prefs").
             "magnet" => {
                 if let Some(on) = v["on"].as_bool() {
                     self.chart.magnet = on;
                     self.prefs.magnet = on;
                     return json!({"magnet": on, "prefs": {"draw.magnet": on}});
-                }
-                if let Some(held) = v["held"].as_bool() {
-                    self.chart.magnet = held || self.prefs.magnet;
                 }
                 json!({"magnet": self.chart.magnet})
             }
@@ -2284,17 +2281,20 @@ impl Session {
         ops
     }
 
-    /// What a chart without bars says in their place: that it loads, why it couldn't, or how to start.
-    fn draw_message(&self, ops: &mut Vec<crate::chart::Op>, w: f64, h: f64) {
-        use crate::chart::{measure_text, Anchor, Face, Op, Rgba, Weight};
-        let (symbol, _) = self.wanted();
-        let title = match (&self.load_error, symbol.is_empty()) {
+    /// The first line of what a chart without bars says.
+    pub(crate) fn empty_title(&self) -> &'static str {
+        crate::words::w(match (&self.load_error, self.wanted().0.is_empty()) {
             (Some(_), _) => "couldntLoad",
             (None, true) => "typeASymbol",
             (None, false) => "loading",
-        };
+        })
+    }
+
+    /// What a chart without bars says in their place: that it loads, why it couldn't, or how to start.
+    fn draw_message(&self, ops: &mut Vec<crate::chart::Op>, w: f64, h: f64) {
+        use crate::chart::{measure_text, Anchor, Face, Op, Rgba, Weight};
         let color = Rgba::hex(&self.chart.theme.text);
-        let mut lines = vec![(crate::words::w(title).to_string(), 15.0, Weight::Semibold, color)];
+        let mut lines = vec![(self.empty_title().to_string(), 15.0, Weight::Semibold, color)];
         for word in self.load_error.iter().flat_map(|e| e.split_whitespace()) {
             let wide = |t: &str| measure_text(t, 12.0, Weight::Regular, Face::Plain).0 > (w - 40.0).min(420.0);
             match lines[1..].last_mut() {

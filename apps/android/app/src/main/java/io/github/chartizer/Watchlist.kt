@@ -195,7 +195,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
         }
     }
     if (model.flagColorsShown) FlagColorsDialog(model) { model.flagColorsShown = false }
-    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> edit(op("add", "symbol" to sym, "section" to sec)) }
+    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, sec -> model.runListItem("add:${model.listId}|${sec ?: ""}", JSONObject().put("symbol", sym), undoScope, open) }
     model.listAsk?.let { (ask, edit) ->
         NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = { model.listAsk = null }) { name -> model.editList(edit.put("name", name)) }
     }

@@ -195,6 +195,8 @@ impl Window {
         }
         if cells.len() > 1 {
             l["grid"] = self.snapshot(cells);
+            // The ids are this window's: another one that takes the layout keeps its own.
+            l["grid"].as_object_mut().map(|g| g.remove("cellIDs"));
         }
         l
     }
@@ -394,7 +396,9 @@ impl Window {
     fn apply_layout<C: ChartCell>(&mut self, cells: &mut Vec<C>, l: &Value) -> Done {
         let was = (cells[self.active].symbol(), cells[self.active].interval());
         let mut load = if l["grid"].is_object() {
-            self.restore(cells, &l["grid"], l["symbol"].is_null())
+            let mut g = l["grid"].clone();
+            g.as_object_mut().map(|g| g.remove("cellIDs"));
+            self.restore(cells, &g, l["symbol"].is_null())
         } else {
             self.set_preset(cells, GridPreset::single())
         };

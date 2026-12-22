@@ -380,7 +380,6 @@ struct ScreenerView: View {
     private func rowMenu(_ symbol: String) -> some View {
         CoreMenuItems(items: store.listMenu("match", ["symbol": symbol])) { id in
             store.runListItem(id, ["symbol": symbol], openChart: { dismiss() })
-            if id == "compare" { dismiss() }
         }
     }
 

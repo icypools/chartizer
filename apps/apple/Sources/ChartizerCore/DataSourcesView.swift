@@ -54,6 +54,8 @@ private struct BrokerRow: View {
     @StateVar private var showHelp = false
     @StateVar private var steps = BrokerSteps()
     @StateVar private var values: [String: String] = [:]
+    /// Why the switch went back.
+    @StateVar private var refused: String?
     @Environment(\.openURL) private var openURL
 
     private func words(_ k: String) -> String { (row["texts"] as? [String: Any])?.text(k) ?? "" }
@@ -66,7 +68,7 @@ private struct BrokerRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Off and disabled until the broker is connected (the gear's Connect or Sign in switches it on).
-                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in BrokerHub.shared.ask("brokerSetEnabled", ["broker": row.id, "enabled": on]) })).labelsHidden()
+                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in refused = BrokerHub.shared.ask("brokerSetEnabled", ["broker": row.id, "enabled": on])["problem"] as? String })).labelsHidden()
                     .disabled(!row.on("switchable"))
                     .tip(words(row.on("switchable") ? "use" : "connectFirst"))
                 VStack(alignment: .leading, spacing: 1) {
@@ -95,6 +97,7 @@ private struct BrokerRow: View {
             }
             .buttonStyle(.borderless)
             VStack(alignment: .leading, spacing: 6) {
+                if let refused { Text(refused).font(.caption).foregroundStyle(Color.down) }
                 // Connected before, the broker ended the sign-in: Reconnect with the keys already saved.
                 if row.on("reconnect") { Button(row.text("reconnectLabel")) { act("reconnect") }.disabled(steps.busy) }
                 if expanded { setup }

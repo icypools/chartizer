@@ -120,9 +120,18 @@ pub fn is_open(symbol: &str, now: f64) -> bool {
     leaves.iter().any(|s| t.get(s).and_then(|e| e.hours.as_ref()).is_none_or(|h| h.periods.is_empty() || h.open_at(now)))
 }
 
-/// How many loads of a chart's bars failed in a row, by symbol and timeframe.
-fn failures() -> &'static Mutex<HashMap<(String, chartizer_core::Interval), u32>> {
-    static F: OnceLock<Mutex<HashMap<(String, chartizer_core::Interval), u32>>> = OnceLock::new();
+/// A chart's loads that failed in a row: how many, when the last one did, and whether the next try was announced (`retries`).
+struct Failed {
+    count: u32,
+    at: f64,
+    told: bool,
+}
+
+/// By symbol and timeframe.
+type Failures = HashMap<(String, chartizer_core::Interval), Failed>;
+
+fn failures() -> &'static Mutex<Failures> {
+    static F: OnceLock<Mutex<Failures>> = OnceLock::new();
     F.get_or_init(Default::default)
 }
 
@@ -133,15 +142,39 @@ pub fn note_load(symbol: &str, interval: chartizer_core::Interval, came: bool) {
         if came {
             f.remove(&k);
         } else {
-            *f.entry(k).or_default() += 1;
+            let e = f.entry(k).or_insert(Failed { count: 0, at: 0.0, told: false });
+            (e.count, e.at, e.told) = (e.count + 1, crate::net::now(), false);
         }
+    }
+    if !came {
+        crate::stream::replan();
     }
 }
 
-/// Seconds from a failed load to the next try (10, 20, 40 … to 5 minutes); None when the last one worked.
+/// The charts among `shown` whose failed load is due again, each named once per failure, and when the next one is.
+pub fn retries(shown: &[String], now: f64) -> (Vec<String>, f64) {
+    let (mut due, mut next) = (vec![], f64::INFINITY);
+    let Ok(mut f) = failures().lock() else { return (due, next) };
+    for ((symbol, _), e) in f.iter_mut().filter(|((s, _), e)| !e.told && shown.contains(s)) {
+        let at = e.at + retry_wait(e.count);
+        if at <= now {
+            e.told = true;
+            due.push(symbol.clone());
+        } else {
+            next = next.min(at);
+        }
+    }
+    (due, next)
+}
+
+/// Seconds from the `n`th failure in a row to the next try: 10, 20, 40 … to 5 minutes.
+fn retry_wait(n: u32) -> f64 {
+    (10.0 * 2f64.powi(n.min(6) as i32 - 1)).min(300.0)
+}
+
+/// Seconds from a failed load to the next try; None when the last one worked.
 fn retry_after(symbol: &str, interval: chartizer_core::Interval) -> Option<f64> {
-    let n = *failures().lock().ok()?.get(&(symbol.to_string(), interval))?;
-    Some((10.0 * 2f64.powi(n.min(6) as i32 - 1)).min(300.0))
+    failures().lock().ok()?.get(&(symbol.to_string(), interval)).map(|e| retry_wait(e.count))
 }
 
 /// Seconds until a chart's bars are loaded again, `age` seconds after its last load: an intraday one's after a minute,

@@ -371,11 +371,14 @@ final class Store {
         ThemeState.shared.systemDark = dark
         updateTheme()
     }
-    /// The theme picks an old settings.json has, once: prefs.json has none yet (ui_state.rs `resolved_appearance`).
+    /// The theme picks an old settings.json has, once on this device (ui_state.rs `resolved_appearance`): what prefs.json
+    /// has by then is another device's.
     private func takeOldAppearance(_ u: UIState) {
         let p = LocalPrefs.shared
         defer { if !p.bool("themes.families") { p.set(true, forKey: "themes.families") } }
-        guard ["appearance", "lightTheme", "darkTheme"].allSatisfy({ p.saved($0).isEmpty }) else { return }
+        guard !Platform.defaults.bool(forKey: "themePicksTaken") else { return }
+        Platform.defaults.set(true, forKey: "themePicksTaken")
+        guard u.lightTheme ?? u.darkTheme ?? u.theme ?? u.appearance?.rawValue != nil else { return }
         var req: [String: Any] = ["families": p.bool("themes.families")]
         req["lightTheme"] = u.lightTheme; req["darkTheme"] = u.darkTheme; req["appearance"] = u.appearance?.rawValue
         req["theme"] = u.theme
@@ -466,7 +469,10 @@ final class Store {
         let iv = interval, newSymbol = sym != barsSymbol
         let newView = newSymbol || iv != barsInterval || bars.isEmpty
         // The spinner is for a chart without bars yet; a refresh of the same chart changes nothing on screen.
-        if newView, !loading { loading = true }
+        if newView {
+            if !loading { loading = true }
+            if error != nil { error = nil }
+        }
         lastFullBarLoad = Date()
         await ChartPart.load(sym, iv, new: newView, newSymbol: newSymbol, compares: compareSymbols) { p in
             guard sym == selectedSymbol, iv == interval else { return false }   // the person moved on
@@ -614,6 +620,7 @@ final class Store {
 
     struct UIState: Codable {
         var locked = false, logScale = false, percentScale = false, inverted = false, autoScale = true
+        var percentFromCompare: Bool?
         var compareSymbols: [String] = []
         var drawings: [String: [CoreRecord]] = [:]
         var watchlistWidth: Double?
@@ -644,7 +651,7 @@ final class Store {
             locked = u.locked; logScale = u.logScale; inverted = u.inverted; autoScale = u.autoScale
             drawings = u.drawings
             compareSymbols = u.compareSymbols
-            percentScale = u.percentScale
+            percentScale = u.percentScale; percentFromCompare = u.percentFromCompare == true
             studies = u.studies ?? []
             volumeOn = u.volume ?? true
             if let v = u.symbol { selectedSymbol = v }
@@ -712,6 +719,7 @@ final class Store {
     /// The person's "Reset to Defaults": the core's reset, and the grid, the zooms, sync and every broker (Settings turns
     /// AI control off too). Watchlists, drawings and layouts are kept. An agent's reset_to_defaults is the core's alone.
     func resetToDefaults() {
+        noteUserChange()
         // The chart's options, indicators, moving averages, timeframe and preferences: the core resets a session that
         // holds the Store's chart (control.rs reset_to_defaults), and what it changed comes back through `take`.
         let c = CoreChart(dark: false)
@@ -734,7 +742,7 @@ final class Store {
     func saveUIStateNow() {
         guard uiLoaded else { return }
         let u = UIState(locked: locked, logScale: logScale, percentScale: percentScale, inverted: inverted, autoScale: autoScale,
-                        compareSymbols: compareSymbols, drawings: drawings, watchlistWidth: savedWatchlistWidth.map(Double.init),
+                        percentFromCompare: percentFromCompare ? true : nil, compareSymbols: compareSymbols, drawings: drawings, watchlistWidth: savedWatchlistWidth.map(Double.init),
                         studies: studies, symbol: selectedSymbol, interval: interval, movingAverages: movingAverages,
                         chartStyle: chartStyle, zoom: zoomBars.isEmpty ? nil : zoomBars,
                         volume: volumeOn ? nil : false)

@@ -488,6 +488,8 @@ pub fn view(
         "start": p.start,
         "startIso": iso8601(p.start),
         "startDay": start_day(p.start, crate::timezones::local_zone()),
+        // A portfolio starts today at the latest.
+        "lastDay": start_day(crate::names::now().t, crate::timezones::local_zone()),
         "startValue": p.start_value,
         "rebalance": p.rebalance.name(),
         "rebalanceOptions": Rebalance::ALL.iter().map(|r| {

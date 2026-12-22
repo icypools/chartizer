@@ -179,7 +179,9 @@ public sealed partial class MainWindow
         if (keys != null)
             box.PreviewKeyDown += (_, e) =>
             {
-                if (shownFor == box.Text.Trim() && (hits.FirstOrDefault(x => x.Symbol == moved) ?? hits.FirstOrDefault()) is { } h && keys(Combo(e), h.Symbol)) e.Handled = true;
+                var combo = Combo(e);
+                if (!Has("searchCompare", combo) && !Has("searchAdd", combo)) return;
+                if (SearchChoice(box.Text, hits.FirstOrDefault(x => x.Symbol == moved) ?? hits.FirstOrDefault(), shownFor) is { } s && keys(combo, s)) e.Handled = true;
             };
         box.QuerySubmitted += (_, e) =>
         {

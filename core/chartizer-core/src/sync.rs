@@ -519,7 +519,7 @@ fn pass_files(dev: &Device, base: &Path, shared: &Shared, mut put: Option<&mut d
             }
         };
         // The shared side first: if that fails, nothing here changes and the next pass tries again.
-        let done = (|| -> std::io::Result<()> {
+        let done = (|| -> std::io::Result<bool> {
             if let Some(t) = &p.remote {
                 match put.as_mut() {
                     Some(put) => put(name, t)?,
@@ -527,7 +527,10 @@ fn pass_files(dev: &Device, base: &Path, shared: &Shared, mut put: Option<&mut d
                 }
             }
             if let Some(t) = &p.local {
-                write_atomic(&lp, t)?;
+                // Saved here meanwhile: the next pass merges that too.
+                if !crate::userfile::replace(&lp, v.local.as_deref(), t)? {
+                    return Ok(false);
+                }
             }
             if let Some(t) = &p.base {
                 match put {
@@ -535,11 +538,15 @@ fn pass_files(dev: &Device, base: &Path, shared: &Shared, mut put: Option<&mut d
                     None => out.bases.push((bp.clone(), t.clone())),
                 }
             }
-            Ok(())
+            Ok(true)
         })();
-        if let Err(e) = done {
-            out.report.error.get_or_insert(format!("{name}: {e}"));
-            continue;
+        match done {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(e) => {
+                out.report.error.get_or_insert(format!("{name}: {e}"));
+                continue;
+            }
         }
         if p.local.is_some() {
             out.report.reload.push(dev.name(name).to_string());
@@ -876,11 +883,28 @@ pub fn export_dir(dir: &Path, own_names: bool) -> String {
     export_bundle(&files)
 }
 
+/// An export with the theme picks still in its settings.json (the Mac's and iPhone's before they were in prefs.json).
+fn with_theme_picks(mut files: Vec<(String, String)>) -> Vec<(String, String)> {
+    let get = |files: &[(String, String)], n: &str| files.iter().find(|f| f.0 == n).and_then(|f| serde_json::from_str::<Value>(&f.1).ok()).unwrap_or(Value::Object(Default::default()));
+    let (old, mut prefs) = (get(&files, "settings.json"), get(&files, "prefs.json"));
+    let picks: Vec<&str> = ["appearance", "lightTheme", "darkTheme"].into_iter().filter(|k| old[*k].is_string()).collect();
+    if picks.is_empty() || ["appearance", "lightTheme", "darkTheme"].iter().any(|k| !prefs[*k].is_null()) {
+        return files;
+    }
+    for k in picks {
+        prefs[k] = old[k].clone();
+    }
+    files.retain(|f| f.0 != "prefs.json");
+    files.push(("prefs.json".into(), prefs.to_string()));
+    files
+}
+
 /// "Import…" into `dir`: each file of the document merged into this device's copy
 /// (nothing here is dropped; each file's device-only keys stay this device's), a file not here yet taken as is.
 /// Returns the synced names of the files that changed (re-read them), or an error when `text` isn't an export.
 pub fn import_dir(dir: &Path, text: &str, own_names: bool) -> Result<Vec<String>, String> {
     let files = import_bundle(text).ok_or_else(|| "Not a Chartizer settings file".to_string())?;
+    let files = with_theme_picks(files);
     let mut changed = vec![];
     for (name, remote) in files {
         let p = dir.join(if own_names { &name } else { local_name(&name) });

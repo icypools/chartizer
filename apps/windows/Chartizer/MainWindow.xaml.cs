@@ -71,7 +71,7 @@ public sealed class Row : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Changed(string n) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
     /// <summary>What a screen reader says for the row (the list's automation name): the name, then the quote.</summary>
-    public override string ToString() => IsSection ? Name : string.Join(" ", new[] { Name, Subtitle, Price, Change }.Where(t => t.Length > 0));
+    public override string ToString() => IsSection ? Name : string.Join(" ", new[] { Name, Subtitle, Price, Change, Ext, ExtChange, DelayTip }.Where(t => t.Length > 0));
 }
 
 public sealed partial class MainWindow : Window

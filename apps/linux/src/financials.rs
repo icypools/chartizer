@@ -322,7 +322,7 @@ fn bar_card(make: BarParts) -> gtk::Box {
     let refresh: Rc<dyn Fn()> = {
         let (view, compute, table, note, area, earlier, later, basis_box, legend, basis) = (view.clone(), compute.clone(), table.clone(), note.clone(), area.clone(), earlier.clone(), later.clone(), basis_box.clone(), legend.clone(), basis.clone());
         let me: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-        let me2 = me.clone();
+        let (me2, shift) = (me.clone(), shift.clone());
         let f: Rc<dyn Fn()> = Rc::new(move || {
             let v = compute(area.width().max(600) as f64);
             fill_rows(&table, &v);
@@ -349,10 +349,11 @@ fn bar_card(make: BarParts) -> gtk::Box {
                         first = Some(t.clone());
                     }
                     t.set_active(v["basis"] == k);
-                    let (basis, me) = (basis.clone(), me2.clone());
+                    let (basis, shift, me) = (basis.clone(), shift.clone(), me2.clone());
                     t.connect_toggled(move |t| {
                         if t.is_active() {
                             basis.set(k);
+                            shift.set(0);
                             if let Some(r) = me.borrow().as_ref() {
                                 r();
                             }

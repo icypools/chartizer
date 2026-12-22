@@ -69,7 +69,7 @@ fun FinancialsSheet(model: ChartModel, demo: Boolean, startTab: String?, startAn
 private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, startTab: String?, startAnnual: Boolean, switchTo: (String) -> Unit) {
     // The kept copy is showing (the core's "stale"): every tab asks for it.
     var fromCache by remember { mutableStateOf(false) }
-    val base = remember(fromCache, phone) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", phone).put("cached", fromCache) }
+    val base = remember(fromCache, phone, model.dark) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", phone).put("cached", fromCache) }
     // The tab asked for, else the one last used ("fin.tab").
     val tabs = remember(phone) { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
     var tab by remember { mutableStateOf(finWords(startTab ?: model.rawPref("fin.tab") as? String).optString("tab")) }

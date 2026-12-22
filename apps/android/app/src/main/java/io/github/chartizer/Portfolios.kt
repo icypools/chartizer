@@ -230,7 +230,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
             Typed(form, e.text("name"), w("name"), Modifier.fillMaxWidth()) { desk.set("name", it) }
             // The start is a calendar day (the core's startDay).
             val start = runCatching { java.time.LocalDate.parse(e.text("startDay")) }.getOrNull() ?: java.time.LocalDate.now()
-            DateField(w("startDate"), start, Modifier.fillMaxWidth()) { d, _ -> if (d != start) desk.set("start", d.toString()) }
+            key(form) { DateField(w("startDate"), start, Modifier.fillMaxWidth(), live = true) { d, _ -> desk.set("start", d.toString()) } }
             Typed(form, e.text("startText"), w("startingValue"), Modifier.fillMaxWidth(), number = true) { desk.set("startValue", it) }
             Text(w("rebalance"), fontSize = 13.sp)
             val opts = e.optJSONArray("rebalanceOptions").objects()
@@ -269,7 +269,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                         pin = if (h.optBoolean("pinned")) h.text("currencyHelp") else null) { desk.act("holding", "i" to i, "currency" to it) }
                 }
             }
-            Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) markColor else dim)
+            Text(e.text("weightSummary"), fontSize = 12.sp, color = if (e.optBoolean("overLong")) warnColor else dim)
             val problems = e.optJSONArray("problems") ?: JSONArray()
             for (t in (0 until problems.length()).map { problems.getString(it) }) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             Text(w("holdingsNote"), fontSize = 12.sp, color = dim)

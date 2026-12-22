@@ -97,6 +97,7 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
     let new = !c.shows(&symbol, interval);
     c.want(&symbol, interval);
     c.asked_at = now;
+    c.load_error = None;
     let mut p = head(&symbol, interval);
     p["bars"] = json!(true);
     p["new"] = json!(new);

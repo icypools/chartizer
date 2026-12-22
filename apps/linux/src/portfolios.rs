@@ -253,13 +253,15 @@ impl Desk {
         };
         about.add(&entry(crate::w("name"), text(e, "name"), "name"));
         // The start is a calendar day (the core's startDay), shown at this device's midnight.
-        let day: Vec<i32> = text(e, "startDay").split('-').filter_map(|x| x.parse().ok()).collect();
-        let at = match day[..] {
-            [y, m, d] => glib::DateTime::from_local(y, m, d, 0, 0, 0.0).map(|t| t.to_unix()).unwrap_or(0),
-            _ => 0,
+        let day = |k: &str| {
+            let day: Vec<i32> = text(e, k).split('-').filter_map(|x| x.parse().ok()).collect();
+            match day[..] {
+                [y, m, d] => glib::DateTime::from_local(y, m, d, 0, 0, 0.0).map(|t| t.to_unix()).unwrap_or(0),
+                _ => 0,
+            }
         };
         let d = self.clone();
-        about.add(&crate::dates::row(crate::w("startDate"), at, false, i64::MIN..=i64::MAX, move |t| d.act("set", json!({"start": crate::dates::format(t, false)}))));
+        about.add(&crate::dates::row(crate::w("startDate"), day("startDay"), false, i64::MIN..=day("lastDay"), move |t| d.act("set", json!({"start": crate::dates::format(t, false)}))));
         about.add(&entry(crate::w("startingValue"), text(e, "startText"), "startValue"));
         let combo = |title: &str, all: &str, id: &'static str, label: &str, key: &'static str| {
             let items: Vec<(Value, &str)> = list(e, all).map(|o| (o[id].clone(), text(o, label))).collect();

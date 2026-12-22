@@ -94,6 +94,12 @@ impl Desk {
         }
         let r = chartizer_ffi::call(&req);
         crate::prefs::write_keys(&r["prefs"]);
+        if r["prefs"].get(STRATEGY_WIDTH).is_some() {
+            let paned = self.parts.stack.ancestor(gtk::Paned::static_type()).and_downcast::<gtk::Paned>();
+            if let Some(p) = paned.filter(|p| p.orientation() == gtk::Orientation::Horizontal) {
+                p.set_position(p.width() - strategy_width());
+            }
+        }
         if let Some(text) = r["strategies"].as_str() {
             let _ = std::fs::create_dir_all(crate::config_dir());
             crate::user_write(strategies_path(), text);
@@ -316,10 +322,13 @@ fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
     dialog.present(Some(parent));
 }
 
-/// The strategy's width beside the chain (prefs.json), and its limits, as on the Mac.
+/// The strategy's width beside the chain (prefs.json).
 const STRATEGY_WIDTH: &str = "options.strategyWidth";
-const MIN_STRATEGY: f64 = 320.0;
-const MAX_STRATEGY: f64 = 760.0;
+const WIDTHS: (f64, f64) = chartizer_core::options_desk::STRATEGY_WIDTHS;
+
+fn strategy_width() -> i32 {
+    crate::prefs::value(STRATEGY_WIDTH).as_f64().unwrap_or_default().clamp(WIDTHS.0, WIDTHS.1) as i32
+}
 
 /// Saves the strategy's width once the divider has been dragged.
 fn keep_strategy_width(paned: &gtk::Paned) {
@@ -333,7 +342,7 @@ fn keep_strategy_width(paned: &gtk::Paned) {
         let (p, queued) = (p.clone(), queued.clone());
         glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
             queued.set(false);
-            let width = ((p.width() - p.position()) as f64).clamp(MIN_STRATEGY, MAX_STRATEGY);
+            let width = ((p.width() - p.position()) as f64).clamp(WIDTHS.0, WIDTHS.1);
             crate::prefs::write_keys(&json!({STRATEGY_WIDTH: width}));
         });
     });
@@ -416,8 +425,7 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     let wide = win.content_width() >= 1100;
     let paned = if wide {
         chain_side.set_width_request(420);
-        let width = crate::prefs::value(STRATEGY_WIDTH).as_f64().unwrap_or_default().clamp(MIN_STRATEGY, MAX_STRATEGY);
-        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - width as i32)
+        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - strategy_width())
     } else {
         gtk::Paned::builder().orientation(gtk::Orientation::Vertical).position(win.content_height() * 11 / 20)
     }

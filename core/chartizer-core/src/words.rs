@@ -264,6 +264,7 @@ const TABLE: &[(&str, &str)] = &[
     ("hideNamed", "Hide {name}"),
     ("addToNamed", "Add to {name}"),
     ("alreadyIn", "Already in {name}"),
+    ("notIntoPortfolios", "Portfolios holds only your portfolios. Pick another watchlist to add this symbol to."),
     ("endOfList", "End of List"),
     ("otherWatchlist", "Other Watchlist"),
     ("unflagAll", "Unflag All"),

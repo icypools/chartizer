@@ -410,6 +410,7 @@ pub fn activate(state: &Shared, ui: &Rc<Ui>, i: usize) {
     }
     state.borrow_mut().s.chart.hover = None;
     let _ = run(state, ui, json!({"op": "activate", "cell": i}));
+    crate::load::show_failed(state, ui);
     // Looking at another chart is no change to undo: the next one is measured from this chart as it is.
     crate::undo::rebase(state);
 }

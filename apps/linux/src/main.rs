@@ -140,7 +140,7 @@ pub(crate) fn config_dir() -> PathBuf {
 /// Reads one of the user's files (chartizer_core::userfile): one that doesn't read is moved aside next to itself and
 /// the user told (`show_file_notices`), never written over; None when it is missing or was moved aside.
 pub(crate) fn user_read(p: impl AsRef<std::path::Path>) -> Option<String> {
-    chartizer_core::userfile::read(p.as_ref())
+    chartizer_core::userfile::read_for_shell(p.as_ref())
 }
 
 /// Saves one of the user's files whole (temporary file + rename); a failure is told through the same notices.
@@ -517,6 +517,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         st.s.apply_settings(&settings);
         st.s.symbol = sym;
         st.s.interval = iv;
+        st.grid.ids = vec![chartizer_core::watchlist::new_id()];
         st.quotes = quotes;
     }
     apply_theme(&mut state.borrow_mut());
@@ -815,7 +816,9 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
                 glib::idle_add_local_once(move || flags::toggle(&sym));
             } else if is("removeRow") {
                 let (state, ui) = (state.clone(), ui2.clone());
-                glib::idle_add_local_once(move || lists::run_item(&state, &ui, json!({"id": "remove", "symbol": sym})));
+                glib::idle_add_local_once(move || {
+                    lists::run_item(&state, &ui, json!({"id": "remove", "symbol": sym}));
+                });
             } else {
                 return glib::Propagation::Proceed;
             }
@@ -1012,7 +1015,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         menu(x, y);
     });
     area.add_controller(hold);
-    // The chart's own keys (Backspace deletes as Delete does), and typing, which starts a symbol search with it.
+    // The chart's own keys.
     let keys = gtk::EventControllerKey::new();
     {
         let (state, ui, refresh_tools) = (state.clone(), ui.clone(), refresh_tools.clone());
@@ -1022,17 +1025,28 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
                 refresh_tools();
                 legend::refresh(&state, &ui);
                 ui.area.queue_draw();
-            } else if shortcuts::pressed("delete", key, mods) || key == gdk::Key::BackSpace {
+            } else if shortcuts::pressed("delete", key, mods) {
                 series::run(&state, &ui, "deleteDrawing", "");
             } else {
-                let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
-                let Some(c) = key.to_unicode().filter(|c| c.is_alphanumeric() && !held) else { return glib::Propagation::Proceed };
-                toolbar::search(&ui, Some(&c.to_uppercase().to_string()));
+                return glib::Propagation::Proceed;
             }
             glib::Propagation::Stop
         });
     }
     area.add_controller(keys);
+    // Typing anywhere in the tab but in a field starts a symbol search with it.
+    let typing = gtk::EventControllerKey::new();
+    {
+        let ui = ui.clone();
+        typing.connect_key_pressed(move |_, key, _, mods| {
+            let held = mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK);
+            let in_field = gtk::prelude::GtkWindowExt::focus(&ui.window).is_some_and(|w| w.is::<gtk::Editable>() || w.is::<gtk::TextView>());
+            let Some(c) = key.to_unicode().filter(|c| c.is_alphanumeric() && !held && !in_field) else { return glib::Propagation::Proceed };
+            toolbar::search(&ui, Some(&c.to_uppercase().to_string()));
+            glib::Propagation::Stop
+        });
+    }
+    ui.root.add_controller(typing);
 
     // Header controls.
     {

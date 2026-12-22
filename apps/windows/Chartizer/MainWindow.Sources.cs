@@ -348,8 +348,8 @@ public sealed partial class MainWindow
 
     private static Brush StatusBrush(string? tone) => tone switch
     {
-        "good" => new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x08, 0x99, 0x81)),
-        "bad" => new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xF2, 0x36, 0x45)),
+        "good" => Of("up"),
+        "bad" => Of("down"),
         _ => Res("TextFillColorSecondaryBrush"),
     };
 

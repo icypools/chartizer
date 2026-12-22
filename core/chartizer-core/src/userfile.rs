@@ -178,13 +178,20 @@ fn clean_once(dir: &Path) {
 
 /// Reads a user file. See the module notes for what happens to one that doesn't read.
 pub fn load(path: &Path) -> Loaded {
-    load_for_shell(path, false).0
+    look(path, false).0
 }
 
-/// `load`, for an app that can read its sync folder itself (`shell_restore`): when a synced file didn't read and the
+/// `load` into the app's own memory (`replace`), for one that can read its sync folder itself (`shell_restore`): when a synced file didn't read and the
 /// core couldn't restore it, the answer also names the folder's file (`settings.json` for chart.json) for the app to
 /// read and hand to `restore`, which gives the notice. Without `shell_restore` the notice is given here.
 pub fn load_for_shell(path: &Path, shell_restore: bool) -> (Loaded, Option<&'static str>) {
+    if let Some(u) = UNREAD.lock().unwrap().as_mut() {
+        u.remove(path);
+    }
+    look(path, shell_restore)
+}
+
+fn look(path: &Path, shell_restore: bool) -> (Loaded, Option<&'static str>) {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         clean_once(d);
@@ -260,6 +267,29 @@ pub fn read(path: &Path) -> Option<String> {
     load(path).text()
 }
 
+/// `read` for the app's own copy in memory: from here on that copy has what a sync brought (`replace`).
+pub fn read_for_shell(path: &Path) -> Option<String> {
+    load_for_shell(path, false).0.text()
+}
+
+/// Files a sync wrote that the app hasn't read again yet, by path: what the app's memory comes from, and what the
+/// sync wrote. A save meanwhile is merged with it, or the app's older copy would delete what the sync brought.
+static UNREAD: Mutex<Option<std::collections::HashMap<PathBuf, (Option<String>, String)>>> = Mutex::new(None);
+
+/// A sync's write of a local file: `text` in the place of `was`, the text it was made from. False, and nothing
+/// written, when the file has changed since.
+pub fn replace(path: &Path, was: Option<&str>, text: &str) -> std::io::Result<bool> {
+    let mut unread = UNREAD.lock().unwrap();
+    if std::fs::read_to_string(path).ok().as_deref() != was {
+        return Ok(false);
+    }
+    crate::sync::write_atomic(path, text)?;
+    let all = unread.get_or_insert_with(Default::default);
+    let from = all.remove(path).map_or_else(|| was.map(String::from), |u| u.0);
+    all.insert(path.to_path_buf(), (from, text.to_string()));
+    Ok(true)
+}
+
 /// Writes a user file whole (a temporary file renamed over it), making its folder if needed. Refused for a file
 /// that didn't read and couldn't be moved aside.
 pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
@@ -269,6 +299,16 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
     let r = (|| {
         if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(d)?;
+        }
+        let mut unread = UNREAD.lock().unwrap();
+        if let Some((from, synced)) = unread.as_mut().and_then(|u| u.get_mut(path)) {
+            let v = crate::sync::Versions { local: Some(text.into()), remote: Some(synced.clone()), base: from.clone(), local_newer: true };
+            let name = path.file_name().and_then(|n| n.to_str()).and_then(sync_name).unwrap_or("");
+            if let Some(both) = crate::sync::plan(name, &v).ok().and_then(|p| p.local) {
+                crate::sync::write_atomic(path, &both)?;
+                (*from, *synced) = (Some(text.into()), both);
+                return Ok(());
+            }
         }
         crate::sync::write_atomic(path, text)
     })();

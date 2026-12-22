@@ -100,6 +100,12 @@ fn shown(state: &Shared, ui: &Rc<Ui>, failed: bool) {
     crate::debug_loaded(state, ui);
 }
 
+/// The active chart's failed load, if any, told; another chart's no longer.
+pub fn show_failed(state: &Shared, ui: &Ui) {
+    let e = state.borrow().s.load_error.clone();
+    failed(state, ui, e.as_deref());
+}
+
 /// Why a load failed, over the bars still drawn, until a later one works (a chart without bars says it itself).
 fn failed(state: &Shared, ui: &Ui, error: Option<&str>) {
     let error = error.filter(|_| !state.borrow().s.chart.bars.is_empty());

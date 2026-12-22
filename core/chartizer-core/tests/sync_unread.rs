@@ -1,0 +1,56 @@
+//! A save made while a sync's changes haven't been read in yet doesn't undo them (userfile.rs `replace`).
+
+use chartizer_core::{sync, userfile};
+use serde_json::{json, Value};
+
+fn lists(symbols: &[&str]) -> String {
+    json!({"version": 1, "watchlists": [{"id": "A", "name": "Tech", "symbols": symbols}], "selectedListID": "A"}).to_string()
+}
+
+fn symbols(text: &str) -> Vec<String> {
+    let v: Value = serde_json::from_str(text).unwrap();
+    v["watchlists"][0]["symbols"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_save_from_older_memory_keeps_what_a_sync_brought() {
+    let dir = std::env::temp_dir().join(format!("chartizer-unread-{}", std::process::id()));
+    let (here, folder) = (dir.join("here"), dir.join("folder"));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = here.join("watchlists.json");
+    let dev = sync::Device::new(&here);
+    userfile::save(&file, &lists(&["AAPL"])).unwrap();
+    assert!(sync::sync_folder(&dev, &folder).error.is_none());
+
+    // Another device adds NVDA; it arrives, and the app adds AMD to the list it still has in memory.
+    std::fs::write(folder.join("watchlists.json"), lists(&["AAPL", "NVDA"])).unwrap();
+    let r = sync::sync_folder(&dev, &folder);
+    assert_eq!(r.reload, ["watchlists.json"]);
+    userfile::save(&file, &lists(&["AAPL", "AMD"])).unwrap();
+    let mut now = symbols(&std::fs::read_to_string(&file).unwrap());
+    now.sort();
+    assert_eq!(now, ["AAPL", "AMD", "NVDA"]);
+
+    // The next pass takes it there too, and once the app has read the file, what it removes is removed.
+    sync::sync_folder(&dev, &folder);
+    assert_eq!(symbols(&std::fs::read_to_string(folder.join("watchlists.json")).unwrap()).len(), 3);
+    assert!(userfile::read_for_shell(&file).is_some());
+    userfile::save(&file, &lists(&["AAPL"])).unwrap();
+    sync::sync_folder(&dev, &folder);
+    assert_eq!(symbols(&std::fs::read_to_string(folder.join("watchlists.json")).unwrap()), ["AAPL"]);
+
+    // A pass doesn't write over a save made since it read the file.
+    assert!(!userfile::replace(&file, Some("older"), "{}").unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_older_export_brings_its_theme() {
+    let dir = std::env::temp_dir().join(format!("chartizer-oldexport-{}", std::process::id()));
+    let export = json!({"chartizer": 1, "files": {"settings.json": {"locked": false, "appearance": "dark", "darkTheme": "midnight"}}}).to_string();
+    sync::import_dir(&dir, &export, true).unwrap();
+    let prefs: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
+    assert_eq!((&prefs["appearance"], &prefs["darkTheme"]), (&json!("dark"), &json!("midnight")));
+    let _ = std::fs::remove_dir_all(&dir);
+}

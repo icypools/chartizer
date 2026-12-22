@@ -43,7 +43,7 @@ struct OptionsView: View {
             #else
             HStack(spacing: 0) {
                 OptionChainView(o: o).frame(minWidth: 420, maxWidth: .infinity)
-                StrategyDivider(width: Binding(get: { dragWidth ?? o.strategyWidth }, set: { dragWidth = $0 }),
+                StrategyDivider(width: Binding(get: { dragWidth ?? o.strategyWidth }, set: { dragWidth = $0 }), limits: o.page.dict("settings"),
                                 onEnd: { if let w = dragWidth { LocalPrefs.shared.set(w, forKey: "options.strategyWidth"); o.strategyWidth = w; dragWidth = nil } })
                 StrategyBuilderView(o: o).frame(width: dragWidth ?? o.strategyWidth)
             }
@@ -569,6 +569,7 @@ private struct PayoffChart: View {
 /// The line between the chain and the strategy builder: drag it to give either more room.
 private struct StrategyDivider: View {
     @Binding var width: Double
+    let limits: FinPage
     var onEnd: () -> Void
     @StateVar private var start: Double?
     var body: some View {
@@ -580,7 +581,7 @@ private struct StrategyDivider: View {
                         .onChanged { g in
                             let s = start ?? width
                             if start == nil { start = width }
-                            width = min(max(s - g.translation.width, 320), 760)
+                            width = min(max(s - g.translation.width, limits.double("strategyWidthMin") ?? 0), limits.double("strategyWidthMax") ?? .infinity)
                         }
                         .onEnded { _ in start = nil; onEnd() })
             }

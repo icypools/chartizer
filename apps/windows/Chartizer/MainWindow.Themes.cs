@@ -414,6 +414,8 @@ public sealed partial class MainWindow
         string appearanceNow;
         lock (chartLock) appearanceNow = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?["appearance"] ?? "system";
         if (appearanceNow != savedAppearance) SetPref(new JsonObject { ["appearance"] = savedAppearance });
+        // Another panel takes its place.
+        if ((string?)dlg.Tag == "replaced") return;
         if (next != null) await OpenThemeEditor(next, back);
         else await back();
     }

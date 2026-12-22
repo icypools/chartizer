@@ -22,7 +22,7 @@ pub const GROUPS: &[(&str, &[(&str, &[&str], &str)])] = &[
         ("reload", &["mod+r"], "reload"),
         ("saveLayout", &["mod+s"], "saveTheLayout"),
         ("stopDrawing", &["escape"], "stopDrawing"),
-        ("delete", &["delete"], "deleteSelected"),
+        ("delete", &["delete", "backspace"], "deleteSelected"),
     ]),
     ("watchlist", &[
         ("previousSymbol", &["up"], "previousSymbol"),
