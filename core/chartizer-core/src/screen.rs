@@ -20,6 +20,8 @@ mod tests {
         assert!(!beside(402.0, 874.0) && !beside(874.0, 402.0) && !beside(360.0, 780.0) && !beside(375.0, 1024.0));
         // Foldables open (either way up) and tablets.
         assert!(beside(673.0, 841.0) && beside(841.0, 673.0) && beside(820.0, 1180.0) && beside(1280.0, 800.0));
+        // iPhone Duo: one panel closed, the list beside the chart open, either way up.
+        assert!(!beside(466.0, 678.0) && !beside(678.0, 466.0) && beside(669.0, 951.0) && beside(951.0, 669.0));
         assert_eq!(layout(600.0, 841.0)["listWidth"], 300.0);
         assert_eq!(layout(1280.0, 800.0)["listWidth"], 340.0);
     }

@@ -315,12 +315,13 @@ struct MobileWatchRow: View {
                 .overlay(alignment: .leading) { FlagMarker(symbol: symbol, height: 22).offset(x: -8) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
-                    Text(SymbolMap.display(symbol)).font(.body.weight(.semibold)).lineLimit(1)
+                    // Shrunk before it is cut ("GOOGL" in the narrow list of an open foldable).
+                    Text(SymbolMap.display(symbol)).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
                     DelayBadge(symbol: symbol)
                 }
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 1) {
                 let t = cell.text
                 Text(t?.price ?? "–").font(.body.monospacedDigit()).tickFlash(cell.flash)

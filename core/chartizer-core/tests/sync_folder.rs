@@ -381,7 +381,7 @@ fn the_cloud_folders_on_a_computer() {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     std::fs::write(home.join(".dropbox/info.json"), json!({"personal": {"path": home.join("Moved/Dropbox")}}).to_string()).unwrap();
-    let titles = |p: &str, env: &dyn Fn(&str) -> Option<String>| sync::cloud_places(p, &home, env).into_iter().map(|c| (c.title, c.path.strip_prefix(&*home).unwrap().display().to_string(), c.pick)).collect::<Vec<_>>();
+    let titles = |p: &str, env: &dyn Fn(&str) -> Option<String>| sync::cloud_places(p, &home, env).into_iter().map(|c| (c.title, c.path.strip_prefix(&*home).unwrap().display().to_string().replace('\\', "/"), c.pick)).collect::<Vec<_>>();
     let s = |t: &str, p: &str, k: bool| (t.to_string(), p.to_string(), k);
     assert_eq!(titles("mac", &|_| None), [
         s("iCloud Drive", "Library/Mobile Documents/com~apple~CloudDocs/Chartizer", false),
