@@ -563,6 +563,11 @@ fn sources() -> &'static Mutex<HashMap<String, Value>> {
     S.get_or_init(Default::default)
 }
 
+/// Where a crypto chart's bars came from (describe_symbol): the exchanges and the seams between them.
+pub fn bar_sources(symbol: &str) -> Option<Value> {
+    sources().lock().ok()?.get(&symbol.to_uppercase()).cloned()
+}
+
 // MARK: Quotes
 
 /// Kraken /Ticker: last trade (`c[0]`) and today's 00:00 UTC open (`o`).

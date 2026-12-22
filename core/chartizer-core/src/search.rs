@@ -629,16 +629,6 @@ pub fn local(builtin: Vec<SearchHit>, watchlist: Vec<SearchHit>) -> Vec<SearchHi
     out
 }
 
-/// A crypto directory pair as a hit: "BTC / US Dollar" on "🌐 Kraken", perpetuals as "perp".
-pub fn crypto_hit(symbol: &str, base: &str, quote: &str, perp: bool, venue_title: &str) -> SearchHit {
-    SearchHit {
-        symbol: symbol.to_string(),
-        name: format!("{} / {}{}", base, if quote == "USD" { "US Dollar" } else { quote }, if perp { " perpetual" } else { "" }),
-        exchange: format!("🌐 {venue_title}"),
-        kind: if perp { "perp" } else { "crypto" }.into(),
-    }
-}
-
 /// Yahoo's chart answer for a continuous future as its hit: its short name (else "CL continuous futures") and the
 /// exchange it names. None when the answer has no result.
 pub fn continuous_hit(uq: &str, chart: &Value, now: Now) -> Option<SearchHit> {
@@ -651,21 +641,6 @@ pub fn continuous_hit(uq: &str, chart: &Value, now: Now) -> Option<SearchHit> {
     let root: String = { let mut c: Vec<char> = uq.chars().collect(); c.truncate(c.len().saturating_sub(2)); c.into_iter().collect() };
     let name = field("shortName").map(str::to_string).unwrap_or_else(|| format!("{root} continuous futures"));
     Some(SearchHit { symbol: uq.to_string(), name, exchange: exchange_name(uq, field("exchangeName"), None, now), kind: "futures".into() })
-}
-
-/// Yahoo's search answer as hits in its order, repeats kept; None when it has no list of quotes (as Swift's
-/// `as? [[String: Any]]` gave none when one entry isn't an object).
-pub fn yahoo_hits(v: &Value, now: Now) -> Option<Vec<SearchHit>> {
-    let quotes = v.as_object()?.get("quotes")?.as_array()?;
-    if !quotes.iter().all(Value::is_object) {
-        return None;
-    }
-    let mut out = vec![];
-    for q in quotes {
-        let one = parse_yahoo_search(&json!({ "quotes": [q] }), now);
-        out.extend(one);
-    }
-    Some(out)
 }
 
 /// Orders search results (the owner's rule, 2026-12-19): the symbol typed exactly first, then stocks and ETFs, then

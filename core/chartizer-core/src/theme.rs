@@ -591,6 +591,11 @@ impl CustomTheme {
         if dark { &mut self.dark } else { &mut self.light }
     }
 
+    /// The editor's view: id, name, base, and each variant with its colors by key.
+    pub fn to_view(&self) -> Value {
+        let v = |t: &ChartTheme| serde_json::json!({"id": t.id, "name": t.name, "monospaced": t.monospaced, "colors": t.colors(), "background": t.background, "up": t.up_body, "down": t.down_body, "line": t.line});
+        serde_json::json!({"id": self.id, "name": self.name, "base": self.base.clone().unwrap_or_else(|| "paper".into()), "light": v(&self.light), "dark": v(&self.dark)})
+    }
 }
 
 /// The editor's color groups: `[{"group","keys":[{"key","title"}]}]`, then moving averages (ma1…8) and series (series1…15).

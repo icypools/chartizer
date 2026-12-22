@@ -138,6 +138,27 @@ fn opt_str(v: &Value) -> Option<String> {
     v.as_str().map(String::from)
 }
 
+pub(crate) fn inst_json(i: &Instrument) -> Value {
+    let mut m = Map::new();
+    m.insert("assetClass".into(), json!(i.asset_class.name()));
+    m.insert("root".into(), json!(i.root));
+    let mut put = |k: &str, x: Value| {
+        if !x.is_null() {
+            m.insert(k.into(), x);
+        }
+    };
+    put("venue", json!(i.venue));
+    put("currency", json!(i.currency));
+    put("continuous", json!(i.continuous));
+    put("contractMonth", json!(i.contract_month));
+    put("contractYear", json!(i.contract_year));
+    put("expiry", json!(i.expiry));
+    put("right", json!(i.right.map(|r| r.code())));
+    put("strike", opt_hex(i.strike));
+    m.insert("perp".into(), json!(i.perp));
+    Value::Object(m)
+}
+
 // MARK: - Volume profiles
 
 // MARK: - Options
