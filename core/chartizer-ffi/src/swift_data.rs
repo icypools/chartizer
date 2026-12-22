@@ -42,8 +42,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Some((f, age)) => json!({ "r": crate::swift_fin::fin_json(&f), "age": age }),
             None => json!({}),
         }),
-        // The stock screener: its window's content, an edit of the saved screens, a run (see `screener_call`).
-        "screener" | "screenerEdit" | "screenerAddText" | "screenerRun" | "baskets" | "basketHoldings" => Ok(crate::screener_call(f, v)),
+        // The Screener window and the baskets (see `screener_call`).
+        "screenerDo" | "screenerRun" | "screenerWords" | "baskets" | "basketHoldings" => Ok(crate::screener_call(f, v)),
         // Logos (logos.rs): what the disk holds, a fetch or background check, keeping the downsampled image.
         // Which logo a symbol gets (chartizer_core::logo): `{"symbol"}` → `{"kind", …}`.
         "logoKind" => Ok(chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()).to_json()),

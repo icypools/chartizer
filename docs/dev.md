@@ -67,7 +67,9 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
   Nasdaq-100, in baskets.txt, rewritten from Wikipedia's tables by `scripts/update-baskets.py`). A screen's
   `timeframe` (1h, 1d, 1w) picks the bars for the fields in `TIMEFRAMED`: three months of hours or five years of
   weeks instead of the year of days, which performance always uses. `basketHoldings` gives a sector basket as
-  holdings weighted by market cap, for portfolioEdit's "new" (`holdings`). The shells call `screener` (the catalog), `screenerEdit` and `screenerRun`.
+  holdings weighted by market cap, for portfolioEdit's "new" (`holdings`). The window itself is screener_desk.rs, one desk per app window: the apps send each step
+  (`screenerDo`), save the files the answer names, draw the answer, and when it says `load` run `screenerRun` in the
+  background and ask again. `screenerWords` has the labels.
   Debug hooks: `CHARTIZER_SCREENER=<screen name>` (Mac: the Screener open on that screen; Linux and Windows with
   `CHARTIZER_POPUP=screener`; iPhone `CHARTIZER_SHEET=screener`; Android extras `popup=screener`, `screener=<name>`);
   with `CHARTIZER_DEMO` the run answers twelve made-up rows. Linux `CHARTIZER_POPUP=portfolios CHARTIZER_SCROLL=bottom`: the

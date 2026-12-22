@@ -460,9 +460,9 @@ pub fn matches_text(lists: &[Watchlist], op: &Value) -> String {
     }
 }
 
-/// `matches_text` for a shell's lists, `[{"id","name","symbols"}…]`.
-pub fn matches_text_json(lists: &Value, op: &Value) -> String {
-    matches_text(&lists.as_array().into_iter().flatten().filter_map(list_from).collect::<Vec<_>>(), op)
+/// A shell's lists, `[{"id","name","symbols"}…]`.
+pub fn lists_from(lists: &Value) -> Vec<Watchlist> {
+    lists.as_array().into_iter().flatten().filter_map(list_from).collect()
 }
 
 // MARK: - The Swift app's file and edits, exactly (LocalWatchlists, Watchlist's section edits, Store's list editing)

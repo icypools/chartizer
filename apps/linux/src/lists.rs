@@ -27,24 +27,9 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) {
         crate::windows::lists_changed(state);
         fill_list(state, ui);
         rebuild_menu(state, ui);
-        if matches!(op["op"].as_str(), Some("add" | "select" | "newList")) {
+        if matches!(op["op"].as_str(), Some("add" | "addMatches" | "select" | "newList" | "deleteList")) {
             refresh_quotes(state, ui);
         }
-    }
-}
-
-/// Several edits as one change (the screener's matches into a list): saved and redrawn once.
-pub fn edit_many(state: &Shared, ui: &Rc<Ui>, ops: &[Value]) {
-    let changed = {
-        let mut st = state.borrow_mut();
-        ops.iter().fold(false, |c, op| st.lists.apply(op) || c)
-    };
-    if changed {
-        save_lists(&state.borrow().lists);
-        crate::windows::lists_changed(state);
-        fill_list(state, ui);
-        rebuild_menu(state, ui);
-        refresh_quotes(state, ui);
     }
 }
 
@@ -250,10 +235,6 @@ pub fn ask_name(ui: &Rc<Ui>, title: &str, initial: &str, done: impl Fn(String) +
     d.present(Some(&ui.window));
 }
 
-fn new_id() -> String {
-    watchlist::uuid_from(crate::random_bytes())
-}
-
 /// Window actions behind the list menu and the row menus.
 pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     let win = &ui.actions;
@@ -279,7 +260,7 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     }
     add("new-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, crate::w("newWatchlist"), "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":new_id()})));
+        ask_name(ui, crate::w("newWatchlist"), "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":watchlist::new_id()})));
     }));
     add("rename-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (id, name) = { let b = st.borrow(); (b.lists.current().id.clone(), b.lists.current().name.clone()) };

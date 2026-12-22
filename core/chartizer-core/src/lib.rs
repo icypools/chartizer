@@ -43,6 +43,7 @@ pub mod records;
 pub mod baskets;
 pub mod screen;
 pub mod screener;
+pub mod screener_desk;
 pub mod search;
 pub mod session;
 pub mod settings_ui;

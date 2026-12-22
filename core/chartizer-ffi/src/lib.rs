@@ -290,37 +290,37 @@ pub(crate) fn feed_menu(v: &serde_json::Value) -> serde_json::Value {
     }
 }
 
-/// The screener's three calls, for `call` and the Swift apps.
+/// The Screener window's calls and the baskets', for `call` and the Swift apps.
 pub(crate) fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
-    use chartizer_core::screener as sc;
+    use chartizer_core::screener_desk::ScreenerDesk;
     use serde_json::json;
-    let prefs = v["prefs"].as_str().unwrap_or("{}");
-    let strings = |k: &str| -> Vec<String> { v[k].as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default() };
+    static DESKS: std::sync::Mutex<std::collections::BTreeMap<String, ScreenerDesk>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    fn with<T>(v: &serde_json::Value, f: impl FnOnce(&mut ScreenerDesk) -> T) -> T {
+        f(DESKS.lock().unwrap_or_else(|e| e.into_inner()).entry(v["desk"].as_str().unwrap_or("").to_string()).or_default())
+    }
     match f {
-        "screener" => sc::view(prefs, &strings("watchlists")),
-        "baskets" => json!({"baskets": chartizer_core::baskets::list()}),
-        "basketHoldings" => chartizer_data::screener::basket_holdings(v["basket"].as_str().unwrap_or(""), v["demo"].as_bool() == Some(true)).unwrap_or_else(|e| json!({"error": e})),
-        // What the app says after its list edit `op` ("addMatches"), asked before making it.
-        "screenerAddText" => json!({"text": chartizer_core::watchlist::matches_text_json(&v["lists"], &v["op"])}),
-        "screenerEdit" => match sc::edit(prefs, &v["op"]) {
-            Ok(t) => json!({"prefs": t}),
-            Err(e) => json!({"error": e}),
-        },
-        _ => {
-            let screen = match sc::Screen::parse(&v["screen"]) {
-                Ok(s) => s,
-                Err(e) => return json!({"error": e}),
-            };
-            let limit = v["limit"].as_u64().unwrap_or(0) as usize;
-            if v["demo"].as_bool() == Some(true) {
-                return chartizer_data::screener::run_demo(&screen, limit);
+        "screenerDo" => with(v, |d| {
+            let extra = d.act(v, chartizer_core::watchlist::new_id);
+            let mut out = d.view(v["have"].as_str());
+            for (k, x) in extra {
+                out[k] = x;
             }
-            let syms = strings("symbols");
-            match chartizer_data::screener::run(&screen, v["symbols"].is_array().then_some(syms.as_slice()), limit) {
-                Ok(t) => t,
-                Err(e) => json!({"error": e.to_string()}),
+            out
+        }),
+        "screenerRun" => {
+            if let Some(w) = with(v, |d| d.wants()) {
+                let r = if w.demo {
+                    Ok(chartizer_data::screener::run_demo(&w.screen, 0))
+                } else {
+                    chartizer_data::screener::run(&w.screen, w.symbols.as_deref(), 0).map_err(|e| e.to_string())
+                };
+                with(v, |d| d.took(&w, r));
             }
+            json!({})
         }
+        "screenerWords" => json!({"words": chartizer_core::screener::ui_words()}),
+        "baskets" => json!({"baskets": chartizer_core::baskets::list()}),
+        _ => chartizer_data::screener::basket_holdings(v["basket"].as_str().unwrap_or(""), v["demo"].as_bool() == Some(true)).unwrap_or_else(|e| json!({"error": e})),
     }
 }
 
@@ -509,15 +509,12 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             Ok(t) => json!({"prefs": t}),
             Err(e) => json!({"error": e}),
         },
-        // The stock screener (chartizer_core::screener; prefs.json "screener.screens").
-        // `{"fn":"screener","prefs","watchlists":[name]}` → `{"saved":[screen],"builtin":[screen],"fields","groups","universes"}`;
-        // `{"fn":"screenerEdit","prefs","op":{"op":"save","screen"}|{"op":"delete"|"rename","id"|"name","to"?}|{"op":"reset"}}`
-        // → `{"prefs"}` (the new prefs.json text) or `{"error"}`;
-        // `{"fn":"screenerRun","screen":{…},"symbols":[…]?,"limit"?,"demo"?}` (blocks on the network; `symbols`: the
-        // rows of the watchlist a watchlist screen names) → the results table (`Screen::table`) or `{"error"}`.
+        // The Screener window (screener_desk.rs), one desk per app window ("desk"): `{"fn":"screenerDo","desk","op",…,"have"?}`
+        // makes a step and answers the whole view; "load" in it asks for `{"fn":"screenerRun","desk"}` in the background
+        // (it blocks on the network), then `screenerDo` without an op. `{"fn":"screenerWords"}` → `{"words"}`.
         // `{"fn":"baskets"}` → `{"baskets": [{id, label, count, sector}]}` (baskets.rs); `{"fn":"basketHoldings","basket","demo"?}`
         // (blocks on the network) → `{"name", "holdings": [{symbol, weight}]}` for portfolioEdit's "new", or `{"error"}`.
-        "screener" | "screenerEdit" | "screenerAddText" | "screenerRun" | "baskets" | "basketHoldings" => screener_call(v["fn"].as_str().unwrap_or(""), v),
+        "screenerDo" | "screenerRun" | "screenerWords" | "baskets" | "basketHoldings" => screener_call(v["fn"].as_str().unwrap_or(""), v),
         "indexFeeds" => chartizer_data::index::info(v["symbol"].as_str().unwrap_or("")).unwrap_or(Value::Null),
         "indexFeedSet" => match chartizer_data::index::set_choice(v["prefs"].as_str().unwrap_or("{}"), v["symbol"].as_str().unwrap_or(""), v["feed"].as_str()) {
             Ok(t) => json!({"prefs": t}),

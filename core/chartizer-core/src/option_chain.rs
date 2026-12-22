@@ -1,5 +1,4 @@
-//! Option chains (Options.swift: `OptionContract`, `OptionChain`, `OptionVenue`, the parsing half of
-//! chains and their expiries). Chains come from Yahoo v7 (US stocks, ETFs and indices; 15-minute delayed) and
+//! Option chains, their contracts, expiries and parsing. Chains come from Yahoo v7 (US stocks, ETFs and indices; 15-minute delayed) and
 //! Deribit's book summary (BTC and ETH, live); the fetching lives in chartizer-data, the parsing here so it is
 //! testable offline. IV, greeks and a theoretical value are computed from the mid price (`OptionChain::price`).
 //! Times are seconds since 1970.

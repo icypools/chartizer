@@ -1,121 +1,50 @@
 import SwiftUI
 
-/// The stock screener (chartizer_core::screener, chartizer_data::screener): screens are a universe (US stocks, US
-/// ETFs or a watchlist), filters on price, volume, fundamentals and technicals, and a sort. The saved ones live in
-/// prefs.json ("screener.screens"), so they sync. The fields, the checks, the fetching and the results table are the
-/// core's; this keeps the Store's copy and the views.
-struct ScreenField: Identifiable, Equatable {
-    let id: String
-    /// The name by the screen's timeframe: "Price vs 50-Day Average %" reads "50-Week" on a weekly screen.
-    let labels: [String: String]
-    let group: String
-    let unit: String
-    let hint: String
-    let choices: [String]
-    let sortable: Bool
+/// The Screener window's connection to the core, which has its state and all its rules (screener_desk.rs): the window
+/// sends what the person did and draws the answer. The saved screens live in prefs.json ("screener.screens"), so they
+/// sync.
+@MainActor @Observable
+final class ScreenerDesk {
+    private(set) var page = FinPage([:])
+    /// The matches (an answer leaves them out while they are the same).
+    private(set) var table: FinPage?
+    @ObservationIgnored private let id = UUID().uuidString
 
-    func label(_ timeframe: String) -> String { labels[timeframe] ?? labels["1d"] ?? id }
-}
+    var editor: FinPage { FinPage(page.v["editor"] as? [String: Any] ?? [:]) }
 
-struct ScreenFilter: Identifiable, Equatable {
-    var id = UUID()
-    var field: String
-    var min = ""
-    var max = ""
-    var values: [String] = []
-}
-
-struct ScreenDraft: Identifiable {
-    var id = ""
-    var name = ""
-    var builtin = false
-    var universe = "us_stocks"
-    /// The bars the technical filters are worked out on: "1h", "1d", "1w", "1q" or "1y".
-    var timeframe = "1d"
-    var filters: [ScreenFilter] = []
-    var sort = "volume"
-    var desc = true
-    var summary = ""
-
-    init() {}
-
-    /// A screen as the core's view gives it.
-    init(_ v: [String: Any]) {
-        id = v["id"] as? String ?? ""
-        name = v["name"] as? String ?? ""
-        builtin = v["builtin"] as? Bool ?? false
-        universe = v["universe"] as? String ?? "us_stocks"
-        timeframe = v["timeframe"] as? String ?? "1d"
-        sort = v["sort"] as? String ?? "volume"
-        desc = v["desc"] as? Bool ?? true
-        summary = v["summary"] as? String ?? ""
-        filters = ((v["filters"] as? [[String: Any]]) ?? []).map { f in
-            ScreenFilter(field: f["field"] as? String ?? "", min: f["minText"] as? String ?? "", max: f["maxText"] as? String ?? "",
-                         values: f["values"] as? [String] ?? [])
+    /// A step (screener_desk.rs `act`) and its answer; a run follows in the background.
+    func act(_ op: String, _ args: [String: Any] = [:], _ store: Store? = nil) {
+        var a = args
+        a["desk"] = id
+        a["op"] = op
+        if table != nil, let k = page.string("tableKey") { a["have"] = k }
+        if let store {
+            a["prefs"] = store.screenPrefsText
+            a["lists"] = store.watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
+        }
+        guard let r = RustCore.call("screenerDo", a) else { return }
+        if let t = r["table"] as? [String: Any] { table = FinPage(t) } else if !(r["tableKey"] is String) { table = nil }
+        page = FinPage(r)
+        if let store {
+            if let p = r["prefs"] as? [String: Any] {
+                store.noteUserChange()
+                store.screens = p["screener.screens"] as? [String] ?? []
+            }
+            if let e = r["listEdit"] as? [String: Any] { store.applyListEdit(e) }
+        }
+        if page.bool("load") {
+            let id = id
+            Task {
+                _ = await RustData.reply("screenerRun", ["desk": id])
+                act("")
+            }
         }
     }
-
-    /// The screen as the core reads it (bounds as typed: "1.5B").
-    var json: [String: Any] {
-        ["id": builtin ? "" : id, "name": name, "universe": universe, "timeframe": timeframe, "sort": sort, "desc": desc,
-         "filters": filters.map { f -> [String: Any] in
-             f.values.isEmpty ? ["field": f.field, "min": f.min, "max": f.max] : ["field": f.field, "values": f.values]
-         }]
-    }
-
-    /// What makes two drafts the same screen (the filters' own ids aside).
-    var key: String {
-        (try? JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-    }
 }
 
-struct ScreenRow: Identifiable {
-    let id: String
-    let name: String
-    let cells: [String]
-    let tones: [Int]
-}
-
-struct ScreenResults {
-    var columns: [(id: String, label: String, title: String)] = []
-    var rows: [ScreenRow] = []
-    var symbols: [String] = []
-    var notes: [String] = []
-    var matched = 0
-
-    init(_ v: [String: Any]) {
-        columns = ((v["columns"] as? [[String: Any]]) ?? []).map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "", $0["title"] as? String ?? "") }
-        rows = ((v["rows"] as? [[String: Any]]) ?? []).map {
-            ScreenRow(id: $0["symbol"] as? String ?? "", name: $0["name"] as? String ?? "", cells: $0["cells"] as? [String] ?? [],
-                      tones: ($0["tones"] as? [NSNumber])?.map(\.intValue) ?? [])
-        }
-        symbols = v["symbols"] as? [String] ?? []
-        notes = v["notes"] as? [String] ?? []
-        matched = (v["matched"] as? NSNumber)?.intValue ?? rows.count
-    }
-}
-
-struct ScreenerCatalog {
-    var saved: [ScreenDraft] = []
-    var builtin: [ScreenDraft] = []
-    /// What "New Screen" starts from.
-    var new: [String: Any] = [:]
-    var fields: [ScreenField] = []
-    var groups: [String] = []
-    var universes: [(id: String, label: String)] = []
-    var timeframes: [(id: String, label: String)] = []
-
-    func field(_ id: String) -> ScreenField? { fields.first { $0.id == id } }
-
-    /// The screener's words from the core (screener.rs `WORDS`), `{name}`, `{n}` and `{m}` filled in.
-    static let words: [String: String] = (RustCore.call("screener", ["prefs": "{}", "watchlists": [String]()])?["words"] as? [String: String]) ?? [:]
-    static func w(_ key: String, name: String = "", n: Int = 0, m: Int = 0) -> String {
-        (words[key] ?? key).replacingOccurrences(of: "{name}", with: name)
-            .replacingOccurrences(of: "{n}", with: "\(n)").replacingOccurrences(of: "{m}", with: "\(m)")
-    }
-}
-
-private func SW(_ key: String, name: String = "", n: Int = 0, m: Int = 0) -> String { ScreenerCatalog.w(key, name: name, n: n, m: m) }
+/// The screener's words from the core (screener.rs `WORDS`).
+private let screenerWords = RustCore.call("screenerWords", [:])?["words"] as? [String: String] ?? [:]
+private func SW(_ key: String) -> String { screenerWords[key] ?? key }
 
 extension Store {
     /// The saved screens as the core reads them.
@@ -124,90 +53,62 @@ extension Store {
         return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
-    /// The screens, the fields a filter can be on and the universes (the watchlists among them).
-    func screenerCatalog() -> ScreenerCatalog {
-        let names: [String] = watchlists.filter { !$0.isPortfolios }.map(\.name)
-        let v: [String: Any] = RustCore.call("screener", ["prefs": screenPrefsText, "watchlists": names]) ?? [:]
-        var c = ScreenerCatalog()
-        c.saved = ((v["saved"] as? [[String: Any]]) ?? []).map(ScreenDraft.init)
-        c.builtin = ((v["builtin"] as? [[String: Any]]) ?? []).map(ScreenDraft.init)
-        c.new = v["new"] as? [String: Any] ?? [:]
-        c.groups = v["groups"] as? [String] ?? []
-        c.fields = ((v["fields"] as? [[String: Any]]) ?? []).map {
-            ScreenField(id: $0["id"] as? String ?? "", labels: $0["labels"] as? [String: String] ?? [:], group: $0["group"] as? String ?? "",
-                        unit: $0["unit"] as? String ?? "", hint: $0["hint"] as? String ?? "", choices: $0["choices"] as? [String] ?? [], sortable: $0["sortable"] as? Bool ?? false)
-        }
-        c.universes = ((v["universes"] as? [[String: Any]]) ?? []).map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
-        c.timeframes = ((v["timeframes"] as? [[String: Any]]) ?? []).map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
-        return c
-    }
-
-    /// One edit of the saved screens (screener.rs `edit`); the core's message when it is refused.
-    @discardableResult func editScreens(_ op: [String: Any]) -> String? {
-        let r: [String: Any] = RustCore.call("screenerEdit", ["prefs": screenPrefsText, "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["error"] as? String ?? "Couldn't change the screen" }
-        noteUserChange()
-        takeScreenPrefs(t)
-        return nil
-    }
-
-    /// The saved screens from a prefs.json text (an edit's answer, AI control).
+    /// The saved screens from a prefs.json text (AI control).
     func takeScreenPrefs(_ text: String) {
         let m: [String: Any] = ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]) ?? [:]
         let s: [String] = m["screener.screens"] as? [String] ?? []
         if s != screens { screens = s }
-    }
-
-    /// Adds the matches to a watchlist, or to a new one named after the screen (the core's `add_matches`), and shows
-    /// that list. Returns what to say.
-    @discardableResult func addScreenResults(_ symbols: [String], to list: UUID?, newName: String) -> String {
-        let op: [String: Any] = ["op": "addMatches", "symbols": symbols, "list": list?.uuidString ?? "", "name": newName, "id": UUID().uuidString]
-        let lists = watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
-        let said = RustCore.call("screenerAddText", ["lists": lists, "op": op])?["text"] as? String ?? ""
-        applyListEdit(op)
-        return said
     }
 }
 
 struct ScreenerView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var catalog = ScreenerCatalog()
-    @StateVar private var draft = ScreenDraft()
-    @StateVar private var results: ScreenResults?
-    @StateVar private var running = false
-    @StateVar private var message: String?
-    @StateVar private var runID = 0
+    @StateVar private var desk = ScreenerDesk()
     @StateVar private var naming: Naming?
     @StateVar private var nameText = ""
     @StateVar private var confirmDelete = false
     @StateVar private var confirmReset = false
-    @StateVar private var added: String?
 
     private enum Naming: Identifiable { case saveAs, rename; var id: Int { self == .saveAs ? 0 : 1 } }
 
-    private var saved: ScreenDraft? { draft.builtin ? nil : catalog.saved.first { $0.id == draft.id } }
-    private var dirty: Bool { saved.map { $0.key != draft.key } ?? !draft.builtin }
+    private var page: FinPage { desk.page }
+    private var editor: FinPage { desk.editor }
+    private func text(_ k: String) -> String { page.string(k) ?? "" }
+    private func act(_ op: String, _ args: [String: Any] = [:]) { desk.act(op, args, store) }
+
+    /// A value of the screen being edited, changed with `set`.
+    private func field<T>(_ k: String, _ fallback: T) -> Binding<T> {
+        Binding(get: { editor.v[k] as? T ?? fallback }, set: { desk.act("set", [k: $0]) })
+    }
+
+    private var running: Bool { page.bool("running") }
 
     var body: some View {
         content
-            .onAppear { load() }
-            .onChange(of: store.screens) { _, _ in catalog = store.screenerCatalog() }
+            .onAppear {
+                act("open", ["name": store.screenerRequest ?? ""])
+                store.screenerRequest = nil
+            }
+            .onDisappear { desk.act("close") }
+            .onChange(of: store.screens) { _, _ in act("") }
             .alert(naming == .rename ? SW("renameTitle") : SW("saveTitle"), isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
                 TextField(SW("screenName"), text: $nameText)
-                Button(SW("save")) { finishNaming() }
+                Button(SW("save")) { act(naming == .rename ? "rename" : "saveAs", ["name": nameText]) }
+                    .disabled(nameText.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button(SW("cancel"), role: .cancel) {}
             }
-            .confirmationDialog(SW("deleteTitle", name: draft.name), isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button(SW("deleteButton"), role: .destructive) { delete() }
+            .confirmationDialog(text("deleteTitle"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button(SW("deleteButton"), role: .destructive) { act("delete") }
             }
             .confirmationDialog(SW("resetTitle"), isPresented: $confirmReset, titleVisibility: .visible) {
-                Button(SW("resetButton"), role: .destructive) {
-                    message = store.editScreens(["op": "reset"])
-                    if !draft.builtin { pick(catalog.builtin.first ?? ScreenDraft()) }
-                }
+                Button(SW("resetButton"), role: .destructive) { act("reset") }
             } message: { Text(SW("resetBody")) }
     }
+
+    private func duplicate() { nameText = text("copyName"); naming = .saveAs }
+    private func rename() { nameText = text("name"); naming = .rename }
+    private func save() { if page.bool("saved") { act("save") } else { duplicate() } }
 
     @ViewBuilder private var content: some View {
         #if os(iOS)
@@ -216,28 +117,31 @@ struct ScreenerView: View {
                 Section {
                     universePicker
                     timeframePicker
-                    ForEach($draft.filters) { $f in filterRow($f) }
-                        .onDelete { draft.filters.remove(atOffsets: $0) }
+                    ForEach(filters, id: \.1.label) { i, f in filterRow(i, f) }
+                        .onDelete { for i in $0.reversed() { desk.act("removeFilter", ["i": i]) } }
                     addFilterMenu
                 } header: { Text(SW("filters")) }
                 Section {
                     sortPicker
-                    Toggle(SW("highest"), isOn: $draft.desc)
+                    Toggle(SW("highest"), isOn: field("desc", true))
                 }
                 Section {
-                    Button { run() } label: {
-                        HStack { Text(running ? SW("running") : SW("run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
+                    Button { act("run") } label: {
+                        HStack { Text(SW(running ? "running" : "run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
                     }
                     .disabled(running)
-                    if let m = message { Text(m).font(.footnote).foregroundStyle(.red) }
+                    if !text("error").isEmpty { Text(text("error")).font(.footnote).foregroundStyle(.red) }
                 }
-                if let r = results {
+                if let r = desk.table {
                     Section {
-                        ForEach(r.rows) { row in phoneRow(row, r) }
+                        ForEach(r.list("rows"), id: \.symbol) { phoneRow($0) }
                     } header: {
-                        HStack { Text(resultsTitle(r)); Spacer(); watchlistMenu(r) }
+                        HStack { Text(text("status")); Spacer(); watchlistMenu }
                     } footer: {
-                        VStack(alignment: .leading, spacing: 2) { ForEach(r.notes, id: \.self) { Text($0) } }
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !text("note").isEmpty { Text(text("note")) }
+                            Text(text("notes"))
+                        }
                     }
                 }
             }
@@ -246,7 +150,7 @@ struct ScreenerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                 ToolbarItem(placement: .principal) { screenMenu }
-                ToolbarItem(placement: .confirmationAction) { Button(SW("save")) { save() }.disabled(!dirty && !draft.builtin) }
+                ToolbarItem(placement: .confirmationAction) { Button(SW("save")) { save() }.disabled(!page.bool("canSave")) }
             }
         }
         #else
@@ -256,9 +160,8 @@ struct ScreenerView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     PanelCloseButton()
-                    Text(draft.name.isEmpty ? SW("newScreen") : draft.name).font(.title3.weight(.semibold)).lineLimit(1)
-                    if draft.builtin { Text(SW("builtIn")).font(.caption).foregroundStyle(.secondary) }
-                    else if dirty { Text(saved == nil ? SW("new") : SW("edited")).font(.caption).foregroundStyle(.secondary) }
+                    Text(text("title")).font(.title3.weight(.semibold)).lineLimit(1)
+                    Text(text("badge")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     timeframePicker.fixedSize()
                     universePicker.fixedSize()
@@ -266,27 +169,27 @@ struct ScreenerView: View {
                 .padding([.horizontal, .top], 14).padding(.bottom, 8)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach($draft.filters) { $f in filterRow($f) }
+                        ForEach(filters, id: \.1.label) { i, f in filterRow(i, f) }
                         HStack(spacing: 12) {
                             addFilterMenu.fixedSize()
                             Spacer()
                             sortPicker.fixedSize()
-                            Picker("", selection: $draft.desc) { Text(SW("highest")).tag(true); Text(SW("lowest")).tag(false) }
+                            Picker("", selection: field("desc", true)) { Text(SW("highest")).tag(true); Text(SW("lowest")).tag(false) }
                                 .labelsHidden().fixedSize()
                         }
                         .padding(.top, 2)
                     }
                     .padding(.horizontal, 14)
                 }
-                .frame(maxHeight: min(CGFloat(draft.filters.count) * 30 + 44, 290))
+                .frame(maxHeight: min(CGFloat(filters.count) * 30 + 44, 290))
                 HStack(spacing: 8) {
-                    Button(running ? SW("running") : SW("run")) { run() }.keyboardShortcut(.defaultAction).disabled(running)
+                    Button(SW(running ? "running" : "run")) { act("run") }.keyboardShortcut(.defaultAction).disabled(running)
                     if running { ProgressView().controlSize(.small) }
-                    if let m = message { Text(m).font(.callout).foregroundStyle(.red).lineLimit(2) }
+                    Text(text("error")).font(.callout).foregroundStyle(.red).lineLimit(2)
                     Spacer()
-                    if saved != nil { Button(SW("delete"), role: .destructive) { confirmDelete = true } }
-                    if saved != nil && dirty { Button(SW("revert")) { if let s = saved { draft = s } } }
-                    Button(saved == nil ? SW("saveAs") : SW("save")) { save() }.disabled(saved != nil && !dirty)
+                    if page.bool("saved") { Button(SW("delete"), role: .destructive) { confirmDelete = true } }
+                    if page.bool("canRevert") { Button(SW("revert")) { act("revert") } }
+                    Button(SW(page.bool("saved") ? "save" : "saveAs")) { save() }.disabled(!page.bool("canSave"))
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 Divider()
@@ -298,86 +201,22 @@ struct ScreenerView: View {
         #endif
     }
 
-    // MARK: Screens
-
-    private func load() {
-        catalog = store.screenerCatalog()
-        let wanted = store.screenerRequest?.lowercased()
-        store.screenerRequest = nil
-        let all = catalog.saved + catalog.builtin
-        if let w = wanted, let s = all.first(where: { $0.name.lowercased() == w || $0.id.lowercased() == w }) {
-            pick(s)
-        } else if draft.name.isEmpty, draft.filters.isEmpty, let s = all.first {
-            pick(s)
-        }
-    }
-
-    private func pick(_ s: ScreenDraft, run now: Bool = true) {
-        draft = s
-        results = nil
-        message = nil
-        added = nil
-        if now { run() }
-    }
-
-    private func newScreen() {
-        draft = ScreenDraft(catalog.new)
-        results = nil
-        message = nil
-    }
-
-    private func save() {
-        if saved == nil { nameText = draft.builtin ? SW("copyName", name: draft.name) : draft.name; naming = .saveAs; return }
-        message = store.editScreens(["op": "save", "screen": draft.json])
-        if message == nil { reloadDraft(named: draft.name) }
-    }
-
-    private func finishNaming() {
-        let n = nameText.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, let mode = naming else { return }
-        if mode == .rename {
-            message = store.editScreens(["op": "rename", "id": draft.id, "to": n])
-        } else {
-            var d = draft
-            d.name = n
-            d.builtin = false
-            d.id = ""
-            message = store.editScreens(["op": "save", "screen": d.json])
-        }
-        if message == nil { reloadDraft(named: n) }
-    }
-
-    /// The saved screen as the core wrote it (its id, its bounds normalized).
-    private func reloadDraft(named n: String) {
-        catalog = store.screenerCatalog()
-        if let s = catalog.saved.first(where: { $0.name.lowercased() == n.lowercased() }) { draft = s }
-    }
-
-    private func delete() {
-        message = store.editScreens(["op": "delete", "id": draft.id])
-        catalog = store.screenerCatalog()
-        if message == nil { pick(catalog.saved.first ?? catalog.builtin.first ?? ScreenDraft(), run: false) }
-    }
-
     #if os(macOS)
     private var sidebar: some View {
         VStack(spacing: 0) {
             List {
-                if !catalog.saved.isEmpty {
-                    Section(SW("myScreens")) { ForEach(catalog.saved) { screenRow($0) } }
-                }
-                Section(SW("builtIn")) { ForEach(catalog.builtin) { screenRow($0) } }
+                ForEach(page.list("sections"), id: \.title) { s in Section(s.title) { ForEach(s.list("screens"), id: \.id) { screenRow($0) } } }
             }
             .listStyle(.sidebar)
             Divider()
             HStack(spacing: 4) {
-                Button { newScreen() } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(SW("newScreen"))
-                Button { nameText = SW("copyName", name: draft.name); naming = .saveAs } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
+                Button { act("new") } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(SW("newScreen"))
+                Button { duplicate() } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
                     .help(SW("duplicate"))
-                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(SW("deleteButton")).disabled(saved == nil)
+                Button { confirmDelete = true } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(SW("deleteButton")).disabled(!page.bool("saved"))
                 Spacer()
                 Menu {
-                    Button(SW("reset")) { confirmReset = true }.disabled(catalog.saved.isEmpty)
+                    Button(SW("reset")) { confirmReset = true }.disabled(!page.bool("canReset"))
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 22, height: 20) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(SW("more"))
             }
@@ -385,23 +224,25 @@ struct ScreenerView: View {
         }
     }
 
-    private func screenRow(_ s: ScreenDraft) -> some View {
-        let on = s.id == draft.id && s.builtin == draft.builtin
+    private func screenRow(_ s: FinPage) -> some View {
+        let summary = s.string("summary") ?? ""
+        // The menu's other items work on the screen they were asked on.
+        func pick(_ then: () -> Void) { act("pick", ["id": s.id, "run": false]); then() }
         return VStack(alignment: .leading, spacing: 1) {
-            Text(s.name).lineLimit(1)
-            Text(s.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(s.string("name") ?? "").lineLimit(1)
+            Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture { pick(s) }
-        .help(s.summary)
-        .listRowBackground(Capsule().fill(on ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
+        .onTapGesture { act("pick", ["id": s.id]) }
+        .help(summary)
+        .listRowBackground(Capsule().fill(s.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
         .contextMenu {
-            Button(SW("runShort")) { pick(s) }
-            Button(SW("duplicate")) { draft = s; nameText = SW("copyName", name: s.name); naming = .saveAs }
-            if !s.builtin {
-                Button(SW("rename")) { draft = s; nameText = s.name; naming = .rename }
-                Button(SW("delete"), role: .destructive) { draft = s; confirmDelete = true }
+            Button(SW("runShort")) { act("pick", ["id": s.id]) }
+            Button(SW("duplicate")) { pick(duplicate) }
+            if !s.bool("builtin") {
+                Button(SW("rename")) { pick(rename) }
+                Button(SW("delete"), role: .destructive) { pick { confirmDelete = true } }
             }
         }
     }
@@ -410,24 +251,23 @@ struct ScreenerView: View {
     /// The phone's title: the screen's name, a menu of the screens and New / Rename / Delete.
     private var screenMenu: some View {
         Menu {
-            Button { newScreen() } label: { Label(SW("newScreen"), systemImage: "plus") }
-            if !catalog.saved.isEmpty {
-                Section(SW("myScreens")) { ForEach(catalog.saved) { s in Button(s.name) { pick(s) } } }
+            Button { act("new") } label: { Label(SW("newScreen"), systemImage: "plus") }
+            ForEach(page.list("sections"), id: \.title) { g in
+                Section(g.title) { ForEach(g.list("screens"), id: \.id) { s in Button(s.string("name") ?? "") { act("pick", ["id": s.id]) } } }
             }
-            Section(SW("builtIn")) { ForEach(catalog.builtin) { s in Button(s.name) { pick(s) } } }
             Section {
-                Button { nameText = SW("copyName", name: draft.name); naming = .saveAs } label: { Label(SW("duplicate"), systemImage: "plus.square.on.square") }
-                if saved != nil {
-                    Button { nameText = draft.name; naming = .rename } label: { Label(SW("rename"), systemImage: "pencil") }
+                Button { duplicate() } label: { Label(SW("duplicate"), systemImage: "plus.square.on.square") }
+                if page.bool("saved") {
+                    Button { rename() } label: { Label(SW("rename"), systemImage: "pencil") }
                     Button(role: .destructive) { confirmDelete = true } label: { Label(SW("delete"), systemImage: "trash") }
                 }
-                if !catalog.saved.isEmpty {
+                if page.bool("canReset") {
                     Button(role: .destructive) { confirmReset = true } label: { Label(SW("reset"), systemImage: "arrow.counterclockwise") }
                 }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(draft.name.isEmpty ? SW("newScreen") : draft.name).font(.headline).lineLimit(1)
+                Text(text("title")).font(.headline).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
             }
             .foregroundStyle(.primary)
@@ -437,9 +277,14 @@ struct ScreenerView: View {
 
     // MARK: Filters
 
+    private var filters: [(Int, FinPage)] { Array(editor.list("filters").enumerated()).map { ($0.offset, $0.element) } }
+
+    /// `[{id, label}]` as a picker's choices.
+    private func choices(_ k: String) -> some View { ForEach(editor.list(k), id: \.id) { Text($0.label).tag($0.id) } }
+
     private var universePicker: some View {
-        Picker(SW("universe"), selection: $draft.universe) {
-            ForEach(catalog.universes, id: \.id) { Text($0.label).tag($0.id) }
+        Picker(SW("universe"), selection: field("universe", "")) {
+            choices("universes")
         }
         #if os(macOS)
         .labelsHidden()
@@ -448,8 +293,8 @@ struct ScreenerView: View {
 
     /// Which bars the moving-average, RSI, ADR and ATR filters are worked out on.
     private var timeframePicker: some View {
-        Picker(SW("technicalsOn"), selection: $draft.timeframe) {
-            ForEach(catalog.timeframes, id: \.id) { Text($0.label).tag($0.id) }
+        Picker(SW("technicalsOn"), selection: field("timeframe", "")) {
+            choices("timeframes")
         }
         #if os(macOS)
         .labelsHidden().help(SW("technicalsHelp"))
@@ -457,35 +302,32 @@ struct ScreenerView: View {
     }
 
     private var sortPicker: some View {
-        Picker(SW("sortBy"), selection: $draft.sort) {
-            ForEach(catalog.fields.filter(\.sortable)) { Text($0.label(draft.timeframe)).tag($0.id) }
+        Picker(SW("sortBy"), selection: field("sort", "")) {
+            choices("sorts")
         }
     }
 
     private var addFilterMenu: some View {
         Menu {
-            ForEach(catalog.groups, id: \.self) { g in
-                Section(g) {
-                    ForEach(catalog.fields.filter { f in f.group == g && !draft.filters.contains { $0.field == f.id } }) { f in
-                        Button(f.label(draft.timeframe)) { draft.filters.append(ScreenFilter(field: f.id, values: f.unit == "choice" ? [f.choices.first ?? ""] : [])) }
-                    }
-                }
+            ForEach(editor.list("addFilter"), id: \.title) { g in
+                Section(g.title) { ForEach(g.list("fields"), id: \.id) { f in Button(f.label) { desk.act("addFilter", ["id": f.id]) } } }
             }
         } label: { Label(SW("addFilter"), systemImage: "plus.circle") }
     }
 
-    @ViewBuilder private func filterRow(_ f: Binding<ScreenFilter>) -> some View {
-        let field = catalog.field(f.wrappedValue.field)
-        let label = field?.label(draft.timeframe) ?? f.wrappedValue.field
+    @ViewBuilder private func filterRow(_ i: Int, _ f: FinPage) -> some View {
+        let label = f.label
+        let hint = f.string("hint") ?? ""
+        let bound = { (k: String) in Binding(get: { f.string(k) ?? "" }, set: { desk.act(k, ["i": i, "v": $0]) }) }
         #if os(iOS)
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.subheadline)
-            if field?.unit == "choice" { choiceMenu(f, field) } else {
+            if f.bool("choice") { choiceMenu(i, f) } else {
                 HStack(spacing: 8) {
-                    TextField(SW("min"), text: f.min).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
+                    TextField(SW("min"), text: bound("min")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
                     Text(SW("to")).foregroundStyle(.secondary)
-                    TextField(SW("max"), text: f.max).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
-                    if let h = field?.hint, !h.isEmpty { Text(h).font(.caption).foregroundStyle(.secondary) }
+                    TextField(SW("max"), text: bound("max")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
+                    if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(.secondary) }
                 }
                 .autocorrectionDisabled().textInputAutocapitalization(.characters)
             }
@@ -493,62 +335,31 @@ struct ScreenerView: View {
         #else
         HStack(spacing: 8) {
             Text(label).lineLimit(1).frame(width: 330, alignment: .leading).help(label)
-            if field?.unit == "choice" { choiceMenu(f, field) } else {
-                TextField(SW("min"), text: f.min).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
+            if f.bool("choice") { choiceMenu(i, f) } else {
+                TextField(SW("min"), text: bound("min")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
                 Text(SW("to")).foregroundStyle(.secondary)
-                TextField(SW("max"), text: f.max).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
-                Text(field?.hint ?? "").font(.caption).foregroundStyle(.secondary)
+                TextField(SW("max"), text: bound("max")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
+                Text(hint).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Button { draft.filters.removeAll { $0.id == f.wrappedValue.id } } label: { Image(systemName: "minus.circle") }
+            Button { desk.act("removeFilter", ["i": i]) } label: { Image(systemName: "minus.circle") }
                 .buttonStyle(.borderless).help(SW("removeFilter"))
         }
         #endif
     }
 
-    private func choiceMenu(_ f: Binding<ScreenFilter>, _ field: ScreenField?) -> some View {
+    private func choiceMenu(_ i: Int, _ f: FinPage) -> some View {
         Menu {
-            ForEach(field?.choices ?? [], id: \.self) { c in
-                Toggle(c, isOn: Binding(get: { f.wrappedValue.values.contains(c) }, set: { on in
-                    if on { f.wrappedValue.values.append(c) } else if f.wrappedValue.values.count > 1 { f.wrappedValue.values.removeAll { $0 == c } }
-                }))
+            ForEach(f.list("choices"), id: \.label) { c in
+                Toggle(c.label, isOn: Binding(get: { c.bool("on") }, set: { desk.act("choice", ["i": i, "v": c.label, "on": $0]) }))
             }
-        } label: { Text(f.wrappedValue.values.joined(separator: ", ")).lineLimit(1) }
+        } label: { Text(f.string("text") ?? "").lineLimit(1) }
         #if os(macOS)
         .frame(maxWidth: 320, alignment: .leading)
         #endif
     }
 
-    // MARK: Running and results
-
-    private func run() {
-        runID += 1
-        let id = runID
-        running = true
-        message = nil
-        added = nil
-        var args: [String: Any] = ["screen": draft.json]
-        if draft.universe.hasPrefix("watchlist:") {
-            let n = String(draft.universe.dropFirst("watchlist:".count)).lowercased()
-            args["symbols"] = store.watchlists.first { $0.name.lowercased() == n }?.symbols ?? []
-        }
-        Task {
-            var failure: String?
-            var r: [String: Any]?
-            do { r = try await RustData.call("screenerRun", args) } catch { failure = error.localizedDescription }
-            guard id == runID else { return }
-            running = false
-            if let r, r["rows"] != nil {
-                results = ScreenResults(r)
-            } else {
-                message = failure ?? SW("runFailed")
-            }
-        }
-    }
-
-    private func resultsTitle(_ r: ScreenResults) -> String {
-        r.matched > r.rows.count ? SW("matchesOf", n: r.rows.count, m: r.matched) : (r.rows.count == 1 ? SW("match") : SW("matches", n: r.rows.count))
-    }
+    // MARK: Results
 
     private func open(_ symbol: String) {
         store.selectedSymbol = symbol
@@ -559,86 +370,85 @@ struct ScreenerView: View {
         t > 0 ? Color(hex: Palette.up) : t < 0 ? Color(hex: Palette.down) : .primary
     }
 
-    private func watchlistMenu(_ r: ScreenResults) -> some View {
-        Menu {
-            Button(SW("newWatchlist", name: draft.name.isEmpty ? SW("listName") : draft.name)) { add(r, to: nil) }
-            Section(SW("addTo")) {
-                ForEach(store.watchlists.filter { !$0.isPortfolios }) { w in Button(w.name) { add(r, to: w.id) } }
-            }
+    private var watchlistMenu: some View {
+        let to = page.list("addTo")
+        func add(_ l: FinPage) { act("addMatches", ["list": l.v["id"] ?? NSNull()]) }
+        return Menu {
+            if let new = to.first { Button(new.label) { add(new) } }
+            Section(SW("addTo")) { ForEach(to.dropFirst(), id: \.id) { l in Button(l.label) { add(l) } } }
         } label: { Label(SW("addToWatchlist"), systemImage: "text.badge.plus") }
-        .disabled(r.symbols.isEmpty)
-    }
-
-    private func add(_ r: ScreenResults, to list: UUID?) {
-        added = store.addScreenResults(r.symbols, to: list, newName: draft.name)
+        .disabled(!page.bool("canAdd"))
     }
 
     @ViewBuilder private func rowMenu(_ symbol: String) -> some View {
         Button(SW("openChart")) { open(symbol) }
         Button(SW("compare")) { store.addCompare(symbol); dismiss() }
         Menu(SW("addToWatchlist")) {
-            ForEach(store.watchlists.filter { !$0.isPortfolios }) { w in
-                Button(w.name) { store.applyListEdit(["op": "addToList", "raw": symbol, "list": w.id.uuidString]) }
+            ForEach(page.list("addTo").dropFirst(), id: \.id) { l in
+                Button(l.label) { store.applyListEdit(["op": "addToList", "raw": symbol, "list": l.id]) }
             }
         }
     }
 
+    private func cell(_ row: FinPage, _ i: Int) -> Text {
+        let cells = row.strings("cells"), tones = row.v["tones"] as? [Int] ?? []
+        return Text(i < cells.count ? cells[i] : "").foregroundStyle(tone(i < tones.count ? tones[i] : 0))
+    }
+
     #if os(iOS)
-    private func phoneRow(_ row: ScreenRow, _ r: ScreenResults) -> some View {
-        Button { open(row.id) } label: {
+    private func phoneRow(_ row: FinPage) -> some View {
+        Button { open(row.symbol) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    TickerLogo(symbol: row.id, size: 26)
+                    TickerLogo(symbol: row.symbol, size: 26)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(SymbolMap.display(row.id)).font(.body.weight(.semibold))
-                        Text(row.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(SymbolMap.display(row.symbol)).font(.body.weight(.semibold))
+                        Text(row.string("name") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 0) {
-                        Text(row.cells.first ?? "").font(.body.monospacedDigit())
-                        if row.cells.count > 1 { Text(row.cells[1]).font(.caption.monospacedDigit()).foregroundStyle(tone(row.tones.count > 1 ? row.tones[1] : 0)) }
+                        cell(row, 0).font(.body.monospacedDigit())
+                        cell(row, 1).font(.caption.monospacedDigit())
                     }
                 }
-                if r.columns.count > 2 {
-                    Text(zip(r.columns, row.cells).dropFirst(2).map { "\($0.0.label) \($0.1)" }.joined(separator: "  ·  "))
+                if let d = row.string("detail"), !d.isEmpty {
+                    Text(d)
                         .font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
         }
         .foregroundStyle(.primary)
-        .contextMenu { rowMenu(row.id) }
+        .contextMenu { rowMenu(row.symbol) }
     }
     #else
     private var resultsTable: some View {
         VStack(spacing: 0) {
-            if let r = results {
+            if let r = desk.table {
+                let columns = r.list("columns")
                 HStack(spacing: 10) {
-                    Text(resultsTitle(r)).font(.headline)
-                    if let a = added { Text(a).font(.callout).foregroundStyle(.secondary) }
+                    Text(text("status")).font(.headline)
+                    Text(text("note")).font(.callout).foregroundStyle(.secondary)
                     Spacer()
-                    watchlistMenu(r).fixedSize()
+                    watchlistMenu.fixedSize()
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 // The columns share the room; more of them than fit scroll sideways, header and rows together.
-                let w: CGFloat = max(78, min(96, (1040 - 220 - 28 - 230) / CGFloat(max(r.columns.count, 1))))
-                let full = max(1040 - 221, 28 + 230 + w * CGFloat(r.columns.count))
+                let w: CGFloat = max(78, min(96, (1040 - 220 - 28 - 230) / CGFloat(max(columns.count, 1))))
+                let full = max(1040 - 221, 28 + 230 + w * CGFloat(columns.count))
                 ScrollView(.horizontal) {
                 VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     Text(SW("symbol")).frame(width: 230, alignment: .leading)
-                    ForEach(r.columns, id: \.id) { c in
-                        Button {
-                            if draft.sort == c.id { draft.desc.toggle() } else { draft.sort = c.id; draft.desc = true }
-                            run()
-                        } label: {
+                    ForEach(columns, id: \.id) { c in
+                        Button { act("sortBy", ["id": c.id]) } label: {
                             HStack(spacing: 2) {
                                 Spacer(minLength: 0)
                                 Text(c.label).lineLimit(1)
-                                if draft.sort == c.id { Image(systemName: draft.desc ? "chevron.down" : "chevron.up").font(.caption2) }
+                                if let a = c.string("arrow"), !a.isEmpty { Image(systemName: "chevron.\(a)").font(.caption2) }
                             }
                             .frame(width: w).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain).help(SW("sortHelp", name: c.title))
+                        .buttonStyle(.plain).help(c.string("help") ?? "")
                     }
                     Spacer(minLength: 0)
                 }
@@ -647,47 +457,52 @@ struct ScreenerView: View {
                 Divider()
                 ScrollView(.vertical) {
                     LazyVStack(spacing: 0) {
-                        ForEach(r.rows) { row in
+                        ForEach(r.list("rows"), id: \.symbol) { row in
                             HStack(spacing: 0) {
                                 HStack(spacing: 6) {
-                                    TickerLogo(symbol: row.id)
-                                    Text(SymbolMap.display(row.id)).fontWeight(.medium).lineLimit(1)
-                                    Text(row.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    TickerLogo(symbol: row.symbol)
+                                    Text(SymbolMap.display(row.symbol)).fontWeight(.medium).lineLimit(1)
+                                    Text(row.string("name") ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 .frame(width: 230, alignment: .leading)
-                                ForEach(Array(row.cells.enumerated()), id: \.offset) { i, c in
-                                    Text(c).monospacedDigit().lineLimit(1).foregroundStyle(tone(i < row.tones.count ? row.tones[i] : 0))
+                                ForEach(columns.indices, id: \.self) { i in
+                                    cell(row, i).monospacedDigit().lineLimit(1)
                                         .frame(width: w, alignment: .trailing)
                                 }
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 14).padding(.vertical, 4)
                             .contentShape(Rectangle())
-                            .onTapGesture { open(row.id) }
-                            .help(SW("chartHelp", name: row.id))
-                            .contextMenu { rowMenu(row.id) }
+                            .onTapGesture { open(row.symbol) }
+                            .help(row.string("chartHelp") ?? "")
+                            .contextMenu { rowMenu(row.symbol) }
                         }
-                        if r.rows.isEmpty { Text(SW("empty") + ". " + SW("emptyBody")).foregroundStyle(.secondary).padding(30) }
+                        if !page.bool("canAdd") { Text(SW("emptyBody")).foregroundStyle(.secondary).padding(30) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 }
                 .frame(width: full)
                 }
-                if !r.notes.isEmpty {
+                if !text("notes").isEmpty {
                     Divider()
-                    Text(r.notes.joined(separator: "  ")).font(.caption).foregroundStyle(.secondary)
+                    Text(text("notes")).font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
                 }
             } else {
                 Spacer()
-                if running { ProgressView(SW("screening")) } else {
-                    Text(SW("idle")).foregroundStyle(.secondary)
-                }
+                if running { ProgressView(text("status")) } else { Text(text("status")).foregroundStyle(.secondary) }
                 Spacer()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     #endif
+}
+
+private extension FinPage {
+    var id: String { string("id") ?? "" }
+    var label: String { string("label") ?? "" }
+    var title: String { string("title") ?? "" }
+    var symbol: String { string("symbol") ?? "" }
 }

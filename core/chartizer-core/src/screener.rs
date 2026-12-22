@@ -148,6 +148,15 @@ impl Field {
         }
     }
 
+    /// How a bound may be typed.
+    pub fn hint(&self) -> &'static str {
+        match self.unit {
+            Unit::Percent(_) => "%",
+            Unit::Big => "1.5B, 500M, 20K",
+            _ => "",
+        }
+    }
+
     /// A value as the table shows it.
     pub fn text(&self, v: f64) -> String {
         match self.unit {
@@ -710,7 +719,7 @@ pub fn builtin() -> Vec<Screen> {
 }
 
 /// What "New Screen" starts from: liquid stocks, the day's biggest gains first.
-fn new_screen() -> Screen {
+pub fn new_screen() -> Screen {
     let mut s = preset("new", "", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "500K"}]), "change", true);
     (s.id, s.builtin) = (String::new(), false);
     s
@@ -732,10 +741,15 @@ pub fn saved(prefs: &Map<String, Value>) -> Vec<Screen> {
         .collect()
 }
 
+/// `saved` of a prefs.json text.
+pub fn saved_in(prefs_text: &str) -> Vec<Screen> {
+    saved(&map_of(prefs_text))
+}
+
 /// A screen by id or name (any case): a saved one first, then a built-in one.
 pub fn find(prefs_text: &str, key: &str) -> Option<Screen> {
     let k = key.trim().to_lowercase();
-    saved(&map_of(prefs_text)).into_iter().chain(builtin()).find(|s| s.id.to_lowercase() == k || s.name.to_lowercase() == k)
+    saved_in(prefs_text).into_iter().chain(builtin()).find(|s| s.id.to_lowercase() == k || s.name.to_lowercase() == k)
 }
 
 /// The fields a filter can be on: `{id, label, short, group, unit: price|percent|number|amount|choice, choices,
@@ -751,7 +765,7 @@ pub fn fields_json() -> Value {
                     "labels": {"1h": x.title("1h"), "1d": x.label, "1w": x.title("1w"), "1q": x.title("1q"), "1y": x.title("1y")},
                     "unit": match x.unit { Unit::Price => "price", Unit::Percent(_) => "percent", Unit::Ratio => "number", Unit::Big => "amount", Unit::Choice => "choice" },
                     // What may be typed, beside the fields.
-                    "hint": match x.unit { Unit::Percent(_) => "%", Unit::Big => "1.5B, 500M, 20K", _ => "" },
+                    "hint": x.hint(),
                     "choices": x.choices(), "filterOnly": x.src == Src::Server || x.unit == Unit::Choice, "bars": x.src == Src::Bars,
                     "sortable": x.src != Src::Server && x.unit != Unit::Choice,
                 })
@@ -760,23 +774,29 @@ pub fn fields_json() -> Value {
     )
 }
 
-/// What the screener window needs: `{saved: [screen], builtin: [screen], new: screen, fields, groups, universes: [{id, label}]}`
-/// (`watchlists`: the names of the person's lists, each a universe).
+/// What a screen can run on, `[{id, label}]` (`watchlists`: the names of the person's lists, each a universe).
+pub fn universes(watchlists: &[String]) -> Vec<Value> {
+    let mut out = vec![json!({"id": US_STOCKS, "label": "US Stocks"}), json!({"id": US_ETFS, "label": "US ETFs"})];
+    out.extend(crate::baskets::BASKETS.iter().map(|b| json!({"id": b.0, "label": b.1})));
+    out.extend(watchlists.iter().map(|w| json!({"id": format!("{WATCHLIST}{w}"), "label": format!("Watchlist: {w}")})));
+    out
+}
+
+pub fn timeframes() -> Vec<Value> {
+    BAR_TIMEFRAMES.iter().map(|t| json!({"id": t.0, "label": t.1})).collect()
+}
+
+/// The screens and what they can be made of, for AI control: `{saved: [screen], builtin: [screen], universes, timeframes}`.
 pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
-    let mut universes = vec![json!({"id": US_STOCKS, "label": "US Stocks"}), json!({"id": US_ETFS, "label": "US ETFs"})];
-    universes.extend(crate::baskets::BASKETS.iter().map(|b| json!({"id": b.0, "label": b.1})));
-    universes.extend(watchlists.iter().map(|w| json!({"id": format!("{WATCHLIST}{w}"), "label": format!("Watchlist: {w}")})));
     json!({
-        "saved": saved(&map_of(prefs_text)).iter().map(Screen::view).collect::<Vec<_>>(),
+        "saved": saved_in(prefs_text).iter().map(Screen::view).collect::<Vec<_>>(),
         "builtin": builtin().iter().map(Screen::view).collect::<Vec<_>>(),
-        "new": new_screen().view(),
-        "fields": fields_json(), "groups": GROUPS, "universes": universes, "words": ui_words(),
-        "timeframes": BAR_TIMEFRAMES.iter().map(|t| json!({"id": t.0, "label": t.1})).collect::<Vec<_>>(),
+        "universes": universes(watchlists), "timeframes": timeframes(),
     })
 }
 
 /// The bars the technical filters are worked out on (the "Technicals On" choices).
-pub const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
+const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
 
 /// The screener window's words on every platform (Title Case for labels, sentence case for messages); `{name}`, `{n}`
 /// and `{m}` are filled in by the shell.

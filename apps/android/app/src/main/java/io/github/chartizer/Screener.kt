@@ -19,290 +19,211 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.json.JSONArray
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-// The stock screener on the phone (the core's screener.rs): the saved and built-in screens, a screen's matches (tap
-// one to chart it, or send them all to a watchlist) and its editor (universe, filters, sort). The saved screens are
-// prefs.json's "screener.screens" (screenerEdit); a run is the core's screenerRun (Yahoo's screener and quotes).
-// Debug hook: extra popup=screener, with screener=<screen name> for the screen to open.
+// The stock screener on the phone: the saved and built-in screens, a screen's matches (tap one to chart it, or send them
+// all to a watchlist) and its editor (universe, filters, sort). Its state and every rule are the core's
+// (screener_desk.rs): the sheet sends what was done and draws the answer. The saved screens are prefs.json's
+// "screener.screens". Debug hook: extra popup=screener, with screener=<screen name> for the screen to open.
 
-private fun JSONArray?.objects(): List<JSONObject> = this?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
-private fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+private val screenerWords by lazy { call(JSONObject().put("fn", "screenerWords"))?.let { runCatching { JSONObject(it) }.getOrNull() }?.optJSONObject("words") ?: JSONObject() }
+private fun sw(k: String): String = screenerWords.optString(k, k)
 
-/** One filter as typed: bounds as text ("1.5B", "20"), or the choices picked. */
-private data class DraftFilter(val field: String, val min: String = "", val max: String = "", val values: List<String> = emptyList())
+/** The sheet's desk in the core: its last answer, and the steps on it. */
+private class ScreenerDesk(val model: ChartModel, val scope: CoroutineScope) {
+    var page by mutableStateOf(JSONObject())
+        private set
+    /** The matches (an answer leaves them out while they are the same). */
+    var table by mutableStateOf<JSONObject?>(null)
+        private set
 
-private data class Draft(
-    val id: String? = null, val name: String = "", val builtin: Boolean = false, val universe: String = "us_stocks",
-    val sort: String? = null, val desc: Boolean = true, val filters: List<DraftFilter> = emptyList(),
-    /** The bars the technical filters are worked out on: "1h", "1d", "1w", "1q" or "1y". */
-    val timeframe: String = "1d",
-) {
-    /** What the core takes: empty bounds left out. */
-    fun json(): JSONObject {
-        val o = JSONObject().put("name", name.trim()).put("universe", universe).put("timeframe", timeframe).put("desc", desc)
-        if (id != null && !builtin) o.put("id", id)
-        if (sort != null) o.put("sort", sort)
-        val fs = JSONArray()
-        for (f in filters) {
-            val x = JSONObject().put("field", f.field)
-            if (f.min.isNotBlank()) x.put("min", f.min.trim())
-            if (f.max.isNotBlank()) x.put("max", f.max.trim())
-            if (f.values.isNotEmpty()) x.put("values", JSONArray(f.values))
-            fs.put(x)
+    /** A step (screener_desk.rs `act`) and its answer; a run follows in the background. */
+    fun act(op: String, args: JSONObject = JSONObject()) {
+        args.put("fn", "screenerDo").put("op", op)
+        if (op != "min" && op != "max") {
+            args.put("prefs", model.screenPrefsText())
+            args.put("lists", runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull())
         }
-        return o.put("filters", fs)
-    }
-
-    companion object {
-        fun of(s: JSONObject) = Draft(
-            id = s.optString("id").takeIf { it.isNotEmpty() }, name = s.optString("name"), builtin = s.optBoolean("builtin"),
-            universe = s.optString("universe", "us_stocks"), sort = s.optString("sort").takeIf { it.isNotEmpty() }, desc = s.optBoolean("desc", true),
-            timeframe = s.optString("timeframe", "1d"),
-            filters = s.optJSONArray("filters").objects().map { DraftFilter(it.optString("field"), it.optString("minText"), it.optString("maxText"), it.optJSONArray("values").strings()) },
-        )
+        if (table != null) args.put("have", page.optString("tableKey"))
+        val r = call(args)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+        r.optJSONObject("prefs")?.let { p -> p.keys().forEach { k -> model.setRawPref(k, p.get(k).takeIf { it != JSONObject.NULL }) } }
+        r.optJSONObject("listEdit")?.let { model.editList(it) }
+        if (r.isNull("tableKey")) table = null else r.optJSONObject("table")?.let { table = it }
+        page = r
+        if (r.optBoolean("load")) scope.launch {
+            Ci.io { call(JSONObject().put("fn", "screenerRun")) }
+            act("")
+        }
     }
 }
 
-/** The read-only list of the portfolios (watchlist.rs). */
-private val portfoliosId by lazy { call(JSONObject().put("fn", "portfoliosListId"))?.trim('"') ?: "" }
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChart: (String) -> Unit, onDismiss: () -> Unit) {
-    var tick by remember { mutableIntStateOf(0) }
-    val cat = remember(tick, model.watchlistJson) {
-        val names = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects().map { it.optString("name") }
-        call(JSONObject().put("fn", "screener").put("prefs", model.screenPrefsText()).put("watchlists", JSONArray(names)))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-    }
-    val fields = remember(cat) { cat.optJSONArray("fields").objects() }
-    // The screener's words from the core (screener.rs WORDS), {name}, {n} and {m} filled in.
-    fun w(k: String, name: String = "", n: Int = 0, m: Int = 0): String =
-        (cat.optJSONObject("words")?.optString(k)?.ifEmpty { null } ?: k).replace("{name}", name).replace("{n}", "$n").replace("{m}", "$m")
-    fun field(id: String) = fields.firstOrNull { it.optString("id") == id }
-    val saved = cat.optJSONArray("saved").objects()
-    val builtin = cat.optJSONArray("builtin").objects()
-
-    // null: the list of screens; else the screen shown (its matches, or its editor).
-    var draft by remember { mutableStateOf((saved + builtin).firstOrNull { open != null && it.optString("name").equals(open, true) }?.let { Draft.of(it) }) }
+    val scope = rememberCoroutineScope()
+    val desk = remember { ScreenerDesk(model, scope).apply { act("open", JSONObject().put("name", open).put("list", true).put("demo", demo)) } }
+    DisposableEffect(Unit) { onDispose { desk.act("close") } }
+    // A picked screen shows its matches, or its editor.
     var editing by remember { mutableStateOf(false) }
-    var results by remember { mutableStateOf<JSONObject?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var running by remember { mutableStateOf(false) }
-    var runs by remember { mutableIntStateOf(0) }
-    val red = moveColor(-1)
-    val green = moveColor(1)
+    val p = desk.page
+    val ed = p.optJSONObject("editor")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-
-    // The matches follow the screen: a run per change of what is shown (not while its filters are being typed).
-    LaunchedEffect(runs, draft?.id, draft == null) {
-        val d = draft ?: return@LaunchedEffect
-        if (editing) return@LaunchedEffect
-        running = true; message = null
-        val req = JSONObject().put("fn", "screenerRun").put("screen", d.json()).put("demo", demo)
-        if (d.universe.startsWith("watchlist:", true)) {
-            val name = d.universe.substring("watchlist:".length).trim()
-            val list = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects().firstOrNull { it.optString("name").equals(name, true) }
-            req.put("symbols", list?.optJSONArray("symbols") ?: JSONArray())
-        }
-        val r = Ci.io { call(req) }?.let { runCatching { JSONObject(it) }.getOrNull() }
-        running = false
-        if (r?.optJSONArray("rows") != null) results = r
-        else { results = null; message = r?.optString("error")?.takeIf { it.isNotEmpty() } ?: w("runFailed") }
-    }
-
-    fun save(d: Draft) {
-        var name = d.name.trim()
-        // A built-in screen saved as yours keeps the built-in one apart.
-        if (d.builtin && builtin.any { it.optString("name").equals(name, true) }) name = w("copyName", name)
-        val err = model.screenEdit(JSONObject().put("op", "save").put("screen", d.copy(name = name).json()))
-        if (err != null) { message = err; return }
-        message = null
-        tick++
-        // The saved one, with the id the core gave it.
-        val now = call(JSONObject().put("fn", "screener").put("prefs", model.screenPrefsText()).put("watchlists", JSONArray()))?.let { runCatching { JSONObject(it) }.getOrNull() }
-        draft = now?.optJSONArray("saved").objects().firstOrNull { it.optString("name").equals(name, true) }?.let { Draft.of(it) } ?: d.copy(name = name, builtin = false)
-        editing = false
-        runs++
-    }
-
-    /** The matches into a list (a new one named after the screen without `id`), which then shows. */
-    fun addMatches(id: String?) {
-        val syms = results?.optJSONArray("symbols").strings()
-        if (syms.isEmpty()) return
-        // The core adds them (watchlist.rs `add_matches`), to a new list named after the screen without `id`.
-        val op = JSONObject().put("op", "addMatches").put("symbols", JSONArray(syms)).put("list", id).put("name", draft?.name).put("id", model.newId())
-        val lists = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull()
-        val said = call(JSONObject().put("fn", "screenerAddText").put("lists", lists).put("op", op))
-        model.editList(op)
-        message = said?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }
-    }
-
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val d = draft
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (d != null) IconButton(onClick = { if (editing && results != null) { editing = false; runs++ } else { draft = null; editing = false; results = null; message = null } }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, w("back")) }
-                Text(if (d == null) w("screener") else d.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (d == null) IconButton(onClick = { draft = Draft.of(cat.optJSONObject("new") ?: JSONObject()).copy(name = w("newScreen")); editing = true; results = null; message = null }) { Icon(Icons.Filled.Add, w("newScreen")) }
+                if (ed != null) IconButton(onClick = { if (editing && desk.table != null) { editing = false; desk.act("run") } else { editing = false; desk.act("list") } }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, sw("back")) }
+                Text(if (ed == null) sw("screener") else p.optString("title"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (ed == null) IconButton(onClick = { editing = true; desk.act("new") }) { Icon(Icons.Filled.Add, sw("newScreen")) }
                 else if (!editing) {
                     var listMenu by remember { mutableStateOf(false) }
                     Box {
-                        IconButton(onClick = { listMenu = true }, enabled = (results?.optInt("count") ?: 0) > 0) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, w("addToWatchlist")) }
+                        IconButton(onClick = { listMenu = true }, enabled = p.optBoolean("canAdd")) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, sw("addToWatchlist")) }
                         DropdownMenu(listMenu, { listMenu = false }) {
-                            DropdownMenuItem(text = { Text(w("newWatchlist", d.name.trim().ifEmpty { w("listName") })) }, onClick = { listMenu = false; addMatches(null) })
-                            HorizontalDivider()
-                            for (l in runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects()) {
-                                if (l.optString("id") == portfoliosId) continue
-                                DropdownMenuItem(text = { Text(l.optString("name")) }, onClick = { listMenu = false; addMatches(l.optString("id")) })
+                            for (l in p.optJSONArray("addTo").objects()) {
+                                DropdownMenuItem(text = { Text(l.optString("label")) }, onClick = { listMenu = false; desk.act("addMatches", JSONObject().put("list", l.get("id"))) })
+                                if (l.isNull("id")) HorizontalDivider()
                             }
                         }
                     }
-                    IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Tune, w("edit")) }
+                    IconButton(onClick = { editing = true }) { Icon(Icons.Filled.Tune, sw("edit")) }
                 }
             }
-            message?.let { Text(it, color = if (results == null) red else dim, fontSize = 13.sp) }
-
-            if (d == null) {
-                // The screens: yours, then the built-in ones.
-                for ((title, list) in listOf(w("myScreens") to saved, w("builtIn") to builtin)) {
-                    if (list.isEmpty()) continue
-                    Text(title, style = MaterialTheme.typography.titleSmall, color = dim)
-                    for (s in list) ListItem(
-                        headlineContent = { Text(s.optString("name"), fontWeight = FontWeight.SemiBold) },
-                        supportingContent = { Text(s.optString("summary"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.clickable { draft = Draft.of(s); editing = false; results = null; message = null; runs++ },
-                    )
-                }
-                if (saved.isNotEmpty()) {
-                    var confirm by remember { mutableStateOf(false) }
-                    TextButton(onClick = { confirm = true }) { Text(w("reset")) }
-                    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-                        title = { Text(w("resetTitle")) }, text = { Text(w("resetBody")) },
-                        confirmButton = { TextButton(onClick = { confirm = false; message = model.screenEdit(JSONObject().put("op", "reset")); tick++ }) { Text(w("resetButton")) } },
-                        dismissButton = { TextButton(onClick = { confirm = false }) { Text(w("cancel")) } })
-                }
-                return@Column
-            }
-
-            if (editing) {
-                // A field's name follows the screen's timeframe ("50-week average" on a weekly screen).
-                fun name(f: JSONObject): String = f.optJSONObject("labels")?.optString(d.timeframe)?.ifEmpty { null } ?: f.optString("label")
-                OutlinedTextField(d.name, { draft = d.copy(name = it) }, label = { Text(w("name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                val universes = cat.optJSONArray("universes").objects()
-                var uniMenu by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(onClick = { uniMenu = true }) { Text("${w("universe")}: ${universes.firstOrNull { it.optString("id").equals(d.universe, true) }?.optString("label") ?: d.universe}") }
-                    DropdownMenu(uniMenu, { uniMenu = false }) {
-                        for (u in universes) DropdownMenuItem(text = { Text(u.optString("label")) }, leadingIcon = { CheckMark(u.optString("id").equals(d.universe, true)) }, onClick = { uniMenu = false; draft = d.copy(universe = u.optString("id")) })
-                    }
-                }
-                // The bars the moving-average, RSI, ADR and ATR filters are worked out on (the 50-day average is the 50-week one on Weekly).
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    val frames = cat.optJSONArray("timeframes").objects().map { it.optString("id") to it.optString("label") }
-                    frames.forEachIndexed { i, (id, title) ->
-                        SegmentedButton(selected = d.timeframe == id, onClick = { draft = d.copy(timeframe = id) }, shape = SegmentedButtonDefaults.itemShape(i, frames.size)) { Text(title, fontSize = 12.sp) }
-                    }
-                }
-                Text(w("filters"), style = MaterialTheme.typography.titleMedium)
-                if (d.filters.isEmpty()) Text(w("noFilters"), fontSize = 13.sp, color = dim)
-                d.filters.forEachIndexed { i, f ->
-                    val fd = field(f.field)
-                    fun set(n: DraftFilter) { draft = d.copy(filters = d.filters.toMutableList().also { it[i] = n }) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(fd?.let { name(it) } ?: f.field, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { draft = d.copy(filters = d.filters.filterIndexed { k, _ -> k != i }) }) { Icon(Icons.Filled.Close, w("removeFilter")) }
-                    }
-                    if (fd?.optString("unit") == "choice") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (c in fd?.optJSONArray("choices").strings())
-                                FilterChip(selected = c in f.values, onClick = { set(f.copy(values = if (c in f.values) f.values - c else f.values + c)) }, label = { Text(c, fontSize = 12.sp) })
-                        }
-                    } else {
-                        val hint = fd?.optString("hint").orEmpty().let { if (it.isEmpty()) "" else " ($it)" }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(f.min, { set(f.copy(min = it)) }, label = { Text(w("min") + hint) }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(f.max, { set(f.copy(max = it)) }, label = { Text(w("max") + hint) }, singleLine = true, modifier = Modifier.weight(1f),
-                                keyboardActions = KeyboardActions(onDone = { editing = false; runs++ }))
-                        }
-                    }
-                }
-                var addMenu by remember { mutableStateOf(false) }
-                var group by remember { mutableStateOf<String?>(null) }
-                Box {
-                    OutlinedButton(onClick = { addMenu = true; group = null }) { Text(w("addFilter")) }
-                    DropdownMenu(addMenu, { addMenu = false }) {
-                        val used = d.filters.map { it.field }
-                        val g = group
-                        if (g == null) for (name in cat.optJSONArray("groups").strings()) {
-                            if (fields.none { it.optString("group") == name && it.optString("id") !in used }) continue
-                            DropdownMenuItem(text = { Text(name) }, onClick = { group = name })
-                        } else for (f in fields.filter { it.optString("group") == g && it.optString("id") !in used })
-                            DropdownMenuItem(text = { Text(name(f)) }, onClick = { addMenu = false; draft = d.copy(filters = d.filters + DraftFilter(f.optString("id"))) })
-                    }
-                }
-                val sortable = fields.filter { it.optBoolean("sortable") }
-                var sortMenu by remember { mutableStateOf(false) }
-                // A flow row: a long field name pushes the order chip onto its own line instead of crushing it.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
-                    Box {
-                        OutlinedButton(onClick = { sortMenu = true }) { Text("${w("sortBy")}: ${sortable.firstOrNull { it.optString("id") == d.sort }?.let { name(it) } ?: "the first filter"}") }
-                        DropdownMenu(sortMenu, { sortMenu = false }) {
-                            for (f in sortable) DropdownMenuItem(text = { Text(name(f)) }, leadingIcon = { CheckMark(f.optString("id") == d.sort) }, onClick = { sortMenu = false; draft = d.copy(sort = f.optString("id")) })
-                        }
-                    }
-                    FilterChip(selected = d.desc, onClick = { draft = d.copy(desc = !d.desc) }, label = { Text(if (d.desc) w("highest") else w("lowest")) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { editing = false; runs++ }) { Text(w("runShort")) }
-                    OutlinedButton(onClick = { save(d) }) { Text(if (d.id != null && !d.builtin) w("save") else w("saveNew")) }
-                    if (d.id != null && !d.builtin) {
-                        var confirm by remember { mutableStateOf(false) }
-                        OutlinedButton(onClick = { confirm = true }) { Text(w("delete")) }
-                        if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-                            title = { Text(w("deleteTitle", d.name)) },
-                            confirmButton = { TextButton(onClick = {
-                                confirm = false
-                                message = model.screenEdit(JSONObject().put("op", "delete").put("id", d.id))
-                                tick++; draft = null; editing = false; results = null
-                            }) { Text(w("deleteButton")) } },
-                            dismissButton = { TextButton(onClick = { confirm = false }) { Text(w("cancel")) } })
-                    }
-                }
-                return@Column
-            }
-
-            // The matches: the symbol and name, then the screen's first columns (the sort column among them).
-            val r = results
-            if (running) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text(w("screening"), color = dim) }; return@Column }
-            if (r == null) return@Column
-            val cols = r.optJSONArray("columns").objects()
-            val sortAt = cols.indexOfFirst { it.optString("id") == r.optString("sort") }
-            val shown = (listOf(0, 1) + listOfNotNull(sortAt.takeIf { it > 1 })).filter { it < cols.size }.distinct().take(3)
-            val rows = r.optJSONArray("rows").objects()
-            val matched = r.optInt("matched", rows.size)
-            val notes = r.optJSONArray("notes").strings().joinToString("  ")
-            Text((if (rows.isEmpty()) w("empty") + ". " + w("emptyBody") else if (matched > rows.size) w("matchesOf", n = rows.size, m = matched) else if (rows.size == 1) w("match") else w("matches", n = rows.size)) + if (notes.isNotEmpty()) "  $notes" else "", fontSize = 12.sp, color = dim)
-            Row {
-                Text(w("symbol"), Modifier.weight(1.6f), fontSize = 11.sp, color = dim)
-                for (c in shown) Text(cols[c].optString("label"), Modifier.weight(1f), fontSize = 11.sp, color = dim, textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
-            }
-            for (row in rows) {
-                val cells = row.optJSONArray("cells").strings()
-                val tones = row.optJSONArray("tones")
-                Row(Modifier.fillMaxWidth().clickable { onChart(row.optString("symbol")) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1.6f)) {
-                        Text(row.optString("symbol"), fontWeight = FontWeight.SemiBold)
-                        Text(row.optString("name"), fontSize = 11.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    for (c in shown) {
-                        val tone = tones?.optInt(c) ?: 0
-                        Text(cells.getOrElse(c) { "" }, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1,
-                            color = if (tone > 0) green else if (tone < 0) red else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
+            val error = p.optString("error")
+            if (error.isNotEmpty()) Text(error, color = moveColor(-1), fontSize = 13.sp)
+            else p.optString("note").takeIf { it.isNotEmpty() }?.let { Text(it, color = dim, fontSize = 13.sp) }
+            when {
+                ed == null -> Screens(p, desk::act)
+                editing -> Editor(p, ed, desk::act) { editing = false; desk.act(it) }
+                else -> Matches(p, desk.table, onChart)
             }
         }
     }
+}
+
+private typealias ScreenerAct = (op: String, args: JSONObject) -> Unit
+
+/** A button that asks first. */
+@Composable
+private fun Asks(label: String, title: String, body: String?, yes: String, go: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { confirm = true }) { Text(label) }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text(title) }, text = body?.let { { Text(it) } },
+        confirmButton = { TextButton(onClick = { confirm = false; go() }) { Text(yes) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(sw("cancel")) } })
+}
+
+/** The screens: yours, then the built-in ones. */
+@Composable
+private fun ColumnScope.Screens(p: JSONObject, act: ScreenerAct) {
+    for (g in p.optJSONArray("sections").objects()) {
+        Text(g.optString("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (s in g.optJSONArray("screens").objects()) ListItem(
+            headlineContent = { Text(s.optString("name"), fontWeight = FontWeight.SemiBold) },
+            supportingContent = { Text(s.optString("summary"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            modifier = Modifier.clickable { act("pick", JSONObject().put("id", s.optString("id"))) },
+        )
+    }
+    if (p.optBoolean("canReset")) Asks(sw("reset"), sw("resetTitle"), sw("resetBody"), sw("resetButton")) { act("reset", JSONObject().put("list", true)) }
+}
+
+/** One of `[{id, label}]`, as a button with a menu. */
+@Composable
+private fun Pick(title: String, items: List<JSONObject>, now: String, set: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { menu = true }) { Text("$title: ${items.firstOrNull { it.optString("id") == now }?.optString("label") ?: now}") }
+        DropdownMenu(menu, { menu = false }) {
+            for (u in items) DropdownMenuItem(text = { Text(u.optString("label")) }, leadingIcon = { CheckMark(u.optString("id") == now) }, onClick = { menu = false; set(u.optString("id")) })
+        }
+    }
+}
+
+/** The screen's name, universe, filters and sort; `done` leaves for the matches with a step (a run, a save). */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun Editor(p: JSONObject, ed: JSONObject, act: ScreenerAct, done: (String) -> Unit) {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    fun set(k: String, v: Any) = act("set", JSONObject().put(k, v))
+    OutlinedTextField(p.optString("name"), { set("name", it) }, label = { Text(sw("name")) }, placeholder = { Text(p.optString("title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Pick(sw("universe"), ed.optJSONArray("universes").objects(), ed.optString("universe")) { set("universe", it) }
+    // The bars the moving-average, RSI, ADR and ATR filters are worked out on (the 50-day average is the 50-week one on Weekly).
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        val frames = ed.optJSONArray("timeframes").objects()
+        frames.forEachIndexed { i, t ->
+            SegmentedButton(selected = ed.optString("timeframe") == t.optString("id"), onClick = { set("timeframe", t.optString("id")) }, shape = SegmentedButtonDefaults.itemShape(i, frames.size)) { Text(t.optString("label"), fontSize = 12.sp) }
+        }
+    }
+    Text(sw("filters"), style = MaterialTheme.typography.titleMedium)
+    val filters = ed.optJSONArray("filters").objects()
+    if (filters.isEmpty()) Text(sw("noFilters"), fontSize = 13.sp, color = dim)
+    filters.forEachIndexed { i, f ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(f.optString("label"), fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            IconButton(onClick = { act("removeFilter", JSONObject().put("i", i)) }) { Icon(Icons.Filled.Close, sw("removeFilter")) }
+        }
+        if (f.optBoolean("choice")) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (c in f.optJSONArray("choices").objects()) {
+                val on = c.optBoolean("on")
+                FilterChip(selected = on, onClick = { act("choice", JSONObject().put("i", i).put("v", c.optString("label")).put("on", !on)) }, label = { Text(c.optString("label"), fontSize = 12.sp) })
+            }
+        }
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (k in listOf("min", "max")) OutlinedTextField(f.optString(k), { act(k, JSONObject().put("i", i).put("v", it)) }, label = { Text(f.optString(k + "Label")) }, singleLine = true,
+                modifier = Modifier.weight(1f), keyboardActions = KeyboardActions(onDone = { done("run") }))
+        }
+    }
+    var addMenu by remember { mutableStateOf(false) }
+    var group by remember { mutableStateOf<String?>(null) }
+    Box {
+        OutlinedButton(onClick = { addMenu = true; group = null }) { Text(sw("addFilter")) }
+        DropdownMenu(addMenu, { addMenu = false }) {
+            val groups = ed.optJSONArray("addFilter").objects()
+            val g = groups.firstOrNull { it.optString("title") == group }
+            if (g == null) for (x in groups) DropdownMenuItem(text = { Text(x.optString("title")) }, onClick = { group = x.optString("title") })
+            else for (f in g.optJSONArray("fields").objects()) DropdownMenuItem(text = { Text(f.optString("label")) }, onClick = { addMenu = false; act("addFilter", JSONObject().put("id", f.optString("id"))) })
+        }
+    }
+    // A flow row: a long field name pushes the order chip onto its own line instead of crushing it.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+        Pick(sw("sortBy"), ed.optJSONArray("sorts").objects(), ed.optString("sort")) { set("sort", it) }
+        val desc = ed.optBoolean("desc")
+        FilterChip(selected = desc, onClick = { set("desc", !desc) }, label = { Text(sw(if (desc) "highest" else "lowest")) })
+    }
+    val saved = p.optBoolean("saved")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { done("run") }) { Text(sw("runShort")) }
+        OutlinedButton(onClick = { act("save", JSONObject()) }) { Text(sw(if (saved) "save" else "saveNew")) }
+        if (saved) Asks(sw("delete"), p.optString("deleteTitle"), null, sw("deleteButton")) { act("delete", JSONObject().put("list", true)) }
+    }
+}
+
+/** The matches: the symbol and name, then the columns the core gives a phone. */
+@Composable
+private fun ColumnScope.Matches(p: JSONObject, table: JSONObject?, onChart: (String) -> Unit) {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val end = androidx.compose.ui.text.style.TextAlign.End
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (p.optBoolean("running")) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        Text(p.optString("status"), color = dim, fontSize = 13.sp)
+    }
+    if (table == null) return
+    val rows = table.optJSONArray("rows").objects()
+    if (rows.isEmpty()) { Text(sw("emptyBody"), color = dim); return }
+    val cols = table.optJSONArray("columns").objects()
+    val shown = table.optJSONArray("compact")?.let { a -> List(a.length()) { a.getInt(it) } } ?: emptyList()
+    Row {
+        Text(sw("symbol"), Modifier.weight(1.6f), fontSize = 11.sp, color = dim)
+        for (c in shown) Text(cols[c].optString("label"), Modifier.weight(1f), fontSize = 11.sp, color = dim, textAlign = end, maxLines = 1)
+    }
+    for (row in rows) Row(Modifier.fillMaxWidth().clickable(onClickLabel = row.optString("chartHelp")) { onChart(row.optString("symbol")) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1.6f)) {
+            Text(row.optString("symbol"), fontWeight = FontWeight.SemiBold)
+            Text(row.optString("name"), fontSize = 11.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        for (c in shown) Text(row.optJSONArray("cells")?.optString(c) ?: "", Modifier.weight(1f), textAlign = end, maxLines = 1, color = moveColor(row.optJSONArray("tones")?.optInt(c) ?: 0, MaterialTheme.colorScheme.onSurface))
+    }
+    p.optString("notes").takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 11.sp, color = dim) }
 }

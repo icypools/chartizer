@@ -49,14 +49,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     // The person's lists as the shell holds them (the Mac's text, or the other shells' file).
     let wl_text = ctx.changes.get("watchlists").and_then(Value::as_str).or_else(|| ctx.state["watchlists"].as_str()).unwrap_or("");
     let lists = chartizer_core::watchlist::parse_swift(wl_text).map(|x| x.0).or_else(|| WatchlistFile::parse(wl_text).map(|f| f.watchlists)).unwrap_or_default();
-    let view = |text: &str| {
-        let mut v = sc::view(text, &lists.iter().map(|w| w.name.clone()).collect::<Vec<_>>());
-        if let Some(o) = v.as_object_mut() {
-            o.remove("fields");
-            o.remove("groups");
-        }
-        v
-    };
+    let view = |text: &str| sc::view(text, &lists.iter().map(|w| w.name.clone()).collect::<Vec<_>>());
     let op = match name {
         "list_screens" => return Ok(view(&text)),
         "list_screen_fields" => return Ok(json!({"fields": sc::fields_json(), "groups": sc::GROUPS})),

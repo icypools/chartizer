@@ -150,21 +150,10 @@ pub(crate) fn user_write(p: impl AsRef<std::path::Path>, text: impl AsRef<str>) 
     let _ = chartizer_core::userfile::save(p.as_ref(), text.as_ref());
 }
 
-pub(crate) fn random_bytes() -> [u8; 16] {
-    use std::hash::{BuildHasher, Hasher};
-    let mut out = [0u8; 16];
-    for (k, chunk) in out.chunks_mut(8).enumerate() {
-        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-        h.write_u64(k as u64 ^ std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0));
-        chunk.copy_from_slice(&h.finish().to_le_bytes());
-    }
-    out
-}
-
 fn load_lists() -> WatchlistFile {
     let p = config_dir().join("watchlists.json");
     crate::user_read(&p).and_then(|s| WatchlistFile::parse(&s)).unwrap_or_else(|| {
-        let id = watchlist::uuid_from(random_bytes());
+        let id = watchlist::new_id();
         WatchlistFile { version: 1, watchlists: watchlist::defaults(id.clone()), selected_list_id: Some(id) }
     })
 }
