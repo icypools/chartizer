@@ -98,7 +98,7 @@ extension Store {
     func add(_ raw: String, toList id: UUID, section: String?) {
         let before = watchlists
         applyListEdit(["op": "addToList", "raw": raw, "list": id.uuidString, "section": section ?? NSNull()])
-        if watchlists != before { Task { await refreshQuotes() } }
+        if watchlists != before { showLive() }
     }
 }
 

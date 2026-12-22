@@ -130,7 +130,7 @@ struct WatchlistsTab: View {
                                            description: Text("Find a symbol in Search, then add it to \(store.currentList?.name ?? "this list")."))
                 }
             }
-            .refreshable { await store.refreshQuotes() }
+            .refreshable { store.refreshQuotes() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { menuItems }
             .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store).presentationDetents([.medium, .large]) }

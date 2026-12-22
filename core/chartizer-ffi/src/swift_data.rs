@@ -73,11 +73,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let (n, b) = chartizer_data::cache::clear();
             Ok(json!({ "files": n, "bytes": b }))
         }
-        // A Yahoo API answer through the crumb session (the options chain's v7 call), as the bytes fetched.
-        "yahooCrumbData" => Ok(match chartizer_data::yahoo_crumb_bytes(st(&v["url"])) {
-            Ok(b) => json!({ "body": B64.encode(b) }),
-            Err(e) => json!({ "failed": e.to_string() }),
-        }),
         // RoutedProvider's plain symbols, formulas and portfolios (router.rs): `{"symbol", "interval", "eth", "brokers",
         // "tz", "currencies": {symbol: currency}, "prefs": {"crypto.feeds", "index.feeds"}}` → `{"bars"} | {"failed"}`,
         // with the notes and the broker hub's state.
@@ -116,9 +111,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "routeQuotes" => {
             let (r, mut notes) = route_setup(&v);
             let q = chartizer_data::router::quotes(&symbols(&v), r, route_tz(&v), &mut notes);
-            let out = json!({ "quotes": q.iter().map(|(s, q)| (s.clone(), json!({ "price": hex(q.price), "prev": hex(q.previous_close),
-                "ext": q.ext.map(hex), "extLabel": q.ext_label, "time": q.time.map(hex), "extTime": q.ext_time.map(hex),
-                "session": q.session }))).collect::<Map<_, _>>() });
+            let out = json!({ "quotes": q.iter().map(|(s, q)| (s.clone(), quote_json(q))).collect::<Map<_, _>>() });
             Ok(route_reply(out, notes, r))
         }
         // Symbol search's requests (searchSymbols): `{"continuous": b64 | null, "yahoo": b64 | null, "fred": [hit]}`
@@ -139,11 +132,16 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "c": chartizer_data::curve_contract(sym, month, now).map(|c| json!({
                 "last": hex(c.last), "closes": c.closes.iter().map(|(t, x)| json!([hex(*t), hex(*x)])).collect::<Vec<_>>() })) }))
         }
-        // Deribit's option book summary for a currency (`{"result": rows}`, kept 30 seconds).
-        "deribitBook" => Ok(match chartizer_data::deribit_rows(st(&v["cur"])) {
-            Ok(rows) => json!({ "body": B64.encode(json!({ "result": rows }).to_string()) }),
-            Err(e) => json!({ "failed": e.to_string() }),
-        }),
+        // `{"symbol", "expiry"?, "reload"?, "brokers", "prefs"}` → `{"chain"}` (priced), `{"futures": {spot, iv, rate,
+        // multiplier}}` for a future (no free chain: its legs are priced by the model), or `{"failed"}`.
+        "optLoad" => {
+            let (r, notes) = route_setup(&v);
+            let sym = st(&v["symbol"]);
+            if v["reload"].as_bool() == Some(true) {
+                chartizer_data::forget_options(sym);
+            }
+            Ok(route_reply(crate::swift_options::load(sym, crate::swift_call::num(&v["expiry"]).ok()), notes, r))
+        }
         _ => return crate::swift_crypto::dispatch(f, v),
     })
 }
@@ -202,6 +200,11 @@ pub extern "C" fn cz_http_reply(slot: *mut c_void, status: i32, body: *const u8,
 
 /// A routed call's settings: the feed picks from prefs.json (as the shell holds them) loaded, the chart's ETH setting,
 /// brokers first or not.
+pub(crate) fn quote_json(q: &chartizer_data::Quote) -> Value {
+    json!({ "price": hex(q.price), "prev": hex(q.previous_close), "ext": q.ext.map(hex), "extLabel": q.ext_label, "time": q.time.map(hex),
+        "extTime": q.ext_time.map(hex), "session": q.session })
+}
+
 pub(crate) fn route_setup(v: &Value) -> (chartizer_data::router::Route, chartizer_data::router::Notes) {
     let brokers = v["brokers"].as_bool().unwrap_or(false);
     if let Some(p) = v.get("prefs").filter(|p| p.is_object()) {

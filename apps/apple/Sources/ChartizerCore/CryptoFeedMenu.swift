@@ -9,7 +9,7 @@ extension Store {
         BarCache.shared.remove(symbol: symbol)
         BarCache.shared.remove(symbol: symbol.uppercased())
         cryptoFeedVersion += 1
-        updateCryptoSubscriptions()
+        showLive()
         Task { await reloadAll() }
     }
 }

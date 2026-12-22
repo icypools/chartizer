@@ -62,15 +62,6 @@ actor FinancialsProvider {
     /// Loads under way, by Yahoo symbol: a chart opening and its window asking at once share one.
     private var inflight: [String: Task<Financials, Error>] = [:]
 
-    /// A Yahoo API answer fetched in chartizer-data's crumb session (yahoo_crumb_bytes), as the bytes it came as.
-    /// Also used by the options chain.
-    func yahooData(_ comps: URLComponents) async throws -> Data {
-        guard let url = comps.url else { throw DataError.badResponse("Unexpected request") }
-        let r = try await RustData.call("yahooCrumbData", ["url": url.absoluteString])
-        guard let b = (r["body"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw DataError.badResponse("Unexpected response") }
-        return b
-    }
-
     /// The financials last loaded, from the core's disk copy (no network): the window shows them at once while
     /// `load` refreshes. Nil without one.
     func cached(_ raw: String) async -> Financials? {

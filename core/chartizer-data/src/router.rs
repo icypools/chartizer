@@ -30,7 +30,7 @@ pub struct Notes {
 }
 
 impl Notes {
-    fn extend(&mut self, o: Notes) {
+    pub fn extend(&mut self, o: Notes) {
         self.currencies.extend(o.currencies);
         self.names.extend(o.names);
         self.crypto.extend(o.crypto);

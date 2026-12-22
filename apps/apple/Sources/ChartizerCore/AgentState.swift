@@ -278,7 +278,7 @@ extension Store {
                 BarCache.shared.remove(symbol: sym)
             }
             cryptoFeedVersion += 1
-            updateCryptoSubscriptions()
+            showLive()
         }
         if s.cryptoFeeds != LocalPrefs.shared.stringMap("crypto.feeds") {
             let f = s.cryptoFeeds
@@ -287,7 +287,7 @@ extension Store {
                 BarCache.shared.remove(symbol: sym)
             }
             cryptoFeedVersion += 1
-            updateCryptoSubscriptions()
+            showLive()
             Task { await reloadAll() }
         }
         let off = Set(s.brokersOff)

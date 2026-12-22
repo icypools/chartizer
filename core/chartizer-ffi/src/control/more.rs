@@ -1691,9 +1691,7 @@ fn add_leg(b: &mut Builder, d: &Value) -> Result<(), String> {
 /// (Store.loadOptionChain).
 fn start(sym: &str, expiry: Option<&str>, demo: bool) -> Result<Builder, String> {
     use chartizer_core::option_chain::OptionVenue;
-    let t = now();
-    let at = chartizer_core::futures::Now::new(t, chrono_tz::America::New_York);
-    if !demo && matches!(OptionVenue::of(sym, at), OptionVenue::Futures(_)) {
+    if !demo && matches!(chartizer_data::option_venue(sym), OptionVenue::Futures(_)) {
         let (strategy, spot, default_iv) = chartizer_data::futures_options_base(sym)?;
         return Ok(Builder { strategy, spot, days_forward: 0.0, iv_shift: 0.0, chain: None, default_iv });
     }

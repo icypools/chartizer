@@ -210,6 +210,8 @@ pub struct Session {
     /// The latest quote of a symbol (the shell's live quote: the stream's on Linux, Windows and Android, the Store's
     /// on the Mac and iPhone): what the extended-hours price line reads. Used only while it is the chart's symbol.
     pub live_quote: Option<(String, crate::symbols::LiveQuote)>,
+    /// The bars (`bars_key`) and the stream's traded size when `apply_live` last ran.
+    live_traded: (String, f64),
     /// A quote set by a debug hook (`demoExtended`), kept over the live one.
     pub quote_pinned: bool,
 }
@@ -282,6 +284,7 @@ impl Session {
             scale_drag: None,
             bars_for: String::new(),
             live_quote: None,
+            live_traded: Default::default(),
             quote_pinned: false,
         }
     }
@@ -540,7 +543,7 @@ impl Session {
         // Newer bars for the chart already shown (same symbol and timeframe) keep its view: the candle width, the
         // right edge's place counted from the latest bar, the hand-set price range. A new symbol or timeframe opens at
         // home.
-        let key = format!("{}|{}", self.symbol, self.interval.name());
+        let key = self.bars_key();
         if self.bars_for == key {
             let n = self.chart.bars.len();
             self.chart.right_offset = crate::viewport::clamp_offset(self.chart.right_offset, self.chart.visible_count, n);
@@ -548,6 +551,7 @@ impl Session {
             self.reset_view();
         }
         self.bars_for = key;
+        self.live_traded = Default::default();
         self.recompute();
     }
 
@@ -2061,6 +2065,11 @@ impl Session {
         self.chart.layers = self.resolved_layers();
     }
 
+    /// The symbol and timeframe bars belong to.
+    fn bars_key(&self) -> String {
+        format!("{}|{}", self.symbol, self.interval.name())
+    }
+
     pub(crate) fn extras_key(&self) -> String {
         format!("{}|{}|{}", self.symbol, self.interval.name(), self.prefs.extended_hours)
     }
@@ -2370,16 +2379,21 @@ impl Session {
     }
 
     /// Moves the chart's newest bar with its live quote, or starts the next bar (live.rs: never into an ended bar).
+    /// `traded`: the size traded on the symbol's stream so far; what came since the last call goes into the bar.
     /// Returns whether the bars changed. The Linux, Windows and Android shells' charts tick through here; the Mac and
     /// iPhone keep their bars in the Store and ask `liveStep`.
-    pub fn apply_live(&mut self, now: f64, rules: crate::live::Rules) -> bool {
+    pub fn apply_live(&mut self, now: f64, rules: crate::live::Rules, traded: f64) -> bool {
+        let key = self.bars_key();
+        let seen = std::mem::replace(&mut self.live_traded, (key, traded));
         let Some((sym, q)) = self.live_quote.clone() else { return false };
-        if self.quote_pinned || !sym.eq_ignore_ascii_case(self.symbol.trim()) || self.bars_for != self.extras_key() {
+        if self.quote_pinned || !sym.eq_ignore_ascii_case(self.symbol.trim()) || self.bars_for != self.live_traded.0 {
             return false;
         }
         let tz = crate::timezones::exchange_zone(&self.symbol);
         let n = self.chart.bars.len();
-        if !crate::live::apply(&mut self.chart.bars, self.interval, tz, &q, now, 0.0, rules) {
+        // Bars just loaded hold the volume until now.
+        let volume = if seen.0 == self.live_traded.0 { (traded - seen.1).max(0.0) } else { 0.0 };
+        if !crate::live::apply(&mut self.chart.bars, self.interval, tz, &q, now, volume, rules) {
             return false;
         }
         if self.chart.bars.len() != n {

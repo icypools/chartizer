@@ -1,9 +1,13 @@
-//! Live watchlist quotes (CryptoStream.swift and Store.refreshQuotes): crypto trades over each exchange's free public
+//! Live quotes on every platform: crypto trades over each exchange's free public
 //! websocket (Coinbase, Kraken, Binance's public data mirror, OKX), one connection per venue carrying every pair the
 //! shell asked for; everything else polled (every 5 s while the app is active, 30 s in the background), and streamed
 //! pairs re-polled every 5 minutes for their 00:00 UTC baseline or when they go quiet for a minute. Prices pass the
 //! Mac's bad-tick guard. Each price change marks a tick flash (green up, red down, at most 4 per second per symbol)
 //! that the shell reads with `poll` and shows as a background flash on the row.
+//!
+//! The sockets: `Link` holds every rule (what to subscribe, pings, silence, reconnecting); a transport only carries it
+//! out. That is tungstenite on Linux, Windows and Android (`venue_thread`), and the app's own on Apple (`set_sockets`:
+//! URLSession, so the Mac and iPhone slices need no TLS stack of their own).
 //!
 //! The shells call `set_symbols` with what they show (watchlist, chart, compares, grid) and whether the window is
 //! visible, then `wait` on a background thread: it returns `poll`'s answer as soon as something changed (a price, a
@@ -72,6 +76,123 @@ pub fn subscribe_messages(v: Venue, ids: &[String], on: bool, next_id: &mut u64)
             .to_string()
         })
         .collect()
+}
+
+/// What a venue's connection has to do next, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Open a new socket (the one before, if any, is gone); `u64`: its number, told back with what it hears.
+    Open(&'static str, u64),
+    Send(String),
+    /// A websocket ping frame (its pong counts as `heard`).
+    Ping,
+    Close,
+}
+
+/// One venue's connection, without the socket: connects while it has markets, follows the wanted set, pings, drops a
+/// silent socket and reconnects with backoff. Times are wall-clock seconds, so a device that slept sees the silence.
+pub struct Link {
+    venue: Venue,
+    open: bool,
+    /// The number of the latest socket: news from an earlier one is ignored.
+    id: u64,
+    subscribed: HashSet<String>,
+    last_msg: f64,
+    last_ping: f64,
+    backoff: f64,
+    retry_at: f64,
+    next_id: u64,
+}
+
+impl Link {
+    /// Thin markets can go quiet for minutes: liveness comes from pings, not from trades.
+    const PING_SECS: f64 = 15.0;
+    const SILENT_SECS: f64 = 40.0;
+    const MAX_BACKOFF: f64 = 30.0;
+
+    pub fn new(venue: Venue) -> Link {
+        Link { venue, open: false, id: 0, subscribed: HashSet::new(), last_msg: 0.0, last_ping: 0.0, backoff: 1.0, retry_at: 0.0, next_id: 1 }
+    }
+
+    /// What to do now for the markets wanted, and when to ask again (None: when the markets change).
+    pub fn step(&mut self, want: &HashSet<String>, now: f64) -> (Vec<Act>, Option<f64>) {
+        let mut acts = vec![];
+        if want.is_empty() {
+            if self.open {
+                acts.push(Act::Close);
+                self.open = false;
+            }
+            return (acts, None);
+        }
+        if self.open && now - self.last_msg > Self::SILENT_SECS {
+            acts.push(Act::Close);
+            self.open = false;
+            self.retry_at = now;
+        }
+        if !self.open {
+            if now < self.retry_at {
+                return (acts, Some(self.retry_at));
+            }
+            self.open = true;
+            self.id += 1;
+            self.subscribed.clear();
+            self.last_msg = now;
+            self.last_ping = now;
+            acts.push(Act::Open(ws_url(self.venue), self.id));
+        }
+        for (ids, on) in [(want.difference(&self.subscribed), true), (self.subscribed.difference(want), false)] {
+            let mut ids: Vec<String> = ids.cloned().collect();
+            ids.sort();
+            if !ids.is_empty() {
+                acts.extend(subscribe_messages(self.venue, &ids, on, &mut self.next_id).into_iter().map(Act::Send));
+            }
+        }
+        self.subscribed.clone_from(want);
+        if now - self.last_ping >= Self::PING_SECS {
+            self.last_ping = now;
+            match self.venue {
+                Venue::Okx => acts.push(Act::Send("ping".into())),
+                Venue::Hyperliquid => acts.push(Act::Send(r#"{"method":"ping"}"#.into())),
+                // Its heartbeat channel says it's alive.
+                Venue::Coinbase => {}
+                _ => acts.push(Act::Ping),
+            }
+        }
+        (acts, Some((self.last_ping + Self::PING_SECS).min(self.last_msg + Self::SILENT_SECS + 0.1)))
+    }
+
+    /// Socket `id` heard something.
+    pub fn heard(&mut self, id: u64, now: f64) {
+        if self.open && id == self.id {
+            self.last_msg = now;
+            self.backoff = 1.0;
+        }
+    }
+
+    /// Socket `id` is open (a transport that waits for it): the silence and the pings count from now.
+    pub fn heard_open(&mut self, id: u64, now: f64) {
+        if self.open && id == self.id {
+            self.last_msg = now;
+            self.last_ping = now;
+        }
+    }
+
+    /// Socket `id` failed or couldn't open: the next one after the backoff. Returns whether it was the current one.
+    pub fn failed(&mut self, id: u64, now: f64) -> bool {
+        if !self.open || id != self.id {
+            return false;
+        }
+        self.open = false;
+        self.retry_at = now + self.backoff;
+        self.backoff = (self.backoff * 2.0).min(Self::MAX_BACKOFF);
+        true
+    }
+
+    /// Take the socket for lost (the device woke up): a new one at the next `step`.
+    pub fn drop_socket(&mut self) {
+        self.last_msg = f64::MIN;
+        self.retry_at = 0.0;
+    }
 }
 
 /// One trade from a websocket message: the market id as subscribed, price, size and the trade's own time (seconds
@@ -243,9 +364,17 @@ struct Shared {
     /// Symbol → streamed market (venue, ws id), and when its last trade came.
     streamed: HashMap<String, (Venue, String)>,
     last_tick: HashMap<String, Instant>,
+    /// Symbol → the size traded on its stream since the app started (a chart adds what came since it last looked).
+    traded: HashMap<String, f64>,
     baseline_at: Option<Instant>,
+    /// When `wait` last answered.
+    answered_at: Option<Instant>,
+    /// Names, currencies and sources learned with the quotes, for a shell that keeps them (`keep_notes`).
+    notes: Option<crate::router::Notes>,
     /// Bumped by `set_symbols` so the poller runs right away.
     generation: u64,
+    /// Bumped when the shell's sockets have something to do now (new markets, one failed).
+    sockets: u64,
 }
 
 fn shared() -> &'static Arc<Mutex<Shared>> {
@@ -262,8 +391,12 @@ fn shared() -> &'static Arc<Mutex<Shared>> {
             delivered: 0,
             streamed: HashMap::new(),
             last_tick: HashMap::new(),
+            traded: HashMap::new(),
             baseline_at: None,
+            answered_at: None,
+            notes: None,
             generation: 0,
+            sockets: 0,
         }))
     })
 }
@@ -334,7 +467,10 @@ pub fn set_symbols_charts(symbols: &[String], charts: &[String], active: bool, v
     if !*st {
         *st = true;
         std::thread::spawn(poller);
-        // Without `native-http` (the Mac and iOS slices) the shell keeps the sockets and passes trades in.
+        if sockets().get().is_some() {
+            std::thread::spawn(shell_sockets);
+            return;
+        }
         #[cfg(feature = "native-http")]
         for v in Venue::ALL {
             std::thread::spawn(move || venue_thread(v));
@@ -389,6 +525,32 @@ pub fn quote(symbol: &str) -> Option<Quote> {
     shared().lock().ok()?.board.quotes.get(symbol.trim()).cloned()
 }
 
+/// The size traded on `symbol`'s stream since the app started (0 for one that isn't streamed).
+pub fn traded(symbol: &str) -> f64 {
+    shared().lock().ok().and_then(|s| s.traded.get(symbol.trim()).copied()).unwrap_or(0.0)
+}
+
+/// From now on `take_notes` gives what the quotes' answers said about names and currencies.
+pub fn keep_notes() {
+    if let Ok(mut s) = shared().lock() {
+        s.notes.get_or_insert_with(Default::default);
+    }
+}
+
+pub fn take_notes() -> crate::router::Notes {
+    shared().lock().ok().and_then(|mut s| s.notes.as_mut().map(std::mem::take)).unwrap_or_default()
+}
+
+/// Asks for every symbol again now (Reload, pull to refresh, another order of sources).
+pub fn refresh() {
+    crate::pace::reset_asks();
+    if let Ok(mut s) = shared().lock() {
+        s.baseline_at = None;
+        s.generation += 1;
+        wake().notify_all();
+    }
+}
+
 /// Debug hook: a flash on `symbol` now (CI screenshots of the flash).
 pub fn force_flash(symbol: &str, up: bool) {
     if let Ok(mut s) = shared().lock() {
@@ -406,10 +568,19 @@ pub fn poll() -> Value {
 }
 
 /// `poll`'s answer once something changed since the last answer (at once if it already has), or after `timeout`
-/// with nothing new (the same answer, without flashes). The shells call it in a loop off their UI thread.
+/// with nothing new (the same answer, without flashes). Trades that come faster are answered together, `BATCH` apart,
+/// so a busy pair doesn't redraw a chart for each. The shells call it in a loop off their UI thread.
 pub fn wait(timeout: Duration) -> Value {
+    const BATCH: Duration = Duration::from_millis(333);
     let Ok(g) = shared().lock() else { return json!({}) };
-    let Ok((mut s, _)) = wake().wait_timeout_while(g, timeout, |s| s.changed == s.delivered) else { return json!({}) };
+    let Ok((s, _)) = wake().wait_timeout_while(g, timeout, |s| s.changed == s.delivered) else { return json!({}) };
+    let early = s.answered_at.map(|t| BATCH.saturating_sub(t.elapsed())).unwrap_or_default();
+    drop(s);
+    if !early.is_zero() {
+        std::thread::sleep(early);
+    }
+    let Ok(mut s) = shared().lock() else { return json!({}) };
+    s.answered_at = Some(Instant::now());
     poll_locked(&mut s)
 }
 
@@ -484,8 +655,11 @@ fn poller() {
             (want, Duration::from_secs_f64(wait))
         };
         if !want.is_empty() {
-            let got = crate::quotes(&want);
+            let (got, notes) = crate::quotes_noted(&want);
             if let Ok(mut s) = shared().lock() {
+                if let Some(n) = s.notes.as_mut() {
+                    n.extend(notes);
+                }
                 let now = Instant::now();
                 let mut changed = false;
                 for (k, q) in got {
@@ -521,10 +695,12 @@ pub fn streams_trades(p: &Pair) -> bool {
 fn update_subscriptions(syms: &[String]) {
     let mut map = HashMap::new();
     for s in syms {
-        if chartizer_core::symbols::crypto_product(s).is_none() {
+        // An index name whose feed is a perpetual streams that market.
+        let market = crate::index::effective(s).unwrap_or(s);
+        if chartizer_core::symbols::crypto_product(market).is_none() {
             continue;
         }
-        if let Some(p) = crate::crypto::pair(s).filter(streams_trades) {
+        if let Some(p) = crate::crypto::pair(market).filter(streams_trades) {
             map.insert(s.clone(), (p.venue, ws_id(&p)));
         }
     }
@@ -536,116 +712,193 @@ fn update_subscriptions(syms: &[String]) {
         *m = by_venue;
     }
     if let Ok(mut s) = shared().lock() {
+        // Another market has another 00:00 UTC price.
+        if map.iter().any(|(k, m)| s.streamed.get(k).is_some_and(|o| o != m)) {
+            s.baseline_at = None;
+        }
         s.streamed = map;
+        s.sockets += 1;
     }
     wake().notify_all();
 }
 
-#[cfg(feature = "native-http")]
-fn record_tick(v: Venue, id: &str, price: f64) {
+fn record(v: Venue, trades: Vec<Trade>) {
+    if trades.is_empty() {
+        return;
+    }
     let Ok(mut s) = shared().lock() else { return };
-    let syms: Vec<String> = s.streamed.iter().filter(|(_, m)| m.0 == v && m.1 == id).map(|(k, _)| k.clone()).collect();
     let now = Instant::now();
     let mut changed = false;
-    for sym in syms {
-        if !s.board.accept(&sym, price) {
-            continue;
-        }
-        let prev = s.board.quotes.get(&sym).map(|q| q.previous_close).unwrap_or(price);
-        if s.board.set(&sym, Quote { price, previous_close: prev, time: Some(wall()), ..Default::default() }, now) {
+    for t in trades.into_iter().filter(|t| t.price.is_finite()) {
+        let syms: Vec<String> = s.streamed.iter().filter(|(_, m)| m.0 == v && m.1 == t.id).map(|(k, _)| k.clone()).collect();
+        for sym in syms {
+            s.last_tick.insert(sym.clone(), now);
+            if !s.board.accept(&sym, t.price) {
+                continue;
+            }
+            let previous_close = s.board.quotes.get(&sym).map(|q| q.previous_close).unwrap_or(t.price);
+            *s.traded.entry(sym.clone()).or_default() += t.size;
+            s.board.set(&sym, Quote { price: t.price, previous_close, time: t.time.or(Some(wall())), ..Default::default() }, now);
             changed = true;
             if s.charts.contains(&sym) {
-                s.chart_ticks.insert(sym.clone());
+                s.chart_ticks.insert(sym);
             }
         }
-        s.last_tick.insert(sym, now);
     }
     if changed {
         s.bump();
     }
 }
 
-/// One venue's websocket: connects while it has markets, follows the wanted set, pings, reconnects with backoff.
+fn wanted(v: Venue) -> HashSet<String> {
+    venue_markets().lock().map(|m| m.get(&v).cloned().unwrap_or_default()).unwrap_or_default()
+}
+
+/// Carries out a venue's `Act`s (the app's sockets on Apple).
+pub type Sockets = Box<dyn Fn(Venue, &Act) + Send + Sync>;
+
+fn sockets() -> &'static OnceLock<Sockets> {
+    static S: OnceLock<Sockets> = OnceLock::new();
+    &S
+}
+
+/// The app carries the websockets: `f` opens, sends, pings and closes, and the app answers with `socket_event`. Call it
+/// before the first `set_symbols`.
+pub fn set_sockets(f: Sockets) {
+    let _ = sockets().set(f);
+}
+
+fn links() -> &'static Mutex<HashMap<Venue, Link>> {
+    static L: OnceLock<Mutex<HashMap<Venue, Link>>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(Venue::ALL.into_iter().map(|v| (v, Link::new(v))).collect()))
+}
+
+pub enum SocketEvent<'a> {
+    Message(&'a str),
+    /// A pong.
+    Alive,
+    Failed,
+}
+
+/// What the app's socket `id` of a venue heard.
+pub fn socket_event(v: Venue, id: u64, e: SocketEvent) {
+    let failed = {
+        let Ok(mut l) = links().lock() else { return };
+        let Some(link) = l.get_mut(&v) else { return };
+        if matches!(e, SocketEvent::Failed) {
+            link.failed(id, wall())
+        } else {
+            link.heard(id, wall());
+            false
+        }
+    };
+    if failed {
+        nudge_sockets();
+    }
+    if let SocketEvent::Message(text) = e {
+        record(v, parse_trades(v, text));
+    }
+}
+
+fn nudge_sockets() {
+    if let Ok(mut s) = shared().lock() {
+        s.sockets += 1;
+        wake().notify_all();
+    }
+}
+
+/// The device woke up: its sockets are dead, whatever they say.
+pub fn woke() {
+    if let Ok(mut l) = links().lock() {
+        l.values_mut().for_each(Link::drop_socket);
+    }
+    nudge_sockets();
+}
+
+/// Drives the app's sockets: does what each venue's `Link` says, then sleeps until the next is due or something
+/// changed.
+fn shell_sockets() {
+    let Some(carry) = sockets().get() else { return };
+    loop {
+        let seen = shared().lock().map(|s| s.sockets).unwrap_or(0);
+        let mut next: Option<f64> = None;
+        for v in Venue::ALL {
+            let (acts, due) = match links().lock() {
+                Ok(mut l) => l.get_mut(&v).map(|l| l.step(&wanted(v), wall())).unwrap_or_default(),
+                Err(_) => return,
+            };
+            for a in &acts {
+                carry(v, a);
+            }
+            next = match (next, due) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        let sleep = Duration::from_secs_f64(next.map_or(3600.0, |t| (t - wall()).clamp(0.05, 3600.0)));
+        let Ok(g) = shared().lock() else { return };
+        let _ = wake().wait_timeout_while(g, sleep, |s| s.sockets == seen);
+    }
+}
+
+/// One venue's websocket on tungstenite, driven by its `Link`.
 #[cfg(feature = "native-http")]
 fn venue_thread(v: Venue) {
     use std::io::ErrorKind;
     use tungstenite::Message;
-    let mut backoff = 1u64;
+    let mut link = Link::new(v);
+    let mut ws: Option<Ws> = None;
+    let mut id = 0;
     loop {
-        let want = venue_markets().lock().map(|m| m.get(&v).cloned().unwrap_or_default()).unwrap_or_default();
-        if want.is_empty() {
-            // Nothing to stream on this venue: sleep until the markets change.
-            let empty = || venue_markets().lock().map(|m| m.get(&v).is_none_or(|x| x.is_empty())).unwrap_or(true);
-            if let Ok(g) = shared().lock() {
-                let _ = wake().wait_timeout_while(g, Duration::from_secs(3600), |_| empty());
+        let (acts, due) = link.step(&wanted(v), wall());
+        for a in acts {
+            let ok = match (a, ws.as_mut()) {
+                (Act::Open(url, n), _) => {
+                    id = n;
+                    ws = connect(url).ok().map(|x| x.0);
+                    // Connecting took a while: the silence counts from here.
+                    link.heard_open(id, wall());
+                    ws.is_some()
+                }
+                (Act::Send(t), Some(w)) => w.send(Message::text(t)).is_ok(),
+                (Act::Ping, Some(w)) => w.send(Message::Ping(Vec::new().into())).is_ok(),
+                (Act::Close, Some(w)) => {
+                    let _ = w.close(None);
+                    ws = None;
+                    true
+                }
+                (_, None) => true,
+            };
+            if !ok {
+                link.failed(id, wall());
+                ws = None;
+                break;
             }
-            continue;
         }
-        let Ok((mut ws, _)) = connect(ws_url(v)) else {
-            std::thread::sleep(Duration::from_secs(backoff));
-            backoff = (backoff * 2).min(30);
+        let Some(w) = ws.as_mut() else {
+            // Until the next try, or for as long as there is nothing to stream on this venue.
+            let sleep = Duration::from_secs_f64(due.map_or(3600.0, |t| (t - wall()).clamp(0.05, 60.0)));
+            let empty = due.is_none();
+            if let Ok(g) = shared().lock() {
+                let _ = wake().wait_timeout_while(g, sleep, |_| !empty || wanted(v).is_empty());
+            }
             continue;
         };
-        let mut next_id = 1u64;
-        let mut subscribed: HashSet<String> = HashSet::new();
-        let mut last_msg = Instant::now();
-        let mut last_ping = Instant::now();
-        loop {
-            let want = venue_markets().lock().map(|m| m.get(&v).cloned().unwrap_or_default()).unwrap_or_default();
-            if want.is_empty() {
-                let _ = ws.close(None);
-                break;
-            }
-            let add: Vec<String> = want.difference(&subscribed).cloned().collect();
-            let remove: Vec<String> = subscribed.difference(&want).cloned().collect();
-            let mut failed = false;
-            for (ids, on) in [(add, true), (remove, false)] {
-                if ids.is_empty() {
-                    continue;
-                }
-                for m in subscribe_messages(v, &ids, on, &mut next_id) {
-                    failed |= ws.send(Message::text(m)).is_err();
+        match w.read() {
+            Ok(msg) => {
+                link.heard(id, wall());
+                match &msg {
+                    Message::Text(t) => record(v, parse_trades(v, t.as_str())),
+                    Message::Binary(b) => record(v, parse_trades(v, &String::from_utf8_lossy(b))),
+                    _ => {}
                 }
             }
-            if failed {
-                break;
-            }
-            subscribed = want;
-            // Thin markets can go quiet for minutes: liveness comes from pings, not from trades.
-            if last_ping.elapsed() > Duration::from_secs(15) {
-                last_ping = Instant::now();
-                let r = match v {
-                    Venue::Okx => ws.send(Message::text("ping")),
-                    Venue::Hyperliquid => ws.send(Message::text(r#"{"method":"ping"}"#)),
-                    Venue::Coinbase => Ok(()),
-                    _ => ws.send(Message::Ping(Vec::new().into())),
-                };
-                if r.is_err() {
-                    break;
-                }
-            }
-            if last_msg.elapsed() > Duration::from_secs(40) {
-                break;
-            }
-            match ws.read() {
-                Ok(msg) => {
-                    last_msg = Instant::now();
-                    backoff = 1;
-                    let text = match &msg {
-                        Message::Text(t) => t.as_str().to_string(),
-                        Message::Binary(b) => String::from_utf8_lossy(b).into_owned(),
-                        _ => continue,
-                    };
-                    for (id, p, _) in parse_ticks(v, &text) {
-                        record_tick(v, &id, p);
-                    }
-                }
-                Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
-                Err(_) => break,
+            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => {
+                link.failed(id, wall());
+                ws = None;
             }
         }
-        std::thread::sleep(Duration::from_secs(backoff));
-        backoff = (backoff * 2).min(30);
     }
 }
 

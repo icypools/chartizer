@@ -144,12 +144,9 @@ enum OptionVenue: Equatable {
     case futures(String)        // no chain; theoretical only
     case none
 
-    /// option_chain.rs, with the base the crypto directory gives (it comes first).
+    /// The core's (chartizer_data option_venue).
     static func of(_ raw: String) -> OptionVenue {
-        var a = RustCore.clock(Date())
-        a["raw"] = raw
-        a["dir"] = CryptoDirectory.shared.resolve(raw)?.base ?? NSNull()
-        guard let r = RustCore.call("optVenue", a) else { return .none }
+        guard let r = RustCore.call("optVenue", ["raw": raw]) else { return .none }
         let v = (r["value"] as? String) ?? ""
         switch r["kind"] as? String {
         case "yahoo": return .yahoo(v)
@@ -160,89 +157,50 @@ enum OptionVenue: Equatable {
     }
 }
 
-actor OptionsProvider {
-    static let shared = OptionsProvider()
-    private var cache: [String: (Date, OptionChain)] = [:]
+/// Option chains, loaded by the core (chartizer_data::options: a connected broker first, Yahoo or Deribit otherwise, the
+/// expiry nearest a month out when none is asked for, kept for a minute) and priced there.
+enum OptionsProvider {
+    enum Loaded {
+        case chain(OptionChain)
+        /// A future has no free chain: its last price, volatility, rate and multiplier to price legs from.
+        case futures(spot: Double, iv: Double, rate: Double, multiplier: Double)
+    }
 
-    /// The chain for one expiry (the nearest when nil). Cached for 60 seconds.
-    func chain(_ symbol: String, expiry: Date?, rate: Double, maxAge: TimeInterval = 60) async throws -> OptionChain {
-        let key = "\(symbol)|\(expiry.map { Int($0.timeIntervalSince1970) } ?? 0)"
-        if let (t, c) = cache[key], Date().timeIntervalSince(t) < maxAge { return c }
-        var c: OptionChain
-        switch OptionVenue.of(symbol) {
-        case .yahoo(let y):
-            // A connected broker's chain (real-time, Settings → Data sources) first; Yahoo's otherwise.
-            if let b = await BrokerHub.shared.optionChain(symbol, expiry: expiry, rate: rate) { cache[key] = (Date(), b); return b }
-            c = try await yahoo(symbol, y, expiry: expiry, rate: rate)
-        case .deribit(let cur): c = try await deribitChain(symbol, cur, expiry: expiry)
-        case .futures:
-            throw DataError.badResponse("No free source has futures options chains. Use Strategy to price legs from a volatility you set.")
-        case .none: throw DataError.badResponse("\(SymbolMap.display(symbol)) has no listed options")
+    static func load(_ symbol: String, expiry: Date?, reload: Bool = false) async throws -> Loaded {
+        var a = RustRoute.args(brokers: true)
+        a["symbol"] = symbol
+        a["reload"] = reload
+        if let expiry { a["expiry"] = RustCore.hex(expiry.timeIntervalSince1970) }
+        guard let r = await RustData.reply("optLoad", a) else { throw DataError.badResponse("Unexpected response") }
+        RustRoute.apply(r, brokers: true)
+        if let f = r["futures"] as? [String: Any] {
+            return .futures(spot: RustCore.num(f["spot"]) ?? 0, iv: RustCore.num(f["iv"]) ?? 0, rate: RustCore.num(f["rate"]) ?? 0,
+                            multiplier: RustCore.num(f["multiplier"]) ?? 1)
         }
-        c.price()
-        cache[key] = (Date(), c)
-        return c
+        return .chain(try RustOptions.chain(r))
     }
 
-    // MARK: Yahoo
-
-    private func yahoo(_ symbol: String, _ y: String, expiry: Date?, rate: Double) async throws -> OptionChain {
-        var comps = URLComponents(string: "https://query2.finance.yahoo.com/v7/finance/options/\(y)")!
-        // Yahoo dates an expiry at 00:00 UTC of its day.
-        if let e = expiry { comps.queryItems = [.init(name: "date", value: String(Int(Self.utcDay(e).timeIntervalSince1970)))] }
-        let d = try await FinancialsProvider.shared.yahooData(comps)
-        return try Self.parseYahoo(d, symbol: symbol, rate: rate, now: Date())
-    }
-
-    /// A Yahoo v7 options answer to a chain (not priced yet; option_chain.rs).
-    static func parseYahoo(_ data: Data, symbol: String, rate: Double, now: Date) throws -> OptionChain {
-        let a: [String: Any] = ["body": data.base64EncodedString(), "symbol": symbol, "rate": RustCore.hex(rate),
-                                "t": RustCore.hex(now.timeIntervalSince1970)]
-        return try RustOptions.chain(RustCore.call("optYahoo", a))
-    }
-
-    /// US equity options stop trading at 16:00 New York time on their expiry day (`utcMidnight`'s UTC date).
-    static func closeOf(_ utcMidnight: Date) -> Date { RustOptions.day("closeOf", utcMidnight) }
-
-    /// 16:00 New York on the New York day of `d`.
-    static func closeOf(nyDay d: Date) -> Date { RustOptions.day("closeOfNy", d) }
-
-    /// 00:00 UTC of the New York day of `d` (what Yahoo's `date` parameter wants).
-    static func utcDay(_ d: Date) -> Date { RustOptions.day("utcDay", d) }
-
-    // MARK: Deribit
-
-    private func deribitChain(_ symbol: String, _ cur: String, expiry: Date?) async throws -> OptionChain {
-        // chartizer-data's fetch (deribit_rows, kept 30 seconds there).
-        let r = try await RustData.call("deribitBook", ["cur": cur])
-        guard let body = (r["body"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw DataError.badResponse("Deribit options didn't load") }
-        return try Self.parseDeribit(body, symbol: symbol, cur: cur, expiry: expiry, now: Date())
-    }
-
-    /// Deribit's book summary (`{"result": [rows]}`) to the chain of the expiry nearest `expiry` (the first one ahead
-    /// of `now` when nil; option_chain.rs).
-    static func parseDeribit(_ data: Data, symbol: String, cur: String, expiry: Date?, now: Date) throws -> OptionChain {
-        var a: [String: Any] = ["body": data.base64EncodedString(), "symbol": symbol, "cur": cur, "t": RustCore.hex(now.timeIntervalSince1970)]
-        a["expiry"] = expiry.map { RustCore.hex($0.timeIntervalSince1970) } ?? NSNull()
-        return try RustOptions.chain(RustCore.call("optDeribit", a))
+    /// The chain alone (nil for a future).
+    static func chain(_ symbol: String, expiry: Date?) async throws -> OptionChain? {
+        if case .chain(let c) = try await load(symbol, expiry: expiry) { return c }
+        return nil
     }
 }
 
 /// Chains from the Rust core's answers (swift_options.rs: numbers as bit patterns).
 enum RustOptions {
-    static func day(_ op: String, _ d: Date) -> Date {
-        let r = RustCore.call("optDay", ["op": op, "t": RustCore.hex(d.timeIntervalSince1970)])
-        return RustCore.num(r?["r"]).map { Date(timeIntervalSince1970: $0) } ?? d
-    }
-
     private static func date(_ v: Any?) -> Date { Date(timeIntervalSince1970: RustCore.num(v) ?? 0) }
 
     private static func contract(_ d: [String: Any]) -> OptionContract {
-        OptionContract(id: (d["id"] as? String) ?? "", right: (d["right"] as? String) == "C" ? .call : .put,
+        let g = ((d["greeks"] as? [Any]) ?? []).compactMap { RustCore.num($0) }
+        return OptionContract(id: (d["id"] as? String) ?? "", right: (d["right"] as? String) == "C" ? .call : .put,
                        strike: RustCore.num(d["strike"]) ?? 0, expiry: date(d["expiry"]),
                        bid: RustCore.num(d["bid"]), ask: RustCore.num(d["ask"]), last: RustCore.num(d["last"]),
                        change: RustCore.num(d["change"]), volume: (d["volume"] as? NSNumber)?.intValue,
-                       openInterest: (d["openInterest"] as? NSNumber)?.intValue, sourceIV: RustCore.num(d["sourceIV"]))
+                       openInterest: (d["openInterest"] as? NSNumber)?.intValue, sourceIV: RustCore.num(d["sourceIV"]),
+                       iv: RustCore.num(d["iv"]),
+                       greeks: g.count == 5 ? OptionGreeks(delta: g[0], gamma: g[1], theta: g[2], vega: g[3], rho: g[4]) : nil,
+                       theo: RustCore.num(d["theo"]))
     }
 
     /// `{"chain"}` or `{"failed"}` (thrown as the data error it is).
@@ -565,14 +523,6 @@ final class OptionsState {
 }
 
 extension Store {
-    /// Annual risk-free rate: the 13-week T-bill (^IRX), else the default.
-    func riskFreeRate() async -> Double {
-        if let b = try? await BarCache.shared.bars("^IRX", .d1, maxAge: 3600, provider: dataProvider), let last = b.last?.close, last > 0, last < 20 {
-            return last / 100
-        }
-        return Defaults.optionRate
-    }
-
     /// Loads the chain of the chart's symbol (or `symbol`) for an expiry.
     func loadOptionChain(symbol: String? = nil, expiry: Date? = nil, force: Bool = false) async {
         let o = options
@@ -586,31 +536,21 @@ extension Store {
         // pill seemed to do nothing).
         if let expiry { o.expiry = expiry }
         if o.strategy.symbol != sym { o.strategy = OptionStrategy(symbol: sym); o.daysForward = 0; o.ivShift = 0 }
-        if case .futures = OptionVenue.of(sym) {
-            o.chain = nil
-            let b = try? await BarCache.shared.bars(sym, .d1, maxAge: 60, provider: dataProvider)
-            o.spotOverride = b?.last?.close
-            o.strategy.model = .black76; o.strategy.multiplier = SymbolMap.futuresMultiplier(sym)
-            o.strategy.rate = await riskFreeRate()
-            if let b, let hv = Self.realizedVol(b) { o.defaultIV = hv }
-            o.error = OptionWords.w("noChain")
-            return
-        }
         do {
-            let rate = await riskFreeRate()
-            var want = expiry ?? o.expiry.flatMap { e in o.chain?.symbol == sym ? e : nil }
-            var c = try await OptionsProvider.shared.chain(sym, expiry: want, rate: rate, maxAge: force ? 0 : 60)
-            if want == nil, let target = c.expiries.min(by: { abs(OptionDays.dteValue($0) - Defaults.optionDays) < abs(OptionDays.dteValue($1) - Defaults.optionDays) }),
-               target != c.expiry {
-                // First look at a symbol: the expiry nearest a month out, not this week's.
-                want = target
-                c = try await OptionsProvider.shared.chain(sym, expiry: target, rate: rate, maxAge: force ? 0 : 60)
-            }
+            let want = expiry ?? o.expiry.flatMap { e in o.chain?.symbol == sym ? e : nil }
+            let got = try await OptionsProvider.load(sym, expiry: want, reload: force)
             // A newer request (another expiry clicked meanwhile) wins.
             guard seq == o.requestSeq else { return }
-            o.chain = c; o.expiry = c.expiry; o.spotOverride = nil
-            o.strategy.model = c.model; o.strategy.multiplier = c.multiplier; o.strategy.rate = c.rate; o.strategy.yield = c.yield
-            if let v = c.atmIV { o.defaultIV = v }
+            switch got {
+            case .chain(let c):
+                o.chain = c; o.expiry = c.expiry; o.spotOverride = nil
+                o.strategy.model = c.model; o.strategy.multiplier = c.multiplier; o.strategy.rate = c.rate; o.strategy.yield = c.yield
+                if let v = c.atmIV { o.defaultIV = v }
+            case .futures(let spot, let iv, let rate, let multiplier):
+                o.chain = nil; o.spotOverride = spot; o.defaultIV = iv
+                o.strategy.model = .black76; o.strategy.multiplier = multiplier; o.strategy.rate = rate
+                o.error = OptionWords.w("noChain")
+            }
         } catch {
             guard seq == o.requestSeq else { return }
             o.chain = nil; o.error = error.localizedDescription
@@ -640,14 +580,11 @@ extension Store {
         o.strategy = s
         var nextChain: OptionChain?
         if let c = o.chain, let ne = StrategyBuild.laterExpiry(p, c) {
-            nextChain = try? await OptionsProvider.shared.chain(sym, expiry: ne, rate: s.rate)
+            nextChain = try? await OptionsProvider.chain(sym, expiry: ne)
         }
         o.strategy.legs = StrategyBuild.presetLegs(p, s, chain: o.chain, next: nextChain, spot: o.spot, defaultIV: o.defaultIV,
                                                    width: width, now: Date())
     }
-
-    /// Annualized volatility of the last 30 daily closes (the volatility futures legs start from).
-    static func realizedVol(_ bars: [Bar]) -> Double? { StrategyBuild.realizedVol(bars.map(\.close)) }
 
     static func niceStep(_ x: Double) -> Double { StrategyBuild.niceStep(x) }
 
@@ -748,10 +685,6 @@ enum StrategyBuild {
         a["spot"] = RustCore.hex(spot); a["div"] = RustCore.hex(defaultIV); a["width"] = width
         a["t"] = RustCore.hex(now.timeIntervalSince1970)
         return legs(RustCore.call("optPresetLegs", a)?["legs"]) ?? s.legs
-    }
-
-    static func realizedVol(_ closes: [Double]) -> Double? {
-        RustCore.num(RustCore.call("optNum", ["op": "realizedVol", "closes": RustCore.enc(closes)])?["r"])
     }
 
     static func niceStep(_ x: Double) -> Double {

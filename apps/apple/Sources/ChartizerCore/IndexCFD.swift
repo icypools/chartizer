@@ -137,8 +137,8 @@ extension Store {
         BarCache.shared.remove(symbol: symbol.uppercased())
         quotes[symbol] = nil
         cryptoFeedVersion += 1
-        updateCryptoSubscriptions()
-        Task { await reloadAll(); await refreshQuotes() }
+        showLive()
+        Task { await reloadAll() }
     }
 }
 

@@ -468,11 +468,17 @@ pub fn with_overnight(q: &mut Quote, price: f64, at: f64) {
 /// Quotes for many symbols, fetched in parallel; symbols that fail are left out. A portfolio ("PF:NAME") is valued
 /// from its holdings' quotes (fetched with the rest) and the shares its series ended with.
 pub fn quotes(syms: &[String]) -> Vec<(String, Quote)> {
+    quotes_noted(syms).0
+}
+
+/// `quotes`, with the names and currencies their sources gave.
+pub fn quotes_noted(syms: &[String]) -> (Vec<(String, Quote)>, router::Notes) {
     // The Mac's routing (router.rs): grouped by source, brokers first for what Yahoo would serve; formulas from their
     // tickers' quotes, portfolios from their holdings'.
     let r = router::Route { extended: false, brokers: true };
-    let mut q = router::quotes(syms, r, chartizer_core::timezones::local_zone(), &mut router::Notes::default());
-    syms.iter().filter_map(|s| q.remove(s).map(|x| (s.clone(), x))).collect()
+    let mut notes = router::Notes::default();
+    let mut q = router::quotes(syms, r, chartizer_core::timezones::local_zone(), &mut notes);
+    (syms.iter().filter_map(|s| q.remove(s).map(|x| (s.clone(), x))).collect(), notes)
 }
 
 /// Coinbase Exchange public candles and stats (no account needed).
@@ -1366,6 +1372,17 @@ pub fn deribit_rows(cur: &str) -> Result<Vec<Value>, DataError> {
     Ok(rows)
 }
 
+/// Which venue serves options for a chart symbol: the crypto directory's coin first (every exchange's own spelling),
+/// then the symbol's own form.
+pub fn option_venue(symbol: &str) -> chartizer_core::option_chain::OptionVenue {
+    use chartizer_core::option_chain::OptionVenue;
+    // Before the first list arrives, an empty directory: everything on Coinbase.
+    match crypto::directory_cached().unwrap_or_default().resolve(symbol) {
+        Some(p) => OptionVenue::with_directory(symbol, now(), Some(&p.base), false),
+        None => OptionVenue::of(symbol, now()),
+    }
+}
+
 type OptionCache = std::sync::Mutex<std::collections::HashMap<String, (f64, chartizer_core::option_chain::OptionChain)>>;
 
 fn option_cache() -> &'static OptionCache {
@@ -1406,11 +1423,18 @@ pub fn options(symbol: &str, expiry: Option<f64>) -> Result<chartizer_core::opti
         }
     }
     let n = now().t;
-    let mut c = match OptionVenue::of(symbol, now()) {
+    let mut c = match option_venue(symbol) {
         OptionVenue::Yahoo(y) => {
             let rate = risk_free_rate();
             // A connected broker's chain (real-time, Settings > Data sources) first; Yahoo's otherwise.
-            if let Some(b) = broker::route_option_chain(symbol, expiry, rate) {
+            if let Some(mut b) = broker::route_option_chain(symbol, expiry, rate) {
+                if expiry.is_none() {
+                    // First look at a symbol: the expiry nearest a month out, whatever the broker opens with.
+                    let target = nearest_expiry(&b.expiries, n, chartizer_core::options_view::DEFAULT_DAYS).filter(|t| *t != b.expiry);
+                    if let Some(c) = target.and_then(|t| broker::route_option_chain(symbol, Some(t), rate)) {
+                        b = c;
+                    }
+                }
                 if let Ok(mut g) = cache.lock() {
                     keep_fresh(&mut g, n, 60.0);
                     g.insert(key, (n, b.clone()));

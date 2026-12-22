@@ -307,7 +307,7 @@ extension Store {
         if id == liveWindow, st.active != oldActive { applyCell(st.cells[st.active]) }
         for (k, cid) in st.cellIDs.enumerated() where !isLive(id, k) { Task { await feed(cid).load(st.cells[k], provider: dataProvider) } }
         scheduleGridSave()
-        Task { await refreshQuotes() }
+        showLive()
     }
 
     func setSync(_ s: GridSync, window: UUID? = nil) {
@@ -400,7 +400,7 @@ extension Store {
         chartWindows[w].cells[cell].symbol = sym
         let c = chartWindows[w].cells[cell], cid = chartWindows[w].cellIDs[cell]
         Task { await feed(cid).load(c, provider: dataProvider) }
-        Task { await refreshQuotes() }
+        showLive()
         scheduleGridSave()
     }
 

@@ -152,6 +152,11 @@ void cz_broker_set_http(CzHttpCallback cb);
    timeout) and calls cz_http_reply with the slot before it returns; status < 0 for an error (its text in error). */
 typedef void (*CzHttp)(void *slot, const char *request);
 void cz_set_http(CzHttp handler);
+/* The live trades' websockets, carried by the app: op 0 open text (a URL) as socket id, 1 send text, 2 ping, 3 close.
+   It answers with cz_socket_event: kind 0 a message, 1 a pong, 2 the socket failed. */
+typedef void (*CzSocket)(const char *venue, int32_t op, uint64_t id, const char *text);
+void cz_set_sockets(CzSocket handler);
+void cz_socket_event(const char *venue, uint64_t id, int32_t kind, const char *text);
 void cz_http_reply(void *slot, int32_t status, const uint8_t *body, size_t len, const char *error);
 
 char *cz_search(const char *query, const char *watchlist, int32_t online);

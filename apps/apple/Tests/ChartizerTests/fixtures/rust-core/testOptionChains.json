@@ -29,6 +29,13 @@
       "n" : 316
     }
   },
+  "changed" : {
+    "opt.venue" : {
+      "h" : "ef4bb4491da9e5c9",
+      "n" : 41,
+      "why" : "plain BTC and ETH open Deribit's options before the exchanges' lists have loaded too (they went to Yahoo until then)"
+    }
+  },
   "now" : 1797196634,
-  "zone" : "America\/New_York"
+  "zone" : "America/New_York"
 }

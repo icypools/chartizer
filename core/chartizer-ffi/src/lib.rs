@@ -482,7 +482,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             let now = chartizer_core::futures::Now::new(at, chartizer_core::timezones::exchange_zone(sym));
             json!({
                 "financials": chartizer_core::symbols::has_financials(sym, now),
-                "options": !matches!(chartizer_core::option_chain::OptionVenue::of(sym, now), chartizer_core::option_chain::OptionVenue::None),
+                "options": !matches!(chartizer_data::option_venue(sym), chartizer_core::option_chain::OptionVenue::None),
                 "curve": chartizer_core::futures::CurveSpec::of(sym, now).is_some(),
             })
         }
@@ -817,8 +817,7 @@ fn options_view_call(v: &serde_json::Value) -> serde_json::Value {
             chartizer_data::options(&sym, e).map_err(|e| e.to_string())
         }
     };
-    let at = chartizer_core::futures::Now::new(now, chrono_tz::America::New_York);
-    let future = !demo && matches!(OptionVenue::of(&sym, at), OptionVenue::Futures(_));
+    let future = !demo && matches!(chartizer_data::option_venue(&sym), OptionVenue::Futures(_));
     let loaded = if future { chartizer_data::futures_options_base(&sym).map(|b| (None, Some(b))) } else { load(expiry).map(|c| (Some(c), None)) };
     let (chain, base) = match loaded {
         Ok(x) => x,
@@ -933,7 +932,7 @@ pub fn live_quote(c: &mut Session) {
     c.set_live_quote(&sym, q);
     // The newest bar follows the quote (live.rs); nothing happens without a new price.
     let now = chartizer_data::net::now();
-    c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now));
+    c.apply_live(now, chartizer_data::pace::live_rules(&sym, time, c.prefs.extended_hours, now), chartizer_data::stream::traded(&sym));
 }
 
 /// Picker contents as JSON: `{"intervals":[…],"types":[…] (saved names),"typeLabels":[…] (shown, Title Case)}` (the

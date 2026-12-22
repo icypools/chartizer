@@ -153,8 +153,13 @@ enum RustRoute {
         a["currencies"] = currencies(symbols)
         guard let r = await RustData.reply("routeQuotes", a) else { return [:] }
         apply(r, brokers: brokers)
+        return quotes(r["quotes"])
+    }
+
+    /// Quotes as the core answers them, by symbol.
+    static func quotes(_ v: Any?) -> [String: Quote] {
         var out: [String: Quote] = [:]
-        for (s, o) in (r["quotes"] as? [String: [String: Any]]) ?? [:] {
+        for (s, o) in (v as? [String: [String: Any]]) ?? [:] {
             guard let price = RustCore.num(o["price"]), let prev = RustCore.num(o["prev"]) else { continue }
             var q = Quote(price: price, previousClose: prev)
             q.ext = RustCore.num(o["ext"])

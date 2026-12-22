@@ -1,13 +1,11 @@
-//! Option chains for the Swift apps (Options.swift): Swift fetches Yahoo's v7 answer and Deribit's book summary;
-//! reading them into chains, pricing a chain, the venue of a chart symbol and the expiry-day helpers are the core's
-//! (chartizer_core::option_chain). Bodies come as base64 of the bytes fetched, numbers go back as bit patterns.
+//! Option chains for the Swift apps (Options.swift): loading one (chartizer_data::options: the source, the expiry, the
+//! cache), pricing a chain, the venue of a chart symbol and the expiry-day helpers. Numbers go back as bit patterns.
 //! The strategy builder's logic too (options_view: legs from the chain or the model, presets, strike lists): chains
 //! come back as `swiftChain` arrays, legs as `strategyJSON`'s.
 
-use crate::swift_call::{dec, hex, int, num, st, strategy_from, zone, R};
+use crate::swift_call::{dec, hex, int, num, st, strategy_from, R};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use chartizer_core::futures::Now;
 use chartizer_core::option_chain::{self as oc, OptionChain, OptionContract, OptionVenue};
 use chartizer_core::options::{Greeks, LegKind, OptionLeg, OptionModel, OptionRight};
 use chartizer_core::options_view::{self as ov, LegEdit};
@@ -60,8 +58,24 @@ fn contract_json(c: &OptionContract) -> Value {
     json!({
         "id": c.id, "right": if c.right == OptionRight::Call { "C" } else { "P" }, "strike": hex(c.strike), "expiry": hex(c.expiry),
         "bid": opt(c.bid), "ask": opt(c.ask), "last": opt(c.last), "change": opt(c.change), "volume": c.volume,
-        "openInterest": c.open_interest, "sourceIV": opt(c.source_iv),
+        "openInterest": c.open_interest, "sourceIV": opt(c.source_iv), "iv": opt(c.iv), "theo": opt(c.theo),
+        "greeks": c.greeks.as_ref().map(|g| [g.delta, g.gamma, g.theta, g.vega, g.rho].map(hex)),
     })
+}
+
+/// The chain the Options window shows for `symbol` (the expiry nearest a month out when none is asked for), or what a
+/// future's strategies are priced from.
+pub fn load(symbol: &str, expiry: Option<f64>) -> Value {
+    if let OptionVenue::Futures(_) = chartizer_data::option_venue(symbol) {
+        return match chartizer_data::futures_options_base(symbol) {
+            Ok((s, spot, iv)) => json!({ "futures": { "spot": hex(spot), "iv": hex(iv), "rate": hex(s.rate), "multiplier": hex(s.multiplier) } }),
+            Err(e) => json!({ "failed": e }),
+        };
+    }
+    match chartizer_data::options(symbol, expiry) {
+        Ok(c) => json!({ "chain": chain_json(&c) }),
+        Err(e) => json!({ "failed": e.to_string() }),
+    }
 }
 
 fn chain_json(c: &OptionChain) -> Value {
@@ -147,16 +161,14 @@ fn price(v: &Value) -> R {
     Ok(json!({ "r": out }))
 }
 
-/// `{"raw", "dir": crypto directory base or null, "t", "tz"}` → `{"kind": yahoo|deribit|futures|none, "value"}`.
+/// `{"raw"}` → `{"kind": yahoo|deribit|futures|none, "value"}`.
 fn venue(v: &Value) -> R {
-    let now = Now::new(num(&v["t"])?, zone(&v["tz"])?);
-    let r = match OptionVenue::with_directory(v["raw"].as_str().unwrap_or(""), now, v["dir"].as_str(), false) {
+    Ok(match chartizer_data::option_venue(st(&v["raw"])) {
         OptionVenue::Yahoo(s) => json!({ "kind": "yahoo", "value": s }),
         OptionVenue::Deribit(s) => json!({ "kind": "deribit", "value": s }),
         OptionVenue::Futures(s) => json!({ "kind": "futures", "value": s }),
         OptionVenue::None => json!({ "kind": "none" }),
-    };
-    Ok(r)
+    })
 }
 
 /// `{"op": "closeOf"|"closeOfNy"|"utcDay", "t"}`.

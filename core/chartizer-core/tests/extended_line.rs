@@ -236,3 +236,32 @@ fn event_bubbles_switch_off_and_back() {
     s.apply_prefs(&serde_json::json!({"chart.events": true}));
     assert!(!s.chart.event_index.is_empty());
 }
+
+/// The chart's newest bar follows its live quote between reloads, and takes the size traded since the last look; bars
+/// of another timeframe wait for their own.
+#[test]
+fn the_newest_bar_follows_the_quote() {
+    use chartizer_core::live::Rules;
+    let mut s = session(Interval::H1);
+    let last = *s.chart.bars.last().unwrap();
+    let q = |p: f64| LiveQuote { price: p, time: Some(last.time + 60.0), ext: None, ext_time: None, session: None };
+    let r = Rules { extended: false, regular_rolls: true, untimed_is_now: true };
+    s.set_live_quote("AVGO", Some(q(360.0)));
+    assert!(s.apply_live(last.time + 61.0, r, 500.0));
+    let b = *s.chart.bars.last().unwrap();
+    assert_eq!((b.close, b.high), (360.0, last.high.max(360.0)));
+    assert_eq!(b.volume, last.volume, "the bars just loaded hold the volume until now");
+    s.set_live_quote("AVGO", Some(q(359.0)));
+    assert!(s.apply_live(last.time + 62.0, r, 512.5));
+    let b = *s.chart.bars.last().unwrap();
+    assert_eq!((b.close, b.volume), (359.0, last.volume + 12.5));
+    assert!(!s.apply_live(last.time + 63.0, r, 512.5), "nothing new");
+    // A trade in the next hour starts the next bar.
+    let n = s.chart.bars.len();
+    s.set_live_quote("AVGO", Some(LiveQuote { time: Some(last.time + 3700.0), ..q(361.0) }));
+    assert!(s.apply_live(last.time + 3701.0, r, 512.5));
+    assert_eq!(s.chart.bars.len(), n + 1);
+    s.interval = Interval::M5;
+    s.set_live_quote("AVGO", Some(q(300.0)));
+    assert!(!s.apply_live(last.time + 64.0, r, 512.5), "the bars are still the old timeframe's");
+}

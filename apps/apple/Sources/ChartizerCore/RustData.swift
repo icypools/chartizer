@@ -134,24 +134,6 @@ enum RustData {
 }
 
 extension RustCore {
-    /// The bad-tick guard's decision for one price (chartizer-data stream.rs `tick_guard`): take it or not, whether it
-    /// was out of line, and the prices held back after it.
-    static func tickGuard(_ p: Double, reference: Double?, crypto: Bool, held: [Double]) -> (ok: Bool, outOfLine: Bool, held: [Double])? {
-        var a: [String: Any] = ["p": hex(p), "crypto": crypto, "held": held.map(hex)]
-        if let reference { a["ref"] = hex(reference) }
-        guard let r = call("tickGuard", a), let ok = r["ok"] as? Bool, let out = r["out"] as? Bool else { return nil }
-        return (ok, out, ((r["held"] as? [Any]) ?? []).compactMap { RustCore.num($0) })
-    }
-
-    /// The symbols whose quotes are due now by the core's pace (pace.rs), counted as asked, and the seconds until the
-    /// next of the others is due (infinity for none).
-    static func paceDue(_ symbols: [String], charts: [String] = [], active: Bool) -> ([String], Double) {
-        guard let r = call("paceDue", ["symbols": symbols, "charts": charts, "active": active]) else { return (symbols, 5) }
-        let due = (r["due"] as? [String]) ?? symbols
-        let next = (r["nextMs"] as? NSNumber).map { $0.doubleValue / 1000 } ?? .infinity
-        return (due, next)
-    }
-
     /// Whether bars loaded `age` seconds ago can't have changed: the market was closed all along (pace.rs `bars_final`).
     static func barsFinal(_ symbol: String, age: Double) -> Bool {
         call("barsFinal", ["symbol": symbol, "age": max(age, 0)])?["final"] as? Bool ?? false

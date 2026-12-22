@@ -34,7 +34,7 @@ private struct Settings: Codable {
 @MainActor @Observable
 final class Store {
     var watchlists: [Watchlist] = [] { willSet { noteUserChange() } didSet { save() } }
-    var selectedListID: UUID? { didSet { save(); Task { await refreshQuotes() } } }
+    var selectedListID: UUID? { didSet { save(); showLive() } }
     var selectedSymbol: String? {
         didSet {
             guard oldValue != selectedSymbol, loaded else { return }
@@ -125,9 +125,7 @@ final class Store {
     @ObservationIgnored var quotes: [String: Quote] = [:] {
         didSet {
             for (k, v) in quotes where oldValue[k] != v {   // (also observed by the grid's background charts)
-                let c = cell(k)
-                if let old = oldValue[k]?.price, old != v.price { c.tick(up: v.price > old) }
-                c.quote = v
+                cell(k).quote = v
             }
         }
     }
@@ -137,9 +135,8 @@ final class Store {
         let c = QuoteCell(); c.symbol = symbol; c.quote = quotes[symbol]; quoteCells[symbol] = c
         return c
     }
-    /// Live crypto over websocket; REST polling only refreshes the daily-change baseline for those symbols.
-    @ObservationIgnored private let cryptoStream = CryptoStream()
-    @ObservationIgnored private var cryptoBaselineAt = Date.distantPast
+    /// The size traded on the chart's stream when its newest bar last moved (its symbol, the size).
+    @ObservationIgnored private var tradedSeen: (symbol: String, size: Double)?
     /// The live chart's bars. Read through `bars`, they change for views only when their shape does (a load, a new
     /// candle); the newest bar's moves with each price (`setNewest`) go to `live` alone, which only the live chart
     /// reads, so a tick redraws the chart without re-rendering the views around it.
@@ -157,8 +154,6 @@ final class Store {
     /// The next earnings date known when the shown symbol opened (FirstPaint): the chart opens with room for it.
     var nextEarnings: Date?
     var error: String?
-    /// The error came from a quote refresh, not the chart's bars: the next good refresh clears only such an error.
-    @ObservationIgnored private var errorFromQuotes = false
     var loading = false
     /// When quotes last came (the Reload button's tooltip, ReloadButton: the only view that reads it).
     var lastUpdate: Date?
@@ -275,14 +270,12 @@ final class Store {
         }
         loaded = true
         save()
-        cryptoStream.onTicks = { [weak self] ticks in self?.applyCryptoTicks(ticks) }
         // When the exchanges' market lists arrive (first run / daily), crypto symbols may move to another exchange.
         NotificationCenter.default.addObserver(forName: CryptoDirectory.changed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.cryptoBaselineAt = .distantPast
                 if let s = self.selectedSymbol, SymbolMap.cryptoProduct(s) != nil || IndexCFD.perpBacked(s) { await self.loadBars() }
-                await self.refreshQuotes()
+                self.refreshQuotes()
             }
         }
         // A broker connected, disconnected or reordered (Settings → Data sources): load prices again from the new order.
@@ -357,9 +350,6 @@ final class Store {
     var layouts: [ChartLayout] = []
     var currentLayoutID: UUID = ChartLayout.defaultID
     var layoutIncludesSymbol = false
-    /// Chart type and candle colors.
-    @ObservationIgnored private var suspectTicks: [String: [Double]] = [:]
-    @ObservationIgnored private var lastHealReload = Date.distantPast
     var chartStyle: ChartStyle = Defaults.chartStyle { willSet { noteUserChange() } didSet { scheduleUISave() } }
     /// The chart theme showing now (Theme.swift): the light or the dark one, by `appearance`. Set through
     /// `pickTheme`, `appearance`, `lightTheme` and `darkTheme`.
@@ -626,9 +616,8 @@ final class Store {
 
     func reloadAll() async {
         BarCache.shared.trustedFrom = Date()
-        async let prices = refreshQuotes()
+        refreshQuotes()
         await loadBars()
-        _ = await prices
     }
 
     /// The symbol to name around the chart: while another loads, still the one the chart shows, so they change together.
@@ -664,7 +653,7 @@ final class Store {
             var ev: [ChartEvent]? = nil
             if sym != barsSymbol || iv != barsInterval {
                 let by = ContinuousClock.now + FirstPaint.extrasLimit
-                if let quoteTask, let q = await FirstPaint.value(of: quoteTask, by: by), acceptPrice(sym, q.price) { quotes[sym] = q }
+                if let quoteTask, let q = await FirstPaint.value(of: quoteTask, by: by) { quotes[sym] = q }
                 ne = await FinancialsProvider.shared.knownNextEarnings(sym)
                 if newSymbol { ev = BarCache.shared.knownEvents(sym) }
                 guard sym == selectedSymbol, iv == interval else { return }
@@ -687,7 +676,6 @@ final class Store {
                 }
             }
             error = nil
-            errorFromQuotes = false
             lastFullBarLoad = Date()
             if !compareSymbols.isEmpty { Task { await loadCompares() } }
         } catch {
@@ -696,7 +684,6 @@ final class Store {
             // The last symbol's bars don't stay up under the new one's name.
             if newSymbol { show([], sym, iv, nextEarnings: nil, events: []) }
             self.error = error.localizedDescription
-            errorFromQuotes = false
         }
     }
 
@@ -729,45 +716,32 @@ final class Store {
         }
     }
 
-    /// Fetches the quotes of the shown list, the charts and their compares (streamed crypto pairs only for their daily
-    /// baseline). `paced`: only those the core's pace says are due (pace.rs: as often as before while a symbol's market
-    /// is open, at its next session while closed); returns the seconds until the next is due.
-    @discardableResult func refreshQuotes(paced: Bool = false) async -> Double {
-        var syms = openListSymbols
-        if let s = selectedSymbol, !syms.contains(s) { syms.append(s) }
-        for s in gridSymbols.sorted() where !syms.contains(s) && Expr.parse(s) == nil { syms.append(s) }
-        updateCryptoSubscriptions()
-        // Streamed crypto pairs don't need polling, except every 5 min to refresh the 00:00 UTC baseline.
-        let refreshBaseline = Date().timeIntervalSince(cryptoBaselineAt) > 300
-        if refreshBaseline { cryptoBaselineAt = Date() } else {
-            syms.removeAll { s in
-                guard let p = CryptoDirectory.shared.resolveLive(s), let t = cryptoStream.lastTickAt[p.key] else { return false }
-                return Date().timeIntervalSince(t) < 60 && quotes[s] != nil
-            }
-        }
-        var next = Double.infinity
-        if paced {
-            // The charts' symbols come round faster than the rows (the core's cadence, pace.rs).
-            var charts = Array(gridSymbols)
-            if let s = selectedSymbol { charts.append(s) }
-            (syms, next) = RustCore.paceDue(syms, charts: charts, active: Platform.appActive)
-            if cryptoStream.streaming { next = min(next, 300 - Date().timeIntervalSince(cryptoBaselineAt)) }
-        }
-        guard !syms.isEmpty else { return next }
-        do {
-            let q = try await dataProvider.quotes(symbols: syms).filter { acceptPrice($0.key, $0.value.price) }
-            if q.contains(where: { quotes[$0.key] != $0.value }) { quotes.merge(q) { _, new in new } }
-            lastUpdate = Date()
-            patchLastBar()
-            // Only an error the quotes set: a chart whose bars failed keeps saying why ("Couldn't load data").
-            if errorFromQuotes { error = nil; errorFromQuotes = false }
-        } catch {
-            if self.error == nil || errorFromQuotes {
-                if self.error != error.localizedDescription { self.error = error.localizedDescription }
-                errorFromQuotes = true
-            }
-        }
-        return next
+    /// Hands the core what is shown (the list's open rows, the charts and their compares), to be kept live. Cheap when
+    /// nothing changed.
+    func showLive() {
+        var charts = gridSymbols
+        if let s = selectedSymbol { charts.insert(s) }
+        charts.formUnion(compareSymbols)
+        LiveStream.show(openListSymbols, charts: charts.sorted(), active: Platform.appActive, visible: chartsShowing) { [weak self] in self?.take($0) }
+    }
+
+    /// Asks for every price again now (Reload, pull to refresh, other sources).
+    func refreshQuotes() {
+        showLive()
+        LiveStream.refresh()
+    }
+
+    /// New prices from the core: the rows, then the flashes, then the chart's newest bar.
+    private func take(_ a: LiveStream.Answer) {
+        if let s = a.style { TickFlash.style = s }
+        if a.quotes.contains(where: { quotes[$0.key] != $0.value }) { quotes.merge(a.quotes) { _, new in new } }
+        for (s, up) in a.flash { cell(s).tick(up: up) }
+        lastUpdate = Date()
+        guard let s = barsSymbol, let traded = a.charts[s] else { return }
+        // Bars just loaded hold the volume until now.
+        let volume = tradedSeen.map { $0.symbol == s ? max(0, traded - $0.size) : 0 } ?? 0
+        tradedSeen = (s, traded)
+        patchLastBar(volume: volume)
     }
 
     /// The shown list's rows outside collapsed sections: only these are quoted and streamed (a collapsed section
@@ -791,67 +765,18 @@ final class Store {
     struct ShownRow { let index: Int; let symbol: String; let section: String?; let collapsed: Bool }
     @ObservationIgnored private var shownRowsCache: (list: UUID, symbols: [String], collapsed: Set<String>, rows: [ShownRow])?
 
-    /// The crypto pairs that show: the shown list's open rows, the charts and their compares (not every pair of
-    /// every watchlist).
-    func updateCryptoSubscriptions() {
-        guard chartsShowing else { cryptoStream.setPairs([]); return }
-        var all = Set(openListSymbols).union(gridSymbols)
-        if let s = selectedSymbol { all.insert(s) }
-        all.formUnion(compareSymbols)
-        cryptoStream.setPairs(Set(all.compactMap { CryptoDirectory.shared.resolveLive($0) }))
-    }
-
-    /// Websocket ticks (coalesced, ≤4/s): update quotes and the chart's last candle, rolling to a new candle
-    /// when a tick falls past the current one's end.
-    private func applyCryptoTicks(_ ticks: [String: CryptoStream.Tick]) {
-        let symbols = Set(openListSymbols + [selectedSymbol].compactMap { $0 } + compareSymbols).union(gridSymbols)
-        for s in symbols {
-            guard let p = CryptoDirectory.shared.resolveLive(s), let t = ticks[p.key], acceptPrice(s, t.price) else { continue }
-            let prev = quotes[s]?.previousClose ?? t.price
-            let nq = Quote(price: t.price, previousClose: prev)
-            if quotes[s] != nq { quotes[s] = nq }
-            guard s == selectedSymbol, s == barsSymbol, barsInterval == interval, Expr.parse(s) == nil, let last = bars.last else { continue }
-            let trade = Quote(price: t.price, previousClose: prev, time: t.time.timeIntervalSince1970)
-            switch RustCore.liveStep(last: last, symbol: s, interval: interval, quote: trade, eth: extendedHours, volume: t.size) {
-            case .none: break
-            case .move(let n): setNewest(n)
-            case .add(let n): bars.append(n)
-            }
-        }
-    }
-
-    /// Bad-tick guard for every live price (quotes and websocket trades): a price more than 20 % (crypto) or 12 %
-    /// (everything else) away from the chart's last close, or the last accepted price, is held back until three in a
-    /// row agree with each other; the chart's bars are reloaded meanwhile, so a real move shows from the exchange's
-    /// own candles. Rejections are logged (CHARTIZER_TICKLOG=1 or Console).
-    func acceptPrice(_ s: String, _ p: Double) -> Bool {
-        let ref = (s == barsSymbol ? bars.last?.close : nil) ?? quotes[s]?.price
-        let crypto = CryptoDirectory.shared.resolve(s) != nil || SymbolMap.cryptoProduct(s) != nil
-        // The rule is chartizer-data's (stream.rs tick_guard); the held-back prices and the reload stay here.
-        guard let g = RustCore.tickGuard(p, reference: ref, crypto: crypto, held: suspectTicks[s] ?? []) else { return p.isFinite && p > 0 }
-        suspectTicks[s] = g.held.isEmpty ? nil : g.held
-        if g.outOfLine {
-            FileHandle.standardError.write("[ticks] \(s): held back \(p) (reference \(ref ?? 0), \(g.ok ? 3 : g.held.count) in a row)\n".data(using: .utf8)!)
-            if s == barsSymbol, Date().timeIntervalSince(lastHealReload) > 60 {
-                lastHealReload = Date()
-                Task { await loadBars() }
-            }
-        }
-        return g.ok
-    }
-
     /// Moves the newest bar with the latest quote, or starts the next one, so the chart ticks between full reloads
     /// (the core's rule, live.rs, through RustCore.liveStep).
-    private func patchLastBar() {
+    private func patchLastBar(volume: Double) {
         guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, let q = quotes[sym], let last = barStore.last else { return }
-        switch RustCore.liveStep(last: last, symbol: sym, interval: iv, quote: q, eth: extendedHours) {
+        switch RustCore.liveStep(last: last, symbol: sym, interval: iv, quote: q, eth: extendedHours, volume: volume) {
         case .none: break
         case .move(let n): setNewest(n)
         case .add(let n): bars.append(n)
         }
     }
 
-    /// The refresh loop: it sleeps until the next quote is due (the core's pace), the intraday chart's next minute
+    /// The refresh loop (prices come by themselves, LiveStream): it sleeps until the intraday chart's next minute
     /// while its market is open, or a change wakes it (`wakeRefresh`: the symbols, the app's focus, a window shown or
     /// hidden). While no chart can be seen it fetches and streams nothing.
     private func startTimer() {
@@ -875,8 +800,8 @@ final class Store {
     /// One pass of the refresh loop; returns the seconds until the next.
     private func refreshTick() async -> Double {
         guard chartsShowing else { return 3600 }
-        updateCryptoSubscriptions()
-        var next = await refreshQuotes(paced: true)
+        showLive()
+        var next = Double.infinity
         refreshFeeds()
         if gridHasOtherCharts { next = min(next, 60) }
         // Intraday bars: a full refresh each minute so new candles appear, while the symbol's market is open.
@@ -893,10 +818,8 @@ final class Store {
     func showingChanged() {
         let now = Platform.chartsShowing, active = Platform.appActive
         guard now != chartsShowing || active != lastActive else { return }
-        let back = now && !chartsShowing
         chartsShowing = now; lastActive = active
-        if !now { cryptoStream.setPairs([]) }
-        if back { cryptoBaselineAt = .distantPast }
+        showLive()
         wakeRefresh()
     }
 
@@ -905,7 +828,7 @@ final class Store {
     func addSymbol(_ raw: String) {
         guard let s = applyListEdit(["op": "addSymbol", "raw": raw]) else { return }
         selectedSymbol = s
-        Task { await refreshQuotes() }
+        showLive()
     }
 
     func removeSymbol(_ s: String) { applyListEdit(["op": "remove", "symbol": s]) }
@@ -1374,32 +1297,39 @@ func searchSymbols(_ q: String, watchlistSymbols: [String] = []) async -> [Searc
 final class QuoteCell {
     @ObservationIgnored var symbol = ""
     var quote: Quote?
-    /// Bumped on each price change (at most 4×/s) so views can flash green/red.
+    /// Bumped on each price change (the core's: when, and how often) so views can flash green/red.
     private(set) var flash = TickFlash()
-    @ObservationIgnored private var lastFlash = Date.distantPast
 
-    func tick(up: Bool) {
-        guard TickFlash.enabled, Date().timeIntervalSince(lastFlash) >= 0.25 else { return }
-        lastFlash = Date()
-        flash = TickFlash(seq: flash.seq &+ 1, up: up)
-    }
+    func tick(up: Bool) { flash = TickFlash(seq: flash.seq &+ 1, up: up) }
 }
 
 struct TickFlash: Equatable {
     var seq = 0
     var up = true
     static var enabled: Bool { LocalPrefs.shared.bool("flashTicks") }
-    var color: Color { up ? Color.up : Color.down }
+    @MainActor var color: Color { up ? Self.style.up : Self.style.down }
+
+    /// The flash's look, the core's (stream.rs `flash`), told with the prices.
+    struct Style {
+        var up = Color.up, down = Color.down, strength = 0.35, half = 0.45, step = Duration.milliseconds(180)
+        init() {}
+        init?(_ d: [String: Any]) {
+            guard let u = d["up"] as? String, let n = d["down"] as? String, let s = RustCore.num(d["strength"]), let h = RustCore.num(d["half"]),
+                  let ms = d["stepMs"] as? Int else { return nil }
+            up = Color(hex: u); down = Color(hex: n); strength = s; half = h; step = .milliseconds(ms)
+        }
+    }
+    @MainActor static var style = Style()
 }
 
 /// Background flash on a price tick: full, half, gone over ~0.36s. Three discrete steps instead of a per-frame
 /// animation: a smooth fade re-rendered every display frame and cost ~10% CPU with a busy crypto list.
 struct FlashBackground: ViewModifier {
     let flash: TickFlash
-    var strength = 0.35
     /// A capsule (inside the toolbar's glass capsule), else a rounded rectangle like the selection highlight.
     var pill = false
     @StateVar private var level = 0.0
+    private var strength: Double { TickFlash.style.strength }
     func body(content: Content) -> some View {
         content
             .background {
@@ -1413,16 +1343,16 @@ struct FlashBackground: ViewModifier {
             .task(id: flash.seq) {
                 guard flash.seq > 0 else { return }
                 level = 1
-                try? await Task.sleep(for: .milliseconds(180)); if Task.isCancelled { return }
-                level = 0.45
-                try? await Task.sleep(for: .milliseconds(180)); if Task.isCancelled { return }
+                try? await Task.sleep(for: TickFlash.style.step); if Task.isCancelled { return }
+                level = TickFlash.style.half
+                try? await Task.sleep(for: TickFlash.style.step); if Task.isCancelled { return }
                 level = 0
             }
     }
 }
 
 extension View {
-    func tickFlash(_ f: TickFlash, strength: Double = 0.35, pill: Bool = false) -> some View {
-        modifier(FlashBackground(flash: f, strength: strength, pill: pill))
+    func tickFlash(_ f: TickFlash, pill: Bool = false) -> some View {
+        modifier(FlashBackground(flash: f, pill: pill))
     }
 }

@@ -162,7 +162,7 @@ enum CoreControl {
             let before: [Watchlist] = s.watchlists
             if l.lists != s.watchlists { s.watchlists = l.lists }
             if l.selected != s.selectedListID { s.selectedListID = l.selected }
-            if s.watchlists != before { Task { await s.refreshQuotes() } }
+            if s.watchlists != before { s.showLive() }
         }
         if let text = changes["prefsFile"] as? String, let d = text.data(using: .utf8),
            let m = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
