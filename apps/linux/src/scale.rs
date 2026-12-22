@@ -101,9 +101,8 @@ pub fn set(state: &Shared, ui: &Rc<Ui>, v: Value) -> Value {
 }
 
 fn after(state: &Shared, ui: &Rc<Ui>, r: &Value) {
-    if r["prefs"] == true {
-        // ETH is an app-wide pref: every chart of the grid takes it.
-        crate::prefs::apply_all(state, &json!({"chart.eth": r["eth"]}));
+    if r["prefs"].is_object() {
+        crate::prefs::apply_all(state, &r["prefs"]);
         crate::prefs::save(state);
     }
     crate::settings::save(state);

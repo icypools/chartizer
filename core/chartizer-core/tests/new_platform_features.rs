@@ -95,7 +95,7 @@ fn scale_switches_axis_stretch_and_saving() {
     assert!(s.chart.options.auto_scale && s.chart.options.log);
     // ETH: saved in prefs, reload on intraday charts only.
     let r = s.command(&json!({"cmd": "setScale", "eth": false}));
-    assert_eq!(r["prefs"], true);
+    assert_eq!(r["prefs"], json!({"chart.eth": false}));
     assert_eq!(r["reload"], false);
     assert!(!s.prefs.extended_hours);
     // Saved with the chart in the Mac's settings.json keys, and read back.

@@ -235,9 +235,12 @@ public sealed partial class MainWindow
             return c;
         }
         var combos = new Dictionary<string, ComboBox>();
-        foreach (var id in new[] { "general", "appearance", "chart" })
+        foreach (var id in ui["sections"]!.AsArray().Select(s => (string)s!["id"]!))
         {
-            var page = ui["pages"]![id]!;
+            if (id == "data") AddDataSourcesEntry(panel);
+            if (id == "sync") AddSyncSection(panel);
+            if (id == "ai") AddAIControlSection(panel);
+            if (ui["pages"]![id] is not { } page) continue;
             panel.Children.Add(Header((string?)page["title"] ?? id));
             foreach (var r in page["rows"]!.AsArray())
             {
@@ -280,9 +283,6 @@ public sealed partial class MainWindow
             if (id == "appearance") AddThemesSection(panel, Cmd(new { cmd = "choices" })!.AsObject());
         }
 
-        AddAIControlSection(panel);
-        AddSyncSection(panel);
-        AddDataSourcesEntry(panel);
         AddCachePanel(panel);
 
         var dlg = new ContentDialog
@@ -307,7 +307,7 @@ public sealed partial class MainWindow
             var ask = new ContentDialog
             {
                 Title = (string?)confirm["title"], Content = new TextBlock { Text = (string?)confirm["message"], TextWrapping = TextWrapping.Wrap },
-                PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = W("cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
+                PrimaryButtonText = (string?)confirm["button"] ?? "", CloseButtonText = W("cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
             };
             if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
             RunSession("reset_settings", new JsonObject(), false);

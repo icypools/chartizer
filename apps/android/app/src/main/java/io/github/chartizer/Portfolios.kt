@@ -225,7 +225,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
             }
             Text(e.text("weightSummary"), fontSize = 12.sp, color = dim)
             val problems = e.optJSONArray("problems") ?: JSONArray()
-            for (t in (listOf(p.text("problem")) + (0 until problems.length()).map { problems.getString(it) }).filter { it.isNotEmpty() }.distinct()) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            for (t in (0 until problems.length()).map { problems.getString(it) }) Text(t, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             Text(w("holdingsNote"), fontSize = 12.sp, color = dim)
             e.optJSONObject("now")?.let { now ->
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.

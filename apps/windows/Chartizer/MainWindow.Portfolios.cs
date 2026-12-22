@@ -294,7 +294,6 @@ public sealed partial class MainWindow
                 chartsAs.Text = Text(v, "chartsAs");
                 weights.Text = Text(v, "weightSummary");
                 var lines = Arr(v["problems"]).Select(p => (string?)p ?? "").ToList();
-                if (Text(last, "problem") is { Length: > 0 } why && !lines.Contains(why)) lines.Insert(0, why);
                 problems.Text = string.Join("\n", lines);
                 problems.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var rows = Arr(v["holdings"]);

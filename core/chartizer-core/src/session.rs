@@ -2190,16 +2190,17 @@ impl Session {
         if let Some(a) = b("autoScale") {
             self.set_auto_scale(a);
         }
-        let (mut prefs, mut reload) = (false, false);
+        let (mut prefs, mut reload) = (Value::Null, false);
         if let Some(e) = b("eth") {
             if e != self.prefs.extended_hours {
-                self.apply_prefs(&json!({"chart.eth": e}));
-                prefs = true;
+                prefs = json!({"chart.eth": e});
+                self.apply_prefs(&prefs);
                 reload = self.interval.is_intraday();
             }
         }
         let mut r = self.scale_json();
-        r["prefs"] = json!(prefs);
+        // What the app saves and gives its other charts: extended hours are one setting for all.
+        r["prefs"] = prefs;
         r["reload"] = json!(reload);
         r
     }

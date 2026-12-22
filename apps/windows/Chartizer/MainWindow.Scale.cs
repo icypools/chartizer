@@ -35,10 +35,9 @@ public sealed partial class MainWindow
         var on = chip.IsChecked == true;
         var r = Cmd(new JsonObject { ["cmd"] = "setScale", [(string)chip.Tag] = on });
         SaveChartSettings();
-        if ((bool?)r?["prefs"] == true)
+        if (r?["prefs"] is { } prefs)
         {
-            // ETH is a pref: every chart takes it.
-            ApplyPrefsAll(new JsonObject { ["chart.eth"] = on });
+            ApplyPrefsAll(prefs);
             SavePrefs();
         }
         SyncScaleButtons();

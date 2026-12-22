@@ -752,7 +752,7 @@ struct ChartView: View {
         #if os(macOS)
         // A click selects the line (Delete removes it); the buttons on the row still work.
         .simultaneousGesture(TapGesture().onEnded {
-            guard paneEditable, key.hasPrefix("st:") || key.hasPrefix("cmp:") || key == "volume" else { return }
+            guard paneEditable, !key.isEmpty else { return }
             select(key); chartFocused = true
         })
         #endif

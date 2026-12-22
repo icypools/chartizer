@@ -128,7 +128,9 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Text(w("settings"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
         // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs): its labels, order and help.
-        for (id in listOf("general", "appearance", "chart")) {
+        for (id in ui.optJSONArray("sections").objects().map { it.optString("id") }) {
+            if (id == "data") item { DataSourcesEntry(model) }
+            if (id == "sync") item { SyncSection(model) }
             val page = ui.optJSONObject("pages")?.optJSONObject(id) ?: continue
             item { SectionTitle(page.optString("title")) }
             val rows = page.optJSONArray("rows") ?: JSONArray()
@@ -139,8 +141,6 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
             }
             if (id == "appearance") item { CustomThemesSection(model) { editTheme = it } }
         }
-        item { SyncSection(model) }
-        item { DataSourcesEntry(model) }
         item { CacheEntry() }
         item { DamagedFilesEntry(model) }
         item {

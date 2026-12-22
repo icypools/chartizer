@@ -395,6 +395,10 @@ impl PortfolioDesk {
         let list_name = self.lists.iter().find(|l| l.id.eq_ignore_ascii_case(&self.list) && saved && !dirty && !l.is_portfolios() && !l.symbols.contains(&d.symbol())).map(|l| &l.name);
         e["addToList"] = json!(list_name.map(|n| w("addSymbolTo").replace("{symbol}", &d.symbol()).replace("{name}", n)));
         let chartable = e["chartable"] == true;
+        // What a step was refused for, above what is wrong with the numbers.
+        if let Some(l) = e["problems"].as_array_mut().filter(|l| !self.error.is_empty() && !l.iter().any(|p| *p == json!(self.error))) {
+            l.insert(0, json!(self.error));
+        }
         json!({
             "title": if d.name.trim().is_empty() { w("portfolio") } else { &d.name },
             "badge": if !dirty { "" } else if saved { w("edited") } else { w("newDraft") },

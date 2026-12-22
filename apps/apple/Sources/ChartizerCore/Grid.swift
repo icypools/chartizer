@@ -319,6 +319,8 @@ struct ChartGridView: View {
                         if g > 0 {
                             GridDivider(vertical: st.preset.columns) { d in
                                 store.setShares(window: windowID, outer: moved(o, at: g, by: d / max(outerLen, 1)))
+                            } onEven: {
+                                store.setShares(window: windowID, outer: normalized([], o.count))
                             }
                         }
                         GeometryReader { gg in
@@ -329,6 +331,8 @@ struct ChartGridView: View {
                                     if k > 0 {
                                         GridDivider(vertical: !st.preset.columns) { d in
                                             store.setShares(window: windowID, inner: (g, moved(inner, at: k, by: d / max(innerLen, 1))))
+                                        } onEven: {
+                                            store.setShares(window: windowID, inner: (g, normalized([], inner.count)))
                                         }
                                     }
                                     GridCellView(windowID: windowID, index: i, cellID: st.cellIDs[i], multi: st.cells.count > 1,
@@ -383,9 +387,11 @@ struct ChartViewSync: Equatable {
     var source: Int
 }
 
+/// The line between two charts of a grid: dragged to resize them, double-clicked (or tapped twice) to make them even.
 private struct GridDivider: View {
     let vertical: Bool
     let onDrag: (CGFloat) -> Void
+    let onEven: () -> Void
     @StateVar private var last: CGFloat = 0
     var body: some View {
         Rectangle().fill(Color.secondary.opacity(0.3))
@@ -398,6 +404,7 @@ private struct GridDivider: View {
                     onDrag(t - last); last = t
                 }
                 .onEnded { _ in last = 0 })
+            .onTapGesture(count: 2, perform: onEven)
             .padding(vertical ? .horizontal : .vertical, -3)
             .zIndex(1)
     }

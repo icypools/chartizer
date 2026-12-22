@@ -58,7 +58,7 @@ public sealed partial class MainWindow
                     var d = new ContentDialog
                     {
                         Title = (string?)confirm["title"], Content = (string?)confirm["message"],
-                        PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = W("cancel"), XamlRoot = Root.XamlRoot,
+                        PrimaryButtonText = (string?)confirm["button"] ?? "", CloseButtonText = W("cancel"), XamlRoot = Root.XamlRoot,
                     };
                     if (await d.ShowAsync() != ContentDialogResult.Primary) return;
                 }

@@ -116,7 +116,7 @@ fun CoreMenuConfirmDialog() {
         text = { Text(c.optString("message")) },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = { CoreMenuConfirm.pending = null; run() }) {
-                Text(c.optString("button", "OK"), color = MaterialTheme.colorScheme.error)
+                Text(c.optString("button"), color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = { androidx.compose.material3.TextButton(onClick = { CoreMenuConfirm.pending = null }) { Text(w("cancel")) } },

@@ -225,7 +225,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
         btn.connect_clicked(move |_| {
             let (parent, d, state, ui) = (d.clone(), d.clone(), state.clone(), ui.clone());
             let q = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
-            q.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
+            q.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or_default())]);
             q.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
             q.set_close_response("cancel");
             q.connect_response(None, move |_, r| if r == "ok" { reset_all(&d, &state, &ui) });
@@ -234,12 +234,16 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     }
     reset.add(&btn);
     general.add(&reset);
-    dialog.add(&general);
-    dialog.add(&appearance);
-    dialog.add(&chart);
-    dialog.add(&crate::sources::page(dialog, state, ui));
-    dialog.add(&crate::sync::page(dialog, state, ui));
-    dialog.add(&ai);
+    for s in core["sections"].as_array().into_iter().flatten() {
+        match s["id"].as_str().unwrap_or("") {
+            "general" => dialog.add(&general),
+            "appearance" => dialog.add(&appearance),
+            "chart" => dialog.add(&chart),
+            "data" => dialog.add(&crate::sources::page(dialog, state, ui)),
+            "sync" => dialog.add(&crate::sync::page(dialog, state, ui)),
+            _ => dialog.add(&ai),
+        }
+    }
 }
 
 /// Reset to Defaults, once the person said yes.

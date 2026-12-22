@@ -167,7 +167,7 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
 /** One scale switch (`log`, `percent`, `inverted`, `autoScale`, `eth`); ETH saves prefs and reloads intraday bars. */
 fun ChartModel.setScaleOption(key: String, on: Boolean, demo: Boolean, scope: CoroutineScope) {
     val r = cmd("setScale", key to on)?.let { s -> runCatching { JSONObject(s) }.getOrNull() } ?: return
-    if (r.optBoolean("prefs")) setPref(JSONObject().put("chart.eth", r.optBoolean("eth")))
+    r.optJSONObject("prefs")?.let { setPref(it) }
     afterSettingsChange() // saves chart.json (logScale, percentScale, inverted, autoScale) and redraws
     if (r.optBoolean("reload")) scope.launch { load(null, null, demo) }
 }

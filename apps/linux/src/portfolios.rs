@@ -346,10 +346,7 @@ impl Desk {
         l.about.set_title(&crate::esc(text(e, "title")));
         l.about.set_description(Some(&crate::esc(text(e, "chartsAs"))));
         l.holdings.set_description(Some(&crate::esc(&format!("{}\n{}", text(e, "weightSummary"), crate::w("holdingsNote")))));
-        let mut lines: Vec<&str> = list(e, "problems").filter_map(Value::as_str).collect();
-        if !text(r, "problem").is_empty() && !lines.contains(&text(r, "problem")) {
-            lines.insert(0, text(r, "problem"));
-        }
+        let lines: Vec<&str> = list(e, "problems").filter_map(Value::as_str).collect();
         l.problems.set_label(&lines.join("\n"));
         l.problems.set_visible(!lines.is_empty());
         for (i, h) in list(e, "holdings").enumerate() {

@@ -280,7 +280,7 @@ struct PortfolioView: View {
                 }
             } footer: { Text(W("holdingsNote")) }
             if let now = ed.v["now"] as? [String: Any] { composition(FinPage(now)) }
-            let problems: [String] = ed.strings("problems") + (text("problem").isEmpty || ed.strings("problems").contains(text("problem")) ? [] : [text("problem")])
+            let problems: [String] = ed.strings("problems")
             if !problems.isEmpty {
                 Section { ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
             }

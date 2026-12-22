@@ -8,7 +8,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     /// The core's title (settings_ui.rs `sections`).
     var title: String {
-        (CoreSettings.ui["sections"] as? [[String: Any]])?.first { $0["id"] as? String == rawValue }?["title"] as? String ?? rawValue
+        CoreSettings.ui.list("sections").first { $0.text("id") == rawValue }?.text("title") ?? rawValue
     }
     var icon: String {
         switch self {
@@ -31,14 +31,8 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         case .ai: .purple
         }
     }
-    /// The iPhone has no MCP server, so no AI Control page.
-    static var available: [SettingsSection] {
-        #if os(iOS)
-        allCases.filter { $0 != .ai }
-        #else
-        allCases
-        #endif
-    }
+    /// The pages this app has, in the core's order (no AI Control on the iPhone).
+    static let available = CoreSettings.ui.list("sections").compactMap { SettingsSection(rawValue: $0.text("id")) }
 }
 
 /// One section's rows, as Form sections. The Mac and the iPhone each put them in a grouped Form.
