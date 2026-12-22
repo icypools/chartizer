@@ -56,7 +56,7 @@ workflows in step.
   the installed size. No new dependency, bundled asset or runtime where a little code or the system's own does, unused
   code and dependency features left out of release builds, and no size saved at the cost of speed or an easy install.
   A size budget is raised only on purpose, with the reason in the commit (`scripts/size-budget.sh`).
-- Every setting gets one shipped default in `apps/apple/Sources/ChartizerCore/Defaults.swift`, whose values come from the Rust core
+- Every setting gets one shipped default in the Rust core
   (`core/chartizer-core/src/prefs.rs`: `shipped`, and `KEYS` / `default_of` for prefs.json keys: add a new key there). What the user changes is saved locally in
   `~/Library/Application Support/Chartizer/` (settings.json, prefs.json, layouts.json, watchlists.json). Nothing
   user-specific (watchlists, layouts, keys, emails, paths) goes into the repository.
@@ -75,8 +75,8 @@ workflows in step.
 - `CHARTIZER_DATA_DIR=<dir>` (set by the script) moves everything the app writes into `<dir>`: the support folder
   (`Platform.supportDir`: watchlists, layouts, prefs.json, settings, portfolios, strategies, themes, sync state,
   control.sock), the caches (`Platform.cacheDir` = `<dir>/Caches` unless `CHARTIZER_CACHE_DIR`) and the app's own
-  preferences (`Platform.defaults`), keychain items (`<dir>/keychain.json`, never the real keychain); URL loading in a test copy (`Platform.session`, `URLCache.shared`) is memory only.
-  Plain requests use `Platform.session`, never `URLSession.shared`. Without these env vars the installed app's paths
+  preferences (`Platform.defaults`), keychain items (`<dir>/keychain.json`, never the real keychain); URL loading in a test copy (`URLCache.shared`) is memory only.
+  Requests are the core's (`RustData`), never `URLSession.shared`. Without these env vars the installed app's paths
   are unchanged (PlatformPathsTests).
 - `CHARTIZER_HIDDEN=1` (set by the script) keeps a copy off the owner's screen: no Dock icon, never activated, windows
   below the desktop picture with mouse events ignored; `screencapture -l <window id>` and the MCP `screenshot` still
@@ -133,7 +133,7 @@ A feature or fix counts as done only when all four hold:
    `scripts/ios-smoke.sh`), Linux, Windows and Android in their CI screenshots or tests. `docs/parity.md` gets the row
    (Feature | Mac | iPhone | Linux | Windows | Android | Verified | Notes) with the date it was verified. First-run
    defaults are identical on Mac and iPhone (`Store.firstRunReport`); the other shells take theirs from the core.
-3. **Settings:** any new setting has its shipped default in `Defaults.swift`, the user's change is saved locally, and
+3. **Settings:** any new setting has its shipped default in the core (prefs.rs), the user's change is saved locally, and
    "Reset to defaults" covers it.
 4. **Commit:** one logical commit, pushed. Its message ends with a `Parity: …` line saying where the change landed.
 

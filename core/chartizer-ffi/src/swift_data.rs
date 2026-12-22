@@ -1,5 +1,5 @@
 //! The Mac and iOS apps' data feeds on chartizer-data: the fetching, paging, caching and reading of each source run
-//! here (bars and quotes through the router, `routeBars` / `routeQuotes`; events, financials, logos), one
+//! here (bars through the router, `routeBars`; financials, logos), one
 //! `cz_swift_call` per request, made off the main thread by RustData.swift. The bytes travel through the app's
 //! URLSession (`cz_set_http`): Swift is handed each request as JSON and answers with `cz_http_reply` before its
 //! callback returns.
@@ -17,7 +17,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             net::set_cache_dir(st(&v["cacheDir"]));
             Ok(json!({}))
         }
-        "events" => Ok(events(&chartizer_data::events(st(&v["symbol"])))),
         // The Financials window: its words and a tab's content, as the other apps' (lib.rs `fin_view_call`); a failure
         // comes back as "none" with its heading.
         "finWords" => Ok(chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str())),
@@ -79,7 +78,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let r = route_setup(&v);
             Ok(route_reply(crate::load::answer(&v, r, route_tz(&v)), r))
         }
-        // RoutedProvider's plain symbols, formulas and portfolios (router.rs): `{"symbol", "interval", "eth", "brokers",
+        // Plain symbols, formulas and portfolios (router.rs): `{"symbol", "interval", "eth", "brokers",
         // "tz"}` → `{"bars"} | {"failed"}`, with the broker hub's state.
         "routeBars" => {
             let r = route_setup(&v);
@@ -102,29 +101,13 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let ticket = crate::hold_extras(got);
             Ok(route_reply(json!({ "ticket": ticket }), r))
         }
-        // `{"symbols", "brokers"}` → `{"quotes": {symbol: {price, prev, ext, extLabel, time, extTime, session}}}`.
-        "routeQuotes" => {
-            let r = route_setup(&v);
-            let q = chartizer_data::router::quotes(&symbols(&v), r, route_tz(&v));
-            let out = json!({ "quotes": q.iter().map(|(s, q)| (s.clone(), quote_json(q))).collect::<Map<_, _>>() });
-            Ok(route_reply(out, r))
-        }
         _ => return crate::swift_crypto::dispatch(f, v),
     })
-}
-
-/// `{"events": [[kind, time, value, estimate]]}` (numbers as bit patterns, null when missing).
-fn events(e: &[chartizer_core::events::ChartEvent]) -> Value {
-    json!({ "events": e.iter().map(event_json).collect::<Vec<_>>() })
 }
 
 pub(crate) fn event_json(e: &chartizer_core::events::ChartEvent) -> Value {
     let kind = if e.kind == chartizer_core::events::EventKind::Dividend { "dividend" } else { "earnings" };
     json!([kind, hex(e.time), e.value.map(hex), e.estimate.map(hex)])
-}
-
-pub(crate) fn symbols(v: &Value) -> Vec<String> {
-    v["symbols"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect()
 }
 
 // MARK: - URLSession as the transport

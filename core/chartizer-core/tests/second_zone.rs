@@ -1,6 +1,5 @@
 //! The second row of times in this device's zone (validation 2026-12-16: Linux and Windows drew none with the chart in
-//! Asia/Tokyo and "Also show my time zone" on; the Mac and iPhone mirror theirs as `secondZone`). The session now works
-//! it out itself unless a shell mirrors it.
+//! Asia/Tokyo and "Also show my time zone" on): the session works it out itself.
 use chartizer_core::chart::Op;
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::timezones::{local_zone, second_zone};
@@ -28,7 +27,7 @@ fn texts(ops: &[Op]) -> Vec<String> {
 }
 
 #[test]
-fn linux_windows_android_sessions_draw_the_second_row() {
+fn a_session_draws_the_second_row() {
     let mine = local_zone();
     // A chart zone that differs from this machine's whatever it is.
     let chart_zone = if mine == chrono_tz::Pacific::Kiritimati { "Pacific/Pago_Pago" } else { "Pacific/Kiritimati" };
@@ -55,10 +54,13 @@ fn linux_windows_android_sessions_draw_the_second_row() {
     s.render(900.0, 500.0);
     assert_eq!(s.chart.second_zone, None);
 
-    // A mirroring shell (the Mac, iPhone) keeps what it sends.
+    // Its dates stay the session's own: the exchange's zone, whatever the setting.
+    assert_eq!(s.chart.tz, America::New_York);
+
+    // The Mac's and iPhone's charts, mirrored, go by the same rule.
     let mut m = Session::new(false);
-    m.mirror(&json!({"symbol": "AAPL", "interval": "15m", "secondZone": null, "prefs": {"chart.timeZone": chart_zone, "chart.showLocalTime": true}}));
+    m.mirror(&json!({"symbol": "AAPL", "interval": "15m", "prefs": {"chart.timeZone": chart_zone, "chart.showLocalTime": true}}));
     m.set_bars(demo_bars(200, 3, Interval::M15));
     m.render(900.0, 500.0);
-    assert_eq!(m.chart.second_zone, None);
+    assert_eq!(m.chart.second_zone, Some(mine));
 }

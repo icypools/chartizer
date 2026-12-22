@@ -453,7 +453,7 @@ struct GridCellView: View {
         let feed = store.feed(cellID)
         let sym = isLive ? (store.barsSymbol ?? "") : feed.symbol
         let iv = isLive ? (store.barsInterval ?? store.interval) : (feed.interval ?? cell?.interval ?? store.interval)
-        let bars = isLive ? store.bars : patched(feed.bars, sym, iv)
+        let bars = isLive ? store.bars : RustCore.liveStep(last: feed.bars.last, symbol: sym, interval: iv, quote: store.cell(sym).quote, eth: store.extendedHours).on(feed.bars)
         ZStack(alignment: .topLeading) {
             if bars.isEmpty {
                 let err = isLive ? store.error : feed.error, busy = isLive ? store.loading : feed.loading
@@ -513,16 +513,6 @@ struct GridCellView: View {
         .simultaneousGesture(TapGesture().onEnded { store.activate(window: windowID, cell: index) })
         .task(id: "\(cellID)-\(cell?.symbol ?? "")-\((cell?.interval ?? store.interval).rawValue)-\(isLive)") {
             if !isLive, let c = cell { await feed.load(c) }
-        }
-    }
-
-    /// The live price on the cell's bars by the live chart's rule (RustCore.liveStep).
-    private func patched(_ b: [Bar], _ sym: String, _ iv: Interval) -> [Bar] {
-        guard let q = store.cell(sym).quote, let last = b.last, !SymbolInfo.of(sym).formula else { return b }
-        switch RustCore.liveStep(last: last, symbol: sym, interval: iv, quote: q, eth: store.extendedHours) {
-        case .none: return b
-        case .move(let n): var out = b; out[out.count - 1] = n; return out
-        case .add(let n): return b + [n]
         }
     }
 

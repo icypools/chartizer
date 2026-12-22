@@ -2,8 +2,7 @@
 //! encoding): the small pure functions the Mac and iOS apps keep no Swift copy of. Symbols and instruments, time
 //! zones, futures names, option days, indicator metadata, moving averages, formulas and option strategies.
 
-use crate::swift_call::{flag, int, interval, num, opt_hex, st, zone, R};
-use chartizer_core::futures::Now;
+use crate::swift_call::{flag, interval, opt_hex, st, R};
 use chartizer_core::instrument::Instrument;
 use chartizer_core::timezones as tzs;
 use serde_json::{json, Map, Value};
@@ -47,16 +46,16 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 chartizer_core::live::Step::Add(b) => json!({ "add": crate::swift_call::enc_bars(&[b]) }),
             })
         })(),
-        "tzZone" => tz_zone(v),
-        "tzOffset" => Ok(json!({ "r": tzs::offset_label(int(&v["secs"]).unwrap_or(0)) })),
-        "tzAbbr" => Ok(json!({ "r": st(&v["id"]).parse::<chrono_tz::Tz>().ok().map(|z| tzs::abbr(z, num(&v["t"]).unwrap_or(0.0))) })),
-        "tzPicker" => Ok(json!({ "sections": tzs::picker(st(&v["query"]), &crate::texts(&v["recents"]), st(&v["symbol"])) })),
+        "tzPicker" => Ok(json!({ "sections": tzs::picker(st(&v["query"]), &crate::texts(&v["recents"]), st(&v["symbol"])), "also": tzs::also_mine() })),
         "datePresets" => Ok(json!({ "r": crate::call(&json!({"fn": "datePresets", "zone": v["zone"], "offset": v["offset"], "now": v["now"]})) })),
         // Each drawing tool's title and the clicks it takes, by name.
         "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint()}))).collect::<serde_json::Map<_, _>>().into()),
         "chartTypeButton" => Ok(chartizer_core::menus::chart_type_button(v)),
-        "intervalName" => Ok(json!({ "r": chartizer_core::model::Interval::from_name(st(&v["interval"])).map(|i| i.long_name()) })),
-        "tzTitle" => Ok(json!({ "r": tzs::title_with(st(&v["setting"]), st(&v["zone"]), int(&v["secs"]).unwrap_or(0)) })),
+        // A timeframe's facts; `{}` when the name isn't one ("60m" is "1h").
+        "interval" => Ok(chartizer_core::Interval::from_name(st(&v["name"])).map_or(json!({}), |i| {
+            json!({"name": i.name(), "long": i.long_name(), "intraday": i.is_intraday(), "custom": i.is_custom()})
+        })),
+        "tzTitle" => Ok(json!({ "r": tzs::title(st(&v["setting"]), st(&v["symbol"])) })),
         "tzRecent" => {
             let rec: Vec<String> = v["recents"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
             Ok(json!({ "r": tzs::note_recent(&rec, st(&v["id"])) }))
@@ -65,30 +64,9 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     })
 }
 
-/// `t` (seconds since 1970) and `tz` (the device's zone): the clock the Swift code read.
-fn now(v: &Value) -> Result<Now, String> {
-    Ok(Now::new(num(&v["t"])?, zone(&v["tz"])?))
-}
-
 // MARK: - Time zones
 
 /// `{"setting","symbol","perp":[symbols shown from a perpetual],"t","tz"}` → the zone's id (ChartTimeZone.zone).
-fn tz_zone(v: &Value) -> R {
-    let n = now(v)?;
-    let (setting, symbol) = (st(&v["setting"]), st(&v["symbol"]));
-    let exchange = || tzs::exchange_zone_at(symbol, n).name().to_string();
-    let id = match setting {
-        tzs::EXCHANGE => exchange(),
-        tzs::UTC => "UTC".to_string(),
-        tzs::LOCAL => n.tz.name().to_string(),
-        other => match other.parse::<chrono_tz::Tz>() {
-            Ok(z) => z.name().to_string(),
-            Err(_) => exchange(),
-        },
-    };
-    Ok(json!({ "r": id }))
-}
-
 // MARK: - Instruments
 
 pub(crate) fn inst_json(i: &Instrument) -> Value {

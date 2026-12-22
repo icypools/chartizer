@@ -76,9 +76,6 @@ final class CoreChart {
         var volume: Bool = true
         var events: [ChartEvent]
         var nextEarnings: Date?
-        /// The zone the chart labels its times in, and this device's when shown in a second row.
-        var zone: TimeZone
-        var secondZone: TimeZone?
         /// Placing a drawing: the tool; magnet as it is now (the setting, or ⌘ held).
         var activeTool: DrawingTool?
         var magnetActive: Bool
@@ -102,7 +99,6 @@ final class CoreChart {
         var symbol: String, interval: Interval, compares: [String], averages: [CoreRecord], studies: [CoreRecord]
         var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, layers: [String]
         var hidden: Set<String>, events: [Event], nextEarnings: Date?
-        var zone: TimeZone, secondZone: TimeZone?
         var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
         var quote: Quote?
 
@@ -111,7 +107,7 @@ final class CoreChart {
             studies = i.studies; drawings = i.drawings; options = i.options; style = i.style; theme = i.theme
             layers = i.layers; hidden = i.hidden; nextEarnings = i.nextEarnings
             events = i.events.map { (e: ChartEvent) -> Event in Event(t: e.time.timeIntervalSince1970, dividend: e.kind == .dividend, value: e.value, estimate: e.estimate) }
-            zone = i.zone; secondZone = i.secondZone; activeTool = i.activeTool
+            activeTool = i.activeTool
             magnetActive = i.magnetActive; self.prefs = prefs
             quote = i.quote
         }
@@ -187,7 +183,7 @@ final class CoreChart {
         s += "\"settings\":\(settings),\"theme\":\(json(i.theme)),\"style\":\(json(i.style)),\"layers\":\(json(i.layers)),"
         s += "\"hidden\":\(json(i.hidden.sorted())),\"events\":[\(events.joined(separator: ","))],"
         s += "\"nextEarnings\":\(i.nextEarnings.map { "\($0.timeIntervalSince1970)" } ?? "null"),"
-        s += "\"zone\":\(json(i.zone.identifier)),\"secondZone\":\(i.secondZone.map { json($0.identifier) } ?? "null"),\"clock12\":\(clock12),"
+        s += "\"clock12\":\(clock12),"
         s += "\"activeTool\":\(i.activeTool.map { json($0.rawValue) } ?? "null"),\"locked\":\(o.locked),"
         s += "\"magnetActive\":\(i.magnetActive),\"accent\":\(accent),"
         s += "\"quote\":\(quoteJSON(i.quote))}"

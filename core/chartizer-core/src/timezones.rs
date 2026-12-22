@@ -218,6 +218,11 @@ pub fn title_with(setting: &str, zone_id: &str, secs: i64) -> String {
     }
 }
 
+/// The switch for the second row of times, with this device's zone ("Also Show My Time Zone (CET)").
+pub fn also_mine() -> String {
+    format!("{} ({})", crate::words::w("alsoMyZone"), abbr(local_zone(), now()))
+}
+
 /// Every zone id, or those matching a search (city, id, offset like "utc+9", or its abbreviation: "jst").
 pub fn search(query: &str) -> Vec<String> {
     let q = query.trim().to_lowercase();

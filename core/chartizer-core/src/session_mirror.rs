@@ -37,15 +37,12 @@ impl Session {
     /// `look` (settings.json's `appearance`, `lightTheme` and `darkTheme`) with `systemDark`,
     /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches), `theme` (the
     /// ChartTheme drawn with), `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
-/// 
-/// `zone` / `secondZone` (zone ids the times are labelled in), `clock12`,
-/// `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
-/// `quote` (the chart symbol's live quote, `{price, time, ext, extTime, session}` or null).
+    /// `clock12`, `activeTool` (placing a drawing), `locked`, `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
+    /// `quote` (the chart symbol's live quote, `{price, time, ext, extTime, session}` or null).
     /// Then recomputes once.
     pub fn mirror(&mut self, v: &Value) {
         let was = (self.bars_key(), self.prefs.right_margin);
-        // The zones come with the whole state, first.
-        let first = !self.second_zone_mirrored;
+        let first = !std::mem::replace(&mut self.mirrored, true);
         if let Some(s) = v["symbol"].as_str() {
             self.symbol = s.to_string();
         }
@@ -71,7 +68,6 @@ impl Session {
             if self.prefs.right_margin != was.1 && self.chart.right_offset == -(was.1 as f64) {
                 self.chart.right_offset = -(self.prefs.right_margin as f64);
             }
-            self.chart.tz = crate::timezones::zone(&self.prefs.time_zone, &self.symbol);
         }
         // The Mac keeps these beside prefs.json (UserDefaults "chart.hidden", Store.layerOrder).
         if let Some(a) = v["hidden"].as_array() {
@@ -103,19 +99,11 @@ impl Session {
                 })
                 .collect();
         }
-        // The zones the Swift chart labels its times in, and its clock.
-        if let Some(z) = v["zone"].as_str().and_then(|z| z.parse::<chrono_tz::Tz>().ok()) {
-            self.chart.tz = z;
-        }
         if let Some(b) = v["locked"].as_bool() {
             self.locked = b;
         }
         if let Some(b) = v["percentFromCompare"].as_bool() {
             self.percent_from_compare = b;
-        }
-        if let Some(z) = v.get("secondZone") {
-            self.second_zone_mirrored = true;
-            self.chart.second_zone = z.as_str().and_then(|z| z.parse().ok());
         }
         if let Some(c) = v["clock12"].as_bool() {
             self.chart.clock12 = c;

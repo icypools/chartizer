@@ -1,15 +1,5 @@
 import Foundation
 
-protocol DataProvider: Sendable {
-    func bars(symbol: String, interval: Interval) async throws -> [Bar]
-    func quotes(symbols: [String]) async throws -> [String: Quote]
-    func events(symbol: String) async throws -> [ChartEvent]
-}
-
-extension DataProvider {
-    func events(symbol: String) async throws -> [ChartEvent] { [] }
-}
-
 enum DataError: LocalizedError {
     case badResponse(String)
     var errorDescription: String? {
@@ -27,30 +17,6 @@ extension ChartEvent {
         }
     }
 }
-
-// MARK: - Router: crypto -> Coinbase/Kraken/Binance/OKX/Hyperliquid, everything else -> Yahoo.
-
-struct RoutedProvider: DataProvider {
-    /// Connected brokers first for what Yahoo would serve (the data check asks the free sources alone).
-    var brokers = true
-
-    /// Portfolios, formulas and plain symbols alike, routed by the core (router.rs).
-    func bars(symbol: String, interval: Interval) async throws -> [Bar] {
-        try await RustRoute.bars(symbol, interval, brokers: brokers)
-    }
-
-    func quotes(symbols: [String]) async throws -> [String: Quote] {
-        await RustRoute.quotes(symbols, brokers: brokers)
-    }
-
-    /// The D / E markers of a symbol Yahoo serves: its dividends and earnings and SEC's earnings releases, from
-    /// chartizer-data (events()).
-    func events(symbol: String) async throws -> [ChartEvent] {
-        return ChartEvent.list(try await RustData.call("events", ["symbol": symbol]))
-    }
-
-}
-
 
 // MARK: - The core's routing of plain symbols
 
@@ -85,15 +51,6 @@ enum RustRoute {
         guard let r = await RustData.reply("fetchExtras", a) else { return nil }
         apply(r, brokers: true)
         return (r["ticket"] as? NSNumber)?.intValue
-    }
-
-    static func quotes(_ symbols: [String], brokers: Bool) async -> [String: Quote] {
-        guard !symbols.isEmpty else { return [:] }
-        var a = args(brokers: brokers)
-        a["symbols"] = symbols
-        guard let r = await RustData.reply("routeQuotes", a) else { return [:] }
-        apply(r, brokers: brokers)
-        return quotes(r["quotes"])
     }
 
     /// Quotes as the core answers them, by symbol.

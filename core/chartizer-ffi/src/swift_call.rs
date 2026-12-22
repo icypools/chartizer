@@ -10,7 +10,6 @@
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chartizer_core::{Bar, Interval};
-use chrono_tz::Tz;
 use serde_json::{json, Value};
 
 pub(crate) type R = Result<Value, String>;
@@ -57,10 +56,6 @@ pub(crate) fn num(v: &Value) -> Result<f64, String> {
     }
 }
 
-pub(crate) fn int(v: &Value) -> Result<i64, String> {
-    v.as_i64().ok_or_else(|| format!("integer expected, got {v}"))
-}
-
 pub(crate) fn flag(v: &Value) -> bool {
     v.as_bool().unwrap_or(false)
 }
@@ -71,11 +66,6 @@ pub(crate) fn st(v: &Value) -> &str {
 
 pub(crate) fn interval(v: &Value) -> Result<Interval, String> {
     Interval::from_name(st(v)).ok_or_else(|| format!("interval {v}"))
-}
-
-/// An IANA zone the Swift side named (its TimeZone's identifier); unknown ones fail, and Swift keeps its own path.
-pub(crate) fn zone(v: &Value) -> Result<Tz, String> {
-    st(v).parse::<Tz>().map_err(|_| format!("time zone {v}"))
 }
 
 pub(crate) fn enc(x: &[f64]) -> Value {

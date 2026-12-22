@@ -62,7 +62,6 @@ enum Feeds {
     static func push(_ prefs: [String: Any]) {
         _ = RustCore.call("feedPicks", ["prefs": prefs.filter { keys.contains($0.key) }])
         SymbolInfo.forget()
-        ChartTimeZone.forget()
     }
 
     /// Downloads the exchanges' market lists when there are none or they are a day old.

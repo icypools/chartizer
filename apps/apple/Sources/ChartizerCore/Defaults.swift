@@ -1,31 +1,24 @@
 import Foundation
 
-/// Every setting's shipped default, in one place. What the user changes is saved locally in
-/// ~/Library/Application Support/Chartizer/ (settings.json, prefs.json, layouts.json, watchlists.json),
-/// never in the repository. "Reset to Defaults" goes back to these values.
+/// The shipped defaults the Apple apps read by name, from the core's list of every setting's (prefs.rs `shipped`); a
+/// prefs.json key's comes with `LocalPrefs`. What the person changes is saved in
+/// ~/Library/Application Support/Chartizer/ (settings.json, prefs.json, layouts.json, watchlists.json).
 enum Defaults {
-    /// The values themselves come from the Rust core (core/chartizer-core/src/prefs.rs `shipped`), the one source for
-    /// every platform; PrefsModelTests checks them against the values this file held.
     private static let core: [String: Any] = RustCore.call("prefsDefaults", [:]) ?? [:]
     private static func b(_ k: String) -> Bool { core[k] as? Bool ?? false }
-    private static func i(_ k: String) -> Int { core[k] as? Int ?? 0 }
     private static func n(_ k: String) -> Double { core[k] as? Double ?? 0 }
     private static func s(_ k: String) -> String { core[k] as? String ?? "" }
-    private static func list(_ k: String) -> [String] { core[k] as? [String] ?? [] }
 
     static let symbol = s("symbol")
     /// The Settings window opens on this section the first time (then on the last one shown).
     static let settingsSection = s("settingsSection")
-    static let interval: Interval = Interval(rawValue: s("interval")) ?? .w1
+    static let interval: Interval = Interval(rawValue: s("interval"))!
     /// A new chart's moving averages (none: candles and volume only; "Moving Averages" adds the core's set).
     static let movingAverages: [CoreRecord] = (core["movingAverages"] as? [[String: Any]] ?? []).compactMap(CoreRecord.init)
     /// The Volume indicator is on a new chart (an indicator like the others: it can be removed and added back).
     static let volume: Bool = core["volume"] as? Bool ?? true
     static let chartStyle = CoreRecord(core["chartStyle"])!
     static let locked = b("locked"), logScale = b("logScale"), percentScale = b("percentScale"), inverted = b("inverted")
-    static let autoScale = b("autoScale")
-    static let extendedHours = b("extendedHours")
-    static let flashTicks = b("flashTicks")
     /// Chart grid (Grid.swift): one chart per window. With several, all start on one shared timeframe and only the
     /// crosshair is synced; changing the timeframe of the active chart gives that chart its own timeframe
     /// (`interval: true` would change every chart instead).
@@ -34,39 +27,18 @@ enum Defaults {
         return (g["symbol"] ?? false, g["interval"] ?? false, g["crosshair"] ?? false, g["time"] ?? false)
     }()
     static let showWatchlist = b("showWatchlist")
-    /// Plain name under futures symbols in the watchlist ("Corn · Dec 2026").
-    static let showFuturesNames = b("showFuturesNames")
     /// Sync watchlists, layouts, strategies and settings through iCloud Drive (off until turned on in Settings).
     static let iCloudSync = b("iCloudSync")
     /// Local AI control server for the chartizer-mcp bridge (Control.swift). Off until the user turns it on.
     static let aiControl = b("aiControl")
-    /// Magnet mode for drawing (snap to high/low/open/close); ⌘ flips it while held.
     /// Chart theme (Theme.swift): Paper is black and white candles on white.
     static let chartTheme = s("chartTheme")
     /// Appearance: follow the system's light / dark mode, with a chart theme for each.
     static let appearance = AppearanceMode(rawValue: s("appearance")) ?? .system
     static let lightTheme = s("lightTheme")
     static let darkTheme = s("darkTheme")
-    /// The drawing-tools strip shown in full (not folded to one button).
-    static let toolRailCollapsed = b("toolRailCollapsed")
-    /// The chart legend's indicator rows shown (not folded to a count).
-    static let legendFolded = b("legendFolded")
-    /// Pre/post-market and overnight shading: "" = the theme's warm gray, else a hex color; the pre/post-market
-    /// opacity and the overnight one in percent.
-    static let extHoursColor = s("extHoursColor")
-    static let extHoursOpacity = n("extHoursOpacity")
-    static let overnightOpacity = n("overnightOpacity")
-    /// The extended-hours price as a dotted line with its own tag on daily and longer charts.
-    static let extPriceLine = b("extPriceLine")
-    /// Time zone of the chart's times: the symbol's exchange (crypto in UTC). See ChartTimeZone.
-    static let chartTimeZone = s("chartTimeZone")
-    /// Also show this device's zone under the chart's on intraday time axes.
-    static let showLocalTime = b("showLocalTime")
-    /// Empty bars left between the last candle and the price axis when a chart opens or goes back to the latest bar.
-    static let rightMargin = i("rightMargin")
     /// Watchlist share of the window width until the user drags the divider.
     static let watchlistFraction = n("watchlistFraction")
-    static var favoriteIntervals: [Interval] { list("favoriteIntervals").compactMap(Interval.init(rawValue:)) }
     /// Watchlist Symbol / Last / Chg% column widths.
     static let colWidths: [Double] = core["colWidths"] as? [Double] ?? []
 }

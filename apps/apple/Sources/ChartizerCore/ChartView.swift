@@ -135,16 +135,6 @@ struct ChartView: View {
         return CGFloat(a["left"] as? Double ?? 8) - 8
     }
 
-    /// This device's zone, when it's shown under the chart's own (see ChartTimeZone.second).
-    private var secondZone: TimeZone? {
-        let s: Store = store
-        let zone: String = s.chartTimeZone
-        let local: Bool = s.showLocalTime
-        let intraday: Bool = interval.isIntraday
-        let sym: String = symbol
-        return ChartTimeZone.second(zone, symbol: sym, showLocal: local, intraday: intraday)
-    }
-
     var body: some View {
         // The placing preview redraws when magnet mode turns on or off (⌘ pressed without moving the mouse).
         let _ = activeTool != nil ? MagnetState.shared.active : false
@@ -194,7 +184,7 @@ struct ChartView: View {
                 }
                 #endif
                 // The time zone, in the corner under the price axis.
-                TimeZoneCornerButton(symbol: symbol, color: T.textColor.opacity(0.8), second: secondZone)
+                TimeZoneCornerButton(symbol: symbol, color: T.textColor.opacity(0.8), texts: parts.corner)
                     .frame(width: parts.axis - 4, height: parts.timeAxis - 4)
                     .offset(x: plot.maxX + 2, y: geo.size.height - parts.timeAxis + 2)
             }
@@ -435,14 +425,15 @@ struct ChartView: View {
     // MARK: Drawing
 
     /// The chart's parts at this size, as the session lays them out ("parts").
-    private struct Parts { var plot: CGRect, axis: CGFloat, timeAxis: CGFloat, labelBottom: CGFloat }
+    private struct Parts { var plot: CGRect, axis: CGFloat, timeAxis: CGFloat, labelBottom: CGFloat, corner: [String: Any] }
     private func parts(_ size: CGSize) -> Parts {
         core.mirror(coreInput)
         restoreZoom()
         let r = core.command(["cmd": "parts", "w": Double(size.width), "h": Double(size.height)])
         let p = r["plot"] as? [Double] ?? [0, 0, 0, 0]
         func n(_ k: String) -> CGFloat { CGFloat(r[k] as? Double ?? 0) }
-        return Parts(plot: CGRect(x: p[0], y: p[1], width: p[2], height: p[3]), axis: n("axis"), timeAxis: n("timeAxis"), labelBottom: n("sourceLabelBottom"))
+        return Parts(plot: CGRect(x: p[0], y: p[1], width: p[2], height: p[3]), axis: n("axis"), timeAxis: n("timeAxis"), labelBottom: n("sourceLabelBottom"),
+                     corner: r["corner"] as? [String: Any] ?? [:])
     }
 
     /// The chart's core session (made on first use).
@@ -458,7 +449,7 @@ struct ChartView: View {
         CoreChart.Input(symbol: symbol, interval: interval, bars: bars, compares: compares, averages: averages, studies: studies,
                         drawings: drawings, options: options, style: style, theme: T, layers: layers, hidden: hidden, volume: volume,
                         events: events, nextEarnings: store.showEvents ? nextEarnings : nil,
-                        zone: chartCalendar.timeZone, secondZone: secondZone, activeTool: activeTool,
+                        activeTool: activeTool,
                         magnetActive: MagnetState.shared.active, quote: liveQuote)
     }
 
@@ -515,14 +506,6 @@ struct ChartView: View {
                 .padding(.leading, 8 + legendInset(top: top + 3, height: 18))
                 .offset(y: top + 3)
         }
-    }
-
-    /// Calendar for chart times: the chosen zone intraday; daily and longer bars in exchange time, so each keeps
-    /// its session's date.
-    private var chartCalendar: Calendar {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = interval.isIntraday ? ChartTimeZone.zone(store.chartTimeZone, symbol: symbol) : ChartTimeZone.exchangeZone(symbol)
-        return c
     }
 
     private static let markerR: CGFloat = 8

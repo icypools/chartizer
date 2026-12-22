@@ -13,7 +13,7 @@ impl Session {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let title = crate::timezones::title(&self.prefs.time_zone, &self.symbol);
         json!({
-            "zone": crate::timezones::abbr(self.chart.tz, now),
+            "zone": crate::timezones::abbr(crate::timezones::zone(&self.prefs.time_zone, &self.symbol), now),
             "zone2": self.own_second_zone().map(|z| crate::timezones::abbr(z, now)),
             "zoneTip": crate::words::named("zoneTip", &title), "zoneTitle": title,
         })

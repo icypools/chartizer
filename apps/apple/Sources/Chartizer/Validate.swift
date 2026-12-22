@@ -6,16 +6,15 @@ import Foundation
 // (open = high = low = close), candles whose high/low don't contain open and close, duplicate or out-of-order
 // times, spikes, and the largest jump in standard deviations of the bar-to-bar change (a seam between sources shows
 // up here). The feeds, the checks and the table are chartizer_core::validate (core/chartizer-core/src/validate.rs);
-// this fetches through the app's RoutedProvider.
+// this fetches through the app's own networking, the free sources alone.
 
 enum DataValidation {
     @MainActor static func run() async {
-        let p = RoutedProvider(brokers: false)
         // CHARTIZER_VALIDATE="SYMBOL|tf|time prefix": print the bars around a time instead of the table.
         if let spec = ProcessInfo.processInfo.environment["CHARTIZER_VALIDATE"], spec.contains("|") {
             let f = spec.split(separator: "|").map(String.init)
-            let iv = Interval(rawValue: f[1]) ?? .d1
-            let b = (try? await p.bars(symbol: f[0], interval: iv)) ?? []
+            let iv = Interval(rawValue: f[1]) ?? Defaults.interval
+            let b = (try? await RustRoute.bars(f[0], iv, brokers: false)) ?? []
             let df = DateFormatter(); df.dateFormat = "yyyy-MM-dd HH:mm"; df.timeZone = TimeZone(identifier: "UTC")
             if let i = b.firstIndex(where: { df.string(from: $0.time).hasPrefix(f.count > 2 ? f[2] : "") }) {
                 for x in b[max(0, i - 4)...min(b.count - 1, i + 4)] {
@@ -31,7 +30,7 @@ enum DataValidation {
         for pair in symbols where pair.count == 2 {
             for iv in intervals {
                 var row: [String: Any] = ["feed": pair[0], "symbol": pair[1], "interval": iv.rawValue]
-                do { row["bars"] = RustCore.enc(try await p.bars(symbol: pair[1], interval: iv)) }
+                do { row["bars"] = RustCore.enc(try await RustRoute.bars(pair[1], iv, brokers: false)) }
                 catch { row["error"] = "\(error)".prefix(60).description }
                 rows.append(row)
             }

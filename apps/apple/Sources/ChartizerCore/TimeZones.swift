@@ -1,64 +1,14 @@
 import SwiftUI
 
-/// The chart's time zone setting: "exchange" (the symbol's exchange; crypto, FX and macro series in UTC), "utc",
-/// "local" (this device's), or any IANA zone id ("Europe/London"). Used for intraday times on the time axis and the
-/// crosshair; daily and longer bars keep their session's date (exchange time). Session shading stays exchange-based.
+/// The chart's time zone setting (timezones.rs): "exchange", "utc", "local" or any IANA zone id ("Europe/London").
 enum ChartTimeZone {
-    static let exchange = "exchange", utc = "utc", local = "local"
-
-    /// The exchange's zone for a symbol.
-    static func exchangeZone(_ symbol: String) -> TimeZone { zone(exchange, symbol: symbol) }
-
-    private static let memoLock = NSLock()
-    nonisolated(unsafe) private static var memo: [String: TimeZone] = [:]
-
-    /// The zone a setting means for a symbol (the Rust core's rules: timezones.rs). Kept per setting and symbol: the
-    /// answer depends only on them, on the index feeds picked (`forget`), the device's zone and the year (a futures
-    /// code's decade).
-    static func zone(_ setting: String, symbol: String) -> TimeZone {
-        let key = [setting, symbol, TimeZone.current.identifier,
-                   String(Calendar.current.component(.year, from: Date()))].joined(separator: "\u{1f}")
-        memoLock.lock()
-        if let z = memo[key] { memoLock.unlock(); return z }
-        memoLock.unlock()
-        let z = RustCore.zoneID(setting, symbol: symbol).flatMap { TimeZone(identifier: $0) }
-            ?? TimeZone(identifier: "America/New_York")!
-        memoLock.lock()
-        if memo.count >= 512 { memo.removeAll(keepingCapacity: true) }
-        memo[key] = z
-        memoLock.unlock()
-        return z
-    }
-
-    static func forget() { memoLock.withLock { memo.removeAll() } }
-
-    /// "UTC−5", "UTC+5:30", "UTC".
-    static func offset(_ tz: TimeZone, at d: Date = Date()) -> String { RustCore.offsetLabel(seconds: tz.secondsFromGMT(for: d)) ?? "UTC" }
-
-    /// A legible abbreviation for axis labels: ET, CT, PT, GMT/BST, CET/CEST, JST, …; else "UTC+9".
-    static func abbr(_ tz: TimeZone, at d: Date = Date()) -> String {
-        RustCore.zoneAbbr(tz.identifier, at: d) ?? offset(tz, at: d)
-    }
-
-    /// The second zone shown under the chart's own: this device's, when "Also Show My Time Zone" is on and it
-    /// differs from the chart's zone (intraday only). Nil when there's nothing extra to show.
-    static func second(_ setting: String, symbol: String, showLocal: Bool, intraday: Bool) -> TimeZone? {
-        guard showLocal, intraday else { return nil }
-        let primary = zone(setting, symbol: symbol), mine = TimeZone.current
-        return primary.secondsFromGMT() == mine.secondsFromGMT() && primary.nextDaylightSavingTimeTransition == mine.nextDaylightSavingTimeTransition
-            ? nil : mine
-    }
-
     /// The setting's name in menus: "Exchange (New York, UTC−5)", "UTC", "Local (Berlin, UTC+1)", "Tokyo (UTC+9)".
-    static func title(_ setting: String, symbol: String) -> String {
-        let tz = zone(setting, symbol: symbol)
-        return RustCore.zoneTitle(setting, zone: tz.identifier, seconds: tz.secondsFromGMT()) ?? tz.identifier
-    }
+    static func title(_ setting: String, symbol: String) -> String { RustCore.string("tzTitle", ["setting": setting, "symbol": symbol]) ?? setting }
 
     /// Zones picked from the list lately, newest first (prefs "chart.timeZoneRecents").
     static var recents: [String] { LocalPrefs.shared.strings("chart.timeZoneRecents") }
     static func noteRecent(_ id: String) {
-        guard let r = RustCore.noteRecent(recents, id), r != recents else { return }
+        guard let r = RustCore.r("tzRecent", ["recents": recents, "id": id]) as? [String], r != recents else { return }
         LocalPrefs.shared.set(r, forKey: "chart.timeZoneRecents")
     }
 }
@@ -93,9 +43,9 @@ struct TimeZonePicker: View {
                 #if os(iOS)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #endif
+            let p = RustCore.call("tzPicker", ["query": query, "recents": ChartTimeZone.recents, "symbol": symbol]) ?? [:]
             List {
-                let sections = (RustCore.call("tzPicker", ["query": query, "recents": ChartTimeZone.recents, "symbol": symbol]) ?? [:]).list("sections")
-                ForEach(Array(sections.enumerated()), id: \.offset) { _, part in
+                ForEach(Array(p.list("sections").enumerated()), id: \.offset) { _, part in
                     Section {
                         ForEach(part.list("rows"), id: \.panelID) { row($0.panelID, $0.text("title")) }
                     } header: { if part["title"] is String { Text(part.text("title")) } }
@@ -104,7 +54,7 @@ struct TimeZonePicker: View {
             #if os(macOS)
             .listStyle(.inset)
             #endif
-            Toggle("\(W("alsoMyZone")) (\(ChartTimeZone.abbr(.current)))", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
+            Toggle(p.text("also"), isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
             Text(W("zonesNote"))
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -117,15 +67,16 @@ struct TimeZoneCornerButton: View {
     @Environment(Store.self) private var store
     var symbol: String
     var color: Color
-    var second: TimeZone? = nil
+    /// Its texts (legend_rows.rs `zone_corner`).
+    let texts: [String: Any]
     @StateVar private var show = false
     var body: some View {
         Button { show = true } label: {
             VStack(spacing: 1) {
-                Text(ChartTimeZone.abbr(ChartTimeZone.zone(store.chartTimeZone, symbol: symbol)))
+                Text(texts.text("zone"))
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(color)
-                if let second {
-                    Text(ChartTimeZone.abbr(second)).font(.system(size: 9)).foregroundStyle(color.opacity(0.6))
+                if let second = texts["zone2"] as? String {
+                    Text(second).font(.system(size: 9)).foregroundStyle(color.opacity(0.6))
                 }
             }
             .lineLimit(1).minimumScaleFactor(0.7)
@@ -133,8 +84,8 @@ struct TimeZoneCornerButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(W("zoneTip", ChartTimeZone.title(store.chartTimeZone, symbol: symbol)))
-        .accessibilityLabel(W("zoneTip", ChartTimeZone.title(store.chartTimeZone, symbol: symbol)))
+        .help(texts.text("zoneTip"))
+        .accessibilityLabel(texts.text("zoneTip"))
         .popover(isPresented: $show) {
             #if os(iOS)
             NavigationStack {

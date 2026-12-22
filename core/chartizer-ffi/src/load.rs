@@ -119,20 +119,30 @@ pub fn fetch(v: &Value) -> Value {
 
 /// `fetch` for a shell that keeps its charts' data itself (the Mac and iPhone): `{"symbol","interval","new","events",
 /// "compares","bars"}` or `{"more"}`, as a plan → what came, `{"bars"?,"error"?,"compares":{symbol: bars | null},
-/// "events"?,"nextEarnings"?,"more"?}`.
+/// "events"?,"nextEarnings"?,"more"?}`. Each part there is replaces the chart's own: a new symbol's first answer always
+/// has its bars and events (none when they failed or are still to come), so the last symbol's don't stay up under the
+/// new name; without "events" the chart keeps them and the next earnings date.
 pub fn answer(v: &Value, route: Route, tz: chrono_tz::Tz) -> Value {
     let got = match v["more"].as_u64() {
         Some(t) => COMING.lock().ok().and_then(|mut m| m.remove(&t)).and_then(next),
         None => start(v, route, tz),
     };
     let Some((l, more)) = got else { return json!({}) };
+    let moved = v["more"].is_null() && v["events"] == true;
     let mut o = json!({"more": more});
     if let Some(b) = &l.bars {
         match failure(&l.symbol, b) {
-            Some(e) => o["error"] = json!(e),
+            Some(e) => {
+                o["error"] = json!(e);
+                if moved {
+                    o["bars"] = json!([]);
+                }
+            }
             None => o["bars"] = crate::swift_call::enc_bars(b.as_deref().unwrap_or_default()),
         }
-        o["nextEarnings"] = json!(l.next_earnings);
+        if moved {
+            (o["events"], o["nextEarnings"]) = (json!([]), json!(l.next_earnings));
+        }
     }
     if !l.compares.is_empty() {
         o["compares"] = l.compares.iter().map(|(s, b)| (s.clone(), b.as_deref().map(|b| crate::swift_call::enc_bars(b)).unwrap_or(Value::Null))).collect();

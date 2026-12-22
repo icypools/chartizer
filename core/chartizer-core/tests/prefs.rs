@@ -44,6 +44,9 @@ fn session_follows_prefs() {
     let f = &fams["families"][1];
     s.command(&json!({"cmd":"applyPrefs","prefs":{"appearance":"dark","darkTheme": f["dark"], "chart.timeZone":"Asia/Tokyo","chart.rightMargin":12}}));
     assert_eq!(s.chart.theme.id, f["dark"].as_str().unwrap());
+    assert_eq!(s.chart.tz.name(), "America/New_York", "daily bars keep their session's date");
+    s.interval = Interval::M15;
+    s.set_bars(demo_bars(100, 1, Interval::M15));
     assert_eq!(s.chart.tz.name(), "Asia/Tokyo");
     assert_eq!(s.chart.right_offset, -12.0);
     assert_eq!(s.prefs.time_zone_recents, vec!["Asia/Tokyo".to_string()]);

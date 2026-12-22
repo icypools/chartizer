@@ -120,3 +120,14 @@ fn bars_are_final_only_in_a_market_closed_all_along() {
     assert!(!bars_final("FINALUNKNOWN", 10.0, 50_000.0));
     assert!(!bars_final("FINALTEST/FINALUNKNOWN", 10.0, 50_000.0), "a formula: every ticker");
 }
+
+#[test]
+fn the_next_pass() {
+    use chartizer_core::Interval::{D1, M5};
+    let at = |c, others, showing| pace::next_pass(c, others, showing, 0.0);
+    assert_eq!(at(Some(("NEXT-PASS", M5, 61.0)), false, true), (true, 60.0));
+    assert_eq!(at(Some(("NEXT-PASS", M5, 20.0)), false, true), (false, 40.5));
+    assert_eq!(at(Some(("NEXT-PASS", D1, 1e6)), false, true), (false, 3600.0));
+    assert_eq!(at(Some(("NEXT-PASS", D1, 1e6)), true, true), (false, 60.0));
+    assert_eq!(at(Some(("NEXT-PASS", M5, 61.0)), true, false), (false, 3600.0));
+}

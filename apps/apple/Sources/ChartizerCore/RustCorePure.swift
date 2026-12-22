@@ -4,8 +4,18 @@ import Foundation
 extension RustCore {
     /// What a live quote does to a chart's newest bar (the core's live.rs, one rule on every platform): nothing, the
     /// bar moved, or the next bar started. A price never goes into a bar that has ended.
-    enum LiveStep { case none, move(Bar), add(Bar) }
-    static func liveStep(last: Bar, symbol: String, interval: Interval, quote q: Quote, eth: Bool, volume: Double = 0) -> LiveStep {
+    enum LiveStep {
+        case none, move(Bar), add(Bar)
+        func on(_ b: [Bar]) -> [Bar] {
+            switch self {
+            case .none: b
+            case .move(let n): b.dropLast() + [n]
+            case .add(let n): b + [n]
+            }
+        }
+    }
+    static func liveStep(last: Bar?, symbol: String, interval: Interval, quote q: Quote?, eth: Bool, volume: Double = 0) -> LiveStep {
+        guard let last, let q else { return .none }
         var quote: [String: Any] = ["price": q.price]
         if let e = q.ext { quote["ext"] = e }
         if let t = q.time { quote["time"] = t }
@@ -26,23 +36,6 @@ extension RustCore {
     }
 
     static func string(_ fn: String, _ args: [String: Any]) -> String? { r(fn, args) as? String }
-
-    static func clock(_ now: Date) -> [String: Any] { ["t": hex(now.timeIntervalSince1970), "tz": deviceZone] }
-
-    // MARK: Time zones
-
-    static func zoneID(_ setting: String, symbol: String, now: Date = Date()) -> String? {
-        var a = clock(now)
-        a["setting"] = setting; a["symbol"] = symbol
-        return string("tzZone", a)
-    }
-
-    static func offsetLabel(seconds: Int) -> String? { string("tzOffset", ["secs": seconds]) }
-    static func zoneAbbr(_ id: String, at d: Date) -> String? { string("tzAbbr", ["id": id, "t": hex(d.timeIntervalSince1970)]) }
-    static func zoneTitle(_ setting: String, zone: String, seconds: Int) -> String? {
-        string("tzTitle", ["setting": setting, "zone": zone, "secs": seconds])
-    }
-    static func noteRecent(_ recents: [String], _ id: String) -> [String]? { r("tzRecent", ["recents": recents, "id": id]) as? [String] }
 }
 
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.

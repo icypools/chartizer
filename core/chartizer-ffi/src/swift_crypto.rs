@@ -1,6 +1,6 @@
 //! The Mac and iOS apps' crypto exchanges on chartizer-data: the market lists (downloaded a day at a time,
 //! cached in Platform.cacheDir), routing a symbol to an exchange, the Feed menu's markets, search hits and perpetual
-//! stats (bars and quotes go through the router, swift_data.rs `routeBars` / `routeQuotes`). Swift keeps the feed
+//! stats (bars go through the router, swift_data.rs `routeBars`). Swift keeps the feed
 //! choices (prefs.json) and hands Rust the market a symbol is set to; CryptoVenues.swift wraps these calls. Live prices
 //! are the core's stream (`liveSet` / `liveWait`, stream.rs); its websockets travel through the app's URLSession
 //! (`cz_set_sockets`, LiveStream.swift).
@@ -34,7 +34,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             stream::set_symbols_charts(&list("symbols"), &list("charts"), v["active"].as_bool().unwrap_or(true), v["visible"].as_bool().unwrap_or(true), false);
             Ok(json!({}))
         }
-        // Blocks until a price or a flash changed (or `ms` passed): `{"quotes": as routeQuotes gives them, "traded": {chart
+        // Blocks until a price or a flash changed (or `ms` passed): `{"quotes": `quote_json` by symbol, "traded": {chart
         // symbol: size on its stream so far}, "charts": [those whose price changed], "flash": {symbol: "up" | "down"},
         // "style"}`, with the brokers' state.
         "liveWait" => {
@@ -60,12 +60,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             stream::woke();
             Ok(json!({}))
         }
-        // Seconds until a chart's bars are loaded again ({symbol, interval, age: seconds since the last load}): 0 due,
-        // null not at all (pace.rs `bars_due`).
+        // Whether a chart's bars are loaded again now, and the seconds until the app looks again (pace.rs `next_pass`):
+        // {"symbol"?, "interval"?, "age": seconds since the last load, "others": other charts are shown, "showing"}.
         "barsDue" => {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            let iv = chartizer_core::Interval::from_name(st(&v["interval"]));
-            Ok(json!({ "in": iv.and_then(|i| chartizer_data::pace::bars_due(st(&v["symbol"]), i, v["age"].as_f64().unwrap_or(0.0), now)) }))
+            let chart = chartizer_core::Interval::from_name(st(&v["interval"])).filter(|_| !st(&v["symbol"]).is_empty()).map(|i| (st(&v["symbol"]), i, v["age"].as_f64().unwrap_or(0.0)));
+            let (due, next) = chartizer_data::pace::next_pass(chart, v["others"] == true, v["showing"] != false, chartizer_data::net::now());
+            Ok(json!({ "due": due, "next": next }))
         }
         _ => return None,
     })

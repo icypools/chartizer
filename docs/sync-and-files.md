@@ -32,7 +32,7 @@ never a damaged copy kept aside, a temporary file or a `.bak`.
 ## Settings and files
 
 Every setting has one shipped default, defined in the core (`core/chartizer-core/src/prefs.rs`; on Apple through
-`apps/apple/Sources/ChartizerCore/Defaults.swift`). Whatever you change is saved on the device: on the Mac in
+`core/chartizer-core/src/prefs.rs`). Whatever you change is saved on the device: on the Mac in
 `~/Library/Application Support/Chartizer/` (the iPhone in the app's container), on Linux in `~/.config/chartizer/`,
 on Windows in `%APPDATA%\Chartizer`, on Android in the app's private storage. The files have the same format
 everywhere (Linux, Windows and Android keep `settings.json` as `chart.json`):

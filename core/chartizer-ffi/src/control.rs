@@ -489,12 +489,10 @@ fn iso(t: f64) -> String {
 
 /// The chart's time zone: the setting, the zone it means now (and its offset, title and abbreviation), the symbol's
 /// exchange zone, the zones picked lately, whether the device's times show in a second row, and the device's zone.
-/// `p`: the settings; `zone`, `exchange`: the zone the setting means and the symbol's exchange zone as the shell resolves
-/// them (the Mac's index feed picks), when it says.
 fn time_zone_info(s: &Session) -> Value {
     use chartizer_core::timezones as tz;
     let t = now();
-    let (p, z, local) = (&s.prefs, s.chart.tz, tz::local_zone());
+    let (p, z, local) = (&s.prefs, tz::zone(&s.prefs.time_zone, &s.symbol), tz::local_zone());
     let ex = tz::exchange_zone(&s.symbol);
     json!({
         "setting": p.time_zone, "zone": if z.name() == "UTC" { "GMT" } else { z.name() }, "offset": tz::offset(z, t),

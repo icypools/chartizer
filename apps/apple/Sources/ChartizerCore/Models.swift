@@ -20,8 +20,6 @@ struct ChartEvent: Sendable, Equatable {
 struct Quote: Sendable, Equatable {
     let price: Double
     let previousClose: Double
-    var change: Double { price - previousClose }
-    var changePercent: Double { previousClose == 0 ? 0 : change / previousClose * 100 }
     /// Pre-market / after-hours / overnight price (stocks), and which session it's from ("pre" / "post" / "night").
     var ext: Double? = nil
     var extLabel: String? = nil
@@ -40,67 +38,34 @@ extension SymbolMap {
     static func panels(_ raw: String?) -> [[String: Any]] { (RustCore.call("panelsFor", ["symbol": raw ?? ""]) ?? [:]).list("items") }
 }
 
-/// Timeframe range (seconds left out). Raw values are what the toolbar shows.
-/// A chart timeframe: one of the built-in ones (`allCases`) or one the person added ("7m", "90m", "5h", "4D", "3W",
-/// "2M": any whole number of minutes, hours, days, weeks or months; model.rs `Interval::Custom`). Its name is what the
-/// toolbar shows and what settings save.
+/// A chart timeframe, built in or added by the person ("7m", "90m", "4D"): its name, which the toolbar shows and settings
+/// save, and what the core says of it (model.rs `Interval`), asked once.
 struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
     let rawValue: String
-    /// Bars span `count` of `unit` ("m", "h", "D", "W", "M").
-    private let count: Int
-    private let unit: Character
 
     /// Nil for anything that isn't a timeframe. A name for a built-in span is that built-in ("60m" is 1h).
     init?(rawValue: String) {
-        guard let u = rawValue.last, "mhDWM".contains(u) else { return nil }
-        let digits = rawValue.dropLast()
-        var n = 1
-        if digits.isEmpty {
-            guard "DWM".contains(u) else { return nil }
-        } else {
-            guard digits.allSatisfy({ $0.isASCII && $0.isNumber }), let v = Int(digits) else { return nil }
-            n = v
-        }
-        let most: Int = switch u { case "m": 1439; case "h": 23; case "D": 365; case "W": 52; default: 12 }
-        guard n >= 1, n <= most else { return nil }
-        // Whole hours are named in hours; one day, week or month by its letter alone.
-        if u == "m", n % 60 == 0 { self.init(n / 60, "h") } else { self.init(n, u) }
+        guard let f = Self.facts(rawValue) else { return nil }
+        self.rawValue = f.name
     }
 
-    private init(_ n: Int, _ u: Character) {
-        count = n
-        unit = u
-        rawValue = (n == 1 && "DWM".contains(u)) ? String(u) : "\(n)\(u)"
-    }
-
-    static let m1 = Interval(1, "m"), m2 = Interval(2, "m"), m3 = Interval(3, "m"), m5 = Interval(5, "m"), m10 = Interval(10, "m")
-    static let m15 = Interval(15, "m"), m30 = Interval(30, "m"), m45 = Interval(45, "m")
-    static let h1 = Interval(1, "h"), h2 = Interval(2, "h"), h3 = Interval(3, "h"), h4 = Interval(4, "h"), h6 = Interval(6, "h")
-    static let h8 = Interval(8, "h"), h12 = Interval(12, "h")
-    static let d1 = Interval(1, "D"), d2 = Interval(2, "D"), d3 = Interval(3, "D"), w1 = Interval(1, "W"), w2 = Interval(2, "W")
-    static let mo1 = Interval(1, "M"), mo3 = Interval(3, "M"), mo6 = Interval(6, "M"), mo12 = Interval(12, "M")
-
-    /// The built-in timeframes, in the picker's order.
-    static let allCases: [Interval] = [.m1, .m2, .m3, .m5, .m10, .m15, .m30, .m45, .h1, .h2, .h3, .h4, .h6, .h8, .h12,
-                                       .d1, .d2, .d3, .w1, .w2, .mo1, .mo3, .mo6, .mo12]
     var id: String { rawValue }
-
+    /// Long name for the picker ("6 Hours", "90 Minutes").
+    var longName: String { Self.facts(rawValue)?.long ?? rawValue }
     /// One the person added (not a built-in).
-    var isCustom: Bool { !Self.allCases.contains(self) }
+    var isCustom: Bool { Self.facts(rawValue)?.custom ?? false }
+    var isIntraday: Bool { Self.facts(rawValue)?.intraday ?? false }
 
-    /// Long name for the picker ("6 Hours", "90 Minutes"; the core's `long_name`), kept per timeframe.
-    var longName: String {
-        if let n = Self.longNames[rawValue] { return n }
-        let n = RustCore.call("intervalName", ["interval": rawValue])?["r"] as? String ?? rawValue
-        Self.longNames[rawValue] = n
-        return n
+    private struct Facts { let name: String, long: String, intraday: Bool, custom: Bool }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: [String: Facts] = [:]
+    private static func facts(_ name: String) -> Facts? {
+        if let f = lock.withLock({ known[name] }) { return f }
+        guard let r = RustCore.call("interval", ["name": name]), let n = r["name"] as? String else { return nil }
+        let f = Facts(name: n, long: r.text("long"), intraday: r["intraday"] as? Bool == true, custom: r["custom"] as? Bool == true)
+        lock.withLock { known[name] = f }
+        return f
     }
-    nonisolated(unsafe) private static var longNames: [String: String] = [:]
-
-    /// Minutes per bar for intraday timeframes, nil otherwise.
-    var minutes: Int? { unit == "m" ? count : unit == "h" ? count * 60 : nil }
-    var days: Int? { unit == "D" ? count : nil }
-    var isIntraday: Bool { minutes != nil }
 }
 
 struct Watchlist: Codable, Identifiable, Hashable {

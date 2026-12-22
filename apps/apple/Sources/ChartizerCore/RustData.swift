@@ -55,7 +55,7 @@ enum RustData {
         let text = request.map { String(cString: $0) } ?? ""
         guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
               let urlText = obj["url"] as? String, let url = URL(string: urlText) else {
-            cz_http_reply(slot, -1, nil, 0, "bad request")
+            cz_http_reply(slot, -1, nil, 0, W("badAnswer"))
             return
         }
         let timeout: Double = (obj["timeout"] as? NSNumber)?.doubleValue ?? 15
@@ -79,7 +79,7 @@ enum RustData {
         }.resume()
         done.wait()
         if reply.status < 0 {
-            cz_http_reply(slot, -1, nil, 0, reply.error ?? "network error")
+            cz_http_reply(slot, -1, nil, 0, reply.error ?? W("noAnswer"))
             return
         }
         reply.data.withUnsafeBytes { raw in
@@ -134,8 +134,10 @@ enum RustData {
 }
 
 extension RustCore {
-    /// Seconds until a chart's bars are loaded again, 0 when due, nil when they aren't (pace.rs `bars_due`).
-    static func barsDue(_ symbol: String, _ interval: Interval, age: Double) -> Double? {
-        call("barsDue", ["symbol": symbol, "interval": interval.rawValue, "age": min(max(age, 0), 1e9)])?["in"] as? Double
+    /// Whether a chart's bars, asked for at `asked`, are loaded again now, and the seconds to sleep then (pace.rs `next_pass`).
+    static func barsDue(_ symbol: String?, _ interval: Interval, asked: Date, others: Bool = false, showing: Bool = true) -> (due: Bool, next: Double) {
+        let age = min(max(Date().timeIntervalSince(asked), 0), 1e9)
+        let r = call("barsDue", ["symbol": symbol ?? "", "interval": interval.rawValue, "age": age, "others": others, "showing": showing])
+        return (r?["due"] as? Bool ?? false, r?["next"] as? Double ?? 60)
     }
 }

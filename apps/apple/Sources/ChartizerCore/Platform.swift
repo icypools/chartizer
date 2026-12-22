@@ -93,10 +93,6 @@ enum Platform {
     static let isTestCopy: Bool = isTestCopy(env: ProcessInfo.processInfo.environment)
     static func isTestCopy(env: [String: String]) -> Bool { dataDir(env: env) != nil || env["CHARTIZER_HIDDEN"] == "1" }
 
-    /// The session for plain requests: URLSession.shared in the installed app, an ephemeral one (memory only) in a
-    /// test copy, so it never creates ~/Library/Caches/<id> or ~/Library/HTTPStorages/<id>.
-    static let session: URLSession = isTestCopy ? URLSession(configuration: .ephemeral) : URLSession.shared
-
     /// The app's own preferences: standard in the installed app; a test copy with CHARTIZER_DATA_DIR reads
     /// <dir>/Preferences/defaults.plist instead (only earlier versions' keys are read from here, for migration).
     static let defaults: UserDefaults = {

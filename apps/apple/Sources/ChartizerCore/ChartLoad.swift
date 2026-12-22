@@ -3,12 +3,14 @@ import Foundation
 /// A chart's bars, compares, earnings and dividends from the core's loader (load.rs), part by part as it hands them out:
 /// a new symbol or timeframe paints once, an older copy stands in for a slow source, and events never hold the bars back.
 struct ChartPart {
-    /// nil: this part has no bars (`error` when they failed).
+    /// What there is replaces the chart's own (load.rs `answer`). nil: this part has no bars (`error` when they failed).
     var bars: [Bar]?, error: String?
     var compares: [String: [Bar]] = [:]
-    /// nil: not known yet (a new symbol's), or unchanged.
+    /// nil: unchanged, as is the next earnings date then.
     var events: [ChartEvent]?
     var nextEarnings: Date?
+    /// The bars came or failed.
+    var settled: Bool { bars != nil || error != nil }
 
     /// `new`: another symbol or timeframe than the chart shows, or none yet. `newSymbol`: its events come too. `take`
     /// answers false when the chart has moved on, which ends the load.
@@ -49,7 +51,7 @@ struct ChartPart {
         guard let sym = c.symbol, !sym.isEmpty else { bars = []; return }
         let iv = c.interval, compares = c.compares ?? []
         let k = "\(sym)|\(iv.rawValue)|\(compares.joined(separator: ","))"
-        if k == key, RustCore.barsDue(sym, iv, age: Date().timeIntervalSince(askedAt)) != 0 { return }
+        if k == key, !RustCore.barsDue(sym, iv, asked: askedAt).due { return }
         if k != key {
             key = k
             if bars.isEmpty { loading = true }
@@ -58,14 +60,8 @@ struct ChartPart {
         askedAt = Date()
         await ChartPart.load(sym, iv, new: sym != symbol || iv != interval || bars.isEmpty, newSymbol: sym != symbol, compares: compares) { p in
             guard key == k else { return false }
-            if p.bars != nil || p.error != nil {
-                let moved = sym != symbol
-                error = p.error
-                // The last symbol's bars don't stay up under the new one's name.
-                if let b = p.bars ?? (moved ? [] : nil) { bars = b; symbol = sym; interval = iv }
-                if moved { events = []; nextEarnings = p.nextEarnings }
-                loading = false
-            }
+            if p.settled { error = p.error; loading = false }
+            if let b = p.bars { bars = b; symbol = sym; interval = iv }
             if let e = p.events { events = e; nextEarnings = p.nextEarnings }
             compareBars.merge(p.compares) { $1 }
             return true

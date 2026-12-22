@@ -9,18 +9,22 @@ final class LiveTests: XCTestCase {
     }
 
     /// One symbol of every source, its bars and its quote.
-    func testSources() async throws {
-        let p = RoutedProvider(brokers: false)
+    @MainActor func testSources() async throws {
+        let day = try XCTUnwrap(Interval(rawValue: "D"))
         let syms = ["AAPL", "FX:EURUSD", "CL1!", "US10Y", "FRED:DGS10", "DVOL", "CRYPTOCAP:TOTAL", "COINBASE:BTC-USD", "BINANCE:ETHUSDT",
                     "KRAKEN:ETHUSD", "OKX:BTCUSDT.P", "HYPERLIQUID:BTCUSD.P", "NAS100", "AAPL/SPY"]
         for s in syms {
-            let b = try await p.bars(symbol: s, interval: .d1)
+            let b = try await RustRoute.bars(s, day, brokers: false)
             XCTAssertGreaterThan(b.count, 100, s)
         }
-        let q = try await p.quotes(symbols: syms)
-        XCTAssertEqual(Set(syms).subtracting(q.keys), [])
-        do { _ = try await p.bars(symbol: "NOPE_NOT_A_TICKER", interval: .d1); XCTFail("no error") } catch {}
-        let ev = try await p.events(symbol: "AAPL")
+        do { _ = try await RustRoute.bars("NOPE_NOT_A_TICKER", day, brokers: false); XCTFail("no error") } catch {}
+        // Their prices, and the events that follow a new symbol's bars.
+        var priced: Set<String> = [], ev: [ChartEvent] = []
+        LiveStream.show(syms, charts: [], active: true, visible: true) { priced.formUnion($0.quotes.keys) }
+        for _ in 0..<40 where priced.count < syms.count { try await Task.sleep(for: .milliseconds(500)) }
+        LiveStream.show([], charts: [], active: true, visible: false) { _ in }
+        XCTAssertEqual(Set(syms).subtracting(priced), [])
+        await ChartPart.load("AAPL", day, new: true, newSymbol: true, compares: []) { p in ev = p.events ?? ev; return true }
         XCTAssertTrue(ev.contains { $0.kind == .dividend } && ev.contains { $0.kind == .earnings })
     }
 
