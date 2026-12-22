@@ -50,7 +50,7 @@ if ($r[1].result.serverInfo.name -ne "chartizer") { $fail += "initialize" }
 if ($r[2].result.tools.Count -lt 60) { $fail += "tools/list: $($r[2].result.tools.Count)" }
 foreach ($i in 3..11) { if ($r[$i].result.isError) { $fail += "call $i : $($r[$i].result.content[0].text)" } }
 if (@((Text 9).favorites).Count -lt 1) { $fail += "get_timeframes: $($r[9].result.content[0].text)" }
-if ((Text 11).charts -ne 2) { $fail += "set_grid: $($r[11].result.content[0].text)" }
+if (@((Text 11).charts).Count -ne 2) { $fail += "set_grid: $($r[11].result.content[0].text)" }
 if ((Text 5).symbol -ne "AAPL" -or @((Text 5).indicators).Count -ne 1) { $fail += "state after add: $($r[5].result.content[0].text)" }
 if (@((Text 7).indicators).Count -ne 0) { $fail += "undo: $($r[7].result.content[0].text)" }
 if ($r[8].result.content[0].type -ne "image") { $fail += "screenshot" }
@@ -76,7 +76,7 @@ $tg = @(Text 34); if ($tg.Count -ne 1 -or @($tg[0].tabs).Count -ne 2 -or $tg[0].
 if ($r[35].result.isError -or (Text 35).windows -ne 1) { $fail += "close_tab: $($r[35].result.content[0].text)" }
 if (@(Text 36).Count -ne 1 -or @((Text 36)[0].tabs).Count -ne 1) { $fail += "list_tabs after close: $($r[36].result.content[0].text)" }
 # The agent's undo of window and grid commands: a grid of three goes back to two, a new window closes.
-if ($r[37].result.isError -or (Text 37).charts -ne 3) { $fail += "set_grid 3: $($r[37].result.content[0].text)" }
+if ($r[37].result.isError -or @((Text 37).charts).Count -ne 3) { $fail += "set_grid 3: $($r[37].result.content[0].text)" }
 if ($r[38].result.isError) { $fail += "undo grid: $($r[38].result.content[0].text)" }
 if (@((Text 39)[0].charts).Count -ne 2) { $fail += "grid after undo: $($r[39].result.content[0].text)" }
 if ($r[40].result.isError -or $r[41].result.isError) { $fail += "new_window / undo: $($r[40].result.content[0].text) $($r[41].result.content[0].text)" }

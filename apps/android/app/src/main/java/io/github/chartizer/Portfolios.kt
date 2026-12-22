@@ -284,7 +284,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                     Text(r.text("symbol"), Modifier.weight(1f))
                     Text(r.text("start"), Modifier.width(64.dp), color = dim, textAlign = TextAlign.End)
                     Text(r.text("now"), Modifier.width(64.dp), textAlign = TextAlign.End)
-                    Text(r.text("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End, color = moveColor(if (r.optBoolean("up", true)) 1 else -1))
+                    Text(r.text("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End, color = moveColor(if (r.optBoolean("up")) 1 else -1))
                 }
                 Row {
                     Text(w("portfolioValue"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)

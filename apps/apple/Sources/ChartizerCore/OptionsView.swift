@@ -192,8 +192,8 @@ private struct OptionChainView: View {
 
     private func table(_ c: FinPage) -> some View {
         let fit = CGFloat(o.page.double("fit") ?? 1)
-        let cols = c.list("columns").enumerated().map { Column(id: $0, title: $1.string("title") ?? "", width: CGFloat($1.double("width") ?? 54) * fit, tap: $1.int("tap") ?? 0) }
-        let side = cols.map { $0.width + 4 }.reduce(0, +), strikeW = CGFloat(c.double("strikeWidth") ?? 70) * fit
+        let cols = c.list("columns").enumerated().map { Column(id: $0, title: $1.string("title") ?? "", width: CGFloat($1.double("width") ?? 0) * fit, tap: $1.int("tap") ?? 0) }
+        let side = cols.map { $0.width + 4 }.reduce(0, +), strikeW = CGFloat(c.double("strikeWidth") ?? 0) * fit
         let rows = c.list("rows"), spot = c.int("spotIndex") ?? 0, atm = c.int("atmIndex") ?? 0
         let accent = Color(hex: c.string("accent") ?? ""), tint = Color(hex: c.string("itmTint") ?? "")
         return ScrollView(.horizontal) { VStack(spacing: 0) {
@@ -371,26 +371,26 @@ private struct StrategyBuilderView: View {
     }
 
     /// Column widths of the legs table; narrower on a phone so a row fits 375–440 pt.
-    private struct LegCols { var qty, type, strike, expiry, price, iv: CGFloat }
+    private struct LegCols { var qty, type, strike, expiry, price, iv, gap: CGFloat }
     private var cols: LegCols {
-        Platform.isPhone ? LegCols(qty: 72, type: 32, strike: 54, expiry: 58, price: 48, iv: 46)
-                         : LegCols(qty: 76, type: 46, strike: 70, expiry: 66, price: 64, iv: 52)
+        Platform.isPhone ? LegCols(qty: 72, type: 32, strike: 50, expiry: 58, price: 46, iv: 42, gap: 4)
+                         : LegCols(qty: 76, type: 46, strike: 70, expiry: 66, price: 64, iv: 52, gap: 6)
     }
 
     private func table(_ legs: [FinPage]) -> some View {
         let c = cols
         return VStack(spacing: 4) {
-            HStack(spacing: 6) {
+            HStack(spacing: c.gap) {
                 Text(OptionWords.w("qty")).frame(width: c.qty, alignment: .leading)
                 Text(OptionWords.w("type")).frame(width: c.type, alignment: .leading)
                 ForEach([("strike", c.strike), ("expiry", c.expiry), ("price", c.price), ("iv", c.iv)], id: \.0) { k, w in
                     Text(OptionWords.w(k)).frame(width: w, alignment: .trailing)
                 }
-                Spacer()
+                Spacer(minLength: 0)
             }
             .font(.caption).foregroundStyle(.secondary)
             ForEach(Array(legs.enumerated()), id: \.offset) { i, l in
-                HStack(spacing: 6) {
+                HStack(spacing: c.gap) {
                     HStack(spacing: 2) {
                         Button { o.act("bump", ["i": i, "d": -1]) } label: { Image(systemName: "minus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("fewer"))
                         Text(l.string("quantityText") ?? "").monospacedDigit().lineLimit(1).fixedSize().frame(minWidth: 30)
@@ -409,7 +409,7 @@ private struct StrategyBuilderView: View {
                     if l.bool("option") {
                         LegField(value: l.string("ivText") ?? "", title: OptionWords.w("iv")) { o.act("iv", ["i": i, "v": $0]) }.frame(width: c.iv)
                     } else { Text("").frame(width: c.iv) }
-                    Spacer()
+                    Spacer(minLength: 0)
                     Button { o.act("remove", ["i": i]) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
                         .tip(OptionWords.w("removeLeg")).accessibilityLabel(OptionWords.w("removeLeg"))

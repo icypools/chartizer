@@ -79,9 +79,9 @@ fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, st
         val icon = coreIcon(it.optString("icon"))
         DropdownMenuItem(
             text = {
-                Text(it.optString("label"), color = if (it.optBoolean("destructive") && it.optBoolean("enabled", true)) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
+                Text(it.optString("label"), color = if (it.optBoolean("destructive") && it.on("enabled")) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
             },
-            enabled = it.optBoolean("enabled", true),
+            enabled = it.on("enabled"),
             leadingIcon = when {
                 swatch != null -> { { Box(Modifier.size(14.dp).background(hexColor(swatch), CircleShape)) } }
                 it.has("checked") -> { { CheckMark(it.optBoolean("checked")) } }

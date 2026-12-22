@@ -86,7 +86,7 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
     // How far in `lines` rows at `top` start, clear of the drawing tools, and how wide they are up to the price axis.
     fun left(top: Float, lines: Int) = model.ask("legendInset", "tools" to model.toolsJson(), "x" to x.toDouble(), "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
-        ?.optDouble("left")?.toFloat() ?: 4f
+        ?.optDouble("left")?.toFloat() ?: 0f
     fun width(left: Float) = Modifier.widthIn(max = (plot.optDouble("w").toFloat() - left - 4f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
     val folded = model.legendFolded && rows.isNotEmpty()

@@ -9,6 +9,9 @@ enum RustCore {
     /// The device's zone, for the functions that read one.
     static var deviceZone: String { TimeZone.current.identifier }
 
+    /// Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.
+    static let pause = 60.0
+
     // MARK: Transport
 
     /// `f` with the bars' storage as doubles (nil for none): six a bar, the time as `Date`'s seconds since 2001.

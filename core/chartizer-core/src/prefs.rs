@@ -121,6 +121,8 @@ pub fn shipped() -> Value {
         "curveOverlays": CURVE_OVERLAYS,
         "colWidths": COL_WIDTHS,
         "chartStyle": crate::ui_state::chart_style_default(),
+        // Where the source label sits before a chart has said (chart.rs `source_label_bottom` without panes).
+        "sourceLabelBottom": crate::chart::TIME_AXIS_HEIGHT + crate::events::LABEL_CLEARANCE,
     });
     let mut out = first;
     if let (Value::Object(a), Value::Object(b)) = (&mut out, more) {

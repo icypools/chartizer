@@ -49,7 +49,6 @@ use adw::prelude::*;
 use chartizer_core::format::price_in;
 use chartizer_core::session::Session;
 use chartizer_core::watchlist::{self, WatchlistFile};
-use chartizer_core::Interval;
 use chartizer_data::Quote;
 use gtk::{gdk, gio, glib};
 use std::cell::RefCell;
@@ -77,6 +76,9 @@ thread_local! {
 
 /// Text for a place GTK reads as Pango markup (preferences group titles and descriptions, a label's `set_markup`):
 /// "&", "<" and ">" escaped, so "8 EMAs & MAs" shows instead of a blank heading and a markup warning.
+/// Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.
+pub(crate) const PAUSE: f64 = 60.0;
+
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.
 pub(crate) fn w(key: &str) -> &'static str {
     static TABLE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
@@ -485,13 +487,7 @@ pub(crate) fn build_window(app: &adw::Application, from: Option<&Shared>) -> (Sh
 pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Option<&Rc<Ui>>) -> (Shared, Rc<Ui>) {
     let first = from.is_none();
     HOOKS_OFF.with(|h| h.set(!first));
-    let mut s = Session::new(false);
-    if let Some(sym) = env("CHARTIZER_SYMBOL") {
-        s.symbol = sym;
-    }
-    if let Some(i) = env("CHARTIZER_INTERVAL").and_then(|s| Interval::from_name(&s)) {
-        s.interval = i;
-    }
+    let s = Session::new(false);
     let state: Shared = Rc::new(RefCell::new(State { s, lists: load_lists(), quotes: HashMap::new(), grid: grid::Grid::default() }));
     settings::load(&state);
     prefs::load(&state);

@@ -108,7 +108,7 @@ fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, 
         }
         stack.add_titled_with_icon(&scrolled(&page), Some(id), name, icon);
     }
-    stack.set_visible_child_name(words["tab"].as_str().unwrap_or("earnings"));
+    stack.set_visible_child_name(words["tab"].as_str().unwrap_or(""));
     stack.connect_visible_child_name_notify(|s| {
         if let Some(t) = s.visible_child_name() {
             crate::prefs::write_keys(&serde_json::json!({"fin.tab": t.as_str()}));

@@ -130,7 +130,7 @@ struct SourceLabel: View {
             while !Task.isCancelled {
                 guard let r = await RustData.reply("perpLine", ["symbol": symbol]), r["perp"] as? Bool == true else { break }
                 perpLine = r["line"] as? String ?? perpLine
-                try? await Task.sleep(for: .milliseconds(r["everyMs"] as? Double ?? 30_000))
+                try? await Task.sleep(for: .seconds((r["everyMs"] as? Double).map { $0 / 1000 } ?? RustCore.pause))
             }
         }
         // What served it changes (BrokerHub.changed follows the core's served-by record, which every routed poll updates).

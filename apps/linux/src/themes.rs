@@ -77,7 +77,7 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
         for v in ["light", "dark"] {
             let sw = gtk::Box::builder().width_request(16).height_request(16).valign(gtk::Align::Center).build();
             sw.set_tooltip_text(Some(&w(v)));
-            swatch(&sw, t[v]["background"].as_str().unwrap_or("#FFFFFF"), t[v]["up"].as_str().unwrap_or("#089981"));
+            swatch(&sw, t[v]["background"].as_str().unwrap_or(""), t[v]["up"].as_str().unwrap_or(""));
             row.add_suffix(&sw);
         }
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));

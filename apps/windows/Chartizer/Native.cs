@@ -93,6 +93,8 @@ internal static partial class Native
     internal static string Symbol(IntPtr h) => Take(cz_chart_symbol(h)) ?? "";
     internal static string Interval(IntPtr h) => Take(cz_chart_interval(h)) ?? "";
     internal static string Render(IntPtr h, double w, double hgt) => Take(cz_chart_render(h, w, hgt)) ?? "[]";
+    /// <summary>Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting.</summary>
+    internal const double Pause = 60;
     internal static string Display(string symbol) => Take(cz_display(symbol)) ?? symbol;
     internal static string Watchlists(string json, string seed) => Take(cz_watchlists(json, seed)) ?? "";
     /// <summary>Stateless core helpers, JSON in and out (grid presets and frames, layouts.json edits).</summary>

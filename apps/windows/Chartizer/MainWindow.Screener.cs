@@ -267,7 +267,7 @@ public sealed partial class MainWindow
             Choice(W("technicalsOn"), "timeframes", "timeframe", 110, W("technicalsHelp"));
             Choice(W("sortBy"), "sorts", "sort", 180);
             var dir = new ComboBox { Header = W("order"), Items = { W("highest"), W("lowest") }, SelectedIndex = (bool?)ed["desc"] == false ? 1 : 0 };
-            dir.SelectionChanged += (_, _) => { if ((dir.SelectedIndex == 0) != ((bool?)last["editor"]?["desc"] ?? true)) Act("set", new JsonObject { ["desc"] = dir.SelectedIndex == 0 }); };
+            dir.SelectionChanged += (_, _) => { if ((dir.SelectedIndex == 0) != ((bool?)last["editor"]?["desc"] == true)) Act("set", new JsonObject { ["desc"] = dir.SelectedIndex == 0 }); };
             top.Children.Add(dir);
             form.Children.Add(top);
 

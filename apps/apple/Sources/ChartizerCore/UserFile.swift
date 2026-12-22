@@ -72,7 +72,7 @@ final class NoticeBoard {
         let p = r["prompt"] as? [String: Any]
         if p?.text("broker") != broker?.text("broker") { steps = BrokerSteps() }
         if (p as NSDictionary?) != (broker as NSDictionary?) { broker = p }
-        return r["nextPoll"] as? Double ?? 3
+        return r["nextPoll"] as? Double ?? RustCore.pause
     }
 }
 

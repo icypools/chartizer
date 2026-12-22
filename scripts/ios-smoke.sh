@@ -99,7 +99,7 @@ if [ -n "$KEEP_SCREENS" ]; then
 l=dict(t["paper"], id="custom-ci-light", name="CI theme"); d=dict(t["paper-dark"], id="custom-ci-dark", name="CI theme")
 l["background"]="#FFF8E1"; print(json.dumps([{"id": "custom-ci", "name": "CI theme", "light": l, "dark": d}]))' core/golden/themes.json) || th='[]'
   d=$(seed theme "themes.json=$th")
-  shot c13-theme-editor CHARTIZER_TAB=settings CHARTIZER_SETTINGS_PAGE=appearance CHARTIZER_THEME_EDIT=custom-ci CHARTIZER_DATA_DIR="$d"
+  shot c13-theme-editor CHARTIZER_TAB=chart CHARTIZER_SHEET=style CHARTIZER_THEME_EDIT=custom-ci CHARTIZER_DATA_DIR="$d"
   # S5: a broker's sign-in ended (a dummy E*TRADE credential, never saved: a test copy's folder): the Reconnect
   # prompt; the freshest quote: a made-up E*TRADE quote newer than Yahoo's wins (label "E*TRADE · after hours · Yahoo
   # history"), an older one loses.

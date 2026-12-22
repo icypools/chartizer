@@ -659,7 +659,7 @@ final class Store {
             compareSymbols = u.compareSymbols
             percentScale = u.percentScale; percentFromCompare = u.percentFromCompare == true
             studies = u.studies ?? []
-            volumeOn = u.volume ?? true
+            volumeOn = u.volume ?? Defaults.volume
             if let v = u.symbol { selectedSymbol = v }
             if let v = u.interval { interval = v }
             if let v = u.movingAverages { movingAverages = v }
@@ -685,7 +685,7 @@ final class Store {
         percentFromCompare = u.percentFromCompare == true
         if drawings != u.drawings { drawings = u.drawings }
         if let v = u.studies, studies != v { studies = v }
-        if volumeOn != (u.volume ?? true) { volumeOn = u.volume ?? true }
+        if volumeOn != (u.volume ?? Defaults.volume) { volumeOn = u.volume ?? Defaults.volume }
         if let v = u.movingAverages, movingAverages != v { movingAverages = v }
         if let v = u.chartStyle, chartStyle != v { chartStyle = v }
         if let v = u.zoom, zoomBars != v { zoomBars = v }

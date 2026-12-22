@@ -108,6 +108,11 @@ pub fn zoom_saved(zoom: &serde_json::Value, chart: &str) -> Option<f64> {
     [format!("{chart}|w"), "*|w".to_string()].iter().find_map(|k| zoom[k.as_str()].as_f64()).filter(|w| *w > 0.0)
 }
 
+/// The candle width saved for chart `chart` itself.
+pub fn zoom_own(zoom: &serde_json::Value, chart: &str) -> Option<f64> {
+    zoom[format!("{chart}|w").as_str()].as_f64()
+}
+
 /// Chart `chart`'s hand-set price scale (stretch, shift) in the saved zooms ("<chart>|ps", "<chart>|pc"); None: fitted.
 pub fn scale_noted(zoom: &mut serde_json::Map<String, serde_json::Value>, chart: &str, scale: Option<(f64, f64)>) {
     let v = scale.map(|(a, b)| price_scale(a, b));

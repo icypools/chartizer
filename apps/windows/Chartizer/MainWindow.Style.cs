@@ -151,7 +151,7 @@ public sealed partial class MainWindow
             case "line":
             {
                 var w = r["width"]!;
-                var width = new NumberBox { Value = (double?)w["value"] ?? 1.5, Minimum = (double?)w["min"] ?? 0.5, Maximum = (double?)w["max"] ?? 5, SmallChange = (double?)w["step"] ?? 0.5, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+                var width = new NumberBox { Value = (double?)w["value"] ?? 0, Minimum = (double?)w["min"] ?? 0, Maximum = (double?)w["max"] ?? 0, SmallChange = (double?)w["step"] ?? 0, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
                 width.ValueChanged += (_, a) => { if (!double.IsNaN(a.NewValue)) Send((string?)w["id"] ?? "", a.NewValue); };
                 ToolTipService.SetToolTip(width, (string?)r["help"]);
                 Line((Text(label), 0, 1), (Swatch(r), 1, 1), (width, 2, 1));
@@ -165,7 +165,7 @@ public sealed partial class MainWindow
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
                 var percent = Text((string?)r["text"]);
                 percent.HorizontalAlignment = HorizontalAlignment.Right;
-                var s = new Slider { Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 100, StepFrequency = 1, Value = (double?)r["value"] ?? 0, VerticalAlignment = VerticalAlignment.Center };
+                var s = new Slider { Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 0, StepFrequency = 1, Value = (double?)r["value"] ?? 0, VerticalAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetName(s, label);
                 s.ValueChanged += (_, a) => { percent.Text = Send(id, a.NewValue) ?? ""; };
                 Grid.SetColumn(s, 1); Grid.SetColumn(percent, 2);

@@ -747,11 +747,11 @@ fn install_css(style: &Value) {
     if CSS_DONE.with(|d| d.replace(true)) {
         return;
     }
-    let up = style["up"].as_str().unwrap_or("#089981");
-    let down = style["down"].as_str().unwrap_or("#F23645");
-    let strength = style["strength"].as_f64().unwrap_or(0.35);
-    let half = strength * style["half"].as_f64().unwrap_or(0.45);
-    let ms = style["stepMs"].as_u64().unwrap_or(180);
+    let up = style["up"].as_str().unwrap_or("");
+    let down = style["down"].as_str().unwrap_or("");
+    let strength = style["strength"].as_f64().unwrap_or(0.0);
+    let half = strength * style["half"].as_f64().unwrap_or(0.0);
+    let ms = style["stepMs"].as_u64().unwrap_or(0);
     let css = format!(
         ".tick-price {{ padding: 1px 6px; margin: 0 -6px; border-radius: 7px; transition: background-color {ms}ms ease-out; }}
 .tick-price.flash-up-1 {{ background-color: alpha({up}, {strength}); transition: none; }}
@@ -923,7 +923,7 @@ fn apply(state: &Shared, r: &Value) {
     }
     if let Some(f) = r["flash"].as_object().filter(|f| !f.is_empty()) {
         install_css(&r["style"]);
-        let ms = r["style"]["stepMs"].as_u64().unwrap_or(180);
+        let ms = r["style"]["stepMs"].as_u64().unwrap_or(0);
         for (sym, dir) in f {
             flash(sym, dir == "up", ms);
         }

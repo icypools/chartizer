@@ -62,7 +62,7 @@ pub fn init() {
         call(json!({"fn": "brokerLoad", "stored": stored}));
         // The keep-alive, on this thread: at start, then as often as the core says (it may wait for the network).
         loop {
-            let next = call(json!({"fn": "brokerTick"}))["nextTick"].as_f64().unwrap_or(60.0);
+            let next = call(json!({"fn": "brokerTick"}))["nextTick"].as_f64().unwrap_or(crate::PAUSE);
             // Asleep until then, or until `tick_now` (no wake-ups in between).
             let g = TICK_NOW.lock().unwrap_or_else(|e| e.into_inner());
             let (mut g, _) = TICK_WAKE.wait_timeout_while(g, std::time::Duration::from_secs_f64(next), |now| !*now).unwrap_or_else(|e| e.into_inner());
@@ -180,7 +180,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
         show(&r["prompt"]);
         warning.set_label(r["warning"].as_str().unwrap_or(""));
         warning.set_visible(r["warning"].is_string());
-        r["nextPoll"].as_u64().unwrap_or(3) as u32
+        r["nextPoll"].as_f64().unwrap_or(crate::PAUSE) as u32
     };
     let poll = move || draw(&run_quick(json!({"fn": "brokerPrompt"})));
     poll_again(poll(), rev.downgrade(), Rc::new(poll.clone()));
@@ -486,7 +486,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     for fl in r["fields"].as_array().into_iter().flatten() {
         let key = fl["key"].as_str().unwrap_or("").to_string();
         let label = fl["label"].as_str().unwrap_or("");
-        let w: gtk::Widget = match fl["kind"].as_str().unwrap_or("text") {
+        let w: gtk::Widget = match fl["kind"].as_str().unwrap_or("") {
             "secret" => adw::PasswordEntryRow::builder().use_markup(false).title(label).build().upcast(),
             "toggle" => adw::SwitchRow::builder().use_markup(false).title(label).build().upcast(),
             _ => {

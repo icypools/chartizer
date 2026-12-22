@@ -156,7 +156,7 @@ fun DataSourcesEffect(model: ChartModel, demo: Boolean, popup: String?, fakeEnde
             while (true) {
                 val r = model.brokerCall("brokerTick")
                 withContext(Dispatchers.Main) { showPrompt(r) }
-                kotlinx.coroutines.delay((r.optDouble("nextTick", 60.0) * 1000).toLong())
+                kotlinx.coroutines.delay((r.optDouble("nextTick", PAUSE) * 1000).toLong())
             }
         }
     }
@@ -189,7 +189,7 @@ fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
         while (front) {
             val r = model.brokerCall("brokerPrompt")
             showPrompt(r)
-            kotlinx.coroutines.delay((r.optDouble("nextPoll", 3.0) * 1000).toLong())
+            kotlinx.coroutines.delay((r.optDouble("nextPoll", PAUSE) * 1000).toLong())
         }
     }
     val cur = reconnectPrompt.value ?: return
@@ -370,7 +370,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
     val scope = rememberCoroutineScope()
     val id = r.optString("id")
     fun text(k: String) = r.optJSONObject("texts")?.optString(k) ?: ""
-    val available = r.optBoolean("available", true)
+    val available = r.optBoolean("available")
     val st = r.optJSONObject("status") ?: JSONObject()
     var help by remember { mutableStateOf(false) }
     val s = remember { SignIn(code = if (r.optBoolean("signingIn")) r.optString("codeLabel") else null) }

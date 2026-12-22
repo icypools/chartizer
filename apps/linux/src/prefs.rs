@@ -295,7 +295,7 @@ fn core_row(r: &Value, p: &Value, dialog: &adw::PreferencesDialog, state: &Share
     let (state, ui) = (state.clone(), ui.clone());
     match r["kind"].as_str().unwrap_or("") {
         "toggle" => {
-            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(help).active(p[&key].as_bool().unwrap_or(true)).build();
+            let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(help).active(p[&key] == true).build();
             row.connect_active_notify(move |w| set(&state, &ui, json!({ key.as_str(): w.is_active() })));
             row.upcast()
         }
@@ -321,11 +321,11 @@ fn core_row(r: &Value, p: &Value, dialog: &adw::PreferencesDialog, state: &Share
             row.upcast()
         }
         "stepper" => {
-            let row = adw::SpinRow::with_range(r["min"].as_f64().unwrap_or(0.0), r["max"].as_f64().unwrap_or(50.0), 1.0);
+            let row = adw::SpinRow::with_range(r["min"].as_f64().unwrap_or(0.0), r["max"].as_f64().unwrap_or(0.0), 1.0);
             // "Right Margin: 6 bars", the core's text, as on the Mac.
             let text = |r: &Value, v: f64| chartizer_core::settings_ui::stepper_label(r, v as i64);
             row.set_subtitle(help);
-            row.set_value(p[&key].as_f64().unwrap_or(6.0));
+            row.set_value(p[&key].as_f64().unwrap_or(0.0));
             row.set_title(&text(r, row.value()));
             let r = r.clone();
             row.connect_value_notify(move |w| w.set_title(&text(&r, w.value())));

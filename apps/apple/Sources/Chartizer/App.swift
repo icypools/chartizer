@@ -143,7 +143,7 @@ struct ContentView: View {
         // The watchlist floats on the right as an inset glass panel, like the sidebars of the system apps. The chart
         // keeps its full plot to the panel's left (the panel's room is a safe-area inset) and is mirrored, blurred,
         // underneath the glass (backgroundExtensionEffect). Drag the panel's left edge to resize it.
-        let showWatchlist = store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? true
+        let showWatchlist = store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? Defaults.showWatchlist
         GeometryReader { geo in
             let total = geo.size.width
             let maxW = max(210, min(700, total - 500))
@@ -914,6 +914,7 @@ struct DetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
             .onChange(of: chartWidth) { updateBarWidth() }
             .onChange(of: store.savedWatchlistWidth) { updateBarWidth() }
+            .onChange(of: store.watchlistWidth) { updateBarWidth() }
             .onChange(of: showsWatchlist) { updateBarWidth() }
             .onChange(of: barWidth) { refit() }
             .onChange(of: levelWidths) { refit() }
@@ -1022,9 +1023,9 @@ struct DetailView: View {
         }
     }
 
-    private var showsWatchlist: Bool { store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? true }
+    private var showsWatchlist: Bool { store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? Defaults.showWatchlist }
     private func updateBarWidth() {
-        barWidth = chartWidth + (showsWatchlist ? (store.savedWatchlistWidth ?? 340) : 0)
+        barWidth = chartWidth + (showsWatchlist ? (store.savedWatchlistWidth ?? store.watchlistWidth) : 0)
     }
 
     /// Picks the roomiest arrangement that fits: the bar's levels first, then a shorter quote, and the starred
@@ -1223,7 +1224,7 @@ struct DetailView: View {
         }
         // On the price chart: above any indicator pane, the date axis and the lowest row of dividend / earnings
         // bubbles (the core's events.rs LABEL_CLEARANCE), so none is covered (SourceLabelBottomKey).
-        .padding(.leading, 60).padding(.trailing, 10).padding(.bottom, bottom ?? 46)
+        .padding(.leading, 60).padding(.trailing, 10).padding(.bottom, bottom ?? Defaults.sourceLabelBottom)
     }
 }
 

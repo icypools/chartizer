@@ -37,7 +37,7 @@ struct MobileRoot: View {
 
     /// Room for the watchlist beside the chart (the core's screenLayout: an iPad, a foldable open).
     @StateVar private var beside = false
-    @StateVar private var listWidth = 320.0
+    @StateVar private var listWidth = 0.0
     @StateVar private var seen = CGSize.zero
 
     var body: some View {
@@ -49,7 +49,7 @@ struct MobileRoot: View {
             HStack(spacing: 0) {
                 ChartTab(openSearch: { tab = .search }, beside: beside)
                 // The Mac's watchlist panel, on its side of the chart.
-                if beside, store.chartWindows.first(where: { $0.id == Store.mainWindowID })?.showWatchlist ?? true {
+                if beside, store.chartWindows.first(where: { $0.id == Store.mainWindowID })?.showWatchlist ?? Defaults.showWatchlist {
                     Divider()
                     WatchlistsTab(openChart: {}).frame(width: listWidth)
                 }
@@ -67,7 +67,7 @@ struct MobileRoot: View {
             seen = new
             let r = RustCore.call("screenLayout", ["width": new.width, "height": new.height])
             beside = r?["beside"] as? Bool ?? false
-            listWidth = r?["listWidth"] as? Double ?? 320
+            listWidth = r?["listWidth"] as? Double ?? listWidth
             // Opened or closed, a foldable stays on the chart: the watchlist joins it or leaves it.
             if beside, tab == .watchlists { tab = .chart }
         }
@@ -340,7 +340,7 @@ struct ChartTab: View {
                         }
                         // Above the price pane's bottom (its indicator panes and time axis) and the lowest row of
                         // dividend / earnings bubbles (SourceLabelBottomKey; 46 pt before the chart reports it).
-                        .padding(10).padding(.bottom, max((bottom ?? 46) - 10, 0))
+                        .padding(10).padding(.bottom, max((bottom ?? Defaults.sourceLabelBottom) - 10, 0))
                     }
                     .overlay(alignment: .top) { if drawing { MobileDrawingBar(close: { drawing = false }).padding(.top, 6) } }
             }

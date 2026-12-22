@@ -226,7 +226,7 @@ public sealed partial class MainWindow
         TextBlock Header(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
 
         // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs), as headed groups.
-        JsonNode Rows(string? appearance) => Call(new JsonObject { ["fn"] = "settingsUi", ["platform"] = "windows", ["prefs"] = new JsonObject { ["appearance"] = appearance ?? "system" } })!;
+        JsonNode Rows(string? appearance) => Call(new JsonObject { ["fn"] = "settingsUi", ["platform"] = "windows", ["prefs"] = new JsonObject { ["appearance"] = appearance } })!;
         var ui = Rows((string?)prefs["appearance"]);
         // A label with the core's help under it, as Windows' Settings rows read.
         object Label(JsonNode r)
@@ -262,7 +262,7 @@ public sealed partial class MainWindow
                 switch ((string?)r["kind"])
                 {
                     case "toggle":
-                        var t = new ToggleSwitch { Header = Label(r), IsOn = (bool?)prefs[key] ?? true };
+                        var t = new ToggleSwitch { Header = Label(r), IsOn = (bool?)prefs[key] == true };
                         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, (string?)r["label"]);
                         t.Toggled += (_, _) => { SetPref(new JsonObject { [key] = t.IsOn }); Canvas.Invalidate(); };
                         panel.Children.Add(t);
@@ -282,7 +282,7 @@ public sealed partial class MainWindow
                     case "stepper":
                         // "Right Margin: 6 bars", the core's text, as on the Mac.
                         object StepperText(double v) => (string?)Call(new JsonObject { ["fn"] = "stepperText", ["row"] = r!.DeepClone(), ["value"] = (int)v })?["text"] ?? Label(r);
-                        var margin = new NumberBox { Header = StepperText((double?)prefs[key] ?? 6), Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 50, Value = (double?)prefs[key] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+                        var margin = new NumberBox { Header = StepperText((double?)prefs[key] ?? 0), Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 0, Value = (double?)prefs[key] ?? 0, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
                         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(margin, (string?)r["label"]);
                         margin.ValueChanged += (_, a) => { if (double.IsNaN(a.NewValue)) return; margin.Header = StepperText(a.NewValue); SetPref(new JsonObject { [key] = a.NewValue }); };
                         panel.Children.Add(margin);

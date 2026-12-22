@@ -217,8 +217,8 @@ struct PortfolioView: View {
     }
 
     private static func day(_ d: Date) -> String {
-        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
-        return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
+        let c = Calendar(identifier: .gregorian)
+        return String(format: "%04d-%02d-%02d", c.component(.year, from: d), c.component(.month, from: d), c.component(.day, from: d))
     }
     /// The start is a calendar day (the core's startDay), shown at this device's midnight.
     private var start: Binding<Date> {

@@ -134,7 +134,7 @@ assert ps["auto"] is False and abs(ps["stretch"] - 1.5) < 1e-6, ps
 assert abs(text(14)["stretch"] - 1.5) < 1e-6
 d = text(15)
 assert d["futures_root"].startswith("ZC") and d["contract_month"], d
-assert text(16)["charts"] == 2
+assert len(text(16)["charts"]) == 2
 # Window and grid commands (the shell's; one window, no tabs).
 g = text(17)
 assert g["charts"][1]["timeframe"] == "1h" and g["charts"][1]["own_timeframe"] and not g["charts"][0]["own_timeframe"], g
@@ -204,7 +204,7 @@ assert [w["window"] for w in text(54)] == [1, 2], text(54)
 assert len(text(55)) == 2, text(55)
 ok(56)
 assert [w["window"] for w in text(57)] == [1], text(57)
-assert r[58]["result"].get("isError") and "main window stays open" in r[58]["result"]["content"][0]["text"], r[58]
+assert r[58]["result"].get("isError") and "last window stays open" in r[58]["result"]["content"][0]["text"], r[58]
 # Undoing them (item 23): the closed window comes back, a grid change goes back.
 ok(59)
 assert [w["window"] for w in text(60)] == [1, 2], text(60)
@@ -216,7 +216,7 @@ assert text(64)[0]["layout"] == text(60)[0]["layout"], (text(60), text(64))
 assert text(65)["window"] == 3, text(65)
 g = [x for x in text(66) if any(t["window"] == 1 for t in x["tabs"])][0]
 assert [t["window"] for t in g["tabs"]] == [1, 3] and g["showing"] == 3, text(66)
-assert any(t["title"] == "MSFT" for t in g["tabs"]), g
+assert any(t["title"].startswith("MSFT") for t in g["tabs"]), g
 open("shots/mcp-tabs.png", "wb").write(base64.b64decode(ok(67)["data"]))
 g = [x for x in text(69) if any(t["window"] == 1 for t in x["tabs"])][0]
 assert g["showing"] == 1, text(69)

@@ -161,7 +161,7 @@ pub fn sync_status(state: &str, last_sync: bool, changes: &[String], error: Opti
     match state {
         "off" => "Off".into(),
         "needsFolder" => "Choose what to sync with.".into(),
-        "error" => format!("Sync error: {}", error.unwrap_or("unknown")),
+        "error" => format!("Sync error: {}", error.filter(|e| !e.is_empty()).unwrap_or("unknown")),
         _ if !last_sync => if state == "syncing" { "Syncing…" } else { "Not synced yet" }.into(),
         _ if changes.is_empty() => "Synced {time}".into(),
         _ => format!("Synced {{time}} · last: {}", changes.join(", ")),

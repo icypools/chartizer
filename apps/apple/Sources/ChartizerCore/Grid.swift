@@ -145,7 +145,7 @@ extension Store {
         applyingCell = true
         defer { applyingCell = false }
         chartStyle = c.chartStyle; studies = c.studies; movingAverages = c.movingAverages
-        hiddenSeries = Set(c.hidden); layerOrder = c.layers ?? []; volumeOn = c.volume ?? true
+        hiddenSeries = Set(c.hidden); layerOrder = c.layers ?? []; volumeOn = c.volume ?? Defaults.volume
         if let cs = c.compares, cs != compareSymbols {
             compareSymbols = cs; compareBars = [:]
         }
@@ -440,7 +440,7 @@ struct GridCellView: View {
     @ViewBuilder private func sourceTag(_ sym: String, live: Bool, last: Bool, bottom: CGFloat?) -> some View {
         if multi, !sym.isEmpty {
             // On the cell's price chart: above its indicator panes and time axis (SourceLabelBottomKey).
-            let b = bottom ?? 46
+            let b = bottom ?? Defaults.sourceLabelBottom
             CellSourceTag(symbol: sym, live: live)
             #if os(macOS)
             .padding(.leading, 10 + inset(bottom: b, height: 22)).padding(.trailing, last ? 240 : 10).padding(.bottom, b)
@@ -522,13 +522,13 @@ struct GridCellView: View {
         return ChartView(
             symbol: sym, bars: bars, loadError: isLive ? store.error : feed.error, interval: iv,
             averages: isLive ? store.movingAverages : (cell?.movingAverages ?? []),
-            volume: isLive ? store.volumeOn : (cell?.volume ?? true),
+            volume: isLive ? store.volumeOn : (cell?.volume ?? Defaults.volume),
             events: store.showEvents ? (isLive ? store.events : feed.events) : [],
             compares: compares.map { CompareSeries(symbol: $0, bars: cmpBars[$0] ?? []) },
             options: isLive
                 ? ChartOptions(log: store.logScale, inverted: store.inverted, percent: store.percentScale, locked: store.locked, autoScale: store.autoScale)
                 : ChartOptions(log: cell?.logScale ?? false, inverted: cell?.inverted ?? false, percent: cell?.percentScale ?? false,
-                               locked: store.locked, autoScale: cell?.autoScale ?? true),
+                               locked: store.locked, autoScale: cell?.autoScale ?? Defaults.autoScale),
             drawings: store.drawings[sym] ?? [],
             activeTool: isLive ? store.activeTool : nil,
             onDrawing: isLive ? store.keepDrawing : { _ in },
@@ -589,8 +589,8 @@ struct GridPanel: View {
     var body: some View {
         let m = store.readWindow("panel", ["timeframes": store.customIntervals.map(\.rawValue)], in: windowID) as? [String: Any] ?? [:]
         let custom = m["custom"] as? [String: Any] ?? [:], sync = m["sync"] as? [String: Any] ?? [:]
-        let side = custom["side"] as? Int ?? 8, most = custom["max"] as? Int ?? 32
-        let r = rows ?? custom["rows"] as? Int ?? 2, c = cols ?? custom["cols"] as? Int ?? 2
+        let side = Swift.max(1, Int(custom.number("side"))), most = Int(custom.number("max"))
+        let r = rows ?? Int(custom.number("rows")), c = cols ?? Int(custom.number("cols"))
         VStack(alignment: .leading, spacing: 10) {
             Text(m.text("title")).font(.headline)
             ForEach(Array(m.list("presets").enumerated()), id: \.offset) { _, group in
@@ -650,6 +650,9 @@ struct GridPanel: View {
 /// Reading the core's JSON in a view.
 extension Dictionary where Key == String, Value == Any {
     func text(_ k: String) -> String { self[k] as? String ?? "" }
+    func number(_ k: String) -> Double { (self[k] as? NSNumber)?.doubleValue ?? 0 }
+    /// A control's limits, a range also when the core gave none.
+    func span(_ lowest: String, _ highest: String) -> ClosedRange<Double> { let a = number(lowest); return a...Swift.max(a, number(highest)) }
     func list(_ k: String) -> [[String: Any]] { self[k] as? [[String: Any]] ?? [] }
 }
 

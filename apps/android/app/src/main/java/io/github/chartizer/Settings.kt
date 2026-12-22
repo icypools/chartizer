@@ -159,14 +159,14 @@ private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
         }
         "choice" -> OptionChoice(label, r.optJSONArray("options"), r.opt("value"), Modifier.width(220.dp)) { send(it) }
         "line" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Switch(checked = r.optBoolean("shown", true), onCheckedChange = { send(it, "shown") })
+            Switch(checked = r.optBoolean("shown"), onCheckedChange = { send(it, "shown") })
             ColorChoice(r.optString("color"), label) { send(it, "color") }
             Text(label, modifier = Modifier.weight(1f))
-            if (r.optBoolean("sized", true)) NumberField(w("width"), r.optDouble("width"), false, r.optDouble("minWidth")..r.optDouble("maxWidth"), Modifier.width(88.dp)) { send(it, "width") }
+            if (r.optBoolean("sized")) NumberField(w("width"), r.optDouble("width"), false, r.optDouble("minWidth")..r.optDouble("maxWidth"), Modifier.width(88.dp)) { send(it, "width") }
             if (r.optBoolean("dashable")) FilterChip(selected = r.optBoolean("dashed"), onClick = { send(!r.optBoolean("dashed"), "dashed") }, label = { Text(w("dashed")) })
         }
         "levels" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = r.optBoolean("shown", true), onCheckedChange = { send(it) })
+            Switch(checked = r.optBoolean("shown"), onCheckedChange = { send(it) })
             DraftField(label, r.optString("text"), Modifier.weight(1f), help = r.optString("help")) { send(it) }
         }
         "toggle" -> OptionSwitch(label, r.optBoolean("value"), r.optString("detail")) { send(it) }
@@ -277,7 +277,7 @@ private fun AveragesPage(model: ChartModel) {
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Switch(checked = ma.optBoolean("shown", true), onCheckedChange = { set("shown", it) })
+                            Switch(checked = ma.optBoolean("shown"), onCheckedChange = { set("shown", it) })
                             ColorChoice(ma.optString("color"), ma.optString("title")) { set("color", it) }
                             Text(ma.optString("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                             IconButton(onClick = { run("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, words.optString("remove")) }

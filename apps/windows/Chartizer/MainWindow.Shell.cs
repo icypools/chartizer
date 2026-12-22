@@ -162,7 +162,7 @@ public sealed partial class MainWindow
                 // Data sources have their own dialog here; the other sections are in the Settings dialog.
                 var open = section == "data" ? OpenDataSources() : OpenPrefs(section);
                 _ = open.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-                return ShellOk(new JsonObject { ["section"] = section ?? "general" });
+                return ShellOk(new JsonObject { ["section"] = section ?? (string?)Call(new { fn = "swift.prefsDefaults" })?["settingsSection"] });
             }
             case "screenshot":
                 var png = await WindowPng();

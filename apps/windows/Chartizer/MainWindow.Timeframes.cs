@@ -83,8 +83,8 @@ public sealed partial class MainWindow
     private void SyncPanelButtons()
     {
         var p = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "panelsFor", ["symbol"] = Native.Symbol(chart) }.ToJsonString()));
-        FinancialsButton.IsEnabled = (bool?)p?["financials"] ?? true;
-        OptionsButton.IsEnabled = (bool?)p?["options"] ?? true;
+        FinancialsButton.IsEnabled = (bool?)p?["financials"] == true;
+        OptionsButton.IsEnabled = (bool?)p?["options"] == true;
         var curve = (bool?)p?["curve"] ?? false;
         if (curve == hasCurve && (curve || CurveButton.Visibility == Visibility.Collapsed)) return;
         hasCurve = curve;

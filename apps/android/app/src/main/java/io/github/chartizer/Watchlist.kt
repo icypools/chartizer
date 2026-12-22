@@ -239,10 +239,10 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
     val level = remember { Animatable(0f) }
     LaunchedEffect(flash) {
         if (flash == null) return@LaunchedEffect
-        val step = style.optLong("stepMs", 180)
+        val step = style.optLong("stepMs")
         level.snapTo(1f)
         delay(step)
-        level.snapTo(style.optDouble("half", 0.45).toFloat())
+        level.snapTo(style.optDouble("half").toFloat())
         delay(step)
         level.animateTo(0f, tween(step.toInt()))
     }
@@ -280,7 +280,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                     Column(horizontalAlignment = Alignment.End) {
                         Text(t.optString("price"), style = digits, maxLines = 1,
                             modifier = Modifier
-                                .background(tint.copy(alpha = (style.optDouble("strength", 0.35).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
+                                .background(tint.copy(alpha = (style.optDouble("strength", 0.0).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 5.dp))
                         t.optString("ext").takeIf { it.isNotEmpty() }?.let {
                             Text(it, style = small, maxLines = 1,

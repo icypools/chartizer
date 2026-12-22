@@ -392,6 +392,11 @@ impl Session {
     /// nothing changed.
     pub(super) fn note_view(&mut self, zoom: &Value, chart: &str) -> Option<Value> {
         let mut m = zoom.as_object().cloned().unwrap_or_default();
+        // A zoom set from elsewhere since then stands, and is taken, unless the person zoomed here after it.
+        let theirs = crate::ui_state::zoom_own(zoom, chart).filter(|w| self.read_width.is_some_and(|r| r != Some(*w)));
+        if !self.chart.zoomed && self.unsaved_width.is_none() && theirs.is_some() {
+            self.pending_width = theirs;
+        }
         if let Some(Value::Object(n)) = self.width_to_save().and_then(|w| crate::ui_state::zoom_noted(zoom, chart, w)) {
             m = n;
         }
@@ -402,6 +407,7 @@ impl Session {
         // As it reads back, so that only another saved scale (undo, an agent) replaces the hand-set range.
         self.chart.price_scale = crate::ui_state::scale_saved(&json!(m), chart).map(|(stretch, shift)| crate::theme::PriceScale { stretch, shift });
         let m = Value::Object(m);
+        self.read_width = Some(crate::ui_state::zoom_own(&m, chart));
         (m != *zoom).then_some(m)
     }
 

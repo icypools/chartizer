@@ -132,3 +132,22 @@ fn a_saved_zoom_survives_another_timeframe() {
     s.render(1000.0, 700.0);
     assert!((s.candle_width().unwrap() - 12.0).abs() < 1e-6);
 }
+
+/// A zoom an agent saves while the chart has a save of its own waiting (auto scale turned on just before) is kept and
+/// shown; a pinch after it goes before it.
+#[test]
+fn a_waiting_save_keeps_a_zoom_set_meanwhile() {
+    let mut s = session();
+    s.command(&json!({"cmd": "setCandleWidth", "chart": "A1", "zoom": {}}));
+    s.command(&json!({"cmd": "setScale", "autoScale": true}));
+    let agent = json!({"A1|w": 12.0, "*|w": 12.0});
+    assert!(s.command(&json!({"cmd": "candleWidth", "chart": "A1", "zoom": agent}))["zoom"].is_null());
+    s.render(1000.0, 700.0);
+    assert!((s.candle_width().unwrap() - 12.0).abs() < 1e-6);
+    s.chart.zoom(2.0, 900.0);
+    let mine = s.candle_width().unwrap();
+    let r = s.command(&json!({"cmd": "candleWidth", "chart": "A1", "zoom": {"A1|w": 20.0, "*|w": 20.0}}));
+    assert!((r["zoom"]["A1|w"].as_f64().unwrap() - mine).abs() < 0.01, "{r}");
+    // Another chart's zoom is not this one's.
+    assert!((s.candle_width().unwrap() - mine).abs() < 1e-6);
+}

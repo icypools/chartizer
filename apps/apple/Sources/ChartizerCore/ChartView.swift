@@ -149,7 +149,7 @@ struct ChartView: View {
         guard r != .zero else { return 0 }
         let a = core.command(["cmd": "legendInset", "tools": ["x": Double(r.minX), "y": Double(r.minY), "w": Double(r.width), "h": Double(r.height)],
                               "x": Double(globalOrigin.x), "base": 8, "top": Double(globalOrigin.y + top), "height": Double(height)])
-        return CGFloat(a["left"] as? Double ?? 8) - 8
+        return (a["left"] as? Double).map { CGFloat($0) - 8 } ?? 0
     }
 
     var body: some View {
@@ -177,10 +177,13 @@ struct ChartView: View {
                     .gesture(SpatialTapGesture(count: 2).onEnded { v in
                         gesture(["cmd": "doubleClick", "x": Double(v.location.x), "y": Double(v.location.y)])
                     }, including: activeTool == nil ? .all : .subviews)
+                let inset = legendInset(top: plot.minY + 8, height: mainLegendHeight)
                 legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mainLegendWidth = $0 }
-                    .padding(8).padding(.leading, legendInset(top: plot.minY + 8, height: mainLegendHeight)).offset(y: plot.minY)
+                    // Clear of the price axis.
+                    .frame(maxWidth: max(plot.maxX - inset - 12, 0), alignment: .leading)
+                    .padding(8).padding(.leading, inset).offset(y: plot.minY)
                 paneLegends(shown)
                 if let p = eventPopover { eventCard(p, plot: plot) }
                 #if os(iOS)
@@ -746,7 +749,7 @@ struct ChartView: View {
             let folded = store.legendFolded && !rows.isEmpty
             VStack(alignment: .leading, spacing: 3) {
                 // What the chart is is shortened first when the chart is narrow.
-                HStack(spacing: 6) { runs(head["runs"]) }.lineLimit(1).truncationMode(.middle).allowsHitTesting(false)
+                HStack(spacing: 6) { runs(head["runs"]) }.lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.8).allowsHitTesting(false)
                 if !folded {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                         switch r["key"] as? String ?? "" {

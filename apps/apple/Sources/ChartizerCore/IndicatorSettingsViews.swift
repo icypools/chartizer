@@ -341,11 +341,11 @@ struct StudySettings: View {
     /// One output line: shown, color, width, dashed.
     @ViewBuilder private func lineRow(_ r: [String: Any], rid: String, label: String) -> some View {
         let shown = Binding(get: { r["shown"] as? Bool != false }, set: { edit(rid, $0, field: "shown") })
-        let color = Binding(get: { Color(hex: r["color"] as? String ?? "#2962FF") }, set: { edit(rid, $0.hexString, field: "color") })
+        let color = Binding(get: { Color(hex: r.text("color")) }, set: { edit(rid, $0.hexString, field: "color") })
         let width = Binding(get: { (r["width"] as? NSNumber)?.doubleValue ?? 1 }, set: { edit(rid, $0, field: "width") })
         let dashed = Binding(get: { r["dashed"] as? Bool == true }, set: { edit(rid, $0, field: "dashed") })
-        let range = ((r["minWidth"] as? NSNumber)?.doubleValue ?? 0.5)...((r["maxWidth"] as? NSNumber)?.doubleValue ?? 6)
-        let step = (r["widthStep"] as? NSNumber)?.doubleValue ?? 0.5
+        let range = r.span("minWidth", "maxWidth")
+        let step = r.number("widthStep")
         let sized = r["sized"] as? Bool != false, dashable = r["dashable"] as? Bool == true
         #if os(iOS)
         VStack(alignment: .leading, spacing: 6) {

@@ -55,6 +55,9 @@ esac
 (cd core && cargo build --release -p chartizer-ffi -p chartizer-mcp)
 # -switches, not /switches: Git Bash would take /p:… for a path and rewrite it.
 rm -rf apps/windows/Chartizer/bin/app
+# The list of the app's libraries, which MSBuild keeps from the last build even when the code uses another one: the app would
+# not start.
+[[ ! -d apps/windows/Chartizer/obj ]] || find apps/windows/Chartizer/obj -name '*.deps.json' -delete
 (cd apps/windows/Chartizer && "$MSBUILD" Chartizer.csproj -restore -p:Configuration=Release -p:Platform=$PLATFORM \
   -p:RuntimeIdentifier=$RID -t:Publish -p:PublishDir=bin/app/ -v:minimal)
 EXE=apps/windows/Chartizer/bin/app/Chartizer.exe

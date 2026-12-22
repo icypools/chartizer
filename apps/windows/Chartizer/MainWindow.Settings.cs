@@ -544,7 +544,7 @@ public sealed partial class MainWindow
                 AutomationProperties.SetName(n, name);
                 return n;
             }
-            var len = Num(Word("length"), "length", (double?)ma["length"] ?? 20, 1);
+            var len = Num(Word("length"), "length", (double?)ma["length"] ?? 0, 1);
             len.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("length", e.NewValue); };
             body.Children.Add(LabeledRow(Word("length"), len));
             body.Children.Add(LabeledRow(Word("source"), ChoiceBox(Word("source"), pg["sources"], ma["source"], v => Set("source", v))));
@@ -552,7 +552,7 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(off, Word("offsetHelp"));
             off.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("offset", e.NewValue); };
             body.Children.Add(LabeledRow(Word("offset"), off));
-            var width = Num(Word("width"), "width", (double?)ma["width"] ?? 1.2, R("width", 2));
+            var width = Num(Word("width"), "width", (double?)ma["width"] ?? 0, R("width", 2));
             width.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Set("width", e.NewValue); };
             body.Children.Add(LabeledRow(Word("width"), width));
             var dashed = new CheckBox { Content = Word("dashed"), IsChecked = (bool?)ma["dashed"] == true };

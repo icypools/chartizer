@@ -1,5 +1,6 @@
 package io.github.chartizer
 
+import org.json.JSONObject
 import com.sun.jna.Library
 import com.sun.jna.Native as Jna
 import com.sun.jna.Pointer
@@ -54,3 +55,9 @@ object Core {
         return s
     }
 }
+
+/** Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting. */
+const val PAUSE = 60.0
+
+/** One of the core's switches that its answers leave out while it is on ("enabled" of a menu's item). */
+fun JSONObject.on(key: String): Boolean = opt(key) != false

@@ -561,7 +561,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
             if let Some(page) = section {
                 d.set_visible_page_name(page);
             }
-            ok(json!({"section": section.unwrap_or("general")}))
+            ok(json!({"section": section.map_or_else(|| chartizer_core::prefs::shipped()["settingsSection"].clone(), |s| json!(s))}))
         }
         "screenshot" => match window_png(ui) {
             Some(png) => ok(json!({"image_png_base64": base64(&png)})),

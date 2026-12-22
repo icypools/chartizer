@@ -148,6 +148,9 @@ pub struct Session {
     pub pending_width: Option<f64>,
     /// A zoom not saved yet when new bars came (another timeframe right after a pinch): goes before the saved one.
     pub(super) unsaved_width: Option<f64>,
+    /// This chart's own saved candle width as it last read or wrote it (the inner None: none saved): another one there is
+    /// somebody else's zoom (an agent's).
+    pub(super) read_width: Option<Option<f64>>,
     /// Drawings by symbol (Store.drawings); the chart holds the current symbol's.
     pub drawings: std::collections::BTreeMap<String, Vec<Drawing>>,
     drawings_symbol: String,
@@ -234,6 +237,7 @@ impl Session {
             size: (1000.0, 700.0),
             pending_width: None,
             unsaved_width: None,
+            read_width: None,
             drawings: Default::default(),
             drawings_symbol: String::new(),
             drag: None,
@@ -1472,6 +1476,7 @@ impl Session {
                     None => v["width"].as_f64().filter(|w| *w > 0.0),
                     Some(k) => {
                         self.restore_scale(&v["zoom"], &k);
+                        self.read_width = Some(crate::ui_state::zoom_own(&v["zoom"], &k));
                         let w = self.unsaved_width.take().or_else(|| crate::ui_state::zoom_saved(&v["zoom"], &k));
                         // None saved (any more): the zoom a chart opens with.
                         if w.is_none() && !self.chart.zoomed {

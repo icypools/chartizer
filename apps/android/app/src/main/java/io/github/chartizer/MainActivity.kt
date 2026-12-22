@@ -65,7 +65,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
      *  beside them (window.rs `Window`), as the core's last answer has it. */
     var grid by mutableStateOf(JSONObject())
     val active: Int get() = grid.optInt("active")
-    val listShown: Boolean get() = grid.optBoolean("showWatchlist", true)
+    val listShown: Boolean get() = grid.on("showWatchlist")
     /** The size the charts have together (dp). */
     var gridW = 0f
     var gridH = 0f
@@ -761,7 +761,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                             if (i != model.active) {
                                 drawCellLegend(nc, model, hd, f, density)
                                 val sym = Core.take(Core.lib.cz_chart_symbol(hd)) ?: ""
-                                val bottom = commandOn(hd, JSONObject().put("cmd", "sourceLabelBottom"))?.optDouble("bottom", 46.0)?.toFloat() ?: 46f
+                                val bottom = commandOn(hd, JSONObject().put("cmd", "sourceLabelBottom"))?.optDouble("bottom")?.toFloat() ?: 0f
                                 cellSources[sym]?.let { drawCellSource(nc, it, f[2], f[3], bottom, density, model.dark) }
                             }
                             nc.restore()
@@ -777,7 +777,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             // of event bubbles (the core's sourceLabelBottom), right of the drawing tools' edge; the time zone in the
             // corner. In a grid they are the active chart's; the others draw their source themselves (drawCellSource).
             val labelBottom = remember(model.version) {
-                model.ask("sourceLabelBottom")?.optDouble("bottom", 46.0) ?: 46.0
+                model.ask("sourceLabelBottom")?.optDouble("bottom") ?: 0.0
             }
             val frame = model.lastFrames.getOrNull(model.active)
             Box(if (frame == null) Modifier.matchParentSize() else Modifier.offset(frame[0].dp, frame[1].dp).size(frame[2].dp, frame[3].dp)) {

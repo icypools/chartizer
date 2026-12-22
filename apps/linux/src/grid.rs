@@ -555,16 +555,23 @@ fn restore_windows(state: &Shared, ui: &Rc<Ui>) {
     crate::windows::select(&front);
 }
 
-/// Restores the window saved last time (or CHARTIZER_GRID=RxC, a debug hook).
+/// Restores the window saved last time, or what a debug hook asks for: CHARTIZER_SYMBOL and CHARTIZER_INTERVAL one chart,
+/// CHARTIZER_GRID=RxC a grid.
 pub fn restore(state: &Shared, ui: &Rc<Ui>) {
+    let (symbol, interval) = (env("CHARTIZER_SYMBOL"), env("CHARTIZER_INTERVAL"));
+    let one = symbol.is_some() || interval.is_some();
+    if one {
+        let cell = json!({"symbol": symbol.unwrap_or_default(), "interval": interval.unwrap_or_default()});
+        let _ = run(state, ui, json!({"op": "start", "snapshot": {"cells": [cell]}}));
+    }
     if let Some(g) = env("CHARTIZER_GRID") {
         // Different symbols in each chart, from the watchlist, for screenshots; CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7"
         // moves the dividers (the rows' shares, then each row's cells').
         let syms: Vec<String> = state.borrow().lists.current().symbols.iter().filter(|s| !chartizer_core::watchlist::is_header(s)).cloned().collect();
         let _ = run(state, ui, json!({"op": "demo", "grid": g, "sizes": env("CHARTIZER_GRID_SIZES"), "symbols": syms}));
-        return;
+    } else if !one {
+        restore_windows(state, ui);
     }
-    restore_windows(state, ui);
 }
 
 /// The grid button's popover, the core's panel (`Window::panel`), refilled whenever it opens and after each edit.
@@ -616,7 +623,7 @@ fn fill_panel(state: &Shared, ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) 
     let line = gtk::Box::builder().spacing(6).build();
     line.append(&gtk::Label::builder().label(text(&cu["label"])).css_classes(["dim-label"]).build());
     let side = |v: &Value, label: &Value| {
-        let sp = gtk::SpinButton::with_range(1.0, cu["side"].as_f64().unwrap_or(8.0), 1.0);
+        let sp = gtk::SpinButton::with_range(1.0, cu["side"].as_f64().unwrap_or(1.0), 1.0);
         sp.set_value(v.as_f64().unwrap_or(1.0));
         sp.set_tooltip_text(label.as_str());
         line.append(&sp);
@@ -630,7 +637,7 @@ fn fill_panel(state: &Shared, ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) 
     let many = gtk::Label::builder().label(text(&cu["tooMany"])).xalign(0.0).css_classes(["caption", "error"]).visible(false).build();
     body.append(&many);
     for sp in [&rows, &cols] {
-        let (rows, cols, go, many, max) = (rows.clone(), cols.clone(), go.clone(), many.clone(), cu["max"].as_i64().unwrap_or(32) as i32);
+        let (rows, cols, go, many, max) = (rows.clone(), cols.clone(), go.clone(), many.clone(), cu["max"].as_i64().unwrap_or(0) as i32);
         sp.connect_value_changed(move |_| {
             let fits = rows.value_as_int() * cols.value_as_int() <= max;
             go.set_sensitive(fits);

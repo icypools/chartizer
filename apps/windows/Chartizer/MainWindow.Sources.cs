@@ -157,7 +157,7 @@ public sealed partial class MainWindow
         {
             var r = BrokerCall(new JsonObject { ["fn"] = "brokerTick" });
             // Asleep until then, or until TickNow (no wake-ups in between).
-            await tickNow.WaitAsync(TimeSpan.FromSeconds((double?)r?["nextTick"] ?? 60));
+            await tickNow.WaitAsync(TimeSpan.FromSeconds((double?)r?["nextTick"] ?? Native.Pause));
         }
     }
 
@@ -215,7 +215,7 @@ public sealed partial class MainWindow
         go.Click += (_, _) => Step("reconnect", go);
         finish.Click += (_, _) => Step("finish", finish);
         reconnectPoll = new DispatcherTimer();
-        void Next() => reconnectPoll!.Interval = TimeSpan.FromSeconds((double?)Poll()?["nextPoll"] ?? 3);
+        void Next() => reconnectPoll!.Interval = TimeSpan.FromSeconds((double?)Poll()?["nextPoll"] ?? Native.Pause);
         Next();
         reconnectPoll.Tick += (_, _) => Next();
         reconnectPoll.Start();

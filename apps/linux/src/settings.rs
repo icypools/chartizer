@@ -278,7 +278,7 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             let color = adw::ActionRow::builder().use_markup(false).title(w("color")).build();
             {
                 let send = send.clone();
-                color.add_suffix(&color_button(r["color"].as_str().unwrap_or("#2962FF"), move |c| {
+                color.add_suffix(&color_button(r["color"].as_str().unwrap_or(""), move |c| {
                     send(json!(c), Some("color"));
                 }));
             }
@@ -458,7 +458,7 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
         }
         let color = {
             let set = set.clone();
-            color_button(ma["color"].as_str().unwrap_or("#2962FF"), move |c| set("color", json!(c)))
+            color_button(ma["color"].as_str().unwrap_or(""), move |c| set("color", json!(c)))
         };
         color.set_tooltip_text(Some(&word("color")));
         let del = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(word("remove")).build();
@@ -477,7 +477,7 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
         let spin = |title: String, value: f64, k: &str, step: f64, digits: u32| {
             adw::SpinRow::builder().use_markup(false).title(title).digits(digits).adjustment(&gtk::Adjustment::new(value, rf(k, 0), rf(k, 1), step, 10.0 * step, 0.0)).build()
         };
-        let len = spin(word("length"), ma["length"].as_f64().unwrap_or(20.0), "length", 1.0, 0);
+        let len = spin(word("length"), ma["length"].as_f64().unwrap_or(0.0), "length", 1.0, 0);
         {
             let set = set.clone();
             len.connect_value_notify(move |x| set("length", json!(x.value())));
@@ -494,7 +494,7 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
             off.connect_value_notify(move |x| set("offset", json!(x.value())));
         }
         row.add_row(&off);
-        let width = spin(word("width"), ma["width"].as_f64().unwrap_or(1.2), "width", rf("width", 2), 1);
+        let width = spin(word("width"), ma["width"].as_f64().unwrap_or(0.0), "width", rf("width", 2), 1);
         {
             let set = set.clone();
             width.connect_value_notify(move |x| set("width", json!(x.value())));

@@ -25,7 +25,7 @@ fun ChartModel.refreshNames() {
     val syms = rows.filter { !it.section }.map { it.symbol }
     val r = callJson(
         JSONObject().put("fn", "symbolNames").put("symbols", JSONArray(syms))
-            .put("futuresNames", prefs.optBoolean("watchlist.futuresNames", true)).put("full", true)
+            .put("futuresNames", prefs.optBoolean("watchlist.futuresNames")).put("full", true)
     ) ?: return
     val m = HashMap<String, String>()
     val d = HashMap<String, Pair<String, String?>>()
@@ -83,7 +83,7 @@ fun StreamEffect(model: ChartModel, demo: Boolean, flashHook: String?, extHook: 
     val charts = remember(model.version, model.active, model.cells.size) {
         model.locked { model.cells.mapNotNull { Core.take(Core.lib.cz_chart_symbol(it)) } }.filter { it.isNotEmpty() }.distinct()
     }
-    val flashOn = model.prefs.optBoolean("flashTicks", true)
+    val flashOn = model.prefs.optBoolean("flashTicks")
     val active = appForeground.value
     LaunchedEffect(symbols, charts, flashOn, active) {
         withContext(Dispatchers.IO) {
@@ -112,7 +112,7 @@ fun StreamEffect(model: ChartModel, demo: Boolean, flashHook: String?, extHook: 
             withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "streamWait").put("ms", 30_000)) }?.let { model.applyStream(it) }
         }
     }
-    val futuresNames = model.prefs.optBoolean("watchlist.futuresNames", true)
+    val futuresNames = model.prefs.optBoolean("watchlist.futuresNames")
     // (The count through derivedStateOf: a tick that only moves prices doesn't recompose this.)
     val quoted = remember(model) { derivedStateOf { model.quotes.size } }.value
     LaunchedEffect(symbols, futuresNames, quoted) { model.refreshNames() }

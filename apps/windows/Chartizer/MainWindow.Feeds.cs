@@ -76,7 +76,7 @@ public sealed partial class MainWindow
         var (symbol, isDemo) = (Native.Symbol(chart), demo);
         var r = await Ci.Run(() => Call(new { fn = "swift.perpLine", symbol, demo = isDemo }));
         if (token != perpToken) return;
-        perpTimer!.Interval = TimeSpan.FromMilliseconds((double?)r?["everyMs"] ?? 30_000);
+        perpTimer!.Interval = (double?)r?["everyMs"] is { } ms ? TimeSpan.FromMilliseconds(ms) : TimeSpan.FromSeconds(Native.Pause);
         var line = (string?)r?["line"];
         perpText.Text = line is { Length: > 0 } ? "· " + line : "";
         perpText.Visibility = line is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;

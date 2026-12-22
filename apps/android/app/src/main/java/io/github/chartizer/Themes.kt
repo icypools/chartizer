@@ -293,7 +293,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
 @Composable
 fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) {
     var id by remember { mutableStateOf(themeId) }
-    val savedAppearance = remember { model.prefs.optString("appearance", "system") }
+    val savedAppearance = remember { model.prefs.optString("appearance") }
     val showsDark = { when (model.appearance) { "dark" -> true; "light" -> false; else -> model.dark } }
     var dark by remember { mutableStateOf(showsDark()) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -305,7 +305,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
     val themes = list.optJSONArray("themes") ?: JSONArray()
     val t = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == id }
     val close = {
-        if (model.prefs.optString("appearance", "system") != savedAppearance) model.setPref(JSONObject().put("appearance", savedAppearance))
+        if (model.prefs.optString("appearance") != savedAppearance) model.setPref(JSONObject().put("appearance", savedAppearance))
         onDismiss()
     }
     val export = rememberThemeExport { exported = it == null; error = it }

@@ -284,8 +284,8 @@ public sealed partial class MainWindow
     /// while editing and goes back when the editor closes). Done goes <paramref name="back"/> to the dialog it came from.</summary>
     private async Task OpenThemeEditor(string id, Func<Task> back)
     {
-        string savedAppearance;
-        lock (chartLock) savedAppearance = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?["appearance"] ?? "system";
+        string? savedAppearance;
+        lock (chartLock) savedAppearance = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?["appearance"];
         var dark = IsDark;
         string? next = null;
         var panel = new StackPanel { Spacing = 10, MinWidth = 460 };
@@ -411,8 +411,8 @@ public sealed partial class MainWindow
 
         Fill();
         await dlg.ShowAsync();
-        string appearanceNow;
-        lock (chartLock) appearanceNow = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?["appearance"] ?? "system";
+        string? appearanceNow;
+        lock (chartLock) appearanceNow = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?["appearance"];
         if (appearanceNow != savedAppearance) SetPref(new JsonObject { ["appearance"] = savedAppearance });
         // Another panel takes its place.
         if ((string?)dlg.Tag == "replaced") return;

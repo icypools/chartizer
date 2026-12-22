@@ -58,8 +58,8 @@ enum RustData {
             cz_http_reply(slot, -1, nil, 0, W("badAnswer"))
             return
         }
-        let timeout: Double = (obj["timeout"] as? NSNumber)?.doubleValue ?? 15
-        var req = URLRequest(url: url, timeoutInterval: timeout)
+        var req = URLRequest(url: url)
+        if let t = (obj["timeout"] as? NSNumber)?.doubleValue { req.timeoutInterval = t }
         req.httpMethod = (obj["method"] as? String) ?? "GET"
         var headers = (obj["headers"] as? [String: String]) ?? [:]
         let named = headers.removeValue(forKey: "X-Chartizer-Session")
@@ -138,6 +138,6 @@ extension RustCore {
     static func barsDue(_ symbol: String?, _ interval: Interval, asked: Date, others: Bool = false, showing: Bool = true) -> (due: Bool, next: Double) {
         let age = min(max(Date().timeIntervalSince(asked), 0), 1e9)
         let r = call("barsDue", ["symbol": symbol ?? "", "interval": interval.rawValue, "age": age, "others": others, "showing": showing])
-        return (r?["due"] as? Bool ?? false, r?["next"] as? Double ?? 60)
+        return (r?["due"] as? Bool ?? false, r?["next"] as? Double ?? pause)
     }
 }

@@ -258,7 +258,7 @@ public sealed partial class MainWindow
                     axisWidth = (double?)parts?["axis"] ?? 0;
                     // Where the source label sits: on the price chart, above indicator panes and the time axis (core
                     // Chart::source_label_bottom at this size).
-                    var sb = (double?)parts?["sourceLabelBottom"] ?? 46;
+                    var sb = (double?)parts?["sourceLabelBottom"] ?? 0;
                     cellSourceBottom[cells[i]] = sb;
                     // The price chart's top (the legend's place) moves when a pane goes above or below it.
                     var pt = (double?)parts?["plot"]?[1] ?? 0;
@@ -597,10 +597,10 @@ public sealed partial class MainWindow
         }
         // Rows and columns of one's own.
         var cu = m?["custom"];
-        var max = (int?)cu?["max"] ?? 32;
+        var max = (int?)cu?["max"] ?? 0;
         NumberBox Side(string key) => new()
         {
-            Header = (string?)cu?[key + "Label"], Value = (int?)cu?[key] ?? 1, Minimum = 1, Maximum = (int?)cu?["side"] ?? 8, Width = 96,
+            Header = (string?)cu?[key + "Label"], Value = (int?)cu?[key] ?? 1, Minimum = 1, Maximum = (int?)cu?["side"] ?? 1, Width = 96,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
         };
         var (nr, nc) = (Side("rows"), Side("cols"));

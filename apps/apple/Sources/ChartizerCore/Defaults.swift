@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The shipped defaults the Apple apps read by name, from the core's list of every setting's (prefs.rs `shipped`); a
@@ -16,9 +17,11 @@ enum Defaults {
     /// A new chart's moving averages (none: candles and volume only; "Moving Averages" adds the core's set).
     static let movingAverages: [CoreRecord] = (core["movingAverages"] as? [[String: Any]] ?? []).compactMap(CoreRecord.init)
     /// The Volume indicator is on a new chart (an indicator like the others: it can be removed and added back).
-    static let volume: Bool = core["volume"] as? Bool ?? true
+    static let volume: Bool = b("volume")
     static let chartStyle = CoreRecord(core["chartStyle"])!
-    static let locked = b("locked"), logScale = b("logScale"), percentScale = b("percentScale"), inverted = b("inverted")
+    static let locked = b("locked"), logScale = b("logScale"), percentScale = b("percentScale"), inverted = b("inverted"), autoScale = b("autoScale")
+    /// Where the source label sits before a chart has said.
+    static let sourceLabelBottom = CGFloat(n("sourceLabelBottom"))
     /// Chart grid (Grid.swift): one chart per window. With several, all start on one shared timeframe and only the
     /// crosshair is synced; changing the timeframe of the active chart gives that chart its own timeframe
     /// (`interval: true` would change every chart instead).

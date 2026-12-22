@@ -138,7 +138,7 @@ final class BrokerHub: @unchecked Sendable {
     func startKeepAlive() {
         guard lock.withLock({ () -> Bool in defer { ticking = true }; return !ticking }) else { return }
         Task.detached(priority: .utility) {
-            while true { await self.sleep(await self.run("brokerTick")["nextTick"] as? Double ?? 60) }
+            while true { await self.sleep(await self.run("brokerTick")["nextTick"] as? Double ?? RustCore.pause) }
         }
     }
 

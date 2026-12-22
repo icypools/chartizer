@@ -373,8 +373,8 @@ private struct MetricCard: View {
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 }
-                FinChart(ops: page?.string("ops") ?? "", items: page?.list("groups") ?? [], height: page?.double("height") ?? 210,
-                         axisWidth: page?.double("axisWidth") ?? 58, width: $width, hover: $hover)
+                FinChart(ops: page?.string("ops") ?? "", items: page?.list("groups") ?? [], height: page?.double("height") ?? 0,
+                         axisWidth: page?.double("axisWidth") ?? 0, width: $width, hover: $hover)
                 if let page { FinTable(page: page, width: width) }
                 FinNote(page?.string("note"))
             }
@@ -422,8 +422,8 @@ private struct EstimatesTab: View {
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                FinChart(ops: page?.string("ops") ?? "", items: page?.list("points") ?? [], height: page?.double("height") ?? 260,
-                         axisWidth: page?.double("axisWidth") ?? 58, width: $width, hover: $hover)
+                FinChart(ops: page?.string("ops") ?? "", items: page?.list("points") ?? [], height: page?.double("height") ?? 0,
+                         axisWidth: page?.double("axisWidth") ?? 0, width: $width, hover: $hover)
                 if let page { FinTable(page: page, width: width) }
                 FinNote(page?.string("footnote"))
             }

@@ -2,29 +2,21 @@
 # explained there) and runs in the commit and push hooks and in CI. Before adding a line: could the core do it, and the
 # app only draw the answer? Then it belongs there, however small. A line that is gone from the app goes from here too.
 
-# The system or a saved file leaves it out: a switch the file only names when it is off, the first window, the app's id.
-default apple/Sources/Chartizer/App.swift x2 == windowID }?.showWatchlist ?? true
+# What the system leaves out, or the text for a failure the core itself can't tell (a crash, no answer at all). Values the
+# core knows have no stand-in here: it always sends them, and a timer without an answer waits `pause` (RustCore.swift,
+# main.rs, Native.cs, Native.kt).
 default apple/Sources/Chartizer/App.swift (w.screen?.visibleFrame.height ?? 900
 default apple/Sources/ChartizerCore/DateField.swift options: 0, locale: locale) ?? "M/d/y"
-default apple/Sources/ChartizerCore/Defaults.swift Bool = core["volume"] as? Bool ?? true
-default apple/Sources/ChartizerCore/Grid.swift ?? []; volumeOn = c.volume ?? true
-default apple/Sources/ChartizerCore/Grid.swift store.volumeOn : (cell?.volume ?? true
-default apple/Sources/ChartizerCore/Grid.swift autoScale: cell?.autoScale ?? true
 default apple/Sources/ChartizerCore/Platform.swift let bid: String = bundleID ?? "local.chartizer"
 default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? "test"
 default apple/Sources/ChartizerCore/Platform.swift NSApp?.isActive ?? true
 default apple/Sources/ChartizerCore/RustData.swift = (obj["method"] as? String) ?? "GET"
-default apple/Sources/ChartizerCore/Store.swift x2 u.volume ?? true
 default apple/Sources/ChartizerCore/Store.swift nil) as String? ?? "\(status)"
-default apple/Sources/ChartizerCore/SyncSettings.swift "error": s.lastError ?? "unknown"
-default apple/Sources/ChartizerMobile/MobileApp.swift })?.showWatchlist ?? true
-default linux/src/control.rs ok(json!({"section": section.unwrap_or("general"
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
-default windows/Chartizer/MainWindow.Shell.cs { ["section"] = section ?? "general"
 default windows/Chartizer/MainWindow.Windows.cs ?? "main"
 default android/app/src/main/java/io/github/chartizer/Grid.kt ?: "$i"
-default android/app/src/main/java/io/github/chartizer/MainActivity.kt Boolean get() = grid.optBoolean("showWatchlist", true
 default android/app/src/main/java/io/github/chartizer/Settings.kt { it !in range } ?: true
+default windows/Chartizer/Native.cs => Take(cz_control(h, json)) ?? "{\"
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
 default apple/Sources/Chartizer/App.swift > 1 ? Double(parts[1]) ?? 10
@@ -48,98 +40,6 @@ list android/app/src/main/java/io/github/chartizer/MainActivity.kt { it in listO
 math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
 text android/app/src/main/java/io/github/chartizer/Sync.kt File(cacheDir, "Chartizer settings.json"
 text android/app/src/main/java/io/github/chartizer/Sync.kt settingsFileStatus.value = "Exported ${files.length()} files · "
-
-# The core gives the value; this one stands in only if its answer is missing, so that a slider, a timer or a color has
-# one. Never the place to set a default: that is prefs.rs.
-default apple/Sources/Chartizer/App.swift ? (store.savedWatchlistWidth ?? 340
-default apple/Sources/Chartizer/App.swift 10).padding(.bottom, bottom ?? 46
-default apple/Sources/ChartizerCore/Brokers.swift as? Double ?? 60
-default apple/Sources/ChartizerCore/ChartTypes.swift in: (w["min"] as? Double ?? 0.5
-default apple/Sources/ChartizerCore/ChartTypes.swift ?? 0)...(r["max"] as? Double ?? 100
-default apple/Sources/ChartizerCore/ChartView.swift CGFloat(a["left"] as? Double ?? 8
-default apple/Sources/ChartizerCore/FinancialsView.swift height: page?.double("height") ?? 210
-default apple/Sources/ChartizerCore/FinancialsView.swift x2 page?.double("axisWidth") ?? 58
-default apple/Sources/ChartizerCore/FinancialsView.swift height: page?.double("height") ?? 260
-default apple/Sources/ChartizerCore/Grid.swift let b = bottom ?? 46
-default apple/Sources/ChartizerCore/Grid.swift side = custom["side"] as? Int ?? 8
-default apple/Sources/ChartizerCore/Grid.swift rows ?? custom["rows"] as? Int ?? 2
-default apple/Sources/ChartizerCore/IndicatorSettingsViews.swift r["color"] as? String ?? "#2962FF"
-default apple/Sources/ChartizerCore/IndicatorSettingsViews.swift x2 as? NSNumber)?.doubleValue ?? 0.5
-default apple/Sources/ChartizerCore/OptionsView.swift CGFloat($1.double("width") ?? 54
-default apple/Sources/ChartizerCore/OptionsView.swift ?? 70
-default apple/Sources/ChartizerCore/PortfolioView.swift "%04d-%02d-%02d", c.year ?? 1970
-default apple/Sources/ChartizerCore/RustData.swift as? NSNumber)?.doubleValue ?? 15
-default apple/Sources/ChartizerCore/RustData.swift false, r?["next"] as? Double ?? 60
-default apple/Sources/ChartizerCore/SymbolInfo.swift as? Double ?? 30_000
-default apple/Sources/ChartizerCore/UserFile.swift return r["nextPoll"] as? Double ?? 3
-default apple/Sources/ChartizerMobile/MobileApp.swift = r?["listWidth"] as? Double ?? 320
-default apple/Sources/ChartizerMobile/MobileApp.swift max((bottom ?? 46
-default linux/src/financials.rs hild_name(words["tab"].as_str().unwrap_or("earnings"
-default linux/src/grid.rs cu["side"].as_f64().unwrap_or(8.0
-default linux/src/grid.rs cu["max"].as_i64().unwrap_or(32
-default linux/src/lists.rs let up = style["up"].as_str().unwrap_or("#089981"
-default linux/src/lists.rs down = style["down"].as_str().unwrap_or("#F23645"
-default linux/src/lists.rs = style["strength"].as_f64().unwrap_or(0.35
-default linux/src/lists.rs * style["half"].as_f64().unwrap_or(0.45
-default linux/src/lists.rs ms = style["stepMs"].as_u64().unwrap_or(180
-default linux/src/lists.rs r["style"]["stepMs"].as_u64().unwrap_or(180
-default linux/src/prefs.rs (help).active(p[&key].as_bool().unwrap_or(true)
-default linux/src/prefs.rs r["max"].as_f64().unwrap_or(50.0
-default linux/src/prefs.rs row.set_value(p[&key].as_f64().unwrap_or(6.0
-default linux/src/settings.rs olor_button(r["color"].as_str().unwrap_or("#2962FF"
-default linux/src/settings.rs lor_button(ma["color"].as_str().unwrap_or("#2962FF"
-default linux/src/settings.rs ma["length"].as_f64().unwrap_or(20.0
-default linux/src/settings.rs ma["width"].as_f64().unwrap_or(1.2
-default linux/src/sources.rs erTick"}))["nextTick"].as_f64().unwrap_or(60.0
-default linux/src/sources.rs r["nextPoll"].as_u64().unwrap_or(3
-default linux/src/sources.rs = match fl["kind"].as_str().unwrap_or("text"
-default linux/src/themes.rs t[v]["background"].as_str().unwrap_or("#FFFFFF"
-default windows/Chartizer/MainWindow.Feeds.cs ?? 30_000
-default windows/Chartizer/MainWindow.Grid.cs ?? 46
-default windows/Chartizer/MainWindow.Grid.cs var max = (int?)cu?["max"] ?? 32
-default windows/Chartizer/MainWindow.Grid.cs 1, Maximum = (int?)cu?["side"] ?? 8
-default windows/Chartizer/MainWindow.Prefs.cs { ["appearance"] = appearance ?? "system"
-default windows/Chartizer/MainWindow.Prefs.cs IsOn = (bool?)prefs[key] ?? true
-default windows/Chartizer/MainWindow.Prefs.cs ?? 6
-default windows/Chartizer/MainWindow.Screener.cs ?? true
-default windows/Chartizer/MainWindow.Settings.cs (double?)ma["length"] ?? 20
-default windows/Chartizer/MainWindow.Settings.cs "width", (double?)ma["width"] ?? 1.2
-default windows/Chartizer/MainWindow.Sources.cs ?? 60
-default windows/Chartizer/MainWindow.Sources.cs ?? 3
-default windows/Chartizer/MainWindow.Style.cs { Value = (double?)w["value"] ?? 1.5
-default windows/Chartizer/MainWindow.Style.cs 0, Maximum = (double?)r["max"] ?? 100
-default windows/Chartizer/MainWindow.Themes.cs x2 ?? "system"
-default windows/Chartizer/MainWindow.Timeframes.cs = (bool?)p?["financials"] ?? true
-default windows/Chartizer/MainWindow.Timeframes.cs = (bool?)p?["options"] ?? true
-default windows/Chartizer/MainWindow.Watchlist.cs (double?)flashStyle?["stepMs"] ?? 180
-default windows/Chartizer/MainWindow.Watchlist.cs ?? 0.35
-default windows/Chartizer/MainWindow.Watchlist.cs = (double?)flashStyle?["half"] ?? 0.45
-default windows/Chartizer/MainWindow.Watchlist.cs ?? "#089981"
-default windows/Chartizer/MainWindow.Watchlist.cs ?? "#F23645"
-default windows/Chartizer/Native.cs => Take(cz_control(h, json)) ?? "{\"
-default android/app/src/main/java/io/github/chartizer/CoreMenu.kt && it.optBoolean("enabled", true
-default android/app/src/main/java/io/github/chartizer/CoreMenu.kt enabled = it.optBoolean("enabled", true
-default android/app/src/main/java/io/github/chartizer/LegendRows.kt ?.optDouble("left")?.toFloat() ?: 4
-default android/app/src/main/java/io/github/chartizer/MainActivity.kt "sourceLabelBottom"))?.optDouble("bottom", 46.0
-default android/app/src/main/java/io/github/chartizer/MainActivity.kt model.ask("sourceLabelBottom")?.optDouble("bottom", 46.0
-default android/app/src/main/java/io/github/chartizer/Portfolios.kt color = moveColor(if (r.optBoolean("up", true
-default android/app/src/main/java/io/github/chartizer/Prefs.kt appearance = prefs.optString("appearance", "system"
-default android/app/src/main/java/io/github/chartizer/Prefs.kt val enabled = r.optBoolean("enabled", true
-default android/app/src/main/java/io/github/chartizer/Prefs.kt 0.0).toFloat()..r.optDouble("max", 50.0
-default android/app/src/main/java/io/github/chartizer/Settings.kt x2 Switch(checked = r.optBoolean("shown", true
-default android/app/src/main/java/io/github/chartizer/Settings.kt if (r.optBoolean("sized", true
-default android/app/src/main/java/io/github/chartizer/Settings.kt Switch(checked = ma.optBoolean("shown", true
-default android/app/src/main/java/io/github/chartizer/Sources.kt kotlinx.coroutines.delay((r.optDouble("nextTick", 60.0
-default android/app/src/main/java/io/github/chartizer/Sources.kt kotlinx.coroutines.delay((r.optDouble("nextPoll", 3.0
-default android/app/src/main/java/io/github/chartizer/Sources.kt val available = r.optBoolean("available", true
-default android/app/src/main/java/io/github/chartizer/Stream.kt .put("futuresNames", prefs.optBoolean("watchlist.futuresNames", true
-default android/app/src/main/java/io/github/chartizer/Stream.kt val flashOn = model.prefs.optBoolean("flashTicks", true
-default android/app/src/main/java/io/github/chartizer/Stream.kt val futuresNames = model.prefs.optBoolean("watchlist.futuresNames", true
-default android/app/src/main/java/io/github/chartizer/Themes.kt = remember { model.prefs.optString("appearance", "system"
-default android/app/src/main/java/io/github/chartizer/Themes.kt if (model.prefs.optString("appearance", "system"
-default android/app/src/main/java/io/github/chartizer/Watchlist.kt val step = style.optLong("stepMs", 180
-default android/app/src/main/java/io/github/chartizer/Watchlist.kt level.snapTo(style.optDouble("half", 0.45
-default android/app/src/main/java/io/github/chartizer/Watchlist.kt = (style.optDouble("strength", 0.35
 
 # The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
 format apple/Sources/Chartizer/App.swift { W("reloadUpdated", $0.formatted(

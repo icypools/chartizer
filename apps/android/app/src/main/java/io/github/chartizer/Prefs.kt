@@ -34,7 +34,7 @@ fun ChartModel.prefsText(): String = readUser(prefsFile) ?: ""
 private fun ChartModel.eachChart(cmd: JSONObject) {
     cells.forEach { commandOn(it, cmd) }
     prefs = commandOn(handle, JSONObject().put("cmd", "prefs")) ?: prefs
-    appearance = prefs.optString("appearance", "system")
+    appearance = prefs.optString("appearance")
 }
 
 /** Every chart (the grid's too) takes the same prefs. */
@@ -183,11 +183,11 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, pick: (String) -> Unit
     val p = model.prefs
     val key = r.optString("key")
     val help: (@Composable () -> Unit)? = if (r.has("help")) ({ Text(r.optString("help")) }) else null
-    val enabled = r.optBoolean("enabled", true)
+    val enabled = r.on("enabled")
     when (r.optString("kind")) {
         "toggle" -> ListItem(
             headlineContent = { Text(r.optString("label")) }, supportingContent = help,
-            trailingContent = { Switch(p.optBoolean(key, true), { model.setPref(JSONObject().put(key, it)) }) },
+            trailingContent = { Switch(p.optBoolean(key), { model.setPref(JSONObject().put(key, it)) }) },
         )
         "choice" -> {
             val cs = r.optJSONArray("choices") ?: JSONArray()
@@ -197,14 +197,14 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, pick: (String) -> Unit
                 modifier = if (enabled) Modifier.clickable { pick(key) } else Modifier)
         }
         "stepper" -> {
-            val m = p.optInt(key, 6)
+            val m = p.optInt(key)
             ListItem(
                 headlineContent = { Text(callJson(JSONObject().put("fn", "stepperText").put("row", r).put("value", m))?.optString("text") ?: r.optString("label")) },
                 supportingContent = {
                     Column {
                         help?.invoke()
                         Slider(m.toFloat(), { model.setPref(JSONObject().put(key, Math.round(it))) },
-                            valueRange = r.optDouble("min", 0.0).toFloat()..r.optDouble("max", 50.0).toFloat())
+                            valueRange = r.optDouble("min").toFloat()..r.optDouble("max").toFloat())
                     }
                 },
             )

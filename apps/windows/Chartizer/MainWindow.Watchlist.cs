@@ -364,12 +364,14 @@ public sealed partial class MainWindow
     /// fading out over a step.</summary>
     private static void StepFlashes()
     {
+        // (The core sends the style with the first flash.)
+        if (flashStyle is not { } style) return;
         var now = flashClock.ElapsedMilliseconds;
-        var step = Math.Max(30.0, (double?)flashStyle?["stepMs"] ?? 180);
-        var strength = (double?)flashStyle?["strength"] ?? 0.35;
-        var half = (double?)flashStyle?["half"] ?? 0.45;
-        var upColor = ParseColor((string?)flashStyle?["up"] ?? "#089981");
-        var downColor = ParseColor((string?)flashStyle?["down"] ?? "#F23645");
+        var step = Math.Max(30.0, (double)style["stepMs"]!);
+        var strength = (double)style["strength"]!;
+        var half = (double)style["half"]!;
+        var upColor = ParseColor((string?)style["up"]);
+        var downColor = ParseColor((string?)style["down"]);
         foreach (var sym in flashes.Keys.ToList())
         {
             var (start, up) = flashes[sym];

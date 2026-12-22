@@ -130,7 +130,7 @@ struct ChartStyleSettings: View {
                 Text(label)
                 swatch(["id": id, "color": r["color"] ?? ""])
                 Stepper(w["text"] as? String ?? "", value: Binding(get: { w["value"] as? Double ?? 1 }, set: { edit(w["id"] as? String ?? "", $0) }),
-                        in: (w["min"] as? Double ?? 0.5)...(w["max"] as? Double ?? 5), step: w["step"] as? Double ?? 0.5)
+                        in: w.span("min", "max"), step: w.number("step"))
                     .fixedSize().help(r["help"] as? String ?? "")
             }
         default: EmptyView()
@@ -153,7 +153,7 @@ struct ChartStyleSettings: View {
             HStack {
                 // One line always: "Bar Thickness" wrapped in the phone's 100 pt column.
                 Text(label).lineLimit(1).fixedSize().frame(minWidth: 100, alignment: .leading)
-                Slider(value: Binding(get: { r["value"] as? Double ?? 0 }, set: { edit(id, $0) }), in: (r["min"] as? Double ?? 0)...(r["max"] as? Double ?? 100))
+                Slider(value: Binding(get: { r["value"] as? Double ?? 0 }, set: { edit(id, $0) }), in: r.span("min", "max"))
                 Text(r["text"] as? String ?? "").monospacedDigit().frame(width: 40, alignment: .trailing)
             }
         case "tint":
