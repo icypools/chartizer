@@ -237,6 +237,8 @@ pub struct Chart {
     pub unit: Option<String>,
     /// Bars across the plot.
     pub visible_count: f64,
+    /// Zoomed since the zoom was last saved (session.rs "candleWidth").
+    pub zoomed: bool,
     pub show_volume: bool,
     /// Close-only feed: drawn as a line whatever the chart type.
     pub close_only: bool,
@@ -436,6 +438,7 @@ impl Chart {
             symbol: String::new(),
             unit: None,
             visible_count: 150.0,
+            zoomed: false,
             show_volume: true,
             close_only: false,
             averages: vec![],
@@ -539,6 +542,7 @@ impl Chart {
     /// Zoom by a factor (> 1: more bars), keeping the right edge.
     pub fn zoom(&mut self, factor: f64, plot_width: f64) {
         self.visible_count = self.clamp_count(self.visible_count * factor, plot_width);
+        self.zoomed = true;
         if self.right_offset < 0.0 {
             self.right_offset = max2(self.right_offset, -self.visible_count * 0.3);
         }

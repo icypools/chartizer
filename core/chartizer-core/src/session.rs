@@ -164,6 +164,8 @@ pub struct Session {
     pane_axis: Option<(usize, f64)>,
     /// A saved candle width to zoom to at the next render (its plot width known then): `setCandleWidth`.
     pub pending_width: Option<f64>,
+    /// A zoom not saved yet when new bars came (another timeframe right after a pinch): goes before the saved one.
+    unsaved_width: Option<f64>,
     /// Drawings by symbol (Store.drawings); the chart holds the current symbol's.
     pub drawings: std::collections::BTreeMap<String, Vec<Drawing>>,
     drawings_symbol: String,
@@ -244,6 +246,7 @@ impl Session {
             volume: defaults::VOLUME,
             size: (1000.0, 700.0),
             pending_width: None,
+            unsaved_width: None,
             pane_axis: None,
             drawings: Default::default(),
             drawings_symbol: String::new(),
@@ -694,6 +697,10 @@ impl Session {
     }
 
     pub fn reset_view(&mut self) {
+        let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
+        if self.chart.zoomed && pw > 1.0 && self.chart.visible_count > 0.0 {
+            self.unsaved_width = Some(pw / self.chart.visible_count);
+        }
         self.chart.visible_count = defaults::VISIBLE_BARS;
         self.chart.right_offset = -(self.prefs.right_margin as f64);
         self.chart.manual_range = None;
@@ -1623,13 +1630,16 @@ impl Session {
             }
             "candleWidth" => {
                 let w = self.candle_width();
+                if !v["chart"].is_null() {
+                    (self.chart.zoomed, self.unsaved_width) = (false, None);
+                }
                 let noted = w.filter(|_| !v["chart"].is_null()).and_then(|w| crate::ui_state::zoom_noted(&v["zoom"], &v["chart"].to_string(), w));
                 json!({"width": w, "zoom": noted})
             }
             "setCandleWidth" => {
                 self.pending_width = match &v["chart"] {
                     Value::Null => v["width"].as_f64().filter(|w| *w > 0.0),
-                    chart => crate::ui_state::zoom_saved(&v["zoom"], &chart.to_string()),
+                    chart => self.unsaved_width.take().or_else(|| crate::ui_state::zoom_saved(&v["zoom"], &chart.to_string())),
                 };
                 json!({"ok": self.pending_width.is_some()})
             }

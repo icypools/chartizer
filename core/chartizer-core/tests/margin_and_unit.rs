@@ -44,3 +44,24 @@ fn the_axis_says_its_unit() {
     s.chart.options.percent = true;
     assert!(texts(&mut s).contains(&"%".into()));
 }
+
+#[test]
+fn a_timeframe_right_after_a_zoom_keeps_it() {
+    let mut s = session("SPY");
+    s.render(1000.0, 600.0);
+    s.chart.zoom(0.5, 900.0);
+    let w = s.candle_width().unwrap();
+    // The shell saves a zoom a moment later: the new bars come first, with the old zoom in its file.
+    s.interval = Interval::from_name("W").unwrap();
+    s.set_bars(demo_bars(300, 7, s.interval));
+    s.command(&json!({"cmd": "setCandleWidth", "chart": 0, "zoom": {"0|w": 3.0, "*|w": 3.0}}));
+    s.render(1000.0, 600.0);
+    assert!((s.candle_width().unwrap() - w).abs() < 0.01);
+    // Saved: from now on the file counts.
+    assert!(s.command(&json!({"cmd": "candleWidth", "chart": 0, "zoom": {}}))["zoom"]["0|w"].is_number());
+    s.interval = Interval::D1;
+    s.set_bars(demo_bars(300, 7, Interval::D1));
+    s.command(&json!({"cmd": "setCandleWidth", "chart": 0, "zoom": {"0|w": 8.0}}));
+    s.render(1000.0, 600.0);
+    assert!((s.candle_width().unwrap() - 8.0).abs() < 0.01);
+}

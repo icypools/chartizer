@@ -57,7 +57,7 @@ run_mac() {
   local o=$OUT/mac; rm -rf "$o"; mkdir -p "$o"
   (cd core && cargo test --workspace) > "$o/cargo-test.log" 2>&1 || { result "mac: FAIL cargo test (validate-out/mac/cargo-test.log)"; return 1; }
   scripts/build-rust-core.sh macos > "$o/rust-core.log" 2>&1 || { result "mac: FAIL Rust core (validate-out/mac/rust-core.log)"; return 1; }
-  TZ=America/New_York swift test --package-path apps/apple > "$o/swift-test.log" 2>&1 || { result "mac: FAIL Swift tests (validate-out/mac/swift-test.log)"; return 1; }
+  CHARTIZER_DATA_DIR=$(mktemp -d) TZ=America/New_York swift test --package-path apps/apple > "$o/swift-test.log" 2>&1 || { result "mac: FAIL Swift tests (validate-out/mac/swift-test.log)"; return 1; }
   scripts/check-dod.sh > "$o/dod.log" 2>&1 || { result "mac: FAIL definition of done (validate-out/mac/dod.log)"; return 1; }
   ./build.sh mac > "$o/build.log" 2>&1 || { result "mac: FAIL build (validate-out/mac/build.log)"; return 1; }
   scripts/size-budget.sh dist/Chartizer.app > "$o/size.log" 2>&1 || { result "mac: FAIL size budget (validate-out/mac/size.log)"; return 1; }

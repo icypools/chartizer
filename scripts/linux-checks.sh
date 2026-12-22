@@ -64,6 +64,7 @@ cd apps/linux
 
 mcp_checks() (
 set -e
+trap 'pkill -f target/release/chartizer || true' EXIT
 # The app with AI control on (demo data, its own settings folder), driven through the bridge.
 export CHARTIZER_SOCKET=$TMPD/cz/control.sock XDG_CONFIG_HOME=$TMPD/czcfg
 CHARTIZER_DEMO=1 CHARTIZER_MCP=1 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session ./target/release/chartizer &
@@ -182,7 +183,7 @@ assert abs(text(43)["candle_width"] - 12) < 0.6, text(43)
 ok(44)
 assert abs(text(45)["candle_width"] - 12) < 1.2, text(45)
 z = json.load(open(os.environ["XDG_CONFIG_HOME"] + "/chartizer/zoom.json"))
-assert abs(z["*"] - 12) < 1.2, z
+assert abs(z["*|w"] - 12) < 1.2, z
 # The drawing-tools strip folds and unfolds through AI control, remembered in prefs.json (item 10).
 ok(46); ok(48)
 open("shots/mcp-tools-folded.png", "wb").write(base64.b64decode(ok(47)["data"]))
@@ -463,8 +464,9 @@ sleep 5; b=$(n); sleep 60; c=$(n)
 kill $s7 $ob $xv 2>/dev/null || true; wait $s7 2>/dev/null || true
 )
 
-[[ $what == mcp || $what == all ]] && { mcp_checks || { echo "::error::AI control checks failed"; status=1; }; }
-[[ $what == shots || $what == all ]] && { screenshots || { echo "::error::screenshots failed"; status=1; }; }
-[[ $what == claims || $what == all ]] && { readme_claims || { echo "::error::README claims failed"; status=1; }; }
+# (Not `checks || …`: bash ignores a function's own `set -e` there, and a failed check would pass.)
+[[ $what == mcp || $what == all ]] && { mcp_checks; [[ $? == 0 ]] || { echo "::error::AI control checks failed"; status=1; }; }
+[[ $what == shots || $what == all ]] && { screenshots; [[ $? == 0 ]] || { echo "::error::screenshots failed"; status=1; }; }
+[[ $what == claims || $what == all ]] && { readme_claims; [[ $? == 0 ]] || { echo "::error::README claims failed"; status=1; }; }
 [[ $status == 0 ]] && echo "Linux checks passed: apps/linux/shots/" || echo "Linux checks FAILED (apps/linux/shots/ has what ran)"
 exit $status
