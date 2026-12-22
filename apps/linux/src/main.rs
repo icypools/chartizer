@@ -247,8 +247,7 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
     };
     ui.legend.set_text(&format!("{}  ·  {}   {}", display(&symbol), interval.name(), w("loading")));
     ui.empty.set_visible(false);
-    // The tab's title: its chart's symbol.
-    ui.page().set_title(&display(&symbol));
+    ui.page().set_title(&chartizer_core::menus::window_title(&symbol, interval.name()));
     load::active(state, ui, "");
 }
 

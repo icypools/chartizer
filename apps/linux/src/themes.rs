@@ -35,10 +35,11 @@ pub fn demo_hook(state: &Shared) {
         return;
     }
     let r = call(json!({"fn":"themeDemo"}));
-    prefs::apply_all(state, &json!({"lightTheme": r["theme"]["light"]["id"], "darkTheme": r["theme"]["dark"]["id"]}));
+    prefs::apply_all(state, &r["prefs"]);
 }
 
-/// Runs an edit: saves themes.json and redraws the charts (a deleted theme in use falls back to Paper). Errors
+/// Runs an edit: saves themes.json and redraws the charts (a theme just made is picked, a deleted one in use falls
+/// back to Paper). Errors
 /// show as a toast and give None.
 fn edit(state: &Shared, ui: &Rc<Ui>, dialog: &adw::PreferencesDialog, req: Value) -> Option<Value> {
     let r = call(req);
@@ -51,8 +52,7 @@ fn edit(state: &Shared, ui: &Rc<Ui>, dialog: &adw::PreferencesDialog, req: Value
         crate::user_write(path(), f);
         crate::undo::changed();
     }
-    prefs::apply_all(state, &json!({}));
-    prefs::save(state);
+    prefs::set(state, ui, if r["prefs"].is_object() { r["prefs"].clone() } else { json!({}) });
     ui.area.queue_draw();
     Some(r)
 }
@@ -81,7 +81,7 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
         for v in ["light", "dark"] {
             let sw = gtk::Box::builder().width_request(16).height_request(16).valign(gtk::Align::Center).build();
             sw.set_tooltip_text(Some(&w(v)));
-            swatch(&sw, t[v]["background"].as_str().unwrap_or("#FFFFFF"), t[v]["upBody"].as_str().or(t[v]["up"].as_str()).unwrap_or("#089981"));
+            swatch(&sw, t[v]["background"].as_str().unwrap_or("#FFFFFF"), t[v]["up"].as_str().unwrap_or("#089981"));
             row.add_suffix(&sw);
         }
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
@@ -94,8 +94,7 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
     let fams: Vec<(String, String)> = choices["families"].as_array().into_iter().flatten().map(|f| (f["id"].as_str().unwrap_or("").to_string(), f["name"].as_str().unwrap_or("").to_string())).collect();
     let names: Vec<&str> = fams.iter().map(|f| f.1.as_str()).collect();
     let from = adw::ComboRow::builder().use_markup(false).title(w("newFrom")).model(&gtk::StringList::new(&names)).build();
-    let current = state.borrow().s.chart.theme.family().to_string();
-    if let Some(i) = fams.iter().position(|f| f.0 == current) {
+    if let Some(i) = choices["families"].as_array().and_then(|a| a.iter().position(|f| f["current"] == true)) {
         from.set_selected(i as u32);
     }
     let create = gtk::Button::builder().label(w("create")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
@@ -104,8 +103,6 @@ pub fn group(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> ad
         create.connect_clicked(move |_| {
             let base = fams.get(from.selected() as usize).map(|f| f.0.clone()).unwrap_or_else(|| "paper".into());
             if let Some(r) = edit(&state, &ui, &d, json!({"fn":"themeCreate","name": w("defaultName"),"from": base})) {
-                // A new theme is picked at once (as on the Mac).
-                prefs::set(&state, &ui, json!({"lightTheme": r["theme"]["light"]["id"], "darkTheme": r["theme"]["dark"]["id"]}));
                 refill_later(&d, &state, &ui, r["theme"]["id"].as_str().map(str::to_string));
             }
         });
@@ -272,7 +269,6 @@ pub fn editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id: 
                 let name = call(json!({"fn": "themesList"}))["themes"].as_array().and_then(|a| a.iter().find(|t| t["id"] == id.as_str()).and_then(|t| t["name"].as_str().map(String::from))).unwrap_or_default();
                 confirm(&d, &w("deleteTitle").replace("{name}", &name), &w("deleteBody"), &w("deleteButton"), move || {
                     if edit(&state, &ui, &d2, json!({"fn":"themeDelete","id": id})).is_some() {
-                        prefs::set(&state, &ui, json!({}));
                         d2.pop_subpage();
                     }
                 });
@@ -372,7 +368,7 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
         let g = adw::PreferencesGroup::builder().title(crate::esc(title)).build();
         let keys: Vec<(String, String)> = grp["keys"].as_array().into_iter().flatten().map(|k| (k["key"].as_str().unwrap_or("").to_string(), k["title"].as_str().unwrap_or("").to_string())).collect();
         // Moving averages and series: a row of swatches; the named colors: one row each.
-        if keys.first().is_some_and(|k| k.0.starts_with("ma") || k.0.starts_with("series")) {
+        if grp["swatches"] == true {
             let flow = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).max_children_per_line(8).min_children_per_line(4).column_spacing(6).row_spacing(6).build();
             for (k, kt) in keys {
                 let set_color = set_color.clone();
@@ -417,10 +413,8 @@ pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
             gtk::style_context_add_provider_for_display(&d, &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
     }
-    let (p, choices) = {
-        let mut st = state.borrow_mut();
-        (st.s.command(&json!({"cmd":"prefs"})), st.s.command(&json!({"cmd":"choices"})))
-    };
+    let choices = state.borrow_mut().s.command(&json!({"cmd":"choices"}));
+    let mode = state.borrow().s.prefs.appearance.clone();
     let out = gtk::Box::new(gtk::Orientation::Vertical, 8);
     out.append(&gtk::Label::builder().label(w("theme")).xalign(0.0).css_classes(["heading"]).build());
     // Appearance: one of three, side by side.
@@ -428,7 +422,7 @@ pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
     let mut first: Option<gtk::ToggleButton> = None;
     for a in choices["appearances"].as_array().into_iter().flatten() {
         let (id, title) = (a[0].as_str().unwrap_or("").to_string(), a[1].as_str().unwrap_or(""));
-        let b = gtk::ToggleButton::builder().label(title).active(p["appearance"].as_str() == Some(id.as_str())).build();
+        let b = gtk::ToggleButton::builder().label(title).active(mode == id).build();
         match &first {
             Some(f) => b.set_group(Some(f)),
             None => first = Some(b.clone()),
@@ -443,8 +437,7 @@ pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
         modes.append(&b);
     }
     out.append(&modes);
-    let note = w(match p["appearance"].as_str() { Some("light") => "alwaysLight", Some("dark") => "alwaysDark", _ => "system" });
-    out.append(&gtk::Label::builder().label(note).xalign(0.0).wrap(true).css_classes(["caption", "dim-label"]).build());
+    out.append(&gtk::Label::builder().label(choices["note"].as_str().unwrap_or_default()).xalign(0.0).wrap(true).css_classes(["caption", "dim-label"]).build());
     let grid = gtk::Grid::builder().column_spacing(6).row_spacing(6).column_homogeneous(true).build();
     for (i, f) in choices["families"].as_array().into_iter().flatten().enumerate() {
         let (light, dark) = (f["light"].as_str().unwrap_or("").to_string(), f["dark"].as_str().unwrap_or("").to_string());
@@ -455,8 +448,8 @@ pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
         let tile = gtk::Box::new(gtk::Orientation::Vertical, 3);
         tile.append(&art);
         tile.append(&gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption"]).build());
-        let b = gtk::Button::builder().child(&tile).tooltip_text(w("tile").replace("{name}", name)).css_classes(["flat", "theme-tile"]).build();
-        if p["lightTheme"].as_str() == Some(light.as_str()) && p["darkTheme"].as_str() == Some(dark.as_str()) {
+        let b = gtk::Button::builder().child(&tile).tooltip_text(f["tile"].as_str().unwrap_or_default()).css_classes(["flat", "theme-tile"]).build();
+        if f["picked"] == true {
             b.add_css_class("picked");
         }
         let (state, ui, changed) = (state.clone(), ui.clone(), changed.clone());

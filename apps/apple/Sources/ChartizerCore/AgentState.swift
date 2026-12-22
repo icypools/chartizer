@@ -8,7 +8,11 @@ struct PanelRequest: Equatable { let name: String; let id = UUID() }
 /// An agent's request to open (or close) the card of an event bubble on the live chart.
 /// `args`: show_event_card's own (date YYYY-MM-DD, type), for the core to pick the bubble (control::event_card).
 struct EventCardRequest: Equatable { var args: [String: String] = [:]; var hide = false; let id = UUID() }
-struct AgentToast: Equatable { let text: String; let id = UUID() }
+struct AgentToast: Equatable {
+    let text: String, seconds: Double
+    let id = UUID()
+    init(note: [String: Any]) { text = note.text("text"); seconds = note["seconds"] as? Double ?? 0 }
+}
 
 /// What an undo snapshot holds beside the chart (the chart goes back through `take`, as an AI command's change does).
 /// The core's edit history keeps the snapshots (`EditHistory`), as JSON.
@@ -24,7 +28,8 @@ struct ShellSnapshot: Codable {
     var zoomBars: [String: Double]
     var cryptoFeeds: [String: String]
     var indexFeeds: [String: String]
-    var customThemes: [CustomTheme]
+    /// themes.json.
+    var customThemes: String
     /// Settings → Data Sources: the brokers' order and the ones turned off.
     var brokerOrder: [String]
     var brokersOff: [String]
@@ -170,7 +175,7 @@ extension Store {
                                   strategy: options.state, strategies: StrategiesFile.text,
                                   optionPrefs: OptionsDesk.prefs, zoomBars: zoomBars,
                                   cryptoFeeds: LocalPrefs.shared.stringMap("crypto.feeds"), indexFeeds: LocalPrefs.shared.stringMap("index.feeds"),
-                                  customThemes: CustomThemes.shared.families,
+                                  customThemes: CustomThemes.shared.text,
                                   brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.off,
                                   portfolios: portfolios,
                                   layouts: layoutsFile,
@@ -258,7 +263,7 @@ extension Store {
         }
         if let w = windowIndex(liveWindow), !chartWindows[w].cells.indices.contains(chartWindows[w].active) { chartWindows[w].active = 0 }
         // The custom themes before the picks among them.
-        if s.customThemes != CustomThemes.shared.families { CustomThemes.shared.set(s.customThemes) }
+        if s.customThemes != CustomThemes.shared.text { CustomThemes.shared.set(s.customThemes) }
         // A session each: prefs.json keys missing from one state (never set, so at their default) mustn't keep the
         // other's value.
         let before: [String: Any] = CoreChart(dark: false).sessionSnapshot(chartState())
@@ -308,7 +313,7 @@ struct AgentToastView: View {
             .padding(.bottom, 34)
             .transition(.opacity)
             .task(id: t.id) {
-                try? await Task.sleep(for: .seconds(4))
+                try? await Task.sleep(for: .seconds(t.seconds))
                 if store.agentToast?.id == t.id { withAnimation { store.agentToast = nil } }
             }
         }

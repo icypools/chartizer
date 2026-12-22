@@ -339,7 +339,7 @@ public sealed partial class MainWindow : Window
         else Error.IsOpen = false;
         ShowLegend();
         // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
-        AppWindow.Title = $"{Native.Display(Native.Symbol(chart))} · {Native.Interval(chart)}";
+        AppWindow.Title = (string?)Call(new { fn = "windowTitle", symbol = Native.Symbol(chart), interval = Native.Interval(chart) })?["text"] ?? "";
         ShowTopQuote();
         SelectChartRow();
         // The chart's symbol with its logo over the search box (the Mac's symbol button).

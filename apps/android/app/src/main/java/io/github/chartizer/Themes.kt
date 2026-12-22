@@ -45,21 +45,21 @@ fun ChartModel.loadCustomThemes() {
 
 /** Debug hook: a sample custom theme, picked (CI screenshots; not saved). */
 fun ChartModel.customThemeDemo(): JSONObject? {
-    val t = callJson(JSONObject().put("fn", "themeDemo"))?.optJSONObject("theme") ?: return null
-    applyPrefsAll(JSONObject().put("lightTheme", t.getJSONObject("light").getString("id")).put("darkTheme", t.getJSONObject("dark").getString("id")))
+    val r = callJson(JSONObject().put("fn", "themeDemo")) ?: return null
+    r.optJSONObject("prefs")?.let { applyPrefsAll(it) }
     customThemesRevision.intValue++
-    return t
+    return r.optJSONObject("theme")
 }
 
 private fun themesList(): JSONObject = callJson(JSONObject().put("fn", "themesList")) ?: JSONObject()
 
-/** Runs an edit: saves themes.json and redraws (a deleted theme in use falls back to Paper). The reply, which may
- *  hold "error". */
+/** Runs an edit: saves themes.json and redraws (a theme just made is picked, a deleted one in use falls back to
+ *  Paper). The reply, which may hold "error". */
 private fun ChartModel.themeEdit(req: JSONObject): JSONObject {
     val r = callJson(req) ?: JSONObject().put("error", "No answer from the core.")
     if (r.has("error")) return r
     r.optString("file").takeIf { it.isNotEmpty() }?.let { writeUser(customThemesFile, it) }
-    setPref(JSONObject())
+    setPref(r.optJSONObject("prefs") ?: JSONObject())
     customThemesRevision.intValue++
     return r
 }
@@ -68,8 +68,8 @@ private fun ChartModel.themeEdit(req: JSONObject): JSONObject {
 fun ChartModel.themeForEditorHook(): String {
     val themes = themesList().optJSONArray("themes") ?: JSONArray()
     val ids = (0 until themes.length()).map { themes.getJSONObject(it).optString("id") }
-    val current = prefs.optString(if (dark) "darkTheme" else "lightTheme")
-    return ids.firstOrNull { current.startsWith("$it-") } ?: ids.firstOrNull() ?: customThemeDemo()?.optString("id") ?: ""
+    val current = ask("choices")?.optJSONArray("families").objects().firstOrNull { it.optBoolean("current") }?.optString("id")
+    return ids.firstOrNull { it == current } ?: ids.firstOrNull() ?: customThemeDemo()?.optString("id") ?: ""
 }
 
 private fun hsvOf(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.rgb(c.red, c.green, c.blue), it) }
@@ -113,16 +113,16 @@ fun ThemePicker(model: ChartModel) {
                 ) { Text(m.getString(1), maxLines = 1, softWrap = false) }
             }
         }
-        Text(tw(when (p.optString("appearance")) { "light" -> "alwaysLight"; "dark" -> "alwaysDark"; else -> "system" }),
+        Text(choices.optString("note"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (row in families.chunked(3)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (f in row) {
                     val (light, dark) = f.optString("light") to f.optString("dark")
-                    val picked = p.optString("lightTheme") == light && p.optString("darkTheme") == dark
+                    val picked = f.optBoolean("picked")
                     val shape = RoundedCornerShape(6.dp)
                     Column(
-                        Modifier.weight(1f).clickable(onClickLabel = tw("tile", f.optString("name"))) { model.setPref(JSONObject().put("lightTheme", light).put("darkTheme", dark)) },
+                        Modifier.weight(1f).clickable(onClickLabel = f.optString("tile")) { model.setPref(JSONObject().put("lightTheme", light).put("darkTheme", dark)) },
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(Modifier.clip(shape).border(if (picked) 2.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)) {
@@ -207,11 +207,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
                         newFrom = false
                         val r = model.themeEdit(JSONObject().put("fn", "themeCreate").put("name", tw("defaultName")).put("from", f.optString("id")))
                         error = r.optString("error").takeIf { it.isNotEmpty() }
-                        r.optJSONObject("theme")?.let { t ->
-                            // A new theme is picked at once (as on the Mac).
-                            model.setPref(JSONObject().put("lightTheme", t.getJSONObject("light").getString("id")).put("darkTheme", t.getJSONObject("dark").getString("id")))
-                            onEdit(t.optString("id"))
-                        }
+                        r.optJSONObject("theme")?.let { t -> onEdit(t.optString("id")) }
                     })
                 }
             }
@@ -302,7 +298,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                 val grp = groups.getJSONObject(g)
                 val keys = grp.getJSONArray("keys").let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("key") to a.getJSONObject(it).optString("title") } }
                 item { Text(grp.optString("group"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp)) }
-                if (keys.firstOrNull()?.first?.let { it.startsWith("ma") || it.startsWith("series") } == true) {
+                if (grp.optBoolean("swatches")) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             keys.chunked(8).forEach { row ->

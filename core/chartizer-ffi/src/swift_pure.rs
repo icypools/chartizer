@@ -26,6 +26,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         }
         "toggleSection" => Ok(json!({"collapsed": chartizer_core::watchlist::set_collapsed(st(&v["list"]), st(&v["name"]), None, &crate::texts(&v["collapsed"]))})),
         "moveColors" => Ok(chartizer_core::format::move_colors()),
+        "agentNote" => Ok(chartizer_core::words::agent_note(st(&v["command"]))),
+        "windowTitle" => Ok(json!({"text": chartizer_core::menus::window_title(st(&v["symbol"]), st(&v["interval"]))})),
         "stepperText" => Ok(json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))})),
         "settingsUi" => Ok(chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"])),
         "screenLayout" => Ok(chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0))),

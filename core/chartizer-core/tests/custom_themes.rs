@@ -186,7 +186,9 @@ fn settings_round_trip_with_custom_theme() {
     let fam = ch["families"].as_array().unwrap().iter().find(|f| f["id"] == t.id.as_str()).unwrap();
     assert_eq!(fam["custom"], true);
     assert_eq!(fam["dark"], t.dark.id.as_str());
-    assert!(ch["themes"].as_array().unwrap().iter().any(|x| x["id"] == t.light.id.as_str() && x["custom"] == true));
+    let page = chartizer_core::settings_ui::page("appearance", "mac", &json!({}));
+    assert!(page["rows"][1]["choices"].as_array().unwrap().contains(&json!([t.light.id, t.light.name])));
+    assert_eq!(theme::family_ids(&t.dark.id), Some((t.light.id.clone(), t.dark.id.clone())));
 
     s.command(&json!({"cmd":"applyPrefs","prefs":{"appearance":"dark","lightTheme": t.light.id, "darkTheme": t.dark.id}}));
     assert_eq!(s.chart.theme.background, "#0B0C0D");

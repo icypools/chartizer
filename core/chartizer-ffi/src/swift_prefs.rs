@@ -29,8 +29,9 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "uiDedupe" => serde_json::from_str::<Vec<Value>>(st(&v["averages"])).map(|a| json!({"keep": ui_state::deduped_averages(&a)})).map_err(|e| e.to_string()),
         "uiAppearance" => {
             let o = |k: &str| v[k].as_str();
-            let old = o("oldLight").zip(o("oldDark"));
-            let (l, d, m) = ui_state::resolved_appearance(o("lightTheme"), o("darkTheme"), old, o("appearance"), v["families"].as_bool().unwrap_or(false));
+            // Before light and dark themes there was one: both variants of its family.
+            let old = o("theme").and_then(chartizer_core::theme::family_ids);
+            let (l, d, m) = ui_state::resolved_appearance(o("lightTheme"), o("darkTheme"), old.as_ref().map(|(l, d)| (l.as_str(), d.as_str())), o("appearance"), v["families"].as_bool().unwrap_or(false));
             Ok(json!({"light": l, "dark": d, "mode": m}))
         }
         "uiSavedWidth" => Ok(json!({"width": ui_state::saved_width(v["width"].as_u64().map(f64::from_bits)).map(f64::to_bits)})),

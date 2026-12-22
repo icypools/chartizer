@@ -8,10 +8,7 @@ use chartizer_core::futures::{CurveSpec, Now};
 use gtk::glib;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-
-fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
+use chartizer_data::net::now;
 
 pub fn spec_of(symbol: &str) -> Option<CurveSpec> {
     CurveSpec::of(symbol, Now::new(now(), chartizer_core::timezones::exchange_zone(symbol)))
@@ -45,7 +42,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let dark = adw::StyleManager::default().is_dark();
     glib::spawn_future_local(async move {
         let cs = crate::ci::blocking(move || if demo { curve_view::demo(&spec, now()) } else { chartizer_data::curve(&spec, false) }).await.unwrap_or_default();
-        if cs.len() < 2 {
+        if curve_view::is_empty(&cs) {
             tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(crate::w("curveEmpty")).build()));
             return;
         }

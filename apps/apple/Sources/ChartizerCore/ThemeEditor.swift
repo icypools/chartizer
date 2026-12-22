@@ -14,6 +14,9 @@ struct ThemeEditor: View {
     @StateVar private var confirmReset = false
     /// Appearance before editing switched it to show the variant being edited; put back when the editor closes.
     @StateVar private var savedAppearance: AppearanceMode?
+    /// The name as typed; the core takes it (unique, trimmed) on Return or when the field is left.
+    @StateVar private var name = ""
+    @FocusState private var naming: Bool
 
     private var theme: CustomTheme? { CustomThemes.shared.theme(id) }
 
@@ -25,8 +28,8 @@ struct ThemeEditor: View {
                         .buttonStyle(.borderless)
                     Spacer()
                     Menu {
-                        Button(CustomTheme.word("duplicate")) { _ = store.duplicateCustomTheme(t.id) }
-                        Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t)); exporting = true }
+                        Button(CustomTheme.word("duplicate")) { edit("themeDuplicate") }
+                        Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t.id)); exporting = true }
                         Button(CustomTheme.word("reset")) { confirmReset = true }
                         Divider()
                         Button(CustomTheme.word("delete"), role: .destructive) { confirmDelete = true }
@@ -34,9 +37,11 @@ struct ThemeEditor: View {
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         .tip(CustomTheme.word("actions")).accessibilityLabel(CustomTheme.word("actions"))
                 }
-                TextField(CustomTheme.word("name"), text: Binding(get: { t.name }, set: { n in
-                    var c = t; c.name = n.isEmpty ? t.name : n; CustomThemes.shared.update(c)
-                }))
+                TextField(CustomTheme.word("name"), text: $name)
+                .focused($naming)
+                .onSubmit(rename)
+                .onChange(of: naming) { _, on in if !on { rename() } }
+                .onChange(of: t.name, initial: true) { _, n in name = n }
                 .textFieldStyle(.roundedBorder)
                 .font(.headline)
                 HStack(spacing: 0) {
@@ -51,26 +56,28 @@ struct ThemeEditor: View {
                 .pickerStyle(.segmented).labelsHidden()
                 Text(CustomTheme.word("note"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                colorRows(t)
-                Toggle(CustomTheme.word("monospaced"), isOn: Binding(get: { (variant == 0 ? t.light : t.dark).monospaced }, set: { v in
-                    var c = t
-                    if variant == 0 { c.light.monospaced = v } else { c.dark.monospaced = v }
-                    CustomThemes.shared.update(c)
-                }))
+                colorRows()
+                Toggle(CustomTheme.word("monospaced"), isOn: Binding(get: { shown["monospaced"] as? Bool == true }, set: { edit("themeSetMonospaced", ["dark": variant == 1, "on": $0]) }))
             }
             .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.name) { _ in }
             .confirmationDialog(CustomTheme.word("deleteTitle", name: t.name), isPresented: $confirmDelete) {
-                Button(CustomTheme.word("deleteButton"), role: .destructive) { store.deleteCustomTheme(t.id); done() }
+                Button(CustomTheme.word("deleteButton"), role: .destructive) { edit("themeDelete"); done() }
             } message: { Text(CustomTheme.word("deleteBody")) }
             .confirmationDialog(CustomTheme.word("resetTitle"), isPresented: $confirmReset) {
-                Button(CustomTheme.word("resetButton"), role: .destructive) { CustomThemes.shared.update(t.resetColors()) }
+                Button(CustomTheme.word("resetButton"), role: .destructive) { edit("themeReset") }
             } message: { Text(CustomTheme.word("resetBody")) }
             .onAppear { variant = store.showsDark ? 1 : 0; savedAppearance = store.appearance }
-            .onDisappear { if let a = savedAppearance, store.appearance != a { store.appearance = a } }
+            .onDisappear { rename(); if let a = savedAppearance, store.appearance != a { store.appearance = a } }
         } else {
             Text(CustomTheme.word("deleted")).foregroundStyle(.secondary).onAppear(perform: done)
         }
     }
+
+    /// The variant being edited, as the core gives it: {monospaced, colors}.
+    private var shown: [String: Any] { CustomThemes.shared.variant(id, dark: variant == 1) }
+
+    private func edit(_ fn: String, _ args: [String: Any] = [:]) { _ = try? store.editTheme(fn, args.merging(["id": id]) { $1 }) }
+    private func rename() { if let t = theme, name != t.name { edit("themeRename", ["name": name]); name = theme?.name ?? name } }
 
     private func preview(_ th: ChartTheme, on: Bool) -> some View {
         ThemePreview(theme: th)
@@ -84,34 +91,28 @@ struct ThemeEditor: View {
     }
 
     /// The core's color groups; the last two (moving averages, indicator and compare colors) as rows of swatches.
-    @ViewBuilder private func colorRows(_ t: CustomTheme) -> some View {
-        let colors = CustomTheme.colors(of: variant == 0 ? t.light : t.dark)
+    @ViewBuilder private func colorRows() -> some View {
+        let colors = shown["colors"] as? [String: String] ?? [:]
         ForEach(Array(CustomTheme.ui.groups.enumerated()), id: \.offset) { _, g in
             let keys = (g["keys"] as? [[String: String]] ?? []).map { (key: $0["key"] ?? "", title: $0["title"] ?? "") }
             Text(g["group"] as? String ?? "").font(.subheadline.weight(.semibold)).padding(.top, 4)
-            if keys.first?.key.hasPrefix("ma") == true || keys.first?.key.hasPrefix("series") == true {
+            if g["swatches"] as? Bool == true {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 8), alignment: .leading, spacing: 6) {
                     ForEach(keys, id: \.key) { e in
-                        ColorPicker("", selection: binding(t, e.key, colors), supportsOpacity: false).labelsHidden().help(e.title)
+                        ColorPicker("", selection: binding(e.key, colors), supportsOpacity: false).labelsHidden().help(e.title)
                     }
                 }
             } else {
                 LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
                     ForEach(keys, id: \.key) { e in
-                        ColorPicker(e.title, selection: binding(t, e.key, colors), supportsOpacity: false).font(.callout)
+                        ColorPicker(e.title, selection: binding(e.key, colors), supportsOpacity: false).font(.callout)
                     }
                 }
             }
         }
     }
 
-    private func binding(_ t: CustomTheme, _ key: String, _ colors: [String: String]) -> Binding<Color> {
-        Binding(get: { Color(hex: colors[key] ?? "#888888") }, set: { c in set(t, [key: c.hexString]) })
-    }
-
-    private func set(_ t: CustomTheme, _ colors: [String: String]) {
-        var c = CustomThemes.shared.theme(t.id) ?? t
-        if variant == 0 { _ = CustomTheme.apply(colors, to: &c.light) } else { _ = CustomTheme.apply(colors, to: &c.dark) }
-        CustomThemes.shared.update(c)
+    private func binding(_ key: String, _ colors: [String: String]) -> Binding<Color> {
+        Binding(get: { Color(hex: colors[key] ?? "#888888") }, set: { edit("themeSetColor", ["dark": variant == 1, "key": key, "color": $0.hexString]) })
     }
 }

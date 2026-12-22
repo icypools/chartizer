@@ -40,8 +40,8 @@ final class QuoteTextCache: @unchecked Sendable {
 }
 
 extension Color {
-    /// The core's green and red for a move, and the orange of small marks (format.rs `move_colors`).
-    static let up = moveColor("up"), down = moveColor("down"), mark = moveColor("mark")
+    /// The core's green and red for a move, the orange of small marks and the yellow of a star (format.rs `move_colors`).
+    static let up = moveColor("up"), down = moveColor("down"), mark = moveColor("mark"), star = moveColor("star")
     private static func moveColor(_ k: String) -> Color { Color(hex: RustCore.call("moveColors", [:])?[k] as? String ?? "#787B86") }
 
     /// A move's color: the up green, the down red, or the secondary color when flat.

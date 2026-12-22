@@ -191,10 +191,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     while let Some(p) = dialog.visible_page() {
         dialog.remove(&p);
     }
-    let (p, choices) = {
-        let mut st = state.borrow_mut();
-        (st.s.command(&json!({"cmd":"prefs"})), st.s.command(&json!({"cmd":"choices"})))
-    };
+    let p = state.borrow_mut().s.command(&json!({"cmd":"prefs"}));
     let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
 
     // The Mac's sections and the rows of its General, Appearance and Chart pages, from the core (settings_ui.rs).
@@ -214,7 +211,7 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
             group.set_description(Some(f));
         }
         for r in def["rows"].as_array().into_iter().flatten() {
-            group.add(&core_row(r, &p, &choices, dialog, state, ui));
+            group.add(&core_row(r, &p, dialog, state, ui));
         }
         page.add(&group);
     }
@@ -256,7 +253,7 @@ fn reset_all(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
 }
 
 /// One of the core's rows (settings_ui.rs) as a libadwaita row bound to its prefs key; the help is the subtitle.
-fn core_row(r: &Value, p: &Value, choices: &Value, dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> gtk::Widget {
+fn core_row(r: &Value, p: &Value, dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> gtk::Widget {
     let key = r["key"].as_str().unwrap_or("").to_string();
     let label = r["label"].as_str().unwrap_or("");
     let help = r["help"].as_str().unwrap_or("");
@@ -267,15 +264,10 @@ fn core_row(r: &Value, p: &Value, choices: &Value, dialog: &adw::PreferencesDial
             row.connect_active_notify(move |w| set(&state, &ui, json!({ key.as_str(): w.is_active() })));
             row.upcast()
         }
-        "choice" | "theme" => {
-            let items: Vec<(String, String)> = if r["kind"] == "choice" {
-                r["choices"].as_array().into_iter().flatten().map(|c| (c[0].as_str().unwrap_or("").into(), c[1].as_str().unwrap_or("").into())).collect()
-            } else {
-                choices["themes"].as_array().into_iter().flatten()
-                    .filter(|t| t["dark"] == r["dark"])
-                    .map(|t| (t["id"].as_str().unwrap_or("").into(), t["name"].as_str().unwrap_or("").into()))
-                    .collect()
-            };
+        "choice" => {
+            let items: Vec<(String, String)> =
+                r["choices"].as_array().into_iter().flatten().map(|c| (c[0].as_str().unwrap_or("").into(), c[1].as_str().unwrap_or("").into())).collect();
+            let refills = r["refills"] == true;
             let row = combo(label, &items, p[&key].as_str().unwrap_or(""));
             row.set_sensitive(r["enabled"] != false);
             let d = dialog.clone();
@@ -286,7 +278,7 @@ fn core_row(r: &Value, p: &Value, choices: &Value, dialog: &adw::PreferencesDial
                     }
                     set(&state, &ui, json!({ key.as_str(): id }));
                     // The appearance rules out one theme row or the other: the rows read again.
-                    if key == "appearance" {
+                    if refills {
                         let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
                         glib::idle_add_local_once(move || {
                             let page = d.visible_page_name();

@@ -355,7 +355,6 @@ public sealed partial class MainWindow
         {
             bar = new InfoBar
             {
-                Title = W("aiAgent"),
                 Severity = InfoBarSeverity.Informational,
                 IsClosable = true,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -375,10 +374,11 @@ public sealed partial class MainWindow
             Root.Children.Add(bar);
             agentBar = bar;
         }
-        bar.Message = name.Replace('_', ' ');
+        var note = Call(new { fn = "agentNote", command = name });
+        bar.Message = (string?)note?["text"] ?? "";
         bar.IsOpen = true;
         var token = ++agentBarToken;
-        _ = Task.Delay(6000).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
+        _ = Task.Delay(TimeSpan.FromSeconds((double?)note?["seconds"] ?? 0)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
     }
 
     private async Task<byte[]?> WindowPng()

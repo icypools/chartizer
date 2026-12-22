@@ -598,7 +598,8 @@ impl CustomTheme {
     }
 }
 
-/// The editor's color groups: `[{"group","keys":[{"key","title"}]}]`, then moving averages (ma1…8) and series (series1…15).
+/// The editor's color groups: `[{"group","keys":[{"key","title"}]}]`, then moving averages (ma1…8) and series (series1…15), which show as
+/// rows of swatches ("swatches": true) rather than a row per color.
 pub fn color_keys_json() -> Value {
     let mut groups: Vec<Value> = vec![];
     for g in ["Chart", "Candles", "Volume", "Volume Profile"] {
@@ -607,8 +608,8 @@ pub fn color_keys_json() -> Value {
     }
     let ma: Vec<Value> = (1..=8).map(|i| serde_json::json!({"key": format!("ma{i}"), "title": format!("Moving Average {i}")})).collect();
     let se: Vec<Value> = (1..=15).map(|i| serde_json::json!({"key": format!("series{i}"), "title": format!("Color {i}")})).collect();
-    groups.push(serde_json::json!({"group": "Moving Averages", "keys": ma}));
-    groups.push(serde_json::json!({"group": "Indicator and Compare Colors", "keys": se}));
+    groups.push(serde_json::json!({"group": "Moving Averages", "keys": ma, "swatches": true}));
+    groups.push(serde_json::json!({"group": "Indicator and Compare Colors", "keys": se, "swatches": true}));
     Value::Array(groups)
 }
 
@@ -895,6 +896,34 @@ pub fn all_families_json() -> Vec<Value> {
         out.push(serde_json::json!({"id": t.id, "name": t.name, "light": t.light.id, "dark": t.dark.id, "custom": true}));
     }
     out
+}
+
+/// The theme picker: every family with whether it is the one in use ("picked": both variants; "lightPicked" and
+/// "darkPicked" for one half), "current" (the chart shows one of its variants: what a new theme starts from) and its
+/// spoken name, and the line under the appearance choice.
+pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value {
+    let words = ui_words();
+    let word = |k: &str| words[k].as_str().unwrap_or_default();
+    let families: Vec<Value> = all_families_json()
+        .into_iter()
+        .map(|mut f| {
+            let (l, d) = (f["light"] == light, f["dark"] == dark);
+            f["current"] = (f["light"] == showing || f["dark"] == showing).into();
+            f["tile"] = word("tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
+            (f["lightPicked"], f["darkPicked"], f["picked"]) = (l.into(), d.into(), (l && d).into());
+            f
+        })
+        .collect();
+    let note = word(match appearance { "light" => "alwaysLight", "dark" => "alwaysDark", _ => "system" });
+    serde_json::json!({"families": families, "note": note, "appearances": crate::settings_ui::appearance_choices()})
+}
+
+/// The light and dark variants' ids of the family with this id or name, or of the family of the theme with it.
+pub fn family_ids(id: &str) -> Option<(String, String)> {
+    let c = custom();
+    let k = id.to_lowercase();
+    let named = all_themes().into_iter().find(|t| t.id == k || t.name.to_lowercase() == k);
+    c.family_variants(id).or_else(|| c.family_variants(named?.family())).map(|(l, d)| (l.id, d.id))
 }
 
 /// Every theme variant, built-in then custom.

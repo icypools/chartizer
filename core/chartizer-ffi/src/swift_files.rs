@@ -17,7 +17,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
-    "themesLoad", "themesText", "themeEdit", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themePreview", "themeReset", "themeUi", "themeColors",
+    "themesLoad", "themeCreate", "themeDuplicate", "themeRename", "themeSetColor", "themeSetMonospaced", "themeReset", "themeDelete", "themeExport",
+    "themeImport", "themePreview", "themePicker", "themeBuiltins", "themeUi",
     "flags", "flagEdit", "tfEdit", "tfView",
     "userFileRead", "userFileRestore", "userFileSave", "userFilesAside", "userFilesAsideRemove",
 ];
@@ -88,37 +89,6 @@ fn run(f: &str, v: &Value) -> R {
         }
         "gridNormalized" => Ok(json!({"r": hexes(&ly::normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
         "gridMoved" => Ok(json!({"r": hexes(&ly::moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
-        // themes.json's text into the themes the charts and AI control read.
-        "themesLoad" => {
-            theme::set_custom(theme::CustomThemes::parse(st(&v["text"])));
-            Ok(json!({}))
-        }
-        "themesText" => Ok(json!({"text": chartizer_core::swift_json::encoder(&parsed(&v["list"])?, true)})),
-        // One edit of themes.json's text (`file`): "create" (`name`, `from`), "duplicate" and "delete" (`id`), "import"
-        // (`text`), with theme::CustomThemes' rules → {"file", "id" (the theme made)} or {"problem"}.
-        "themeEdit" => {
-            let mut c = theme::CustomThemes::parse(st(&v["file"]));
-            let made = match st(&v["op"]) {
-                "create" => Some(c.create(st(&v["name"]), v["from"].as_str().unwrap_or("paper"))),
-                "duplicate" => c.duplicate(st(&v["id"])),
-                "import" => match c.import(st(&v["text"])) {
-                    Ok(t) => Some(t),
-                    Err(e) => return Ok(json!({"problem": e})),
-                },
-                "delete" => {
-                    c.delete(st(&v["id"]));
-                    None
-                }
-                other => return Err(format!("themeEdit {other}")),
-            };
-            Ok(json!({"file": c.to_json(), "id": made.map(|t| t.id)}))
-        }
-        "themeNormalize" => {
-            let mut t = parsed(&v["theme"])?;
-            theme_normalize(&mut t);
-            Ok(json!({"theme": t.to_string()}))
-        }
-        "themeExport" => Ok(json!({"text": theme_export(&parsed(&v["theme"])?)})),
         // Each theme with its `extended` color, which ChartTheme reads but doesn't write (BuiltInThemes.extended).
         "themeBuiltins" => Ok(json!({"text": json!({
             "themes": theme::builtin().iter().map(|t| {
@@ -126,27 +96,16 @@ fn run(f: &str, v: &Value) -> R {
                 o["extended"] = json!(t.extended);
                 o
             }).collect::<Vec<_>>(),
-            "families": theme::families().iter().map(|f| json!({"id": f.id, "name": f.name, "light": f.light, "dark": f.dark})).collect::<Vec<_>>(),
         }).to_string()})),
-        "themeApply" => {
-            let mut t = parsed(&v["theme"])?;
-            let pairs: Vec<(String, String)> = v["colors"].as_array().into_iter().flatten()
-                .filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string()))).collect();
-            let unknown = apply_colors(&mut t, &pairs);
-            Ok(json!({"theme": t.to_string(), "unknown": unknown}))
-        }
-        "themePreview" => Ok(crate::theme_preview(serde_json::from_value(parsed(&v["theme"])?).ok(), v)),
-        "themeColors" => Ok(json!({"colors": theme_colors(&parsed(&v["theme"])?)})),
-        // "Reset Colors…": both variants back to the family the theme was made from (Paper when unknown).
-        "themeReset" => {
-            let t: chartizer_core::theme::CustomTheme = serde_json::from_value(parsed(&v["theme"])?).map_err(|e| e.to_string())?;
-            let id = t.id.clone();
-            let mut c = chartizer_core::theme::CustomThemes { themes: vec![t] };
-            let r = c.reset(&id).ok_or("theme")?;
-            Ok(json!({"theme": serde_json::to_string(&r).map_err(|e| e.to_string())?}))
-        }
+        "themePicker" => Ok(theme::picker(st(&v["light"]), st(&v["dark"]), st(&v["showing"]), st(&v["appearance"]))),
         // The theme list's and editor's words, and the editor's color groups.
         "themeUi" => Ok(json!({"words": chartizer_core::theme::ui_words(), "groups": chartizer_core::theme::color_keys_json()})),
+        // The custom themes: every app's functions (lib.rs `themes_call`).
+        f if f.starts_with("theme") => {
+            let mut v = v.clone();
+            v["fn"] = json!(f);
+            Ok(crate::themes_call(&v))
+        }
         // The timeframe picker's edits (chartizer_core::timeframes) and symbol flags (chartizer_core::flags):
         // `{"prefs": text of the keys}` → the flags' view; `{"prefs", "op"}` → `{"prefs"}` (the new text), or
         // `{"refused"}` with the sentence for the person (not "error": RustCore.call drops an answer that has one).
@@ -170,10 +129,6 @@ fn nums(v: &Value) -> Vec<f64> {
     v.as_array().map(|a| a.iter().filter_map(|x| crate::swift_call::num(x).ok()).collect()).unwrap_or_default()
 }
 
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
-}
-
 fn hexes(x: &[f64]) -> Vec<Value> {
     x.iter().map(|f| crate::swift_call::hex(*f)).collect()
 }
@@ -184,80 +139,5 @@ fn parsed(v: &Value) -> Result<Value, String> {
         Some(t) => serde_json::from_str(t).map_err(|e| e.to_string()),
         None => Ok(v.clone()),
     }
-}
-
-/// Swift's `Int(_:)` on text: an optional sign, then ASCII digits.
-fn swift_int(s: &str) -> Option<i64> {
-    let d = s.strip_prefix('+').or_else(|| s.strip_prefix('-')).unwrap_or(s);
-    if d.is_empty() || !d.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse().ok()
-}
-
-/// CustomTheme.normalize: the variants' ids, kinds and names follow the theme's (a Swift CustomTheme as JSON).
-fn theme_normalize(t: &mut Value) {
-    let (id, name) = (t["id"].as_str().unwrap_or("").to_string(), t["name"].as_str().unwrap_or("").to_string());
-    for (k, dark) in [("light", false), ("dark", true)] {
-        t[k]["id"] = json!(format!("{id}-{k}"));
-        t[k]["dark"] = json!(dark);
-        t[k]["name"] = json!(format!("{name} {}", if dark { "Dark" } else { "Light" }));
-    }
-}
-
-/// CustomTheme.colors(of:): a variant's editable colors by key (ma1…, series1… too).
-fn theme_colors(c: &Value) -> serde_json::Map<String, Value> {
-    let mut m = serde_json::Map::new();
-    for (k, _, _) in theme::COLOR_KEYS {
-        m.insert(k.to_string(), c[k].clone());
-    }
-    for (key, p) in [("movingAverages", "ma"), ("series", "series")] {
-        for (i, x) in c[key].as_array().into_iter().flatten().enumerate() {
-            m.insert(format!("{p}{}", i + 1), x.clone());
-        }
-    }
-    m
-}
-
-/// CustomThemes.export: one theme as the exported file's text.
-fn theme_export(t: &Value) -> String {
-    let o = json!({"chartizerTheme": 1, "name": t["name"], "light": theme_colors(&t["light"]), "dark": theme_colors(&t["dark"]),
-                   "monospaced": t["light"]["monospaced"]});
-    chartizer_core::swift_json::serialization(&o)
-}
-
-/// CustomTheme.apply(_:to:) on a ChartTheme as Swift encodes it, in the order Swift's dictionary gave the colors:
-/// sets colors by key ("background", "ma1"…"ma8", "series1"…"series15"); returns the keys it didn't take.
-fn apply_colors(t: &mut Value, colors: &[(String, String)]) -> Vec<String> {
-    let mut unknown = vec![];
-    for (k, v) in colors {
-        let Some(hex) = theme::normalized_hex(v) else {
-            unknown.push(k.clone());
-            continue;
-        };
-        let lk = k.to_lowercase();
-        let after = |n: usize| chartizer_core::swift_json::characters(k).into_iter().skip(n).collect::<String>();
-        let index = |p: &str, n: usize| if lk.starts_with(p) { swift_int(&after(p.len())).filter(|i| (1..=n as i64).contains(i)) } else { None };
-        if let Some((key, _, _)) = theme::COLOR_KEYS.iter().find(|(key, _, _)| key.to_lowercase() == lk) {
-            t[*key] = json!(hex);
-        } else if let Some(i) = index("ma", 8) {
-            let mut l = strings(&t["movingAverages"]);
-            while l.len() < 8 {
-                l.push("#888888".into());
-            }
-            l[i as usize - 1] = hex;
-            t["movingAverages"] = json!(l);
-        } else if let Some(i) = index("series", 15) {
-            let mut l = strings(&t["series"]);
-            while l.len() < 15 {
-                l.push(theme::palette::SERIES[l.len()].into());
-            }
-            l[i as usize - 1] = hex;
-            t["series"] = json!(l);
-        } else {
-            unknown.push(k.clone());
-        }
-    }
-    unknown
 }
 

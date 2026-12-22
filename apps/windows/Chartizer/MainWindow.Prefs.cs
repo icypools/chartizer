@@ -210,12 +210,12 @@ public sealed partial class MainWindow
     private async Task OpenPrefs()
     {
         var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
-        var choices = Cmd(new { cmd = "choices" })!.AsObject();
         var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
         TextBlock Header(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
 
         // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs), as headed groups.
-        var ui = Call(new JsonObject { ["fn"] = "settingsUi", ["platform"] = "windows", ["prefs"] = new JsonObject { ["appearance"] = (string?)prefs["appearance"] ?? "system" } })!;
+        JsonNode Rows(string? appearance) => Call(new JsonObject { ["fn"] = "settingsUi", ["platform"] = "windows", ["prefs"] = new JsonObject { ["appearance"] = appearance ?? "system" } })!;
+        var ui = Rows((string?)prefs["appearance"]);
         // A label with the core's help under it, as Windows' Settings rows read.
         object Label(JsonNode r)
         {
@@ -234,7 +234,7 @@ public sealed partial class MainWindow
             c.SelectionChanged += (_, _) => { if (c.SelectedIndex >= 0) set(items[c.SelectedIndex].id); };
             return c;
         }
-        var themeRows = new List<(ComboBox box, string key)>();
+        var combos = new Dictionary<string, ComboBox>();
         foreach (var id in new[] { "general", "appearance", "chart" })
         {
             var page = ui["pages"]![id]!;
@@ -252,19 +252,15 @@ public sealed partial class MainWindow
                         break;
                     case "choice":
                         var opts = r["choices"]!.AsArray().Select(a => ((string)a![0]!, (string)a[1]!)).ToList();
-                        panel.Children.Add(Combo(r, opts, (string?)prefs[key] ?? "", v =>
+                        combos[key] = Combo(r, opts, (string?)prefs[key] ?? "", v =>
                         {
                             SetPref(new JsonObject { [key] = v });
                             // The appearance rules out one theme row or the other.
-                            foreach (var (box, k) in themeRows) box.IsEnabled = !(v == "dark" && k == "lightTheme" || v == "light" && k == "darkTheme");
-                        }));
-                        break;
-                    case "theme":
-                        var dark = (bool?)r["dark"] == true;
-                        var items = choices["themes"]!.AsArray().Where(x => (bool?)x!["dark"] == dark).Select(x => ((string)x!["id"]!, (string)x["name"]!)).ToList();
-                        var cb = Combo(r, items, (string?)prefs[key] ?? "", v => SetPref(new JsonObject { [key] = v }));
-                        themeRows.Add((cb, key));
-                        panel.Children.Add(cb);
+                            if ((bool?)r["refills"] == true)
+                                foreach (var x in Rows(v)["pages"]![id]!["rows"]!.AsArray())
+                                    if (combos.TryGetValue((string)x!["key"]!, out var box)) box.IsEnabled = (bool?)x["enabled"] != false;
+                        });
+                        panel.Children.Add(combos[key]);
                         break;
                     case "stepper":
                         // "Right Margin: 6 bars", the core's text, as on the Mac.
@@ -281,7 +277,7 @@ public sealed partial class MainWindow
             }
             if ((string?)page["footer"] is { } f)
                 panel.Children.Add(new TextBlock { Text = f, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
-            if (id == "appearance") AddThemesSection(panel, choices);
+            if (id == "appearance") AddThemesSection(panel, Cmd(new { cmd = "choices" })!.AsObject());
         }
 
         AddAIControlSection(panel);

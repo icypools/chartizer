@@ -34,45 +34,31 @@ public sealed partial class MainWindow
         var symbol = forSymbol ?? Native.Symbol(chart);
         var demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
         var dark = IsDark;
-        // While a fresh copy loads (or when it failed) every tab shows the cached one.
+        // The kept copy is showing (the core's "stale"): every tab asks for it.
         var fromCache = false;
         JsonObject Base(string tab, double w) => new() { ["fn"] = "finView", ["symbol"] = symbol, ["demo"] = demo, ["dark"] = dark, ["tab"] = tab, ["w"] = w, ["cached"] = fromCache };
         async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => JsonNode.Parse(Native.Call(o.ToJsonString())) as JsonObject);
 
+        // The tabs, and the one asked for, else the one last used ("fin.tab").
+        var words = Call(new { fn = "finWords", tab = startTab ?? (string?)FilePref("fin.tab"), symbol })!;
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
-        var titleBar = SwitcherTitle(symbol, $"{symbol} · {Fw("title")}", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
+        var titleBar = SwitcherTitle(symbol, (string?)words["windowTitle"] ?? "", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
         var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
         var shown = dlg.ShowAsync();
 
-        // The copy kept from the last time shows at once, with a small ring while the fresh one loads; a failed
-        // refresh keeps it.
-        var cachedQuery = Base("overview", 400);
-        cachedQuery["cached"] = true;
-        var cached = demo ? null : await View(cachedQuery);
-        // The tabs, and the one asked for, else the one last used ("fin.tab").
-        var words = Call(new { fn = "finWords", tab = startTab ?? (string?)FilePref("fin.tab") });
-        var tabNames = words!["tabs"]!.AsArray().Select(t => ((string)t![0]!, (string)t![1]!)).ToArray();
+        var tabNames = words["tabs"]!.AsArray().Select(t => ((string)t![0]!, (string)t![1]!)).ToArray();
         var tabIndex = Math.Max(0, Array.FindIndex(tabNames, t => t.Item1 == (string?)words["tab"]));
-        if (cached != null && cached["uncached"] == null)
-        {
-            fromCache = true;
-            Show(cached, true);
-            fromCache = false;
-            var query = Base("overview", 400);
-            fromCache = true;
-            var fresh = await View(query);
-            fromCache = fresh == null || fresh["error"] != null;
-            if (!fromCache) Show(fresh!, false);
-            else Show(cached, false);
-            await shown;
-            return;
-        }
-        var ov = await View(Base("overview", 400));
+        // The copy kept from the last time shows at once, with a small ring while the fresh one loads.
+        var fresh = Base("overview", 400);
+        fromCache = true;
+        if (await View(Base("overview", 400)) is { } kept && kept["uncached"] == null) Show(kept, true);
+        var ov = await View(fresh);
+        fromCache = (bool?)ov?["stale"] == true;
         host.Children.Clear();
         if (ov == null || ov["error"] != null)
         {
@@ -90,7 +76,7 @@ public sealed partial class MainWindow
         // The tabs for these financials (again after a refresh, on the tab in view); answers that tab's index.
         int Show(JsonObject data, bool refreshing)
         {
-            if ((string?)data["name"] is { Length: > 0 } name) titleText.Text = $"{name} · {Fw("title")}";
+            titleText.Text = (string?)data["windowTitle"] ?? "";
             var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
             var tabs = new SelectorBar();
             foreach (var (_, text) in tabNames) tabs.Items.Add(new SelectorBarItem { Text = text });
@@ -108,8 +94,7 @@ public sealed partial class MainWindow
                         stack.Children.Add(MetricCard("revenue", startAnnual, Base, View));
                         break;
                 }
-                // The statement has its own source line (SEC filings).
-                if (tab != "statements")
+                if (words["tabs"]!.AsArray().Any(t => (string?)t![0] == tab && (string?)t[2] == "source"))
                     stack.Children.Add(new TextBlock { Text = (string?)data["source"] ?? "", Foreground = Secondary, FontSize = 12, TextWrapping = TextWrapping.Wrap });
                 return new ScrollViewer { Content = stack };
             }

@@ -115,9 +115,8 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
     val scope = rememberCoroutineScope()
     val p = model.prefs
     var editTheme by remember { mutableStateOf(if (startOnThemeEditor) model.themeForEditorHook() else null) }
-    val choices = remember(p.toString(), customThemesRevision.intValue) { model.ask("choices") ?: JSONObject() }
     var picker by remember { mutableStateOf<String?>(if (startOnZones) "chart.timeZone" else null) }
-    val ui = remember(p.optString("appearance")) {
+    val ui = remember(p.optString("appearance"), customThemesRevision.intValue) {
         callJson(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject().put("appearance", p.optString("appearance")))) ?: JSONObject()
     }
     var confirmReset by remember { mutableStateOf(false) }
@@ -133,7 +132,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
             val page = ui.optJSONObject("pages")?.optJSONObject(id) ?: continue
             item { SectionTitle(page.optString("title")) }
             val rows = page.optJSONArray("rows") ?: JSONArray()
-            for (i in 0 until rows.length()) item { SettingsRow(model, rows.getJSONObject(i), choices) { picker = it } }
+            for (i in 0 until rows.length()) item { SettingsRow(model, rows.getJSONObject(i)) { picker = it } }
             if (!page.isNull("footer")) item {
                 Text(page.optString("footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -167,19 +166,10 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         )
     }
     when (val k = picker) {
-        "appearance" -> {
-            val row = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows")?.optJSONObject(0) ?: JSONObject()
+        "appearance", "lightTheme", "darkTheme" -> {
+            val row = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows").objects().firstOrNull { it.optString("key") == k } ?: JSONObject()
             val cs = row.optJSONArray("choices") ?: JSONArray()
             ChoiceSheet(row.optString("label"), (0 until cs.length()).map { cs.getJSONArray(it).getString(0) to cs.getJSONArray(it).getString(1) }, p.optString(k), onDismiss = { picker = null }) {
-                model.setPref(JSONObject().put(k, it)); picker = null
-            }
-        }
-        "lightTheme", "darkTheme" -> {
-            val themes = choices.optJSONArray("themes") ?: JSONArray()
-            val list = (0 until themes.length()).map { themes.getJSONObject(it) }.filter { it.optBoolean("dark") == (k == "darkTheme") }
-            val rows = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows") ?: JSONArray()
-            val title = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("key") == k }?.optString("label") ?: ""
-            ChoiceSheet(title, list.map { it.optString("id") to it.optString("name") }, p.optString(k), onDismiss = { picker = null }) {
                 model.setPref(JSONObject().put(k, it)); picker = null
             }
         }
@@ -191,7 +181,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
 
 /** One of the core's rows (settings_ui.rs) as a Material list item bound to its prefs key; the help is the supporting text. */
 @Composable
-private fun SettingsRow(model: ChartModel, r: JSONObject, choices: JSONObject, pick: (String) -> Unit) {
+private fun SettingsRow(model: ChartModel, r: JSONObject, pick: (String) -> Unit) {
     val p = model.prefs
     val key = r.optString("key")
     val help: (@Composable () -> Unit)? = if (r.has("help")) ({ Text(r.optString("help")) }) else null
@@ -204,11 +194,6 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, choices: JSONObject, p
         "choice" -> {
             val cs = r.optJSONArray("choices") ?: JSONArray()
             val name = (0 until cs.length()).map { cs.getJSONArray(it) }.firstOrNull { it.getString(0) == p.optString(key) }?.getString(1) ?: ""
-            ListItem(headlineContent = { Text(r.optString("label")) }, supportingContent = { Text(name) }, modifier = Modifier.clickable { pick(key) })
-        }
-        "theme" -> {
-            val themes = choices.optJSONArray("themes") ?: JSONArray()
-            val name = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == p.optString(key) }?.optString("name") ?: ""
             val dim = if (enabled) 1f else 0.38f
             ListItem(headlineContent = { Text(r.optString("label"), Modifier.alpha(dim)) }, supportingContent = { Text(name, Modifier.alpha(dim)) },
                 modifier = if (enabled) Modifier.clickable { pick(key) } else Modifier)

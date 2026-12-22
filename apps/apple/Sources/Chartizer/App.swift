@@ -267,9 +267,7 @@ struct ToolRail: View {
             .buttonStyle(.borderless)
             .foregroundStyle(store.locked ? Color.accentColor : .primary)
             .help(store.locked ? W("unlockChartHelp") : W("lockChart"))
-            Button {
-                if let s = store.selectedSymbol { store.drawings[s] = [] }
-            } label: { Image(systemName: "trash").frame(width: 28, height: 28) }
+            Button { store.edit(["cmd": "clearDrawings"]) } label: { Image(systemName: "trash").frame(width: 28, height: 28) }
                 .buttonStyle(.borderless).help(W("removeDrawings"))
         }
         .padding(.vertical, 10).padding(.horizontal, 4)
@@ -661,8 +659,7 @@ struct SectionHeader: View {
     private func commit() {
         guard renaming else { return }
         renaming = false
-        let n = draft.trimmingCharacters(in: .whitespaces)
-        if !n.isEmpty, n.uppercased() != name { store.applyListEdit(["op": "renameSection", "old": name, "name": n]) }
+        store.applyListEdit(["op": "renameSection", "old": name, "name": draft])
     }
 }
 
@@ -865,7 +862,7 @@ struct DetailView: View {
         if windowID != store.liveWindow, let w = store.chartWindows.first(where: { $0.id == windowID }), w.cells.indices.contains(w.active) {
             sym = w.cells[w.active].symbol; iv = w.cells[w.active].interval
         }
-        let t = sym.map { "\(SymbolMap.display($0)) · \(iv.rawValue)" } ?? "Chartizer"
+        let t = RustCore.call("windowTitle", ["symbol": sym ?? "", "interval": iv.rawValue])?["text"] as? String ?? ""
         return Bundle.main.bundleIdentifier == "local.chartizer" ? t : t + " (test copy)"
     }
 
@@ -1079,7 +1076,7 @@ struct DetailView: View {
     @ViewBuilder private func timeframeGroup(_ level: Int, live: Bool) -> some View {
         @Bindable var store = store
         HStack(spacing: level >= 1 ? 0 : 2) {
-            ForEach(store.shownIntervals.filter { (level < 5 && store.favoriteIntervals.contains($0)) || $0 == store.interval }) { iv in
+            ForEach(store.shownIntervals.filter { level < 5 || $0 == store.interval }) { iv in
                 Button { store.interval = iv } label: {
                     Text(iv.rawValue)
                         .fontWeight(store.interval == iv ? .semibold : .regular)
@@ -1128,7 +1125,7 @@ struct DetailView: View {
         Menu {
             Menu(W("chartsInWindow")) {
                 let panel = store.readWindow("panel", in: windowID) as? [String: Any] ?? [:]
-                ForEach(Array(panel.list("presets").flatMap { $0.list("presets") }.prefix(14).enumerated()), id: \.offset) { _, p in
+                ForEach(Array(panel.list("presets").flatMap { $0.list("presets") }.enumerated()), id: \.offset) { _, p in
                     MenuChoice(p.text("label"), selected: p["selected"] as? Bool == true) { store.editWindow(["op": "preset", "preset": p["preset"] ?? NSNull()], in: windowID) }
                 }
             }
@@ -1352,7 +1349,7 @@ struct TimeframePicker: View {
             }
             Button { store.toggleFavorite(iv) } label: {
                 Image(systemName: fav ? "star.fill" : "star")
-                    .foregroundStyle(fav ? Color(hex: "#F7C600") : Color.secondary)
+                    .foregroundStyle(fav ? Color.star : Color.secondary)
                     .opacity(fav || hovered == iv ? 1 : 0.35)
             }
             .buttonStyle(.borderless).help(fav ? W("removeFromFavorites") : W("addToFavorites"))

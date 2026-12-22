@@ -411,6 +411,10 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "toggleSection" => json!({"collapsed": chartizer_core::watchlist::set_collapsed(v["list"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or(""), None, &texts(&v["collapsed"]))}),
         // A move's green and red, wherever a number is up or down outside the chart.
         "moveColors" => chartizer_core::format::move_colors(),
+        // The notice after an agent's change (words.rs `agent_note`): {command} → {text, seconds}.
+        "agentNote" => chartizer_core::words::agent_note(v["command"].as_str().unwrap_or("")),
+        // A window's title: {symbol, interval} → {text}.
+        "windowTitle" => json!({"text": chartizer_core::menus::window_title(v["symbol"].as_str().unwrap_or(""), v["interval"].as_str().unwrap_or(""))}),
         // A stepper row's label with its value: {row, value} ("Right Margin: 6 bars").
         "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
         // prefs.json's keys, read and written the same way by every app: `prefsEdit` {prefs: the file's text, set: {key:
@@ -455,7 +459,11 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "curveToggle" => swift_call::call(v),
         // The Financials window: its words, tabs and the tab to open on ({"fn":"finWords","phone","tab"}), and a tab's
         // content (see `fin_view_call`).
-        "finWords" => chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str()),
+        "finWords" => {
+            let mut w = chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str());
+            w["windowTitle"] = json!(chartizer_core::fin_view::window_title(None, v["symbol"].as_str().unwrap_or("")));
+            w
+        }
         "finView" => fin_view_call(&v),
         "eventDetail" => event_detail_call(&v),
         // The Options window (options_call.rs); optionsLoad blocks (network).
@@ -744,44 +752,58 @@ pub(crate) fn curve_call(v: &serde_json::Value) -> serde_json::Value {
     r
 }
 
-/// The Financials window's content: `{"fn":"finView","symbol","demo","cached", …}` with fin_view::page's query. "cached":
-/// the copy kept from the last time, at once and without the network (`{"uncached": true}` without one), which the
-/// window shows while the same call without "cached" refreshes it. A failure is `{"error", "heading"}`. Blocks (network).
+/// What the Financials window shows, from `fin_data`.
+pub struct FinData {
+    pub fin: chartizer_core::financials::Financials,
+    pub dividends: Vec<chartizer_core::events::ChartEvent>,
+    pub splits: Vec<chartizer_core::financials::Split>,
+    /// The copy kept from the last time: asked for, or a refresh that failed.
+    pub stale: bool,
+}
+
+/// A company's financials, with its dividends when `divs` (their own request, in parallel). `cached`: the copy kept
+/// from the last time, at once and without the network; None without one. A failed refresh keeps that copy too.
+/// Blocks (network).
+pub fn fin_data(symbol: &str, demo: bool, cached: bool, divs: bool) -> Option<Result<FinData, String>> {
+    use chartizer_core::fin_view;
+    let now = chartizer_data::net::now();
+    if demo {
+        let (dividends, splits) = fin_view::demo_dividends(now);
+        return (!cached).then(|| Ok(FinData { fin: fin_view::demo(now), dividends, splits, stale: false }));
+    }
+    let kept = || {
+        let (fin, _) = chartizer_data::financials_cached(symbol)?;
+        let (dividends, splits) = if divs { chartizer_data::dividends_cached(symbol).unwrap_or_default() } else { Default::default() };
+        Some(FinData { fin, dividends, splits, stale: true })
+    };
+    if cached {
+        return kept().map(Ok);
+    }
+    let sym = symbol.to_string();
+    let paid = divs.then(|| std::thread::spawn(move || chartizer_data::dividends(&sym)));
+    Some(match chartizer_data::financials(symbol) {
+        Ok(fin) => {
+            let (dividends, splits) = paid.and_then(|h| h.join().ok()).unwrap_or_default();
+            Ok(FinData { fin, dividends, splits, stale: false })
+        }
+        Err(e) => kept().ok_or_else(|| e.to_string()),
+    })
+}
+
+/// The Financials window's content: `{"fn":"finView","symbol","demo","cached", …}` with fin_view::page's query. The
+/// window shows the "cached" page (`{"uncached": true}` without one) while the same call without it refreshes; "stale"
+/// in the answer: it is that copy (its tabs ask for "cached" then). A failure is `{"error", "heading"}`. Blocks (network).
 pub(crate) fn fin_view_call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::fin_view;
-    let demo = v["demo"].as_bool() == Some(true);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-    let sym = v["symbol"].as_str().unwrap_or("").trim().to_string();
-    let cached = !demo && v["cached"].as_bool() == Some(true);
-    // Dividends come from their own request, in parallel with the financials.
-    let divs = (v["tab"].as_str() == Some("dividends")).then(|| {
-        let sym = sym.clone();
-        std::thread::spawn(move || {
-            if demo {
-                fin_view::demo_dividends(now)
-            } else if cached {
-                chartizer_data::dividends_cached(&sym).unwrap_or_default()
-            } else {
-                chartizer_data::dividends(&sym)
-            }
-        })
-    });
-    let fin = if demo {
-        Ok(fin_view::demo(now))
-    } else if cached {
-        match chartizer_data::financials_cached(&sym) {
-            Some((f, _)) => Ok(f),
-            None => return serde_json::json!({"uncached": true}),
+    let sym = v["symbol"].as_str().unwrap_or("").trim();
+    match fin_data(sym, v["demo"] == true, v["cached"] == true, v["tab"] == "dividends") {
+        None => serde_json::json!({"uncached": true}),
+        Some(Ok(d)) => {
+            let mut r = fin_view::page(&d.fin, &d.dividends, &d.splits, sym, v, chartizer_data::net::now());
+            r["stale"] = serde_json::json!(d.stale);
+            r
         }
-    } else {
-        chartizer_data::financials(&sym)
-    };
-    match fin {
-        Ok(f) => {
-            let (d, s) = divs.and_then(|h| h.join().ok()).unwrap_or_default();
-            fin_view::page(&f, &d, &s, &sym, v, now)
-        }
-        Err(e) => serde_json::json!({"error": e.to_string(), "heading": fin_view::none_for(&sym)}),
+        Some(Err(e)) => serde_json::json!({"error": e, "heading": fin_view::none_for(sym)}),
     }
 }
 
@@ -887,15 +909,15 @@ pub(crate) fn theme_preview(theme: Option<chartizer_core::theme::ChartTheme>, v:
 }
 
 /// Custom themes (themes.json, the Swift app's shape). The shell loads the file once with
-/// `{"fn":"themesLoad","file"}`; every edit returns `{"file","themes","colorKeys","theme"?}` (save `file` to
-/// themes.json, then re-apply prefs so charts redraw) or `{"error"}`. `themes` holds each theme's editor view
+/// `{"fn":"themesLoad","file"}`; every edit returns `{"file","themes","colorKeys","theme"?,"prefs"?}` (save `file` to
+/// themes.json, then apply `prefs`, or none, so charts redraw) or `{"error"}`. `themes` holds each theme's editor view
 /// (`CustomTheme::to_view`). Edits: `themeCreate {"name"?,"from"?}` (family id, Paper by default),
 /// `themeDuplicate {"id"}`, `themeRename {"id","name"}`, `themeSetColor {"id","dark","key","color"}` (key as in
 /// `colorKeys`, "ma1"…"ma8", "series1"…"series15"), `themeSetMonospaced {"id","dark","on"}`, `themeReset {"id"}`
 /// (colors back to the family it came from), `themeDelete {"id"}`, `themeImport {"text"}`, and `themeDemo` (a sample
 /// theme for screenshots, not meant to be saved). `themesList` reads; `themePreview {"id","w","h"}` draws a
 /// variant's sample chart; `themeExport {"id"}` gives `{"text","name"}`.
-fn themes_call(v: &serde_json::Value) -> serde_json::Value {
+pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::theme::{self, CustomThemes};
     use serde_json::json;
     let id = v["id"].as_str().unwrap_or("");
@@ -913,6 +935,13 @@ fn themes_call(v: &serde_json::Value) -> serde_json::Value {
         }
         o
     };
+    // A theme just made is picked at once: "prefs" for the shell to apply.
+    let made = |t: theme::CustomTheme| {
+        let prefs = json!({"lightTheme": t.light.id, "darkTheme": t.dark.id});
+        let mut o = view(Some(t));
+        o["prefs"] = prefs;
+        o
+    };
     let missing = || json!({"error": "No such theme."});
     match v["fn"].as_str().unwrap_or("") {
         "themesLoad" => {
@@ -923,13 +952,13 @@ fn themes_call(v: &serde_json::Value) -> serde_json::Value {
         "themePreview" => theme_preview(theme::lookup(id), v),
         "themeCreate" => {
             let t = theme::edit_custom(|c| c.create(v["name"].as_str().unwrap_or("My Theme"), v["from"].as_str().unwrap_or("paper")));
-            view(Some(t))
+            made(t)
         }
         "themeDemo" => {
             let t = theme::edit_custom(|c| c.theme("Sunset").cloned().unwrap_or_else(|| c.demo()));
-            view(Some(t))
+            made(t)
         }
-        "themeDuplicate" => theme::edit_custom(|c| c.duplicate(id)).map(|t| view(Some(t))).unwrap_or_else(missing),
+        "themeDuplicate" => theme::edit_custom(|c| c.duplicate(id)).map(made).unwrap_or_else(missing),
         "themeRename" => theme::edit_custom(|c| c.rename(id, v["name"].as_str().unwrap_or(""))).map(|t| view(Some(t))).unwrap_or_else(missing),
         "themeSetColor" => {
             let mut m = serde_json::Map::new();
@@ -949,7 +978,7 @@ fn themes_call(v: &serde_json::Value) -> serde_json::Value {
             None => missing(),
         },
         "themeImport" => match theme::edit_custom(|c| c.import(v["text"].as_str().unwrap_or(""))) {
-            Ok(t) => view(Some(t)),
+            Ok(t) => made(t),
             Err(e) => json!({"error": e}),
         },
         other => json!({"error": format!("unknown fn {other}")}),

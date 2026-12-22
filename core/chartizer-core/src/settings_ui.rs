@@ -3,9 +3,8 @@
 //! rows on Linux, WinUI controls on Windows, Material list items on Android) and binds each to its prefs key.
 //!
 //! A section: {id, title}. A page: {title, rows, footer}. A row: {key, kind, label, help}, where kind is
-//! "toggle", "choice" (with choices [[id, label]]), "theme" (a theme picker, dark or light, from the shell's theme
-//! list), "stepper" (min, max, unit) or "timeZone" (the zone picker), plus enabled: false when another setting rules
-//! it out. `reset_confirm` is the question Reset to Defaults asks first.
+//! "toggle", "choice" (with choices [[id, label]]; "refills": true when it decides other rows' enabled), "stepper"
+//! (min, max, unit) or "timeZone" (the zone picker), plus enabled: false when another setting rules it out. `reset_confirm` is the question Reset to Defaults asks first.
 
 use serde_json::{json, Value};
 
@@ -27,6 +26,11 @@ pub fn sections(platform: &str) -> Value {
 /// The appearance modes and their labels (also the chart style's theme picker, `choices`).
 pub fn appearance_choices() -> Value {
     json!([["system", "Match System"], ["light", "Always Light"], ["dark", "Always Dark"]])
+}
+
+/// The light or the dark themes, built-in and the person's own.
+fn theme_choices(dark: bool) -> Vec<[String; 2]> {
+    crate::theme::all_themes().into_iter().filter(|t| t.dark == dark).map(|t| [t.id, t.name]).collect()
 }
 
 /// Where this platform keeps the settings: the General page's footer.
@@ -57,9 +61,9 @@ pub fn page(section: &str, platform: &str, prefs: &Value) -> Value {
         "appearance" => json!({
             "title": "Appearance",
             "rows": [
-                {"key": "appearance", "kind": "choice", "label": "Appearance", "choices": appearance_choices()},
-                {"key": "lightTheme", "kind": "theme", "dark": false, "label": "Light Theme", "enabled": appearance != "dark"},
-                {"key": "darkTheme", "kind": "theme", "dark": true, "label": "Dark Theme", "enabled": appearance != "light"},
+                {"key": "appearance", "kind": "choice", "label": "Appearance", "choices": appearance_choices(), "refills": true},
+                {"key": "lightTheme", "kind": "choice", "choices": theme_choices(false), "label": "Light Theme", "enabled": appearance != "dark"},
+                {"key": "darkTheme", "kind": "choice", "choices": theme_choices(true), "label": "Dark Theme", "enabled": appearance != "light"},
             ],
             "footer": "Each light theme has a matching dark one. Match System follows the system's appearance.",
         }),

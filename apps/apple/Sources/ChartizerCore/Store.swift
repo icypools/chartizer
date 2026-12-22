@@ -356,25 +356,16 @@ final class Store {
         if ChartTheme.named(lightTheme) == nil { lightTheme = ChartTheme.paper.id }
         if ChartTheme.named(darkTheme) == nil { darkTheme = ChartTheme.paperDark.id }
     }
-    /// New custom theme from a family (default: the current one), picked at once: its id.
-    @discardableResult func createCustomTheme(name: String = CustomTheme.word("defaultName"), from base: String? = nil) -> String? {
-        let t = CustomThemes.shared.create(name: name, from: base ?? ChartTheme.family(chartTheme)?.id ?? "paper")
-        if let t { pickFamily(t.id) }
-        return t?.id
-    }
-    func duplicateCustomTheme(_ id: String) -> String? {
-        let t = CustomThemes.shared.duplicate(id)
-        if let t { pickFamily(t.id) }
-        return t?.id
-    }
-    func deleteCustomTheme(_ id: String) {
-        CustomThemes.shared.delete(id)
+    /// One of the core's edits of the custom themes; a theme it makes is picked at once: its id.
+    @discardableResult func editTheme(_ fn: String, _ args: [String: Any]) throws -> String? {
+        let r = try CustomThemes.shared.edit(fn, args)
+        takeThemes(r.prefs)
         dropMissingCustomThemes()
+        return r.id
     }
-    /// A theme family: its light and its dark variant.
-    func pickFamily(_ id: String) {
-        guard let f = ChartTheme.family(id) else { return }
-        lightTheme = f.light.id; darkTheme = f.dark.id
+    func takeThemes(_ p: [String: Any]) {
+        if let l = p["lightTheme"] as? String { lightTheme = l }
+        if let d = p["darkTheme"] as? String { darkTheme = d }
     }
     /// The system switched between light and dark.
     func systemAppearanceChanged(_ dark: Bool) {
@@ -392,13 +383,11 @@ final class Store {
         updateTheme()
     }
     /// The light and dark themes and the mode a settings.json gives; `families`: prefs "themes.families" is set.
-    /// ui_state.rs `resolved_appearance`; the old single theme's family is looked up here (custom themes included).
+    /// ui_state.rs `resolved_appearance`.
     static func resolvedAppearance(_ u: UIState, families: Bool) -> (light: String, dark: String, mode: AppearanceMode) {
-        // Before light and dark themes there was one: both variants of its family.
-        let old = u.theme.flatMap(ChartTheme.family)
         var req: [String: Any] = ["families": families]
         req["lightTheme"] = u.lightTheme; req["darkTheme"] = u.darkTheme; req["appearance"] = u.appearance?.rawValue
-        req["oldLight"] = old?.light.id; req["oldDark"] = old?.dark.id
+        req["theme"] = u.theme
         let r = RustCore.call("uiAppearance", req)
         let l = r?["light"] as? String ?? Defaults.lightTheme
         let d = r?["dark"] as? String ?? Defaults.darkTheme

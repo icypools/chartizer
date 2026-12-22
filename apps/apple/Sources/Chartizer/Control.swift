@@ -14,7 +14,7 @@ struct CommandArgs {
     let raw: [String: Any]
     func has(_ k: String) -> Bool { raw[k] != nil && !(raw[k] is NSNull) }
     func string(_ k: String) throws -> String {
-        guard let v = optString(k) else { throw ControlError("Missing parameter \(k)") }
+        guard let v = optString(k) else { throw ControlError(W("badRequest")) }
         return v
     }
     func optString(_ k: String) -> String? { (raw[k] as? String) ?? (raw[k] as? NSNumber).map { $0.stringValue } }
@@ -207,7 +207,7 @@ enum AppCommands {
             if let before { store.dropAgentSnapshot(ifUnchangedSince: before) }
             throw error
         }
-        if c.mutates { store.agentToast = AgentToast(text: W("changedByAgent", name.replacingOccurrences(of: "_", with: " "))) }
+        if c.mutates { store.agentToast = AgentToast(note: RustCore.call("agentNote", ["command": name]) ?? [:]) }
         return r
     }
 }

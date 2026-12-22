@@ -42,7 +42,7 @@ pub fn row(v: &Value) -> Value {
     if v["open"].as_bool() == Some(true) {
         out.push(json!({"id": "open", "label": "Open Chart", "icon": "chart"}));
     }
-    out.push(json!({"id": "compare", "label": "Compare with Current Chart", "icon": "compare"}));
+    out.push(json!({"id": "compare", "label": crate::words::w("compareWithChart"), "icon": "compare"}));
 
     // Flag: the colors (the current one checked), "Flag Colors…"; Unflag and Unflag All beside it when they apply.
     let flags = &v["flags"];
@@ -227,9 +227,17 @@ pub fn chart_type_button(v: &Value) -> Value {
     })
 }
 
+/// A window's or tab's title: what its active chart shows ("NVDA · D"), or the app's name.
+pub fn window_title(symbol: &str, interval: &str) -> String {
+    if symbol.is_empty() {
+        return "Chartizer".into();
+    }
+    format!("{} · {interval}", crate::symbols::display(symbol))
+}
+
 /// The panels a chart opens, in the toolbars' order: `applies` (panelsFor's answers for its symbol) greys out Financials
 /// and Options and hides the futures curve ("shown") where they don't apply. "label" is short, for a button; "title" is
-/// the window's name, for a menu.
+/// the window's name, for a menu. "onChart": it is about the chart's symbol itself (the phone's buttons over the chart).
 pub fn panels(applies: &Value) -> Value {
     use crate::words::w;
     json!([("financials", "financials", "financials", "financialsHelp"), ("options", "options", "options", "optionsHelp"),
@@ -238,7 +246,8 @@ pub fn panels(applies: &Value) -> Value {
         .iter()
         .map(|(id, label, title, tip)| {
             let on = applies[id] != false;
-            json!({"id": id, "label": w(label), "title": w(title), "tip": tip, "icon": if *id == "portfolios" { "portfolio" } else { id }, "enabled": on, "shown": *id != "curve" || on})
+            json!({"id": id, "label": w(label), "title": w(title), "tip": tip, "icon": if *id == "portfolios" { "portfolio" } else { id }, "enabled": on, "shown": *id != "curve" || on,
+                   "onChart": if *id == "portfolios" { applies["portfolio"] == true } else { on && *id != "screener" }, "sheet": if *id == "portfolios" { "portfolio" } else { id }})
         })
         .collect::<Vec<_>>())
 }

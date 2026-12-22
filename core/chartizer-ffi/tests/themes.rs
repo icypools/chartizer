@@ -19,6 +19,7 @@ fn theme_calls() {
     assert_eq!(call(&json!({"fn":"themeSetMonospaced","id": id,"dark":false,"on":true}))["theme"]["light"]["monospaced"], true);
     let dup = call(&json!({"fn":"themeDuplicate","id": id}));
     assert_eq!(dup["theme"]["name"], "Desk 2");
+    assert_eq!(dup["prefs"], json!({"lightTheme": dup["theme"]["light"]["id"], "darkTheme": dup["theme"]["dark"]["id"]}), "picked at once");
     let ex = call(&json!({"fn":"themeExport","id": id}));
     assert_eq!(ex["name"], "Desk");
     let im = call(&json!({"fn":"themeImport","text": ex["text"]}));

@@ -120,7 +120,7 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 - Saved files (watchlists, layouts, portfolios, strategies, custom themes) and the sync merge are modelled in the core:
   Swift reads / writes the bytes and keeps typed mirrors (FileModels.swift, core/chartizer-ffi/src/swift_files.rs);
   `chartizer_core::swift_json` writes Foundation's exact JSON.
-  The built-in themes are the core's (core/golden/themes.json, decoded by `BuiltInThemes`): edit them there.
+  The built-in themes are the core's (core/golden/themes.json, decoded by `ChartTheme.builtIn`): edit them there.
   The Portfolios window is the core's too (portfolio_desk.rs), one desk per app window like the screener's: the apps
   send each step (`portfolioDo`), save the file it names and run `portfolioRun` in the background when it says `load`.
   A saved file goes through `portfoliosChanged`, which says what follows: the watchlists' edit, the layouts, and what

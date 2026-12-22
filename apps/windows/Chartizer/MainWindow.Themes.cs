@@ -33,7 +33,7 @@ public sealed partial class MainWindow
     /// a tile for each theme family with its light and dark charts side by side; the one in use is outlined.</summary>
     private StackPanel ThemePicker(Action changed)
     {
-        var prefs = Cmd(new { cmd = "prefs" })!;
+        var mode = (string?)Cmd(new { cmd = "prefs" })!["appearance"];
         var choices = Cmd(new { cmd = "choices" })!;
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(new TextBlock { Text = W("theme"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
@@ -41,14 +41,14 @@ public sealed partial class MainWindow
         foreach (var a in choices["appearances"]!.AsArray())
         {
             var (id, title) = ((string)a![0]!, (string)a[1]!);
-            var b = new RadioButton { Content = title, GroupName = "theme-appearance", IsChecked = (string?)prefs["appearance"] == id, MinWidth = 0, Margin = new Thickness(0, 0, 12, 0) };
+            var b = new RadioButton { Content = title, GroupName = "theme-appearance", IsChecked = mode == id, MinWidth = 0, Margin = new Thickness(0, 0, 12, 0) };
             b.Checked += (_, _) => { SetPref(new JsonObject { ["appearance"] = id }); changed(); };
             modes.Children.Add(b);
         }
         panel.Children.Add(modes);
         panel.Children.Add(new TextBlock
         {
-            Text = TW((string?)prefs["appearance"] switch { "light" => "alwaysLight", "dark" => "alwaysDark", _ => "system" }),
+            Text = (string?)choices["note"] ?? "",
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });
@@ -58,7 +58,7 @@ public sealed partial class MainWindow
         foreach (var f in choices["families"]!.AsArray())
         {
             var (light, dark, name) = ((string?)f!["light"] ?? "", (string?)f["dark"] ?? "", (string?)f["name"] ?? "");
-            var picked = (string?)prefs["lightTheme"] == light && (string?)prefs["darkTheme"] == dark;
+            var picked = (bool?)f["picked"] == true;
             var art = new StackPanel { Orientation = Orientation.Horizontal };
             art.Children.Add(ThemePreview(light));
             art.Children.Add(ThemePreview(dark));
@@ -71,8 +71,8 @@ public sealed partial class MainWindow
             });
             tile.Children.Add(new TextBlock { Text = name, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextTrimming = TextTrimming.CharacterEllipsis });
             var b = new Button { Content = tile, Padding = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
-            ToolTipService.SetToolTip(b, TW("tile", name));
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, TW("tile", name));
+            ToolTipService.SetToolTip(b, (string?)f["tile"]);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)f["tile"]);
             b.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = light, ["darkTheme"] = dark }); changed(); };
             if (i % 3 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(b, i / 3);
@@ -97,12 +97,11 @@ public sealed partial class MainWindow
     private void ThemeDemoHook()
     {
         if (Environment.GetEnvironmentVariable("CHARTIZER_THEME_DEMO") is not { Length: > 0 }) return;
-        var t = ThemeCall(new JsonObject { ["fn"] = "themeDemo" })?["theme"];
-        if (t == null) return;
-        ApplyPrefsAll(new JsonObject { ["lightTheme"] = (string?)t["light"]?["id"], ["darkTheme"] = (string?)t["dark"]?["id"] });
+        if (ThemeCall(new JsonObject { ["fn"] = "themeDemo" })?["prefs"] is { } picks) ApplyPrefsAll(picks);
     }
 
-    /// <summary>Runs an edit: saves themes.json and redraws (a deleted theme in use falls back to Paper). Null on error,
+    /// <summary>Runs an edit: saves themes.json and redraws (a theme just made is picked, a deleted one in use falls
+    /// back to Paper). Null on error,
     /// with the message in <paramref name="error"/>.</summary>
     private JsonNode? ThemeEdit(JsonObject req, TextBlock? error = null)
     {
@@ -115,9 +114,7 @@ public sealed partial class MainWindow
         if (error != null) error.Visibility = Visibility.Collapsed;
         if ((string?)r?["file"] is { } file)
             try { Directory.CreateDirectory(ConfigDir); WriteUser(ThemesPath, file); } catch (IOException) { }
-        ApplyPrefsAll(new JsonObject());
-        SavePrefs();
-        Canvas.Invalidate();
+        SetPref(r?["prefs"]?.DeepClone() as JsonObject ?? new JsonObject());
         return r;
     }
 
@@ -191,16 +188,12 @@ public sealed partial class MainWindow
         var fams = choices["families"]?.AsArray().Select(f => ((string)f!["id"]!, (string)f["name"]!)).ToList() ?? new();
         var from = new ComboBox { Header = TW("newFrom"), HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var (_, n) in fams) from.Items.Add(n);
-        string family;
-        lock (chartLock) family = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?[IsDark ? "darkTheme" : "lightTheme"] ?? "paper";
-        from.SelectedIndex = Math.Max(0, fams.FindIndex(f => f.Item1 == family || family == f.Item1 + "-dark" || family == f.Item1 + "-light"));
+        from.SelectedIndex = Math.Max(0, choices["families"]!.AsArray().ToList().FindIndex(f => (bool?)f!["current"] == true));
         var create = new Button { Content = W("create"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], VerticalAlignment = VerticalAlignment.Bottom };
         create.Click += (_, _) =>
         {
             var baseId = from.SelectedIndex >= 0 && from.SelectedIndex < fams.Count ? fams[from.SelectedIndex].Item1 : "paper";
             if (ThemeEdit(new JsonObject { ["fn"] = "themeCreate", ["name"] = TW("defaultName"), ["from"] = baseId }, error)?["theme"] is not { } nt) return;
-            // A new theme is picked at once (as on the Mac).
-            SetPref(new JsonObject { ["lightTheme"] = (string?)nt["light"]?["id"], ["darkTheme"] = (string?)nt["dark"]?["id"] });
             pendingThemeEdit = (string?)nt["id"];
             prefsDialog?.Hide();
         };
@@ -237,9 +230,8 @@ public sealed partial class MainWindow
     private Task OpenThemeEditorHook()
     {
         var ids = ThemeCall(new JsonObject { ["fn"] = "themesList" })?["themes"]?.AsArray().Select(t => (string?)t?["id"] ?? "").ToList() ?? new();
-        string current;
-        lock (chartLock) current = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?[IsDark ? "darkTheme" : "lightTheme"] ?? "";
-        var id = ids.FirstOrDefault(i => current.StartsWith(i + "-")) ?? ids.FirstOrDefault()
+        var current = (string?)Cmd(new { cmd = "choices" })!["families"]!.AsArray().FirstOrDefault(f => (bool?)f!["current"] == true)?["id"];
+        var id = ids.FirstOrDefault(i => i == current) ?? ids.FirstOrDefault()
             ?? (string?)ThemeCall(new JsonObject { ["fn"] = "themeDemo" })?["theme"]?["id"] ?? "";
         return OpenThemeEditor(id);
     }
@@ -332,7 +324,6 @@ public sealed partial class MainWindow
             actions.Children.Add(Confirm(TW("delete"), TW("deleteTitle", (string?)t["name"] ?? ""), TW("deleteBody"), TW("deleteButton"), () =>
             {
                 if (ThemeEdit(new JsonObject { ["fn"] = "themeDelete", ["id"] = id }, error) == null) return;
-                SetPref(new JsonObject());
                 dlg.Hide();
             }));
             panel.Children.Add(new ScrollViewer { Content = actions, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -346,7 +337,7 @@ public sealed partial class MainWindow
                 if (g == null) continue;
                 panel.Children.Add(new TextBlock { Text = (string?)g["group"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
                 var ks = g["keys"]?.AsArray().Select(k => ((string)k!["key"]!, (string)k["title"]!)).ToList() ?? new();
-                var swatches = ks.Count > 0 && (ks[0].Item1.StartsWith("ma") || ks[0].Item1.StartsWith("series"));
+                var swatches = (bool?)g["swatches"] == true;
                 var grid = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = swatches ? 44 : 230, ItemHeight = 40 };
                 foreach (var (key, title) in ks)
                 {

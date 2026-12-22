@@ -303,6 +303,11 @@ pub fn titles(s: &CurveSpec) -> (String, String) {
     (format!("{} Futures Curve", s.name), format!("{} · {}", s.root, s.exchange))
 }
 
+/// Too few contracts for a curve.
+pub fn is_empty(cs: &[CurveContract]) -> bool {
+    cs.len() < 2
+}
+
 /// Everything the window shows, for shells that go through the C ABI.
 #[allow(clippy::too_many_arguments)]
 pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Value {
@@ -318,7 +323,7 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
         "tip": hover.and_then(|i| cs.get(i)).map(|c| tip(c, overlays, now)),
         "table": table(cs, now),
         "source": SOURCE,
-        "empty": (cs.len() < 2).then(|| crate::words::w("curveEmpty")),
+        "empty": is_empty(cs).then(|| crate::words::w("curveEmpty")),
     })
 }
 

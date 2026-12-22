@@ -124,7 +124,7 @@ struct TimeframeEditor: View {
                                             .accessibilityLabel(W("removeNamed", iv.longName))
                                     }
                                     Button { store.toggleFavorite(iv) } label: {
-                                        Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color(hex: "#F7C600") : Color.secondary)
+                                        Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color.star : Color.secondary)
                                     }
                                     .accessibilityLabel(W(fav ? "removeFromFavorites" : "addToFavorites"))
                                 }

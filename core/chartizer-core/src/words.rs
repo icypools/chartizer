@@ -5,7 +5,7 @@
 //!
 //! `{cmd}` in a text is the platform's command key with its joiner ("⌘", "Ctrl+"), `{shift}` its shift key.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 const TABLE: &[(&str, &str)] = &[
     // Indicator settings
@@ -61,7 +61,7 @@ const TABLE: &[(&str, &str)] = &[
     ("switchContract", "Switch contract"),
     ("switchContractHelp", "Switch contract: front month, next month or a dated contract"),
     ("symbolOrFormula", "Symbol or Formula"),
-    ("compareWithChart", "Compare with the chart"),
+    ("compareWithChart", "Compare with Current Chart"),
     ("addToTheWatchlist", "Add to the watchlist"),
     ("switchSymbol", "Switch to another symbol"),
     ("inYourWatchlists", "In your watchlists: {name}"),
@@ -292,7 +292,6 @@ const TABLE: &[(&str, &str)] = &[
     ("saturation", "Saturation"),
     ("brightness", "Brightness"),
     ("hex", "Hex"),
-    ("aiAgent", "AI Agent"),
     ("phoneSettingsNote", "Settings, watchlists and layouts are saved on this device. AI control (MCP) is in the desktop apps only."),
     ("badAnswer", "Unexpected response"),
     ("syncIsOff", "Sync is off (set_sync_enabled)"),
@@ -358,6 +357,11 @@ pub fn named(key: &str, name: &str) -> String {
 /// A text with two numbers in it, `{n}` and `{m}`.
 pub fn counted(key: &str, n: impl std::fmt::Display, m: impl std::fmt::Display) -> String {
     w(key).replace("{n}", &n.to_string()).replace("{m}", &m.to_string())
+}
+
+/// The notice after an agent's change, shown with Undo: its text, and for how many seconds.
+pub fn agent_note(command: &str) -> Value {
+    json!({"text": named("changedByAgent", &command.replace('_', " ")), "seconds": 6})
 }
 
 /// Every text with the platform's keys in place, for the shells that ask once and keep them.

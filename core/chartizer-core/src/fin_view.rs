@@ -33,15 +33,20 @@ pub fn tab_id(s: Option<&str>) -> &'static str {
     s.and_then(find).or_else(|| find(crate::prefs::defaults::FINANCIALS_TAB)).unwrap_or("earnings")
 }
 
-/// The window's words: its tabs ([id, name]) and the one to open on (`tab`: what was asked for or saved), and every
+/// The window's words: its tabs ([id, name, "source" when the page's source goes under it: the statement has its own]) and the one to open on (`tab`: what was asked for or saved), and every
 /// label that isn't part of a page.
 pub fn words(phone: bool, tab: Option<&str>) -> Value {
     json!({
-        "title": "Financials", "tabs": TABS.iter().map(|t| json!([t.0, if phone { t.2 } else { t.1 }])).collect::<Vec<_>>(), "tab": tab_id(tab),
+        "title": "Financials", "tabs": TABS.iter().map(|t| json!([t.0, if phone { t.2 } else { t.1 }, if t.0 == "statements" { "" } else { "source" }])).collect::<Vec<_>>(), "tab": tab_id(tab),
         "refreshing": "Refreshing…", "quarterly": "Quarterly", "annual": "Annual", "eps": "EPS", "revenue": "Revenue",
         "earlier": "Earlier Periods", "later": "Later Periods",
         "recent": "Recent Dividends", "exDate": "Ex-Date", "amount": "Amount", "special": "Special",
     })
+}
+
+/// The window's title: the company's name once known, else its symbol.
+pub fn window_title(name: Option<&str>, symbol: &str) -> String {
+    format!("{} · Financials", name.map(String::from).unwrap_or_else(|| crate::symbols::display(symbol)))
 }
 
 /// The heading of the window when a symbol has no financials.
@@ -76,6 +81,7 @@ pub fn page(f: &Financials, divs: &[ChartEvent], splits: &[Split], symbol: &str,
         _ => overview(f, w, dark, phone, hover.map(|h| (n("chart"), h))),
     };
     r["name"] = json!(f.name.clone().unwrap_or_else(|| crate::symbols::display(symbol)));
+    r["windowTitle"] = json!(window_title(f.name.as_deref(), symbol));
     r["source"] = json!(source_note(f));
     r
 }

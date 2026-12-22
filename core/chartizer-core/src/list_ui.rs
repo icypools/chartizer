@@ -67,6 +67,8 @@ pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
         "tab" => crate::menus::list_tab(&json!({"lists": names, "id": v["list"]})),
         "area" => area_menu(f),
         "add" => return add_menu(f, sym),
+        // A search result's own menu (right click, long press).
+        "hit" => json!([{"id": "openHit", "label": w("openChart"), "icon": "chart"}, {"id": "compare", "label": w("compareWithChart"), "icon": "compare"}]),
         _ => json!([]),
     };
     json!({"items": items})

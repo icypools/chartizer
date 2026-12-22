@@ -52,7 +52,7 @@ enum CoreControl {
         if changing {
             let changes = r["changes"] as? [String: Any] ?? [:]
             // The themes before the picks among them.
-            if let t = changes["themes"] as? String, let l = try? JSONDecoder().decode([CustomTheme].self, from: Data(t.utf8)) { CustomThemes.shared.set(l) }
+            if let t = changes["themes"] as? String { CustomThemes.shared.set(t) }
             if let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] { store.take(b, a, changes: changes) }
             takeFiles(changes, into: store)
         }

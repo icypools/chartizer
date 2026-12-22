@@ -357,7 +357,8 @@ fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
 }
 
 fn show_toast(state: &Shared, ui: &Rc<Ui>, name: &str) {
-    let t = adw::Toast::builder().title(chartizer_core::words::named("changedByAgent", &name.replace('_', " "))).use_markup(false).button_label(crate::w("undo")).timeout(6).build();
+    let note = chartizer_core::words::agent_note(name);
+    let t = adw::Toast::builder().title(note["text"].as_str().unwrap_or("")).use_markup(false).button_label(crate::w("undo")).timeout(note["seconds"].as_u64().unwrap_or(0) as u32).build();
     let (state, ui2) = (state.clone(), ui.clone());
     t.connect_button_clicked(move |_| {
         agent_undo(&state, &ui2, json!({"command": "undo"}));

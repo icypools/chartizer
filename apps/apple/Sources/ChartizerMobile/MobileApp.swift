@@ -228,7 +228,6 @@ struct MobileWatchRow: View {
     let cell: QuoteCell
 
     var body: some View {
-        let q = cell.quote
         HStack(spacing: 10) {
             TickerLogo(symbol: symbol, size: 28)
                 .overlay(alignment: .leading) { FlagMarker(symbol: symbol, height: 22).offset(x: -8) }
@@ -420,17 +419,16 @@ struct ChartTab: View {
             Spacer()
             // The panels and the chart menu share one glass capsule, like a toolbar group.
             HStack(spacing: 16) {
-            if SymbolMap.has("curve", sym) {
-                Button { sheet = .curve } label: { Image(systemName: "chart.line.uptrend.xyaxis") }.accessibilityLabel(W("curve"))
-            }
-            if SymbolMap.has("options", sym) {
-                Button { sheet = .options } label: { OptionsChainIcon(size: 20) }.accessibilityLabel(W("options"))
-            }
-            if SymbolMap.has("financials", sym) {
-                Button { sheet = .financials } label: { Image(systemName: "doc.text.magnifyingglass") }.accessibilityLabel(W("financials"))
-            }
-            if SymbolMap.has("portfolio", sym) {
-                Button { sheet = .portfolio } label: { Image(systemName: "briefcase") }.accessibilityLabel(W("portfolio"))
+            ForEach(SymbolMap.panels(sym).filter { $0["onChart"] as? Bool == true }, id: \.panelID) { p in
+                Button { sheet = MobileSheet(rawValue: p.text("sheet")) } label: {
+                    switch p.text("id") {
+                    case "options": OptionsChainIcon(size: 20)
+                    case "curve": Image(systemName: "chart.line.uptrend.xyaxis")
+                    case "financials": Image(systemName: "doc.text.magnifyingglass")
+                    default: Image(systemName: "briefcase")
+                    }
+                }
+                .accessibilityLabel(p.text("label"))
             }
             Menu {
                 UndoRedoItems()
@@ -568,8 +566,9 @@ struct SearchTab: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button { store.searchForCompare = false; open(h.symbol) } label: { Label(W("openChart"), systemImage: "chart.xyaxis.line") }
-                            Button { compare(h.symbol) } label: { Label(W("compareWithChart"), systemImage: "plus.forwardslash.minus") }
+                            CoreMenuItems(items: store.listMenu("hit", ["symbol": h.symbol])) { id in
+                                if id == "compare" { compare(h.symbol) } else { store.searchForCompare = false; open(h.symbol) }
+                            }
                         }
                         .swipeActions(edge: .leading) {
                             Button { compare(h.symbol) } label: { Label(W("compare"), systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
@@ -703,7 +702,7 @@ struct MobileDrawingBar: View {
                             .foregroundStyle(store.locked ? Color.accentColor : .primary)
                     }
                     .accessibilityLabel(store.locked ? W("unlockChart") : W("lockChart"))
-                    Button(role: .destructive) { if let s = store.selectedSymbol { store.drawings[s] = [] } } label: {
+                    Button(role: .destructive) { store.edit(["cmd": "clearDrawings"]) } label: {
                         Image(systemName: "trash").frame(width: 36, height: 34)
                     }
                     .disabled((store.selectedSymbol.flatMap { store.drawings[$0] } ?? []).isEmpty)

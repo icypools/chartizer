@@ -122,6 +122,8 @@ struct CoreSettingsPage: View {
     @Binding var flashTicks: Bool
 
     var body: some View {
+        // The theme rows list the person's own themes too.
+        let _ = CustomThemes.shared.text
         let page = (CoreSettings.ui(appearance: store.appearance.rawValue)["pages"] as? [String: Any])?[section.rawValue] as? [String: Any] ?? [:]
         let rows = page["rows"] as? [[String: Any]] ?? []
         Section {
@@ -153,15 +155,8 @@ struct CoreSettingsPage: View {
             Toggle(isOn: toggle(key)) { label(r) }
                 .help(help)
         case "choice":
-            Picker(r["label"] as? String ?? "", selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
-                ForEach((r["choices"] as? [[String]]) ?? [], id: \.self) { c in
-                    if let m = AppearanceMode(rawValue: c[0]) { Text(c[1]).tag(m) }
-                }
-            }
-        case "theme":
-            let dark = r["dark"] as? Bool == true
-            Picker(r["label"] as? String ?? "", selection: dark ? $store.darkTheme : $store.lightTheme) {
-                ForEach(ChartTheme.all.filter { $0.dark == dark }) { Text($0.name).tag($0.id) }
+            Picker(r["label"] as? String ?? "", selection: choice(key)) {
+                ForEach((r["choices"] as? [[String]]) ?? [], id: \.self) { c in Text(c[1]).tag(c[0]) }
             }
             .disabled(r["enabled"] as? Bool == false)
         case "stepper":
@@ -173,6 +168,16 @@ struct CoreSettingsPage: View {
             TimeZoneSettingRow(label: r["label"] as? String ?? "")
         default:
             EmptyView()
+        }
+    }
+
+    private func choice(_ key: String) -> Binding<String> {
+        @Bindable var store = store
+        switch key {
+        case "appearance": return Binding(get: { store.appearance.rawValue }, set: { store.appearance = AppearanceMode(rawValue: $0) ?? .system })
+        case "lightTheme": return $store.lightTheme
+        case "darkTheme": return $store.darkTheme
+        default: return .constant("")
         }
     }
 

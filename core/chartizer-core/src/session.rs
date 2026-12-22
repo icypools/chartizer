@@ -357,10 +357,11 @@ impl Session {
 
     /// The pickers' choices: theme families, and time zones (Exchange, UTC, Local, recent ones, then all or a search).
     fn choices(&self, v: &Value) -> Value {
-        let fams: Vec<Value> = theme::all_families_json();
-        let themes: Vec<Value> = theme::all_themes().iter().map(|t| json!({"id": t.id, "name": t.name, "dark": t.dark, "background": t.background, "up": t.up_body, "down": t.down_body, "line": t.line, "custom": t.id.starts_with(theme::CUSTOM_PREFIX)})).collect();
+        let p = &self.prefs;
+        let mut out = theme::picker(&p.light_theme, &p.dark_theme, &self.chart.theme.id, &p.appearance);
         let zones = crate::timezones::picker(v["query"].as_str().unwrap_or(""), &self.prefs.time_zone_recents, &self.symbol);
-        json!({"families": fams, "themes": themes, "timeZones": zones, "appearances": crate::settings_ui::appearance_choices()})
+        out["timeZones"] = zones.into();
+        out
     }
 
     pub fn set_type(&mut self, t: ChartType) {

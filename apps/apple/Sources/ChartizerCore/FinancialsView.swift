@@ -56,7 +56,7 @@ struct FinancialsView: View {
     @StateVar private var none: (heading: String, reason: String)?
     /// The cached copy is showing while a fresh one loads (a small spinner by the title).
     @StateVar private var refreshing = false
-    /// The fresh copy hasn't arrived (or failed): every tab shows the cached one.
+    /// The kept copy is showing (the core's "stale"): every tab asks for it.
     @StateVar private var cached = false
     @StateVar private var tab = Self.word("tab")
 
@@ -97,8 +97,7 @@ struct FinancialsView: View {
                             MetricCard(symbol: symbol, tab: "eps", cached: cached)
                             MetricCard(symbol: symbol, tab: "revenue", cached: cached)
                         }
-                        // The statement has its own source line (SEC filings).
-                        if tab != "statements" { FinNote(data.string("source")) }
+                        if tabs.first(where: { $0[0] == tab })?.last == "source" { FinNote(data.string("source")) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.trailing, 4)
@@ -118,7 +117,7 @@ struct FinancialsView: View {
         // Fixed size: a flexible frame here made the sheet re-layout forever on empty content.
         .sheetSize(width: data == nil ? 520 : 920, height: data == nil ? 260 : 780)
         .task(id: symbol) {
-            // The copy kept from the last time shows at once; a failed refresh keeps it.
+            // The copy kept from the last time shows at once.
             let q = FinQuery(tab: "overview", width: 400, dark: scheme == .dark)
             var old = q
             old.cached = true
@@ -128,8 +127,8 @@ struct FinancialsView: View {
             refreshing = false
             if let fresh, fresh.string("none") == nil {
                 data = fresh
-                cached = false
-            } else if data == nil {
+                cached = fresh.bool("stale")
+            } else {
                 none = (fresh?.string("heading") ?? "", fresh?.string("none") ?? "")
             }
         }

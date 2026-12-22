@@ -54,22 +54,22 @@ fun FinancialsSheet(model: ChartModel, demo: Boolean, startTab: String?, startAn
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, startTab: String?, startAnnual: Boolean, switchTo: (String) -> Unit) {
-    // While a fresh copy loads (or when it failed) every tab shows the cached one.
+    // The kept copy is showing (the core's "stale"): every tab asks for it.
     var fromCache by remember { mutableStateOf(false) }
     val base = remember(fromCache) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", true).put("cached", fromCache) }
     // The tab asked for, else the one last used ("fin.tab").
-    val tabs = remember { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> t.getString(0) to t.getString(1) } } } }
+    val tabs = remember { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
     var tab by remember { mutableStateOf(finWords(startTab ?: model.rawPref("fin.tab") as? String).optString("tab")) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        // The copy kept from the last time shows at once, with a small spinner while the fresh one loads; a failed
-        // refresh keeps it.
-        val cached = if (demo) null else finView(base) { put("tab", "overview").put("w", 360).put("cached", true) }?.takeIf { !it.has("uncached") }
+        // The copy kept from the last time shows at once, with a small spinner while the fresh one loads.
+        val cached = finView(base) { put("tab", "overview").put("w", 360).put("cached", true) }?.takeIf { !it.has("uncached") }
         if (cached != null) { overview = cached; fromCache = true; refreshing = true }
         val fresh = finView(base) { put("tab", "overview").put("w", 360).put("cached", false) }
         refreshing = false
-        if (cached == null || (fresh != null && !fresh.has("error"))) { overview = fresh; fromCache = false }
+        overview = fresh
+        fromCache = fresh?.optBoolean("stale") == true
     }
     run {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f)) {
@@ -92,7 +92,7 @@ private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, sta
                 else -> {
                     // Five tabs with the phone's short names; scrollable so none is cut off on a narrow screen.
                     PrimaryScrollableTabRow(selectedTabIndex = maxOf(0, tabs.indexOfFirst { it.first == tab }), edgePadding = 0.dp) {
-                        tabs.forEach { (id, t) -> Tab(selected = tab == id, onClick = { tab = id; model.setRawPref("fin.tab", id) }, text = { Text(t, maxLines = 1) }) }
+                        tabs.forEach { (id, t, _) -> Tab(selected = tab == id, onClick = { tab = id; model.setRawPref("fin.tab", id) }, text = { Text(t, maxLines = 1) }) }
                     }
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -106,7 +106,7 @@ private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, sta
                                 MetricCard(base, "revenue", startAnnual)
                             }
                         }
-                        if (tab != "statements") Text(ov.optString("source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (tabs.any { it.first == tab && it.third == "source" }) Text(ov.optString("source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

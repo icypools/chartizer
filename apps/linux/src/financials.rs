@@ -28,7 +28,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
 /// The same, on a tab ("overview", "earnings", "estimates", "dividends", "statements"; AI control's open_panel `tab`).
 pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
     let symbol = state.borrow().s.symbol.clone();
-    let win = crate::panel_dialog(ui, &format!("{} · {}", display(&symbol), w("title")), 920, 780);
+    let win = crate::panel_dialog(ui, &fin_view::window_title(None, &symbol), 920, 780);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     let switcher = adw::ViewSwitcher::builder().stack(&adw::ViewStack::new()).policy(adw::ViewSwitcherPolicy::Wide).build();
@@ -54,57 +54,42 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, tab: Option<String>) {
     win.present(Some(&ui.window));
     let demo = env("CHARTIZER_DEMO").is_some();
     let dark = adw::StyleManager::default().is_dark();
-    // While a fresh copy loads: a small spinner in the header (the cached copy is already showing) or the big one.
+    // While a fresh copy loads: a small spinner in the header (the copy kept from the last time is already showing) or
+    // the big one.
     let refreshing = gtk::Spinner::builder().spinning(true).tooltip_text(w("refreshing")).visible(false).build();
     header.pack_end(&refreshing);
     glib::spawn_future_local(async move {
-        // The copy kept from the last time, shown at once (no network).
-        let s1 = symbol.clone();
-        let cached = if demo { None } else { crate::ci::blocking(move || chartizer_data::financials_cached(&s1).map(|(f, _)| (f, chartizer_data::dividends_cached(&s1).unwrap_or_default()))).await.ok().flatten() };
-        let shown = cached.is_some();
-        if let Some((f, divs)) = cached {
-            fill(&win, &tb, &switcher, f, divs, dark, tab.as_deref());
+        let get = |cached: bool| {
+            let symbol = symbol.clone();
+            crate::ci::blocking(move || chartizer_ffi::fin_data(&symbol, demo, cached, true))
+        };
+        if let Ok(Some(Ok(d))) = get(true).await {
+            fill(&win, &tb, &switcher, &symbol, d, dark, tab.as_deref());
             refreshing.set_visible(true);
         }
-        let s2 = symbol.clone();
-        let res = crate::ci::blocking(move || {
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            if demo {
-                Ok((fin_view::demo(now), fin_view::demo_dividends(now)))
-            } else {
-                let s3 = s2.clone();
-                let divs = std::thread::spawn(move || chartizer_data::dividends(&s3));
-                let f = chartizer_data::financials(&s2).map_err(|e| e.to_string());
-                f.map(|f| (f, divs.join().unwrap_or_default()))
-            }
-        })
-        .await;
+        let res = get(false).await;
         refreshing.set_visible(false);
         match res {
-            Ok(Ok((f, divs))) => fill(&win, &tb, &switcher, f, divs, dark, tab.as_deref()),
-            // A failed refresh keeps the cached copy.
-            Ok(Err(_)) if shown => {}
-            Ok(Err(e)) => {
+            Ok(Some(Ok(d))) => fill(&win, &tb, &switcher, &symbol, d, dark, tab.as_deref()),
+            Ok(Some(Err(e))) => {
                 let page = adw::StatusPage::builder().icon_name("x-office-spreadsheet-symbolic").title(fin_view::none_for(&symbol)).description(glib::markup_escape_text(&e).to_string()).build();
                 tb.set_content(Some(&page));
             }
-            Err(_) => {}
+            _ => {}
         }
     });
 }
 
 /// Shows the financials' tabs (again, with fresher data: the tab in view stays; else `tab`, as AI control asked).
-fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, f: Financials, (divs, splits): (Vec<ChartEvent>, Vec<Split>), dark: bool, tab: Option<&str>) {
-    if let Some(n) = &f.name {
-        win.set_title(&format!("{n} · {}", w("title")));
-    }
+fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, symbol: &str, d: chartizer_ffi::FinData, dark: bool, tab: Option<&str>) {
+    win.set_title(&fin_view::window_title(d.fin.name.as_deref(), symbol));
     let was = switcher.stack().and_then(|s| s.visible_child_name()).filter(|_| tb.content().is_some_and(|c| c.is::<adw::ViewStack>()));
     let stack = adw::ViewStack::new();
-    let f = Rc::new(f);
+    let f = Rc::new(d.fin);
     // The tab in view, the one asked for, else the one last used ("fin.tab").
     let saved = crate::prefs::value("fin.tab").as_str().map(String::from);
     let words = fin_view::words(false, was.as_deref().or(tab).map(String::from).or(env("CHARTIZER_FIN_TAB")).or(saved).as_deref());
-    let data = Rc::new((divs, splits));
+    let data = Rc::new((d.dividends, d.splits));
     for t in words["tabs"].as_array().into_iter().flatten() {
         let (id, name) = (t[0].as_str().unwrap_or(""), t[1].as_str().unwrap_or(""));
         let (page, icon) = match id {
@@ -114,8 +99,7 @@ fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, 
             "statements" => (statements(&f), "view-list-symbolic"),
             _ => (earnings(&f, dark), "view-paged-symbolic"),
         };
-        // The statement has its own source line (SEC filings).
-        if id != "statements" {
+        if t[2] == "source" {
             page.append(&caption(fin_view::source_note(&f)));
         }
         stack.add_titled_with_icon(&scrolled(&page), Some(id), name, icon);
@@ -489,10 +473,10 @@ fn estimates(f: &Rc<Financials>, dark: bool) -> gtk::Box {
 }
 
 /// Dividends: yield, annual amount, payout ratio and the next dates; dividends per share by quarter or year (adjusted
-/// to today's shares or as paid); the last eight payments, specials marked.
+/// to today's shares or as paid); the recent payments, specials marked.
 fn dividends(f: &Rc<Financials>, data: Rc<(Vec<ChartEvent>, Vec<Split>)>, dark: bool) -> gtk::Box {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 18);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let now = chartizer_data::net::now();
     let v = fin_view::dividends_parts(f, &data.0, &data.1, false, 0, 0, 10, 600.0, dark, None, now).0;
     if let Some(e) = v["empty"].as_str() {
         root.append(&adw::StatusPage::builder().icon_name("x-office-calendar-symbolic").title(e).build());
