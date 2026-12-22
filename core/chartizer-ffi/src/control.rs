@@ -33,12 +33,12 @@ use std::sync::Mutex;
 
 mod cells;
 mod lists;
-mod mac_data;
+mod routed;
+mod profile;
 mod portfolios;
 mod saved_layouts;
-mod mac_themes;
-mod mac_settings;
-mod mac_state;
+mod themes;
+mod state;
 mod more;
 mod screens;
 mod shared;
@@ -263,6 +263,8 @@ pub fn socket_path() -> std::path::PathBuf {
 
 // MARK: - Undo
 
+/// The undo tools, which a shell with its own snapshots runs on the edit history (`shellHistory`).
+const HISTORY: [&str; 3] = ["undo", "undo_edit", "redo_edit"];
 static UNDO: Mutex<Vec<more::Snap>> = Mutex::new(Vec::new());
 const UNDO_DEPTH: usize = 50;
 /// Steps that fell off the bottom of the stack.
@@ -489,22 +491,17 @@ fn iso(t: f64) -> String {
 /// exchange zone, the zones picked lately, whether the device's times show in a second row, and the device's zone.
 /// `p`: the settings; `zone`, `exchange`: the zone the setting means and the symbol's exchange zone as the shell resolves
 /// them (the Mac's index feed picks), when it says.
-fn time_zone_info(s: &Session, p: &chartizer_core::prefs::Prefs, zone: Option<chrono_tz::Tz>, exchange: Option<chrono_tz::Tz>) -> Value {
+fn time_zone_info(s: &Session) -> Value {
     use chartizer_core::timezones as tz;
     let t = now();
-    let (z, local) = (zone.unwrap_or(s.chart.tz), tz::local_zone());
-    let ex = exchange.unwrap_or_else(|| tz::exchange_zone(&s.symbol));
+    let (p, z, local) = (&s.prefs, s.chart.tz, tz::local_zone());
+    let ex = tz::exchange_zone(&s.symbol);
     json!({
         "setting": p.time_zone, "zone": if z.name() == "UTC" { "GMT" } else { z.name() }, "offset": tz::offset(z, t),
         "title": tz::title_with(&p.time_zone, z.name(), tz::seconds_from_gmt(z, t) as i64),
         "exchange_zone": ex.name(), "recents": p.time_zone_recents, "show_local": p.show_local_time,
         "local_zone": local.name(), "local_abbreviation": tz::abbr(local, t), "zone_abbreviation": tz::abbr(z, t),
     })
-}
-
-/// A zone a shell puts in a request's state (`exchangeZone`, `zone`).
-fn state_zone(state: &Value, key: &str) -> Option<chrono_tz::Tz> {
-    state[key].as_str().and_then(|z| z.parse().ok())
 }
 
 fn now() -> f64 {
@@ -549,11 +546,11 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         return json!({"ok": false, "error": format!("Unknown command {name}")});
     };
     if req["check"].as_bool() == Some(true) {
-        // Only the parameter check, for a command the shell runs itself with its own rules (the Mac's window,
-        // panel and broker commands).
-        return match more::unknown_args(&c, args).map(|_| args.clone()) {
-            Ok(a) => json!({"ok": true, "args": a, "kind": c.kind.name(), "mutates": c.mutates}),
-            Err(e) => json!({"ok": false, "error": e, "mutates": false, "changes": {}}),
+        // Only the parameter check and who runs the command, for a shell that keeps its own undo snapshots (the Mac).
+        let checked = if c.kind == Kind::Shell { validate(&name, args) } else { more::unknown_args(&c, args).map(|_| args.clone()) };
+        return match checked {
+            Ok(a) => json!({"ok": true, "args": a, "kind": if HISTORY.contains(&name.as_str()) { "history" } else { c.kind.name() }, "mutates": c.mutates}),
+            Err(e) => json!({"ok": false, "error": e, "kind": c.kind.name(), "mutates": false, "changes": {}}),
         };
     }
     if c.kind == Kind::Shell {
@@ -566,7 +563,7 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
     if let Err(e) = more::check_args(&c, args, &req["state"]) {
         return json!({"ok": false, "error": e, "mutates": false, "changes": {}});
     }
-    if matches!(name.as_str(), "undo" | "undo_edit" | "redo_edit") && state["shellHistory"].as_bool() == Some(true) {
+    if HISTORY.contains(&name.as_str()) && state["shellHistory"].as_bool() == Some(true) {
         // The shell's own history (the Mac's Store): the core keeps its snapshots and hands back the one to restore.
         let mut ctx = Ctx { s, state, changes: Map::new(), demo: false };
         let mut out = match more::shell_step(&mut ctx, &name) {
@@ -577,7 +574,7 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         out["changes"] = Value::Object(ctx.changes);
         return out;
     }
-    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !mac_themes::handles(&name, state) && !portfolios::handles(&name) && !mac_settings::handles(&name, state) && !mac_data::handles(&name, state) {
+    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !portfolios::handles(&name) {
         return json!({"ok": false, "error": format!("{name} needs the chart")});
     }
     if let (Kind::Data, Some(p)) = (c.kind, state["prefsFile"].as_str()) {
@@ -712,23 +709,14 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if let Some(r) = saved_layouts::run(ctx, name, a) {
         return r;
     }
-    if let Some(r) = mac_data::run(ctx, name, a) {
-        return r;
-    }
-    if let Some(r) = mac_themes::run(ctx, name, a) {
+    if let Some(r) = themes::run(ctx, name, a) {
         return r;
     }
     if let Some(r) = portfolios::run(ctx, name, a) {
         return r;
     }
-    if let Some(r) = mac_settings::run(ctx, name, a) {
-        return r;
-    }
-    if let Some(r) = mac_state::run(ctx, name, a) {
-        return r;
-    }
     match name {
-        "get_state" => get_state(ctx),
+        "get_state" => state::get(ctx),
         "search" | "get_quotes" | "get_bars" | "get_events" | "get_financials" | "get_estimates" | "get_futures_curve" => data(ctx, name, a),
         "get_option_expiries" | "get_option_chain" | "get_greeks" | "list_strategy_presets" => options(ctx, name, a),
         "list_indicator_types" => Ok(Value::Array(
@@ -1181,89 +1169,18 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(json!({"magnet_mode": on}))
         }
         "get_time_zone" => {
-            // A shell that keeps its own settings (the Mac's Store) says them in the request: its prefs.json and the
-            // zones it resolves; the session it mirrors into can be a frame behind.
-            let (ex, zone) = (state_zone(ctx.state, "exchangeZone"), state_zone(ctx.state, "zone"));
-            let prefs = ctx.state["prefsFile"].is_string().then(|| {
-                let mut p = chartizer_core::prefs::Prefs::default();
-                p.apply(&Value::Object(more::prefs_map(ctx)));
-                p
-            });
-            let s = ctx.s()?;
-            let p = prefs.unwrap_or_else(|| s.prefs.clone());
-            Ok(time_zone_info(s, &p, zone, ex))
+            Ok(time_zone_info(ctx.s()?))
         }
         "set_time_zone" => {
             if let Some(v) = a.bool("show_local") {
                 ctx.s()?.apply_prefs(&json!({"chart.showLocalTime": v}));
                 ctx.prefs_changed();
             }
-            let ex = state_zone(ctx.state, "exchangeZone");
-            let Some(z) = a.str("zone") else {
-                let s = ctx.s()?;
-                return Ok(time_zone_info(s, &s.prefs.clone(), None, ex));
-            };
-            let z = match z.trim().to_lowercase().as_str() {
-                "exchange" | "utc" | "local" => z.trim().to_lowercase(),
-                _ => z.trim().to_string(),
-            };
-            if !chartizer_core::timezones::is_valid(&z) {
-                return Err(format!("Unknown time zone {z}: use exchange, utc, local or an IANA id like Europe/London"));
-            }
+            let Some(z) = a.str("zone") else { return Ok(time_zone_info(ctx.s()?)) };
+            let z = chartizer_core::timezones::setting(&z).ok_or_else(|| format!("Unknown time zone {}: use exchange, utc, local or an IANA id like Europe/London", z.trim()))?;
             let s = ctx.s()?;
             s.command(&json!({"cmd": "applyPrefs", "prefs": {"chart.timeZone": z}}));
-            let r = time_zone_info(s, &s.prefs.clone(), None, ex);
-            ctx.prefs_changed();
-            ctx.chart_changed();
-            Ok(r)
-        }
-        "list_themes" => Ok(json!({
-            "themes": theme::builtin().iter().map(|t| json!({"id": t.id, "name": t.name, "dark": t.dark})).collect::<Vec<_>>(),
-            "families": theme::families().iter().map(|f| json!({"id": f.id, "name": f.name, "light": f.light, "dark": f.dark})).collect::<Vec<_>>(),
-        })),
-        "get_appearance" => Ok(appearance(ctx.s()?)),
-        "set_appearance" => {
-            let mut p = json!({});
-            if let Some(m) = a.str("mode") {
-                if !["system", "light", "dark"].contains(&m.as_str()) {
-                    return Err(format!("mode: system, light or dark, not {m}"));
-                }
-                p["appearance"] = json!(m);
-            }
-            for (k, key, dark) in [("light_theme", "lightTheme", false), ("dark_theme", "darkTheme", true)] {
-                if let Some(t) = a.str(k) {
-                    check_theme(&t, dark)?;
-                    p[key] = json!(t);
-                }
-            }
-            let s = ctx.s()?;
-            s.apply_prefs(&p);
-            let r = appearance(s);
-            ctx.prefs_changed();
-            ctx.chart_changed();
-            Ok(r)
-        }
-        "set_theme" => {
-            let reset = a.bool("reset_colors") == Some(true);
-            if reset {
-                ctx.s()?.reset_colors();
-                ctx.chart_changed();
-            }
-            let Some(t) = a.str("theme") else { return Ok(appearance(ctx.s()?)) };
-            let fam = theme::families().iter().find(|f| f.id == t || f.light == t || f.dark == t);
-            let p = if let Some(v) = a.str("variant") {
-                let f = fam.ok_or_else(|| format!("Unknown theme {t}"))?;
-                if v == "dark" { json!({"darkTheme": f.dark}) } else { json!({"lightTheme": f.light}) }
-            } else if let Some(f) = theme::families().iter().find(|f| f.id == t || f.name.eq_ignore_ascii_case(&t)) {
-                json!({"lightTheme": f.light, "darkTheme": f.dark})
-            } else if let Some(th) = theme::builtin().iter().find(|x| x.id == t || x.name.eq_ignore_ascii_case(&t)) {
-                if th.dark { json!({"darkTheme": th.id}) } else { json!({"lightTheme": th.id}) }
-            } else {
-                return Err(format!("No theme {t} (see list_themes)"));
-            };
-            let s = ctx.s()?;
-            s.apply_prefs(&p);
-            let r = appearance(s);
+            let r = time_zone_info(s);
             ctx.prefs_changed();
             ctx.chart_changed();
             Ok(r)
@@ -1288,13 +1205,14 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             if let Some(f) = a.0["favorite_timeframes"].as_array() {
                 p["tf.favorites"] = json!(f.iter().filter_map(|x| x.as_str().and_then(Interval::typed)).map(|i| i.name()).collect::<Vec<_>>());
             }
-            // The drawing-tools strip is the shell's (settings.json's toolRailCollapsed).
-            if let Some(v) = a.bool("drawing_tools_folded") {
-                ctx.changes.insert("toolRailCollapsed".into(), json!(v));
-            }
-            // The legend's indicator rows are the Mac's and the iPhone's (the other shells' legend is one line).
-            if let Some(v) = a.bool("legend_folded") {
-                ctx.changes.insert("legendFolded".into(), json!(v));
+            // The folded strip and legend rows: prefs.json's, no chart's.
+            let folds: Map<String, Value> = [("drawing_tools_folded", "draw.railCollapsed"), ("legend_folded", "chart.legendFolded")]
+                .iter()
+                .filter_map(|(k, key)| Some((key.to_string(), json!(a.bool(k)?))))
+                .collect();
+            if !folds.is_empty() {
+                let text = chartizer_core::prefs::edit(&more::prefs_text(ctx), &Value::Object(folds));
+                more::set_prefs_text(ctx, text);
             }
             let s = ctx.s()?;
             if p.as_object().is_some_and(|o| !o.is_empty()) {
@@ -1347,17 +1265,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             Ok(describe(&sym))
         }
         "get_net_volume" => {
-            // A shell routing through the core (the Mac) gets its own answer's shape and checks (mac_data.rs).
-            let mac = ctx.state["route"].is_object();
-            if mac {
-                mac_data::check_nv_options(a)?;
-            }
-            let mut sym = ctx.symbol(a);
-            if mac {
-                sym = mac_data::portfolio_symbol(ctx, &sym).unwrap_or(sym);
-            }
+            routed::check_nv_options(a)?;
+            let sym = ctx.symbol(a);
+            let sym = routed::portfolio_symbol(ctx, &sym).unwrap_or(sym);
             let iv = match a.str("timeframe") {
-                Some(t) if mac => Interval::from_name(&t).unwrap_or_else(|| ctx.interval()),
                 Some(t) => Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?,
                 None => ctx.interval(),
             };
@@ -1379,7 +1290,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     d.gross.insert(t, x);
                 }
                 d
-            } else if let Some(r) = mac_data::routed(ctx) {
+            } else if let Some(r) = routed::routed(ctx) {
                 let d = chartizer_data::extras::net_volume_with(&sym, iv, &o, &|s, i| r.bars(s, i), r.tz);
                 r.finish(ctx);
                 d
@@ -1390,27 +1301,8 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let mut times: Vec<u64> = d.gross.keys().copied().collect();
             times.sort_by(|x, y| f64::from_bits(*x).total_cmp(&f64::from_bits(*y)));
             let times = &times[times.len().saturating_sub(n)..];
-            let r1 = |v: f64| (v * 10.0).round() / 10.0;
-            let note = d.note();
-            if mac {
-                return Ok(mac_data::net_volume_answer(&sym, iv, &d, times));
-            }
-            Ok(json!({
-                "symbol": sym,
-                "timeframe": iv.name(),
-                "options": o.to_json(),
-                "bars": times.iter().map(|t| json!({
-                    "time": iso(f64::from_bits(*t)),
-                    "net": r1(d.net.get(t).copied().unwrap_or(0.0)),
-                    "gross": r1(d.gross.get(t).copied().unwrap_or(0.0)),
-                    "by_holding": d.holdings.iter().map(|(n, s)| (n.clone(), json!(r1(s.get(t).copied().unwrap_or(0.0))))).collect::<Map<_, _>>(),
-                })).collect::<Vec<_>>(),
-                "venues": d.to_json()["venues"].clone(),
-                "note": note.as_ref().map(|x| x.0.clone()),
-                "detail": note.map(|x| x.1),
-            }))
+            Ok(routed::net_volume_answer(&sym, iv, &o, &d, times))
         }
-        "get_theme" | "create_theme" | "update_theme" | "delete_theme" | "export_theme" | "import_theme" => theme_cmd(ctx, name, a),
         "sync_status" | "sync_now" | "set_sync_enabled" => sync_cmd(ctx, name, a),
         other => more::exec_more(ctx, other, a).unwrap_or_else(|| Err(format!("{other} isn't available here"))),
     }
@@ -1424,19 +1316,6 @@ fn zoom_json(s: &Session) -> Value {
 fn toggles(s: &Session) -> Value {
     let o = s.chart.options;
     json!({"log": o.log, "percent": o.percent, "invert": o.inverted, "auto": o.auto_scale, "eth": s.prefs.extended_hours, "locked": s.locked})
-}
-
-fn appearance(s: &Session) -> Value {
-    json!({"mode": s.prefs.appearance, "light_theme": s.prefs.light_theme, "dark_theme": s.prefs.dark_theme, "dark": s.is_dark(), "theme": s.chart.theme.id})
-}
-
-fn check_theme(id: &str, dark: bool) -> Result<(), String> {
-    match theme::builtin().iter().find(|t| t.id == id) {
-        Some(t) if t.dark == dark => Ok(()),
-        Some(_) => Err(format!("{id} is a {} theme", if dark { "light" } else { "dark" })),
-        None if id.starts_with(theme::CUSTOM_PREFIX) => Ok(()),
-        None => Err(format!("No theme {id} (see list_themes)")),
-    }
 }
 
 fn find_study(s: &Session, key: &str) -> Result<String, String> {
@@ -1517,36 +1396,6 @@ fn drawing_info(d: &Drawing) -> Value {
     json!({"id": d.id, "tool": d.tool.name(), "points": pts, "color": d.color})
 }
 
-fn get_state(ctx: &mut Ctx) -> R {
-    let lists = ctx.lists();
-    let layouts = ctx.layouts().menu();
-    let pf = chartizer_core::portfolios::PortfoliosFile::parse(&ctx.portfolios_text());
-    let s = ctx.s()?;
-    s.sync_drawings();
-    let cur_layout = layouts["layouts"].as_array().and_then(|a| a.iter().find(|l| l["id"] == layouts["current"]).map(|l| l["name"].clone())).unwrap_or(Value::Null);
-    Ok(json!({
-        "symbol": s.symbol,
-        "timeframe": s.interval.name(),
-        "chart_type": s.chart.style.kind.name(),
-        "chart_style": serde_json::to_value(&s.chart.style).unwrap_or(Value::Null),
-        "bars": s.chart.bars.len(),
-        "last_close": s.chart.bars.last().map(|b| b.close),
-        "extended_price": s.extended_json(),
-        "indicators": s.studies_json(),
-        "moving_averages": s.averages_json(),
-        "volume": s.volume,
-        "compares": s.compare_symbols,
-        "drawings": s.chart.drawings.len(),
-        "toggles": toggles(s),
-        "zoom": zoom_json(s),
-        "time_zone": {"zone": s.prefs.time_zone, "title": chartizer_core::timezones::title(&s.prefs.time_zone, &s.symbol)},
-        "appearance": appearance(s),
-        "layout": cur_layout,
-        "watchlist": {"shown": lists.current().name, "lists": lists.watchlists.iter().map(|w| w.name.clone()).collect::<Vec<_>>(), "symbols": lists.current().symbols},
-        "portfolios": pf.portfolios.iter().map(|p| p.symbol()).collect::<Vec<_>>(),
-    }))
-}
-
 fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let sym = ctx.symbol(a);
     let demo = ctx.demo;
@@ -1566,7 +1415,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     let (p, c) = (b[1].close, b[0].close);
                     m.insert(s.clone(), json!({"price": p, "previous_close": c, "change": p - c, "change_percent": (p / c - 1.0) * 100.0}));
                 }
-            } else if let Some(r) = mac_data::routed(ctx) {
+            } else if let Some(r) = routed::routed(ctx) {
                 // The shell's routing (the Mac): its symbols as given, as its quotes answer them.
                 let given: Vec<String> = a.0["symbols"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(str::to_string)).collect();
                 for (k, q) in r.quotes(&given) {
@@ -1588,7 +1437,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             let n = a.f64("count").unwrap_or(200.0).clamp(1.0, 5000.0) as usize;
             let bars = if demo {
                 session::demo_bars(600, 42, iv)
-            } else if let Some(r) = mac_data::routed(ctx) {
+            } else if let Some(r) = routed::routed(ctx) {
                 let b = r.bars(&sym, iv);
                 r.finish(ctx);
                 b.map_err(|e| e.to_string())?
@@ -1887,8 +1736,7 @@ mod tests {
         let st = go(&mut s, &state, "get_state", json!({}));
         assert_eq!(st["result"]["symbol"], "AAPL");
         assert_eq!(st["result"]["timeframe"], "D");
-        assert_eq!(st["result"]["watchlist"]["symbols"].as_array().unwrap().iter().filter(|x| *x == "INTC").count(), 1);
-        assert_eq!(st["result"]["portfolios"], json!(["PF:AGENT_MIX"]));
+        assert_eq!((st["result"]["theme"].clone(), st["result"]["appearance"].clone()), (json!("paper-dark"), json!("dark")), "{st}");
 
         // Undo walks back, files included.
         let u = go(&mut s, &state, "undo", json!({}));
@@ -2000,50 +1848,7 @@ fn chart_extra(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             ctx.chart_changed();
             Ok(json!({"key": k, "visible": v}))
         }
-        "get_volume_profile" => {
-            let s = ctx.s()?;
-            let id = find_study(s, &a.need("id")?)?;
-            let kind = s.studies.iter().find(|x| x.id == id).map(|x| x.study.kind);
-            if !matches!(kind, Some(StudyKind::VpFixed | StudyKind::VpVisible)) {
-                return Err(format!("{} is not a volume profile", kind.map(|k| k.name()).unwrap_or("?")));
-            }
-            if s.chart.bars.is_empty() {
-                return Err("No bars on the chart yet".into());
-            }
-            let mut v = s.volume_profile_json(Some(&id));
-            let mut one = v.as_array_mut().and_then(|x| x.pop()).unwrap_or(Value::Null);
-            // Visible range between from and to (default: the last 150 bars), as the Mac reads it.
-            if kind == Some(StudyKind::VpVisible) && (a.str("from").is_some() || a.str("to").is_some()) {
-                let rec = s.studies.iter().find(|x| x.id == id).unwrap();
-                let (rows, va) = (rec.study.p(0) as i64, rec.study.p(1));
-                let bars = &s.chart.bars;
-                let from = a.str("from").and_then(|f| parse_time(&json!(f))).unwrap_or(bars[bars.len().saturating_sub(150)].time);
-                let to = a.str("to").and_then(|t| parse_time(&json!(t)));
-                one["profiles"] = json!(chartizer_core::volume_profile::build(bars, rows, va, Some(from), to)
-                    .map(|p| vec![json!({"start": p.start, "end": p.end, "poc": p.poc_price(), "vah": p.vah(), "val": p.val(), "high": p.high(), "low": p.lo, "volume": p.total(),
-                        "rows": p.rows.iter().enumerate().map(|(k, r)| json!({"from": p.price(k as f64), "to": p.price(k as f64 + 1.0), "up": r.up, "down": r.down})).collect::<Vec<_>>()})])
-                    .unwrap_or_default());
-            }
-            let count = a.f64("count").map(|c| c.max(1.0) as usize).unwrap_or(1);
-            let rows = a.bool("rows").unwrap_or(true);
-            if let Some(ps) = one["profiles"].as_array_mut() {
-                let keep = ps.len().saturating_sub(count);
-                ps.drain(..keep);
-                for p in ps.iter_mut() {
-                    for k in ["start", "end"] {
-                        if let Some(t) = p[k].as_f64() {
-                            p[k] = json!(iso(t));
-                        }
-                    }
-                    if !rows {
-                        if let Some(o) = p.as_object_mut() {
-                            o.remove("rows");
-                        }
-                    }
-                }
-            }
-            Ok(one)
-        }
+        "get_volume_profile" => profile::get(ctx, a),
         _ => Err(format!("Unknown command {name}")),
     }
 }
@@ -2086,100 +1891,6 @@ fn describe(sym: &str) -> Value {
     out
 }
 
-// MARK: - Custom themes
-
-fn theme_info(t: &chartizer_core::theme::CustomTheme) -> Value {
-    json!({"id": t.id, "name": t.name, "light": t.light.colors(), "dark": t.dark.colors(), "monospaced": t.light.monospaced})
-}
-
-fn theme_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    use chartizer_core::theme::{custom, edit_custom};
-    let find = |a: &Args| -> Result<String, String> {
-        let k = a.need("theme")?;
-        custom().theme(&k).map(|t| t.id.clone()).ok_or_else(|| format!("No custom theme {k}; list_themes shows them (custom: true)"))
-    };
-    let colors = |v: &Value| v.as_object().cloned().unwrap_or_default();
-    let r = match name {
-        "get_theme" => return Ok(theme_info(custom().theme(&find(a)?).ok_or("No such theme")?)),
-        "export_theme" => return custom().export(&find(a)?).map(Value::String).ok_or_else(|| "No such theme".into()),
-        "create_theme" => {
-            let from = a.str("from").unwrap_or_else(|| {
-                let s = ctx.s.as_ref().map(|s| s.prefs.light_theme.clone()).unwrap_or_default();
-                theme::families().iter().find(|f| f.light == s).map(|f| f.id.clone()).unwrap_or_else(|| "paper".into())
-            });
-            let t = edit_custom(|c| c.create(&a.str("name").unwrap_or_else(|| "My Theme".into()), &from));
-            let mut ignored = vec![];
-            for (dark, k) in [(false, "light"), (true, "dark")] {
-                let m = colors(&a.0[k]);
-                if !m.is_empty() {
-                    if let Err(e) = edit_custom(|c| c.set_colors(&t.id, dark, &m)) {
-                        ignored.push(e);
-                    }
-                }
-            }
-            let t = custom().theme(&t.id).cloned().ok_or("Theme lost")?;
-            pick_theme(ctx, &t)?;
-            let mut out = theme_info(&t);
-            if !ignored.is_empty() {
-                out["ignored"] = json!(ignored);
-            }
-            out
-        }
-        "update_theme" => {
-            let id = find(a)?;
-            if let Some(n) = a.str("name").filter(|n| !n.trim().is_empty()) {
-                edit_custom(|c| c.rename(&id, &n));
-            }
-            let mut ignored = vec![];
-            for (dark, k) in [(false, "light"), (true, "dark")] {
-                let m = colors(&a.0[k]);
-                if !m.is_empty() {
-                    if let Err(e) = edit_custom(|c| c.set_colors(&id, dark, &m)) {
-                        ignored.push(e);
-                    }
-                }
-            }
-            if let Some(m) = a.bool("monospaced") {
-                edit_custom(|c| {
-                    c.set_monospaced(&id, false, m);
-                    c.set_monospaced(&id, true, m)
-                });
-            }
-            let mut out = theme_info(custom().theme(&id).ok_or("No such theme")?);
-            if !ignored.is_empty() {
-                out["ignored"] = json!(ignored);
-            }
-            out
-        }
-        "delete_theme" => {
-            let id = find(a)?;
-            edit_custom(|c| c.delete(&id));
-            json!(theme::all_families_json().iter().filter_map(|f| f["name"].as_str().map(str::to_string)).collect::<Vec<_>>())
-        }
-        "import_theme" => {
-            let t = edit_custom(|c| c.import(&a.need("json")?))?;
-            pick_theme(ctx, &t)?;
-            theme_info(&t)
-        }
-        _ => return Err(format!("Unknown command {name}")),
-    };
-    // The chart re-reads its theme (a deleted one falls back to Paper); the shell saves themes.json.
-    if let Ok(s) = ctx.s() {
-        s.apply_prefs(&json!({}));
-    }
-    ctx.changes.insert("themes".into(), json!(custom().to_json()));
-    ctx.prefs_changed();
-    ctx.chart_changed();
-    Ok(r)
-}
-
-/// Uses a custom theme for both modes (as picking its family in the style settings).
-fn pick_theme(ctx: &mut Ctx, t: &chartizer_core::theme::CustomTheme) -> Result<(), String> {
-    let s = ctx.s()?;
-    s.apply_prefs(&json!({"lightTheme": t.light.id, "darkTheme": t.dark.id}));
-    Ok(())
-}
-
 // MARK: - Sync
 
 fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
@@ -2195,7 +1906,7 @@ fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "sync_now" => {
             let st = crate::sync_call::call(&json!({"fn": "syncStatus", "localDir": dir}));
             if st["enabled"] != json!(true) {
-                return Err("Sync is off (set_sync_enabled)".into());
+                return Err(chartizer_core::words::w("syncIsOff").into());
             }
             if st["folder"].is_null() {
                 return Err("No sync folder picked yet (Settings > Sync)".into());

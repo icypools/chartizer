@@ -1,7 +1,5 @@
-//! The commands the Mac app had before the core did (Control.swift, OptionsCommands.swift, PortfolioCommands.swift,
-//! SettingsCommands.swift): same names, parameters, descriptions and answers. Their registry entries are written from
-//! core/chartizer-ffi/tests/fixtures/swift-tools.json (the Swift list, recorded by ControlToolsTests), which the
-//! `swift_parity` test compares with.
+//! The commands on settings, data sources, options, screens, files and the edit history. The `swift_parity` test
+//! compares the registry with core/chartizer-ffi/tests/fixtures/swift-tools.json (recorded by ControlToolsTests).
 //!
 //! What they keep beside the chart:
 //! - prefs.json (`state.prefsFile`, else `<localDir>/prefs.json`, else memory): the visual order (`chart.layers`),
@@ -843,7 +841,7 @@ pub(super) fn layers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
 
 // MARK: - Watchlist sections
 
-// MARK: - Settings (SettingsCommands.swift)
+// MARK: - Settings
 
 pub(super) fn truthy(a: &Args) -> Result<bool, String> {
     if let Some(Value::Bool(b)) = a.0.get("value") {
@@ -873,7 +871,7 @@ pub(super) fn broker_ids(names: &[String]) -> Result<Vec<chartizer_data::broker:
 
 /// (section, key, summary, settable)
 pub(super) fn entries() -> Vec<(&'static str, &'static str, String, bool)> {
-    let themes = |dark: bool| theme::builtin().iter().filter(|t| t.dark == dark).map(|t| t.id.clone()).collect::<Vec<_>>().join(", ");
+    let themes = |dark: bool| theme::all_themes().into_iter().filter(|t| t.dark == dark).map(|t| t.id).collect::<Vec<_>>().join(", ");
     vec![
         ("general", "flash_ticks", "Flash prices green or red when they tick (true/false)".into(), true),
         ("general", "show_futures_names", "Name line under futures symbols in the watchlist (true/false)".into(), true),
@@ -982,13 +980,12 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "light_theme" | "dark_theme" => {
             let dark = key == "dark_theme";
             let v = a.str("value").unwrap_or_default();
-            let t = theme::builtin().iter().find(|t| t.id.eq_ignore_ascii_case(&v) && t.dark == dark).ok_or(if dark { "value: a dark theme id" } else { "value: a light theme id" })?;
+            let t = themes::named(&v).filter(|t| t.dark == dark).ok_or(if dark { "value: a dark theme id" } else { "value: a light theme id" })?;
             p[if dark { "darkTheme" } else { "lightTheme" }] = json!(t.id);
         }
         "time_zone" => {
             let raw = a.need("value")?;
-            let z = ["exchange", "utc", "local"].iter().find(|z| **z == raw.to_lowercase()).map(|z| z.to_string());
-            let z = z.or_else(|| chartizer_core::timezones::is_valid(&raw).then(|| raw.clone())).ok_or("value: exchange, utc, local or an IANA id like Europe/London")?;
+            let z = chartizer_core::timezones::setting(&raw).ok_or("value: exchange, utc, local or an IANA id like Europe/London")?;
             p["chart.timeZone"] = json!(z);
         }
         "right_margin" => {
@@ -1009,8 +1006,7 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         _ => return Err(format!("{key} can only be changed by the person in Settings")),
     }
-    let s = ctx.s()?;
-    s.apply_prefs(&p);
+    ctx.s()?.command(&json!({"cmd": "applyPrefs", "prefs": p}));
     ctx.prefs_changed();
     ctx.chart_changed();
     Ok(settings_values(ctx, Some(sec)))
@@ -1263,7 +1259,7 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
     let iv = a.str("timeframe").and_then(|t| Interval::from_name(&t)).unwrap_or(Interval::D1);
     let res = if ctx.demo {
         chartizer_data::portfolio::series(&p, iv, &DemoLeaf)
-    } else if let Some(r) = super::mac_data::routed(ctx) {
+    } else if let Some(r) = super::routed::routed(ctx) {
         // The shell's routing (the Mac's charts: brokers first, its extended-hours setting).
         let leaf = chartizer_data::router::RouteLeaf { route: r.r, tz: r.tz };
         let res = chartizer_data::portfolio::series(&p, iv, &leaf);
@@ -1448,7 +1444,7 @@ pub(super) fn chain_commands(ctx: &Ctx, name: &str, a: &Args) -> R {
         "strikes": shown.iter().map(|k| json!({"strike": k, "call": contract(c.call(*k)), "put": contract(c.put(*k))})).collect::<Vec<_>>()}))
 }
 
-/// One leg from an agent's {type, quantity, strike, expiry, price, iv} (OptionsCommands.leg).
+/// One leg from an agent's {type, quantity, strike, expiry, price, iv}.
 fn add_leg(b: &mut OptionsDesk, d: &Value) -> Result<(), String> {
     let a = Args(d);
     let t = a.str("type").unwrap_or_else(|| "call".into()).to_lowercase();

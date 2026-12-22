@@ -28,35 +28,25 @@ struct ShellSnapshot: Codable {
     /// Settings → Data Sources: the brokers' order and the ones turned off.
     var brokerOrder: [String]
     var brokersOff: [String]
-    var appearance: AppearanceMode
-    var lightTheme: String
-    var darkTheme: String
-    var extHoursColor: String
-    var extHoursOpacity: Double
-    /// The overnight shading (optional: snapshots from before it decode).
-    var overnightOpacity: Double?
     /// portfolios.json.
     var portfolios: String
     /// layouts.json.
     var layouts: String
-    /// Settings → General and Sync: flash prices, futures names, iCloud sync.
-    var flash: Bool
-    var futuresNames: Bool
+    /// Settings → Sync: on or off.
     var sync: Bool
     /// Symbol flags and the added flag colors.
     var flags: [String: String] = [:]
     var flagColors: [String] = []
-    /// The timeframes the person added and the picker groups folded shut.
-    var customIntervals: [String] = []
-    var foldedTimeframeGroups: [String] = []
     /// The screener's saved screens.
     var screens: [String] = []
+    /// What is drawn over what.
+    var layers: [String] = []
 }
 
 /// The core's edit history (core/chartizer-ffi/src/control/more.rs, `history`): it keeps the snapshots (the chart as
 /// the core's session takes it, `chartState`, and the rest as `ShellSnapshot`), decides the steps (a burst of changes
 /// within a second is one), what undo and redo put back, and how many are kept (50 of the person's changes, 30 of an
-/// agent's). The undo tools run there too (`undo`, `undo_edit`, `redo_edit`, CoreControl.runOnHistory).
+/// agent's). The undo tools run there too (`undo`, `undo_edit`, `redo_edit`, CoreControl.runHistory).
 enum EditHistory {
     @discardableResult
     static func call(_ args: [String: Any]) -> [String: Any] {
@@ -74,7 +64,8 @@ extension Store {
     func chartState() -> String {
         let sym: String = selectedSymbol ?? ""
         var t: String = "{\"symbol\":\(CoreChart.json(sym)),\"interval\":\(CoreChart.json(interval.rawValue)),"
-        t += "\"prefs\":\(LocalPrefs.shared.fileText()),"
+        t += "\"prefs\":\(LocalPrefs.shared.fileText()),\"systemDark\":\(ThemeState.shared.systemDark),"
+        t += "\"look\":\(CoreChart.json(["appearance": appearance.rawValue, "lightTheme": lightTheme, "darkTheme": darkTheme])),"
         t += "\"settings\":{\"studies\":\(CoreChart.json(studies)),\"movingAverages\":\(CoreChart.json(movingAverages)),"
         t += "\"drawings\":\(CoreChart.json(drawings[sym] ?? [])),\"compareSymbols\":\(CoreChart.json(compareSymbols)),"
         let magnet: Bool = MagnetState.shared.mode, log: Bool = logScale, pct: Bool = percentScale
@@ -155,15 +146,17 @@ extension Store {
         if let v = changed("settings", "autoScale") as? Bool { autoScale = v }
         if let v = changed("style"), let x = decode(v, as: CoreRecord.self) { chartStyle = x }
         if let v = changed("options", "locked") as? Bool { locked = v }
-        if let v = changed("prefs", "chart.eth") as? Bool { extendedHours = v }
-        if let v = changed("prefs", "chart.hidden") as? [String] { hiddenSeries = Set(v) }
-        if let v = changed("prefs", "chart.layers") as? [String] { layerOrder = v }
-        if let v = changed("prefs", "chart.timeZoneRecents") as? [String] { LocalPrefs.shared.set(v, forKey: "chart.timeZoneRecents") }
-        if let v = changed("prefs", "chart.timeZone") as? String { chartTimeZone = v }
-        if let v = changed("prefs", "chart.showLocalTime") as? Bool { showLocalTime = v }
-        if let v = changed("prefs", "chart.rightMargin") as? Int { rightMargin = v }
-        if let v = changed("prefs", "chart.extPriceLine") as? Bool { extPriceLine = v }
-        if let v = changed("prefs", "chart.events") as? Bool { showEvents = v }
+        // The preferences that changed: the theme picks (settings.json's), and the others in prefs.json.
+        let was = before["prefs"] as? [String: Any] ?? [:], now = after["prefs"] as? [String: Any] ?? [:]
+        for (k, v) in now where (v as? NSObject)?.isEqual(was[k]) != true {
+            switch k {
+            case "lightTheme": lightTheme = v as? String ?? lightTheme
+            case "darkTheme": darkTheme = v as? String ?? darkTheme
+            case "appearance": appearance = (v as? String).flatMap(AppearanceMode.init(rawValue:)) ?? appearance
+            default: LocalPrefs.shared.set(v, forKey: k)
+            }
+        }
+        showPrefs()
         // The grid's saved zoom and price scales.
         if let z = changes["zoomBars"] as? [String: Double], z != zoomBars { zoomBars = z }
         // Last: setting the % scale clears the Store's "comparing switched it" flag.
@@ -179,13 +172,11 @@ extension Store {
                                   cryptoFeeds: LocalPrefs.shared.stringMap("crypto.feeds"), indexFeeds: LocalPrefs.shared.stringMap("index.feeds"),
                                   customThemes: CustomThemes.shared.families,
                                   brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.off,
-                                  appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme,
-                                  extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, overnightOpacity: overnightOpacity, portfolios: portfolios,
+                                  portfolios: portfolios,
                                   layouts: layoutsFile,
-                                  flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled,
+                                  sync: CloudSync.shared.enabled,
                                   flags: flags, flagColors: flagColors,
-                                  customIntervals: customIntervals.map(\.rawValue), foldedTimeframeGroups: Array(collapsedTimeframeGroups).sorted(),
-                                  screens: screens)
+                                  screens: screens, layers: layerOrder)
         let obj: Any = (try? JSONEncoder().encode(shell)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
         return ["chart": chartState(), "shell": obj]
     }
@@ -266,6 +257,8 @@ extension Store {
             chartWindows[i] = restored
         }
         if let w = windowIndex(liveWindow), !chartWindows[w].cells.indices.contains(chartWindows[w].active) { chartWindows[w].active = 0 }
+        // The custom themes before the picks among them.
+        if s.customThemes != CustomThemes.shared.families { CustomThemes.shared.set(s.customThemes) }
         // A session each: prefs.json keys missing from one state (never set, so at their default) mustn't keep the
         // other's value.
         let before: [String: Any] = CoreChart(dark: false).sessionSnapshot(chartState())
@@ -277,10 +270,7 @@ extension Store {
         selectedListID = s.selectedList
         options.state = s.strategy
         if zoomBars != s.zoomBars { zoomBars = s.zoomBars }
-        if s.customThemes != CustomThemes.shared.families {
-            CustomThemes.shared.set(s.customThemes)
-            dropMissingCustomThemes()
-        }
+        dropMissingCustomThemes()
         for (key, picks) in [("index.feeds", s.indexFeeds), ("crypto.feeds", s.cryptoFeeds)] {
             let was = LocalPrefs.shared.stringMap(key)
             guard picks != was else { continue }
@@ -288,27 +278,13 @@ extension Store {
             feedsChanged()
         }
         BrokerHub.shared.set(order: s.brokerOrder, off: s.brokersOff)
-        if LocalPrefs.shared.bool("flashTicks") != s.flash { LocalPrefs.shared.set(s.flash, forKey: "flashTicks") }
-        if showFuturesNames != s.futuresNames { showFuturesNames = s.futuresNames }
         if flagColors != s.flagColors { flagColors = s.flagColors }
         if flags != s.flags { flags = s.flags }
         if screens != s.screens { screens = s.screens }
-        let own: [Interval] = s.customIntervals.compactMap(Interval.init(rawValue:))
-        if customIntervals != own {
-            customIntervals = own
-            // A star on a timeframe that is gone again goes with it.
-            let stars: [Interval] = favoriteIntervals.filter { !$0.isCustom || own.contains($0) }
-            if stars != favoriteIntervals { favoriteIntervals = stars }
-        }
-        if collapsedTimeframeGroups != Set(s.foldedTimeframeGroups) { collapsedTimeframeGroups = Set(s.foldedTimeframeGroups) }
+        if layerOrder != s.layers { layerOrder = s.layers }
         if CloudSync.shared.enabled != s.sync { CloudSync.shared.setEnabled(s.sync) }
         if portfolios != s.portfolios { portfolios = s.portfolios }
         if layoutsFile != s.layouts { setLayouts(s.layouts) }
-        if lightTheme != s.lightTheme { lightTheme = s.lightTheme }
-        if darkTheme != s.darkTheme { darkTheme = s.darkTheme }
-        if appearance != s.appearance { appearance = s.appearance }
-        if s.extHoursColor != extHoursColor || s.extHoursOpacity != extHoursOpacity { extHoursColor = s.extHoursColor; extHoursOpacity = s.extHoursOpacity }
-        if let o = s.overnightOpacity, o != overnightOpacity { overnightOpacity = o }
         OptionsDesk.prefs = s.optionPrefs
         if StrategiesFile.text != s.strategies { StrategiesFile.save(s.strategies.isEmpty ? "[]" : s.strategies) }
         options.refresh()
@@ -323,7 +299,7 @@ struct AgentToastView: View {
             HStack(spacing: 10) {
                 Image(systemName: "sparkles")
                 Text(t.text).lineLimit(1)
-                Button("Undo") { store.undoAgentChange() }.buttonStyle(.borderless)
+                Button(W("undo")) { store.undoAgentChange() }.buttonStyle(.borderless)
             }
             .font(.callout)
             .padding(.horizontal, 12).padding(.vertical, 7)

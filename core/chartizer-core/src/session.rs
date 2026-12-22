@@ -1979,7 +1979,7 @@ impl Session {
     }
 
     /// 24-hour markets (crypto, market caps, index names on their perpetual): profile periods start at 00:00 UTC.
-    fn utc_sessions(&self) -> bool {
+    pub fn utc_sessions(&self) -> bool {
         crate::feeds::around_the_clock(&self.symbol)
     }
 

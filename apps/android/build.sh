@@ -4,7 +4,7 @@
 #                                         → apps/android/app/src/main/jniLibs/<abi>/libchartizer_ffi.so
 #   gradle --no-daemon assembleRelease in apps/android
 #                                         → apps/android/app/build/outputs/apk/release/app-release.apk (signed with this
-#                                           machine's debug key), and the unit tests (app/src/test) run
+#                                           machine's debug key)
 # For 64-bit ARM, which every phone here runs; ANDROID_ABIS="x86_64" (or "arm64-v8a x86_64") builds for an Intel
 # computer's emulator.
 # Run it as ./build.sh android from the repository root (or apps/android/build.sh directly). Works on Linux, macOS or

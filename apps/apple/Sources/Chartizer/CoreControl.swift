@@ -2,10 +2,9 @@ import Foundation
 import ChartizerFFI
 
 /// The AI-control registry of the Rust core (core/chartizer-ffi/src/control.rs over `cz_control`): the tool list the
-/// app serves (names, descriptions, parameters, which commands change something), the argument checks of the commands
-/// the app runs itself (AppCommands: windows, tabs, panels, the options builder, brokers, feeds, sync), and the
-/// commands the core runs: the data commands, the live chart's on its session (`runOnChart`), the files'
-/// (`runOnFiles`) and the undo tools (`runOnHistory`).
+/// app serves (names, descriptions, parameters, which commands change something), the argument checks, and the commands
+/// the core runs, by their kind there: "data" (`runData`), "session" on the live chart's session (`runOnChart`) and
+/// "history" on the edit history (`runHistory`). The app runs the others itself (AppCommands: windows, tabs, panels, sync).
 enum CoreControl {
     /// One request, answered on this thread (the list and the checks: no network).
     static func call(_ req: [String: Any]) -> [String: Any] {
@@ -13,44 +12,13 @@ enum CoreControl {
               let p = text.withCString({ cz_control(nil, $0) }) else { return ["ok": false, "error": W("badRequest")] }
         defer { cz_free(p) }
         let reply = Data(bytesNoCopy: p, count: strlen(p), deallocator: .none)
-        return ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any]) ?? ["ok": false, "error": "Bad answer"]
+        return ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any]) ?? ["ok": false, "error": W("badAnswer")]
     }
 
     /// The MCP tools: `{name, description, inputSchema, mutates}`.
     nonisolated(unsafe) static let tools: [[String: Any]] = (call(["command": "list"])["result"] as? [[String: Any]]) ?? []
 
-    private static let changing: Set<String> = Set(tools.filter { ($0["mutates"] as? Bool) == true }.compactMap { $0["name"] as? String })
-
-    /// Whether a command changes something (agent toast and undo snapshot).
-    static func mutates(_ name: String) -> Bool { changing.contains(name) }
-
-    /// Commands the core runs: market data, symbol facts and option math, read through the same chartizer-data feeds
-    /// and caches the app uses. None of them changes anything.
-    static let runByCore: Set<String> = [
-        "describe_symbol", "list_contracts", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
-        "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
-        "list_screen_fields", "list_screens", "run_screen", "get_cache_status",
-        "list_index_feeds", "list_data_sources", "set_data_sources", "disconnect_broker", "get_option_expiries", "get_option_chain",
-        "get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile",
-    ]
-
-    /// The data commands that read bars and quotes as the charts get them: through the core's router with the
-    /// Store's routing (RustRoute: brokers first, the feed picks, extended hours), so their answers match the charts.
-    private static let routed: Set<String> = ["get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile"]
-
-    /// Commands the live chart's session runs (`CoreChart.live`, cz_control), with the app's state.
-    static let runOnChart: Set<String> = Set<String>([
-        "get_time_zone", "get_timeframes", "get_visual_order", "list_chart_types", "list_drawings", "list_indicator_types", "list_panes",
-        "add_compare", "remove_compare", "set_chart_style", "set_chart_type", "set_magnet_mode", "set_toggles",
-        "add_drawing", "add_indicator", "remove_drawing", "remove_indicator", "set_moving_averages", "set_symbol", "set_time_zone",
-        "set_timeframe", "set_visibility", "set_visual_order", "update_indicator",
-        "get_price_scale", "get_zoom", "move_indicator_pane", "move_pane", "pan_chart", "set_price_scale", "set_zoom",
-        "get_state",
-    ]).union(runOnFiles)
-
     /// The undo tools, on the core's edit history (AgentState.swift `EditHistory`): it hands back the snapshot to put back.
-    static let runOnHistory: Set<String> = ["undo", "undo_edit", "redo_edit"]
-
     @MainActor static func runHistory(_ name: String, _ args: [String: Any], store: Store) throws -> Any {
         var st: [String: Any] = ["shellHistory": true]
         if name != "undo" { st["shellSnap"] = store.undoSnapshot() }
@@ -60,155 +28,63 @@ enum CoreControl {
         return r["result"] ?? NSNull()
     }
 
-    /// Commands on the shell's files (control/lists.rs): they run on the live chart's session when there is one,
-    /// else without a chart.
-    static let runOnFiles: Set<String> = [
-        "add_section", "collapse_section", "create_watchlist", "delete_watchlist", "list_watchlists", "move_watchlist",
-        "remove_section", "rename_section", "rename_watchlist", "select_watchlist", "watchlist_add", "watchlist_move_symbol",
-        "watchlist_remove", "watchlist_set_contract",
-        "delete_layout", "list_layouts", "load_layout", "rename_layout", "save_layout",
-        "create_theme", "delete_theme", "export_theme", "get_appearance", "get_theme", "import_theme", "list_themes",
-        "set_appearance", "set_theme", "update_theme",
-        "create_portfolio", "delete_portfolio", "list_portfolios", "update_portfolio",
-        "get_settings", "set_preferences", "set_setting",
-        "add_flag_color", "flag_symbol", "list_flags", "remove_flag_color", "unflag_all",
-        "add_timeframe", "fold_timeframe_group", "get_timeframes", "remove_timeframe",
-        "delete_screen", "rename_screen", "save_screen",
-    ]
-
-    /// Runs one of `runOnChart` on the live chart's session, after it took the Store's settings; a change comes back
-    /// into the Store (the Store keeps the undo snapshots and edit history: `shellUndo`).
-    @MainActor static func runOnChart(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
-        // No chart on screen (its symbol has no bars: unknown, or offline): an empty one, so the symbol can be changed.
-        let chart: CoreChart? = CoreChart.live ?? (runOnFiles.contains(name) ? nil : CoreChart(dark: false))
-        chart?.mirrorState(store.chartState())
+    /// Runs a command on the live chart's session, after it took the Store's settings (no chart on screen, its symbol
+    /// unknown or offline: an empty one). What it changed comes back into the Store, which keeps the undo snapshots and
+    /// edit history (`shellUndo`).
+    @MainActor static func runOnChart(_ name: String, _ args: [String: Any], changing: Bool, store: Store) throws -> Any {
+        let chart: CoreChart = CoreChart.live ?? store.scratchChart
+        store.systemAppearanceChanged(SystemAppearance.isDark)
+        // The brokers and the FRED key are the core's own, once it has them (get_settings).
+        BrokerHub.shared.prepare()
+        chart.mirrorState(store.chartState())
         var st: [String: Any] = state(store)
-        // The Store's settings as they are now (the session takes them at the chart's next draw).
-        let sym: String = store.selectedSymbol ?? ""
-        let setting: String = store.chartTimeZone
-        let exchange: TimeZone = ChartTimeZone.exchangeZone(sym)
-        let zone: TimeZone = ChartTimeZone.zone(setting, symbol: sym)
-        st["exchangeZone"] = exchange.identifier
-        st["zone"] = zone.identifier
         st["cells"] = cells(store)
         st["layouts"] = store.layoutsFile
         st["layoutCapture"] = store.readWindow("capture", ["includeSymbol": true]) ?? NSNull()
-        st["macThemes"] = themes(store)
         st["portfolios"] = store.portfolios
-        st["macSettings"] = settings(store)
-        if name == "get_state" { st["macShell"] = shell(store) }
-        // The flag and timeframe tools edit prefs.json (`state` hands over the whole file as it is now, so the keys
-        // they don't touch, the folded watchlist sections among them, come back unchanged); the Store takes theirs.
-        let changing: Bool = mutates(name)
+        if name == "get_state" {
+            st["shell"] = ["grid": store.readWindow("info") ?? NSNull(), "event_card": store.eventCardShown ?? NSNull(), "windows": store.chartWindows.count] as [String: Any]
+        }
         if changing { st["shellUndo"] = true; st["withSnapshot"] = true }
-        let req: [String: Any] = ["command": name, "args": args, "state": st]
-        let r: [String: Any]
-        if let chart {
-            guard let d = try? JSONSerialization.data(withJSONObject: req), let text = String(data: d, encoding: .utf8),
-                  let reply = chart.control(text),
-                  let x = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError("Bad answer") }
-            r = x
-        } else {
-            r = call(req)
+        guard let d = try? JSONSerialization.data(withJSONObject: ["command": name, "args": args, "state": st] as [String: Any]),
+              let text = String(data: d, encoding: .utf8), let reply = chart.control(text),
+              let r = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError(W("badAnswer")) }
+        if changing {
+            let changes = r["changes"] as? [String: Any] ?? [:]
+            // The themes before the picks among them.
+            if let t = changes["themes"] as? String, let l = try? JSONDecoder().decode([CustomTheme].self, from: Data(t.utf8)) { CustomThemes.shared.set(l) }
+            if let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] { store.take(b, a, changes: changes) }
+            takeFiles(changes, into: store)
         }
-        if changing, let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] {
-            store.take(b, a, changes: r["changes"] as? [String: Any] ?? [:])
-        }
-        if changing { takeFiles(r["changes"] as? [String: Any] ?? [:], into: store) }
         if changing || name == "pan_chart" { store.chartMoved += 1 }
         guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
         return r["result"] ?? NSNull()
     }
 
-    /// The shell's files a command changed (with a chart or without): the watchlists and the shown one, the collapsed
-    /// sections.
+    /// What a command changed of the app's files, saved and shown.
     @MainActor static func takeFiles(_ changes: [String: Any], into s: Store) {
-        func decode<T: Decodable>(_ v: Any?, as _: T.Type) -> T? {
-            guard let v, let d = try? JSONSerialization.data(withJSONObject: v, options: .fragmentsAllowed) else { return nil }
-            return try? JSONDecoder().decode(T.self, from: d)
-        }
         if let t = changes["layouts"] as? String { s.setLayouts(t) }
         if let l = changes["applyLayout"] as? [String: Any] { s.editWindow(["op": "layout", "layout": l]) }
         if let t = changes["portfolios"] as? String, t != s.portfolios { s.portfolios = t }
+        if let t = changes["strategies"] as? String { StrategiesFile.save(t) }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
-        if let t = changes["prefsFile"] as? String { s.takePrefs(t) }
-        BrokerHub.shared.apply(changes)
-        if let m = changes["macSettings"] as? [String: Any] { takeSettings(m, into: s) }
-        if let t = changes["macThemes"] as? [String: Any] {
-            if let c = decode(t["custom"], as: [CustomTheme].self) {
-                CustomThemes.shared.set(c)
-                s.dropMissingCustomThemes()
-            }
-            if let m = (t["appearance"] as? String).flatMap(AppearanceMode.init(rawValue:)), m != s.appearance { s.appearance = m }
-            if let l = t["light"] as? String, l != s.lightTheme { s.lightTheme = l }
-            if let d = t["dark"] as? String, d != s.darkTheme { s.darkTheme = d }
-            if t["resetColors"] as? Bool == true { s.edit(["cmd": "resetColors"]) }
+        if let t = changes["prefsFile"] as? String {
+            let feeds = { ["crypto.feeds", "index.feeds"].map(LocalPrefs.shared.stringMap) }
+            let was = feeds()
+            s.takePrefs(t)
+            if feeds() != was { s.feedsChanged() }
         }
+        BrokerHub.shared.apply(changes)
+        if let on = (changes["sync"] as? [String: Any])?["enabled"] as? Bool { CloudSync.shared.setEnabled(on) }
         if let text = changes["watchlists"] as? String, let l = LocalWatchlists.decode(Data(text.utf8)) {
             let before: [Watchlist] = s.watchlists
             if l.lists != s.watchlists { s.watchlists = l.lists }
             if l.selected != s.selectedListID { s.selectedListID = l.selected }
             if s.watchlists != before { s.showLive() }
         }
-    }
-
-    /// A Codable value as JSON objects (for a request).
-    static func object<T: Encodable>(_ v: T) -> Any {
-        guard let t = RustCore.encoded(v), let o = try? JSONSerialization.jsonObject(with: Data(t.utf8), options: .fragmentsAllowed) else { return NSNull() }
-        return o
-    }
-
-    /// The custom themes and the theme picks (control/mac_themes.rs).
-    @MainActor static func themes(_ s: Store) -> [String: Any] {
-        let custom: Any = object(CustomThemes.shared.families)
-        return ["custom": custom, "light": s.lightTheme, "dark": s.darkTheme, "appearance": s.appearance.rawValue,
-                "systemDark": ThemeState.shared.systemDark, "systemIsDark": SystemAppearance.isDark]
-    }
-
-    /// What get_state reads from the app's windows (control/mac_state.rs): the live window's grid, the event card
-    /// and the windows.
-    @MainActor static func shell(_ s: Store) -> [String: Any] {
-        return ["grid": s.readWindow("info") ?? NSNull(), "event_card": s.eventCardShown ?? NSNull(),
-                "windows": s.chartWindows.count]
-    }
-
-    /// The settings get_settings lists and set_preferences answers, as the app reads them (control/mac_settings.rs).
-    /// Of keys, sign-ins, the FRED key and the AI-control switch only whether they're set or on.
-    @MainActor static func settings(_ s: Store) -> [String: Any] {
-        // The brokers and the FRED key are the core's own, once it has them.
-        BrokerHub.shared.prepare()
-        let favorites: [String] = s.favoriteIntervals.map(\.rawValue)
-        return ["flash_ticks": LocalPrefs.shared.bool("flashTicks"), "show_futures_names": s.showFuturesNames,
-                "mode": s.appearance.rawValue, "light_theme": s.lightTheme, "dark_theme": s.darkTheme,
-                "time_zone": s.chartTimeZone, "show_local_time": s.showLocalTime, "right_margin": s.rightMargin,
-                "extended_price_line": s.extPriceLine, "event_bubbles": s.showEvents,
-                "icloud_sync": CloudSync.shared.enabled,
-                "ai_control": ControlServer.shared.isRunning, "favorite_timeframes": favorites,
-                "extended_hours_color": s.extHoursColor, "extended_hours_opacity": s.extHoursOpacity,
-                "overnight_opacity": s.overnightOpacity]
-    }
-
-    /// The settings set_setting / set_preferences changed, through the app's own setters.
-    @MainActor static func takeSettings(_ m: [String: Any], into s: Store) {
-        if let v = m["flash_ticks"] as? Bool { LocalPrefs.shared.set(v, forKey: "flashTicks") }
-        if let v = m["show_futures_names"] as? Bool { s.showFuturesNames = v }
-        if let v = m["drawing_tools_folded"] as? Bool { s.toolRailCollapsed = v }
-        if let v = m["legend_folded"] as? Bool { s.legendFolded = v }
-        if let v = m["extended_hours_color"] as? String { s.extHoursColor = v }
-        if let v = m["extended_hours_opacity"] as? Double { s.extHoursOpacity = v }
-        if let v = m["overnight_opacity"] as? Double { s.overnightOpacity = v }
-        if let v = m["favorite_timeframes"] as? [String] {
-            s.favoriteIntervals = v.compactMap(Interval.init(rawValue:))
-        }
-        if let v = (m["mode"] as? String).flatMap(AppearanceMode.init(rawValue:)) { s.appearance = v }
-        if let v = m["light_theme"] as? String { s.lightTheme = v }
-        if let v = m["dark_theme"] as? String { s.darkTheme = v }
-        if let v = m["time_zone"] as? String { s.chartTimeZone = v; ChartTimeZone.noteRecent(v) }
-        if let v = m["show_local_time"] as? Bool { s.showLocalTime = v }
-        if let v = m["right_margin"] as? Int { s.rightMargin = v }
-        if let v = m["extended_price_line"] as? Bool { s.extPriceLine = v }
-        if let v = m["event_bubbles"] as? Bool { s.showEvents = v }
-        if let v = m["icloud_sync"] as? Bool { CloudSync.shared.setEnabled(v) }
+        // The options builder's: an open Options window shows it, or one opens.
+        if changes["options"] as? Bool == true { s.options.refresh() }
+        if changes["panel"] as? String == "options" { AppCommands.showOptions(s) }
     }
 
     /// The grid's saved zoom and price scales with the live window's chart ids (control/cells.rs).
@@ -222,12 +98,12 @@ enum CoreControl {
         return ["zoom": s.zoomBars, "ids": ids, "active": active]
     }
 
-    /// The arguments of a command the app runs, checked by the core (parameters it doesn't take; for the window and
-    /// tab commands also required ones, types, choices and their own rules, normalized).
-    static func check(_ name: String, _ args: [String: Any]) throws -> [String: Any] {
+    /// A command's arguments checked by the core (parameters it doesn't take; for the window and tab commands also
+    /// required ones, types, choices and their own rules, normalized), who runs it and whether it changes something.
+    static func check(_ name: String, _ args: [String: Any]) throws -> (args: [String: Any], kind: String, mutates: Bool) {
         let r = call(["command": name, "args": args, "check": true])
-        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? "Bad arguments") }
-        return r["args"] as? [String: Any] ?? args
+        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("badRequest")) }
+        return (r["args"] as? [String: Any] ?? args, r["kind"] as? String ?? "", r["mutates"] as? Bool ?? false)
     }
 
     /// What the core reads of the app for the commands it runs: the chart's symbol and timeframe, the watchlists and
@@ -239,34 +115,20 @@ enum CoreControl {
         return st
     }
 
-    /// The chart's volume profile studies and bars, for get_volume_profile (the core fetches the finer bars).
-    @MainActor static func profileState(_ s: Store) -> [String: Any] {
-        return ["studies": (try? JSONSerialization.jsonObject(with: Data(CoreChart.json(s.studies).utf8))) ?? [Any](), "bars": RustCore.enc(s.bars), "symbol": s.barsSymbol ?? "", "interval": s.interval.rawValue]
-    }
-
-    /// Runs one of `runByCore` (blocking on the network, so off the main thread).
-    @MainActor static func run(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
-        try await runChanging(name, args, store: store).result
-    }
-
-    /// The same for a command that changes something the app keeps: its answer, and what it changed for the app to
-    /// take (`changes.prefsFile`: prefs.json's text after it). `extra`: more of the app's state for the command.
-    @MainActor static func runChanging(_ name: String, _ args: [String: Any], store: Store, extra: [String: Any] = [:]) async throws -> (result: Any, changes: [String: Any]) {
-        var st: [String: Any] = state(store).merging(extra) { _, new in new }
-        if routed.contains(name) {
-            st["route"] = RustRoute.args(brokers: true)
-            st["portfolios"] = store.portfolios
-        }
-        if name == "get_volume_profile" { st["macProfile"] = profileState(store) }
-        let req: [String: Any] = ["command": name, "args": args, "state": st]
-        guard let d = try? JSONSerialization.data(withJSONObject: req), let text = String(data: d, encoding: .utf8),
-              let reply = await RustData.control(text),
-              let r = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError("Bad answer") }
-        // What the router learnt (names, currencies, crypto sources, the brokers' state), noted as after a chart's fetch.
-        if let n = (r["changes"] as? [String: Any])?["route"] as? [String: Any] { RustRoute.apply(n, brokers: true) }
-        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
+    /// Runs a data command (it may read the network, so off the main thread), with bars and quotes as the charts get
+    /// them: through the core's router with the Store's routing (RustRoute: brokers first, the feed picks, extended hours).
+    @MainActor static func runData(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
+        var st: [String: Any] = state(store)
+        st["route"] = RustRoute.args(brokers: true)
+        st["portfolios"] = store.portfolios
+        guard let d = try? JSONSerialization.data(withJSONObject: ["command": name, "args": args, "state": st] as [String: Any]),
+              let text = String(data: d, encoding: .utf8), let reply = await RustData.control(text),
+              let r = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError(W("badAnswer")) }
         let changes = r["changes"] as? [String: Any] ?? [:]
-        BrokerHub.shared.apply(changes)
-        return (r["result"] ?? NSNull(), changes)
+        // What the router learnt (names, currencies, crypto sources, the brokers' state), noted as after a chart's fetch.
+        if let n = changes["route"] as? [String: Any] { RustRoute.apply(n, brokers: true) }
+        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
+        takeFiles(changes, into: store)
+        return r["result"] ?? NSNull()
     }
 }

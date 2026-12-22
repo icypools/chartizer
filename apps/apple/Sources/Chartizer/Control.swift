@@ -5,7 +5,7 @@ import Darwin
 // something) and the argument checks are the Rust core's (core/chartizer-ffi/src/control.rs, CoreControl.swift), served
 // to the `chartizer-mcp` bridge (MCP over stdio) through a Unix socket that only this user can open, and only while
 // Settings > "Allow AI Control (MCP)" is on (off by default). The core also runs the commands that need nothing of the
-// app's own state (CoreControl.runByCore); the ones here act on the live windows, chart and panels. Each change an
+// app's own state (CoreControl); the ones here act on the live windows and panels. Each change an
 // agent makes shows a toast with Undo.
 
 // MARK: - Command registry
@@ -64,7 +64,7 @@ enum AppCommands {
             s.chartWindows.map { s.readWindow("info", in: $0.id) ?? NSNull() }
         })
         c.append(AppCommand(name: "new_window") { (s: Store, _: CommandArgs) async throws -> Any in
-            guard let open = s.openWindowAction else { throw ControlError("No window to open from") }
+            guard let open = s.openWindowAction else { throw ControlError(W("noWindowToOpenFrom")) }
             let id = s.newWindowState(); open(id)
             return ["window": s.chartWindows.count]
         })
@@ -72,7 +72,7 @@ enum AppCommands {
             CloudSync.shared.status
         })
         c.append(AppCommand(name: "sync_now") { (_: Store, _: CommandArgs) async throws -> Any in
-            guard CloudSync.shared.enabled else { throw ControlError("Sync is off (set_sync_enabled)") }
+            guard CloudSync.shared.enabled else { throw ControlError(W("syncIsOff")) }
             let c = CloudSync.shared.syncNow()
             var st = CloudSync.shared.status; st["changed"] = c
             return st
@@ -105,11 +105,11 @@ enum AppCommands {
             return groups
         })
         c.append(AppCommand(name: "new_tab") { (s: Store, a: CommandArgs) async throws -> Any in
-            guard let open = s.openWindowAction else { throw ControlError("No window to open from") }
+            guard let open = s.openWindowAction else { throw ControlError(W("noWindowToOpenFrom")) }
             let parent = try window(s, a)
             let id = s.newTabState(parent: parent)
             if let sym = a.optString("symbol"), let i = s.windowIndex(id) {
-                for k in s.chartWindows[i].cells.indices { s.chartWindows[i].cells[k].symbol = sym.uppercased() }
+                for k in s.chartWindows[i].cells.indices { s.chartWindows[i].cells[k].symbol = sym }
             }
             open(id)
             try? await Task.sleep(for: .milliseconds(400))
@@ -118,7 +118,7 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "select_tab") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
-            guard let ns = WindowTracker.nsWindow(id) else { throw ControlError("That window isn't open") }
+            guard let ns = WindowTracker.nsWindow(id) else { throw ControlError(W("windowNotOpen")) }
             ns.tabGroup?.selectedWindow = ns
             ns.makeKeyAndOrderFront(nil)
             if let i = s.windowIndex(id) { s.activate(window: id, cell: s.chartWindows[i].active) }
@@ -126,14 +126,12 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "close_tab") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
-            guard id != Store.mainWindowID else { throw ControlError("The main window stays open") }
             WindowTracker.nsWindow(id)?.close()
             s.windowClosed(id)
             return ["windows": s.chartWindows.count]
         })
         c.append(AppCommand(name: "close_window") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
-            guard id != Store.mainWindowID else { throw ControlError("The main window stays open") }
             (WindowTracker.nsWindow(id) ?? NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains(id.uuidString) == true })?.close()
             s.windowClosed(id)
             return ["windows": s.chartWindows.count]
@@ -154,62 +152,63 @@ enum AppCommands {
             if p == "screener" { s.screenerRequest = a.optString("query") }
             // Options without a symbol: on the builder's strategy (an agent's build_strategy for another symbol with
             // open false), as the Linux and Windows windows open on it.
-            if p == "options", a.optString("symbol") == nil { OptionsCommands.showOptions(s); return p }
+            if p == "options", a.optString("symbol") == nil { showOptions(s); return p }
             s.panelRequest = PanelRequest(name: p)
             return p
         })
         c.append(AppCommand(name: "show_event_card") { (s: Store, a: CommandArgs) async throws -> Any in
             if a.bool("hide") == true { s.eventCardRequest = EventCardRequest(hide: true); return "closed" }
             var args: [String: String] = [:]
-            if let d = a.optString("date") {
-                let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC")
-                guard f.date(from: d) != nil else { throw ControlError("Date as YYYY-MM-DD") }
-                args["date"] = d
-            } else if a.optString("type") != "next_earnings" { throw ControlError("Give a date (or type next_earnings)") }
-            if let t = a.optString("type") { args["type"] = t }
+            for k in ["date", "type"] { args[k] = a.optString(k) }
             s.eventCardReply = nil
             s.eventCardRequest = EventCardRequest(args: args)
             // The live chart answers on its next update: what it opened, or why nothing (the bubbles in view).
             for _ in 0..<40 where s.eventCardReply == nil { try await Task.sleep(for: .milliseconds(50)) }
             if let shown = s.eventCardReply?["shown"] { return shown }
-            throw ControlError(s.eventCardReply?["missing"] ?? "No chart to show the card on: open a chart with earnings or dividends")
+            throw ControlError(s.eventCardReply?["missing"] ?? W("noChartForCard"))
         })
         c.append(AppCommand(name: "reset_to_defaults") { (s: Store, _: CommandArgs) async throws -> Any in
             s.resetToDefaults(); return "reset"
         })
-        OptionsCommands.add(&c)
-        SettingsCommands.add(&c)
-        // The feed picks: the core checks the pick and answers (control/more.rs); the charts load again.
-        for (name, key) in [("set_crypto_feed", "crypto.feeds"), ("set_index_feed", "index.feeds")] {
-            c.append(AppCommand(name: name) { (s: Store, a: CommandArgs) async throws -> Any in
-                let r = try await CoreControl.runChanging(name, a.raw, store: s)
-                if let t = r.changes["prefsFile"] as? String { s.takePrefs(t, only: [key]); s.feedsChanged() }
-                return r.result
-            })
-        }
+        c.append(AppCommand(name: "open_settings") { (s: Store, a: CommandArgs) async throws -> Any in
+            let win = NSApp.windows.first { $0.identifier?.rawValue == "chartizer.settings" }
+            if a.bool("close") == true { win?.performClose(nil); return "closed" }
+            if let r = a.optString("section").flatMap(SettingsSection.init(rawValue:)) { s.settingsSection = r }
+            if let win, win.isVisible { win.makeKeyAndOrderFront(nil) } else { s.settingsOpenRequest += 1 }
+            return ["section": s.settingsSection.rawValue]
+        })
         return c
     }()
 
-    /// Runs a command for an agent: the core checks the arguments (or runs it), then toast and undo snapshot for changes.
+    /// Opens the Options window on the builder's strategy. The window shows the chart's symbol, so a strategy built for
+    /// another one (build_strategy with symbol) puts that on the chart first, as load_strategy does.
+    static func showOptions(_ s: Store) {
+        let strategy = RustCore.call("optionsState", ["desk": s.options.id])?["strategy"] as? [String: Any]
+        if let sym = strategy?["symbol"] as? String, !(strategy?["legs"] as? [Any] ?? []).isEmpty, s.selectedSymbol != sym { s.selectedSymbol = sym }
+        s.panelRequest = PanelRequest(name: "options")
+    }
+
+    /// Runs a command for an agent: the core checks the arguments and says who runs it; a change leaves an undo
+    /// snapshot and shows a toast.
     static func run(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
-        if CoreControl.runByCore.contains(name) { return try await CoreControl.run(name, args, store: store) }
-        if CoreControl.runOnHistory.contains(name) { return try CoreControl.runHistory(name, args, store: store) }
-        let checked = try CoreControl.check(name, args)
-        let onChart: Bool = CoreControl.runOnChart.contains(name)
-        let c: AppCommand? = find(name)
-        guard onChart || c != nil else { throw ControlError("Unknown command \(name)") }
-        let mutates = CoreControl.mutates(name)
-        // (The undo tools returned above: `runOnHistory`.)
-        let before: [String: Any]? = mutates ? store.snapshotForAgent() : nil
+        let c = try CoreControl.check(name, args)
+        if c.kind == "history" { return try CoreControl.runHistory(name, c.args, store: store) }
+        let before: [String: Any]? = c.mutates ? store.snapshotForAgent() : nil
         let r: Any
         do {
-            r = onChart ? try await CoreControl.runOnChart(name, checked, store: store) : try await c!.run(store, CommandArgs(raw: checked))
+            if let own = find(name) {
+                r = try await own.run(store, CommandArgs(raw: c.args))
+            } else if c.kind == "data" {
+                r = try await CoreControl.runData(name, c.args, store: store)
+            } else {
+                r = try CoreControl.runOnChart(name, c.args, changing: c.mutates, store: store)
+            }
         } catch {
             // A refused call (a value out of range, an unknown name) leaves no undo step.
             if let before { store.dropAgentSnapshot(ifUnchangedSince: before) }
             throw error
         }
-        if mutates { store.agentToast = AgentToast(text: W("changedByAgent", name.replacingOccurrences(of: "_", with: " "))) }
+        if c.mutates { store.agentToast = AgentToast(text: W("changedByAgent", name.replacingOccurrences(of: "_", with: " "))) }
         return r
     }
 }

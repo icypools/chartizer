@@ -774,10 +774,15 @@ impl CustomThemes {
         Some(self.themes[i].clone())
     }
 
-    /// Colors by key on one variant. Err with the keys it didn't take.
+    /// Colors by key on one variant: the keys it didn't take.
+    pub fn apply_colors(&mut self, id: &str, dark: bool, colors: &serde_json::Map<String, Value>) -> Vec<String> {
+        self.index(id).map(|i| self.themes[i].variant_mut(dark).apply_colors(colors)).unwrap_or_default()
+    }
+
+    /// The same for an editor: Err with the keys it didn't take.
     pub fn set_colors(&mut self, id: &str, dark: bool, colors: &serde_json::Map<String, Value>) -> Result<CustomTheme, String> {
         let i = self.index(id).ok_or_else(|| "No such theme.".to_string())?;
-        let bad = self.themes[i].variant_mut(dark).apply_colors(colors);
+        let bad = self.apply_colors(id, dark, colors);
         if !bad.is_empty() {
             return Err(format!("Not a color or not a theme color: {}", bad.join(", ")));
         }

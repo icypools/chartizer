@@ -30,14 +30,13 @@ workflows in step.
   or `#if os(macOS)`.
   Logic that isn't UI belongs in the Rust core, not here: Swift keeps the views, the platform services and thin
   wrappers over the core.
-- `apps/apple/Sources/Chartizer`: the Mac app's shell (windows, menus, settings) and the MCP server (Control.swift and the
-  *Commands.swift files run the commands that act on the app's own state; CoreControl.swift serves the core's tool
-  list, has the core check every call's parameters and run the data commands (bars, quotes, net volume, portfolio
-  series and volume profiles through the core's router with the Store's routing, `state.route`), and runs the live
-  chart's commands that have moved on its session, `runOnChart`: the Store's settings go in with the request
-  (`Store.chartState`), what the command changed comes back through the Store's setters (`Store.take`), so saving
-  stays the Store's; the watchlist, layout, theme, portfolio and settings commands go the same way, without a chart
-  too: `runOnFiles`, `takeFiles`; the undo tools run on the core's edit history, `runOnHistory`). SwiftPM builds it
+- `apps/apple/Sources/Chartizer`: the Mac app's shell (windows, menus, settings) and the MCP server (Control.swift
+  runs the commands that act on the app's own windows, panels and sync; CoreControl.swift serves the core's tool list,
+  has the core check every call and say who runs it, and runs the rest there: the data commands (`runData`, with bars
+  and quotes through the core's router and the Store's routing, `state.route`), the chart's and the files' on the live
+  chart's session (`runOnChart`: the Store's settings go in with the request, `Store.chartState`, what changed comes
+  back through the Store's setters, `Store.take` and `takeFiles`, so saving stays the Store's) and the undo tools on
+  the core's edit history (`runHistory`)). SwiftPM builds it
   as one module together with ChartizerCore, so nothing needs `public`.
 - `core/chartizer-mcp`: the stdio bridge for MCP clients (Rust; `./build.sh mac` puts it in the app bundle as
   `Contents/MacOS/chartizer-mcp`; the Linux and Windows builds ship the same binary).
@@ -106,7 +105,7 @@ it falls out of date", and "don't bias towards appending without deleting", for 
 - Each new feature ships with matching `chartizer-mcp` tools, in the same commit or the next one: anything a user can
   do or read in the app, an agent can too. The tool (name, description, parameters, `mutates`) goes in the core's
   registry (core/chartizer-ffi/src/control.rs or control/shared.rs; every platform serves it); on the Mac the command
-  runs in `AppCommands.all` (Control.swift) unless the core runs it (`CoreControl.runByCore`, `runOnChart`, `runOnHistory`). ControlToolsTests checks
+  runs in `AppCommands.all` (Control.swift) only when it acts on the app's own windows or panels. ControlToolsTests checks
   the Mac serves the recorded list and that every tool has a runner.
 - Commands that change state go through the undo snapshot (`mutates: true`); extend `ShellSnapshot` (AgentState.swift)
   when a feature adds state that neither it nor the chart's `chartState` covers. The steps (bursts, redo, depths) and

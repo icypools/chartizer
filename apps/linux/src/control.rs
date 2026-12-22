@@ -303,7 +303,11 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
         }
     }
     q["state"] = state_json(state);
-    if q["command"] == "save_layout" {
+    if q["command"] == "get_state" {
+        let card = EVENT_CARD.with(|c| c.borrow().as_ref().filter(|(w, _)| w.upgrade().is_some_and(|p| p.is_visible())).map(|(_, shown)| shown.clone()));
+        q["state"]["shell"] = json!({"grid": window_info(state), "event_card": card, "windows": crate::windows::all().len()});
+    }
+    if q["command"] == "save_layout" || q["command"] == "get_state" {
         q["state"]["layoutCapture"] = crate::grid::with_window(&mut state.borrow_mut(), |w, cells| w.capture(cells, "", true));
     }
     let r = {
@@ -390,13 +394,6 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         // The core holds the custom themes already; themes.json keeps them.
         let _ = std::fs::create_dir_all(config_dir());
         crate::user_write(config_dir().join("themes.json"), text);
-    }
-    // A prefs.json edit by a command (collapse_section and the others the core writes itself).
-    if let Some(on) = ch["toolRailCollapsed"].as_bool() {
-        crate::draw_tools::set_folded(on);
-    }
-    if let Some(on) = ch["legendFolded"].as_bool() {
-        crate::legend::set_folded(on);
     }
     if ch["prefsFile"].is_string() {
         // update_indicator's save_as_default / reset write the saved indicator defaults there.
@@ -532,7 +529,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
     match name {
         "show_event_card" => {
             EVENT_CARD.with(|c| {
-                if let Some(p) = c.borrow_mut().take().and_then(|w| w.upgrade()) {
+                if let Some(p) = c.borrow_mut().take().and_then(|(w, _)| w.upgrade()) {
                     p.popdown();
                 }
             });
@@ -551,7 +548,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 let sp = &pick["spot"];
                 let symbol = state.borrow().s.symbol.clone();
                 let pop = crate::events::card(ui, &symbol, sp, fx + sp["x"].as_f64().unwrap_or(0.0), fy + sp["y"].as_f64().unwrap_or(0.0));
-                EVENT_CARD.with(|c| *c.borrow_mut() = Some(pop.downgrade()));
+                EVENT_CARD.with(|c| *c.borrow_mut() = Some((pop.downgrade(), pick["shown"].clone())));
             }
             // None meant: the core says why and which bubbles are in view.
             match pick["missing"].as_str() {
@@ -580,7 +577,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
             }) {
                 d.set_visible_page_name(page);
             }
-            ok(json!({"section": section.unwrap_or("general"), "sections": control::SECTIONS}))
+            ok(json!({"section": section.unwrap_or("general")}))
         }
         "screenshot" => match window_png(ui) {
             Some(png) => ok(json!({"image_png_base64": base64(&png)})),
@@ -630,8 +627,8 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
 }
 
 thread_local! {
-    /// The event card show_event_card opened (closed by the next one, or by hide).
-    static EVENT_CARD: RefCell<Option<glib::WeakRef<gtk::Popover>>> = const { RefCell::new(None) };
+    /// The event card show_event_card opened, and what it shows (closed by the next one, or by hide).
+    static EVENT_CARD: RefCell<Option<(glib::WeakRef<gtk::Popover>, Value)>> = const { RefCell::new(None) };
 }
 
 thread_local! {

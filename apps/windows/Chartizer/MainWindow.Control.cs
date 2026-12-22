@@ -238,7 +238,8 @@ public sealed partial class MainWindow
             if ((int?)peek?["result"]?["cell"] is { } of && of < cells.Count) Activate(of);
         }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
-        if (name == "save_layout") q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
+        if (name == "get_state") q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
+        if (name is "save_layout" or "get_state") q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
         var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
@@ -311,9 +312,6 @@ public sealed partial class MainWindow
         if ((bool?)ch["prefs"] == true) SavePrefs();
         // Every window takes the file as it is now, and shows it.
         if ((bool?)ch["prefs"] == true || ch["prefsFile"] is JsonValue) RereadPrefs();
-        // set_preferences drawing_tools_folded: the strip is the shell's.
-        if (ch["toolRailCollapsed"] is JsonValue tr && tr.TryGetValue<bool>(out var folded)) SetToolRailFolded(folded);
-        if (ch["legendFolded"] is JsonValue legendFold && legendFold.TryGetValue<bool>(out var rowsFolded)) SetLegendFolded(rowsFolded);
         if (ch["strategies"] is JsonValue sv && sv.TryGetValue<string>(out var strategies))
         {
             Directory.CreateDirectory(ConfigDir);

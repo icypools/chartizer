@@ -113,6 +113,15 @@ pub fn is_valid(setting: &str) -> bool {
     [EXCHANGE, UTC, LOCAL].contains(&setting) || setting.parse::<Tz>().is_ok()
 }
 
+/// A setting as a person or an agent types it, in its own spelling (any case): "Exchange", "europe/london".
+pub fn setting(raw: &str) -> Option<String> {
+    let l = raw.trim().to_lowercase();
+    if [EXCHANGE, UTC, LOCAL].contains(&l.as_str()) {
+        return Some(l);
+    }
+    chrono_tz::TZ_VARIANTS.iter().map(|z| z.name()).find(|n| n.to_lowercase() == l).map(String::from)
+}
+
 /// The zone's offset from GMT at `t`, in seconds.
 pub fn seconds_from_gmt(tz: Tz, t: f64) -> i32 {
     Utc.timestamp_opt(t as i64, 0).single().map(|d| d.with_timezone(&tz).offset().fix().local_minus_utc()).unwrap_or(0)

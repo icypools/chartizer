@@ -17,7 +17,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
-    "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themePreview", "themeReset", "themeUi", "themeColors",
+    "themesLoad", "themesText", "themeEdit", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themePreview", "themeReset", "themeUi", "themeColors",
     "flags", "flagEdit", "tfEdit", "tfView",
     "userFilesNow", "userFilesPutBack", "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
@@ -125,6 +125,11 @@ fn run(f: &str, v: &Value) -> R {
         }
         "gridNormalized" => Ok(json!({"r": hexes(&ly::normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
         "gridMoved" => Ok(json!({"r": hexes(&ly::moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
+        // themes.json's text into the themes the charts and AI control read.
+        "themesLoad" => {
+            theme::set_custom(theme::CustomThemes::parse(st(&v["text"])));
+            Ok(json!({}))
+        }
         "themesText" => Ok(json!({"text": chartizer_core::swift_json::encoder(&parsed(&v["list"])?, true)})),
         // One edit of themes.json's text (`file`): "create" (`name`, `from`), "duplicate" and "delete" (`id`), "import"
         // (`text`), with theme::CustomThemes' rules → {"file", "id" (the theme made)} or {"problem"}.
@@ -227,21 +232,8 @@ fn swift_int(s: &str) -> Option<i64> {
     s.parse().ok()
 }
 
-/// CustomTheme.apply(_:to:) on a ChartTheme as Swift encodes it, in the order Swift's dictionary gave the colors:
-/// sets colors by key ("background", "ma1"…"ma8", "series1"…"series15"); returns the keys it didn't take.
-/// CustomThemes.uniqueName: "My Theme", "My Theme 2"… among the custom themes' names and the built-in families'.
-pub(crate) fn theme_unique_name(names: &[String], base: &str) -> String {
-    let taken: Vec<String> = names.iter().chain(theme::families().iter().map(|f| &f.name)).map(|n| n.to_lowercase()).collect();
-    let (mut n, mut k) = (base.to_string(), 2);
-    while taken.contains(&n.to_lowercase()) {
-        n = format!("{base} {k}");
-        k += 1;
-    }
-    n
-}
-
 /// CustomTheme.normalize: the variants' ids, kinds and names follow the theme's (a Swift CustomTheme as JSON).
-pub(crate) fn theme_normalize(t: &mut Value) {
+fn theme_normalize(t: &mut Value) {
     let (id, name) = (t["id"].as_str().unwrap_or("").to_string(), t["name"].as_str().unwrap_or("").to_string());
     for (k, dark) in [("light", false), ("dark", true)] {
         t[k]["id"] = json!(format!("{id}-{k}"));
@@ -251,7 +243,7 @@ pub(crate) fn theme_normalize(t: &mut Value) {
 }
 
 /// CustomTheme.colors(of:): a variant's editable colors by key (ma1…, series1… too).
-pub(crate) fn theme_colors(c: &Value) -> serde_json::Map<String, Value> {
+fn theme_colors(c: &Value) -> serde_json::Map<String, Value> {
     let mut m = serde_json::Map::new();
     for (k, _, _) in theme::COLOR_KEYS {
         m.insert(k.to_string(), c[k].clone());
@@ -265,13 +257,15 @@ pub(crate) fn theme_colors(c: &Value) -> serde_json::Map<String, Value> {
 }
 
 /// CustomThemes.export: one theme as the exported file's text.
-pub(crate) fn theme_export(t: &Value) -> String {
+fn theme_export(t: &Value) -> String {
     let o = json!({"chartizerTheme": 1, "name": t["name"], "light": theme_colors(&t["light"]), "dark": theme_colors(&t["dark"]),
                    "monospaced": t["light"]["monospaced"]});
     chartizer_core::swift_json::serialization(&o)
 }
 
-pub(crate) fn apply_colors(t: &mut Value, colors: &[(String, String)]) -> Vec<String> {
+/// CustomTheme.apply(_:to:) on a ChartTheme as Swift encodes it, in the order Swift's dictionary gave the colors:
+/// sets colors by key ("background", "ma1"…"ma8", "series1"…"series15"); returns the keys it didn't take.
+fn apply_colors(t: &mut Value, colors: &[(String, String)]) -> Vec<String> {
     let mut unknown = vec![];
     for (k, v) in colors {
         let Some(hex) = theme::normalized_hex(v) else {

@@ -142,15 +142,19 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
 
     private(set) var families: [CustomTheme] = []
 
-    private init() { families = Self.load() }
+    private init() { families = Self.load(); share() }
+
+    /// The core has them too: AI control and the charts' sessions read them there.
+    private func share() { _ = RustCore.call("themesLoad", ["text": Self.text(families) ?? "[]"]) }
 
     static func load() -> [CustomTheme] {
         guard let d = UserFile.read(url) else { return [] }
         return (try? JSONDecoder().decode([CustomTheme].self, from: d)) ?? []
     }
-    func reload() { let f = Self.load(); if f != families { families = f; ThemeState.shared.revision += 1 } }
+    func reload() { let f = Self.load(); if f != families { families = f; share(); ThemeState.shared.revision += 1 } }
     func set(_ f: [CustomTheme]) {
         families = f
+        share()
         ThemeState.shared.revision += 1
         guard let t = Self.text(f) else { return }
         try? FileManager.default.createDirectory(at: Self.url.deletingLastPathComponent(), withIntermediateDirectories: true)

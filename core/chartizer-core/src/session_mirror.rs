@@ -34,6 +34,7 @@ impl Session {
     }
 
     /// What the Swift chart shows, in the Mac's shapes (the keys present): `symbol`, `interval`, `prefs` (prefs.json),
+    /// `look` (settings.json's `appearance`, `lightTheme` and `darkTheme`) with `systemDark`,
     /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches), `theme` (the
     /// ChartTheme drawn with), `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
 /// `quarterly` ([[end, is estimate, eps, consensus]]),
@@ -60,8 +61,12 @@ impl Session {
                 (self.chart.selected, self.chart.selected_series) = (None, None);
             }
         }
+        if let Some(b) = v["systemDark"].as_bool() {
+            self.system_dark = b;
+        }
         if v["prefs"].is_object() {
             self.prefs.apply(&v["prefs"]);
+            self.prefs.apply(&v["look"]);
             // A chart at the latest bar follows a new right margin.
             if self.prefs.right_margin != was.1 && self.chart.right_offset == -(was.1 as f64) {
                 self.chart.right_offset = -(self.prefs.right_margin as f64);

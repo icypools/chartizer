@@ -203,9 +203,9 @@ struct ContentView: View {
                 // Backspace while the sheet opens edits the query: it must never reach the watchlist underneath,
                 // where Delete would remove the selected symbol.
                 if e.keyCode == 51 || e.keyCode == 117 { if !store.searchText.isEmpty { store.searchText.removeLast() }; return nil }
-                guard
-                      let ch = e.characters, ch.count == 1, let sc = ch.unicodeScalars.first,
-                      CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "!.:/-+*()^= ")).contains(sc) else { return e }
+                // (Function keys arrive as private-use characters.)
+                guard let ch = e.characters, ch.count == 1, let sc = ch.unicodeScalars.first,
+                      sc.value >= 32, sc.value != 127, !(0xF700...0xF8FF).contains(sc.value) else { return e }
                 store.searchText += ch.uppercased()
                 return nil
             }

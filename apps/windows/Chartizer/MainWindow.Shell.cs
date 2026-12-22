@@ -11,6 +11,8 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private Flyout? eventFly;
+    /// <summary>What the card show_event_card opened shows (null: closed).</summary>
+    private string? eventShown;
 
     private static string StrategiesPath => System.IO.Path.Combine(ConfigDir, "strategies.json");
 
@@ -116,7 +118,11 @@ public sealed partial class MainWindow
                 var spots = Cmd(new { cmd = "eventSpots" }) ?? new JsonArray();
                 var pick = Call(new JsonObject { ["fn"] = "controlEventCard", ["spots"] = spots.DeepClone(), ["args"] = args.DeepClone() });
                 if (pick?["spot"] is JsonObject spot)
+                {
                     eventFly = EventCard(spot);
+                    eventShown = (string?)pick["shown"];
+                    eventFly.Closed += (_, _) => eventShown = null;
+                }
                 // None meant: the core says why and which bubbles are in view.
                 if ((string?)pick?["missing"] is string why) return ControlError(why);
                 return ShellOk(pick?["shown"]?.DeepClone() ?? "");
@@ -129,11 +135,11 @@ public sealed partial class MainWindow
                     return ShellOk(new JsonObject { ["closed"] = true });
                 }
                 var section = (string?)args["section"];
-                if (OpenDialogs().Count > 0) return ControlError("Another dialog is open: open_panel none closes it");
+                if (OpenDialogs().Count > 0) return ControlError(W("dialogOpen"));
                 // Data sources have their own dialog here; the other sections are in the Settings dialog.
                 var open = section == "data" ? OpenDataSources() : OpenPrefs();
                 _ = open.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-                return ShellOk(new JsonObject { ["section"] = section ?? "general", ["sections"] = new JsonArray("general", "appearance", "chart", "data", "sync", "ai") });
+                return ShellOk(new JsonObject { ["section"] = section ?? "general" });
             }
             case "screenshot":
                 var png = await WindowPng();
@@ -156,7 +162,7 @@ public sealed partial class MainWindow
                     if ((string?)args["query"] is string q) SymbolBox.Text = q.ToUpperInvariant();
                     return ShellOk(new JsonObject { ["opened"] = panel });
                 }
-                if (OpenDialogs().Count > 0) return ControlError("Another dialog is open: open_panel none closes it");
+                if (OpenDialogs().Count > 0) return ControlError(W("dialogOpen"));
                 var tab = ((string?)args["tab"])?.ToLowerInvariant();
                 Task? open = panel switch
                 {

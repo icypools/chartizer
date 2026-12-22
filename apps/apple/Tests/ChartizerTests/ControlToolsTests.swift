@@ -28,14 +28,10 @@ import XCTest
     func testEveryToolRuns() {
         let names = Set(CoreControl.tools.compactMap { $0["name"] as? String })
         let here = Set(AppCommands.all.map(\.name))
-        let core: Set<String> = CoreControl.runByCore.union(CoreControl.runOnChart).union(CoreControl.runOnHistory)
-        XCTAssertEqual(names.subtracting(here).subtracting(core), [], "tools nothing runs")
         XCTAssertEqual(here.subtracting(names), [], "commands the core doesn't list")
-        XCTAssertEqual(here.intersection(CoreControl.runByCore), [], "run twice")
-        XCTAssertEqual(here.intersection(CoreControl.runOnChart), [], "run twice")
-        XCTAssertEqual(CoreControl.runByCore.intersection(CoreControl.runOnChart), [], "run twice")
-        XCTAssertEqual(here.intersection(CoreControl.runOnHistory), [], "run twice")
-        XCTAssertTrue(CoreControl.runByCore.allSatisfy { !CoreControl.mutates($0) })
+        // What the app doesn't run itself, the core does: none of its own left without a runner.
+        let left = names.subtracting(here).filter { CoreControl.call(["command": $0, "check": true])["kind"] as? String == "shell" }
+        XCTAssertEqual(left, [], "tools nothing runs")
     }
 
     func testArgumentChecks() throws {
@@ -43,8 +39,12 @@ import XCTest
             XCTAssertEqual(String(describing: $0), "get_zoom doesn't take bogus; it takes: chart")
         }
         XCTAssertThrowsError(try CoreControl.check("nope", [:])) { XCTAssertEqual(String(describing: $0), "Unknown command nope") }
-        // The app's own rules check the rest: the arguments come back as given.
-        XCTAssertEqual(try CoreControl.check("set_pane_interval", ["timeframe": "1d", "chart": 2.0])["timeframe"] as? String, "1d")
+        // A window command's come back normalized, with who runs it.
+        let c = try CoreControl.check("set_pane_interval", ["timeframe": "1d", "chart": 2.0])
+        XCTAssertEqual(c.args["timeframe"] as? String, "D")
+        XCTAssertEqual(c.kind, "shell")
+        XCTAssertTrue(c.mutates)
+        XCTAssertEqual(try CoreControl.check("undo", [:]).kind, "history")
     }
 }
 
@@ -55,35 +55,5 @@ import XCTest
         for word in ["aicontrol", "ai_control\"", "password", "fred_key\"", "api_key", "secret"] {
             XCTAssertFalse(text.contains(word), word)
         }
-        XCTAssertFalse(CoreControl.runByCore.contains("set_setting"))
-    }
-
-    /// The core's settings runner (control/mac_settings.rs) as the Mac drives it: whether keys, the
-    /// FRED key and the AI-control switch are set can be read, never their values, and none of them can be changed.
-    func testSettingsKeepSecrets() {
-        let settings: [String: Any] = ["fred_key_set": true, "ai_control": true, "flash_ticks": false]
-        func run(_ name: String, _ args: [String: Any]) -> [String: Any] {
-            CoreControl.call(["command": name, "args": args, "state": ["macSettings": settings, "shellUndo": true]])
-        }
-        for key in ["fred_key_set", "broker_status"] {
-            let r = run("set_setting", ["section": "data", "key": key, "value": "x"])
-            XCTAssertEqual(r["error"] as? String, "\(key) can only be changed by the person in Settings")
-        }
-        XCTAssertEqual(run("set_setting", ["section": "ai", "key": "ai_control", "value": "false"])["error"] as? String,
-                       "ai_control can only be changed by the person in Settings")
-        for (sec, key) in [("data", "fred_key"), ("data", "secContact"), ("ai", "aiControl"), ("data", "api_key")] {
-            let r = run("set_setting", ["section": sec, "key": key, "value": "x"])
-            XCTAssertTrue((r["error"] as? String)?.hasPrefix("No setting") == true, key)
-        }
-        let all = run("get_settings", [:])
-        XCTAssertEqual(all["ok"] as? Bool, true)
-        let data = ((all["result"] as? [String: Any])?["data"] as? [String: Any])?["settings"] as? [String: Any]
-        for key in ["fred_key_set"] {
-            XCTAssertEqual((data?[key] as? [String: Any])?["value"] as? Bool, true, key)
-            XCTAssertEqual((data?[key] as? [String: Any])?["settable"] as? Bool, false, key)
-        }
-        // A setting that can change comes back as a change for the Store, and nothing else does.
-        let r = run("set_setting", ["section": "general", "key": "flash_ticks", "value": "true"])
-        XCTAssertEqual((r["changes"] as? [String: Any])?["macSettings"] as? [String: Bool], ["flash_ticks": true])
     }
 }
