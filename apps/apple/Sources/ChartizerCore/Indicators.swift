@@ -52,7 +52,6 @@ struct Study: Codable, Identifiable, Hashable {
     /// and the drawing options.
     var period: String? = nil
     var vp: VPOptions? = nil
-    var vpOptions: VPOptions { vp ?? VPOptions() }
     /// VWAP: anchor, bands (nil on VWAPs saved before anchors: no bands, session / year anchor).
     var vw: VWAPOptions? = nil
     var vwapOptions: VWAPOptions { vw ?? VWAPOptions(bands: [false, false, false]) }
@@ -61,7 +60,6 @@ struct Study: Codable, Identifiable, Hashable {
     var netVolumeOptions: NetVolumeOptions { nv ?? NetVolumeOptions() }
     /// Source, moving-average type, offset, line styles, levels and precision the person changed (IndicatorStyle.swift).
     var style: StudyStyle? = nil
-    func profilePeriod(chart: Interval) -> Interval { period.flatMap(Interval.init(rawValue:)) ?? VolumeProfile.defaultPeriod(for: chart) }
 
     init(_ kind: StudyKind) {
         self.kind = kind; params = kind.params.map(\.1); colorHex = kind.defaultColor
@@ -79,49 +77,7 @@ struct Study: Codable, Identifiable, Hashable {
     }
 }
 
-struct StudyLine {
-    enum Style { case line, histogram, dots, dashed, stepped }
-    var name: String
-    var values: [Double]
-    var colorHex: String
-    var style: Style = .line
-    var width: CGFloat = 1.3
-    /// Per-bar colors for histograms (e.g. MACD rising/falling); nil = colorHex.
-    var colors: [String]? = nil
-    /// Turned off in the indicator's settings: not drawn and not in the legend.
-    var hidden = false
-}
-
-struct StudyOutput {
-    var lines: [StudyLine] = []
-    var levels: [Double] = []                    // dashed horizontal guides (30/70…)
-    var range: (Double, Double)? = nil            // fixed pane scale (0…100)
-    var fills: [(Int, Int, String)] = []          // shade between two lines (indices) with a color
-    /// Shade between the outer guide levels (nil: on for fixed-scale oscillators such as RSI).
-    var levelFill: Bool? = nil
-    /// Decimals for values in the legend and on the axis (nil: by size).
-    var precision: Int? = nil
-    /// A short remark after the legend values, with more in its tooltip (Net Dollar Volume: venues counted).
-    var note: String? = nil
-    var noteDetail: String? = nil
-}
-
 extension Study {
-    /// Every study of a chart on one bar set (the chart's recompute, once per data change): one call to the Rust core
-    /// for all of them, the same results as `compute` on each. Volume profiles give an empty output (VolumeProfile.swift;
-    /// ChartView builds and draws them).
-    static func computeAll(_ studies: [Study], _ bars: [Bar], intraday: Bool, utcSessions: Bool = false) -> [StudyOutput] {
-        let batch = studies.indices.filter { studies[$0].kind != .vpVisible && studies[$0].kind != .vpFixed }
-        var out = [StudyOutput](repeating: StudyOutput(), count: studies.count)
-        guard !batch.isEmpty, let r = RustCore.studies(batch.map { studies[$0] }, bars, intraday: intraday, utc: utcSessions) else { return out }
-        for (k, i) in batch.enumerated() { out[i] = r[k] }
-        return out
-    }
-
-    /// `utcSessions`: 24-hour markets (crypto) start a new VWAP session at 00:00 UTC instead of New York midnight.
-    func compute(_ bars: [Bar], intraday: Bool, utcSessions: Bool = false) -> StudyOutput {
-        Self.computeAll([self], bars, intraday: intraday, utcSessions: utcSessions)[0]
-    }
 }
 
 // MARK: - Picker and settings UI

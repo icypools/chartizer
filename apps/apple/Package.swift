@@ -35,8 +35,7 @@ let package = Package(
         .testTarget(
             name: "ChartizerTests",
             dependencies: ["Chartizer"],
-            path: "Tests/ChartizerTests",
-            exclude: ["fixtures"]
+            path: "Tests/ChartizerTests"
         ),
         .binaryTarget(name: "ChartizerFFI", path: "build/rust/ChartizerFFI.xcframework"),
     ]

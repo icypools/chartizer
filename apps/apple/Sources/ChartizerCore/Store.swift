@@ -66,7 +66,7 @@ final class Store {
     /// Bars hidden past the live chart's right edge (negative: empty space after the last bar), as last drawn.
     var panOffset: Double = 0
     /// Bumped when a crypto symbol's data source changes (the Feed menu redraws).
-    var cryptoFeedVersion = 0
+    var feedVersion = 0
     /// Bumped to open the Mac's Settings window (agent commands).
     var settingsOpenRequest = 0
     /// Options chain and strategy builder (Options.swift).
@@ -272,10 +272,11 @@ final class Store {
         loaded = true
         save()
         // When the exchanges' market lists arrive (first run / daily), crypto symbols may move to another exchange.
-        NotificationCenter.default.addObserver(forName: CryptoDirectory.changed, object: nil, queue: .main) { [weak self] _ in
+        Feeds.refreshLists()
+        NotificationCenter.default.addObserver(forName: Feeds.listsChanged, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if let s = self.selectedSymbol, SymbolMap.cryptoProduct(s) != nil || IndexCFD.perpBacked(s) { await self.loadBars() }
+                if let s = self.selectedSymbol, SymbolInfo.of(s).sourceMenu { await self.loadBars() }
                 self.refreshQuotes()
             }
         }
@@ -411,14 +412,6 @@ final class Store {
     func pickFamily(_ id: String) {
         guard let f = ChartTheme.family(id) else { return }
         lightTheme = f.light.id; darkTheme = f.dark.id
-    }
-    /// A theme picked from the list becomes the light or the dark theme, by its kind. Under Always light / dark, a
-    /// theme of the other kind switches to that mode, so the pick shows.
-    func pickTheme(_ id: String) {
-        guard let t = ChartTheme.named(id) else { return }
-        if t.dark { darkTheme = t.id } else { lightTheme = t.id }
-        if appearance == .light, t.dark { appearance = .dark }
-        if appearance == .dark, !t.dark { appearance = .light }
     }
     /// The system switched between light and dark.
     func systemAppearanceChanged(_ dark: Bool) {
@@ -1032,8 +1025,6 @@ final class Store {
     }
     /// The live chart's layer keys in shipped order.
     var presentLayers: [String] { Layers.present(studies: studies, hasAverages: !movingAverages.isEmpty, hasVolume: volumeOn, compares: compareSymbols) }
-    /// The live chart's layers back to front.
-    var resolvedLayers: [String] { Layers.resolve(layerOrder, present: presentLayers, studies: studies) }
     /// Moves a layer of the live chart; false when it can't move that way.
     @discardableResult func moveLayer(_ key: String, _ move: LayerMove) -> Bool {
         guard let o = Layers.moved(layerOrder, key: key, move, present: presentLayers, studies: studies) else { return false }
@@ -1186,114 +1177,6 @@ enum Keychain {
 
 /// Ticker search for the type-anywhere box: built-in instruments and the user's watchlists first, then
 /// continuous futures (CL1!), then Yahoo search (stocks, ETFs, futures, indices, FX, crypto).
-struct SearchHit: Identifiable, Hashable {
-    let symbol: String; let name: String; let exchange: String; var kind: String = ""
-    var id: String { symbol }
-}
-
-/// Where a symbol trades, as a short name with a country flag ("🇯🇵 Tokyo", "🇺🇸 NASDAQ").
-/// `code` is Yahoo's exchange code when known; otherwise it's worked out from the symbol (search.rs).
-enum ExchangeName {
-    static func of(_ symbol: String, code: String? = nil, display: String? = nil, now: Date = Date()) -> String {
-        var a = RustCore.clock(now)
-        a["symbol"] = symbol
-        if let code { a["code"] = code }
-        if let display { a["display"] = display }
-        return RustCore.string("exchangeName", a) ?? ""
-    }
-}
-
-/// Name of a built-in instrument (search table, search.rs), e.g. US10Y → "US 10-Year Yield".
-func builtInName(_ s: String) -> String? { RustCore.builtInName(s) }
-
-/// The kind of instrument a bare symbol is ("crypto", "bond", "futures", "FX", "index", "econ" or "").
-func instrumentKind(_ s: String, now: Date = Date()) -> String {
-    var a = RustCore.clock(now)
-    a["s"] = s
-    return RustCore.string("instrumentKind", a) ?? ""
-}
-
-/// The name a watchlist symbol shows in search: what the app knows of it (names cache, legend), else nothing.
-func watchlistHitName(_ s: String) -> String {
-    CapSeries.of(s)?.name ?? SymbolNames.shared.describe(s)?.name ?? SymbolNames.shared.legendLabel(s) ?? ""
-}
-
-/// What a query matches with no network (search.rs `matches`): built-ins, the watchlist symbols (named here, from
-/// the app's caches) and the continuous future to look up. Nil when the core gives no answer.
-private struct SearchMatches {
-    var builtin: [[String: Any]]
-    var watchlist: [[String: Any]]
-    var continuous: String?
-
-    init?(_ q: String, watchlist wl: [String], name: (String) -> String, now: Date) {
-        var a = RustCore.clock(now)
-        a["q"] = q
-        a["watchlist"] = wl
-        guard let r = RustCore.call("searchMatches", a), let b = r["builtin"] as? [[String: Any]],
-              let w = r["watchlist"] as? [[String: Any]] else { return nil }
-        builtin = b
-        watchlist = w.map { (h: [String: Any]) -> [String: Any] in
-            var named = h
-            named["name"] = name((h["symbol"] as? String) ?? "")
-            return named
-        }
-        continuous = r["continuous"] as? String
-    }
-}
-
-private func searchHits(_ v: Any?) -> [SearchHit] {
-    guard let a = v as? [[String: Any]] else { return [] }
-    return a.map { (h: [String: Any]) -> SearchHit in
-        SearchHit(symbol: (h["symbol"] as? String) ?? "", name: (h["name"] as? String) ?? "",
-                  exchange: (h["exchange"] as? String) ?? "", kind: (h["kind"] as? String) ?? "")
-    }
-}
-
-/// The instant part of a search: built-in instruments and the watchlists, with no network.
-/// Shown as soon as a key is typed; `searchSymbols` adds the online results after.
-func searchSymbolsLocal(_ q: String, watchlistSymbols: [String] = [], name: (String) -> String = watchlistHitName, now: Date = Date()) -> [SearchHit] {
-    guard let m = SearchMatches(q, watchlist: watchlistSymbols, name: name, now: now) else { return [] }
-    return searchHits(RustCore.r("searchLocal", ["builtin": m.builtin, "watchlist": m.watchlist]))
-}
-
-/// A continuous future typed as root + 1!/2! (CL1!, 6E1!, BTC1!) that no built-in matches: Yahoo's chart for it is
-/// fetched and handed to `searchAssemble`.
-func searchContinuousCandidate(_ q: String, now: Date = Date()) -> String? {
-    SearchMatches(q, watchlist: [], name: { _ in "" }, now: now)?.continuous
-}
-
-/// A search's results from what was fetched: `continuous` Yahoo's chart answer for `searchContinuousCandidate`
-/// (nil: none or it failed), `crypto` the crypto directory's pairs, `yahoo` Yahoo's search answer (nil: not asked or failed),
-/// `fred` FRED's own series search's hits (only with a FRED key; the curated FRED series are among the built-ins).
-func searchAssemble(_ q: String, watchlistSymbols: [String], name: (String) -> String = watchlistHitName,
-                    continuous: Data?, crypto: [CryptoPair], yahoo: Data?, fred: [[String: Any]] = [], now: Date = Date()) -> [SearchHit] {
-    guard let m = SearchMatches(q, watchlist: watchlistSymbols, name: name, now: now) else { return [] }
-    var a = RustCore.clock(now)
-    a["q"] = q
-    a["builtin"] = m.builtin
-    a["watchlist"] = m.watchlist
-    if let c = m.continuous, let d = continuous { a["continuous"] = ["symbol": c, "body": d.base64EncodedString()] }
-    a["crypto"] = crypto.map { (p: CryptoPair) -> [String: Any] in
-        ["symbol": p.symbol, "base": p.base, "quote": p.quote, "perp": p.perp, "title": p.venue.title]
-    }
-    if let yahoo { a["yahoo"] = yahoo.base64EncodedString() }
-    if !fred.isEmpty { a["fred"] = fred }
-    return searchHits(RustCore.r("searchAssemble", a))
-}
-
-func searchSymbols(_ q: String, watchlistSymbols: [String] = []) async -> [SearchHit] {
-    let raw = q.trimmingCharacters(in: .whitespaces)
-    guard !raw.isEmpty else { return [] }
-    // Both requests made by chartizer-data (search_fetch); the watchlist's and the crypto directory's hits without them.
-    var ask: [String: Any] = ["q": raw]
-    if let c = searchContinuousCandidate(raw) { ask["continuous"] = c }
-    let r = (try? await RustData.call("searchFetch", ask)) ?? [:]
-    let data: (String) -> Data? = { k in (r[k] as? String).flatMap { Data(base64Encoded: $0) } }
-    return searchAssemble(raw, watchlistSymbols: watchlistSymbols, continuous: data("continuous"),
-                          crypto: CryptoDirectory.shared.search(raw), yahoo: data("yahoo"),
-                          fred: (r["fred"] as? [[String: Any]]) ?? [])
-}
-
 /// One symbol's live quote, observed individually by the views that show it.
 @MainActor @Observable
 final class QuoteCell {

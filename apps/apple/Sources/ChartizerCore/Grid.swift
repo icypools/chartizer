@@ -762,7 +762,7 @@ struct GridCellView: View {
 
     /// The live price on the cell's bars by the live chart's rule (RustCore.liveStep).
     private func patched(_ b: [Bar], _ sym: String, _ iv: Interval) -> [Bar] {
-        guard let q = store.cell(sym).quote, let last = b.last, Expr.parse(sym) == nil else { return b }
+        guard let q = store.cell(sym).quote, let last = b.last, !SymbolInfo.of(sym).formula else { return b }
         switch RustCore.liveStep(last: last, symbol: sym, interval: iv, quote: q, eth: store.extendedHours) {
         case .none: return b
         case .move(let n): var out = b; out[out.count - 1] = n; return out
@@ -1101,7 +1101,7 @@ private struct CellSourceTag: View {
             Color.clear.frame(width: 1, height: 1)
             if let text {
                 Group {
-                    if live, SymbolMap.cryptoProduct(symbol) != nil || IndexCFD.family(symbol) != nil { SourceLabel(symbol: symbol) }
+                    if live, SymbolInfo.of(symbol).sourceMenu { SourceLabel(symbol: symbol) }
                     else { Text(text).lineLimit(1).truncationMode(.middle) }
                 }
                 .foregroundStyle(.secondary)

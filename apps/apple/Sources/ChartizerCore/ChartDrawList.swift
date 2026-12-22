@@ -89,7 +89,6 @@ final class CoreChart {
         var pending: [ChartPoint]
         var magnetActive: Bool
         /// 24-hour markets start VWAP sessions at 00:00 UTC (crypto, market caps, perpetual-backed index names).
-        var utcSessions: Bool
         /// The symbol's live quote (the extended-hours price line on daily and longer charts).
         var quote: Quote? = nil
     }
@@ -112,7 +111,7 @@ final class CoreChart {
         var drawings: [Drawing], options: ChartOptions, style: ChartStyle, theme: ChartTheme, layers: [String]
         var hidden: Set<String>, events: [Event], nextEarnings: Date?, quarterly: [Quarter]
         var priceScale: PriceScale?, selectedSeries: String?, selectedDrawing: UUID?, zone: TimeZone, secondZone: TimeZone?
-        var activeTool: DrawingTool?, pending: [ChartPoint], magnetActive: Bool, utcSessions: Bool, prefs: Int
+        var activeTool: DrawingTool?, pending: [ChartPoint], magnetActive: Bool, prefs: Int
         var quote: Quote?
 
         init(_ i: Input, prefs: Int) {
@@ -125,7 +124,7 @@ final class CoreChart {
             }
             priceScale = i.priceScale; selectedSeries = i.selectedSeries
             selectedDrawing = i.selectedDrawing; zone = i.zone; secondZone = i.secondZone; activeTool = i.activeTool
-            pending = i.pending; magnetActive = i.magnetActive; utcSessions = i.utcSessions; self.prefs = prefs
+            pending = i.pending; magnetActive = i.magnetActive; self.prefs = prefs
             quote = i.quote
         }
     }
@@ -199,7 +198,7 @@ final class CoreChart {
         s += "\"selectedDrawing\":\(i.selectedDrawing.map { json($0.uuidString) } ?? "null"),"
         s += "\"zone\":\(json(i.zone.identifier)),\"secondZone\":\(i.secondZone.map { json($0.identifier) } ?? "null"),\"clock12\":\(clock12),"
         s += "\"activeTool\":\(i.activeTool.map { json($0.rawValue) } ?? "null"),\"pending\":\(json(i.pending)),"
-        s += "\"magnetActive\":\(i.magnetActive),\"utcSessions\":\(i.utcSessions),\"accent\":\(accent),"
+        s += "\"magnetActive\":\(i.magnetActive),\"accent\":\(accent),"
         s += "\"quote\":\(quoteJSON(i.quote))}"
         return s
     }

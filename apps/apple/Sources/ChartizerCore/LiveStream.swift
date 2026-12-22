@@ -29,7 +29,6 @@ enum LiveStream {
             var a = RustRoute.args(brokers: true)
             a["symbols"] = symbols
             a["charts"] = charts
-            a["currencies"] = RustRoute.currencies(symbols + charts)
             a["active"] = active
             a["visible"] = visible
             a["flash"] = flash

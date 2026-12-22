@@ -114,7 +114,7 @@ fn titles_freshness_and_flags() {
     let d = chartizer_core::names::describe("^KS200", n).unwrap();
     assert_eq!((d.0.as_str(), d.1.as_deref()), ("KOSPI 200 Index", Some("KRX")));
     // Exchange time zone of the KOSPI 200 cash index.
-    assert_eq!(chartizer_core::timezones::exchange_zone_at("^KS200", n, &|_| false), chrono_tz::Asia::Seoul);
+    assert_eq!(chartizer_core::timezones::exchange_zone_at("^KS200", n), chrono_tz::Asia::Seoul);
 }
 
 /// Commodities: a future or a perpetual, never an index name; automatic stays on the future.

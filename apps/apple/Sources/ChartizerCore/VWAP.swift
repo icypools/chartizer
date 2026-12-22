@@ -2,8 +2,7 @@ import Foundation
 
 // VWAP with an anchor: each session / week / month / quarter / year (resets at the period's start, as the volume
 // profiles do), the bars in view, or a date. Bands at ±k volume-weighted standard deviations. Several can sit on one
-// chart, each with its own anchor and color. Computed by the Rust core (vwap.rs) with the other indicators; a
-// visible-range one again from the first bar in view (RustCore.visibleVWAP).
+// chart, each with its own anchor and color. Computed by the Rust core (vwap.rs) with the other indicators.
 
 struct VWAPOptions: Codable, Hashable {
     /// "D", "W", "M", "3M", "12M" (an Interval), "visible", or "t:<seconds since 1970>"; nil = session on intraday

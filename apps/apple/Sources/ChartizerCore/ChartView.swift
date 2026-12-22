@@ -17,7 +17,6 @@ private func tc(_ hex: String) -> Color { T.color(hex) }
 private var upColor: Color { Color(hex: T.changeUp) }
 private var downColor: Color { tc(T.changeDown) }
 private var paper: Color { T.bg }
-private var toolBlue: Color { tc(Palette.blue) }
 let compareColors = [Palette.orange, Palette.violet, Palette.cyan, Palette.rose, Palette.aqua, Palette.brown]
 
 struct CompareSeries: Equatable {
@@ -146,7 +145,6 @@ struct ChartView: View {
         return p.filter { $0.abovePrice == true } + p.filter { $0.abovePrice != true }
     }
     private var panesAbove: Int { studies.filter { !$0.kind.overlay && $0.abovePrice == true }.count }
-    private func studyVisible(_ s: Study) -> Bool { !hidden.contains("st:\(s.id)") }
     @StateVar private var paneDrag: (id: UUID, start: CGFloat, height: CGFloat)?
     /// The price chart and the oscillator panes in a chart this size (ChartPanes: resized panes keep their height, all
     /// shrink together if they'd leave the price chart under 120 pt).
@@ -182,7 +180,6 @@ struct ChartView: View {
     @StateVar private var showMASettings = false
     private var showVolume: Bool { volume && !hidden.contains("volume") }
     private func maVisible(_ ma: MovingAverage) -> Bool { !hidden.contains("ma") && !hidden.contains("ma:\(ma.id)") }
-    private func compareVisible(_ s: String) -> Bool { !hidden.contains("cmp:\(s)") }
     @StateVar private var eventPopover: EventPop?
     @StateVar private var pointer = false
 
@@ -475,11 +472,6 @@ struct ChartView: View {
 
     // MARK: Interaction
 
-    /// Bars across the plot: the zoom level, but no wider than the data, so short histories (quarterly, yearly)
-    /// fill the chart instead of sitting at the right edge.
-    /// Bars across the plot. Not capped at the history: zooming out past it shrinks the candles and leaves room on
-    /// the left, so a short history can still be zoomed both ways.
-    private var viewCount: Double { visibleCount }
     /// Time sync: tell the grid which time range is visible, and follow the range another chart reports.
     private func reportView() {
         guard let report = onViewChange, !bars.isEmpty else { return }
@@ -792,7 +784,7 @@ struct ChartView: View {
                         events: events, nextEarnings: nextEarnings, quarterly: fin?.quarterly ?? [],
                         priceScale: savedPriceScale, selectedSeries: selectedSeries, selectedDrawing: selected,
                         zone: chartCalendar.timeZone, secondZone: secondZone, activeTool: activeTool, pending: pending,
-                        magnetActive: MagnetState.shared.active, utcSessions: utcSessions, quote: liveQuote)
+                        magnetActive: MagnetState.shared.active, quote: liveQuote)
     }
 
     /// The quote handed to the core. Debug hook: CHARTIZER_FAKE_EXT=<percent> stands in an after-hours quote that
@@ -1055,8 +1047,6 @@ struct ChartView: View {
                           width: Platform.isMac ? 10 : 28)
     }
 
-    private var utcSessions: Bool { SymbolMap.cryptoProduct(symbol) != nil || CapSeries.of(symbol) != nil || IndexCFD.perpBacked(symbol) }
-
     // MARK: Legend
 
     static func rows(_ v: Any?) -> [[String: Any]] { v as? [[String: Any]] ?? [] }
@@ -1278,12 +1268,6 @@ func fmt(_ v: Double) -> String {
     }
     let d = a >= 1 || a == 0 || !a.isFinite ? 2 : min(10, max(4, 3 - Int(floor(log10(a)))))
     return v.formatted(.number.precision(.fractionLength(d)))
-}
-
-/// Signed change, compact (−423.1M) when the price itself is in the billions.
-func fmtChange(_ c: Double, price: Double) -> String {
-    let s = c >= 0 ? "+" : "-"
-    return abs(price) >= 1e9 ? s + compact(abs(c)) : String(format: "%+.2f", c)
 }
 
 func pct(_ v: Double) -> String { String(format: "%+.2f%%", v) }

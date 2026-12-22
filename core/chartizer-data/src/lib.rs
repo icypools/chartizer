@@ -231,12 +231,12 @@ pub fn bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>
     // The Mac's routing (router.rs): portfolios ("PF:NAME", "PFGEO:NAME", from the book `set_portfolios` set) built
     // from their holdings, formulas from their tickers, plain symbols by source; daily dates in the device's zone.
     let r = router::Route { extended, brokers: true };
-    router::bars(symbol, interval, r, chartizer_core::timezones::local_zone(), &mut router::Notes::default())
+    router::bars(symbol, interval, r, chartizer_core::timezones::local_zone())
 }
 
 fn leaf_bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>, DataError> {
     // The Mac's routing (router.rs): source by symbol, brokers first for what Yahoo would serve, cleaned.
-    router::leaf_bars(symbol, interval, router::Route { extended, brokers: true }, &mut router::Notes::default())
+    router::leaf_bars(symbol, interval, router::Route { extended, brokers: true })
 }
 
 /// The latest price and previous close (crypto: change since 00:00 UTC, as in the Mac app).
@@ -247,14 +247,9 @@ pub fn quote(symbol: &str) -> Result<Quote, DataError> {
 /// `brokers`: ask the connected brokers first (false when the caller already did).
 fn quote_with(symbol: &str, brokers: bool) -> Result<Quote, DataError> {
     let r = router::Route { extended: false, brokers };
-    router::quotes(&[symbol.to_string()], r, chartizer_core::timezones::local_zone(), &mut router::Notes::default())
+    router::quotes(&[symbol.to_string()], r, chartizer_core::timezones::local_zone())
         .remove(symbol)
         .ok_or_else(|| DataError::BadResponse(format!("No quote for {symbol}")))
-}
-
-/// Remembers the currency a shell already knows a symbol trades in (the Mac's SymbolNames), as if a quote had said it.
-pub fn remember_currency(symbol: &str, currency: &str) {
-    chartizer_core::names::note_currency(symbol, currency);
 }
 
 fn note_currency(symbol: &str, meta: &Value) {
@@ -265,11 +260,11 @@ fn note_currency(symbol: &str, meta: &Value) {
 }
 
 /// The currency a symbol trades in ("USD", "GBp" for pence), as its quotes or bars said, when they have been loaded
-/// (crypto: the product's quote currency). No network.
+/// (crypto: the product's quote currency, the dollar stablecoins as USD). No network.
 pub fn currency(symbol: &str) -> Option<String> {
     let u = symbol.trim().to_uppercase();
     if let Some(p) = symbols::crypto_product(&u) {
-        return p.split_once('-').map(|(_, q)| q.to_string());
+        return p.split_once('-').map(|(_, q)| if matches!(q, "USDT" | "USDC") { "USD".to_string() } else { q.to_string() });
     }
     chartizer_core::names::currency(&u)
 }
@@ -468,17 +463,11 @@ pub fn with_overnight(q: &mut Quote, price: f64, at: f64) {
 /// Quotes for many symbols, fetched in parallel; symbols that fail are left out. A portfolio ("PF:NAME") is valued
 /// from its holdings' quotes (fetched with the rest) and the shares its series ended with.
 pub fn quotes(syms: &[String]) -> Vec<(String, Quote)> {
-    quotes_noted(syms).0
-}
-
-/// `quotes`, with the names and currencies their sources gave.
-pub fn quotes_noted(syms: &[String]) -> (Vec<(String, Quote)>, router::Notes) {
     // The Mac's routing (router.rs): grouped by source, brokers first for what Yahoo would serve; formulas from their
     // tickers' quotes, portfolios from their holdings'.
     let r = router::Route { extended: false, brokers: true };
-    let mut notes = router::Notes::default();
-    let mut q = router::quotes(syms, r, chartizer_core::timezones::local_zone(), &mut notes);
-    (syms.iter().filter_map(|s| q.remove(s).map(|x| (s.clone(), x))).collect(), notes)
+    let mut q = router::quotes(syms, r, chartizer_core::timezones::local_zone());
+    syms.iter().filter_map(|s| q.remove(s).map(|x| (s.clone(), x))).collect()
 }
 
 /// Coinbase Exchange public candles and stats (no account needed).
@@ -650,22 +639,6 @@ pub fn search(q: &str, watchlist: &[String], online: bool) -> Vec<chartizer_core
 }
 
 
-/// The Mac and iPhone search's two requests (searchSymbols in Store.swift), made as Swift made them: Yahoo's chart for
-/// a continuous future no built-in matches (`continuous`, already picked; only a 200 answer counts) and Yahoo's search
-/// for anything that isn't a formula (any answer). The core reads both in `searchAssemble`.
-pub fn search_fetch(q: &str, continuous: Option<&str>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-    let ua = [("User-Agent", "Mozilla/5.0 (Macintosh)")];
-    let chart = continuous.and_then(|uq| {
-        let y = symbols::yahoo(uq, now());
-        let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{}?range=5d&interval=1d", net::path_encode(&y));
-        net::get(&url, &ua, 6).ok()
-    });
-    let search = (chartizer_core::expr::Expr::parse(q).is_none()).then(|| {
-        let url = format!("https://query2.finance.yahoo.com/v1/finance/search?q={}&quotesCount=20&newsCount=0", net::query_encode(&q.replace('!', "")));
-        net::send(&net::Request { method: "GET", url: &url, headers: &ua, body: None, timeout: 60 }).ok().map(|(_, b)| b)
-    }).flatten();
-    (chart, search)
-}
 
 // MARK: Earnings and dividends (DataProvider.events)
 

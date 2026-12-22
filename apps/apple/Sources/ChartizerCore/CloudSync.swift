@@ -227,15 +227,6 @@ import SwiftUI
 
     // MARK: Three-way JSON merge (sync.rs)
 
-    static func mergeJSON(base: Data?, local: Data, remote: Data, localNewer: Bool, localOnly: Set<String> = []) throws -> Data {
-        let req: [String: Any] = ["base": base.map { String(decoding: $0, as: UTF8.self) } ?? NSNull(), "local": String(decoding: local, as: UTF8.self),
-                                  "remote": String(decoding: remote, as: UTF8.self), "localNewer": localNewer, "localOnly": localOnly.sorted()]
-        guard let t = RustCore.call("syncMerge", req)?["text"] as? String else {
-            throw NSError(domain: "Chartizer", code: 3, userInfo: [NSLocalizedDescriptionKey: "Not JSON"])
-        }
-        return Data(t.utf8)
-    }
-
     // MARK: Export / import (without iCloud)
 
     /// Every synced file in one JSON document (sync.rs `export_bundle`).

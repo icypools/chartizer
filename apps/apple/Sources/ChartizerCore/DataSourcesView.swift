@@ -244,36 +244,6 @@ private struct BrokerSetup: View {
     }
 }
 
-/// The chart's source label, bottom left of the chart, always shown: one rule for every symbol, the core's
-/// (chartizer_data::source): "Yahoo · pre-market", "E*TRADE · after hours · Yahoo history" (the live quote's source,
-/// the freshest, and the session that source reports; the history's source when it differs), a crypto symbol's
-/// exchange market or an index name's market in use, which keep their Feed menu to pick the source.
-struct SourceLabel: View {
-    let symbol: String
-    var body: some View {
-        if SymbolMap.cryptoProduct(symbol) != nil { CryptoFeedLabel(symbol: symbol) }
-        else if IndexCFD.family(symbol) != nil { IndexFeedLabel(symbol: symbol) }
-        else { SourceText(symbol: symbol) }
-    }
-
-    /// The core's text for `symbol` (nil for a formula or a portfolio).
-    static func text(_ symbol: String) -> String? { BrokerHub.shared.label(symbol) }
-}
-
-/// The label's text for a routed symbol, refreshed whenever what served it changes (BrokerHub.changed follows the
-/// core's served-by record, which every routed poll updates).
-private struct SourceText: View {
-    let symbol: String
-    @StateVar private var text: String?
-    var body: some View {
-        // Never an empty pill: before the first refresh (the state is filled on appear) the text is read here.
-        Group { if let t = text ?? SourceLabel.text(symbol), !t.isEmpty { Text(t).lineLimit(1).truncationMode(.middle) } }
-            .onAppear { text = SourceLabel.text(symbol) }
-            .onChange(of: symbol) { _, s in text = SourceLabel.text(s) }
-            .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in text = SourceLabel.text(symbol) }
-    }
-}
-
 /// Settings → Data Sources → FRED: the optional API key (Keychain only; the field never shows a saved key).
 struct FREDKeySettings: View {
     @StateVar private var draft = ""

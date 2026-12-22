@@ -17,8 +17,6 @@ enum Defaults {
     static let symbol = s("symbol")
     /// Brokerage data sources, first to last (each used only once connected).
     static let dataSources = list("dataSources")
-    /// Orders shipped by earlier versions: someone still on one of these never chose an order, so they get today's.
-    static let formerDataSources: [[String]] = core["formerDataSources"] as? [[String]] ?? []
     /// The Settings window opens on this section the first time (then on the last one shown).
     static let settingsSection = s("settingsSection")
     static let interval: Interval = Interval(rawValue: s("interval")) ?? .w1
@@ -111,8 +109,6 @@ enum Defaults {
     /// Watchlist share of the window width until the user drags the divider.
     static let watchlistFraction = n("watchlistFraction")
     static var favoriteIntervals: [Interval] { list("favoriteIntervals").compactMap(Interval.init(rawValue:)) }
-    static let financialsTab = s("financialsTab")
-    static let curveOverlays = s("curveOverlays")
     /// Watchlist Symbol / Last / Chg% column widths.
     static let colWidths: [Double] = core["colWidths"] as? [Double] ?? []
 }
@@ -156,6 +152,7 @@ final class LocalPrefs: @unchecked Sendable {
         guard let r = RustCore.call("prefsLoad", ["text": text]), let m = r["map"] as? [String: Any],
               let res = r["resolved"] as? [String: Any] else { return false }
         lock.lock(); dict = m; resolved = res; changeCount += 1; lock.unlock()
+        Feeds.push(m)
         return true
     }
 
@@ -173,7 +170,8 @@ final class LocalPrefs: @unchecked Sendable {
     func doubles(_ k: String) -> [Double] { value(k) as? [Double] ?? [] }
 
     func set(_ v: Any?, forKey k: String) {
-        lock.lock(); dict[k] = v; changeCount += 1; lock.unlock()
+        lock.lock(); dict[k] = v; changeCount += 1; let now = dict; lock.unlock()
+        if Feeds.keys.contains(k) { Feeds.push(now) }
         write()
     }
 
@@ -186,6 +184,7 @@ final class LocalPrefs: @unchecked Sendable {
     /// Forget every preference (back to Defaults).
     func reset() {
         lock.lock(); dict = [:]; changeCount += 1; lock.unlock()
+        Feeds.push([:])
         resolve()
         if let f = file { try? FileManager.default.removeItem(at: f) }
     }

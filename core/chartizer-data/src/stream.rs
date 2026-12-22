@@ -369,8 +369,6 @@ struct Shared {
     baseline_at: Option<Instant>,
     /// When `wait` last answered.
     answered_at: Option<Instant>,
-    /// Names, currencies and sources learned with the quotes, for a shell that keeps them (`keep_notes`).
-    notes: Option<crate::router::Notes>,
     /// Bumped by `set_symbols` so the poller runs right away.
     generation: u64,
     /// Bumped when the shell's sockets have something to do now (new markets, one failed).
@@ -394,7 +392,6 @@ fn shared() -> &'static Arc<Mutex<Shared>> {
             traded: HashMap::new(),
             baseline_at: None,
             answered_at: None,
-            notes: None,
             generation: 0,
             sockets: 0,
         }))
@@ -530,17 +527,6 @@ pub fn traded(symbol: &str) -> f64 {
     shared().lock().ok().and_then(|s| s.traded.get(symbol.trim()).copied()).unwrap_or(0.0)
 }
 
-/// From now on `take_notes` gives what the quotes' answers said about names and currencies.
-pub fn keep_notes() {
-    if let Ok(mut s) = shared().lock() {
-        s.notes.get_or_insert_with(Default::default);
-    }
-}
-
-pub fn take_notes() -> crate::router::Notes {
-    shared().lock().ok().and_then(|mut s| s.notes.as_mut().map(std::mem::take)).unwrap_or_default()
-}
-
 /// Asks for every symbol again now (Reload, pull to refresh, another order of sources).
 pub fn refresh() {
     crate::pace::reset_asks();
@@ -655,11 +641,8 @@ fn poller() {
             (want, Duration::from_secs_f64(wait))
         };
         if !want.is_empty() {
-            let (got, notes) = crate::quotes_noted(&want);
+            let got = crate::quotes(&want);
             if let Ok(mut s) = shared().lock() {
-                if let Some(n) = s.notes.as_mut() {
-                    n.extend(notes);
-                }
                 let now = Instant::now();
                 let mut changed = false;
                 for (k, q) in got {

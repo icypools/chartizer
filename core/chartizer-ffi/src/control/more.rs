@@ -1365,9 +1365,8 @@ fn portfolio_series(ctx: &mut Ctx, a: &Args) -> R {
         chartizer_data::portfolio::series(&p, iv, &DemoLeaf)
     } else if let Some(r) = super::mac_data::routed(ctx) {
         // The shell's routing (the Mac's charts: brokers first, its extended-hours setting).
-        let leaf = chartizer_data::router::RouteLeaf::new(r.r, r.tz);
+        let leaf = chartizer_data::router::RouteLeaf { route: r.r, tz: r.tz };
         let res = chartizer_data::portfolio::series(&p, iv, &leaf);
-        r.note(leaf.take_notes());
         r.finish(ctx);
         res
     } else {

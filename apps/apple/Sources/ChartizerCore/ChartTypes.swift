@@ -66,38 +66,9 @@ struct ChartStyle: Codable, Equatable {
 /// True when most bars have no range: the source only publishes closes, so the chart draws a line whatever type is
 /// chosen (theme.rs). Derived from the data each time, never saved.
 func isCloseOnly(_ bars: [Bar], symbol: String) -> Bool {
-    RustCore.call("closeOnly", ["flat": bars.suffix(200).map { $0.high == $0.low }, "symbol": symbol, "perp": IndexCFD.perpBacked(symbol)])?["r"] as? Bool ?? false
+    RustCore.call("closeOnly", ["flat": bars.suffix(200).map { $0.high == $0.low }, "symbol": symbol])?["r"] as? Bool ?? false
 }
 
-/// Heikin-Ashi bars for drawing, computed once per bar set instead of on every frame (the chart redraws on each hover,
-/// scroll and zoom with the same bars). An entry is found by the bars' storage, which it keeps alive, so no other array
-/// can take that address while it's cached; changed bars are new storage, so a tick or a reload recomputes.
-enum HeikinAshiCache {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var entries: [(input: [Bar], output: [Bar])] = []
-
-    static func bars(_ b: [Bar]) -> [Bar] {
-        let id = b.withUnsafeBufferPointer { $0.baseAddress }
-        lock.lock()
-        if let i = entries.firstIndex(where: { $0.input.count == b.count && $0.input.withUnsafeBufferPointer { $0.baseAddress } == id }) {
-            let out = entries[i].output
-            if i > 0 { entries.insert(entries.remove(at: i), at: 0) }
-            lock.unlock()
-            return out
-        }
-        lock.unlock()
-        let out = heikinAshi(b)
-        lock.lock()
-        entries.insert((b, out), at: 0)
-        if entries.count > 4 { entries.removeLast() }       // a few charts (grid cells) at a time
-        lock.unlock()
-        return out
-    }
-}
-
-/// Heikin-Ashi bars: averaged candles that smooth out noise. Used for drawing only; the price axis and
-/// last-price label keep the real close.
-func heikinAshi(_ b: [Bar]) -> [Bar] { RustCore.heikinAshi(b) ?? b }
 
 // MARK: - Picker and style settings
 

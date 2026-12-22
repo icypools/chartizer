@@ -50,7 +50,6 @@ jobs:
           [ "${{ steps.rustlib.outputs.cache-hit }}" = true ] && find apps/apple/build/rust -type f -exec touch {} + && echo "Rust core from the cache"
           scripts/build-rust-core.sh macos
       - name: Swift tests (Rust core)
-        # In the zone the recorded Swift answers were made in (fixtures/rust-core): elsewhere RustCoreTests skip them.
         env:
           TZ: America/New_York
         run: swift test --package-path apps/apple

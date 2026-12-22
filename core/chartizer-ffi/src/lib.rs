@@ -24,7 +24,6 @@ mod swift_fast;
 mod swift_files;
 mod swift_prefs;
 mod swift_pure;
-mod swift_search;
 mod swift_fin;
 mod swift_data;
 mod swift_crypto;
@@ -341,6 +340,21 @@ pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
     out(call(&v).to_string())
 }
 
+/// A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol", "listId",
+/// "inList"}`; the markets come from the exchanges (network on the first call).
+pub(crate) fn feed_menu(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    let sym = v["symbol"].as_str().unwrap_or("");
+    let (l, a) = (&v["inList"], &v["listId"]);
+    match chartizer_data::index::info(sym) {
+        Some(info) => json!({"items": chartizer_core::menus::index_feed(&json!({"info": info, "inList": l, "listId": a}))}),
+        None => {
+            let menu = chartizer_data::crypto::feed_menu(sym);
+            json!({"source": menu["source"], "items": chartizer_core::menus::crypto_feed(&json!({"menu": menu, "inList": l, "listId": a}))})
+        }
+    }
+}
+
 /// The screener's three calls, for `call` and the Swift apps.
 pub(crate) fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::screener as sc;
@@ -425,17 +439,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
         // A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol",
         // "listId", "inList"}`; the markets come from the exchanges (network on the first call).
-        "feedMenu" => {
-            let sym = v["symbol"].as_str().unwrap_or("");
-            let (l, a) = (v["inList"].clone(), v["listId"].clone());
-            match chartizer_data::index::info(sym) {
-                Some(info) => serde_json::json!({"items": chartizer_core::menus::index_feed(&serde_json::json!({"info": info, "inList": l, "listId": a}))}),
-                None => {
-                    let menu = chartizer_data::crypto::feed_menu(sym);
-                    serde_json::json!({"source": menu["source"].clone(), "items": chartizer_core::menus::crypto_feed(&serde_json::json!({"menu": menu, "inList": l, "listId": a}))})
-                }
-            }
-        }
+        "feedMenu" => feed_menu(v),
         // The indicator picker's rows (menus.rs `indicator_picker`).
         "indicatorPicker" => serde_json::json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)}),
         // Settings' sections, its General / Appearance / Chart rows and the reset question (settings_ui.rs).
@@ -565,16 +569,11 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "symbolNames" => {
             let syms: Vec<String> = v["symbols"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
             let now = chartizer_core::names::now();
-            let mut r = chartizer_core::names::names_json(&syms, v["futuresNames"].as_bool().unwrap_or(true), now);
-            // The watchlist's "D" (delayed) / "EOD" badge (FeedDelay.swift's DelayBadge): `delay` null when real-time.
+            let mut r = chartizer_core::names::names_json(&syms, v["futuresNames"].as_bool().unwrap_or(true), v["full"] == true, now);
+            // The "D" (delayed) / "EOD" badge: `delay` null when real-time.
             if let Some(m) = r.as_object_mut() {
                 for (sym, e) in m.iter_mut() {
-                    let d = chartizer_data::fred::badge(sym, chartizer_core::feeds::feed_delay(sym, None, now));
-                    e["delay"] = match &d {
-                        Some(chartizer_core::feeds::FeedDelay::Delayed { .. }) => json!({"kind": "delayed", "badge": "D", "tooltip": d.as_ref().map(|d| d.tooltip())}),
-                        Some(chartizer_core::feeds::FeedDelay::EndOfDay { .. }) => json!({"kind": "eod", "badge": "EOD", "tooltip": d.as_ref().map(|d| d.tooltip())}),
-                        None => Value::Null,
-                    };
+                    e["delay"] = chartizer_data::index::delay_json(sym);
                 }
             }
             r

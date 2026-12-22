@@ -271,24 +271,11 @@ extension Store {
             CustomThemes.shared.set(s.customThemes)
             dropMissingCustomThemes()
         }
-        if s.indexFeeds != LocalPrefs.shared.stringMap("index.feeds") {
-            let f = s.indexFeeds
-            LocalPrefs.shared.set(f.isEmpty ? nil : f, forKey: "index.feeds")
-            for sym in Set(f.keys).union(Set(watchlists.flatMap(\.symbols).map { $0.uppercased() })) where IndexCFD.family(sym) != nil {
-                BarCache.shared.remove(symbol: sym)
-            }
-            cryptoFeedVersion += 1
-            showLive()
-        }
-        if s.cryptoFeeds != LocalPrefs.shared.stringMap("crypto.feeds") {
-            let f = s.cryptoFeeds
-            LocalPrefs.shared.set(f.isEmpty ? nil : f, forKey: "crypto.feeds")
-            for sym in Set(f.keys).union(Set(watchlists.flatMap(\.symbols).map { $0.uppercased() })) where SymbolMap.cryptoProduct(sym) != nil {
-                BarCache.shared.remove(symbol: sym)
-            }
-            cryptoFeedVersion += 1
-            showLive()
-            Task { await reloadAll() }
+        for (key, picks) in [("index.feeds", s.indexFeeds), ("crypto.feeds", s.cryptoFeeds)] {
+            let was = LocalPrefs.shared.stringMap(key)
+            guard picks != was else { continue }
+            LocalPrefs.shared.set(picks.isEmpty ? nil : picks, forKey: key)
+            feedsChanged(Set(picks.keys).union(was.keys))
         }
         let off = Set(s.brokersOff)
         if BrokerHub.shared.order != s.brokerOrder || BrokerHub.shared.disabled != off {

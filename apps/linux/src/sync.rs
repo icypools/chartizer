@@ -264,7 +264,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
     {
         let menu = gio::Menu::new();
         let group = gio::SimpleActionGroup::new();
-        let mut add = |to: &gio::Menu, id: String, title: &str, run: Box<dyn Fn()>| {
+        let add = |to: &gio::Menu, id: String, title: &str, run: Box<dyn Fn()>| {
             let a = gio::SimpleAction::new(&id, None);
             a.connect_activate(move |_, _| run());
             group.add_action(&a);

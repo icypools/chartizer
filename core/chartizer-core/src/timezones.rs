@@ -35,20 +35,19 @@ pub fn second_zone(primary: Tz, mine: Tz, show_local: bool, intraday: bool, now:
 
 /// The exchange's zone for a symbol.
 pub fn exchange_zone(symbol: &str) -> Tz {
-    exchange_zone_at(symbol, Now::new(now(), chrono_tz::America::New_York), &|_| false)
+    exchange_zone_at(symbol, Now::new(now(), chrono_tz::America::New_York))
 }
 
-/// The exchange's zone for a symbol at `now` (futures years are read against it). `perp`: the index names the app
-/// currently shows from a crypto perpetual (IndexCFD.perpBacked: a setting the shell keeps), which trade around the
-/// clock like crypto.
-pub fn exchange_zone_at(symbol: &str, now: Now, perp: &dyn Fn(&str) -> bool) -> Tz {
+/// The exchange's zone for a symbol at `now` (futures years are read against it). An index name
+/// shown from a perpetual trades around the clock like crypto.
+pub fn exchange_zone_at(symbol: &str, now: Now) -> Tz {
     use chrono_tz::*;
     if symbol.is_empty() {
         return America::New_York;
     }
     let up = symbol.to_uppercase();
     if symbols::crypto_product(symbol).is_some()
-        || perp(symbol)
+        || crate::feeds::perp_backed(symbol)
         || symbols::dvol_currency(symbol).is_some()
         || symbols::fred_series(symbol).is_some()
         || symbols::cap_series(symbol).is_some()
@@ -59,7 +58,7 @@ pub fn exchange_zone_at(symbol: &str, now: Now, perp: &dyn Fn(&str) -> bool) -> 
     if crate::expr::Expr::parse(symbol).is_some() {
         // A formula: the zone of its first symbol (Swift's split drops empty pieces).
         let first = symbol.split(|c: char| "+-*/() ".contains(c)).find(|s| !s.is_empty()).unwrap_or("");
-        return if first.is_empty() || first == symbol { America::New_York } else { exchange_zone_at(first, now, perp) };
+        return if first.is_empty() || first == symbol { America::New_York } else { exchange_zone_at(first, now) };
     }
     let y = symbols::yahoo(symbol, now);
     if y.ends_with("=X") {

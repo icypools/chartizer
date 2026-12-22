@@ -98,55 +98,9 @@ actor FinancialsProvider {
     /// The next earnings date already known for a symbol (the copy in memory, else the core's disk copy), without the
     /// network: what a chart opens with when its financials aren't fresh yet.
     func knownNextEarnings(_ raw: String) async -> Date? { await cached(raw)?.nextEarnings }
-
-    /// The financials from what was fetched (each nil when its fetch failed): Yahoo's timeseries and quoteSummary
-    /// answers, the SEC series (`SECFacts.parse`) and Nasdaq's forecasts. Nil when there is nothing at all.
-    static func assemble(timeseries: Data?, summary: Data?, sec: [String: [(Date, Double)]], nasdaq: Data?) -> Financials? {
-        var a: [String: Any] = ["sec": RustFinancials.encode(sec)]
-        if let timeseries { a["timeseries"] = timeseries.base64EncodedString() }
-        if let summary { a["summary"] = summary.base64EncodedString() }
-        if let nasdaq { a["nasdaq"] = nasdaq.base64EncodedString() }
-        guard let reply = RustCore.call("finAssemble", a) else { return nil }
-        return (reply["r"] as? [String: Any]).map(RustFinancials.financials)
-    }
-
-    /// Whether a quoteSummary answer has a result (financials.rs; chartizer-data asks again with a new session if not).
-    static func hasSummary(_ d: Data?) -> Bool {
-        guard let d else { return false }
-        return (RustCore.r("finSummaryOK", ["summary": d.base64EncodedString()]) as? Bool) == true
-    }
-
-    /// A period's key, "yyyy-MM" of the month end nearest its end (fiscal periods end on slightly different days).
-    static func key(_ d: Date) -> String { RustCore.finKey(d) ?? "" }
 }
 
 // MARK: - E / D marker popovers
-
-extension Financials {
-    /// The reported quarter an earnings release on `date` belongs to: the latest period ending within ~100 days before it.
-    func quarter(reportedOn date: Date) -> FinPeriod? {
-        let a: [String: Any] = ["fin": RustFinancials.json(self), "t": RustCore.hex(date.timeIntervalSince1970)]
-        return quarterAt(RustCore.call("finQuarterOf", a)?["r"])
-    }
-    /// Consensus for the upcoming report: the first estimate period ending within ~100 days before the next date.
-    func upcomingQuarter() -> FinPeriod? {
-        quarterAt(RustCore.call("finUpcoming", ["fin": RustFinancials.json(self)])?["r"])
-    }
-    private func quarterAt(_ v: Any?) -> FinPeriod? {
-        guard let i = (v as? NSNumber)?.intValue, i >= 0, i < quarterly.count else { return nil }
-        return quarterly[i]
-    }
-}
-
-/// "Q3 2026": the calendar quarter of the month a fiscal quarter ends in (e.g. Sep 26 for "September").
-func quarterLabel(_ end: Date) -> String { RustCore.quarterLabel(end) ?? "" }
-
-/// Date-only values (ex-dividend, payment dates) arrive as UTC midnight; show that calendar day, not the local one.
-func utcDay(_ d: Date) -> String {
-    var s = Date.FormatStyle(date: .abbreviated, time: .omitted)
-    s.timeZone = TimeZone(identifier: "UTC")!
-    return d.formatted(s)
-}
 
 struct EventDetailView: View {
     /// The bubble (events.rs Spot::to_json).
@@ -189,17 +143,6 @@ struct EventDetailView: View {
 
 
 // MARK: - SEC EDGAR company facts (XBRL from 10-Q / 10-K filings)
-
-/// Reported revenue, GAAP diluted EPS, gross profit, operating and net income from SEC filings (fetched and kept by
-/// chartizer-data's sec_series). Quarterly values are 3-month facts; Q4 (not filed on its own) is fiscal year minus Q1–Q3.
-enum SECFacts {
-    /// companyfacts JSON to the quarterly and annual series (financials.rs); nil when it has no us-gaap facts.
-    static func parse(_ data: Data, now: Date) -> [String: [(Date, Double)]]? {
-        let a: [String: Any] = ["body": data.base64EncodedString(), "t": RustCore.hex(now.timeIntervalSince1970)]
-        guard let reply = RustCore.call("finSec", a), let r = reply["r"] as? [String: Any] else { return nil }
-        return RustFinancials.series(r)
-    }
-}
 
 /// The financials model from the Rust core's answers (swift_fin.rs: numbers as bit patterns, series as base64).
 enum RustFinancials {

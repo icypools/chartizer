@@ -1,13 +1,11 @@
 //! Leaf routing (the Mac's RoutedProvider calls here): which source serves a plain symbol, the fallbacks between them, the connected brokers in front of
 //! Yahoo, the WTI roll fix, and each series' cleaning. Every platform routes through here.
 //!
-//! What the Mac and iPhone keep for themselves comes back in `Notes`: the names and currencies Yahoo answered (their
-//! SymbolNames) and where each crypto chart's bars came from (describe_symbol's bar_sources).
+//! What an answer says about names and currencies goes to chartizer_core::names.
 
 use crate::{broker, cap, cnbc, crypto, dvol, fred, fresh, index, wti, yahoo_quote_meta, yahoo_raw, DataError, Quote};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::{symbols, Bar, Interval};
-use serde_json::Value;
 use std::collections::HashMap;
 
 /// How a call routes: `extended` pre- and post-market bars on intraday charts (the chart's ETH setting), `brokers`
@@ -16,25 +14,6 @@ use std::collections::HashMap;
 pub struct Route {
     pub extended: bool,
     pub brokers: bool,
-}
-
-/// What a call learnt besides the data.
-#[derive(Clone, Debug, Default)]
-pub struct Notes {
-    /// symbol → currency, from Yahoo's chart answers.
-    pub currencies: Vec<(String, String)>,
-    /// symbol → (name, exchange, currency), from Yahoo's quote answers.
-    pub names: Vec<(String, Option<String>, Option<String>, Option<String>)>,
-    /// symbol → `{"sources", "seams", "note"?}` for a crypto chart.
-    pub crypto: Vec<(String, Value)>,
-}
-
-impl Notes {
-    pub fn extend(&mut self, o: Notes) {
-        self.currencies.extend(o.currencies);
-        self.names.extend(o.names);
-        self.crypto.extend(o.crypto);
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,23 +58,23 @@ fn cap_symbol(s: &str) -> String {
 /// A plain symbol's bars: times in order without duplicates, candles that contain their open and close, spikes
 /// repaired for market feeds (not FRED's rates, the stablecoins' supply or DVOL, whose one-day jumps are real), and
 /// Yahoo's intraday stray zero-volume prints pulled back into line.
-pub fn leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+pub fn leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
     // An index name (NAS100, US500) shows the market picked for it: a perpetual, the future or the cash index.
     if let Some(e) = index::redirect(symbol) {
-        return match leaf_bars(e, interval, r, notes) {
+        return match leaf_bars(e, interval, r) {
             // A commodity whose future doesn't answer: its perpetual.
             // (Not when `e` falls back on that perpetual itself: the call above has just asked it.)
             Err(err) => match index::fallback(symbol).filter(|p| *p != e && index::fallback(e) != Some(*p)) {
-                Some(p) => leaf_bars(p, interval, r, notes).map_err(|_| err),
+                Some(p) => leaf_bars(p, interval, r).map_err(|_| err),
                 None => Err(err),
             },
             ok => ok,
         };
     }
-    let raw = match raw_leaf_bars(symbol, interval, r, notes) {
+    let raw = match raw_leaf_bars(symbol, interval, r) {
         Ok(b) if !b.is_empty() => b,
         other => match index::fallback(symbol) {
-            Some(p) => return leaf_bars(p, interval, r, notes).or(other),
+            Some(p) => return leaf_bars(p, interval, r).or(other),
             None => other?,
         },
     };
@@ -104,22 +83,17 @@ pub fn leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) 
     Ok(clean(&raw, src == Source::Yahoo || src == Source::Cnbc || (src == Source::Cap && !stable), src == Source::Yahoo && interval.is_intraday()))
 }
 
-fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
     match source(symbol) {
         Source::Crypto => {
             let _ = crypto::directory();
-            let picked = crypto::feed(symbol);
-            let (b, info) = crypto::bars_with_sources(picked.as_deref().unwrap_or(symbol), interval, picked.is_some())?;
-            if info.is_object() {
-                notes.crypto.push((symbol.to_string(), info));
-            }
-            Ok(b)
+            crypto::bars(symbol, interval)
         }
         // CNBC, else FRED or Yahoo (^TNX …) when CNBC is down.
         Source::Cnbc => match cnbc::bars(symbol, interval) {
             Ok(b) if !b.is_empty() => Ok(b),
             _ if symbols::fred_series(symbol).is_some() => fred::bars(symbol, interval),
-            _ => stocks_bars(symbol, interval, r, notes),
+            _ => stocks_bars(symbol, interval, r),
         },
         Source::Fred => fred::bars(symbol, interval),
         Source::Dvol => dvol::bars(symbol, interval),
@@ -128,19 +102,19 @@ fn raw_leaf_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) 
         Source::Yahoo => {
             // CL=F's daily and longer charts with the dislocated expiry days taken from the second month.
             if wti::applies(symbol) && !interval.is_intraday() {
-                let daily = stocks_bars(symbol, Interval::D1, r, notes)?;
+                let daily = stocks_bars(symbol, Interval::D1, r)?;
                 let fixed = if daily.len() > 1 { wti::fix(&daily) } else { daily };
                 return Ok(if interval == Interval::D1 { fixed } else { resample(&fixed, interval, chrono_tz::America::New_York) });
             }
-            stocks_bars(symbol, interval, r, notes)
+            stocks_bars(symbol, interval, r)
         }
     }
 }
 
 /// Stocks, ETFs, indices, futures, FX: the first connected broker that has the symbol, else Yahoo (resampled, not
 /// yet cleaned).
-fn stocks_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
-    let mut b = source_bars(symbol, interval, r, notes)?;
+fn stocks_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
+    let mut b = source_bars(symbol, interval, r)?;
     // The overnight candles the app built from the overnight prices it saw, after the source's newest bar: Yahoo
     // has no overnight bars, and a broker's history may stop at 8 PM too (overnight.rs).
     if let (Some(mins), true) = (interval.minutes(), r.extended && chartizer_core::symbols::has_extended_session(symbol, crate::now())) {
@@ -150,16 +124,13 @@ fn stocks_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) ->
     Ok(b)
 }
 
-fn source_bars(symbol: &str, interval: Interval, r: Route, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+fn source_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, DataError> {
     if r.brokers {
         if let Some(b) = broker::route_bars(symbol, interval) {
             return Ok(b);
         }
     }
-    let (out, currency) = yahoo_raw(symbol, interval, r.extended)?;
-    if let Some(c) = currency {
-        notes.currencies.push((symbol.to_string(), c));
-    }
+    let out = yahoo_raw(symbol, interval, r.extended)?.0;
     if r.brokers {
         broker::note_fallback(symbol, broker::Capability::Bars);
     }
@@ -172,7 +143,7 @@ fn spawn_map<T: Send + 'static>(syms: Vec<String>, f: fn(&str) -> Option<T>) -> 
 }
 
 /// Plain symbols' quotes, grouped by source and fetched side by side; a symbol nothing answers is left out.
-pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<String, Quote> {
+pub fn leaf_quotes(symbols0: &[String], r: Route) -> HashMap<String, Quote> {
     let index: Vec<(String, &'static str)> = symbols0.iter().filter_map(|s| index::redirect(s).map(|e| (s.clone(), e))).collect();
     if !index.is_empty() {
         let mut ask: Vec<String> = symbols0.iter().filter(|s| !index.iter().any(|(k, _)| k == *s)).cloned().collect();
@@ -181,7 +152,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
                 ask.push(e.to_string());
             }
         }
-        let mut out = leaf_quotes(&ask, r, notes);
+        let mut out = leaf_quotes(&ask, r);
         // The perpetuals that call has just asked as fallbacks without an answer: not asked a second time below.
         let tried: Vec<&'static str> = ask.iter().filter(|a| !out.contains_key(*a)).filter_map(|a| index::fallback(a)).collect();
         for (s, e) in index {
@@ -195,7 +166,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
                 out.insert(s, q);
             }
         }
-        fill_fallbacks(symbols0, &mut out, &tried, r, notes);
+        fill_fallbacks(symbols0, &mut out, &tried, r);
         return out;
     }
     let mut by: HashMap<Source, Vec<String>> = HashMap::new();
@@ -226,12 +197,11 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
         let yahoo = sq.join().unwrap_or_default();
         (yahoo, [j(cq), j(fq), j(dq), j(bq), j(kq)])
     });
-    let (mut out, n) = yahoo;
-    notes.extend(n);
+    let mut out = yahoo;
     // The cash indices CNBC serves: their names, as Yahoo's quotes would note them.
     for i in symbols::CNBC_INDICES {
         for s in symbols0.iter().filter(|s| symbols::cnbc_index(s) == Some(i.1)) {
-            notes.names.push((s.clone(), Some(i.4.into()), Some(i.3.into()), Some(i.5.into())));
+            chartizer_core::names::note_currency(s, i.5);
         }
     }
     for part in parts {
@@ -239,7 +209,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
             out.entry(k).or_insert(q);
         }
     }
-    fill_fallbacks(symbols0, &mut out, &[], r, notes);
+    fill_fallbacks(symbols0, &mut out, &[], r);
     // Whether each price moved since the last answer (pace.rs: a moving price keeps the open cadence).
     for (k, q) in &out {
         let newest = match (q.ext, q.ext_time, q.time) {
@@ -255,7 +225,7 @@ pub fn leaf_quotes(symbols0: &[String], r: Route, notes: &mut Notes) -> HashMap<
 /// A commodity whose future gave no quote (USOIL, CL1! …; nothing picked): its perpetual's, the day's change from
 /// the futures session's open like an index name on a perpetual. `tried`: perpetuals this poll has already asked
 /// without an answer.
-fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, tried: &[&str], r: Route, notes: &mut Notes) {
+fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, tried: &[&str], r: Route) {
     let missing: Vec<(String, &'static str)> = symbols0
         .iter()
         .filter(|s| !out.contains_key(*s))
@@ -267,7 +237,7 @@ fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, tried: 
     let mut perps: Vec<String> = missing.iter().map(|(_, p)| p.to_string()).collect();
     perps.sort();
     perps.dedup();
-    let got = leaf_quotes(&perps, r, notes);
+    let got = leaf_quotes(&perps, r);
     for (s, p) in missing {
         if let Some(mut q) = got.get(p).cloned() {
             if let Some(open) = index::session_reference(p).filter(|x| *x > 0.0) {
@@ -279,10 +249,9 @@ fn fill_fallbacks(symbols0: &[String], out: &mut HashMap<String, Quote>, tried: 
 }
 
 /// Brokers first, in order, for what they carry; Yahoo for the rest (its names and currencies noted).
-fn stocks_quotes(syms: &[String], r: Route) -> (HashMap<String, Quote>, Notes) {
-    let mut notes = Notes::default();
+fn stocks_quotes(syms: &[String], r: Route) -> HashMap<String, Quote> {
     if syms.is_empty() {
-        return (HashMap::new(), notes);
+        return HashMap::new();
     }
     // The brokers' quotes, then Yahoo's for the rest and, where a broker answered, Yahoo's too (unless Yahoo is
     // backing off for that symbol): the freshest wins (fresh.rs).
@@ -314,7 +283,8 @@ fn stocks_quotes(syms: &[String], r: Route) -> (HashMap<String, Quote>, Notes) {
     let asked: std::collections::HashSet<String> = ask.iter().cloned().collect();
     let mut yahoo: HashMap<String, Quote> = HashMap::new();
     for (s, (q, m)) in spawn_map(ask, |s| yahoo_quote_meta(s).ok()) {
-        notes.names.push((s.clone(), m.name, m.exchange, m.currency));
+        chartizer_core::names::note(&s, m.name.as_deref(), m.exchange.as_deref());
+        chartizer_core::names::note_currency(&s, m.currency.as_deref().unwrap_or_default());
         yahoo.insert(s, q);
     }
     let mut out = HashMap::new();
@@ -360,7 +330,7 @@ fn stocks_quotes(syms: &[String], r: Route) -> (HashMap<String, Quote>, Notes) {
         broker::note_quote(s, source, q.session);
         out.insert(s.clone(), q);
     }
-    (out, notes)
+    out
 }
 
 const YAHOO: &str = "Yahoo";
@@ -398,30 +368,29 @@ fn fake_quote(y: &Quote, stale: bool) -> Quote {
 
 /// A plain symbol's, a formula's ("AAPL/COST", "(NVDA+AMD)/2") or a portfolio's ("PF:NAME", "PFGEO:NAME") bars.
 /// `tz`: the device's zone, which daily and longer bars from different markets are matched by date in.
-pub fn bars(symbol: &str, interval: Interval, r: Route, tz: chrono_tz::Tz, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+pub fn bars(symbol: &str, interval: Interval, r: Route, tz: chrono_tz::Tz) -> Result<Vec<Bar>, DataError> {
     if chartizer_core::portfolio::Portfolio::is_portfolio(symbol) {
-        return portfolio_bars(symbol, interval, r, tz, notes);
+        return portfolio_bars(symbol, interval, r, tz);
     }
     match chartizer_core::expr::Expr::parse(symbol) {
-        Some(e) => formula_bars(&e, interval, r, tz, notes),
-        None => leaf_bars(symbol, interval, r, notes),
+        Some(e) => formula_bars(&e, interval, r, tz),
+        None => leaf_bars(symbol, interval, r),
     }
 }
 
 /// A formula's bars: each ticker's routed bars fetched side by side, matched by time (by date in `tz` on daily and
 /// longer charts), combined where every ticker has a bar (ExpressionProvider in the Mac app). The first ticker
 /// (in the formula's order) that fails fails the formula.
-pub fn formula_bars(e: &chartizer_core::expr::Expr, interval: Interval, r: Route, tz: chrono_tz::Tz, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+pub fn formula_bars(e: &chartizer_core::expr::Expr, interval: Interval, r: Route, tz: chrono_tz::Tz) -> Result<Vec<Bar>, DataError> {
     use std::collections::HashSet;
     let syms = e.symbols();
-    let got: Vec<(String, Result<Vec<Bar>, DataError>, Notes)> = std::thread::scope(|sc| {
+    let got: Vec<(String, Result<Vec<Bar>, DataError>)> = std::thread::scope(|sc| {
         let handles: Vec<_> = syms
             .iter()
             .map(|s| {
                 sc.spawn(move || {
-                    let mut n = Notes::default();
-                    let b = leaf_bars(s, interval, r, &mut n);
-                    (s.clone(), b, n)
+                    let b = leaf_bars(s, interval, r);
+                    (s.clone(), b)
                 })
             })
             .collect();
@@ -433,8 +402,7 @@ pub fn formula_bars(e: &chartizer_core::expr::Expr, interval: Interval, r: Route
     let mut series: HashMap<String, HashMap<u64, Bar>> = HashMap::new();
     let mut times: Option<HashSet<u64>> = None;
     let mut failed = None;
-    for (s, b, n) in got {
-        notes.extend(n);
+    for (s, b) in got {
         match b {
             Ok(b) => {
                 let m: HashMap<u64, Bar> = b.into_iter().map(|x| (chartizer_core::expr::bucket(x.time, interval, tz).to_bits(), x)).collect();
@@ -456,7 +424,7 @@ pub fn formula_bars(e: &chartizer_core::expr::Expr, interval: Interval, r: Route
 /// the rest; a formula's price and previous close worked out from its tickers', a portfolio's ("PF:", not "PFGEO:")
 /// from its holdings' and the shares its daily series ended with (built first if nothing has charted it yet). The
 /// answer also holds the tickers and holdings (as the Mac's RoutedProvider did).
-pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz, notes: &mut Notes) -> HashMap<String, Quote> {
+pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz) -> HashMap<String, Quote> {
     use crate::portfolio;
     use chartizer_core::portfolio::Portfolio;
     let pfs: Vec<(String, chartizer_core::portfolios::SavedPortfolio)> =
@@ -483,7 +451,7 @@ pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz, notes: &mut Note
             add(h.holding.symbol.clone());
         }
     }
-    let mut out = leaf_quotes(&leaves, r, notes);
+    let mut out = leaf_quotes(&leaves, r);
     for (s, e) in exprs {
         let price = e.eval(&|k| out.get(k).map(|q| q.price));
         let prev = e.eval(&|k| out.get(k).map(|q| q.previous_close));
@@ -496,13 +464,12 @@ pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz, notes: &mut Note
             }
         }
     }
-    let leaf = RouteLeaf::new(r, tz);
+    let leaf = RouteLeaf { route: r, tz };
     for (s, _) in &pfs {
         if let Some(q) = portfolio::quote(s, &out, &leaf) {
             out.insert(s.clone(), q);
         }
     }
-    notes.extend(leaf.take_notes());
     out
 }
 
@@ -512,42 +479,15 @@ pub fn quotes(symbols0: &[String], r: Route, tz: chrono_tz::Tz, notes: &mut Note
 pub struct RouteLeaf {
     pub route: Route,
     pub tz: chrono_tz::Tz,
-    pub notes: std::sync::Mutex<Notes>,
-}
-
-impl RouteLeaf {
-    pub fn new(route: Route, tz: chrono_tz::Tz) -> Self {
-        RouteLeaf { route, tz, notes: std::sync::Mutex::new(Notes::default()) }
-    }
-    fn note(&self, n: Notes) {
-        if let Ok(mut m) = self.notes.lock() {
-            m.extend(n);
-        }
-    }
-    pub fn take_notes(self) -> Notes {
-        self.notes.into_inner().unwrap_or_default()
-    }
 }
 
 impl crate::portfolio::Leaf for RouteLeaf {
     fn bars(&self, symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
-        let mut n = Notes::default();
-        let r = leaf_bars(symbol, interval, self.route, &mut n);
-        self.note(n);
-        r
+        leaf_bars(symbol, interval, self.route)
     }
     fn currency(&self, symbol: &str) -> Option<String> {
-        if let Some(p) = symbols::crypto_product(&symbol.trim().to_uppercase()) {
-            let q = p.split_once('-').map(|(_, q)| q.to_string());
-            return match q.as_deref() {
-                None | Some("USDT" | "USDC" | "USD") => Some("USD".into()),
-                _ => q,
-            };
-        }
         crate::currency(symbol).or_else(|| {
-            let mut n = Notes::default();
-            let _ = leaf_quotes(&[symbol.to_string()], self.route, &mut n);
-            self.note(n);
+            leaf_quotes(&[symbol.to_string()], self.route);
             crate::currency(symbol)
         })
     }
@@ -571,12 +511,11 @@ impl crate::portfolio::Leaf for RouteLeaf {
 }
 
 /// "PF:NAME" (value) or "PFGEO:NAME" (geometric-mean index): the portfolio's series from its holdings' routed bars.
-pub fn portfolio_bars(symbol: &str, interval: Interval, r: Route, tz: chrono_tz::Tz, notes: &mut Notes) -> Result<Vec<Bar>, DataError> {
+pub fn portfolio_bars(symbol: &str, interval: Interval, r: Route, tz: chrono_tz::Tz) -> Result<Vec<Bar>, DataError> {
     use crate::portfolio;
     let p = portfolio::portfolio(symbol).ok_or_else(|| DataError::BadResponse(format!("No portfolio called {}", symbols::display(symbol))))?;
-    let leaf = RouteLeaf::new(r, tz);
+    let leaf = RouteLeaf { route: r, tz };
     let got = portfolio::series(&p, interval, &leaf);
-    notes.extend(leaf.take_notes());
     let s = got?;
     Ok(if portfolio::is_geo(symbol) { s.geometric } else { s.bars })
 }

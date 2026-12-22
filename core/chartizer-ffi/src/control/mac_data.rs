@@ -1,21 +1,19 @@
 //! The data commands of a shell that routes its bars through the core (the Mac's RoutedProvider over
-//! routeBars / routeQuotes): `state.route` holds what RustRoute hands those calls (`brokers`, `prefs`, `eth`, `tz`,
-//! `currencies`), so get_bars, get_quotes, get_net_volume and get_portfolio_series read the same data the charts
-//! show, and what the router learnt on the way (names, currencies, crypto sources, the broker hub's state) comes
-//! back as `changes.route` for the shell to note, as after its own calls. get_volume_profile with
+//! routeBars / routeQuotes): `state.route` holds what RustRoute hands those calls (`brokers`, `eth`, `tz`), so get_bars, get_quotes, get_net_volume and get_portfolio_series read the same data the charts
+//! show, and the broker hub's state comes back as
+//! `changes.route`, as after its own calls. get_volume_profile with
 //! `state.macProfile` (`{studies: [{id, kind, params, period?}], bars: enc, symbol, interval}`: the Store's studies and
 //! chart bars) builds the profiles here, from the dates asked and the finer bars it fetches, in the Mac's answer.
 
 use super::*;
 use chartizer_core::volume_profile as vp;
 use chartizer_core::Bar;
-use chartizer_data::router::{self, Notes, Route};
+use chartizer_data::router::{self, Route};
 
-/// The shell's routing for one command; the notes gather what every fetch learnt.
+/// The shell's routing for one command.
 pub(super) struct Routed {
     pub(super) r: Route,
     pub(super) tz: chrono_tz::Tz,
-    notes: Mutex<Notes>,
 }
 
 /// `state.route` set up for the router (feed picks, broker transport, known currencies).
@@ -24,38 +22,23 @@ pub(super) fn routed(ctx: &Ctx) -> Option<Routed> {
     if !v.is_object() {
         return None;
     }
-    let (r, n) = crate::swift_data::route_setup(v);
-    Some(Routed { r, tz: crate::swift_data::route_tz(v), notes: Mutex::new(n) })
+    let r = crate::swift_data::route_setup(v);
+    Some(Routed { r, tz: crate::swift_data::route_tz(v) })
 }
 
 impl Routed {
-    pub(super) fn note(&self, n: Notes) {
-        if let Ok(mut m) = self.notes.lock() {
-            m.currencies.extend(n.currencies);
-            m.names.extend(n.names);
-            m.crypto.extend(n.crypto);
-        }
-    }
-
     /// A symbol's bars as the shell's charts get them (portfolios, formulas and plain symbols).
     pub(super) fn bars(&self, symbol: &str, iv: Interval) -> Result<Vec<Bar>, chartizer_data::DataError> {
-        let mut n = Notes::default();
-        let b = router::bars(symbol, iv, self.r, self.tz, &mut n);
-        self.note(n);
-        b
+        router::bars(symbol, iv, self.r, self.tz)
     }
 
     pub(super) fn quotes(&self, symbols: &[String]) -> std::collections::HashMap<String, chartizer_data::Quote> {
-        let mut n = Notes::default();
-        let q = router::quotes(symbols, self.r, self.tz, &mut n);
-        self.note(n);
-        q
+        router::quotes(symbols, self.r, self.tz)
     }
 
-    /// Hands what was learnt back to the shell.
+    /// Hands the broker hub's state back to the shell.
     pub(super) fn finish(self, ctx: &mut Ctx) {
-        let n = self.notes.into_inner().unwrap_or_default();
-        ctx.changes.insert("route".into(), crate::swift_data::route_reply(json!({}), n, self.r));
+        ctx.changes.insert("route".into(), crate::swift_data::route_reply(json!({}), self.r));
     }
 }
 

@@ -90,11 +90,6 @@ struct OptionChainView: View {
     private func w(_ c: OptionColumn) -> CGFloat { [.gamma, .theta, .vega, .rho].contains(c) ? colW - 8 * fit : colW }
     private func sideW(_ cols: [OptionColumn]) -> CGFloat { cols.map { w($0) + 4 }.reduce(0, +) }
     private var strikeW: CGFloat { (Platform.isPhone ? 64 : 70) * fit }
-    /// Below the table's natural width, everything shrinks to fit (down to 70%; options_view.rs).
-    static func fitScale(_ cols: [OptionColumn], width: CGFloat) -> CGFloat {
-        let r = RustCore.call("optNum", ["op": "fit", "columns": cols.map(\.rawValue), "width": RustCore.hex(Double(width))])
-        return CGFloat(RustCore.num(r?["r"]) ?? 1)
-    }
 
     /// What the table shows (options_view.rs): its columns (volume / open interest only when the chain has some), the
     /// strikes, the ATM strike (scrolled to), the row the spot line goes before (nil: after the last), the scale, and
@@ -134,12 +129,6 @@ struct OptionChainView: View {
         -> (cols: [OptionColumn], shown: [Double], atm: Double, firstAbove: Int?) {
         let t = table(c, columns: columns, strikeCount: strikeCount, allStrikes: allStrikes, twoSidedOnly: twoSidedOnly, width: 0)
         return (t.cols, t.shown, t.atm, t.firstAbove)
-    }
-
-    /// A chain cell's text (options_view.rs).
-    static func cellText(_ col: OptionColumn, _ q: OptionContract?) -> String {
-        guard let q else { return "" }
-        return (RustCore.call("optCell", ["col": col.rawValue, "contract": StrategyBuild.contractRow(q)])?["r"] as? String) ?? ""
     }
 
     var body: some View {
@@ -595,12 +584,6 @@ struct StrategyBuilderView: View {
             .frame(minWidth: Platform.isPhone ? 0 : 190)
     }
 }
-
-/// "1234.56" under 100 000, "123.5K" above (options_view.rs).
-func compactMoney(_ v: Double) -> String { (RustCore.call("optMoney", ["v": RustCore.hex(v)])?["money"] as? String) ?? "" }
-
-/// Payoff axis labels: "−1.2K", "350.00".
-func compactSigned(_ v: Double) -> String { (RustCore.call("optMoney", ["v": RustCore.hex(v)])?["signed"] as? String) ?? "" }
 
 // MARK: - Payoff diagram
 

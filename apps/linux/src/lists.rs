@@ -703,15 +703,9 @@ pub fn subtitle(state: &Shared, symbol: &str) -> String {
     row_subtitle(symbol, show)
 }
 
-/// The same, for a row being built. A plain stock or ETF has none: its logo says what it is, and the row's width
-/// goes to the ticker and the prices (WatchRow.subtitle on the Mac).
+/// The same, for a row being built.
 pub fn row_subtitle(symbol: &str, show_futures_names: bool) -> String {
-    let now = chartizer_core::names::now();
-    let company = matches!(chartizer_core::logo::kind(symbol, now), chartizer_core::logo::LogoKind::Remote { .. }) && chartizer_core::symbols::crypto_product(symbol).is_none();
-    if company && !(show_futures_names && chartizer_core::names::futures_label(symbol, now).is_some()) {
-        return String::new();
-    }
-    chartizer_core::names::subtitle(symbol, show_futures_names, now)
+    chartizer_core::names::subtitle(symbol, show_futures_names, false, chartizer_core::names::now())
 }
 
 /// "Symbol | Last | Chg%" over the rows, in the rows' columns.

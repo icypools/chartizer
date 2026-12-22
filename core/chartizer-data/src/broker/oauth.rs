@@ -19,7 +19,7 @@ pub fn encode(s: &str) -> String {
 
 /// A query item's name or value as Foundation's `URLComponents.queryItems` writes it (the Mac's request URLs): RFC 3986
 /// query characters stay, `&`, `=`, `#`, `%` and the rest are percent-encoded (UTF-8). Checked against URLComponents'
-/// own output (fixtures/brokers/swift-recorded.json, "queryItems").
+/// own output (fixtures/broker/swift-recorded.json, "queryItems").
 pub fn query_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

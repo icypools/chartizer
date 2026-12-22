@@ -371,17 +371,6 @@ final class BrokerHub: @unchecked Sendable {
         Self.status(((core("brokerHubStatus")?["hub"] as? [String: Any])?["status"] as? [String: [String: Any]])?[b.rawValue])
     }
 
-    func setStatus(_ b: BrokerID, _ s: BrokerStatus) {
-        var o: [String: Any]
-        switch s {
-        case .notSetUp: o = ["kind": "notSetUp"]
-        case .connected(let d): o = ["kind": "connected"]; if let d { o["until"] = d.timeIntervalSince1970 }
-        case .needsSignIn(let w): o = ["kind": "needsSignIn", "text": w]
-        case .failed(let w): o = ["kind": "failed", "text": w]
-        }
-        core("brokerHubSetStatus", ["broker": b.rawValue, "status": o])
-    }
-
     /// The adapter for a broker with credentials on this device, else nil.
     func adapter(_ b: BrokerID) -> (any BrokerAdapter)? {
         Self.makeAdapter(b, credentials: BrokerCredentials.load(b), transport: transport)
@@ -407,11 +396,6 @@ final class BrokerHub: @unchecked Sendable {
         return Dictionary(uniqueKeysWithValues: m.compactMap { (k: String, v: String) -> (BrokerCapability, String)? in BrokerCapability(rawValue: k).map { ($0, v) } })
     }
 
-    /// The free feed served `symbol` for `cap` (for the source label).
-    func noteFallback(_ symbol: String, _ cap: BrokerCapability) {
-        core("brokerHubNoteFallback", ["symbol": symbol, "cap": cap.rawValue])
-    }
-
     func disconnect(_ b: BrokerID) {
         BrokerCredentials().save(b, push: false)
         RustBroker.forget(b)
@@ -424,12 +408,6 @@ final class BrokerHub: @unchecked Sendable {
             NotificationCenter.default.post(name: Self.changed, object: nil)
             if config { NotificationCenter.default.post(name: Self.configChanged, object: nil) }
         }
-    }
-
-    /// The broker's symbol for a Chartizer symbol, or nil when it doesn't carry it (the core's rules; IBKR: US stocks,
-    /// ETFs and indices, looked up by conid in the adapter).
-    static func brokerSymbol(_ s: String, _ b: BrokerID) -> String? {
-        RustCore.call("brokerSymbol", ["broker": b.rawValue, "symbol": s, "now": Date().timeIntervalSince1970])?["symbol"] as? String
     }
 
 }
@@ -456,15 +434,6 @@ extension BrokerHub {
     func dismissPrompt(_ b: BrokerID) {
         core("brokerHubDismissPrompt", ["broker": b.rawValue, "mobile": Self.mobile])
         notify()
-    }
-
-    /// "connected", "needsReconnect" or "neverConnected" (Settings and AI control, read-only).
-    func signIn(_ b: BrokerID) -> String {
-        switch status(b) {
-        case .notSetUp: return "neverConnected"
-        case .needsSignIn: return "needsReconnect"
-        default: return "connected"
-        }
     }
 
     /// Reconnect, step 1, with the keys already saved: {"finish","authorizeUrl"?,"prompt","codeLabel"?} or {"error"}.
@@ -544,8 +513,7 @@ extension BrokerHub {
     /// The chart's source label (chartizer_data::source): "Yahoo · pre-market", "E*TRADE · after hours · Yahoo
     /// history", "Coinbase · BTC/USD · spot · live"; nil for a formula or a portfolio.
     func label(_ symbol: String) -> String? {
-        let prefs: [String: Any] = ["crypto.feeds": LocalPrefs.shared.stringMap("crypto.feeds"), "index.feeds": LocalPrefs.shared.stringMap("index.feeds")]
-        return core("brokerHubSources", ["symbol": symbol, "prefs": prefs])?["label"] as? String
+        core("brokerHubSources", ["symbol": symbol])?["label"] as? String
     }
 
     /// The option chain from the first connected broker that has one for this symbol, priced.

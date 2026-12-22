@@ -347,11 +347,7 @@ struct MobileWatchRow: View {
         .contentShape(Rectangle())
     }
 
-    private var subtitle: String {
-        if let f = FuturesInfo.of(symbol), store.showFuturesNames { return f.label }
-        if let e = Expr.parse(symbol), e.orderedSymbols.count > 1 { return "Spread" }
-        return SymbolNames.shared.legendLabel(symbol) ?? ""
-    }
+    private var subtitle: String { SymbolInfo.of(symbol, futuresNames: store.showFuturesNames).subtitle }
 }
 
 // MARK: - Chart
@@ -651,7 +647,7 @@ struct SearchTab: View {
     @Environment(Store.self) private var store
     let openChart: () -> Void
     @StateVar private var text = ""
-    @StateVar private var hits: [SearchHit] = []
+    @StateVar private var search = SymbolSearch()
 
     var body: some View {
         NavigationStack {
@@ -665,10 +661,10 @@ struct SearchTab: View {
                     }
                     .listRowBackground(Color.accentColor.opacity(0.1))
                 }
-                if Expr.parse(text) != nil {
+                if SymbolInfo.of(text).formula {
                     Button { open(text) } label: { Label("Chart the Formula \(text.uppercased())", systemImage: "function") }
                 }
-                ForEach(hits) { h in
+                ForEach(search.hits) { h in
                     HStack(spacing: 10) {
                         Button { open(h.symbol) } label: {
                             HStack(spacing: 10) {
@@ -714,18 +710,8 @@ struct SearchTab: View {
                         placement: .navigationBarDrawer(displayMode: .always), prompt: "Ticker, name, or AAPL/COST")
             .textInputAutocapitalization(.characters)
             .autocorrectionDisabled()
-            .onSubmit(of: .search) { if Expr.parse(text) != nil { open(text) } else if let h = hits.first { open(h.symbol) } }
-            .task(id: text) {
-                // Local matches at once, online ones after a short pause in typing.
-                let q = text
-                let wl = store.watchlists.flatMap(\.symbols)
-                let local = searchSymbolsLocal(q, watchlistSymbols: wl)
-                if !local.isEmpty || q.isEmpty { hits = local }
-                try? await Task.sleep(for: .milliseconds(120))
-                guard !Task.isCancelled else { return }
-                let r = await searchSymbols(q, watchlistSymbols: wl)
-                if !Task.isCancelled, q == text { hits = r }
-            }
+            .onSubmit(of: .search) { if SymbolInfo.of(text).formula { open(text) } else if let h = search.hits.first { open(h.symbol) } }
+            .task(id: text) { await search.run(text, in: store.watchlists.flatMap(\.symbols)) }
         }
     }
 

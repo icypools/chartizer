@@ -274,14 +274,14 @@ enum AppCommands {
         c.append(AppCommand(name: "set_crypto_feed") { (s: Store, a: CommandArgs) async throws -> Any in
             let r = try await CoreControl.run("set_crypto_feed", a.raw, store: s)
             if let d = r as? [String: Any], let sym = d["symbol"] as? String, let f = d["feed"] as? String {
-                s.setCryptoFeed(f == "default" ? nil : f, for: sym)
+                s.setFeed(f == "default" ? nil : f, key: "crypto.feeds", for: sym)
             }
             return r
         })
         c.append(AppCommand(name: "set_index_feed") { (s: Store, a: CommandArgs) async throws -> Any in
             let r = try await CoreControl.run("set_index_feed", a.raw, store: s)
             if let d = r as? [String: Any], let sym = d["symbol"] as? String {
-                s.setIndexFeed((d["feed"] as? String).flatMap(IndexCFD.Kind.init(rawValue:)), for: sym)
+                s.setFeed((d["feed"] as? String).flatMap { $0 == "automatic" ? nil : $0 }, key: "index.feeds", for: sym)
             }
             return r
         })

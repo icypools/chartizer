@@ -72,6 +72,11 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 chartizer_core::live::Step::Add(b) => json!({ "add": crate::swift_call::enc_bars(&[b]) }),
             })
         })(),
+        // The row the arrow keys were on (`moved`), found again among new results.
+        "searchPick" => {
+            let syms: Vec<&str> = v["symbols"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            Ok(json!({ "r": chartizer_core::search::pick_after_update(v["moved"].as_str(), &syms) }))
+        }
         "tzZone" => tz_zone(v),
         "tzValid" => Ok(json!({ "r": tzs::is_valid(st(&v["setting"])) })),
         "tzOffset" => Ok(json!({ "r": tzs::offset_label(int(&v["secs"]).unwrap_or(0)) })),
@@ -82,8 +87,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks()}))).collect::<serde_json::Map<_, _>>().into()),
         // A crypto market-cap series' name.
         "capName" => Ok(json!({ "r": chartizer_core::symbols::cap_name(st(&v["id"])) })),
-        // {"flat": [whether each of the last bars has no range], "symbol", "perp"}.
-        "closeOnly" => Ok(json!({ "r": chartizer_core::theme::mostly_flat(v["flat"].as_array().into_iter().flatten().map(|f| f == true), v["perp"] == true || chartizer_core::symbols::crypto_product(st(&v["symbol"])).is_some()) })),
+        // {"flat": [whether each of the last bars has no range], "symbol"}.
+        "closeOnly" => Ok(json!({ "r": chartizer_core::theme::mostly_flat(v["flat"].as_array().into_iter().flatten().map(|f| f == true), chartizer_core::feeds::around_the_clock(st(&v["symbol"]))) })),
         "studyValid" => {
             let r = chartizer_core::records::StudyRecord::from_json(&v["study"]).map(|mut r| {
                 r.study.validate();
@@ -167,9 +172,7 @@ fn interval_base(v: &Value) -> R {
 fn tz_zone(v: &Value) -> R {
     let n = now(v)?;
     let (setting, symbol) = (st(&v["setting"]), st(&v["symbol"]));
-    let perp: Vec<String> = v["perp"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-    let is_perp = |s: &str| perp.iter().any(|p| p == s);
-    let exchange = || tzs::exchange_zone_at(symbol, n, &is_perp).name().to_string();
+    let exchange = || tzs::exchange_zone_at(symbol, n).name().to_string();
     let id = match setting {
         tzs::EXCHANGE => exchange(),
         tzs::UTC => "UTC".to_string(),

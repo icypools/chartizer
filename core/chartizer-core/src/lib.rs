@@ -1,6 +1,5 @@
-//! Chartizer's core, ported from the Swift app (`apps/apple/Sources/ChartizerCore`). Every module is checked against golden files
-//! written by the Swift code (`core/golden`, see `apps/apple/Tests/ChartizerTests/GoldenExportTests.swift`): same inputs, same
-//! numbers. Order of floating-point operations follows the Swift code so results match to the last bit.
+//! Chartizer's core. The numbers are checked against fixed reference answers (`core/golden`): same inputs, same results,
+//! to the last bit on Apple, so the order of floating-point operations matters.
 
 pub mod axis;
 pub mod bars;

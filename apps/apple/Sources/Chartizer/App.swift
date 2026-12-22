@@ -572,7 +572,6 @@ struct WatchRow: View {
     var widths: [CGFloat] = Store.defaultColWidths
 
     var body: some View {
-        let quote = cell.quote
         WatchColumns(widths: widths) {
             HStack(spacing: 6) {
                 TickerLogo(symbol: symbol)
@@ -583,16 +582,14 @@ struct WatchRow: View {
                             .minimumScaleFactor(0.8).layoutPriority(1)
                         DelayBadge(symbol: symbol).padding(.leading, -4)
                     }
-                    // Futures: what the contract is, in the size of the pre/post line.
-                    if store.showFuturesNames, let f = FuturesInfo.of(symbol) {
-                        Text(f.label).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                    } else if let n = subtitle {
-                        // Yields, economic series, crypto, indices, spreads: what the ticker is.
+                    // What the ticker is, in the size of the pre/post line.
+                    let n = SymbolInfo.of(symbol, futuresNames: store.showFuturesNames).subtitle
+                    if !n.isEmpty {
                         Text(n).font(.system(size: 9)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     }
                 }
             }
-            .help(SymbolNames.shared.legendLabel(symbol) ?? "")
+            .help(SymbolInfo.of(symbol).legend)
         } last: {
             VStack(alignment: .trailing, spacing: 0) {
                 let t = cell.text
@@ -617,13 +614,6 @@ struct WatchRow: View {
         // Every row exactly the same height, whether or not it has a second line (post-market price, name). With
         // heights that varied by row, the list re-measured rows when one was clicked and its scroll position jumped.
         .frame(height: 30)
-    }
-
-    /// A name line for tickers that don't say what they are (not plain stocks and ETFs, which have logos).
-    private var subtitle: String? {
-        if case .remote = LogoResolver.kind(symbol), SymbolMap.cryptoProduct(symbol) == nil { return nil }
-        if let e = Expr.parse(symbol), e.orderedSymbols.count > 1 { return "Spread" }
-        return SymbolNames.shared.describe(symbol)?.name
     }
 }
 
@@ -746,13 +736,8 @@ struct SectionHeader: View {
 struct SearchPanel: View {
     @Environment(Store.self) private var store
     private func dismiss() { store.showSearch = false }
-    @StateVar private var hits: [SearchHit] = []
-    @StateVar private var pick = 0
-    /// The symbol the arrow keys moved the pick to for this query (nil: Return opens the top row).
-    @StateVar private var moved: String?
+    @StateVar private var search = SymbolSearch()
     @StateVar private var hovered: String?
-    /// The query `hits` answer: a Return faster than the list takes the query's own first match, not a stale row.
-    @StateVar private var hitsFor = ""
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -770,19 +755,19 @@ struct SearchPanel: View {
                 .textFieldStyle(.roundedBorder).font(.title3)
                 .focused($focused)
                 .onSubmit { choose(currentChoice) }
-                .onKeyPress(.downArrow) { move(1); return .handled }
+                .onKeyPress(.downArrow) { search.move(1); return .handled }
                 // ⌘Return compares, ⌥Return adds to the watchlist (at the end), whatever the panel was opened for.
                 .onKeyPress(.return, phases: .down) { k in
                     if k.modifiers.contains(.command) { compare(currentChoice); return .handled }
                     if k.modifiers.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss(); return .handled }
                     return .ignored
                 }
-                .onKeyPress(.upArrow) { move(-1); return .handled }
-            if Expr.parse(store.searchText) != nil {
+                .onKeyPress(.upArrow) { search.move(-1); return .handled }
+            if SymbolInfo.of(store.searchText).formula {
                 Text("Formula: press Return to chart it. Any tickers with + − × ÷ and parentheses work.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            List(Array(hits.enumerated()), id: \.element.id) { k, h in
+            List(Array(search.hits.enumerated()), id: \.element.id) { k, h in
                 // Fixed columns so every row's symbol, name, exchange and type start at the same x.
                 HStack(spacing: 8) {
                     TickerLogo(symbol: h.symbol).frame(width: 30, alignment: .leading)
@@ -805,12 +790,12 @@ struct SearchPanel: View {
                         }
                     }.frame(width: 64, alignment: .trailing)
                     SearchHitButtons(symbol: h.symbol, onDone: { store.searchText = ""; dismiss() })
-                        .opacity(k == pick || hovered == h.id ? 1 : 0)
+                        .opacity(k == search.pick || hovered == h.id ? 1 : 0)
                         .frame(width: 56)
                 }
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 ? h.id : (hovered == h.id ? nil : hovered) }
-                .listRowBackground(Capsule().fill(k == pick ? Color.accentColor.opacity(0.22) : Color.clear).padding(.horizontal, 2))
+                .listRowBackground(Capsule().fill(k == search.pick ? Color.accentColor.opacity(0.22) : Color.clear).padding(.horizontal, 2))
                 .onTapGesture { choose(h.symbol) }
             }
             .listStyle(.plain)
@@ -832,8 +817,8 @@ struct SearchPanel: View {
             SearchKeys.handler = { code, mods in
                 switch code {
                 case 53: dismiss()
-                case 125: move(1)
-                case 126: move(-1)
+                case 125: search.move(1)
+                case 126: search.move(-1)
                 default:
                     if mods.contains(.command) { compare(currentChoice) }
                     else if mods.contains(.option) { store.add(currentChoice, toSection: nil); store.searchText = ""; dismiss() }
@@ -850,36 +835,11 @@ struct SearchPanel: View {
             }
         }
         .task(id: store.searchText) {
-            // Local matches at once; the online ones after a short pause in typing (stale requests are cancelled
-            // with the task).
-            let q = store.searchText
-            let wl = store.watchlists.flatMap(\.symbols)
-            let local = searchSymbolsLocal(q, watchlistSymbols: wl)
-            moved = nil
-            if !local.isEmpty || q.isEmpty { hits = local; hitsFor = q; pick = 0 }
-            try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled else { return }
-            let r = await searchSymbols(q, watchlistSymbols: wl)
-            if !Task.isCancelled, q == store.searchText {
-                hits = r
-                hitsFor = q
-                pick = RustCore.call("searchPick", ["moved": moved as Any, "symbols": r.map(\.symbol)])?["r"] as? Int ?? 0
-            }
+            await search.run(store.searchText, in: store.watchlists.flatMap(\.symbols))
         }
     }
 
-    private func move(_ step: Int) {
-        pick = min(max(pick + step, 0), max(hits.count - 1, 0))
-        moved = hits.indices.contains(pick) ? hits[pick].symbol : nil
-    }
-
-    private var currentChoice: String {
-        let q: String = store.searchText
-        guard Expr.parse(q) == nil else { return q }
-        if hitsFor == q { return hits.indices.contains(pick) ? hits[pick].symbol : q }
-        // Return came before the list caught up with the typing: the query's own first match.
-        return searchSymbolsLocal(q, watchlistSymbols: store.watchlists.flatMap(\.symbols)).first?.symbol ?? q
-    }
+    private var currentChoice: String { search.choice(store.searchText, in: store.watchlists.flatMap(\.symbols)) }
 
     private func compare(_ raw: String) {
         let s = raw.trimmingCharacters(in: .whitespaces).uppercased()

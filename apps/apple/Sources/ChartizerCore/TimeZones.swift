@@ -13,16 +13,15 @@ enum ChartTimeZone {
     nonisolated(unsafe) private static var memo: [String: TimeZone] = [:]
 
     /// The zone a setting means for a symbol (the Rust core's rules: timezones.rs). Kept per setting and symbol: the
-    /// answer depends only on them, on the index feeds picked (which symbols show a perpetual), the device's zone and
-    /// the year (a futures code's decade).
+    /// answer depends only on them, on the index feeds picked (`forget`), the device's zone and the year (a futures
+    /// code's decade).
     static func zone(_ setting: String, symbol: String) -> TimeZone {
-        let perp = perpBacked(symbol)
-        let key = [setting, symbol, perp.joined(separator: ","), TimeZone.current.identifier,
+        let key = [setting, symbol, TimeZone.current.identifier,
                    String(Calendar.current.component(.year, from: Date()))].joined(separator: "\u{1f}")
         memoLock.lock()
         if let z = memo[key] { memoLock.unlock(); return z }
         memoLock.unlock()
-        let z = RustCore.zoneID(setting, symbol: symbol, perp: perp).flatMap { TimeZone(identifier: $0) }
+        let z = RustCore.zoneID(setting, symbol: symbol).flatMap { TimeZone(identifier: $0) }
             ?? TimeZone(identifier: "America/New_York")!
         memoLock.lock()
         if memo.count >= 512 { memo.removeAll(keepingCapacity: true) }
@@ -31,34 +30,10 @@ enum ChartTimeZone {
         return z
     }
 
-    /// The symbol, or a formula's symbols, that show a crypto perpetual for an index name (IndexCFD, a user choice).
-    static func perpBacked(_ symbol: String) -> [String] {
-        ([symbol] + formulaSymbols(symbol)).filter(IndexCFD.perpBacked)
-    }
-
-    nonisolated(unsafe) private static var formulaMemo: [String: [String]] = [:]
-
-    /// A formula's symbols, sorted (none for a plain symbol): kept per text, as the chart asks every frame and parsing
-    /// is a core call.
-    private static func formulaSymbols(_ symbol: String) -> [String] {
-        memoLock.lock()
-        if let s = formulaMemo[symbol] { memoLock.unlock(); return s }
-        memoLock.unlock()
-        let s = Expr.parse(symbol)?.symbols.sorted() ?? []
-        memoLock.lock()
-        if formulaMemo.count >= 512 { formulaMemo.removeAll(keepingCapacity: true) }
-        formulaMemo[symbol] = s
-        memoLock.unlock()
-        return s
-    }
-
-    static func isValid(_ setting: String) -> Bool { RustCore.zoneValid(setting) ?? false }
+    static func forget() { memoLock.withLock { memo.removeAll() } }
 
     /// "UTC−5", "UTC+5:30", "UTC".
     static func offset(_ tz: TimeZone, at d: Date = Date()) -> String { RustCore.offsetLabel(seconds: tz.secondsFromGMT(for: d)) ?? "UTC" }
-
-    /// A zone id's city: "America/New_York" -> "New York".
-    static func city(_ id: String) -> String { RustCore.city(id) ?? id }
 
     /// A legible abbreviation for axis labels: ET, CT, PT, GMT/BST, CET/CEST, JST, …; else "UTC+9".
     static func abbr(_ tz: TimeZone, at d: Date = Date()) -> String {

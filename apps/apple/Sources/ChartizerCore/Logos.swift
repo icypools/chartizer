@@ -44,21 +44,6 @@ enum LogoResolver {
     }
 }
 
-extension Expr {
-    /// Symbols in the order they appear (first leg first).
-    var orderedSymbols: [String] {
-        switch self {
-        case .num: return []
-        case .sym(let s): return [s]
-        case .unary(_, let e): return e.orderedSymbols
-        case .bin(_, let a, let b):
-            var out = a.orderedSymbols
-            for s in b.orderedSymbols where !out.contains(s) { out.append(s) }
-            return out
-        }
-    }
-}
-
 /// Fetches, downsamples and caches logos. At most 4 downloads run at a time.
 actor LogoStore {
     static let shared = LogoStore()

@@ -74,56 +74,40 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "files": n, "bytes": b }))
         }
         // RoutedProvider's plain symbols, formulas and portfolios (router.rs): `{"symbol", "interval", "eth", "brokers",
-        // "tz", "currencies": {symbol: currency}, "prefs": {"crypto.feeds", "index.feeds"}}` → `{"bars"} | {"failed"}`,
-        // with the notes and the broker hub's state.
+        // "tz"}` → `{"bars"} | {"failed"}`, with the broker hub's state.
         "routeBars" => {
-            let (r, mut notes) = route_setup(&v);
-            let out = match chartizer_data::router::bars(st(&v["symbol"]), interval(&v["interval"]).ok()?, r, route_tz(&v), &mut notes) {
+            let r = route_setup(&v);
+            let out = match chartizer_data::router::bars(st(&v["symbol"]), interval(&v["interval"]).ok()?, r, route_tz(&v)) {
                 Ok(b) => json!({ "bars": enc_bars(&b) }),
                 Err(e) => json!({ "failed": e.to_string() }),
             };
-            Ok(route_reply(out, notes, r))
+            Ok(route_reply(out, r))
         }
         // What a chart needs beside its bars (`"request"`: its "extrasRequest" answer), through the same routing; the
         // chart takes it with "takeExtras" {"ticket"}.
         "fetchExtras" => {
             let req = chartizer_core::session::ExtrasRequest::from_json(&v["request"])?;
-            let (r, notes) = route_setup(&v);
-            let notes = std::sync::Mutex::new(notes);
+            let r = route_setup(&v);
             let tz = route_tz(&v);
-            let bars = |s: &str, iv: chartizer_core::Interval| {
-                let mut n = Default::default();
-                let b = chartizer_data::router::bars(s, iv, r, tz, &mut n);
-                if let Ok(mut m) = notes.lock() {
-                    m.currencies.extend(n.currencies);
-                    m.names.extend(n.names);
-                    m.crypto.extend(n.crypto);
-                }
-                b
-            };
+            let bars = |s: &str, iv: chartizer_core::Interval| chartizer_data::router::bars(s, iv, r, tz);
             let got = chartizer_data::extras::fetch_with(&req, &bars, &|o| {
                 chartizer_data::extras::net_volume_with(&req.symbol, req.interval, o, &bars, chrono_tz::America::New_York)
             });
             let ticket = crate::hold_extras(got);
-            Ok(route_reply(json!({ "ticket": ticket }), notes.into_inner().unwrap_or_default(), r))
+            Ok(route_reply(json!({ "ticket": ticket }), r))
         }
-        // `{"symbols", "brokers", "prefs"}` → `{"quotes": {symbol: {price, prev, ext, extLabel, time, extTime, session}}}`.
+        // `{"symbols", "brokers"}` → `{"quotes": {symbol: {price, prev, ext, extLabel, time, extTime, session}}}`.
         "routeQuotes" => {
-            let (r, mut notes) = route_setup(&v);
-            let q = chartizer_data::router::quotes(&symbols(&v), r, route_tz(&v), &mut notes);
+            let r = route_setup(&v);
+            let q = chartizer_data::router::quotes(&symbols(&v), r, route_tz(&v));
             let out = json!({ "quotes": q.iter().map(|(s, q)| (s.clone(), quote_json(q))).collect::<Map<_, _>>() });
-            Ok(route_reply(out, notes, r))
+            Ok(route_reply(out, r))
         }
-        // Symbol search's requests (searchSymbols): `{"continuous": b64 | null, "yahoo": b64 | null, "fred": [hit]}`
-        // (FRED's own series search, only with the person's FRED key).
-        "searchFetch" => {
-            let (chart, search) = chartizer_data::search_fetch(st(&v["q"]), v["continuous"].as_str());
-            let b = |x: Option<Vec<u8>>| x.map(|d| Value::String(B64.encode(d))).unwrap_or(Value::Null);
-            let fred: Vec<Value> = chartizer_data::fred::search(st(&v["q"]))
-                .iter()
-                .map(|h| json!({ "symbol": h.symbol, "name": h.name, "exchange": h.exchange, "kind": h.kind }))
-                .collect();
-            Ok(json!({ "continuous": b(chart), "yahoo": b(search), "fred": fred }))
+        // Symbol search (blocks when "online"): `{"q", "watchlist", "online"}` → `{"hits": [{symbol, display, name, exchange, kind}]}`.
+        "search" => {
+            let wl: Vec<String> = v["watchlist"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            let hits = chartizer_data::search(st(&v["q"]), &wl, v["online"] == true);
+            Ok(json!({ "hits": hits.iter().map(|h| h.to_json()).collect::<Vec<_>>() }))
         }
         // One futures contract's daily closes for the curve: `{"c": {last, closes: [[t, close]]} | null}`.
         "curveContract" => {
@@ -132,15 +116,15 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({ "c": chartizer_data::curve_contract(sym, month, now).map(|c| json!({
                 "last": hex(c.last), "closes": c.closes.iter().map(|(t, x)| json!([hex(*t), hex(*x)])).collect::<Vec<_>>() })) }))
         }
-        // `{"symbol", "expiry"?, "reload"?, "brokers", "prefs"}` → `{"chain"}` (priced), `{"futures": {spot, iv, rate,
+        // `{"symbol", "expiry"?, "reload"?, "brokers"}` → `{"chain"}` (priced), `{"futures": {spot, iv, rate,
         // multiplier}}` for a future (no free chain: its legs are priced by the model), or `{"failed"}`.
         "optLoad" => {
-            let (r, notes) = route_setup(&v);
+            let r = route_setup(&v);
             let sym = st(&v["symbol"]);
             if v["reload"].as_bool() == Some(true) {
                 chartizer_data::forget_options(sym);
             }
-            Ok(route_reply(crate::swift_options::load(sym, crate::swift_call::num(&v["expiry"]).ok()), notes, r))
+            Ok(route_reply(crate::swift_options::load(sym, crate::swift_call::num(&v["expiry"]).ok()), r))
         }
         _ => return crate::swift_crypto::dispatch(f, v),
     })
@@ -198,26 +182,17 @@ pub extern "C" fn cz_http_reply(slot: *mut c_void, status: i32, body: *const u8,
     });
 }
 
-/// A routed call's settings: the feed picks from prefs.json (as the shell holds them) loaded, the chart's ETH setting,
-/// brokers first or not.
 pub(crate) fn quote_json(q: &chartizer_data::Quote) -> Value {
     json!({ "price": hex(q.price), "prev": hex(q.previous_close), "ext": q.ext.map(hex), "extLabel": q.ext_label, "time": q.time.map(hex),
         "extTime": q.ext_time.map(hex), "session": q.session })
 }
 
-pub(crate) fn route_setup(v: &Value) -> (chartizer_data::router::Route, chartizer_data::router::Notes) {
+pub(crate) fn route_setup(v: &Value) -> chartizer_data::router::Route {
     let brokers = v["brokers"].as_bool().unwrap_or(false);
-    if let Some(p) = v.get("prefs").filter(|p| p.is_object()) {
-        chartizer_data::crypto::load_feeds(&p.to_string());
-    }
     if brokers {
         crate::swift_broker::install_hub_transport();
     }
-    // The currencies the shell already knows (a portfolio's holdings: Mac SymbolNames).
-    for (s, c) in v["currencies"].as_object().into_iter().flatten() {
-        chartizer_data::remember_currency(s, c.as_str().unwrap_or_default());
-    }
-    (chartizer_data::router::Route { extended: v["eth"].as_bool().unwrap_or(false), brokers }, Default::default())
+    chartizer_data::router::Route { extended: v["eth"].as_bool().unwrap_or(false), brokers }
 }
 
 /// The device's zone the shell passed (`tz`), else the system's.
@@ -225,13 +200,8 @@ pub(crate) fn route_tz(v: &Value) -> chrono_tz::Tz {
     v["tz"].as_str().and_then(|z| z.parse::<chrono_tz::Tz>().ok()).unwrap_or_else(chartizer_core::timezones::local_zone)
 }
 
-/// The notes (names, currencies, crypto sources) and, when brokers were asked, the hub's state.
-pub(crate) fn route_reply(mut out: Value, n: chartizer_data::router::Notes, r: chartizer_data::router::Route) -> Value {
-    out["notes"] = json!({
-        "currencies": n.currencies.iter().map(|(s, c)| (s.clone(), json!(c))).collect::<Map<_, _>>(),
-        "names": n.names.iter().map(|(s, a, b, c)| (s.clone(), json!([a, b, c]))).collect::<Map<_, _>>(),
-        "crypto": n.crypto.iter().map(|(s, i)| (s.clone(), i.clone())).collect::<Map<_, _>>(),
-    });
+/// The answer with, when brokers were asked, the hub's state.
+pub(crate) fn route_reply(mut out: Value, r: chartizer_data::router::Route) -> Value {
     if r.brokers {
         out = crate::swift_broker::hub_state(out);
     }

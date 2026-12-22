@@ -157,7 +157,7 @@ More for developers (debug hooks, measuring tools, the cache, options, CI's capt
 core, saved files): `docs/dev.md`. Features in detail: `docs/features.md`. Manual test pass: `docs/qa.md`.
 
 - `core/`: the Rust core (Cargo workspace). `chartizer-core` is the platform-neutral logic, checked with golden
-  files in `core/golden` (written by the Swift app before its logic moved, now by the core; exported by `GOLDEN_OUT=$PWD/core/golden swift test --package-path apps/apple --filter Golden`;
+  files in `core/golden` (fixed reference answers;
   exact on Apple, within 1e-9 elsewhere). `chartizer-data` the market data feeds, `chartizer-ffi` the C ABI
   (`chartizer_ffi`, flags as ints, strings freed with `cz_free`), `chartizer-raster` a PNG painter for the draw list.
 - `apps/linux` (GTK 4 / libadwaita, Rust), `apps/windows` (WinUI 3 / Mica, C# over the C ABI), `apps/android`

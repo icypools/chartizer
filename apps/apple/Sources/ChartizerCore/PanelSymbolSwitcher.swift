@@ -35,8 +35,10 @@ struct PanelSymbolSearch: View {
     let current: String
     let pick: (String) -> Void
     @StateVar private var text = ""
-    @StateVar private var hits: [SearchHit] = []
-    @StateVar private var sel = 0
+    @StateVar private var search = SymbolSearch()
+    /// The arrow keys' row while the watchlist shows (nothing typed).
+    @StateVar private var listed = 0
+    private var sel: Int { text.isEmpty ? listed : search.pick }
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -49,8 +51,8 @@ struct PanelSymbolSearch: View {
                 #endif
                 .focused($focused)
                 .onSubmit { if rows.indices.contains(sel) { pick(rows[sel].symbol) } else if !text.isEmpty { pick(text) } }
-                .onKeyPress(.downArrow) { sel = min(sel + 1, max(rows.count - 1, 0)); return .handled }
-                .onKeyPress(.upArrow) { sel = max(sel - 1, 0); return .handled }
+                .onKeyPress(.downArrow) { move(1); return .handled }
+                .onKeyPress(.upArrow) { move(-1); return .handled }
             if text.isEmpty {
                 // Before typing: the current watchlist, for one-click hops between its companies.
                 Text(store.currentList?.name ?? W("watchlist")).font(.caption).foregroundStyle(.secondary)
@@ -80,22 +82,17 @@ struct PanelSymbolSearch: View {
         .padding(12)
         .frame(width: 380)
         .onAppear { focused = true }
-        .task(id: text) {
-            let q = text
-            let wl = store.watchlists.flatMap(\.symbols)
-            let local = searchSymbolsLocal(q, watchlistSymbols: wl)
-            if !local.isEmpty || q.isEmpty { hits = local; sel = 0 }
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled, !q.isEmpty else { return }
-            let r = await searchSymbols(q, watchlistSymbols: wl)
-            if !Task.isCancelled, q == text { hits = r; sel = 0 }
-        }
+        .task(id: text) { listed = 0; await search.run(text, in: store.watchlists.flatMap(\.symbols)) }
+    }
+
+    private func move(_ step: Int) {
+        if text.isEmpty { listed = min(max(listed + step, 0), max(rows.count - 1, 0)) } else { search.move(step) }
     }
 
     private var rows: [SearchHit] {
-        guard text.isEmpty else { return hits }
+        guard text.isEmpty else { return search.hits }
         return (store.currentList?.symbols ?? []).filter { !Watchlist.isHeader($0) }.map { s in
-            SearchHit(symbol: s, name: SymbolNames.shared.describe(s)?.name ?? "", exchange: "", kind: "")
+            SearchHit(symbol: s, name: SymbolInfo.of(s).name, exchange: "", kind: "")
         }
     }
 }

@@ -400,7 +400,7 @@ fn assembles_and_exports_json() {
 
 mod common;
 
-/// Against the Swift app (core/golden/financials.json, `GoldenExportTests.testFinancials`).
+/// Against the reference answers (core/golden/financials.json).
 #[test]
 fn golden_keys_labels_and_quarters() {
     let g = common::golden("financials.json");

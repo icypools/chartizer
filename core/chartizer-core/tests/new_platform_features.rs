@@ -119,13 +119,13 @@ fn futures_names() {
     assert_eq!(names::futures_label("ZC1!", n).as_deref(), Some("Corn"));
     assert_eq!(names::futures_label("CL2!", n).as_deref(), Some("WTI Crude Oil · 2nd month"));
     assert_eq!(names::legend_label("ZCZ26", n).as_deref(), Some("Corn Futures, Dec 2026 · CBOT"));
-    assert_eq!(names::subtitle("ZCZ26", true, n), "Corn · Dec 2026");
+    assert_eq!(names::subtitle("ZCZ26", true, false, n), "Corn · Dec 2026");
     // Off: what the ticker is instead.
-    assert_eq!(names::subtitle("ZCZ26", false, n), "Corn Futures, Dec 2026 · CBOT");
-    assert_eq!(names::subtitle("NVDA/AMD", true, n), "Spread");
+    assert_eq!(names::subtitle("ZCZ26", false, true, n), "Corn Futures, Dec 2026 · CBOT");
+    assert_eq!(names::subtitle("NVDA/AMD", true, false, n), "Spread");
     // An alias of a continuous future: the contract's name.
     assert!(names::legend_label("USOIL", n).unwrap().starts_with("WTI Crude Oil Futures"));
-    let j = names::names_json(&["ZCZ26".into(), "###SECTION".into()], true, n);
+    let j = names::names_json(&["ZCZ26".into(), "###SECTION".into()], true, false, n);
     assert_eq!(j["ZCZ26"]["futures"], "Corn · Dec 2026");
     assert!(j.get("###SECTION").is_none());
     // Names quotes bring show in the legend.

@@ -9,7 +9,7 @@ use crate::watchlist::new_id;
 use crate::net_volume::{NetVolumeData, NetVolumeOptions};
 use std::collections::HashMap;
 use serde_json::{json, Value};
-use crate::symbols::{crypto_product, display};
+use crate::symbols::display;
 use crate::theme::{self, is_close_only, ChartType};
 use crate::{Bar, Interval};
 
@@ -134,9 +134,6 @@ pub struct Session {
     pub study_outputs: Vec<(String, crate::indicators::StudyOutput)>,
     /// The hidden indicators' lines as they'd be drawn, by key ("st:<id>"), for their legend rows.
     pub(crate) hidden_outputs: Vec<(String, crate::indicators::StudyOutput)>,
-    /// The shell's own rule for 24-hour VWAP sessions, when it mirrors one (the Mac's counts perpetual-backed index
-    /// names too); else `utc_sessions`.
-    pub utc_override: Option<bool>,
     /// A pinch's starting count and a drag's starting offset, while one is under way.
     pub view_gesture: (Option<f64>, Option<f64>),
     /// A price pinch's and a price drag's starting range, while one is under way.
@@ -265,7 +262,6 @@ impl Session {
             prefs: Default::default(),
             study_outputs: vec![],
             hidden_outputs: vec![],
-            utc_override: None,
             view_gesture: (None, None),
             price_gesture: (None, None),
             pane_gesture: (None, None),
@@ -537,7 +533,7 @@ impl Session {
             self.events.clear();
             self.chart.next_earnings = None;
         }
-        self.chart.close_only = is_close_only(&bars, crypto_product(&self.symbol).is_some());
+        self.chart.close_only = is_close_only(&bars, crate::feeds::around_the_clock(&self.symbol));
         self.chart.bars = bars;
         self.chart.interval = self.interval;
         // Newer bars for the chart already shown (same symbol and timeframe) keep its view: the candle width, the
@@ -1989,7 +1985,7 @@ impl Session {
         }
         self.chart.averages = shown;
         // 24-hour markets start VWAP sessions at 00:00 UTC (as ChartView asks for them).
-        let utc = self.utc_override.unwrap_or_else(|| self.utc_sessions());
+        let utc = self.utc_sessions();
         let mut study_outputs = vec![];
         let mut hidden_outputs = vec![];
         let mut overlays = vec![];
@@ -2100,9 +2096,9 @@ impl Session {
         r
     }
 
-    /// 24-hour markets (crypto, market caps): profile periods start at 00:00 UTC.
+    /// 24-hour markets (crypto, market caps, index names on their perpetual): profile periods start at 00:00 UTC.
     fn utc_sessions(&self) -> bool {
-        crypto_product(&self.symbol).is_some() || crate::symbols::cap_series(&self.symbol).is_some()
+        crate::feeds::around_the_clock(&self.symbol)
     }
 
     /// The finer timeframe a profile study wants (ChartView.profileSource; None: the chart's own bars).

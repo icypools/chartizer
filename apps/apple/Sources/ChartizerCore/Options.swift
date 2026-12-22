@@ -27,33 +27,6 @@ struct OptionGreeks: Codable, Hashable, Sendable {
 
 // MARK: - Pricing
 
-/// Black-Scholes-Merton (Black-76 on a forward F is the same formula with spot = F and yield = rate), with a bisection
-/// IV solver: the Rust core's (option_math.rs), straight C calls.
-enum OptionMath {
-    static func ncdf(_ x: Double) -> Double { RustCore.scalar(3, x) ?? .nan }
-    static func npdf(_ x: Double) -> Double { RustCore.scalar(4, x) ?? .nan }
-
-    static func price(_ right: OptionRight, s: Double, k: Double, t: Double, r: Double, q: Double, vol: Double) -> Double {
-        RustCore.price(right, s: s, k: k, t: t, r: r, q: q, vol: vol) ?? .nan
-    }
-
-    static func intrinsic(_ right: OptionRight, s: Double, k: Double) -> Double { RustCore.intrinsic(right, s: s, k: k) ?? .nan }
-
-    static func greeks(_ right: OptionRight, s: Double, k: Double, t: Double, r: Double, q: Double, vol: Double) -> OptionGreeks {
-        RustCore.greeks(right, s: s, k: k, t: t, r: r, q: q, vol: vol) ?? OptionGreeks()
-    }
-
-    /// Volatility that gives `target` (nil when the price is outside what any volatility gives).
-    static func impliedVol(_ right: OptionRight, price target: Double, s: Double, k: Double, t: Double, r: Double, q: Double) -> Double? {
-        RustCore.impliedVol(right, price: target, s: s, k: k, t: t, r: r, q: q) ?? nil
-    }
-
-    /// Years from `now` to `expiry`.
-    static func years(_ expiry: Date, from now: Date = Date()) -> Double {
-        RustCore.scalar(5, expiry.timeIntervalSince1970, now.timeIntervalSince1970) ?? 0
-    }
-}
-
 // MARK: - Chain
 
 struct OptionContract: Codable, Hashable, Identifiable, Sendable {
@@ -242,12 +215,6 @@ struct PayoffView: Codable, Hashable, Sendable {
     var pnlLo: Double?
     var pnlHi: Double?
 
-    /// At least 0.5% of spot wide, at most 20× spot, never below zero (options.rs).
-    static func clamped(_ lo: Double, _ hi: Double, spot: Double, pnlLo: Double? = nil, pnlHi: Double? = nil) -> PayoffView {
-        let o: (Double?) -> Any = { $0.map(RustCore.hex) ?? NSNull() }
-        let a: [String: Any] = ["op": "clamped", "lo": RustCore.hex(lo), "hi": RustCore.hex(hi), "spot": RustCore.hex(spot), "pl": o(pnlLo), "ph": o(pnlHi)]
-        return PayoffMath.view(RustCore.call("optPayoff", a)) ?? PayoffView(lo: lo, hi: hi, pnlLo: pnlLo, pnlHi: pnlHi)
-    }
 }
 
 struct OptionStrategy: Codable, Hashable, Identifiable, Sendable {
@@ -304,8 +271,6 @@ extension OptionStrategy {
     func value(at s: Double, on date: Date, ivShift: Double = 0) -> Double {
         RustCore.num(RustCore.strategyEval(self, "value", s: s, date: date, shift: ivShift)) ?? .nan
     }
-
-    var entryCost: Double { RustCore.num(RustCore.strategyEval(self, "entryCost")) ?? .nan }
 
     func pnl(at s: Double, on date: Date, ivShift: Double = 0) -> Double {
         RustCore.num(RustCore.strategyEval(self, "pnl", s: s, date: date, shift: ivShift)) ?? .nan
@@ -586,8 +551,6 @@ extension Store {
                                                    width: width, now: Date())
     }
 
-    static func niceStep(_ x: Double) -> Double { StrategyBuild.niceStep(x) }
-
     func saveStrategy(name: String) {
         let o = options
         var saved = o.saved
@@ -685,10 +648,6 @@ enum StrategyBuild {
         a["spot"] = RustCore.hex(spot); a["div"] = RustCore.hex(defaultIV); a["width"] = width
         a["t"] = RustCore.hex(now.timeIntervalSince1970)
         return legs(RustCore.call("optPresetLegs", a)?["legs"]) ?? s.legs
-    }
-
-    static func niceStep(_ x: Double) -> Double {
-        RustCore.num(RustCore.call("optNum", ["op": "niceStep", "x": RustCore.hex(x)])?["r"]) ?? 1
     }
 
     /// Round strikes around `k` for a leg without a chain (futures).

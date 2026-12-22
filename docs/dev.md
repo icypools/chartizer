@@ -96,34 +96,25 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 - Mac and iOS run on the same Rust core, which is required (`apps/apple/Sources/ChartizerCore/RustCore.swift`, RustCorePure.swift):
   `scripts/build-rust-core.sh` builds `apps/apple/build/rust/ChartizerFFI.xcframework` (static, needs rustup + the Apple targets;
   skips slices whose sources didn't change), `./build.sh mac` and the Xcode project's "Rust core" build phase run it,
-  apps/apple/Package.swift stops with a message when it is missing. No platform-neutral logic has a Swift copy left (bars,
-  indicators, MAs, VWAP, symbol rules, instruments, time zones, futures names, option math and strategies, option chain
-  parsing and pricing, the strategy builder (presets, legs) and the options view's logic (chain table, payoff chart numbers), formula values, magnet, the price chart's visual order (layers.rs, which the core's draw list follows too), the chart's viewport (viewport.rs: bars in view, auto-fit and price scales, zoom / pan / price-axis gestures; ChartViewport.swift), the chart's axes and crosshair (axis.rs: price and time labels, the crosshair's bar and price tag, the grid sync bar; in the core's draw list), the legend's numbers (legend.rs: the bar read, its change, compare values; `cz_legend_values`), drawings' geometry and edits (drawings.rs: time ↔ bar index, outlines, hit tests matching Core Graphics' stroke, handle and body drags; ChartDrawings.swift, `cz_drawing`; the tests reach `cz_chart_axes`, `cz_pane_scale` and the outlines through apps/apple/Tests/ChartizerTests/ChartWrappers.swift), compare lines and event bars (chart.rs `align_compare` / `compare_tag`, events.rs `index_events`; ChartSeries.swift), indicator panes (panes.rs: heights, positions, the pane under a point, value scales; ChartPanes.swift), symbol search, financials parsing and merging (Swift only fetches), the
-  financials sheet's logic, event marker layout, the futures curve's logic (which curve, contracts, the window's
-  numbers and texts; Swift fetches and draws), net dollar volume (legs, venue filter, FX, lines; Swift fetches), the brokers' requests and answers, their sign-in steps
-  and the hub (order and on / off from prefs.json, statuses, the served-by record and the brokers-first routing; swift_broker.rs:
-  Swift sends the requests with URLSession through `cz_broker_set_http`, keeps tastytrade's DXLink websocket, the Keychain
-  (handed to the core on load and save, written back when the core changes a credential), the browser and the paste-back screen), and the optional FRED API key (fred.rs:
-  the free download first on Apple, FRED's API with the key when it fails; Keychain item "fred.key", handed in with `fredSetKey`, never handed back or reachable through AI control)), formulas, volume profiles, the portfolio engine, financials keys / quarter
-  labels, every feed's fetch and parse and the routing of symbols to feeds (router.rs; `RoutedProvider` calls it): the
-  Swift functions are thin wrappers, with no Swift copy to fall back to (there is no run-time switch).
+  apps/apple/Package.swift stops with a message when it is missing. Nothing the core knows has a Swift copy: Swift
+  keeps the views, thin wrappers, and what needs Apple's own services (URLSession, the websockets, the Keychain,
+  which is handed to the core on load and written back when the core changes a credential, the browser for sign-ins,
+  iCloud Drive).
 - Hot paths are direct C calls (`core/chartizer-ffi/src/swift_fast.rs`: a `[Bar]`'s storage crosses as is, a chart's
-  studies in one `cz_studies` call, symbols memoized, Heikin-Ashi cached per bar set in `HeikinAshiCache`); cold ones
-  are JSON through `cz_swift_call` (swift_call.rs, swift_pure.rs). The apps reference only those, so the linker drops
-  the rest of the C ABI. `swift test --package-path apps/apple --filter RustCoreTests` checks every wrapper returns the Rust answer, and every
-  result against the Swift answers recorded before the copies went (apps/apple/Tests/ChartizerTests/fixtures/rust-core: per-area
-  digests); `testPerformance` times the hot paths against the old Swift times
-  (`CHARTIZER_BENCH=1 swift test --package-path apps/apple -c release -Xswiftc -enable-testing --filter RustCoreTests/testPerformance` fails if
-  one is slower). Goldens: they come from the Rust core now and must export unchanged.
+  studies in one `cz_studies` call, symbols memoized); cold ones are JSON through `cz_swift_call` (swift_call.rs,
+  swift_pure.rs). The apps reference only those, so the linker drops the rest of the C ABI.
+- The core's results are tested in the core (`core/golden`: fixed reference answers, not regenerated). The Swift tests
+  cover what is Swift's: files on disk, sync folders, the control server, and that Swift's enums and defaults agree
+  with the core's. `CHARTIZER_LIVE=1 … --filter LiveTests` runs every feed over the app's own networking.
 - Saved files (watchlists, layouts, portfolios, strategies, custom themes) and the sync merge are modelled in the core:
   Swift reads / writes the bytes and keeps typed mirrors (FileModels.swift, core/chartizer-ffi/src/swift_files.rs);
-  `chartizer_core::swift_json` writes Foundation's exact JSON. FileModelTests compares with the recorded Swift answers.
+  `chartizer_core::swift_json` writes Foundation's exact JSON.
   The built-in themes are the core's (core/golden/themes.json, decoded by `BuiltInThemes`): edit them there.
   The portfolio editor's logic and the "PF:" lookups are the core's too (`PortfolioEditor` in Portfolio.swift).
   prefs.json too: the core knows every key, its type and default (prefs.rs), reads and writes the file
-  (swift_prefs.rs); `LocalPrefs` keeps the dictionary and file I/O, PrefsModelTests compares with the recorded Swift reads.
+  (swift_prefs.rs); `LocalPrefs` keeps the dictionary and file I/O.
   settings.json is read and written by ui_state.rs (Swift's decoder's rules; Swift builds `Store.UIState` from the
-  core's normalized text), with the first-run report and indicator templates (SettingsModelTests, SettingsReadTests).
+  core's normalized text), with the first-run report and indicator templates.
   The other platforms save it as chart.json in the Mac's encoding (`sync::overlay`).
   The saved indicator defaults ("Save as my default", prefs.json "indicator.defaults") are read into each session with
   the prefs (`Prefs::indicator_defaults`, not written back by `merge_into`): new indicators start from them

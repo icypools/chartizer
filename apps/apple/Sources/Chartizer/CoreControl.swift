@@ -203,7 +203,7 @@ enum CoreControl {
         var syms: [String] = s.portfolios.flatMap { $0.holdings.map(\.symbol) }
         for h in args["holdings"] as? [[String: Any]] ?? [] { if let x = h["symbol"] as? String { syms.append(x) } }
         var cur: [String: String] = [:]
-        for x in syms { if let c = SymbolNames.shared.currency(x) { cur[x.uppercased()] = c } }
+        for x in syms { if let c = SymbolInfo.of(x).currency { cur[x.uppercased()] = c } }
         var fx: [String: [Double]] = [:]
         for p in s.portfolios { if let r = PortfolioBook.shared.result(p.id) { fx[p.id.uuidString] = r.fxRates } }
         return ["text": PortfoliosFile.text(s.portfolios) ?? "[]", "currencies": cur, "fx": fx]
@@ -311,9 +311,7 @@ enum CoreControl {
     @MainActor static func runChanging(_ name: String, _ args: [String: Any], store: Store, extra: [String: Any] = [:]) async throws -> (result: Any, changes: [String: Any]) {
         var st: [String: Any] = state(store).merging(extra) { _, new in new }
         if routed.contains(name) {
-            var route: [String: Any] = RustRoute.args(brokers: true)
-            route["currencies"] = RustRoute.currencies(store.portfolios.map(\.symbol))
-            st["route"] = route
+            st["route"] = RustRoute.args(brokers: true)
             st["portfolios"] = PortfoliosFile.text(store.portfolios) ?? "[]"
         }
         if name == "get_volume_profile" { st["macProfile"] = profileState(store) }
@@ -324,12 +322,6 @@ enum CoreControl {
         // What the router learnt (names, currencies, crypto sources, the brokers' state), noted as after a chart's fetch.
         if let n = (r["changes"] as? [String: Any])?["route"] as? [String: Any] { RustRoute.apply(n, brokers: true) }
         guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
-        // Where this app's bars for a crypto symbol came from is the app's own record.
-        if name == "describe_symbol", var d = r["result"] as? [String: Any], let sym = d["symbol"] as? String,
-           d["crypto_market"] != nil, let i = CryptoSources.shared.info(sym) {
-            d["bar_sources"] = i
-            return (d, [:])
-        }
         return (r["result"] ?? NSNull(), r["changes"] as? [String: Any] ?? [:])
     }
 }

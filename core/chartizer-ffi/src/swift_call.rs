@@ -62,7 +62,9 @@ fn dispatch(f: &str, v: &Value) -> R {
             Ok(json!({}))
         }
         // The latest daily series the router built for a portfolio (PortfolioBook.result): `{"id"}` → `{"r": result | null}`.
-        "portfolioResult" => Ok(json!({ "r": chartizer_data::portfolio::result_by_id(st(&v["id"])).map(|r| result_json(&r)) })),
+        "portfolioResult" => Ok(json!({ "r": chartizer_data::portfolio::result_by_id(st(&v["id"])).map(|r| json!({
+            "value": r.bars.last().map(|b| b.close), "weights": r.weights.last(), "pnl": r.pnl, "fxRates": r.fx_rates,
+            "startedAt": r.started_at, "rebalances": r.rebalances.len() })) })),
         "portfolioLonger" => Ok(result_json(&pf::longer(&result_from(&v["daily"])?, interval(&v["interval"])?))),
         "profile" => {
             let (from, to) = (opt_num(&v["from"])?, opt_num(&v["to"])?);
@@ -89,7 +91,7 @@ fn dispatch(f: &str, v: &Value) -> R {
         }
         "finKey" => Ok(json!({ "r": financials::key(num(&v["t"])?) })),
         "quarterLabel" => Ok(json!({ "r": financials::quarter_label(num(&v["t"])?) })),
-        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_search::dispatch(other, v)).or_else(|| crate::swift_fin::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_options::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
+        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_fin::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_options::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
     }
 }
 

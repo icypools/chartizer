@@ -51,11 +51,6 @@ struct Portfolio: Codable, Hashable, Identifiable {
 
     static func isPortfolio(_ s: String) -> Bool { s.uppercased().hasPrefix(prefix) || s.uppercased().hasPrefix(geoPrefix) }
 
-    var longWeight: Double { PortfolioEditor.info(self).long }
-    var shortWeight: Double { PortfolioEditor.info(self).short }
-    /// Cash at the start, in percent: what longs don't use plus what shorts bring in.
-    var cashWeight: Double { PortfolioEditor.info(self).cash }
-
     /// Problems that keep it from being charted.
     var problems: [String] { PortfolioEditor.info(self).problems }
 }
@@ -72,58 +67,21 @@ final class PortfolioBook: @unchecked Sendable {
         // The core's book, which "PF:" symbols are charted from (router.rs).
         if let t = PortfoliosFile.text(ps) { _ = RustCore.call("portfoliosSet", ["text": t]) }
     }
-    /// The portfolio behind "PF:NAME" or "PFGEO:NAME".
-    func portfolio(_ symbol: String) -> Portfolio? {
-        PortfolioEditor.bookName(symbol).flatMap { n in lock.withLock { byName[n] } }
-    }
-    /// The latest series the core's router computed for a portfolio (the panel's composition, MCP).
+    /// What the core's router last computed for a portfolio (the panel's composition, AI control).
     func result(_ id: UUID) -> PortfolioResult? {
-        let r: [String: Any]? = RustCore.call("portfolioResult", ["id": id.uuidString])?["r"] as? [String: Any]
-        return r.flatMap { (v: [String: Any]) -> PortfolioResult? in RustCore.result(v) }
+        (RustCore.call("portfolioResult", ["id": id.uuidString])?["r"] as? [String: Any]).map(PortfolioResult.init)
     }
 }
 
-struct PortfolioResult: Sendable {
-    var bars: [Bar] = []            // value; volume = gross dollar volume of the holdings
-    var geometric: [Bar] = []       // the geometric-mean index
-    /// Each holding's weight (signed, of the value) at each bar's close.
-    var weights: [[Double]] = []
-    /// Each holding's profit or loss since the start, in the base currency, at the last bar.
-    var pnl: [Double] = []
-    var cash: Double = 0
-    var startedAt: Date?
-    var rebalances: [Date] = []
-    var interval: Interval = .d1
-    /// Shares held after the last bar, and each holding's FX rate then (1 in the base currency).
-    var shares: [Double] = []
-    var fxRates: [Double] = []
-    /// The holdings after each bar.
-    var states: [PortfolioEngine.State] = []
-}
+/// Where a portfolio stands at its last bar.
+struct PortfolioResult {
+    let value: Double?, startedAt: Double?, rebalances: Int
+    /// Per holding: its weight now (signed), its profit or loss in the base currency, its FX rate.
+    let weights: [Double], pnl: [Double], fxRates: [Double]
 
-enum PortfolioEngine {
-    /// What the engine reads, per holding (in `p.holdings` order).
-    struct Input {
-        var bars: [[Bar]]
-        var fx: [[Bar]?]                      // per holding, nil = base currency
-        var dividends: [[ChartEvent]]
-    }
-
-    /// Bars matched by date on daily and longer charts (markets close at different clock times), by time intraday.
-    static func bucket(_ t: Date, _ iv: Interval) -> Date { ExpressionProvider.bucket(t, iv) }
-
-    /// Where the holdings stand after a bar: what an intraday series starts from, so it continues the daily one.
-    struct State: Sendable { var shares: [Double]; var cash: Double; var paid: [Double]; var geoBase: [Double]; var period: Int }
-
-    /// The series from the holdings' bars (portfolio.rs). `daily`: the daily series an intraday one continues from
-    /// (where it stood the day before its first bar), so every timeframe shows the same value.
-    static func build(_ p: Portfolio, _ input: Input, interval: Interval, daily: PortfolioResult? = nil) -> PortfolioResult {
-        RustCore.portfolio(p, input, interval: interval, daily: daily) ?? PortfolioResult(interval: interval)
-    }
-
-    /// Weekly and longer: the daily series resampled, each period's weights those after its last day.
-    static func longer(_ daily: PortfolioResult, interval: Interval) -> PortfolioResult {
-        RustCore.longer(daily, interval: interval) ?? daily
+    fileprivate init(_ d: [String: Any]) {
+        value = d["value"] as? Double; startedAt = d["startedAt"] as? Double; rebalances = d["rebalances"] as? Int ?? 0
+        weights = d["weights"] as? [Double] ?? []; pnl = d["pnl"] as? [Double] ?? []; fxRates = d["fxRates"] as? [Double] ?? []
     }
 }
 
@@ -309,9 +267,6 @@ enum PortfolioEditor {
         guard let v else { return nil }
         return RustCore.num(RustCore.call("pfValue", ["value": RustCore.hex(v), "start": RustCore.hex(start)])?["gain"])
     }
-
-    /// The name key behind "PF:NAME" or "PFGEO:NAME" (PortfolioBook).
-    static func bookName(_ symbol: String) -> String? { RustCore.call("pfBook", ["symbol": symbol])?["name"] as? String }
 
     /// By chart symbol, name or id (Store.portfolio).
     /// The comparison stays here for Swift's canonical string equality.

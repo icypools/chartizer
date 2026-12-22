@@ -125,23 +125,8 @@ struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
     /// Minutes per bar for intraday timeframes, nil otherwise.
     var minutes: Int? { unit == "m" ? count : unit == "h" ? count * 60 : nil }
     var days: Int? { unit == "D" ? count : nil }
-    var weeks: Int? { unit == "W" ? count : nil }
     var months: Int? { unit == "M" ? count : nil }
     var isIntraday: Bool { minutes != nil }
-
-    /// Largest base resolution (in minutes) from `supported` that divides this timeframe evenly.
-    func base(from supported: [Int]) -> Int { RustCore.intervalBase(self, supported) ?? 1 }
-}
-
-/// Bars from a series of snapshots (a value at each time, no ranges): each sample becomes a bar that opens at the
-/// previous sample and closes at its own, so resampled candles show the real move instead of flat dots.
-func candlesFromSamples(_ pts: [(Date, Double)]) -> [Bar] { RustCore.candlesFromSamples(pts) ?? [] }
-
-/// Groups bars into this timeframe's buckets. Intraday buckets are clock-aligned (the core's bars.rs `period_start`:
-/// 1h bars at 09:00, 10:00 …). Safe to apply to bars already at the target size.
-func resample(_ bars: [Bar], to interval: Interval, timeZone: TimeZone = TimeZone(identifier: "America/New_York")!) -> [Bar] {
-    guard bars.count > 1 else { return bars }
-    return RustCore.resample(bars, to: interval, timeZone: timeZone) ?? bars
 }
 
 struct Watchlist: Codable, Identifiable, Hashable {
@@ -169,12 +154,6 @@ struct MovingAverage: Codable, Identifiable, Hashable {
     var dashed: Bool? = nil
 
     var label: String { "\(kind.rawValue) \(length)" + ((source ?? .close) == .close ? "" : " \(source!.rawValue)") + (offset.map { $0 == 0 ? "" : " \($0 > 0 ? "+" : "")\($0)" } ?? "") }
-}
-
-/// Combines consecutive bars into groups of `size` (used to make 1h bars from 15m bars).
-func aggregate(_ bars: [Bar], size: Int) -> [Bar] {
-    guard size > 1 else { return bars }
-    return RustCore.aggregate(bars, size: size) ?? bars
 }
 
 // MARK: - Drawings
@@ -237,14 +216,6 @@ struct Drawing: Codable, Identifiable, Hashable {
 
 /// Exchange-prefixed symbols ("NASDAQ:AAPL", "COINBASE:BTCUSD") -> what each data source expects.
 enum SymbolMap {
-    static let cryptoQuotes = ["USD", "USDT", "USDC", "EUR", "BTC"]
-
-    /// A perpetual futures market: a ".P" suffix (HYPERLIQUID:HYPEUSD.P, OKX:BTCUSDT.P).
-    static func isPerp(_ raw: String) -> Bool { RustCore.flag("isPerp", raw) ?? false }
-
-    /// Exchange prefix, base and quote of a crypto symbol ("KRAKEN:KASUSD" -> KRAKEN, KAS, USD; "BTC-USD" -> "", BTC, USD).
-    static func cryptoParts(_ raw: String) -> (String, String, String)? { RustCore.cryptoParts(raw) ?? nil }
-
     /// "BASE-QUOTE" (stablecoins shown as USD) if the symbol is crypto, else nil. Where it's fetched from is
     /// CryptoDirectory.resolve's job.
     static func cryptoProduct(_ raw: String) -> String? { RustCore.optString("cryptoProduct", raw) ?? nil }
@@ -252,24 +223,9 @@ enum SymbolMap {
     /// Yahoo ticker for a stock / ETF / index symbol.
     static func yahoo(_ raw: String) -> String { RustCore.string("yahoo", raw) ?? raw.uppercased() }
 
-    /// Series that come from FRED (St. Louis Fed) rather than Yahoo. Daily, weekly or monthly only.
-    static func fredSeries(_ raw: String) -> String? { RustCore.optString("fred", raw) ?? nil }
-
-    /// CNBC symbol for government bond yields (real OHLC, unlike FRED's daily closes).
-    static func cnbcSymbol(_ raw: String) -> String? { RustCore.optString("cnbc", raw) ?? nil }
-
-    /// Deribit volatility index currency for DVOL symbols.
-    static func dvolCurrency(_ raw: String) -> String? { RustCore.optString("dvol", raw) ?? nil }
-
     /// Symbols with no free data source yet (computed crypto market caps, China 10Y).
     static func unsupported(_ raw: String) -> Bool { RustCore.flag("unsupported", raw) ?? false }
 
     /// Short name for display.
     static func display(_ raw: String) -> String { RustCore.string("display", raw) ?? raw }
-}
-
-/// Elapsed calendar time between two bars, for the range tool: days only on daily and longer timeframes ("92d"),
-/// the two largest units on intraday ones ("3d 4h", "4h 15m", "45m").
-enum Elapsed {
-    static func format(_ seconds: TimeInterval, intraday: Bool) -> String { RustCore.elapsed(seconds, intraday: intraday) ?? "" }
 }

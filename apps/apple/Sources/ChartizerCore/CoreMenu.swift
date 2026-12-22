@@ -113,7 +113,7 @@ extension Store {
 
     /// Runs a Layouts menu item; `ask(rename, name)` asks for a name (rename nil: Save As).
     func runLayoutMenu(_ id: String, ask: (UUID?, String) -> Void) {
-        let cur = currentLayout, builtIn = cur.id == ChartLayout.defaultID
+        let cur = currentLayout
         switch id {
         case "save": saveCurrentLayout()
         case "saveAs": ask(nil, layoutMenuItems().last { $0["id"] as? String == "saveAs" }?["name"] as? String ?? "")

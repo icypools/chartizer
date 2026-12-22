@@ -15,10 +15,6 @@ enum PriceSource: String, Codable, CaseIterable, Identifiable {
 extension MovingAverage.Kind {
     var title: String { RustCore.kindTable.mas[rawValue] ?? rawValue }
 
-    /// The average of `x` over `n` bars (`volume` only for VWMA). SMA and EMA are the chart's long-standing ones.
-    func compute(_ x: [Double], _ n: Int, volume: [Double] = []) -> [Double] {
-        RustCore.movingAverage(self, x, max(1, n), volume: volume) ?? [Double](repeating: .nan, count: x.count)
-    }
 }
 
 extension MovingAverage {
@@ -60,22 +56,9 @@ extension StudyKind {
     var defaultSource: PriceSource? { info?.source }
     /// The moving average it is built on, where that can be changed.
     var defaultMA: MovingAverage.Kind? { info?.ma }
-    /// Takes an offset (overlays drawn on price, and the plain averages).
-    var takesOffset: Bool { info?.offset ?? false }
-    /// Whole-number inputs (lengths); the rest are multipliers or percentages.
-    func isInteger(_ param: Int) -> Bool {
-        guard let i = info, param < i.integer.count else { return true }
-        return i.integer[param]
-    }
 }
 
 extension Study {
-    /// The settings a person can change, applied to an indicator's computed lines.
-    func styled(_ out: StudyOutput) -> StudyOutput {
-        guard let st = style, !st.isEmpty else { return out }
-        return RustCore.styled(st, out) ?? out
-    }
-
     var source: PriceSource? { style?.source ?? kind.defaultSource }
     var maType: MovingAverage.Kind? { style?.maType ?? kind.defaultMA }
 

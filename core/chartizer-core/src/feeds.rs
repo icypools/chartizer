@@ -146,6 +146,32 @@ pub fn index_kind(raw: &str, choice: Option<&str>, futures_live: bool) -> Option
     Some(index_automatic(f, futures_live))
 }
 
+type InUse = fn(&str) -> Option<IndexKind>;
+static IN_USE: std::sync::OnceLock<InUse> = std::sync::OnceLock::new();
+
+/// Who knows the picks and the connected brokers (chartizer_data::index).
+pub fn set_in_use(f: InUse) {
+    let _ = IN_USE.set(f);
+}
+
+/// The market an index name shows now, by its pick and the connected brokers (automatic without either).
+pub fn in_use(raw: &str) -> Option<IndexKind> {
+    match IN_USE.get() {
+        Some(f) => f(raw),
+        None => index_kind(raw, None, false),
+    }
+}
+
+/// An index or commodity name showing its perpetual: real candles around the clock in UTC days, like crypto.
+pub fn perp_backed(raw: &str) -> bool {
+    in_use(raw) == Some(IndexKind::Perp)
+}
+
+/// A market open around the clock in UTC days: crypto, a crypto market cap, or an index name on its perpetual.
+pub fn around_the_clock(raw: &str) -> bool {
+    symbols::crypto_product(raw).is_some() || symbols::cap_series(raw).is_some() || perp_backed(raw)
+}
+
 /// The symbol whose prices an index name shows (HYPERLIQUID:XYZ100USD.P, NQ1!, NDX), or None for any other symbol.
 pub fn index_effective(raw: &str, choice: Option<&str>, futures_live: bool) -> Option<&'static str> {
     let f = symbols::feed_family(raw)?;

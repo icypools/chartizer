@@ -33,7 +33,7 @@ impl Session {
                 self.compare_bars.insert(sym.to_string(), bars);
             }
             None => {
-                self.chart.close_only = crate::theme::is_close_only(&bars, crate::symbols::crypto_product(&self.symbol).is_some());
+                self.chart.close_only = crate::theme::is_close_only(&bars, crate::feeds::around_the_clock(&self.symbol));
                 self.chart.bars = bars;
                 self.chart.interval = self.interval;
             }
@@ -180,9 +180,6 @@ impl Session {
                     *x = b;
                 }
             }
-        }
-        if let Some(u) = v["utcSessions"].as_bool() {
-            self.utc_override = Some(u);
         }
         // The Store's live quote of the chart's symbol (null: none), for the extended-hours price line.
         if let Some(q) = v.get("quote") {

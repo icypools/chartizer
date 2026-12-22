@@ -539,9 +539,24 @@ pub fn bars_with_sources(raw: &str, interval: Interval, picked: bool) -> Result<
 }
 
 /// A crypto symbol's bars from the exchange that serves it (see the module notes), with its picked feed if any.
+/// Where they came from is kept for `bar_sources`.
 pub fn bars(symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
     let f = feed(symbol);
-    bars_with_sources(f.as_deref().unwrap_or(symbol), interval, f.is_some()).map(|r| r.0)
+    let (b, info) = bars_with_sources(f.as_deref().unwrap_or(symbol), interval, f.is_some())?;
+    if let Ok(mut m) = sources().lock() {
+        m.insert(symbol.to_uppercase(), info);
+    }
+    Ok(b)
+}
+
+fn sources() -> &'static Mutex<HashMap<String, Value>> {
+    static S: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Where a crypto chart's bars came from (describe_symbol): the exchanges and the seams between them.
+pub fn bar_sources(symbol: &str) -> Option<Value> {
+    sources().lock().ok()?.get(&symbol.to_uppercase()).cloned()
 }
 
 // MARK: Quotes

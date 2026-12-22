@@ -147,10 +147,9 @@ fn live() {
     let ctx = hl::context(&Pair { venue: Venue::Hyperliquid, base: "JP225".into(), quote: "USD".into(), rest: "xyz:JP225".into(), perp: true }).unwrap();
     assert_eq!(q["JP225"].price, hl::mark_quote_from(&ctx).unwrap().price, "the mark price");
     assert!(q["KR200"].price > 300.0 && q["^KS200"].price > 300.0 && q["NIKKEI"].price > 20_000.0 && q["KOSPI"].price > 1000.0);
-    let mut notes = chartizer_data::router::Notes::default();
     let r = chartizer_data::router::Route { extended: false, brokers: false };
-    let q = chartizer_data::router::quotes(&["JP225".into(), "^KS200".into()], r, chrono_tz::America::New_York, &mut notes);
+    let q = chartizer_data::router::quotes(&["JP225".into(), "^KS200".into()], r, chrono_tz::America::New_York);
     assert!(q["^KS200"].price > 300.0);
-    assert!(notes.names.iter().any(|n| n.0 == "^KS200" && n.1.as_deref() == Some("KOSPI 200 Index")), "{:?}", notes.names);
+    assert_eq!(chartizer_core::names::describe("^KS200", chartizer_core::names::now()).map(|d| d.0).as_deref(), Some("KOSPI 200 Index"));
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -468,10 +468,7 @@ public sealed partial class MainWindow
         foreach (var row in rows)
         {
             if (row.IsSection) continue;
-            // A company or fund with its own logo shows no name (the Mac's WatchRow); coins, futures and the rest do.
-            var k = LogoKind(row.Symbol);
-            var company = (string?)k["kind"] == "remote" && !((string?)k["key"] ?? "").StartsWith("coin-");
-            row.Subtitle = company ? "" : (string?)names[row.Symbol]?["subtitle"] ?? "";
+            row.Subtitle = (string?)names[row.Symbol]?["subtitle"] ?? "";
             var d = names[row.Symbol]?["delay"];
             row.Delay = (string?)d?["badge"] ?? "";
             row.DelayTip = (string?)d?["tooltip"] ?? "";

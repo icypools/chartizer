@@ -239,7 +239,7 @@ struct PortfolioView: View {
                 Text("Weights are percent of the starting value; what's left is cash. A short's proceeds are held as cash. Holdings in other currencies are converted to the base currency at each bar's FX rate; each holding's currency comes from its quotes (change it in its menu).")
             }
             .task(id: draft.holdings.map(\.symbol).joined(separator: ",")) { await detectCurrencies() }
-            if let r = saved.flatMap({ PortfolioBook.shared.result($0.id) }), !dirty, r.weights.last?.count == draft.holdings.count {
+            if let r = saved.flatMap({ PortfolioBook.shared.result($0.id) }), !dirty, r.weights.count == draft.holdings.count {
                 composition(r)
             }
             if !problems.isEmpty {
@@ -274,20 +274,20 @@ struct PortfolioView: View {
     private func detected(_ symbol: String) -> String? {
         _ = currencyVersion
         let s = PortfolioEditor.lookupSymbol(symbol)
-        return s.isEmpty ? nil : SymbolNames.shared.currency(s)
+        return s.isEmpty ? nil : SymbolInfo.of(s).currency
     }
 
     /// Asks for quotes of holdings whose currency isn't known yet (the quote says it).
     private func detectCurrencies() async {
         try? await Task.sleep(for: .milliseconds(500))   // typing
-        let unknown = PortfolioEditor.symbols(draft).filter { SymbolNames.shared.currency($0) == nil }
+        let unknown = PortfolioEditor.symbols(draft).filter { SymbolInfo.of($0).currency == nil }
         guard !unknown.isEmpty, !Task.isCancelled else { return }
         _ = try? await store.dataProvider.quotes(symbols: unknown)
         currencyVersion += 1
     }
 
     private func composition(_ r: PortfolioResult) -> some View {
-        let rows = PortfolioEditor.rows(draft, weightsNow: r.weights.last ?? [], pnl: r.pnl)
+        let rows = PortfolioEditor.rows(draft, weightsNow: r.weights, pnl: r.pnl)
         return Section {
             ForEach(Array(draft.holdings.enumerated()), id: \.element.id) { k, h in
                 let row = rows[k]
@@ -301,7 +301,7 @@ struct PortfolioView: View {
                 }
                 .monospacedDigit()
             }
-            if let v = r.bars.last?.close {
+            if let v = r.value {
                 HStack {
                     Text(W("portfolioValue")).frame(maxWidth: .infinity, alignment: .leading)
                     Text(PortfolioEditor.valueLine(v, start: draft.startValue)).monospacedDigit()
@@ -315,7 +315,7 @@ struct PortfolioView: View {
             }
         } footer: {
             if let s = r.startedAt {
-                Text(RustCore.call("pfStarted", ["t": s.timeIntervalSince1970, "rebalances": r.rebalances.count])?["text"] as? String ?? "")
+                Text(RustCore.call("pfStarted", ["t": s, "rebalances": r.rebalances])?["text"] as? String ?? "")
             }
         }
     }
@@ -375,7 +375,7 @@ struct PortfolioView: View {
     /// Return since the start, in percent, from its last computed series.
     private func gain(_ p: Portfolio) -> Double? {
         _ = currencyVersion
-        return PortfolioEditor.gain(PortfolioBook.shared.result(p.id)?.bars.last?.close, start: p.startValue)
+        return PortfolioEditor.gain(PortfolioBook.shared.result(p.id)?.value, start: p.startValue)
     }
 
     /// Charts a saved portfolio as it is (without the draft's edits) and closes.
@@ -491,7 +491,7 @@ private struct HoldingRow: View {
 struct SymbolField: View {
     @Binding var text: String
     var prompt = W("symbol")
-    @StateVar private var hits: [SearchHit] = []
+    @StateVar private var search = SymbolSearch()
     @StateVar private var picked = ""
     @FocusState private var focused: Bool
 
@@ -504,13 +504,13 @@ struct SymbolField: View {
                 .textFieldStyle(.roundedBorder)
                 #endif
                 .focused($focused)
-                .onSubmit { if let h = hits.first, h.symbol != text.uppercased() { choose(h) } }
+                .onSubmit { if let h = search.hits.first, h.symbol != text.uppercased() { choose(h) } }
                 #if os(iOS)
                 .textInputAutocapitalization(.characters).textFieldStyle(.roundedBorder)
                 #endif
-            if focused, !hits.isEmpty {
+            if focused, !search.hits.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(hits.prefix(5)) { h in
+                    ForEach(search.hits.prefix(5)) { h in
                         Button { choose(h) } label: {
                             HStack(spacing: 6) {
                                 Text(SymbolMap.display(h.symbol)).fontWeight(.medium)
@@ -530,19 +530,15 @@ struct SymbolField: View {
         }
         .task(id: text) {
             let q = text.trimmingCharacters(in: .whitespaces)
-            guard focused, q.count >= 1, q.uppercased() != picked else { hits = []; return }
-            hits = searchSymbolsLocal(q)
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            let all = await searchSymbols(q)
-            if !Task.isCancelled { hits = all }
+            guard focused, q.count >= 1, q.uppercased() != picked else { search.clear(); return }
+            await search.run(q)
         }
-        .onChange(of: focused) { _, f in if !f { hits = [] } }
+        .onChange(of: focused) { _, f in if !f { search.clear() } }
     }
 
     private func choose(_ h: SearchHit) {
         picked = h.symbol.uppercased()
         text = h.symbol
-        hits = []
+        search.clear()
     }
 }

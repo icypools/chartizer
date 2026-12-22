@@ -86,7 +86,7 @@ struct ChartTheme: Identifiable, Sendable, Codable, Equatable {
     var bg: Color { Color(hex: background) }
     var textColor: Color { Color(hex: text) }
 
-    /// The built-in themes come from the Rust core (core/golden/themes.json, exported from the Swift definitions).
+    /// The built-in themes come from the Rust core (core/golden/themes.json).
     static let paper = builtIn[0], paperDark = builtIn[1]
 
     /// Built-in themes and the user's own (CustomThemes), light and dark variants.
@@ -108,16 +108,6 @@ struct ChartTheme: Identifiable, Sendable, Codable, Equatable {
 enum BuiltInThemes {
     struct Family: Decodable { let id: String, name: String, light: String, dark: String }
     struct Reply: Decodable { let themes: [ChartTheme], families: [Family] }
-    struct Extended: Decodable { let id: String, extended: String? }
-    struct ExtendedReply: Decodable { let themes: [Extended] }
-
-    /// Each built-in theme's extended-hours price line color, by id (the core draws with it; GoldenExportTests
-    /// writes it back into themes.json).
-    static let extended: [String: String] = {
-        guard let t = RustCore.call("themeBuiltins", [:])?["text"] as? String,
-              let r = try? JSONDecoder().decode(ExtendedReply.self, from: Data(t.utf8)) else { return [:] }
-        return Dictionary(r.themes.compactMap { e in e.extended.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
-    }()
 
     static let data: (themes: [ChartTheme], families: [ThemeFamily]) = {
         guard let t = RustCore.call("themeBuiltins", [:])?["text"] as? String,

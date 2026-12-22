@@ -250,10 +250,6 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
             }
             "brokerHubActive" => json!({"brokers": broker::active(cap_of(v)?).iter().map(|(b, _)| b.id()).collect::<Vec<_>>()}),
             "brokerHubSources" => {
-                // The shell's crypto and index feed picks as it holds them now (the label names the picked market).
-                if let Some(p) = v.get("prefs").filter(|p| p.is_object()) {
-                    chartizer_data::crypto::load_feeds(&p.to_string());
-                }
                 json!({"sources": broker::sources(&s("symbol")), "label": chartizer_data::source::label(&s("symbol"))})
             }
             "brokerHubNoteFallback" => {
@@ -487,13 +483,13 @@ mod tests {
     }
 
     /// Connecting and signing in through the hub, against the Swift flows' recorded requests and results
-    /// (fixtures/brokers/swift-recorded.json, "signIns"): what the shell saves comes from these answers. The hub takes
+    /// (fixtures/broker/swift-recorded.json, "signIns"): what the shell saves comes from these answers. The hub takes
     /// the time itself, so the saved times are only checked to be there.
     #[test]
     fn sign_in_steps_match_the_recorded_swift_flows() {
         let _state = crate::test_state();
         use chartizer_data::broker::http::Fake;
-        let p = format!("{}/../../apps/apple/Tests/ChartizerTests/fixtures/brokers/swift-recorded.json", env!("CARGO_MANIFEST_DIR"));
+        let p = format!("{}/../chartizer-data/tests/fixtures/broker/swift-recorded.json", env!("CARGO_MANIFEST_DIR"));
         let rec: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
         let hub = |f: &str, v: Value| hub_call(f, &v).unwrap().unwrap();
         hub("brokerHubStatus", json!({}));

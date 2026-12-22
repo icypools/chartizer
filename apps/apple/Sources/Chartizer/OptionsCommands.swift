@@ -102,7 +102,6 @@ enum OptionsCommands {
 }
 
 extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 extension OptionsCommands {

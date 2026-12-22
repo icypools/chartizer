@@ -21,7 +21,7 @@ fn tradier(trade_ms: i64) -> String {
 
 fn quotes(brokers: bool) -> chartizer_data::Quote {
     let r = router::Route { extended: false, brokers };
-    router::quotes(&["AAPL".to_string()], r, chrono_tz::America::New_York, &mut router::Notes::default())["AAPL"]
+    router::quotes(&["AAPL".to_string()], r, chrono_tz::America::New_York)["AAPL"]
 }
 
 #[test]

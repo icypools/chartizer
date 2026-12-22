@@ -8,8 +8,11 @@ final class LayoutModifiedTests: XCTestCase {
     }
 
     func testChangedMovingAverageIsAChange() {
-        var l = ChartLayout.withAverageSet
-        l.movingAverages[0].length = 21
-        XCTAssertFalse(l.sameSetup(as: ChartLayout.withAverageSet))
+        var a = ChartLayout.builtInDefault, b = a
+        a.movingAverages = [MovingAverage(kind: .sma, length: 50, colorHex: "#DD3333")]
+        b.movingAverages = [MovingAverage(kind: .sma, length: 50, colorHex: "#DD3333")]
+        XCTAssertTrue(a.sameSetup(as: b), "ids don't count")
+        b.movingAverages[0].length = 21
+        XCTAssertFalse(a.sameSetup(as: b))
     }
 }

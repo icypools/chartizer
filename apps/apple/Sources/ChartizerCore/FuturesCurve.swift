@@ -35,19 +35,6 @@ struct CurveSpec: Sendable {
     }
 }
 
-/// The curve's shape over its first 12 contracts, step by step: each adjacent spread (M1→M2, M2→M3, …) is up, down
-/// or flat (within ±0.1% of price). Contango or backwardation when at least 75% of the non-flat steps agree, flat when
-/// at least 75% of all steps are flat, otherwise mixed (humps, seasonal zig-zags). The core's (futures.rs).
-struct CurveStructure {
-    let label: String
-    let up: Int, down: Int, flat: Int
-
-    init(_ prices: [Double]) {
-        let r = RustCore.curveStructure(prices)
-        label = r?.label ?? "–"; up = r?.up ?? 0; down = r?.down ?? 0; flat = r?.flat ?? 0
-    }
-}
-
 struct CurveContract: Identifiable, Sendable {
     var id: String { symbol }
     let symbol: String

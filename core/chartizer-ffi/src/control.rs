@@ -2302,6 +2302,9 @@ fn describe(sym: &str) -> Value {
     }
     if chartizer_core::symbols::crypto_product(sym).is_some() {
         out["crypto_market"] = chartizer_data::crypto::pair(sym).map(|p| json!({"symbol": p.symbol(), "exchange": p.venue.title(), "perpetual": p.perp})).unwrap_or(Value::Null);
+        if let Some(b) = chartizer_data::crypto::bar_sources(sym) {
+            out["bar_sources"] = b;
+        }
         out["crypto_feed_choice"] = json!(chartizer_data::crypto::feed(sym).unwrap_or_else(|| "default".into()));
     }
     if let Some(f) = names::futures(sym, now) {

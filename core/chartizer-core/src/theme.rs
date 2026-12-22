@@ -1,5 +1,4 @@
-//! Themes and chart styles (Theme.swift, ChartTypes.swift). The built-in themes come from the Swift app's own
-//! definitions, exported to `core/golden/themes.json`.
+//! Themes and chart styles (Theme.swift, ChartTypes.swift). The built-in themes are `core/golden/themes.json`.
 
 use crate::ta::{max2, min2};
 use crate::Bar;

@@ -15,6 +15,10 @@ fn picks() -> &'static Mutex<Value> {
 
 /// The picks from prefs.json's parsed text (crypto::load_feeds calls this).
 pub fn load(prefs: &Value) {
+    feeds::set_in_use(|raw| {
+        let f = symbols::feed_family(raw)?;
+        feeds::index_kind(raw, choice(raw).as_deref(), futures_broker(f).is_some())
+    });
     if let Ok(mut p) = picks().lock() {
         *p = prefs.get("index.feeds").filter(|x| x.is_object()).cloned().unwrap_or_else(|| json!({}));
     }
@@ -125,6 +129,13 @@ fn reference_with(memo: &Mutex<ReferenceMemo>, perp: &str, open: f64, now: f64, 
 pub fn feed_delay(raw: &str) -> Option<FeedDelay> {
     let now = Now::new(crate::net::now(), chrono_tz::America::New_York);
     crate::fred::badge(raw, feeds::feed_delay(raw, effective(raw), now))
+}
+
+/// A symbol's badge beside its ticker: `{"kind": "delayed" | "eod", "badge": "D" | "EOD", "tooltip"}`, or null in real time.
+pub fn delay_json(raw: &str) -> Value {
+    let Some(d) = feed_delay(raw) else { return Value::Null };
+    let (kind, badge) = if matches!(d, FeedDelay::Delayed { .. }) { ("delayed", "D") } else { ("eod", "EOD") };
+    json!({"kind": kind, "badge": badge, "tooltip": d.tooltip()})
 }
 
 /// An index name's sources for the Feed menu and AI control's list_index_feeds (Control.swift's answer): the pick

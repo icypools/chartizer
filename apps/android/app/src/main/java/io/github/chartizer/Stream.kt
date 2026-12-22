@@ -25,7 +25,7 @@ fun ChartModel.refreshNames() {
     val syms = rows.filter { !it.section }.map { it.symbol }
     val r = streamCall(
         JSONObject().put("fn", "symbolNames").put("symbols", JSONArray(syms))
-            .put("futuresNames", prefs.optBoolean("watchlist.futuresNames", true))
+            .put("futuresNames", prefs.optBoolean("watchlist.futuresNames", true)).put("full", true)
     ) ?: return
     val m = HashMap<String, String>()
     val d = HashMap<String, String>()
