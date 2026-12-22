@@ -293,11 +293,7 @@ final class CoreChart {
         DrawListPainter.measuring = ctx
         defer { DrawListPainter.measuring = nil }
         guard let d = cz_mirror_render(handle) else { return }
-        defer { cz_drawlist_free(d) }
-        var nn = 0, nt = 0
-        guard let nums = cz_drawlist_nums(d, &nn) else { return }
-        let text = cz_drawlist_text(d, &nt)
-        DrawListPainter.paint(ctx, UnsafeBufferPointer(start: nums, count: nn), UnsafeBufferPointer(start: text, count: nt))
+        DrawListPainter.paint(ctx, d)
     }
 }
 
@@ -335,6 +331,21 @@ enum DrawListPainter {
         }
         // Only rendered while painting; the core's estimate otherwise.
         return CGSize(width: Double(s.count) * size * 0.6, height: (size * 1.2).rounded(.up))
+    }
+
+    /// Paints a draw list and frees it.
+    static func paint(_ ctx: GraphicsContext, _ d: OpaquePointer) {
+        defer { cz_drawlist_free(d) }
+        var nn = 0, nt = 0
+        guard let nums = cz_drawlist_nums(d, &nn) else { return }
+        let text = cz_drawlist_text(d, &nt)
+        paint(ctx, UnsafeBufferPointer(start: nums, count: nn), UnsafeBufferPointer(start: text, count: nt))
+    }
+
+    /// Paints the chart a window's core call answered ("ops").
+    static func paint(_ ctx: GraphicsContext, ops: String) {
+        guard let d = ops.withCString({ cz_drawlist_from_ops($0) }) else { return }
+        paint(ctx, d)
     }
 
     static func paint(_ base: GraphicsContext, _ n: UnsafeBufferPointer<Double>, _ text: UnsafeBufferPointer<UInt8>) {

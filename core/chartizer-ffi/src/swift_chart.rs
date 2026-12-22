@@ -305,6 +305,20 @@ pub extern "C" fn cz_mirror_render(h: *mut Session) -> *mut DrawList {
     .unwrap_or(std::ptr::null_mut())
 }
 
+/// A window's chart, from the "ops" text its core call answered (fin_view.rs), as a draw list; free it with
+/// `cz_drawlist_free`.
+#[no_mangle]
+pub extern "C" fn cz_drawlist_from_ops(ops: *const c_char) -> *mut DrawList {
+    if ops.is_null() {
+        return std::ptr::null_mut();
+    }
+    std::panic::catch_unwind(|| {
+        let s = unsafe { CStr::from_ptr(ops) }.to_string_lossy();
+        Box::into_raw(Box::new(encode(&chartizer_core::session::ops_from_str(&s))))
+    })
+    .unwrap_or(std::ptr::null_mut())
+}
+
 /// A draw list's numbers (`n` of them).
 #[no_mangle]
 pub extern "C" fn cz_drawlist_nums(d: *const DrawList, n: *mut usize) -> *const f64 {

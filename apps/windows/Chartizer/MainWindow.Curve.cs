@@ -68,16 +68,14 @@ public sealed partial class MainWindow
         }
         stack.Children.Add(tiles);
 
-        string ops = (string?)v["ops"] ?? "[]";
-        var canvas = new CanvasControl { Height = 300, HorizontalAlignment = HorizontalAlignment.Stretch };
-        canvas.Draw += (s, a) => ChartPainter.Paint(a.DrawingSession, s, ops);
+        var canvas = new OpsChart(300);
+        canvas.Show((string?)v["ops"] ?? "[]");
         void Redraw()
         {
             var n = Fetch();
             if (n == null) return;
             v = n;
-            ops = (string?)n["ops"] ?? "[]";
-            canvas.Invalidate();
+            canvas.Show((string?)n["ops"] ?? "[]");
             if (n["tip"] is JsonObject tip)
                 ToolTipService.SetToolTip(canvas, (string)tip["title"]! + string.Concat(tip["lines"]!.AsArray().Select(l => "\n" + (string)l![0]!)));
             else ToolTipService.SetToolTip(canvas, null);

@@ -150,6 +150,13 @@ extension Financials {
 /// "Q3 2026": the calendar quarter of the month a fiscal quarter ends in (e.g. Sep 26 for "September").
 func quarterLabel(_ end: Date) -> String { RustCore.quarterLabel(end) ?? "" }
 
+/// Date-only values (ex-dividend, payment dates) arrive as UTC midnight; show that calendar day, not the local one.
+func utcDay(_ d: Date) -> String {
+    var s = Date.FormatStyle(date: .abbreviated, time: .omitted)
+    s.timeZone = TimeZone(identifier: "UTC")!
+    return d.formatted(s)
+}
+
 struct EventDetailView: View {
     enum Kind: Equatable { case earnings, upcoming, dividend }
     let kind: Kind

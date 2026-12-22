@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +13,10 @@ namespace Chartizer;
 /// and Statements (the income statement). The core fetches the data and draws the charts (cz_call finView).</summary>
 public sealed partial class MainWindow
 {
+    /// <summary>The window's words, the core's (fin_view.rs `words`).</summary>
+    private static readonly Lazy<JsonObject> finWords = new(() => Call(new { fn = "finWords" }) as JsonObject ?? new());
+    private static string Fw(string key) => (string?)finWords.Value[key] ?? key;
+
     private static Brush HexBrush(string h) => new SolidColorBrush(Hex(h));
 
     private void Financials_Click(object sender, RoutedEventArgs e) => _ = OpenFinancials();
@@ -25,13 +28,15 @@ public sealed partial class MainWindow
         var symbol = forSymbol ?? Native.Symbol(chart);
         var demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
         var dark = IsDark;
-        JsonObject Base(string tab, double w) => new() { ["fn"] = "finView", ["symbol"] = symbol, ["demo"] = demo, ["dark"] = dark, ["tab"] = tab, ["w"] = w };
+        // While a fresh copy loads (or when it failed) every tab shows the cached one.
+        var fromCache = false;
+        JsonObject Base(string tab, double w) => new() { ["fn"] = "finView", ["symbol"] = symbol, ["demo"] = demo, ["dark"] = dark, ["tab"] = tab, ["w"] = w, ["cached"] = fromCache };
         async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => JsonNode.Parse(Native.Call(o.ToJsonString())) as JsonObject);
 
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
-        var titleBar = SwitcherTitle(symbol, $"{symbol} · Financials", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
+        var titleBar = SwitcherTitle(symbol, $"{symbol} · {Fw("title")}", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
         var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = "Close", XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
@@ -43,14 +48,20 @@ public sealed partial class MainWindow
         var cachedQuery = Base("overview", 400);
         cachedQuery["cached"] = true;
         var cached = demo ? null : await View(cachedQuery);
-        var tabNames = new[] { ("overview", "Overview"), ("earnings", "Earnings"), ("estimates", "Estimates"), ("dividends", "Dividends"), ("statements", "Statements") };
-        var tabIndex = Array.FindIndex(tabNames, t => t.Item1 == startTab);
-        if (tabIndex < 0) tabIndex = 1;
-        if (cached != null && cached["error"] == null)
+        // The tabs, and the one asked for, else the one last used ("fin.tab").
+        var words = Call(new { fn = "finWords", tab = startTab ?? (string?)FilePref("fin.tab") });
+        var tabNames = words!["tabs"]!.AsArray().Select(t => ((string)t![0]!, (string)t![1]!)).ToArray();
+        var tabIndex = Math.Max(0, Array.FindIndex(tabNames, t => t.Item1 == (string?)words["tab"]));
+        if (cached != null && cached["uncached"] == null)
         {
+            fromCache = true;
             Show(cached, true);
-            var fresh = await View(Base("overview", 400));
-            if (fresh != null && fresh["error"] == null) Show(fresh, false);
+            fromCache = false;
+            var query = Base("overview", 400);
+            fromCache = true;
+            var fresh = await View(query);
+            fromCache = fresh == null || fresh["error"] != null;
+            if (!fromCache) Show(fresh!, false);
             else Show(cached, false);
             await shown;
             return;
@@ -60,7 +71,7 @@ public sealed partial class MainWindow
         if (ov == null || ov["error"] != null)
         {
             var err = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            err.Children.Add(new TextBlock { Text = $"No financials available for {symbol}", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
+            err.Children.Add(new TextBlock { Text = (string?)ov?["heading"] ?? "", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] });
             err.Children.Add(new TextBlock { Text = (string?)ov?["error"] ?? "", Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
             host.Children.Add(err);
             host.Height = 220;
@@ -73,7 +84,7 @@ public sealed partial class MainWindow
         // The tabs for these financials (again after a refresh, on the tab in view); answers that tab's index.
         int Show(JsonObject data, bool refreshing)
         {
-            if ((string?)data["name"] is { Length: > 0 } name) titleText.Text = $"{name} · Financials";
+            if ((string?)data["name"] is { Length: > 0 } name) titleText.Text = $"{name} · {Fw("title")}";
             var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
             var tabs = new SelectorBar();
             foreach (var (_, text) in tabNames) tabs.Items.Add(new SelectorBarItem { Text = text });
@@ -82,7 +93,7 @@ public sealed partial class MainWindow
                 var stack = new StackPanel { Spacing = 16, Padding = new Thickness(0, 4, 16, 8) };
                 switch (tab)
                 {
-                    case "overview": BuildOverview(stack, data, symbol); break;
+                    case "overview": BuildOverview(stack, data, Base, View); break;
                     case "estimates": stack.Children.Add(EstimatesCard(startAnnual, Base, View)); break;
                     case "dividends": stack.Children.Add(DividendsPage(startAnnual, Base, View)); break;
                     case "statements": stack.Children.Add(StatementsCard(startAnnual, Base, View)); break;
@@ -100,6 +111,7 @@ public sealed partial class MainWindow
             {
                 var i = tabs.SelectedItem is SelectorBarItem it ? tabs.Items.IndexOf(it) : 1;
                 tabIndex = Math.Max(0, i);
+                if ((string?)FilePref("fin.tab") != tabNames[tabIndex].Item1) SetFilePref("fin.tab", tabNames[tabIndex].Item1);
                 content.Content = Page(tabNames[tabIndex].Item1);
             };
             var bar = new Grid();
@@ -109,7 +121,7 @@ public sealed partial class MainWindow
             if (refreshing)
             {
                 var ring = new ProgressRing { IsActive = true, Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center };
-                ToolTipService.SetToolTip(ring, "Refreshing…");
+                ToolTipService.SetToolTip(ring, Fw("refreshing"));
                 Grid.SetColumn(ring, 1);
                 bar.Children.Add(ring);
             }
@@ -140,14 +152,117 @@ public sealed partial class MainWindow
 
     private static TextBlock CardTitle(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
 
-    private static CanvasControl OpsCanvas(Func<double, string> ops, double height)
+    /// <summary>One of the overview's compact charts, drawn by the core at its width; hover shades a group and shows its
+    /// numbers.</summary>
+    private static OpsChart OverviewChart(int index, JsonNode first, Func<string, double, JsonObject> baseFor, Func<JsonObject, Task<JsonObject?>> view)
     {
-        var c = new CanvasControl { Height = height, HorizontalAlignment = HorizontalAlignment.Stretch };
-        c.Draw += (s, a) => ChartPainter.Paint(a.DrawingSession, s, ops(s.ActualWidth));
-        return c;
+        int? hover = null;
+        var canvas = new OpsChart((double)first["height"]!);
+        async Task Refresh()
+        {
+            if (canvas.ActualWidth <= 0) return;
+            var o = baseFor("overview", canvas.ActualWidth);
+            o["chart"] = index;
+            if (hover is int h) o["hover"] = h;
+            if ((string?)(await view(o))?["charts"]?[index]?["ops"] is not string drawn) return;
+            canvas.Show(drawn);
+        }
+        HoverTips(canvas, () => first["groups"] as JsonArray, (double)first["axisWidth"]!, i => { hover = i; return Refresh(); });
+        canvas.SizeChanged += async (_, _) => await Refresh();
+        return canvas;
     }
 
-    private void BuildOverview(StackPanel stack, JsonObject ov, string symbol)
+    /// <summary>Tells `changed` which of the chart's columns is under the pointer, and shows that column's "tip" (the
+    /// core's lines) as a tooltip.</summary>
+    private static void HoverTips(OpsChart canvas, Func<JsonArray?> items, double axisWidth, Func<int?, Task> changed)
+    {
+        int? hover = null;
+        canvas.PointerMoved += async (_, e) =>
+        {
+            var list = items();
+            var n = list?.Count ?? 0;
+            var x = e.GetCurrentPoint(canvas).Position.X;
+            var w = canvas.ActualWidth - axisWidth;
+            int? i = x >= 0 && x < w && n > 0 ? Math.Min(n - 1, (int)(x / (w / n))) : null;
+            if (i == hover) return;
+            hover = i;
+            ToolTipService.SetToolTip(canvas, i is int k ? string.Join("\n", list![k]!["tip"]!.AsArray().Select(l => (string)l![0]!)) : null);
+            await changed(i);
+        };
+        canvas.PointerExited += async (_, _) => { hover = null; await changed(null); };
+    }
+
+    /// <summary>A cell's color by its tone (fin_view.rs: "value", "secondary", "up", "down").</summary>
+    private void Tone(TextBlock t, JsonNode cell)
+    {
+        t.Text = (string?)cell["text"] ?? "—";
+        switch ((string?)cell["tone"])
+        {
+            case "up": t.Foreground = HexBrush("#089981"); break;
+            case "down": t.Foreground = HexBrush("#F23645"); break;
+            case "secondary": t.Foreground = Secondary; break;
+        }
+    }
+
+    /// <summary>The core's rows under a chart, each value under its column; the row titles in the axis gutter.</summary>
+    private void FillRows(Grid table, JsonObject v)
+    {
+        var rows = v["rows"]!.AsArray();
+        table.Children.Clear();
+        table.ColumnDefinitions.Clear();
+        table.RowDefinitions.Clear();
+        var n = rows.Count > 0 ? rows[0]!["cells"]!.AsArray().Count : 0;
+        for (int i = 0; i < n; i++) table.ColumnDefinitions.Add(new ColumnDefinition());
+        table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((double)v["axisWidth"]!) });
+        for (int r = 0; r < rows.Count; r++)
+        {
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var cells = rows[r]!["cells"]!.AsArray();
+            for (int i = 0; i < cells.Count; i++)
+            {
+                var tb = new TextBlock { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
+                Tone(tb, cells[i]!);
+                Grid.SetRow(tb, r); Grid.SetColumn(tb, i);
+                table.Children.Add(tb);
+            }
+            var t = new TextBlock { Text = (string)rows[r]!["title"]!, FontSize = 11, Foreground = Secondary, Margin = new Thickness(6, 0, 0, 0) };
+            Grid.SetRow(t, r); Grid.SetColumn(t, cells.Count);
+            table.Children.Add(t);
+        }
+    }
+
+    /// <summary>The core's legend ([[title, color, dashed]]): squares for bars, lines when `lines`.</summary>
+    private void FillLegend(StackPanel legend, JsonArray entries, bool lines)
+    {
+        legend.Children.Clear();
+        foreach (var e in entries)
+        {
+            var color = HexBrush((string)e![1]!);
+            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+            if (lines)
+            {
+                var line = new Microsoft.UI.Xaml.Shapes.Line { X1 = 0, Y1 = 5, X2 = 14, Y2 = 5, Stroke = color, StrokeThickness = 2, Width = 14, Height = 10, VerticalAlignment = VerticalAlignment.Center };
+                if ((bool)e[2]!) line.StrokeDashArray = new DoubleCollection { 2, 1 };
+                item.Children.Add(line);
+            }
+            else item.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = color, VerticalAlignment = VerticalAlignment.Center });
+            item.Children.Add(new TextBlock { Text = (string)e[0]!, FontSize = 12, Foreground = Secondary });
+            legend.Children.Add(item);
+        }
+        legend.Visibility = entries.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The Quarterly / Annual switch.</summary>
+    private static SelectorBar PeriodBar(bool annual, Func<bool, Task> changed)
+    {
+        var bar = new SelectorBar();
+        foreach (var k in new[] { "quarterly", "annual" }) bar.Items.Add(new SelectorBarItem { Text = Fw(k) });
+        bar.SelectedItem = bar.Items[annual ? 1 : 0];
+        bar.SelectionChanged += async (_, _) => await changed(bar.SelectedItem == bar.Items[1]);
+        return bar;
+    }
+
+    private void BuildOverview(StackPanel stack, JsonObject ov, Func<string, double, JsonObject> baseFor, Func<JsonObject, Task<JsonObject?>> view)
     {
         var stats = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
         for (int c = 0; c < 4; c++) stats.ColumnDefinitions.Add(new ColumnDefinition());
@@ -170,11 +285,7 @@ public sealed partial class MainWindow
         for (int i = 0; i < ca.Count; i++)
         {
             var c = ca[i]!;
-            var groups = c["groups"]!.ToJsonString();
-            bool eps = i == 1;
-            UIElement body = groups == "[]"
-                ? new TextBlock { Text = "No data", Foreground = Secondary }
-                : OpsCanvas(w => Native.Call(new JsonObject { ["fn"] = "finView", ["symbol"] = symbol, ["demo"] = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 }, ["dark"] = IsDark, ["tab"] = "overview", ["w"] = w }.ToJsonString()) is var s && JsonNode.Parse(s) is JsonObject o ? (string?)o["charts"]![eps ? 1 : 0]!["ops"] ?? "[]" : "[]", 170);
+            UIElement body = (string?)c["empty"] is string none ? new TextBlock { Text = none, Foreground = Secondary } : OverviewChart(i, c, baseFor, view);
             var card = Card(CardTitle((string)c["title"]!), body);
             Grid.SetColumn(card, i);
             charts.Children.Add(card);
@@ -192,41 +303,27 @@ public sealed partial class MainWindow
     private Border MetricCard(string which, bool startAnnual, Func<string, double, JsonObject> baseFor, Func<JsonObject, Task<JsonObject?>> view)
     {
         bool annual = startAnnual;
-        int basis = 0, shift = 0, window = 10;
+        int basis = 0, shift = 0;
         int? hover = null;
         JsonObject? v = null;
         var titleRow = new Grid { ColumnSpacing = 8 };
         foreach (var w in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto, GridLength.Auto })
             titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         void Put(FrameworkElement e, int col) { Grid.SetColumn(e, col); e.VerticalAlignment = VerticalAlignment.Center; titleRow.Children.Add(e); }
-        Put(CardTitle(which switch { "eps" => "EPS", "revenue" => "Revenue", _ => "Dividends per Share" }), 0);
+        var title = CardTitle("");
+        Put(title, 0);
         var basisBar = new SelectorBar();
         Put(basisBar, 1);
         var earlier = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, Padding = new Thickness(8, 6, 8, 6) };
         var later = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, Padding = new Thickness(8, 6, 8, 6) };
-        ToolTipService.SetToolTip(earlier, "Earlier periods");
-        ToolTipService.SetToolTip(later, "Later periods");
+        ToolTipService.SetToolTip(earlier, Fw("earlier"));
+        ToolTipService.SetToolTip(later, Fw("later"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(earlier, Fw("earlier"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(later, Fw("later"));
         Put(earlier, 3);
         Put(later, 4);
-        var period = new SelectorBar();
-        var q = new SelectorBarItem { Text = "Quarterly" };
-        var y = new SelectorBarItem { Text = "Annual" };
-        period.Items.Add(q);
-        period.Items.Add(y);
-        period.SelectedItem = annual ? y : q;
-        Put(period, 5);
-
         var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        foreach (var (t, c) in new[] { ("Reported", "#2962FF"), ("Estimate", "#B2B5BE") })
-        {
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            item.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = HexBrush(c), VerticalAlignment = VerticalAlignment.Center });
-            item.Children.Add(new TextBlock { Text = t, FontSize = 12, Foreground = Secondary });
-            legend.Children.Add(item);
-        }
-        string ops = "[]";
-        var canvas = new CanvasControl { Height = 210, HorizontalAlignment = HorizontalAlignment.Stretch };
-        canvas.Draw += (s, a) => ChartPainter.Paint(a.DrawingSession, s, ops);
+        var canvas = new OpsChart(210);
         var table = new Grid { RowSpacing = 4 };
         var note = new TextBlock { FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
         bool basisSync = false;
@@ -235,15 +332,15 @@ public sealed partial class MainWindow
         {
             var w = canvas.ActualWidth > 0 ? canvas.ActualWidth : 820;
             var o = baseFor(which, w);
-            o["annual"] = annual; o["basis"] = basis; o["shift"] = shift; o["window"] = window;
+            o["annual"] = annual; o["basis"] = basis; o["shift"] = shift;
             if (hover is int h) o["hover"] = h;
             v = await view(o);
             if (v == null || v["error"] != null) return;
-            ops = (string?)v["ops"] ?? "[]";
-            canvas.Invalidate();
-            earlier.IsEnabled = (int)v["shift"]! < (int)v["maxShift"]!;
-            later.IsEnabled = (int)v["shift"]! > 0;
-            legend.Visibility = (bool)v["showEstimate"]! ? Visibility.Visible : Visibility.Collapsed;
+            canvas.Show((string?)v["ops"] ?? "[]");
+            title.Text = (string)v["title"]!;
+            earlier.IsEnabled = v["earlier"] != null;
+            later.IsEnabled = v["later"] != null;
+            FillLegend(legend, v["legend"]!.AsArray(), false);
             note.Text = (string?)v["note"] ?? "";
             note.Visibility = v["note"] == null ? Visibility.Collapsed : Visibility.Visible;
             basis = (int)v["basis"]!;
@@ -256,63 +353,20 @@ public sealed partial class MainWindow
             }
             if (bases.Count > 1) basisBar.SelectedItem = basisBar.Items[basis];
             basisSync = false;
-            // The rows under the bars, in the same slots as the chart's groups (the axis gutter holds the row titles).
-            var groups = v["groups"]!.AsArray();
-            table.Children.Clear();
-            table.ColumnDefinitions.Clear();
-            table.RowDefinitions.Clear();
-            for (int i = 0; i < groups.Count; i++) table.ColumnDefinitions.Add(new ColumnDefinition());
-            table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((double)v["axisWidth"]!) });
-            var rows = new List<(string title, string key)> { ("Reported", "reportedText") };
-            if ((bool)v["showEstimate"]!) rows.Add(("Estimate", "estimateText"));
-            if ((bool)v["showSurprise"]!) rows.Add(("Surprise", "surpriseText"));
-            for (int r = 0; r < rows.Count; r++)
-            {
-                table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                for (int i = 0; i < groups.Count; i++)
-                {
-                    var g = groups[i]!;
-                    var text = (string?)g[rows[r].key];
-                    var tb = new TextBlock { Text = text ?? "—", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
-                    if (rows[r].key == "surpriseText" && g["surprise"] is JsonNode s) tb.Foreground = HexBrush((double)s >= 0 ? "#089981" : "#F23645");
-                    else if (rows[r].key != "reportedText" || text == null) tb.Foreground = Secondary;
-                    Grid.SetRow(tb, r); Grid.SetColumn(tb, i);
-                    table.Children.Add(tb);
-                }
-                var t = new TextBlock { Text = rows[r].title, FontSize = 11, Foreground = Secondary, Margin = new Thickness(6, 0, 0, 0) };
-                Grid.SetRow(t, r); Grid.SetColumn(t, groups.Count);
-                table.Children.Add(t);
-            }
+            FillRows(table, v);
         }
 
-        earlier.Click += async (_, _) => { shift += window / 2; await Refresh(); };
-        later.Click += async (_, _) => { shift = Math.Max(0, shift - window / 2); await Refresh(); };
-        period.SelectionChanged += async (_, _) => { annual = period.SelectedItem == y; shift = 0; await Refresh(); };
+        // Each arrow goes where the core says ("earlier", "later").
+        earlier.Click += async (_, _) => { if ((int?)v?["earlier"] is int to) { shift = to; await Refresh(); } };
+        later.Click += async (_, _) => { if ((int?)v?["later"] is int to) { shift = to; await Refresh(); } };
         basisBar.SelectionChanged += async (_, _) =>
         {
             if (basisSync || basisBar.SelectedItem == null) return;
             basis = basisBar.Items.IndexOf(basisBar.SelectedItem); shift = 0; await Refresh();
         };
-        canvas.PointerMoved += async (_, e) =>
-        {
-            var n = v?["groups"]?.AsArray().Count ?? 0;
-            var x = e.GetCurrentPoint(canvas).Position.X;
-            var w = canvas.ActualWidth - 58;
-            int? i = x < w && n > 0 ? (int)(x / (w / n)) : null;
-            if (i == hover) return;
-            hover = i;
-            if (i is int k && v?["groups"]?[k] is JsonNode g)
-            {
-                var tip = (string)g["label"]! + ((bool)g["forecast"]! ? " (forecast)" : "");
-                foreach (var (key, t) in new[] { ("reportedText", "Reported"), ("estimateText", "Estimate"), ("surpriseText", "Surprise") })
-                    if ((string?)g[key] is string val) tip += $"\n{t}  {val}";
-                ToolTipService.SetToolTip(canvas, tip);
-            }
-            else ToolTipService.SetToolTip(canvas, null);
-            await Refresh();
-        };
-        canvas.PointerExited += async (_, _) => { hover = null; await Refresh(); };
+        HoverTips(canvas, () => v?["groups"] as JsonArray, 58, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
+        Put(PeriodBar(annual, a => { annual = a; shift = 0; return Refresh(); }), 5);
         _ = Refresh();
         return Card(titleRow, legend, canvas, table, note);
     }
@@ -327,38 +381,18 @@ public sealed partial class MainWindow
         foreach (var w in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         void Put(FrameworkElement e, int col) { Grid.SetColumn(e, col); e.VerticalAlignment = VerticalAlignment.Center; titleRow.Children.Add(e); }
-        Put(CardTitle("Estimates"), 0);
         var metric = new SelectorBar();
-        var epsItem = new SelectorBarItem { Text = "EPS" };
-        var revItem = new SelectorBarItem { Text = "Revenue" };
+        var epsItem = new SelectorBarItem { Text = Fw("eps") };
+        var revItem = new SelectorBarItem { Text = Fw("revenue") };
         metric.Items.Add(epsItem);
         metric.Items.Add(revItem);
         metric.SelectedItem = epsItem;
         Put(metric, 1);
-        var period = new SelectorBar();
-        var q = new SelectorBarItem { Text = "Quarterly" };
-        var y = new SelectorBarItem { Text = "Annual" };
-        period.Items.Add(q);
-        period.Items.Add(y);
-        period.SelectedItem = annual ? y : q;
-        Put(period, 3);
-
         var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        foreach (var (t, c, dashed) in new[] { ("Actual", "#2962FF", false), ("Average estimate", "#FF9800", true), ("High", "#089981", false), ("Low", "#F23645", false) })
-        {
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            var line = new Microsoft.UI.Xaml.Shapes.Line { X1 = 0, Y1 = 5, X2 = 14, Y2 = 5, Stroke = HexBrush(c), StrokeThickness = 2, Width = 14, Height = 10, VerticalAlignment = VerticalAlignment.Center };
-            if (dashed) line.StrokeDashArray = new DoubleCollection { 2, 1 };
-            item.Children.Add(line);
-            item.Children.Add(new TextBlock { Text = t, FontSize = 12, Foreground = Secondary });
-            legend.Children.Add(item);
-        }
-        string ops = "[]";
-        var canvas = new CanvasControl { Height = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
-        canvas.Draw += (s, a) => ChartPainter.Paint(a.DrawingSession, s, ops);
+        var canvas = new OpsChart(260);
         var table = new Grid { RowSpacing = 4 };
         var note = new TextBlock { FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
-        var empty = new TextBlock { Text = "No estimates available", Foreground = Secondary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48, 0, 48), Visibility = Visibility.Collapsed };
+        var empty = new TextBlock { Foreground = Secondary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48, 0, 48), Visibility = Visibility.Collapsed };
 
         async Task Refresh()
         {
@@ -369,50 +403,18 @@ public sealed partial class MainWindow
             if (v == null || v["error"] != null) return;
             var isEmpty = v["empty"] != null;
             empty.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+            empty.Text = (string?)v["empty"] ?? "";
+            FillLegend(legend, v["legend"]!.AsArray(), true);
             foreach (var e in new FrameworkElement[] { legend, canvas, table, note }) e.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
-            ops = (string?)v["ops"] ?? "[]";
-            canvas.Invalidate();
+            canvas.Show((string?)v["ops"] ?? "[]");
             note.Text = (string?)v["footnote"] ?? "";
-            var rows = v["rows"]!.AsArray();
-            var n = v["points"]!.AsArray().Count;
-            table.Children.Clear();
-            table.ColumnDefinitions.Clear();
-            table.RowDefinitions.Clear();
-            for (int i = 0; i < n; i++) table.ColumnDefinitions.Add(new ColumnDefinition());
-            table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength((double)v["axisWidth"]!) });
-            for (int r = 0; r < rows.Count; r++)
-            {
-                table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                var cells = rows[r]!["cells"]!.AsArray();
-                for (int i = 0; i < cells.Count; i++)
-                {
-                    var text = (string?)cells[i];
-                    var tb = new TextBlock { Text = text ?? "—", FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
-                    if (text == null) tb.Foreground = Secondary;
-                    Grid.SetRow(tb, r); Grid.SetColumn(tb, i);
-                    table.Children.Add(tb);
-                }
-                var t = new TextBlock { Text = (string)rows[r]!["title"]!, FontSize = 11, Foreground = Secondary, Margin = new Thickness(6, 0, 0, 0) };
-                Grid.SetRow(t, r); Grid.SetColumn(t, cells.Count);
-                table.Children.Add(t);
-            }
+            FillRows(table, v);
         }
 
         metric.SelectionChanged += async (_, _) => { revenue = metric.SelectedItem == revItem; await Refresh(); };
-        period.SelectionChanged += async (_, _) => { annual = period.SelectedItem == y; await Refresh(); };
-        canvas.PointerMoved += async (_, e) =>
-        {
-            var n = v?["points"]?.AsArray().Count ?? 0;
-            var x = e.GetCurrentPoint(canvas).Position.X;
-            var w = canvas.ActualWidth - 58;
-            int? i = x < w && n > 0 ? (int)(x / (w / n)) : null;
-            if (i == hover) return;
-            hover = i;
-            ToolTipService.SetToolTip(canvas, i is int k ? (string?)v?["points"]?[k]?["tip"] : null);
-            await Refresh();
-        };
-        canvas.PointerExited += async (_, _) => { hover = null; await Refresh(); };
+        HoverTips(canvas, () => v?["points"] as JsonArray, 58, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
+        Put(PeriodBar(annual, a => { annual = a; return Refresh(); }), 3);
         _ = Refresh();
         return Card(titleRow, legend, empty, canvas, table, note);
     }
@@ -454,8 +456,8 @@ public sealed partial class MainWindow
             for (int c = 0; c < 3; c++) recent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             void Cell(UIElement e, int r, int c) { Grid.SetRow((FrameworkElement)e, r); Grid.SetColumn((FrameworkElement)e, c); recent.Children.Add(e); }
             recent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Cell(new TextBlock { Text = "Ex-Date", Foreground = Secondary }, 0, 0);
-            Cell(new TextBlock { Text = "Amount", Foreground = Secondary }, 0, 1);
+            Cell(new TextBlock { Text = Fw("exDate"), Foreground = Secondary }, 0, 0);
+            Cell(new TextBlock { Text = Fw("amount"), Foreground = Secondary }, 0, 1);
             var rows = v["recent"]!.AsArray();
             for (int r = 0; r < rows.Count; r++)
             {
@@ -467,10 +469,10 @@ public sealed partial class MainWindow
                     {
                         CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center,
                         Background = new SolidColorBrush(Windows.UI.Color.FromArgb(38, 0xFF, 0x98, 0x00)),
-                        Child = new TextBlock { Text = "Special", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = HexBrush("#FF9800") },
+                        Child = new TextBlock { Text = Fw("special"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = HexBrush("#FF9800") },
                     }, r + 1, 2);
             }
-            stack.Children.Add(Card(CardTitle("Recent Dividends"), recent));
+            stack.Children.Add(Card(CardTitle(Fw("recent")), recent));
         }
         _ = Fill();
         return stack;
@@ -484,17 +486,9 @@ public sealed partial class MainWindow
         var titleRow = new Grid();
         titleRow.ColumnDefinitions.Add(new ColumnDefinition());
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var title = CardTitle("Income Statement");
+        var title = CardTitle("");
         title.VerticalAlignment = VerticalAlignment.Center;
         titleRow.Children.Add(title);
-        var period = new SelectorBar();
-        var q = new SelectorBarItem { Text = "Quarterly" };
-        var y = new SelectorBarItem { Text = "Annual" };
-        period.Items.Add(q);
-        period.Items.Add(y);
-        period.SelectedItem = annual ? y : q;
-        Grid.SetColumn(period, 1);
-        titleRow.Children.Add(period);
         var body = new StackPanel { Spacing = 8 };
 
         async Task Refresh()
@@ -504,6 +498,7 @@ public sealed partial class MainWindow
             var v = await view(o);
             body.Children.Clear();
             if (v == null || v["error"] != null) return;
+            title.Text = (string)v["title"]!;
             if ((string?)v["empty"] is string none)
             {
                 body.Children.Add(new TextBlock { Text = none, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 40, 0, 40) });
@@ -531,10 +526,8 @@ public sealed partial class MainWindow
                 var cells = row["cells"]!.AsArray();
                 for (int c = 0; c < cells.Count; c++)
                 {
-                    var text = (string?)cells[c]!["text"];
-                    var tb = new TextBlock { Text = text ?? "—", FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right };
-                    if (text != null && (bool)cells[c]!["negative"]!) tb.Foreground = HexBrush("#F23645");
-                    else if (text == null || !strong) tb.Foreground = Secondary;
+                    var tb = new TextBlock { FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right };
+                    Tone(tb, cells[c]!);
                     Put(tb, r + 2, c + 1);
                 }
             }
@@ -542,7 +535,9 @@ public sealed partial class MainWindow
             body.Children.Add(new TextBlock { Text = (string?)v["footnote"] ?? "", FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
         }
 
-        period.SelectionChanged += async (_, _) => { annual = period.SelectedItem == y; await Refresh(); };
+        var period = PeriodBar(annual, a => { annual = a; return Refresh(); });
+        Grid.SetColumn(period, 1);
+        titleRow.Children.Add(period);
         _ = Refresh();
         return Card(titleRow, body);
     }

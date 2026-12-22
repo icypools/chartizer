@@ -38,11 +38,11 @@ impl St {
 }
 
 /// prefs.json, where the chain's columns and the two-sided filter are kept (the Mac's keys).
-fn prefs_map() -> serde_json::Map<String, Value> {
+pub fn prefs_map() -> serde_json::Map<String, Value> {
     crate::user_read(crate::config_dir().join("prefs.json")).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default()
 }
 
-fn set_pref(key: &str, v: Option<Value>) {
+pub fn set_pref(key: &str, v: Option<Value>) {
     let mut m = prefs_map();
     match v {
         Some(v) => m.insert(key.into(), v),

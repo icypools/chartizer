@@ -119,6 +119,8 @@ double cz_pane(CzChart *h, int32_t op, size_t k, double a, double b);
 CzDrawList *cz_mirror_render(CzChart *h);
 const double *cz_drawlist_nums(const CzDrawList *d, size_t *n);
 const uint8_t *cz_drawlist_text(const CzDrawList *d, size_t *n);
+/* A window's chart from the "ops" text its core call answered, as a draw list. */
+CzDrawList *cz_drawlist_from_ops(const char *ops);
 void cz_drawlist_free(CzDrawList *d);
 typedef void (*CzMeasure)(const uint8_t *text, size_t len, double size, int32_t weight, int32_t face, double *out);
 void cz_set_text_measure(CzMeasure cb); /* how labels are measured (width, height); NULL: the core's estimate */

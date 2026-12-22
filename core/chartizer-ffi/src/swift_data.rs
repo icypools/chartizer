@@ -25,6 +25,16 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(f) => json!({ "r": crate::swift_fin::fin_json(&f) }),
             Err(e) => json!({ "failed": e.to_string() }),
         }),
+        // The Financials window: its words and a tab's content, as the other apps' (lib.rs `fin_view_call`); a failure
+        // comes back as "none" with its heading.
+        "finWords" => Ok(chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str())),
+        "finView" => Ok({
+            let mut r = crate::fin_view_call(v);
+            if let Some(e) = r.as_object_mut().and_then(|o| o.remove("error")) {
+                r["none"] = e;
+            }
+            r
+        }),
         // The financials last loaded, from the disk copy (the window shows them at once while finLoad refreshes).
         "finCached" => Ok(match chartizer_data::financials_cached(st(&v["symbol"])) {
             Some((f, age)) => json!({ "r": crate::swift_fin::fin_json(&f), "age": age }),

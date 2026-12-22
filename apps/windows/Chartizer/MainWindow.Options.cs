@@ -69,16 +69,14 @@ public sealed partial class MainWindow
         var subtitle = new TextBlock { Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
         var chainHost = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
         var legs = new StackPanel { Spacing = 4 };
-        string ops = "[]";
-        var payoff = new CanvasControl { Height = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var payoff = new OpsChart(260);
         // Set once Refresh exists (a lambda here can't call a local function that uses locals declared after it).
         Action? refreshAgain = null;
-        payoff.Draw += (s, a) =>
+        payoff.Painted += () =>
         {
-            ChartPainter.Paint(a.DrawingSession, s, ops);
             // Drawn at another width than the one the payoff was worked out for (it was clipped on the right when
             // an agent's strategy arrived before the panel's layout): work it out again at this width.
-            if (s.ActualWidth > 1 && Math.Abs(s.ActualWidth - payW) > 1) { payW = s.ActualWidth; refreshAgain?.Invoke(); }
+            if (payoff.ActualWidth > 1 && Math.Abs(payoff.ActualWidth - payW) > 1) { payW = payoff.ActualWidth; refreshAgain?.Invoke(); }
         };
         var daysSlider = new Slider { Minimum = 0, Maximum = 30, StepFrequency = 1 };
         var daysLabel = new TextBlock { FontSize = 12 };
@@ -226,8 +224,7 @@ public sealed partial class MainWindow
             }
             if (pay != null)
             {
-                ops = (string?)pay["ops"] ?? "[]";
-                payoff.Invalidate();
+                payoff.Show((string?)pay["ops"] ?? "[]");
                 daysSlider.Maximum = Math.Max(1, (double?)pay["maxDays"] ?? 30);
                 daysSlider.Value = (double?)pay["daysForward"] ?? 0;
                 daysLabel.Text = $"P&L on {(string?)pay["dateLabel"]} (orange)";

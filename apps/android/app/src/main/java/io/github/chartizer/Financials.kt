@@ -32,7 +32,10 @@ import org.json.JSONObject
 // Estimates (actuals and the consensus fan), Dividends (per share by quarter or year, recent payments) and the income
 // statement. The core fetches the data and draws the charts (cz_call finView).
 
-private val finTabs = listOf("overview" to "Overview", "earnings" to "EPS", "estimates" to "Estimates", "dividends" to "Dividends", "statements" to "Income")
+/// The window's words and tabs, the core's (fin_view.rs `words`); "tab" is the one to open on.
+private fun finWords(tab: String?): JSONObject = call(JSONObject().put("fn", "finWords").put("phone", true).put("tab", tab ?: JSONObject.NULL))?.let { JSONObject(it) } ?: JSONObject()
+private val words by lazy { finWords(null) }
+private fun w(key: String): String = words.optString(key, key)
 
 private fun finColor(h: String) = Color(android.graphics.Color.parseColor(h))
 
@@ -55,18 +58,22 @@ fun FinancialsSheet(model: ChartModel, demo: Boolean, startTab: String?, startAn
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, startTab: String?, startAnnual: Boolean, switchTo: (String) -> Unit) {
-    val base = remember { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", true) }
-    var tab by remember { mutableIntStateOf(finTabs.indexOfFirst { it.first == startTab }.takeIf { it >= 0 } ?: 1) }
+    // While a fresh copy loads (or when it failed) every tab shows the cached one.
+    var fromCache by remember { mutableStateOf(false) }
+    val base = remember(fromCache) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", true).put("cached", fromCache) }
+    // The tab asked for, else the one last used ("fin.tab").
+    val tabs = remember { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> t.getString(0) to t.getString(1) } } } }
+    var tab by remember { mutableStateOf(finWords(startTab ?: model.rawPref("fin.tab") as? String).optString("tab")) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // The copy kept from the last time shows at once, with a small spinner while the fresh one loads; a failed
         // refresh keeps it.
-        val cached = if (demo) null else finView(base) { put("tab", "overview").put("w", 360).put("cached", true) }?.takeIf { !it.has("error") }
-        if (cached != null) { overview = cached; refreshing = true }
-        val fresh = finView(base) { put("tab", "overview").put("w", 360) }
+        val cached = if (demo) null else finView(base) { put("tab", "overview").put("w", 360).put("cached", true) }?.takeIf { !it.has("uncached") }
+        if (cached != null) { overview = cached; fromCache = true; refreshing = true }
+        val fresh = finView(base) { put("tab", "overview").put("w", 360).put("cached", false) }
         refreshing = false
-        if (cached == null || (fresh != null && !fresh.has("error"))) overview = fresh
+        if (cached == null || (fresh != null && !fresh.has("error"))) { overview = fresh; fromCache = false }
     }
     run {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f)) {
@@ -76,34 +83,34 @@ private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, sta
                 Text(ov?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" } ?: symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Financials", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(w("title"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (refreshing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             }
             Spacer(Modifier.height(12.dp))
             when {
                 ov == null -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 ov.has("error") -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No financials available for $symbol", style = MaterialTheme.typography.titleMedium)
+                    Text(ov.optString("heading"), style = MaterialTheme.typography.titleMedium)
                     Text(ov.optString("error"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
                 else -> {
                     // Five tabs with the phone's short names; scrollable so none is cut off on a narrow screen.
-                    PrimaryScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-                        finTabs.forEachIndexed { i, (_, t) -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t, maxLines = 1) }) }
+                    PrimaryScrollableTabRow(selectedTabIndex = maxOf(0, tabs.indexOfFirst { it.first == tab }), edgePadding = 0.dp) {
+                        tabs.forEach { (id, t) -> Tab(selected = tab == id, onClick = { tab = id; model.setRawPref("fin.tab", id) }, text = { Text(t, maxLines = 1) }) }
                     }
                     Spacer(Modifier.height(12.dp))
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         when (tab) {
-                            0 -> Overview(ov)
-                            2 -> EstimatesCard(base, startAnnual)
-                            3 -> DividendsTab(base, startAnnual)
-                            4 -> StatementsCard(base, startAnnual)
+                            "overview" -> Overview(ov, base)
+                            "estimates" -> EstimatesCard(base, startAnnual)
+                            "dividends" -> DividendsTab(base, startAnnual)
+                            "statements" -> StatementsCard(base, startAnnual)
                             else -> {
                                 MetricCard(base, "eps", startAnnual)
                                 MetricCard(base, "revenue", startAnnual)
                             }
                         }
-                        if (tab != 4) Text(ov.optString("source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (tab != "statements") Text(ov.optString("source"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -127,8 +134,20 @@ private fun Ops(ops: String, heightDp: Int) {
 }
 
 @Composable
-private fun Overview(ov: JSONObject) {
+private fun Overview(ov: JSONObject, base: JSONObject) {
     FinStats(ov.optJSONArray("stats") ?: JSONArray())
+    var width by remember { mutableIntStateOf(0) }
+    var drawn by remember { mutableStateOf<JSONArray?>(null) }
+    LaunchedEffect(width, base) { if (width > 0) drawn = finView(base) { put("tab", "overview").put("w", width) }?.optJSONArray("charts") }
+    val charts = ov.optJSONArray("charts") ?: JSONArray()
+    for (i in 0 until charts.length()) {
+        val c = charts.getJSONObject(i)
+        FinCard {
+            Text(c.optString("title"), style = MaterialTheme.typography.titleSmall)
+            if (!c.isNull("empty")) Text(c.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else ChartBox({ width = it }, c.optInt("height")) { drawn?.optJSONObject(i)?.let { d -> Ops(d.optString("ops"), c.optInt("height")) } }
+        }
+    }
     ov.optJSONObject("next")?.let { n ->
         FinCard {
             Text(n.optString("title"), style = MaterialTheme.typography.titleSmall)
@@ -136,13 +155,55 @@ private fun Overview(ov: JSONObject) {
             for (i in 0 until lines.length()) Text(lines.getString(i), style = MaterialTheme.typography.bodyMedium)
         }
     }
-    val charts = ov.optJSONArray("charts") ?: JSONArray()
-    for (i in 0 until charts.length()) {
-        val c = charts.getJSONObject(i)
-        FinCard {
-            Text(c.optString("title"), style = MaterialTheme.typography.titleSmall)
-            val ops = c.optString("ops")
-            if (ops.isEmpty()) Text("No data", color = MaterialTheme.colorScheme.onSurfaceVariant) else Ops(ops, 170)
+}
+
+/// A chart's place in its card; tells its width in dp, which the core draws for.
+@Composable
+private fun ChartBox(onWidth: (Int) -> Unit, height: Int, content: @Composable () -> Unit) {
+    val density = LocalDensity.current.density
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = height.dp)) {
+        val w = (constraints.maxWidth / density).toInt()
+        LaunchedEffect(w) { onWidth(w) }
+        content()
+    }
+}
+
+/// A cell's color by its tone (fin_view.rs: "value", "secondary", "up", "down").
+@Composable
+private fun toneColor(cell: JSONObject): Color = when (cell.optString("tone")) {
+    "up" -> finColor("#089981")
+    "down" -> finColor("#F23645")
+    "secondary" -> MaterialTheme.colorScheme.onSurfaceVariant
+    else -> MaterialTheme.colorScheme.onSurface
+}
+
+private fun cellText(cell: JSONObject): String = if (cell.isNull("text")) "—" else cell.getString("text")
+
+/// The core's rows under a chart, each value under its column; the row titles in the axis gutter.
+@Composable
+private fun FinRows(m: JSONObject) {
+    val rows = m.optJSONArray("rows") ?: JSONArray()
+    for (r in 0 until rows.length()) {
+        val row = rows.getJSONObject(r)
+        val cells = row.optJSONArray("cells") ?: JSONArray()
+        Row(Modifier.fillMaxWidth()) {
+            for (i in 0 until cells.length()) {
+                val cell = cells.getJSONObject(i)
+                Text(cellText(cell), Modifier.weight(1f), color = toneColor(cell), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
+            }
+            Text(row.optString("title"), Modifier.width(m.optInt("axisWidth").dp).padding(start = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}
+
+/// The core's legend ([[title, color, dashed]]); `mark` for a plain entry.
+@Composable
+private fun FinLegend(m: JSONObject, mark: String) {
+    val legend = m.optJSONArray("legend") ?: JSONArray()
+    if (legend.length() > 0) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (i in 0 until legend.length()) {
+            val l = legend.getJSONArray(i)
+            Text((if (l.optBoolean(2)) "╍ " else mark) + l.getString(0), color = finColor(l.getString(1)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
     }
 }
@@ -154,21 +215,19 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
     var shift by remember { mutableIntStateOf(0) }
     var width by remember { mutableIntStateOf(0) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    val window = 6
-    LaunchedEffect(annual, basis, shift, width) {
-        if (width > 0) v = finView(base) { put("tab", which).put("annual", annual).put("basis", basis).put("shift", shift).put("window", window).put("w", width) }
+    LaunchedEffect(annual, basis, shift, width, base) {
+        if (width > 0) v = finView(base) { put("tab", which).put("annual", annual).put("basis", basis).put("shift", shift).put("w", width) }
     }
-    val density = LocalDensity.current.density
     FinCard {
         val m = v
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(m?.optString("title")?.takeIf { it.isNotEmpty() } ?: if (which == "eps") "EPS" else "Revenue", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { shift += window / 2 }, enabled = m != null && m.optInt("shift") < m.optInt("maxShift")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Earlier periods") }
-            IconButton(onClick = { shift = maxOf(0, shift - window / 2) }, enabled = m != null && m.optInt("shift") > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Later periods") }
+            Text(m?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = { m?.let { shift = it.optInt("earlier") } }, enabled = m != null && !m.isNull("earlier")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("earlier")) }
+            IconButton(onClick = { m?.let { shift = it.optInt("later") } }, enabled = m != null && !m.isNull("later")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, w("later")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                listOf("Quarterly", "Annual").forEachIndexed { i, t ->
+                listOf(w("quarterly"), w("annual")).forEachIndexed { i, t ->
                     SegmentedButton(selected = annual == (i == 1), onClick = { annual = i == 1; shift = 0 }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(t, fontSize = 13.sp) }
                 }
             }
@@ -181,37 +240,12 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
                 }
             }
         }
-        if (m != null && m.optBoolean("showEstimate")) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("■ Reported", color = finColor("#2962FF"), style = MaterialTheme.typography.labelSmall)
-                Text("■ Estimate", color = finColor("#B2B5BE"), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val w = (constraints.maxWidth / density).toInt()
-            LaunchedEffect(w) { width = w }
-            if (m != null) Ops(m.optString("ops"), 210) else Spacer(Modifier.height(210.dp))
+        if (m != null) FinLegend(m, "■ ")
+        ChartBox({ width = it }, 210) {
+            if (m != null && !m.isNull("empty")) Text(m.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant) else if (m != null) Ops(m.optString("ops"), 210)
         }
         if (m != null) {
-            val groups = m.optJSONArray("groups") ?: JSONArray()
-            val rows = mutableListOf("Reported" to "reportedText")
-            if (m.optBoolean("showEstimate")) rows += "Estimate" to "estimateText"
-            if (m.optBoolean("showSurprise")) rows += "Surprise" to "surpriseText"
-            for ((title, key) in rows) {
-                Row(Modifier.fillMaxWidth()) {
-                    for (i in 0 until groups.length()) {
-                        val g = groups.getJSONObject(i)
-                        val t = if (g.isNull(key)) "—" else g.getString(key)
-                        val c = when {
-                            key == "surpriseText" && !g.isNull("surprise") -> finColor(if (g.getDouble("surprise") >= 0) "#089981" else "#F23645")
-                            key == "reportedText" && !g.isNull(key) -> MaterialTheme.colorScheme.onSurface
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Text(t, Modifier.weight(1f), color = c, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
-                    }
-                    Text(title, Modifier.width(58.dp).padding(start = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
+            FinRows(m)
             if (!m.isNull("note")) Text(m.optString("note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -255,50 +289,23 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
     var annual by remember { mutableStateOf(startAnnual) }
     var width by remember { mutableIntStateOf(0) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(revenue, annual, width) {
+    LaunchedEffect(revenue, annual, width, base) {
         if (width > 0) v = finView(base) { put("tab", "estimates").put("metric", if (revenue) "revenue" else "eps").put("annual", annual).put("w", width) }
     }
-    val density = LocalDensity.current.density
     FinCard {
-        Text("Estimates", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Toggle("EPS", "Revenue", revenue, Modifier.weight(1f)) { revenue = it }
-            Toggle("Quarterly", "Annual", annual, Modifier.weight(1f)) { annual = it }
+            Toggle(w("eps"), w("revenue"), revenue, Modifier.weight(1f)) { revenue = it }
+            Toggle(w("quarterly"), w("annual"), annual, Modifier.weight(1f)) { annual = it }
         }
         val m = v
         val empty = m != null && !m.isNull("empty")
-        if (m != null && !empty) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val legend = m.optJSONArray("legend") ?: JSONArray()
-                for (i in 0 until legend.length()) {
-                    val l = legend.getJSONArray(i)
-                    Text((if (l.getBoolean(2)) "╍ " else "━ ") + l.getString(0), color = finColor(l.getString(1)), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val w = (constraints.maxWidth / density).toInt()
-            LaunchedEffect(w) { width = w }
-            when {
-                m == null -> Spacer(Modifier.height(260.dp))
-                empty -> Text(m.optString("empty"), Modifier.padding(vertical = 40.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> Ops(m.optString("ops"), 260)
-            }
+        if (m != null && !empty) FinLegend(m, "━ ")
+        ChartBox({ width = it }, if (empty) 0 else 260) {
+            if (m != null && empty) Text(m.optString("empty"), Modifier.padding(vertical = 40.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else if (m != null) Ops(m.optString("ops"), 260)
         }
         if (m != null && !empty) {
-            val rows = m.optJSONArray("rows") ?: JSONArray()
-            for (r in 0 until rows.length()) {
-                val row = rows.getJSONObject(r)
-                val cells = row.optJSONArray("cells") ?: JSONArray()
-                Row(Modifier.fillMaxWidth()) {
-                    for (i in 0 until cells.length()) {
-                        val none = cells.isNull(i)
-                        Text(if (none) "—" else cells.getString(i), Modifier.weight(1f), fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1,
-                            color = if (none) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                    }
-                    Text(row.optString("title"), Modifier.width(58.dp).padding(start = 4.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-            }
+            FinRows(m)
             Text(m.optString("footnote"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -309,7 +316,7 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
 @Composable
 private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(Unit) { v = finView(base) { put("tab", "dividends").put("w", 360) } }
+    LaunchedEffect(base) { v = finView(base) { put("tab", "dividends").put("w", 360) } }
     val m = v
     when {
         m == null -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -318,10 +325,10 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
             FinStats(m.optJSONArray("stats") ?: JSONArray())
             MetricCard(base, "dividends", startAnnual)
             FinCard {
-                Text("Recent Dividends", style = MaterialTheme.typography.titleSmall)
+                Text(w("recent"), style = MaterialTheme.typography.titleSmall)
                 Row {
-                    Text("Ex-Date", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Amount", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(w("exDate"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(w("amount"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val recent = m.optJSONArray("recent") ?: JSONArray()
                 for (i in 0 until recent.length()) {
@@ -332,7 +339,7 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
                             Text(d.optString("amount"), style = MaterialTheme.typography.bodyMedium)
                             if (d.optBoolean("special")) {
                                 Surface(shape = RoundedCornerShape(50), color = finColor("#FF9800").copy(alpha = 0.15f)) {
-                                    Text("Special", Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = finColor("#FF9800"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(w("special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = finColor("#FF9800"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -349,12 +356,12 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
 private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
     var annual by remember { mutableStateOf(startAnnual) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(annual) { v = finView(base) { put("tab", "statements").put("annual", annual) } }
+    LaunchedEffect(annual, base) { v = finView(base) { put("tab", "statements").put("annual", annual) } }
     val rowH = 24.dp
     FinCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Income Statement", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Toggle("Quarterly", "Annual", annual, Modifier.width(200.dp)) { annual = it }
+            Text(v?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Toggle(w("quarterly"), w("annual"), annual, Modifier.width(200.dp)) { annual = it }
         }
         val m = v
         when {
@@ -386,15 +393,8 @@ private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
                                 for (r in 0 until rows.length()) {
                                     val row = rows.getJSONObject(r)
                                     val cell = row.getJSONArray("cells").getJSONObject(c)
-                                    val none = cell.isNull("text")
-                                    val color = when {
-                                        none -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        cell.optBoolean("negative") -> finColor("#F23645")
-                                        row.optBoolean("strong") -> MaterialTheme.colorScheme.onSurface
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
                                     Box(Modifier.height(rowH), contentAlignment = Alignment.CenterEnd) {
-                                        Text(if (none) "—" else cell.getString("text"), fontSize = 12.sp, color = color, maxLines = 1)
+                                        Text(cellText(cell), fontSize = 12.sp, color = toneColor(cell), maxLines = 1)
                                     }
                                 }
                             }

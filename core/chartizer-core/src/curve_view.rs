@@ -81,10 +81,10 @@ impl Overlay {
     }
     pub fn title(self) -> &'static str {
         match self {
-            Overlay::W1 => "1 week ago",
-            Overlay::M1 => "1 month ago",
-            Overlay::M3 => "3 months ago",
-            Overlay::Y1 => "1 year ago",
+            Overlay::W1 => "1 Week Ago",
+            Overlay::M1 => "1 Month Ago",
+            Overlay::M3 => "3 Months Ago",
+            Overlay::Y1 => "1 Year Ago",
         }
     }
 }
@@ -152,10 +152,10 @@ pub fn model(cs: &[CurveContract], shown: &[Overlay], now: f64) -> Model {
         );
         let tile = |title: String, value: String, color: Option<&'static str>, help: String| Tile { title, value, color, help };
         tiles = vec![
-            tile(format!("Front month ({})", labels[0]), fmt(m1), None, String::new()),
-            tile("M1–M2 spread".into(), printf_f(near, 2, true), up_down(near >= 0.0), String::new()),
+            tile(format!("Front Month ({})", labels[0]), fmt(m1), None, String::new()),
+            tile("M1–M2 Spread".into(), printf_f(near, 2, true), up_down(near >= 0.0), String::new()),
             tile(
-                format!("M1–{far_name} spread ({})", far.label()),
+                format!("M1–{far_name} Spread ({})", far.label()),
                 format!("{} ({}%)", printf_f(whole, 2, true), printf_f(whole / m1 * 100.0, 1, true)),
                 up_down(whole >= 0.0),
                 String::new(),

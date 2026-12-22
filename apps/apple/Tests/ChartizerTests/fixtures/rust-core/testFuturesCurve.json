@@ -17,6 +17,14 @@
       "n" : 1568
     }
   },
+  "changed" : {
+    "curve.model" : {
+      "commit" : "dev 2026-12-21",
+      "h" : "c780e1cd255bad5b",
+      "n" : 664,
+      "why" : "The curve's labels in Title Case (2026-12-21): \"Front Month\", \"M1–M2 Spread\", \"1 Week Ago\""
+    }
+  },
   "now" : 1797828070,
   "zone" : "America\/New_York"
 }

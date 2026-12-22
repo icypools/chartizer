@@ -174,11 +174,12 @@ Where each platform stands: [parity.md](parity.md).
 
 ## Financials, options and futures
 
-- Financials sheet: overview, earnings, estimates, dividends, income statement. Estimates reach about 5 quarters
+- Financials sheet: overview, earnings, estimates, dividends, income statement; it opens on the tab last
+  used, and shows the cached copy while a fresh one loads. Estimates reach about 5 quarters
   and 2–4 fiscal years ahead (Yahoo, plus Nasdaq for EPS further out when the two agree). Quarters reported but not
   filed yet take revenue from the earnings release
 - Dividends tab: dividends per share by quarter or by year (the current year marked YTD), special dividends flagged.
-  Adjusted (per today's share) or As paid; the note names the splits, including spinoffs the data books as splits.
+  Adjusted (per today's share) or As Paid; the note names the splits, including spinoffs the data books as splits.
   `get_financials` returns `dividends_by_quarter`, `dividends_by_year`, `dividends_by_year_as_paid`, `splits` and
   `special_dividends`. Estimates show every
   period with a published consensus (about five quarters and four years of EPS, two of revenue) and never extrapolate.

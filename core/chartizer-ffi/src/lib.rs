@@ -539,87 +539,10 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             }
             r
         }
-        // The Financials window's content: {"fn":"finView","symbol","tab":"overview"|"eps"|"revenue"|"estimates"|
-        // "dividends"|"statements","annual","basis","shift","window","w","dark","hover","phone","demo","cached"}; "estimates"
-        // also takes "metric":"eps"|"revenue". Shapes: fin_view::overview / metric / estimates / dividends /
-        // statements, plus "name" and "source".
-        "finView" => {
-            use chartizer_core::fin_view;
-            let demo = v["demo"].as_bool() == Some(true);
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            let sym = v["symbol"].as_str().unwrap_or("").trim().to_string();
-            // "cached": the copy kept from the last time, at once (no network; {"error","uncached":true} without one):
-            // the window shows it while the same call without "cached" refreshes.
-            let cached = !demo && v["cached"].as_bool() == Some(true);
-            // Dividends come from their own request, in parallel with the financials.
-            let divs = (v["tab"].as_str() == Some("dividends")).then(|| {
-                let sym = sym.clone();
-                std::thread::spawn(move || {
-                    if demo {
-                        fin_view::demo_dividends(now)
-                    } else if cached {
-                        chartizer_data::dividends_cached(&sym).unwrap_or_default()
-                    } else {
-                        chartizer_data::dividends(&sym)
-                    }
-                })
-            });
-            let fin = if demo {
-                Ok(fin_view::demo(now))
-            } else if cached {
-                match chartizer_data::financials_cached(&sym) {
-                    Some((f, _)) => Ok(f),
-                    None => return json!({"error": "Not cached", "uncached": true}),
-                }
-            } else {
-                chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim())
-            };
-            match fin {
-                Ok(f) => {
-                    let w = v["w"].as_f64().unwrap_or(600.0);
-                    let dark = v["dark"].as_bool().unwrap_or(false);
-                    let phone = v["phone"].as_bool().unwrap_or(false);
-                    let hover = v["hover"].as_u64().map(|h| h as usize);
-                    let mut r = match v["tab"].as_str().unwrap_or("overview") {
-                        t @ ("eps" | "revenue") => fin_view::metric(
-                            &f,
-                            t,
-                            v["annual"].as_bool().unwrap_or(false),
-                            v["basis"].as_u64().unwrap_or(0) as usize,
-                            v["shift"].as_u64().unwrap_or(0) as usize,
-                            v["window"].as_u64().unwrap_or(if phone { 6 } else { 10 }) as usize,
-                            w,
-                            dark,
-                            hover,
-                            phone,
-                        ),
-                        "estimates" => fin_view::estimates(&f, v["metric"].as_str() == Some("revenue"), v["annual"].as_bool().unwrap_or(false), w, dark, hover, phone),
-                        "dividends" => {
-                            let (d, s) = divs.and_then(|h| h.join().ok()).unwrap_or_default();
-                            fin_view::dividends(
-                                &f,
-                                &d,
-                                &s,
-                                v["annual"].as_bool().unwrap_or(false),
-                                v["basis"].as_u64().unwrap_or(0) as usize,
-                                v["shift"].as_u64().unwrap_or(0) as usize,
-                                v["window"].as_u64().unwrap_or(if phone { 6 } else { 10 }) as usize,
-                                w,
-                                dark,
-                                hover,
-                                now,
-                            )
-                        }
-                        "statements" => fin_view::statements(&f, v["annual"].as_bool().unwrap_or(false), phone),
-                        _ => fin_view::overview(&f, w, dark, phone),
-                    };
-                    r["name"] = json!(f.name);
-                    r["source"] = json!(fin_view::source_note(&f));
-                    r
-                }
-                Err(e) => json!({"error": e.to_string()}),
-            }
-        }
+        // The Financials window: its words, tabs and the tab to open on ({"fn":"finWords","phone","tab"}), and a tab's
+        // content (see `fin_view_call`).
+        "finWords" => chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str()),
+        "finView" => fin_view_call(&v),
         // The Options window: see `options_view_call`. Blocks (network) unless "demo".
         "optionsView" => options_view_call(&v),
         // Portfolios: see `portfolio_call`.
@@ -1055,6 +978,47 @@ pub extern "C" fn cz_uuid(seed: *const c_char) -> *mut c_char {
         *x = hex.get(i * 2..i * 2 + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or(0);
     }
     out(watchlist::uuid_from(b))
+}
+
+/// The Financials window's content: `{"fn":"finView","symbol","demo","cached", …}` with fin_view::page's query. "cached":
+/// the copy kept from the last time, at once and without the network (`{"uncached": true}` without one), which the
+/// window shows while the same call without "cached" refreshes it. A failure is `{"error", "heading"}`. Blocks (network).
+pub(crate) fn fin_view_call(v: &serde_json::Value) -> serde_json::Value {
+    use chartizer_core::fin_view;
+    let demo = v["demo"].as_bool() == Some(true);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let sym = v["symbol"].as_str().unwrap_or("").trim().to_string();
+    let cached = !demo && v["cached"].as_bool() == Some(true);
+    // Dividends come from their own request, in parallel with the financials.
+    let divs = (v["tab"].as_str() == Some("dividends")).then(|| {
+        let sym = sym.clone();
+        std::thread::spawn(move || {
+            if demo {
+                fin_view::demo_dividends(now)
+            } else if cached {
+                chartizer_data::dividends_cached(&sym).unwrap_or_default()
+            } else {
+                chartizer_data::dividends(&sym)
+            }
+        })
+    });
+    let fin = if demo {
+        Ok(fin_view::demo(now))
+    } else if cached {
+        match chartizer_data::financials_cached(&sym) {
+            Some((f, _)) => Ok(f),
+            None => return serde_json::json!({"uncached": true}),
+        }
+    } else {
+        chartizer_data::financials(&sym)
+    };
+    match fin {
+        Ok(f) => {
+            let (d, s) = divs.and_then(|h| h.join().ok()).unwrap_or_default();
+            fin_view::page(&f, &d, &s, &sym, v, now)
+        }
+        Err(e) => serde_json::json!({"error": e.to_string(), "heading": fin_view::none_for(&sym)}),
+    }
 }
 
 #[cfg(test)]

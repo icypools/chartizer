@@ -86,7 +86,7 @@ extension RustCoreTests {
         typealias Pick = (FinPeriod) -> (Double?, Double?)
         let picks: [Pick] = [{ ($0.revenue, $0.revEst?.avg) }, { ($0.epsActual, $0.epsEst?.avg) }, { ($0.epsGAAP, $0.epsEst?.avg) }]
         for (i, f) in fins.enumerated() {
-            check("fin.sourceNote", "\(i)", rust: { FinancialsView.sourceNote(f) })
+            check("fin.sourceNote", "\(i)", rust: { FinCalls.sourceNote(f) })
             for annual in [false, true] {
                 let ps = annual ? f.annual : f.quarterly
                 for phone in [false, true] {
@@ -95,12 +95,12 @@ extension RustCoreTests {
                     }
                     for revenue in [false, true] {
                         check("fin.fanPoints", "\(i)|\(annual)|\(phone)|\(revenue)", rust: {
-                            fanPrint(EstimatesTab.points(f, revenue: revenue, annual: annual, phone: phone))
+                            fanPrint(FinCalls.points(f, revenue: revenue, annual: annual, phone: phone))
                         })
                     }
                 }
                 for revenue in [false, true] {
-                    check("fin.footnote", "\(i)|\(annual)|\(revenue)", rust: { EstimatesTab.footnote(f, revenue: revenue, annual: annual) })
+                    check("fin.footnote", "\(i)|\(annual)|\(revenue)", rust: { FinCalls.footnote(f, revenue: revenue, annual: annual) })
                 }
                 for p in ps {
                     for phone in [false, true] {
@@ -116,12 +116,12 @@ extension RustCoreTests {
             let (divs, splits) = Self.finViewDividends(&g)
             let now = Date(timeIntervalSince1970: g.pick(nows))
             for annual in [false, true] {
-                check("fin.divGroups", "\(i)|\(annual)", rust: { groupPrint(FinancialsView.dividendGroups(divs, annual: annual, now: now)) })
+                check("fin.divGroups", "\(i)|\(annual)", rust: { groupPrint(FinCalls.dividendGroups(divs, annual: annual, now: now)) })
             }
-            check("fin.asPaid", "\(i)", rust: { FinancialsView.asPaid(divs, splits: splits).map { (e: ChartEvent) -> String in
+            check("fin.asPaid", "\(i)", rust: { FinCalls.asPaid(divs, splits: splits).map { (e: ChartEvent) -> String in
                 Self.fingerprint([e.time, e.value as Any, e.estimate as Any, e.kind == .dividend] as [Any])
             } })
-            check("fin.specials", "\(i)", rust: { FinancialsView.specials(divs).map { (e: ChartEvent) -> String in
+            check("fin.specials", "\(i)", rust: { FinCalls.specials(divs).map { (e: ChartEvent) -> String in
                 Self.fingerprint([e.time, e.value as Any] as [Any])
             } })
         }

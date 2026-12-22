@@ -21,6 +21,12 @@ fn metric_cards_from_demo() {
     assert_eq!(eps["bases"], serde_json::json!(["Adjusted", "GAAP"]));
     assert!(g.last().unwrap()["forecast"].as_bool().unwrap());
     assert!(g.iter().any(|x| x["surprise"].as_f64().is_some_and(|s| s < 0.0)));
+    // The rows under the bars, a surprise in its color, and where the arrows go: half a window each.
+    let rows = eps["rows"].as_array().unwrap();
+    assert_eq!(rows.iter().map(|r| r["title"].as_str().unwrap()).collect::<Vec<_>>(), ["Reported", "Estimate", "Surprise"]);
+    assert!(rows[2]["cells"].as_array().unwrap().iter().any(|c| c["tone"] == "down"));
+    assert_eq!((&eps["earlier"], &eps["later"]), (&serde_json::json!(4), &serde_json::Value::Null));
+    assert_eq!(g[0]["tip"][0], serde_json::json!([g[0]["label"], "title"]));
     // Scrolled back: the window ends 4 periods earlier.
     let back = fin_view::metric(&f, "eps", false, 0, 4, 10, 700.0, false, None, false);
     assert_eq!(back["shift"], 4);
@@ -28,9 +34,26 @@ fn metric_cards_from_demo() {
     let rev = fin_view::metric(&f, "revenue", true, 0, 0, 7, 700.0, true, Some(1), false);
     assert!(rev["groups"].as_array().unwrap()[0]["label"].as_str().unwrap().starts_with("FY "));
     assert!(!rev["ops"].as_str().unwrap().is_empty());
-    let o = fin_view::overview(&f, 400.0, false, false);
-    assert_eq!(o["stats"][0], serde_json::json!(["Market cap", "2.41T"]));
+    let o = fin_view::overview(&f, 400.0, false, false, None);
+    assert_eq!(o["stats"][0], serde_json::json!(["Market Cap", "2.41T"]));
     assert!(o["next"]["lines"][0].as_str().unwrap().starts_with("EPS consensus"));
+}
+
+#[test]
+fn words_and_tabs() {
+    let w = fin_view::words(true, Some("Dividends"));
+    assert_eq!(w["tab"], "dividends");
+    assert_eq!(w["tabs"][1], serde_json::json!(["earnings", "EPS"]));
+    assert_eq!(fin_view::words(false, None)["tab"], "earnings");
+    assert_eq!(fin_view::tab_id(Some("nonsense")), "earnings");
+    assert_eq!(fin_view::none_for("AAPL"), "No financials available for AAPL");
+}
+
+#[test]
+fn a_phone_shows_fewer_periods() {
+    let f = fin_view::demo(1.765e9);
+    let n = |phone: bool| fin_view::page(&f, &[], &[], "DEMO", &serde_json::json!({"tab": "eps", "phone": phone}), 1.765e9)["groups"].as_array().unwrap().len();
+    assert_eq!((n(false), n(true)), (10, 6));
 }
 
 #[test]
@@ -65,10 +88,10 @@ fn estimates_from_demo() {
     assert_eq!(pts.len(), 8);
     assert_eq!(pts.iter().filter(|p| p["forecast"].as_bool().unwrap()).count(), 2);
     assert!(pts[7]["high"].as_f64().unwrap() > pts[7]["avg"].as_f64().unwrap());
-    assert!(pts[7]["tip"].as_str().unwrap().contains("28 analysts"));
+    assert_eq!(pts[7]["tip"].as_array().unwrap().last().unwrap(), &serde_json::json!(["28 analysts", "secondary"]));
     let rows = e["rows"].as_array().unwrap();
-    assert_eq!(rows.iter().map(|r| r["title"].as_str().unwrap()).collect::<Vec<_>>(), ["Actual", "Average", "High", "Low", "# est."]);
-    assert!(rows[0]["cells"][7].is_null() && rows[1]["cells"][0].is_null());
+    assert_eq!(rows.iter().map(|r| r["title"].as_str().unwrap()).collect::<Vec<_>>(), ["Actual", "Average", "High", "Low", "# Est."]);
+    assert!(rows[0]["cells"][7]["text"].is_null() && rows[1]["cells"][0]["text"].is_null());
     assert!(e["footnote"].as_str().unwrap().contains("(2 quarters ahead)"));
     assert!(!e["ops"].as_str().unwrap().is_empty());
     let r = fin_view::estimates(&f, true, true, 760.0, true, None, true);
@@ -88,10 +111,11 @@ fn dividends_from_demo() {
     let (divs, splits) = fin_view::demo_dividends(now);
     let d = fin_view::dividends(&f, &divs, &splits, false, 0, 0, 10, 760.0, false, None, now);
     assert!(d["empty"].is_null());
-    assert_eq!(d["bases"], serde_json::json!(["Adjusted", "As paid"]));
+    assert_eq!(d["bases"], serde_json::json!(["Adjusted", "As Paid"]));
     assert_eq!(d["groups"].as_array().unwrap().len(), 10);
-    assert_eq!(d["showEstimate"], false);
-    assert_eq!(d["stats"][0], serde_json::json!(["Dividend yield", "0.52%"]));
+    // One row, no legend: dividends have no estimates.
+    assert_eq!((d["rows"].as_array().unwrap().len(), d["legend"].as_array().unwrap().len()), (1, 0));
+    assert_eq!(d["stats"][0], serde_json::json!(["Dividend Yield", "0.52%"]));
     let note = d["note"].as_str().unwrap();
     assert!(note.contains("4:1 split") && note.contains("Includes special dividends"), "{note}");
     assert_eq!(d["recent"].as_array().unwrap().len(), 8);
@@ -153,4 +177,12 @@ fn financials_json_round_trips() {
     let back = chartizer_core::financials::Financials::from_json(&f.to_json()).expect("reads");
     assert_eq!(back.to_json(), f.to_json());
     assert_eq!(back, f);
+}
+
+#[test]
+fn axis_labels_never_run_into_each_other() {
+    let labels = ["Q3 '25", "Q4 '25", "Q1 '26"];
+    assert_eq!(chartizer_core::fin_view::label_step(labels.into_iter(), 60.0), 1);
+    assert_eq!(chartizer_core::fin_view::label_step(labels.into_iter(), 31.0), 2);
+    assert_eq!(chartizer_core::fin_view::label_step(labels.into_iter(), 12.0), 3);
 }
