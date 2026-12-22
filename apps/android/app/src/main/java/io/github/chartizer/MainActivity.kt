@@ -128,8 +128,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** Undo / redo of your own changes (Undo.kt). */
     var canUndo by mutableStateOf(false)
     var canRedo by mutableStateOf(false)
-    var lastSnap: JSONObject? = null
-    var restoring = false
 
     /** One watchlist edit, applied by the core (WatchlistFile::apply) and saved. Returns whether it changed. */
     fun editList(op: JSONObject): Boolean {
@@ -289,7 +287,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
         cmd("settings")?.let { v ->
             val old = readUser(settingsFile) ?: ""
-            val value = JSONObject(v).apply { if (zoom.length() > 0) put("zoom", zoom) }
+            val value = JSONObject(v).put("zoom", zoom)
             call(JSONObject().put("fn", "syncOverlay").put("file", old).put("value", value))?.let { writeUser(settingsFile, JSONObject(it).optString("text", v)) }
         }
         cmd("studies")?.let { studyInfo = org.json.JSONArray(it) }
@@ -330,7 +328,7 @@ class MainActivity : ComponentActivity() {
                 appContext = ctx.applicationContext
                 ChartModel(false, ctx.filesDir).also { m ->
                     extra("raw_prefs")?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { o -> o.keys().forEach { k -> m.setRawPref(k, o.get(k)) } }
-                    m.loadPrefs(extra("prefs"), extra("popup")); m.initPortfolios(); m.loadCryptoFeeds(ctx.cacheDir); m.noteFileSaves()
+                    m.loadPrefs(extra("prefs"), extra("popup")); m.initPortfolios(); m.loadCryptoFeeds(ctx.cacheDir); userFileSaved = m::noteEdit
                 }
             }
             val system = isSystemInDarkTheme()
@@ -489,11 +487,10 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         for (attempt in 0 until 30) {
             Ci.delay(500)
             model.cmd("studies")?.let { runCatching { org.json.JSONArray(it) }.getOrNull() }?.optJSONObject(0)?.optString("id")?.let { first = it }
-            if (first != null && model.lastSnap != null && !model.loading) break
+            if (first != null && !model.loading) break
         }
-        android.util.Log.i("Chartizer", "undo hook: first study $first, snapshot ${model.lastSnap != null}")
         val id = first ?: return@LaunchedEffect
-        if (model.lastSnap == null) model.lastSnap = model.snapNow()
+        model.rebaseEdits()
         Ci.delay(1500) // past the second in which edits are one step: adding the launch's indicators is a step of its own
         model.cmd("removeStudy", "id" to id)
         model.afterSettingsChange()
@@ -599,14 +596,12 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 Box {
                     IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
                     DropdownMenu(expanded = moreMenu || undoHook, onDismissRequest = { moreMenu = false; undoHook = false }) {
-                        // Undo / Redo of your own changes, while there is something to undo or redo (Undo.kt).
-                        UndoRedoItems(model, onDone = { moreMenu = false; undoHook = false }) { op -> scope.launch { model.undoRedo(op, demo) } }
                         // The core's phone chart menu (menus.rs `phone_chart`), as on the iPhone: Indicators, the chart
                         // type and Invert are this toolbar's buttons and chips, the crypto source its chip.
                         val panelSym = panelSymbol(model)
-                        val phoneItems = remember(moreMenu, undoHook, model.version) {
+                        val phoneItems = remember(moreMenu, undoHook, model.version, model.canUndo, model.canRedo) {
                             val applies = callJson(JSONObject().put("fn", "panelsFor").put("symbol", panelSym)) ?: JSONObject()
-                            val view = JSONObject().put("wide", model.beside).put("panels", applies)
+                            val view = JSONObject().put("wide", model.beside).put("panels", applies).put("undo", model.canUndo).put("redo", model.canRedo)
                                 .put("omit", org.json.JSONArray(listOf("indicators", "chartType", "invert", "clearCompares")))
                             val items = model.windowCall(JSONObject().put("op", "phoneMenu").put("file", readUser(model.layoutsFile) ?: "").put("view", view)).optJSONArray("result") ?: org.json.JSONArray()
                             // Then the chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
@@ -617,6 +612,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         }
                         CoreMenuItems(phoneItems, close = { moreMenu = false; undoHook = false }, run = { id ->
                             when {
+                                id == "undo" || id == "redo" -> scope.launch { model.undoRedo(id, demo) }
                                 id == "compare" -> compareDialog = true
                                 id == "portfolios" -> portfolios = true
                                 id == "screener" -> screener = true

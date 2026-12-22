@@ -1,8 +1,7 @@
 //! Undo / redo of the person's own changes (Ctrl+Z, Ctrl+Shift+Z, and Undo / Redo in the main menu), on the core's
-//! edit history, the same one an AI agent's changes and the undo_edit / redo_edit tools use. The shell notes a change
-//! when it saves one: the state from before it (`edit_snapshot`, kept since the last change) goes to `note_edit`; a
-//! burst within a second is one step. An undo puts back the chart and the files (watchlists, layouts, portfolios,
-//! strategies, prefs.json) through the same path as an agent's change.
+//! edit history (control/more.rs), the same one an AI agent's changes and the undo_edit / redo_edit tools use. The app
+//! says when something was saved (`edit_changed`) and what is no edit (`edit_base`); the core tells what changed, what is
+//! one step, and what an undo puts back, through the same path as an agent's change.
 
 use crate::{Shared, Ui};
 use adw::prelude::*;
@@ -14,56 +13,45 @@ use std::rc::Rc;
 
 thread_local! {
     static APP: RefCell<Option<(Shared, Rc<Ui>)>> = const { RefCell::new(None) };
-    /// The state since the last change (what an undo of the next one puts back).
-    static BASE: RefCell<Value> = const { RefCell::new(Value::Null) };
     static PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
-fn snapshot(state: &Shared) -> Value {
-    let q = json!({"command": "edit_snapshot", "state": crate::control::state_json(state)});
-    let mut st = state.borrow_mut();
-    control::run(Some(&mut st.s), &q)["result"].clone()
+pub fn call(state: &Shared, command: &str, args: Value) -> Value {
+    let q = json!({"command": command, "args": args, "state": crate::control::state_json(state)});
+    control::run(Some(&mut state.borrow_mut().s), &q)["result"].take()
 }
 
-/// The state now is the base (at start, and after an agent's change or an undo, which the history already holds).
+/// The state now is where the next change starts from (at start, and after an agent's change or an undo, which the
+/// history already holds).
 pub fn rebase(state: &Shared) {
-    let s = snapshot(state);
-    BASE.with(|b| *b.borrow_mut() = s);
+    call(state, "edit_base", json!({}));
 }
 
-/// Something was saved: once the current event is handled, a change from the base becomes an undo step.
+/// Something was saved: once the current event is handled, what changed is an undo step.
 pub fn changed() {
     if PENDING.with(|p| p.replace(true)) {
         return;
     }
     glib::idle_add_local_once(|| {
         PENDING.with(|p| p.set(false));
-        let Some((state, _)) = APP.with(|a| a.borrow().clone()) else { return };
-        let now = snapshot(&state);
-        let before = BASE.with(|b| b.replace(now.clone()));
-        if before.is_null() || before == now {
-            return;
+        if let Some((state, _)) = APP.with(|a| a.borrow().clone()) {
+            call(&state, "edit_changed", json!({}));
         }
-        let q = json!({"command": "note_edit", "args": {"before": before}, "state": crate::control::state_json(&state)});
-        let mut st = state.borrow_mut();
-        control::run(Some(&mut st.s), &q);
     });
 }
 
 fn step(redo: bool) {
-    let Some((state, ui)) = APP.with(|a| a.borrow().clone()) else { return };
-    // A change still waiting to be noted is noted first, so it is the one undone.
-    if PENDING.with(|p| p.get()) {
-        PENDING.with(|p| p.set(false));
-        let now = snapshot(&state);
-        let before = BASE.with(|b| b.replace(now.clone()));
-        if !before.is_null() && before != now {
-            let q = json!({"command": "note_edit", "args": {"before": before}, "state": crate::control::state_json(&state)});
-            control::run(Some(&mut state.borrow_mut().s), &q);
+    let Some((mut state, mut ui)) = APP.with(|a| a.borrow().clone()) else { return };
+    // A step of another window: that one is shown, and puts it back.
+    let of = call(&state, "edit_peek", json!({"redo": redo}))["desk"].take();
+    if let Some((s, u)) = crate::windows::all().into_iter().find(|(s, _)| of == crate::windows::key(s).to_string().as_str()) {
+        if !Rc::ptr_eq(&s, &state) {
+            crate::windows::select(&u);
+            u.window.present();
+            (state, ui) = (s, u);
         }
     }
     let r = crate::control::run_session(&state, &ui, json!({"command": if redo { "redo_edit" } else { "undo_edit" }}), false);
-    rebase(&state);
     if r["ok"] != true {
         ui.toast.add_toast(adw::Toast::builder().title(crate::w(if redo { "nothingToRedo" } else { "nothingToUndo" })).timeout(2).build());
     }

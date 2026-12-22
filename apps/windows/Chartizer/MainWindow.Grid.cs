@@ -595,10 +595,10 @@ public sealed partial class MainWindow
         AddCoreItems(m.Items, WindowCall(new JsonObject { ["op"] = "layoutMenu", ["file"] = layoutsFile })["result"]?["items"], id => LayoutAction(id));
         // Another window, its own charts (File > New Window on the Mac).
         m.Items.Add(new MenuFlyoutSeparator());
-        var nw = new MenuFlyoutItem { Text = W("newWindow"), KeyboardAcceleratorTextOverride = "Ctrl+N" };
+        var nw = new MenuFlyoutItem { Text = W("newWindow"), KeyboardAcceleratorTextOverride = KeyText("newWindow") };
         nw.Click += (_, _) => OpenNewWindow();
         m.Items.Add(nw);
-        var nt = new MenuFlyoutItem { Text = W("newTab"), KeyboardAcceleratorTextOverride = "Ctrl+T" };
+        var nt = new MenuFlyoutItem { Text = W("newTab"), KeyboardAcceleratorTextOverride = KeyText("newTab") };
         nt.Click += (_, _) => OpenNewTab();
         m.Items.Add(nt);
         return m;

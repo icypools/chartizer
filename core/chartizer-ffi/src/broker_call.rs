@@ -204,6 +204,11 @@ pub fn call(v: &Value) -> Value {
     out
 }
 
+/// Settings' reset: the shipped order, every broker off, saved in the app's folder.
+pub(crate) fn reset_order(dir: &str) {
+    answer(&json!({"fn": "brokerResetOrder", "localDir": dir}));
+}
+
 fn answer(v: &Value) -> Value {
     let b = v["broker"].as_str().and_then(BrokerId::from_id);
     let need = |f: &dyn Fn(BrokerId) -> Value| match b {

@@ -57,18 +57,15 @@ fn switch_folder_pass_and_reset() {
     }
     let s = c(json!({"fn":"syncSet","localDir": d, "folder": folder.to_str().unwrap()}));
     assert_eq!(s["pickedFolder"], folder.to_str().unwrap());
-    let stamp = c(json!({"fn":"syncStamp","localDir": d}))["stamp"].clone();
     let r = c(json!({"fn":"syncNow","localDir": d, "dir": folder.to_str().unwrap()}));
     assert_eq!(r["changes"], json!(["watchlists.json → folder"]));
     assert_eq!(r["state"], "idle");
     assert!(r["lastSync"].as_f64().unwrap() > 0.0);
-    assert_eq!(r["stamp"], stamp);
     assert!(folder.join("watchlists.json").exists());
     // The other device's change comes back as a reload.
     std::fs::write(folder.join("watchlists.json"), r#"{"version":1,"watchlists":[{"id":"A","name":"Watchlist","symbols":["SPY","QQQ"]}]}"#).unwrap();
     let r = c(json!({"fn":"syncNow","localDir": d, "dir": folder.to_str().unwrap()}));
     assert_eq!(r["reload"], json!(["watchlists.json"]));
-    assert_ne!(r["stamp"], stamp);
     assert!(std::fs::read_to_string(dev.join("watchlists.json")).unwrap().contains("QQQ"));
     // Saved in sync.json, which never syncs.
     assert!(dev.join("sync.json").exists() && !folder.join("sync.json").exists());

@@ -52,7 +52,7 @@ import javax.crypto.spec.GCMParameterSpec
 /** Opens the Data sources dialog (the Settings entry, or the debug hook). */
 val dataSourcesOpen = mutableStateOf(false)
 /** Bumped when the core's broker list changes, so the dialog redraws. */
-private val dataSourcesRevision = mutableIntStateOf(0)
+internal val dataSourcesRevision = mutableIntStateOf(0)
 
 private const val BROKER_STORE_ALIAS = "chartizer.brokers"
 private const val BROKER_STORE_PREFS = "chartizer_brokers"
@@ -134,12 +134,6 @@ private fun storeSet(ctx: Context, item: String, secret: String?) {
     c.init(Cipher.ENCRYPT_MODE, brokerStoreKey())
     val out = c.iv + c.doFinal(secret.toByteArray(Charsets.UTF_8))
     prefs.putString(item, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
-}
-
-/** Reset to defaults: the shipped order, every broker off (connections are kept). */
-fun ChartModel.resetDataSources() {
-    brokerCall("brokerResetOrder")
-    dataSourcesRevision.intValue++
 }
 
 /** At start: the order from prefs.json and the stored secrets into the core. */

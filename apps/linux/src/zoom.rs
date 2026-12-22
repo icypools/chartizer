@@ -27,6 +27,11 @@ pub fn restore(s: &mut Session, i: usize) {
     s.command(&json!({"cmd": "setCandleWidth", "chart": i, "zoom": read()}));
 }
 
+/// Every chart back to the shipped zoom (Reset to Defaults).
+pub fn forget() {
+    crate::user_write(path(), "{}".into());
+}
+
 /// Saves the active chart's candle width now.
 pub fn save_now(state: &Shared) {
     let v = {

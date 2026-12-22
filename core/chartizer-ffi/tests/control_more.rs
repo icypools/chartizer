@@ -238,23 +238,33 @@ fn ported_commands() {
     assert_eq!(s.prefs.flash_ticks, !flash, "{r}");
     assert_eq!(r["result"]["can_redo"], false);
     assert_eq!(go(&mut s, &state, "redo_edit", json!({}))["error"], "Nothing to redo");
-    // A person's change the shell noted is undone too.
-    let n = run(Some(&mut s), &json!({"command": "note_edit", "state": state}));
-    assert_eq!(n["ok"], true);
+    // A person's change is undone too: the shell says where it starts from and that something was saved.
+    let edit = |s: &mut Session, state: &Value, cmd: &str| run(Some(s), &json!({"command": cmd, "state": state}))["result"].clone();
+    edit(&mut s, &state, "edit_base");
     s.prefs.right_margin = 30;
+    let view = (s.chart.visible_count, s.chart.right_offset);
+    assert_eq!(edit(&mut s, &state, "edit_changed"), json!({"can_undo": true, "can_redo": false}));
+    s.chart.right_offset += 5.0;
     go(&mut s, &state, "undo_edit", json!({}));
     assert_eq!(s.prefs.right_margin, 12);
-    // Noted after the change, with the state from before it (edit_snapshot), as the Linux shell does.
-    let before = run(Some(&mut s), &json!({"command": "edit_snapshot", "state": state}))["result"].clone();
-    assert!(before["chart"].is_object() && before["files"].is_object(), "{before}");
-    std::thread::sleep(std::time::Duration::from_millis(1100));
-    s.prefs.right_margin = 40;
-    run(Some(&mut s), &json!({"command": "note_edit", "args": {"before": before}, "state": state}));
-    go(&mut s, &state, "undo_edit", json!({}));
-    assert_eq!(s.prefs.right_margin, 12);
+    assert_eq!(s.chart.right_offset, view.1 + 5.0, "where the chart is scrolled to stays");
     go(&mut s, &state, "redo_edit", json!({}));
-    assert_eq!(s.prefs.right_margin, 40);
+    assert_eq!(s.prefs.right_margin, 30);
+    // One not said yet is noted by the undo itself; scrolling, or another chart of the grid, is no step.
+    edit(&mut s, &state, "edit_base");
+    s.prefs.right_margin = 40;
+    go(&mut s, &state, "undo_edit", json!({}));
+    assert_eq!(s.prefs.right_margin, 30);
+    let depth = |s: &mut Session, state: &Value| run(Some(s), &json!({"command": "edit_changed", "state": state}))["result"]["can_redo"].clone();
+    edit(&mut s, &state, "edit_base");
+    s.chart.right_offset += 5.0;
+    assert_eq!(depth(&mut s, &state), true, "a scroll keeps the redo side");
+    let mut other = state.clone();
+    other["grid"] = json!({"active": 1, "cells": 2});
+    s.prefs.right_margin = 50;
+    assert_eq!(depth(&mut s, &other), true, "another chart came to the front");
     s.prefs.right_margin = 12;
+    edit(&mut s, &state, "edit_base");
     // Undoing a visual-order change puts the live chart's order back too (it lives in prefs.json).
     let v = go(&mut s, &state, "set_visual_order", json!({"item": "volume", "move": "front"}));
     keep(&mut state, &v);

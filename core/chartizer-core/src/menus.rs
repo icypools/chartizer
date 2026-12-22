@@ -257,11 +257,11 @@ const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
 /// list. `v`: `{"type": saved chart type, "grid": {"groups": [..], "wide": bool, "sync": {"symbol","interval",
 /// "crosshair","time"} (several charts)}, "layout": {"name", "modified"}, "layouts": the `layouts` menu's input,
 /// "crypto": bool (a crypto symbol: Data Source), "panels": {"options","financials","curve"} (the core's panelsFor),
-/// "compares": n, "inverted": bool, "omit": [ids the phone shows elsewhere, as toolbar buttons or chips]}`.
+/// "compares": n, "inverted": bool, "undo", "redo" (as `chart`), "omit": [ids the phone shows elsewhere, as toolbar buttons or chips]}`.
 /// "dataSource" has no items: the phone shows its own source list there.
 pub fn phone_chart(v: &Value) -> Value {
     let omit: Vec<&str> = v["omit"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
-    let mut out = vec![];
+    let mut out = undo(v["undo"] == true, v["redo"] == true);
     let mut push = |it: Value| {
         if it["separator"] == true || !omit.contains(&it["id"].as_str().unwrap_or("")) {
             out.push(it);
@@ -426,10 +426,11 @@ fn layer_moves(key: &str, moves: &Value, custom: bool) -> Vec<Value> {
 /// selected), "target": layer key under the pointer ("price" when none, "drawings" with a drawing selected),
 /// "layers": the session's "layers" answer or null (pointer off the price chart), "remove": {"key","title"} | null
 /// (the series under the pointer), "anchor": {"time","label"} | null (the bar under the pointer on the price chart),
-/// "panes": {"above","below"} (indicator panes around the price chart), "compares": bool}`.
+/// "panes": {"above","below"} (indicator panes around the price chart), "compares": bool, "undo", "redo": whether there
+/// is a change to undo or redo (for an app without another menu for them; none: neither item)}`.
 pub fn chart(v: &Value) -> Value {
     let editable = v["editable"].as_bool() != Some(false);
-    let mut top = vec![];
+    let mut top = undo(v["undo"] == true, v["redo"] == true);
     if v["drawing"] == true {
         top.push(json!({"id": "deleteDrawing", "label": "Delete Drawing", "icon": "trash", "destructive": true}));
     }
@@ -454,11 +455,20 @@ pub fn chart(v: &Value) -> Value {
     if v["compares"] == true {
         rest.push(item("clearCompares", "Remove All Compares"));
     }
-    if !top.is_empty() {
+    if top.last().is_some_and(|i| i["separator"] != true) {
         top.push(sep());
     }
     top.extend(rest);
     Value::Array(top)
+}
+
+/// Undo and Redo with a line after them, while there is something to undo or redo.
+pub fn undo(can_undo: bool, can_redo: bool) -> Vec<Value> {
+    if !can_undo && !can_redo {
+        return vec![];
+    }
+    let it = |id: &str, on: bool| json!({"id": id, "label": crate::words::w(id), "icon": id, "enabled": on, "keys": crate::shortcuts::text(id)});
+    vec![it("undo", can_undo), it("redo", can_redo), sep()]
 }
 
 /// The visual-order submenus for `key` (Visual Order: <it>, Arrange All with `key` marked), when it is drawn on the

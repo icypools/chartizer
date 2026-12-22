@@ -81,7 +81,7 @@ fun ChartModel.afterPointer(r: JSONObject?) {
     // scroll is no edit: it makes no undo step.
     if (r.optBoolean("margin")) ask("keepMargin")?.optJSONObject("prefs")?.let {
         setFilePrefs(it)
-        lastSnap = snapNow()
+        rebaseEdits()
     }
     ask("drawState")?.let { drawState = it }
     refresh()

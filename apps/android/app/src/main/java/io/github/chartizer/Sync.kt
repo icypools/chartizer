@@ -12,33 +12,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
 // Settings sync through a place the devices share, picked with the Storage Access Framework: a folder, or, where a
 // cloud app only offers its files, the one file in it that holds the whole sync. The same format on every platform. The engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); a picked
-// folder's files are read and written here (DocumentsContract) and handed to it as `remote`. Runs on start, a few
-// seconds after a local save, every two minutes while open and on Sync now, then reads back what changed.
+// folder's files are read and written here (DocumentsContract) and handed to it as `remote`. Runs on start,
+// when the core says a pass is due and on Sync now, then reads back what changed.
 // Debug hook: sync_demo=1 (on, with a plain folder in the app's cache; CI screenshots), popup=sync (Settings at Sync).
 
 /** What the Settings tab's Sync section shows (cz_call syncStatus / syncNow / syncCommit). */
 val folderSyncState = mutableStateOf(JSONObject())
 private val folderSyncMutex = Mutex()
-/** The core's count of saves and notices (userFileWait) when the last pass ended: the pass's own writes don't start
- *  another. */
-private var folderSyncDone = 0L
-
 fun ChartModel.syncCall(o: JSONObject): JSONObject =
     callJson(o.put("localDir", filesDir.absolutePath)) ?: JSONObject()
-
-/** Reset to defaults: sync back to off (the picked folder is kept). */
-fun ChartModel.resetSync() {
-    folderSyncState.value = syncCall(JSONObject().put("fn", "syncSet").put("reset", true))
-}
 
 /** For reading the picked sync folder outside a composable (readUser's restore). */
 internal var appContext: Context? = null
@@ -133,17 +125,15 @@ suspend fun ChartModel.runSync(ctx: Context) {
                 }
                 val commit = JSONObject().put("fn", "syncCommit")
                 if (err != null) commit.put("error", err)
-                syncCall(commit).put("reload", res.optJSONArray("reload")).put("stamp", res.optString("stamp"))
+                syncCall(commit).put("reload", res.optJSONArray("reload"))
             } catch (e: Exception) {
                 // The permission was revoked, the provider is gone…
                 syncCall(JSONObject().put("fn", "syncCommit").put("error", e.message ?: e.toString()))
             }
         }
-        folderSyncDone = userFileWait(null, 0)
         val reload = r.optJSONArray("reload")
         reloadSynced((0 until (reload?.length() ?: 0)).map { reload!!.getString(it) }.toSet())
         r.remove("reload")
-        r.remove("stamp")
         if (r.has("state")) folderSyncState.value = r
     } finally {
         folderSyncMutex.unlock()
@@ -165,9 +155,8 @@ fun ChartModel.reloadSynced(names: Set<String>) {
     refresh()
 }
 
-/** Starts the passes: now, after a local save (once the files have been still for two seconds: the core says when,
- *  `userFileWait`, so nothing runs while nothing is saved; the same wait brings the user-file notices), and every two
- *  minutes while the app is in front. */
+/** Starts the passes: now, and whenever the core says one is due ("syncWait": after a save, and every two minutes, those
+ *  only while the app is in front). The same wait brings the notices of the user's files. */
 @Composable
 fun SyncEffect(model: ChartModel, demoFolder: Boolean) {
     val ctx = LocalContext.current
@@ -177,33 +166,17 @@ fun SyncEffect(model: ChartModel, demoFolder: Boolean) {
             model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", true).put("folder", dir.absolutePath))
         }
         folderSyncState.value = model.syncCall(JSONObject().put("fn", "syncStatus"))
-        var since = userFileWait(null, 0)
         model.runSync(ctx)
         while (true) {
-            val n = userFileWait(since, 600_000)
-            if (n == since) continue
-            since = n
-            while (true) {
-                val m = userFileWait(since, 2_000)
-                if (m == since) break
-                since = m
-            }
-            if (since > folderSyncDone && folderSyncState.value.optBoolean("enabled")) model.runSync(ctx)
-        }
-    }
-    val front = appForeground.value
-    LaunchedEffect(front) {
-        if (!front) return@LaunchedEffect
-        while (true) {
-            delay(120_000)
-            model.runSync(ctx)
+            val r = withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "syncWait")) } ?: break
+            r.optJSONArray("notices")?.let { a -> fileNotices.value = fileNotices.value + List(a.length()) { a.getString(it) } }
+            if (r.optString("due") == "saved" || r.optString("due") == "timed" && appForeground.value) model.runSync(ctx)
         }
     }
 }
 
 private fun folderLabel(s: JSONObject): String {
-    if (s.isNull("folder") || s.optString("folder").isEmpty()) return syncWord("noFolder")
-    val f = s.optString("folder")
+    val f = s.optString("folderText")
     if (!f.startsWith("content://")) return f
     if (!DocumentsContract.isTreeUri(Uri.parse(f))) return s.optString("bundle")
     // "primary:Documents/Chartizer" → "Documents/Chartizer"
@@ -268,7 +241,7 @@ fun SyncSection(model: ChartModel) {
                     val st = model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", v))
                     folderSyncState.value = st
                     if (v) {
-                        if (st.isNull("folder")) choosing = true else scope.launch { model.runSync(ctx) }
+                        if (!st.optBoolean("canSync")) choosing = true else scope.launch { model.runSync(ctx) }
                     }
                 })
             },

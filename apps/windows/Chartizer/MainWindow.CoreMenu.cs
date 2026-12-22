@@ -48,6 +48,7 @@ public sealed partial class MainWindow
             item.Icon = (string?)it?["swatch"] is { } hex
                 ? new FontIcon { Glyph = "\uE91F", Foreground = new SolidColorBrush(Hex(hex)) }
                 : CoreIcon((string?)it?["icon"]);
+            if ((string?)it?["keys"] is { } keys) item.KeyboardAcceleratorTextOverride = keys;
             var confirm = it?["confirm"];
             item.Click += async (_, _) =>
             {
@@ -72,6 +73,8 @@ public sealed partial class MainWindow
     {
         "flag" => new FontIcon { Glyph = "\uE7C1" },
         "trash" => new FontIcon { Glyph = "\uE74D" },
+        "undo" => new SymbolIcon(Symbol.Undo),
+        "redo" => new SymbolIcon(Symbol.Redo),
         _ => null,
     };
 }

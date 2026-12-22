@@ -7,16 +7,12 @@ namespace Chartizer;
 
 /// <summary>Settings sync through a folder the devices share (a cloud service's or any other): the same files and
 /// format on every platform. The
-/// engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); this runs it on start, a few seconds after a
-/// local save, every two minutes and on Sync now, and reads back what changed. Debug hooks: CHARTIZER_SYNC_DIR (the
+/// engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); this runs it on start, when the core says a
+/// pass is due and on Sync now, and reads back what changed. Debug hooks: CHARTIZER_SYNC_DIR (the
 /// folder), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync (Settings scrolled to Sync).</summary>
 public sealed partial class MainWindow
 {
-    private readonly DispatcherTimer syncTimer = new() { Interval = TimeSpan.FromMinutes(2) };
     private bool syncRunning;
-    /// <summary>The core's count of saves and notices (userFileWait) when the last pass ended: the pass's own writes
-    /// don't start another.</summary>
-    private ulong syncPassDone;
     /// <summary>Updates the Sync section of the open Settings dialog.</summary>
     private Action<JsonNode?>? syncShow;
     private bool syncScrollIntoView;
@@ -29,47 +25,20 @@ public sealed partial class MainWindow
 
     private void InitSync()
     {
-        _ = WatchUserFiles();
-        syncTimer.Tick += (_, _) => RunSync();
-        syncTimer.Start();
+        _ = WatchSync();
         RunSync();
     }
 
-    /// <summary>A local save: synced once the files have been still for two seconds. The core says when a save (or a
-    /// notice of the user's files, shown here: ShowFileNotices) happens (userFileWait, off the UI thread), so nothing
-    /// runs while nothing is saved.</summary>
-    private async Task WatchUserFiles()
+    /// <summary>Runs a pass whenever the core says one is due (`syncWait`: after a save, and every two minutes), and shows
+    /// the notices of the user's files the same wait brings.</summary>
+    private async Task WatchSync()
     {
-        var since = UserFileWait(null, 0).Events;
         while (true)
         {
-            var (n, notices) = await Task.Run(() => UserFileWait(since, 600_000));
-            ShowFileNotices(notices);
-            if (n == since) continue;
-            since = n;
-            while (true)
-            {
-                var (m, more) = await Task.Run(() => UserFileWait(since, 2000));
-                ShowFileNotices(more);
-                if (m == since) break;
-                since = m;
-            }
-            if (since > syncPassDone && (bool?)SyncCall(new JsonObject { ["fn"] = "syncStatus" })?["enabled"] == true) RunSync();
+            var r = JsonNode.Parse(await Task.Run(() => Native.Call("{\"fn\":\"syncWait\"}")));
+            if (r?["notices"] is JsonArray notices) ShowFileNotices(notices.Select(n => (string?)n ?? "").ToList());
+            if (r?["due"] != null) RunSync();
         }
-    }
-
-    /// <summary>Waits up to <paramref name="ms"/> for a save or a notice after <paramref name="since"/> (null: answers at
-    /// once): the count then, and the notices taken.</summary>
-    private static (ulong Events, List<string> Notices) UserFileWait(ulong? since, int ms)
-    {
-        var req = new JsonObject { ["fn"] = "swift.userFileWait", ["ms"] = ms };
-        if (since is { } s) req["since"] = s;
-        JsonNode? r = null;
-        try { r = JsonNode.Parse(Native.Call(req.ToJsonString())); } catch (Exception) { }
-        var notices = r?["notices"] is JsonArray a ? a.Select(n => (string?)n ?? "").Where(n => n.Length > 0).ToList() : new List<string>();
-        ulong events = since ?? 0;
-        try { if (r?["events"] is JsonNode e) events = e.GetValue<ulong>(); } catch (Exception) { }
-        return (events, notices);
     }
 
     /// <summary>One pass off the UI thread (the folder may be on a network drive), then the changed files read back in.</summary>
@@ -83,9 +52,6 @@ public sealed partial class MainWindow
             syncRunning = false;
             JsonNode? r = null;
             try { r = JsonNode.Parse(t.Result); } catch (Exception) { }
-            var (done, notices) = UserFileWait(null, 0);
-            syncPassDone = done;
-            ShowFileNotices(notices);
             var names = r?["reload"]?.AsArray().Select(n => (string?)n ?? "").ToHashSet() ?? new HashSet<string>();
             ReloadSynced(names);
             syncShow?.Invoke(r);
@@ -118,9 +84,6 @@ public sealed partial class MainWindow
         if (names.Contains("prefs.json") || names.Contains("strategies.json")) foreach (var w in OpenWindows) w.refreshOptions?.Invoke();
         Canvas.Invalidate();
     }
-
-    /// <summary>Reset to defaults: sync back to off (the picked folder is kept).</summary>
-    private void ResetSync() => SyncCall(new JsonObject { ["fn"] = "syncSet", ["reset"] = true });
 
     private static string SyncWord(string key) => SettingsWord("sync", key);
 
@@ -172,9 +135,9 @@ public sealed partial class MainWindow
         void Show(JsonNode? st)
         {
             if (st == null) return;
-            folder.Text = SyncWord("folder") + ": " + ((string?)st["folder"] ?? SyncWord("noFolder"));
+            folder.Text = SyncWord("folder") + ": " + (string?)st["folderText"];
             status.Text = DescribeSync(st);
-            now.IsEnabled = (bool?)st["enabled"] == true && st["folder"] != null;
+            now.IsEnabled = (bool?)st["canSync"] == true;
             updating = true;
             on.IsOn = (bool?)st["enabled"] == true;
             updating = false;
@@ -201,7 +164,7 @@ public sealed partial class MainWindow
         foreach (var pl in found?["places"] as JsonArray ?? new JsonArray())
         {
             var (title, path, byHand) = ((string?)pl?["title"] ?? "", (string?)pl?["path"] ?? "", (bool?)pl?["pick"] == true);
-            var item = new MenuFlyoutItem { Text = byHand ? title + "…" : title };
+            var item = new MenuFlyoutItem { Text = title };
             item.Click += async (_, _) => { if (byHand) await Pick(); else Use(path); };
             places.Items.Add(item);
         }
@@ -216,7 +179,7 @@ public sealed partial class MainWindow
             var st = SyncCall(new JsonObject { ["fn"] = "syncSet", ["enabled"] = on.IsOn });
             Show(st);
             if (!on.IsOn) return;
-            if (st?["folder"] == null) await Pick();
+            if ((bool?)st?["canSync"] != true) await Pick();
             else RunSync();
         };
         now.Click += (_, _) => RunSync();

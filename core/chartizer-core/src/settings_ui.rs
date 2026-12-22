@@ -140,7 +140,7 @@ pub fn sync_words(platform: &str) -> Value {
         "on": "Sync Between Devices",
         "footer": format!("Keeps {synced} the same on your devices through a folder they share: iCloud Drive, Dropbox, OneDrive, Google Drive or any other. On each device, turn it on and choose the same Chartizer folder. {}{stays}",
             if phone { format!("If your cloud app only lets you pick files, choose “{}” in that folder instead; the first device to sync makes it. ", crate::sync::BUNDLE) } else { String::new() }),
-        "folder": if phone { "Folder or File" } else { "Folder" }, "noFolder": "None chosen", "choose": "Choose…",
+        "folder": if phone { "Folder or File" } else { "Folder" }, "noFolder": NO_FOLDER, "choose": "Choose…",
         "pickTitle": "Folder to Sync With", "chooseFolder": "Choose Folder…", "otherFolder": "Other Folder…",
         "chooseFile": "Choose Sync File…", "newFile": "New Sync File…", "bundle": crate::sync::BUNDLE,
         "envFolder": "Set by CHARTIZER_SYNC_DIR", "status": "Status", "now": "Sync Now",
@@ -165,6 +165,7 @@ pub fn sync_status(state: &str, last_sync: bool, changes: &[String], error: Opti
     }
 }
 
+pub const NO_FOLDER: &str = "None chosen";
 const NOTHING_NEW: &str = "Nothing new to import";
 const IMPORTED: &str = "Imported: ";
 

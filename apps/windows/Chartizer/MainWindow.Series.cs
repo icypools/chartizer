@@ -31,15 +31,13 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The chart's right-click menu at p (menus.rs `chart`, from the session's "chartMenu": what's under the
-    /// pointer), after Undo / Redo of your own changes.</summary>
+    /// pointer), with Undo / Redo of your own changes first.</summary>
     private MenuFlyout ChartMenu(Windows.Foundation.Point p)
     {
-        var menu = new MenuFlyout();
-        AddUndoItems(menu);
-        var items = Cmd(new { cmd = "chartMenu", x = p.X, y = p.Y })?["items"];
-        if (menu.Items.Count > 0 && items is JsonArray { Count: > 0 }) menu.Items.Add(new MenuFlyoutSeparator());
-        AddCoreItems(menu.Items, items, id => RunMenu(id));
-        return menu;
+        return CoreMenu(Cmd(new { cmd = "chartMenu", x = p.X, y = p.Y, undo = canUndo, redo = canRedo })?["items"], id =>
+        {
+            if (id is "undo" or "redo") UndoRedo(id); else RunMenu(id);
+        });
     }
 
     /// <summary>Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's

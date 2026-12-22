@@ -327,9 +327,9 @@ pub fn restore(s: &mut Session, v: &Value) {
 
 fn files_of(state: &Value) -> Value {
     json!({
-        "watchlists": state["watchlists"].as_str().unwrap_or(""),
-        "layouts": state["layouts"].as_str().unwrap_or(""),
-        "portfolios": state["portfolios"].as_str().unwrap_or(""),
+        "watchlists": more::file_text(state, "watchlists", "watchlists.json"),
+        "layouts": more::file_text(state, "layouts", "layouts.json"),
+        "portfolios": more::file_text(state, "portfolios", "portfolios.json"),
     })
 }
 
@@ -531,16 +531,13 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         }
         return json!({"ok": true, "result": Value::Null, "mutates": false, "changes": {}});
     }
-    if name == "note_edit" {
-        let mut ctx = Ctx { s, state, changes: Map::new(), demo: false };
-        return more::note_edit(&mut ctx, args.get("before"));
-    }
-    if name == "edit_peek" {
-        return json!({"ok": true, "result": more::edit_peek(args["redo"].as_bool() == Some(true))});
-    }
-    if name == "edit_snapshot" {
+    if matches!(name.as_str(), "edit_base" | "edit_changed" | "edit_peek") {
         let ctx = Ctx { s, state, changes: Map::new(), demo: false };
-        return json!({"ok": true, "result": more::edit_snapshot(&ctx)});
+        let r = if name == "edit_peek" { more::edit_peek(&ctx, args["redo"] == true) } else { more::edit_noted(&ctx, name == "edit_changed") };
+        return json!({"ok": true, "result": r});
+    }
+    if name == "reset_settings" {
+        return reset_settings(s, req);
     }
     let Some(c) = registry().into_iter().find(|c| c.name == name) else {
         return json!({"ok": false, "error": format!("Unknown command {name}")});
@@ -622,8 +619,28 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         }
         out["before"] = snapshot_before.unwrap_or(Value::Null);
     }
+    more::write_files(&mut ctx);
     out["changes"] = Value::Object(ctx.changes);
     out
+}
+
+/// Settings' own "Reset to Defaults" (hidden; the person confirmed it): what `reset_to_defaults` does for an agent, and
+/// sync and every broker off (the picked folder and the connections stay). One undo step for the chart and its files.
+/// The app turns AI control off and runs the window's `defaults`.
+fn reset_settings(s: Option<&mut Session>, req: &Value) -> Value {
+    let Some(s) = s else { return json!({"ok": false, "error": "reset_settings needs the chart"}) };
+    let before = more::snap_now(&Ctx { s: Some(&mut *s), state: &req["state"], changes: Map::new(), demo: false });
+    let mut state = req["state"].clone();
+    state["shellUndo"] = json!(true);
+    let r = run(Some(s), &json!({"command": "reset_to_defaults", "state": state}));
+    if r["ok"] == true {
+        more::push_edit(before);
+    }
+    if let Some(dir) = state["localDir"].as_str() {
+        crate::sync_call::call(&json!({"fn": "syncSet", "localDir": dir, "reset": true}));
+        crate::broker_call::reset_order(dir);
+    }
+    r
 }
 
 fn undo(ctx: &mut Ctx) -> Value {

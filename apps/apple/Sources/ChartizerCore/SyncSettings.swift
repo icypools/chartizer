@@ -53,7 +53,7 @@ struct SyncSettingsSection: View {
                 Menu(CoreSettings.sync("choose")) {
                     #if os(macOS)
                     ForEach(CloudSync.places(), id: \.url) { p in
-                        Button(p.title + (p.pick ? "…" : "")) { if p.pick { choose(at: p.url) } else { CloudSync.shared.setPlace(p.url); refresh() } }
+                        Button(p.title) { if p.pick { choose(at: p.url) } else { CloudSync.shared.setPlace(p.url); refresh() } }
                     }
                     Divider()
                     Button(CoreSettings.sync("otherFolder")) { choose(at: nil) }

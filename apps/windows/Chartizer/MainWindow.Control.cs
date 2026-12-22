@@ -234,8 +234,8 @@ public sealed partial class MainWindow
         // An undo or redo of another chart of the grid: that one is shown, and puts it back.
         if (name is "undo_edit" or "redo_edit")
         {
-            var peek = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = "edit_peek", ["args"] = new JsonObject { ["redo"] = name == "redo_edit" } }.ToJsonString()));
-            if ((int?)peek?["result"]?["cell"] is { } of && of < cells.Count) Activate(of);
+            var peek = EditCall("edit_peek", new JsonObject { ["redo"] = name == "redo_edit" });
+            if ((string?)peek?["desk"] == windowId && (int?)peek?["cell"] is { } of && of < cells.Count) Activate(of);
         }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
         if (name == "get_state") q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
@@ -245,12 +245,9 @@ public sealed partial class MainWindow
         var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
         if (r["changes"] is JsonObject ch)
         {
-            // An agent's change has its own undo (the notice, the undo tool): not a step of yours.
-            var was = restoring;
-            restoring = true;
-            try { ApplyControlChanges(ch); }
-            finally { restoring = was; }
-            if (!was) ResetUndoBase();
+            ApplyControlChanges(ch);
+            // The history holds this change already (or put it back): your next one starts from here.
+            ResetUndoBase();
         }
         if (toast && (bool?)r["mutates"] == true) ShowAgentNotice(name);
         return r;
@@ -345,12 +342,7 @@ public sealed partial class MainWindow
         if (ch["sync"] is JsonObject sync)
         {
             if (sync["reload"] is JsonArray files)
-            {
                 ReloadSynced(files.Select(f => (string?)f ?? "").Where(f => f.Length > 0).ToHashSet());
-                var (done, notices) = UserFileWait(null, 0);
-                syncPassDone = done;
-                ShowFileNotices(notices);
-            }
             syncShow?.Invoke(SyncCall(new JsonObject { ["fn"] = "syncStatus" }));
         }
     }

@@ -229,11 +229,6 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
     rev
 }
 
-/// "Reset to Defaults": the shipped order, every broker off (connections are kept).
-pub fn reset() {
-    run_quick(json!({"fn": "brokerResetOrder"}));
-}
-
 fn open_url(ui: &Ui, url: &str) {
     gtk::UriLauncher::new(url).launch(Some(&ui.window), gio::Cancellable::NONE, |_| {});
 }

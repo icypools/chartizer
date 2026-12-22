@@ -750,8 +750,7 @@ final class Store {
         appearance = Defaults.appearance; lightTheme = Defaults.lightTheme; darkTheme = Defaults.darkTheme
         zoomBars = [:]
         compareBars = [:]
-        editWindow(["op": "reset"])
-        editWindow(["op": "watchlist", "shown": Defaults.showWatchlist])
+        editWindow(["op": "defaults"])
         // Every broker off (the shipped state; connections are kept, and a connected one is switched on again by hand).
         BrokerHub.shared.ask("brokerResetOrder")
         CloudSync.shared.setEnabled(Defaults.iCloudSync)

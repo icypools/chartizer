@@ -19,12 +19,8 @@ const FNS: &[&str] = &[
     "window", "gridNormalized", "gridMoved", 
     "themesLoad", "themesText", "themeEdit", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themePreview", "themeReset", "themeUi", "themeColors",
     "flags", "flagEdit", "tfEdit", "tfView",
-    "userFilesNow", "userFilesPutBack", "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
+    "userFileRead", "userFileRestore", "userFileSave", "userFilesAside", "userFilesAsideRemove",
 ];
-
-/// The files an undo of the person's own change puts back, with the watchlists (the app hands those over itself) and
-/// the chart.
-const UNDO_FILES: [&str; 4] = ["layouts.json", "portfolios.json", "strategies.json", "prefs.json"];
 
 fn known(f: &str) -> bool {
     FNS.contains(&f)
@@ -34,7 +30,7 @@ fn run(f: &str, v: &Value) -> R {
     use chartizer_core::userfile;
     match f {
         // Every app's own files go through these (userfile.rs): a file that doesn't read is moved aside, never
-        // written over, and a notice is kept for `userFileNotices`; saves are whole (temp file + rename).
+        // written over, and a notice is kept for `syncWait`; saves are whole (temp file + rename).
         // With "shellRestore": the app reads its sync folder itself (iCloud Drive, Android's picked folder): a damaged
         // synced file answers {"restore": <the folder's file name>}, for the app to read and hand to userFileRestore.
         "userFileRead" => Ok(match userfile::load_for_shell(std::path::Path::new(st(&v["path"])), v["shellRestore"].as_bool().unwrap_or(false)) {
@@ -51,39 +47,6 @@ fn run(f: &str, v: &Value) -> R {
             Ok(()) => json!({}),
             Err(e) => json!({ "error": e.to_string() }),
         }),
-        // What an undo puts back besides the chart ("dir": the app's folder): the files' texts by name; and the ones
-        // that differ written again ("files": an earlier answer) → {"changed": names, for the app to read them again}.
-        "userFilesNow" => {
-            let dir = std::path::Path::new(st(&v["dir"]));
-            Ok(json!({ "files": UNDO_FILES.iter().map(|n| (n.to_string(), json!(userfile::read(&dir.join(n)).unwrap_or_default()))).collect::<serde_json::Map<_, _>>() }))
-        }
-        "userFilesPutBack" => {
-            let dir = std::path::Path::new(st(&v["dir"]));
-            let mut changed = vec![];
-            for n in UNDO_FILES {
-                let Some(text) = v["files"][n].as_str() else { continue };
-                if userfile::read(&dir.join(n)).unwrap_or_default() == text {
-                    continue;
-                }
-                // A file that wasn't there yet: its empty form.
-                let text = if text.is_empty() { "{}" } else { text };
-                userfile::save(&dir.join(n), text).map_err(|e| e.to_string())?;
-                changed.push(n);
-            }
-            Ok(json!({ "changed": changed }))
-        }
-        "userFileNotices" => Ok(json!({ "notices": userfile::take_notices() })),
-        // Blocks (off the UI thread) until a save or a notice comes after "since" (a count an earlier answer gave) or
-        // "ms" pass (at most ten minutes): {"events": the count now (unchanged: nothing happened), "notices": [...]
-        // taken}; without "since" it answers at once. The apps show the notices and sync a local save with it instead
-        // of checking every few seconds.
-        "userFileWait" => {
-            let n = match v["since"].as_u64() {
-                Some(since) => userfile::wait(since, std::time::Duration::from_millis(v["ms"].as_u64().unwrap_or(60_000).min(600_000))),
-                None => userfile::events(),
-            };
-            Ok(json!({ "events": n, "notices": userfile::take_notices() }))
-        }
         // Damaged files kept aside in the app's folder ("dir"): Settings' line ("1 damaged file kept aside") and its
         // Remove (after the person confirms). Not in AI control: removing them is destructive, like clearing the cache.
         "userFilesAside" | "userFilesAsideRemove" => {

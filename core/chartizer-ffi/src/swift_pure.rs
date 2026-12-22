@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
         // The settings sync's pass over files the app reads and writes, and what its page offers (sync_call.rs).
-        "syncPass" | "syncPassDone" | "syncPlaces" | "syncFromFile" => Ok(crate::sync_call::call(v)),
+        "syncPass" | "syncPassDone" | "syncWait" | "syncPlaces" | "syncFromFile" => Ok(crate::sync_call::call(v)),
         "stylePage" => Ok(chartizer_core::style_ui::page(&v["style"], &v["applied"], &v["prefs"], st(&v["tint"]))),
         "styleEdit" => Ok(chartizer_core::style_ui::edit(st(&v["row"]), &v["value"])),
         "dateParse" => Ok(json!({"r": crate::date_parse(v)})),

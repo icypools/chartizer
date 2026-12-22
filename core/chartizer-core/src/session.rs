@@ -1150,10 +1150,7 @@ impl Session {
                 // The scale switches go back too (Store.resetToDefaults: log, %, invert off; auto on).
                 self.chart.options = crate::chart::ChartOptions { auto_scale: true, ..Default::default() };
                 self.percent_from_compare = false;
-                // `file`: the prefs.json keys to remove (null each), the ones the shell reads itself among them.
-                let mut p = self.prefs_view();
-                p["file"] = crate::prefs::reset_keys();
-                p
+                self.prefs_view()
             }
             "choices" => self.choices(v),
             // The chart symbol's live quote (`{"symbol"?,"quote": {price, time, ext, extTime, session} | null}`) and
@@ -1413,6 +1410,7 @@ impl Session {
                 json!({"items": crate::menus::chart(&json!({
                     "editable": v["editable"].as_bool() != Some(false), "drawing": drawing, "target": target, "layers": layers,
                     "remove": remove, "anchor": anchor, "panes": {"above": above, "below": below}, "compares": !self.compare_symbols.is_empty(),
+                    "undo": v["undo"], "redo": v["redo"],
                 }))})
             }
             // A legend line's menu (menus::legend) for {key} ("ma:<id>" counts as "ma"); "editable": false for a

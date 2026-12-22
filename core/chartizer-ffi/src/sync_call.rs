@@ -6,16 +6,18 @@
 //!   or null; `text` the page's status line, "{time}" in it to be filled in with `lastSync`; `folder` the one in use (CHARTIZER_SYNC_DIR first, then the picked one).
 //! - `{"fn":"syncSet","localDir","enabled"?,"folder"?,"reset"?}` → status. `reset` puts the switch back to the shipped
 //!   default (off); the picked folder is kept.
-//! - `{"fn":"syncNow","localDir","dir"?,"remote"?}` → status + `{"changes","reload","stamp"}`: one pass, when on.
-//!   `reload` lists the local files that changed (re-read them); `stamp` is `syncStamp` after the pass. `remote`
+//! - `{"fn":"syncNow","localDir","dir"?,"remote"?}` → status + `{"changes","reload"}`: one pass, when on.
+//!   `reload` lists the local files that changed (re-read them). `remote`
 //!   (`{name: {"text","modified"}}`, modified in ms) stands in for reading the folder (Android's picked folders): the
 //!   answer then has `writeRemote` (`{name: text}`) for the caller to write (keeping the old copy as `<name>.bak`),
 //!   followed by `syncCommit`. `fileOnly`: the person shares one file (`sync::BUNDLE`, the status's `bundle`) and
 //!   `remote` holds just that.
 //! - `syncPass` / `syncPassDone` (the Mac and iPhone), `syncPlaces` (the cloud folders on this computer) and
 //!   `syncFromFile` are described at their code.
+//! - `{"fn":"syncWait"}` blocks (off the UI thread) until there is something to do: `{"notices"}` of the user's files to
+//!   show, or `{"due": "saved" | "timed"}`, a pass to run: two seconds after the last save (a pass's own don't count),
+//!   and every two minutes. The app asks again after each answer.
 //! - `{"fn":"syncCommit","localDir","error"?}` → status: after the `writeRemote` writes (or their error).
-//! - `{"fn":"syncStamp","localDir"}` → `{"stamp"}`: changes whenever a local synced file is saved.
 //! - `{"fn":"syncExport","localDir","ownNames"?}` → `{"text"}`: "Export settings…", the files here in one document (ownNames:
 //!   the Mac and iPhone, whose settings.json has its own name).
 //! - `{"fn":"syncImport","localDir","text"}` → `{"changed","reload"}` (synced and local names of the files merged in;
@@ -25,13 +27,55 @@
 //!   the keys another device wrote (used when saving chart.json, which holds part of the Mac's settings.json).
 
 use chartizer_core::sync::{self, SyncState};
+use chartizer_core::userfile;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// A `remote` pass waiting for `syncCommit`: the bases to save and the report.
 static PENDING: Mutex<Option<(PathBuf, sync::Pass)>> = Mutex::new(None);
+
+/// When the files have been still this long after a save, it is synced.
+const SETTLE: Duration = Duration::from_secs(2);
+/// A pass this often picks up what other devices saved.
+const EVERY: Duration = Duration::from_secs(120);
+
+/// The last pass: how many saves and notices there had been when it ended (`userfile::events`), and when that was.
+static LAST_PASS: Mutex<(u64, Option<Instant>)> = Mutex::new((0, None));
+
+fn pass_ended() {
+    if let Ok(mut l) = LAST_PASS.lock() {
+        *l = (userfile::events(), Some(Instant::now()));
+    }
+}
+
+/// `syncWait` (see the top).
+fn wait(settle: Duration, every: Duration) -> Value {
+    let mut seen = userfile::events();
+    loop {
+        let notices = userfile::take_notices();
+        if !notices.is_empty() {
+            return json!({"notices": notices});
+        }
+        let (done, at) = LAST_PASS.lock().map(|mut l| (l.0, *l.1.get_or_insert_with(Instant::now))).unwrap_or((0, Instant::now()));
+        if seen > done {
+            let n = userfile::wait(seen, settle);
+            if n == seen {
+                pass_ended();
+                return json!({"due": "saved"});
+            }
+            seen = n;
+            continue;
+        }
+        let left = every.saturating_sub(at.elapsed());
+        if left.is_zero() {
+            pass_ended();
+            return json!({"due": "timed"});
+        }
+        seen = userfile::wait(seen, left);
+    }
+}
 
 /// The shared place's files as the app read them: `{name: {"text": or null, "modified": ms since 1970}}`.
 fn shared(v: &Value) -> Option<sync::Shared> {
@@ -63,6 +107,7 @@ fn apple(f: &str, v: &Value) -> Value {
     if f == "syncPassDone" {
         let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == base);
         let e = pending.and_then(|(_, p)| sync::save_bases(&p.bases).err());
+        pass_ended();
         return e.map(|e| json!({"failed": e.to_string()})).unwrap_or(json!({}));
     }
     let local = PathBuf::from(v["local"].as_str().unwrap_or(""));
@@ -87,6 +132,9 @@ fn status(dir: &Path, st: &SyncState) -> Value {
     let state = st.state(folder.as_deref());
     json!({
         "enabled": st.enabled,
+        // Whether there is something to sync with (Sync Now), and the place as the page names it.
+        "canSync": st.enabled && folder.is_some(),
+        "folderText": folder.clone().unwrap_or_else(|| chartizer_core::settings_ui::NO_FOLDER.into()),
         "text": chartizer_core::settings_ui::sync_status(state, st.last_sync.is_some(), &st.last_changes, st.error.as_deref()),
         "folder": folder,
         "pickedFolder": st.folder,
@@ -116,6 +164,9 @@ fn save(dir: &Path, st: &SyncState) -> Value {
 
 pub fn call(v: &Value) -> Value {
     let f = v["fn"].as_str().unwrap_or("").trim_start_matches("swift.");
+    if f == "syncWait" {
+        return wait(SETTLE, EVERY);
+    }
     if f == "syncOverlay" {
         return json!({"text": sync::overlay(v["file"].as_str().unwrap_or(""), &v["value"])});
     }
@@ -126,7 +177,7 @@ pub fn call(v: &Value) -> Value {
     if f == "syncPlaces" {
         let home = PathBuf::from(v["home"].as_str().unwrap_or(""));
         let places = sync::cloud_places(v["platform"].as_str().unwrap_or(""), &home, &|k| std::env::var(k).ok());
-        return json!({"places": places.iter().map(|p| json!({"title": p.title, "path": p.path.display().to_string(), "pick": p.pick})).collect::<Vec<_>>()});
+        return json!({"places": places.iter().map(|p| json!({"title": if p.pick { format!("{}…", p.title) } else { p.title.clone() }, "path": p.path.display().to_string(), "pick": p.pick})).collect::<Vec<_>>()});
     }
     // One file's copy in the one-file sync's text: {"text","name"} → {"text": or null}.
     if f == "syncFromFile" {
@@ -154,7 +205,6 @@ pub fn call(v: &Value) -> Value {
             }
             Err(e) => json!({"error": e}),
         },
-        "syncStamp" => json!({"stamp": sync::local_stamp(&dir)}),
         "syncSet" => {
             if v["reset"].as_bool() == Some(true) {
                 st.enabled = sync::DEFAULT_ENABLED;
@@ -177,7 +227,6 @@ pub fn call(v: &Value) -> Value {
                 let mut s = status(&dir, &st);
                 s["changes"] = json!([]);
                 s["reload"] = json!([]);
-                s["stamp"] = json!(sync::local_stamp(&dir));
                 return s;
             }
             let dev = sync::Device::new(&dir);
@@ -205,7 +254,7 @@ pub fn call(v: &Value) -> Value {
             s["changes"] = json!(rep.changes);
             feeds_follow(&dir, &rep.reload);
             s["reload"] = json!(rep.reload);
-            s["stamp"] = json!(sync::local_stamp(&dir));
+            pass_ended();
             if let Some(w) = out_writes {
                 s["writeRemote"] = w;
             }
@@ -223,8 +272,36 @@ pub fn call(v: &Value) -> Value {
             }
             st.finish(&rep, sync::now_secs());
             let _ = keep(&st).save(&dir);
+            pass_ended();
             status(&dir, &st)
         }
         other => json!({"error": format!("unknown fn {other}")}),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_is_due_once_still_and_a_pass_own_saves_are_not() {
+        let file = std::env::temp_dir().join(format!("chartizer-syncwait-{}.json", std::process::id()));
+        let (still, soon) = (Duration::from_millis(60), Duration::from_millis(400));
+        pass_ended();
+        userfile::save(&file, "{}").unwrap();
+        // (A test beside this one may leave a notice or save too.)
+        let due = |settle, every| loop {
+            let r = wait(settle, every);
+            if r["due"].is_string() {
+                return r["due"].clone();
+            }
+        };
+        assert_eq!(due(still, soon), "saved");
+        userfile::save(&file, "[]").unwrap();
+        pass_ended();
+        let t = Instant::now();
+        due(still, soon);
+        assert!(t.elapsed() > still, "the pass's own save starts none");
+        let _ = std::fs::remove_file(&file);
     }
 }

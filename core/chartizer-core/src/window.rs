@@ -494,7 +494,11 @@ impl Window {
                 let (shared, _) = self.timeframes(cells);
                 self.keep(cells, shared, vec![], |_| None)
             }
-            "reset" => {
+            // Settings' reset ("defaults") shows the watchlist again too.
+            "reset" | "defaults" => {
+                if op["op"] == "defaults" {
+                    self.show_watchlist = true;
+                }
                 self.sync = GridSync::default();
                 self.set_preset(cells, GridPreset::single())
             }

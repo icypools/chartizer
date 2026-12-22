@@ -6,6 +6,8 @@ import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -127,6 +129,8 @@ private fun coreIcon(name: String) = when (name) {
     "flag" -> Icons.Filled.Flag
     "portfolio" -> Icons.Filled.Work
     "trash" -> Icons.Filled.Delete
+    "undo" -> Icons.AutoMirrored.Filled.Undo
+    "redo" -> Icons.AutoMirrored.Filled.Redo
     "layers" -> Icons.Filled.Layers
     "compare" -> Icons.AutoMirrored.Filled.CompareArrows
     "charts" -> Icons.Filled.GridView

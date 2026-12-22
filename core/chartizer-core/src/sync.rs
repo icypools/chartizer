@@ -748,19 +748,6 @@ pub fn cloud_places(platform: &str, home: &Path, env: &dyn Fn(&str) -> Option<St
     out
 }
 
-/// A fingerprint of the local synced files (modification times and sizes): when it changes, something was saved.
-pub fn local_stamp(local_dir: &Path) -> String {
-    FILES
-        .iter()
-        .map(|(name, _)| {
-            let m = std::fs::metadata(local_dir.join(local_name(name))).ok();
-            let t = m.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
-            format!("{t}:{}", m.map(|m| m.len()).unwrap_or(0))
-        })
-        .collect::<Vec<_>>()
-        .join(";")
-}
-
 /// chart.json (the Mac's settings.json, synced under that name): `new`'s keys written over the JSON object in `file`,
 /// keeping keys this app doesn't know (another device's), with the keys the Mac needs and in the Mac's encoding
 /// (ui_state.rs `overlay_settings`).

@@ -1,7 +1,7 @@
 //! Settings sync through a folder the devices share (a cloud service's or any other): the same files and format on every
 //! platform. The engine is
-//! the core's (cz_call `sync*`, chartizer-ffi/src/sync_call.rs); this file runs it on start, a few seconds after a
-//! local save, every two minutes and on "Sync Now", reads back what changed, and draws the Settings page.
+//! the core's (cz_call `sync*`, chartizer-ffi/src/sync_call.rs); this file runs it on start, when the core says a
+//! pass is due and on "Sync Now", reads back what changed, and draws the Settings page.
 //! Debug hooks: CHARTIZER_SYNC_DIR (the folder to use), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync.
 
 use crate::{config_dir, Shared, Ui};
@@ -15,9 +15,6 @@ use std::rc::Rc;
 
 thread_local! {
     static RUNNING: Cell<bool> = const { Cell::new(false) };
-    /// The core's count of saves and notices (chartizer_core::userfile::wait) when the last pass ended: the pass's own
-    /// writes don't start another.
-    static PASS_DONE: Cell<u64> = const { Cell::new(0) };
     /// Updates the Settings page's status line (while it is open).
     static ON_STATUS: RefCell<Option<Rc<dyn Fn(&Value)>>> = const { RefCell::new(None) };
 }
@@ -41,55 +38,32 @@ fn notify(s: &Value) {
     }
 }
 
-/// At start: a first pass when on; then a pass two seconds after the local files were last saved (the core says when:
-/// `userfile::wait`, no timer while nothing is saved) and every two minutes. The same wait shows the user-file
-/// notices (a damaged file moved aside, a save that failed) as they come.
+/// At start: a first pass; then whenever the core says one is due (`syncWait`: after a save, and every two minutes).
+/// The same wait brings the user-file notices (a damaged file moved aside, a save that failed).
 pub fn init(state: &Shared, ui: &Rc<Ui>) {
     run(state, ui);
     glib::spawn_future_local(async move {
-        let wait = |since: u64, secs: u64| gio::spawn_blocking(move || chartizer_core::userfile::wait(since, std::time::Duration::from_secs(secs)));
-        let mut since = chartizer_core::userfile::events();
-        loop {
-            let Ok(n) = wait(since, 600).await else { break };
-            show_notices();
-            if n == since {
-                continue;
-            }
-            since = n;
-            // A local save: synced once the files have been still for two seconds.
-            loop {
-                let Ok(m) = wait(since, 2).await else { return };
-                show_notices();
-                if m == since {
-                    break;
-                }
-                since = m;
-            }
-            if since > PASS_DONE.with(Cell::get) && status()["enabled"] == true {
+        while let Ok(r) = gio::spawn_blocking(|| chartizer_ffi::call(&json!({"fn": "syncWait"}))).await {
+            show_notices(&r["notices"]);
+            if r["due"].is_string() {
                 if let Some((s, u)) = crate::windows::all().into_iter().next() {
                     run(&s, &u);
                 }
             }
         }
     });
-    glib::timeout_add_seconds_local(120, || {
-        if let Some((s, u)) = crate::windows::all().into_iter().next() {
-            run(&s, &u);
-        }
-        glib::ControlFlow::Continue
-    });
 }
 
-/// The user-file notices so far, as toasts that stay until closed, in the window in front (else the first).
-fn show_notices() {
-    let notices = chartizer_core::userfile::take_notices();
+/// The user-file notices, as toasts that stay until closed, in the window in front (else the first).
+fn show_notices(notices: &Value) {
+    let notices: Vec<&str> = notices.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     if notices.is_empty() {
         return;
     }
     let tabs = crate::windows::all();
     let Some((_, ui)) = tabs.iter().find(|(_, u)| u.window.is_active() && crate::windows::is_shown(u)).or(tabs.first()) else { return };
     for n in notices {
-        ui.toast.add_toast(adw::Toast::builder().title(n.as_str()).use_markup(false).timeout(0).build());
+        ui.toast.add_toast(adw::Toast::builder().title(n).use_markup(false).timeout(0).build());
     }
 }
 
@@ -103,7 +77,6 @@ pub fn run(state: &Shared, ui: &Rc<Ui>) {
     glib::spawn_future_local(async move {
         let r = crate::ci::blocking(move || chartizer_ffi::call(&json!({"fn": "syncNow", "localDir": dir}))).await.unwrap_or(Value::Null);
         RUNNING.with(|x| x.set(false));
-        PASS_DONE.with(|p| p.set(chartizer_core::userfile::events()));
         let names: Vec<String> = r["reload"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
         reload(&state, &ui, &names);
         notify(&r);
@@ -157,11 +130,6 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
     ui.area.queue_draw();
 }
 
-/// "Reset to Defaults": sync back to off (the picked folder is kept).
-pub fn reset() {
-    call(json!({"fn": "syncSet", "reset": true}));
-}
-
 /// The page's words, the core's (settings_ui.rs `sync_words`).
 fn w(k: &str) -> String {
     thread_local!(static WORDS: Value = chartizer_core::settings_ui::sync_words("linux"));
@@ -183,7 +151,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
         .description(crate::esc(&w("footer")))
         .build();
     let on = adw::SwitchRow::builder().use_markup(false).title(w("on")).active(s["enabled"] == true).build();
-    let folder = adw::ActionRow::builder().use_markup(false).title(w("folder")).subtitle(s["folder"].as_str().map_or_else(|| w("noFolder"), String::from)).subtitle_selectable(true).build();
+    let folder = adw::ActionRow::builder().use_markup(false).title(w("folder")).subtitle(s["folderText"].as_str().unwrap_or("")).subtitle_selectable(true).build();
     let choose = gtk::MenuButton::builder().label(w("choose")).valign(gtk::Align::Center).build();
     folder.add_suffix(&choose);
     if s["envFolder"] == true {
@@ -197,8 +165,8 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
         let (line, folder, now, on) = (line.clone(), folder.clone(), now.clone(), on.clone());
         Rc::new(move |s: &Value| {
             line.set_subtitle(&describe(s));
-            folder.set_subtitle(&s["folder"].as_str().map_or_else(|| w("noFolder"), String::from));
-            now.set_sensitive(s["enabled"] == true && !s["folder"].is_null());
+            folder.set_subtitle(s["folderText"].as_str().unwrap_or(""));
+            now.set_sensitive(s["canSync"] == true);
             if on.is_active() != (s["enabled"] == true) {
                 on.set_active(s["enabled"] == true);
             }
@@ -242,7 +210,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
             let s = call(json!({"fn": "syncSet", "enabled": r.is_active()}));
             show(&s);
             if r.is_active() {
-                if s["folder"].is_null() {
+                if s["canSync"] != true {
                     pick(None);
                 } else {
                     run(&state, &ui);
@@ -266,7 +234,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
             let (title, path) = (p["title"].as_str().unwrap_or("").to_string(), p["path"].as_str().unwrap_or("").to_string());
             if p["pick"] == true {
                 let pick = pick.clone();
-                add(&services, format!("p{k}"), &format!("{title}…"), Box::new(move || pick(Some(&path))));
+                add(&services, format!("p{k}"), &title, Box::new(move || pick(Some(&path))));
             } else {
                 let set = set.clone();
                 add(&services, format!("p{k}"), &title, Box::new(move || set(&path)));

@@ -359,15 +359,24 @@ pub(super) fn set_or_remove(m: &mut Map<String, Value>, k: &str, v: Value) {
     }
 }
 
+/// A file's text as the shell hands it over (`state.<key>`), else as it is in the app's folder (`state.localDir`).
+pub(super) fn file_text(state: &Value, key: &str, name: &str) -> String {
+    match (state[key].as_str(), state["localDir"].as_str().filter(|d| !d.is_empty())) {
+        (Some(t), _) => t.to_string(),
+        (None, Some(d)) => chartizer_core::userfile::read(&PathBuf::from(d).join(name)).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
 pub(super) fn strategies_text(ctx: &Ctx) -> String {
-    ctx.changes.get("strategies").and_then(Value::as_str).or_else(|| ctx.state["strategies"].as_str()).unwrap_or("").to_string()
+    ctx.changes.get("strategies").and_then(Value::as_str).map(String::from).unwrap_or_else(|| file_text(ctx.state, "strategies", "strategies.json"))
 }
 
 // MARK: - Edit history (undo_edit / redo_edit)
 
-/// The person's and agents' changes, for undo_edit / redo_edit (Store.userUndo / userRedo). Agent changes are pushed
-/// by `run`; a shell notes the person's own changes with the hidden command `note_edit` (before applying one; a burst
-/// within a second is one step, as on the Mac).
+/// The person's and agents' changes, for undo_edit / redo_edit and the apps' own Undo and Redo. An agent's changes are
+/// pushed by `run`; the person's when the shell says something was saved (`edit_changed`): what an undo puts back is
+/// the state after the change before it (`BASES`). A burst within a second is one step.
 pub(super) struct History {
     pub undo: Vec<Snap>,
     pub redo: Vec<Snap>,
@@ -378,6 +387,8 @@ pub(super) struct History {
 pub(super) struct Snap {
     /// The grid chart `chart` is of (its index; null from a shell that doesn't say).
     pub cell: Value,
+    /// The window it is in (`state.desk`).
+    pub desk: Value,
     pub chart: Value,
     pub files: Value,
     pub builder: Value,
@@ -406,7 +417,7 @@ pub(super) fn files_now(ctx: &Ctx) -> Value {
 }
 
 pub(super) fn snap_now(ctx: &Ctx) -> Snap {
-    Snap { cell: ctx.state["grid"]["active"].clone(), chart: ctx.s.as_ref().map(|s| snapshot(s)).unwrap_or(Value::Null), files: files_now(ctx), builder: with_desk(desk_id(ctx), |d| d.snapshot()) }
+    Snap { cell: ctx.state["grid"]["active"].clone(), desk: ctx.state["desk"].clone(), chart: ctx.s.as_ref().map(|s| snapshot(s)).unwrap_or(Value::Null), files: files_now(ctx), builder: with_desk(desk_id(ctx), |d| d.snapshot()) }
 }
 
 /// Puts a snapshot back: the chart, the builder, and the files as changes (prefs.json also applied to the brokers'
@@ -422,6 +433,7 @@ pub(super) fn restore_snap(ctx: &mut Ctx, snap: &Snap) -> Value {
             ch["chart"] = json!(true);
             ch["prefs"] = json!(true);
             ch["reload"] = json!(s.symbol != sym || s.interval != iv || !s.missing_compares().is_empty());
+            ch["extras"] = json!(s.extras_request().is_some());
             if themes_after != themes_before {
                 ch["themes"] = json!(themes_after);
             }
@@ -469,6 +481,10 @@ fn apply_prefs_side_effects(ctx: &Ctx, text: &str) {
 }
 
 fn edit_step(ctx: &mut Ctx, redo: bool) -> R {
+    // A change not noted yet is the one undone.
+    if BASES.lock().is_ok_and(|b| b.contains_key(&ctx.state["desk"].to_string())) {
+        edit_noted(ctx, true);
+    }
     let snap = {
         let mut h = HISTORY.lock().map_err(|_| "Busy")?;
         let from = if redo { &mut h.redo } else { &mut h.undo };
@@ -479,7 +495,16 @@ fn edit_step(ctx: &mut Ctx, redo: bool) -> R {
     if let Ok(mut h) = HISTORY.lock() {
         if redo { h.undo.push(cur) } else { h.redo.push(cur) }
     }
+    if let Ok(mut h) = HISTORY.lock() {
+        h.last_note = 0.0; // the next change is a new step
+    }
     let ch = restore_snap(ctx, &snap);
+    if let Ok(mut b) = BASES.lock() {
+        let desk = ctx.state["desk"].to_string();
+        if b.contains_key(&desk) {
+            b.insert(desk, Snap { files: snap.files.clone(), ..snap_now(ctx) });
+        }
+    }
     if let Value::Object(o) = ch {
         ctx.changes.extend(o);
     }
@@ -492,35 +517,75 @@ fn edit_state() -> Value {
     json!({"can_undo": u, "can_redo": r})
 }
 
-/// The state an edit puts back, as `edit_snapshot` gives it ({chart, files, builder}): for a shell that notes the
-/// person's changes after they happen (`note_edit` with `before`).
-pub(super) fn edit_snapshot(ctx: &Ctx) -> Value {
-    let s = snap_now(ctx);
-    json!({"cell": s.cell, "chart": s.chart, "files": s.files, "builder": s.builder})
+/// Each window's state since its last change (by `state.desk`).
+static BASES: Mutex<std::collections::BTreeMap<String, Snap>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// Whether two states differ in something an undo puts back (scrolling and zooming are no edits).
+fn differs(a: &Snap, b: &Snap) -> bool {
+    let still = |c: &Value| {
+        let mut c = c.clone();
+        if let Some(o) = c.as_object_mut() {
+            o.remove("view");
+            o.remove("range");
+        }
+        c
+    };
+    a.files != b.files || a.builder != b.builder || still(&a.chart) != still(&b.chart)
 }
 
-/// `edit_peek` {redo?}: the grid chart the next undo or redo is for, so the shell shows it before the step.
-pub(super) fn edit_peek(redo: bool) -> Value {
-    let cell = HISTORY.lock().ok().and_then(|h| if redo { h.redo.last() } else { h.undo.last() }.map(|s| s.cell.clone())).unwrap_or(Value::Null);
-    json!({"cell": cell})
+/// `edit_base`: the state now is where the person's next change starts from (at start, after an agent's change or an
+/// undo, after a save that is no edit). `edit_changed`: something was saved; what differs from the base is a step of
+/// the history (none when another chart of the window came to the front). → {can_undo, can_redo}.
+pub(super) fn edit_noted(ctx: &Ctx, step: bool) -> Value {
+    let after = snap_now(ctx);
+    let before = BASES.lock().ok().and_then(|mut b| {
+        let was = b.insert(after.desk.to_string(), after.clone());
+        // The lists and the files are every window's: another window's next step starts from them as they are.
+        for other in b.values_mut() {
+            other.files = after.files.clone();
+        }
+        was
+    });
+    if let Some(mut b) = before.filter(|b| step && b.cell == after.cell && differs(b, &after)) {
+        // Where the chart is scrolled to stays.
+        if let Some(o) = b.chart.as_object_mut() {
+            o.remove("view");
+        }
+        let t = now();
+        if HISTORY.lock().is_ok_and(|h| t - h.last_note > 1.0) {
+            push_edit(b);
+        }
+        if let Ok(mut h) = HISTORY.lock() {
+            h.last_note = t;
+        }
+    }
+    edit_state()
 }
 
-/// `note_edit`: the shell is about to apply a change the person made, or (`before`: an `edit_snapshot` taken
-/// earlier) has just applied one and hands the state from before it.
-pub(super) fn note_edit(ctx: &mut Ctx, before: Option<&Value>) -> Value {
-    let t = now();
-    let fresh = HISTORY.lock().map(|h| t - h.last_note > 1.0).unwrap_or(false);
-    if fresh {
-        let snap = match before.filter(|b| b.is_object()) {
-            Some(b) => Snap { cell: b["cell"].clone(), chart: b["chart"].clone(), files: b["files"].clone(), builder: b["builder"].clone() },
-            None => snap_now(ctx),
-        };
-        push_edit(snap);
+/// `edit_peek` {redo?}: the window and the grid chart the next undo or redo is for, so the shell shows it before the step.
+pub(super) fn edit_peek(ctx: &Ctx, redo: bool) -> Value {
+    if ctx.s.is_some() {
+        edit_noted(ctx, true);
     }
-    if let Ok(mut h) = HISTORY.lock() {
-        h.last_note = t;
+    HISTORY.lock().ok().and_then(|h| if redo { h.redo.last() } else { h.undo.last() }.map(|s| json!({"cell": s.cell, "desk": s.desk}))).unwrap_or(Value::Null)
+}
+
+/// The files an answer's `changes` hold, by their name on disk.
+const CHANGED_FILES: [(&str, &str); 6] = [("watchlists", "watchlists.json"), ("layouts", "layouts.json"), ("portfolios", "portfolios.json"),
+    ("strategies", "strategies.json"), ("themes", "themes.json"), ("prefsFile", "prefs.json")];
+
+/// `state.writeFiles`: the core saves the changed files in the app's folder itself and answers their names (`files`),
+/// for the app to read again as after a sync.
+pub(super) fn write_files(ctx: &mut Ctx) {
+    let Some(dir) = local_dir(ctx).filter(|_| ctx.state["writeFiles"] == true) else { return };
+    let mut names = vec![];
+    for (k, name) in CHANGED_FILES {
+        if let Some(Value::String(t)) = ctx.changes.remove(k) {
+            let _ = chartizer_core::userfile::save(&dir.join(name), &t);
+            names.push(name);
+        }
     }
-    json!({"ok": true, "result": edit_state(), "mutates": false, "changes": {}})
+    ctx.changes.insert("files".into(), json!(names));
 }
 
 /// The edit history for a shell that keeps its own state (the Mac's and the iPhone's Store): the core keeps the
@@ -609,13 +674,6 @@ pub(super) fn history_op(op: &str, snap: Option<Value>) -> Result<Map<String, Va
             out.insert("restore".into(), back.unwrap_or(Value::Null));
             t.last_note = 0.0; // the next change is a new step
         }
-        // Whose state the next step puts back: its snapshot's "cell" and "window", for the shell to show it first.
-        "peek_undo" | "peek_redo" => {
-            let top = if op == "peek_redo" { t.redo.last() } else { t.undo.last() }.and_then(|k| t.snaps.get(k));
-            for k in ["cell", "window"] {
-                out.insert(k.into(), top.map(|s| s[k].clone()).unwrap_or(Value::Null));
-            }
-        }
         "agent" => {
             let tok = fresh(t, snap);
             t.agent.push(tok);
@@ -670,6 +728,9 @@ pub fn clear_history() {
         h.undo.clear();
         h.redo.clear();
         h.last_note = 0.0;
+    }
+    if let Ok(mut b) = BASES.lock() {
+        b.clear();
     }
     crate::options_call::clear();
     if let Ok(mut m) = PREFS_MEM.lock() {

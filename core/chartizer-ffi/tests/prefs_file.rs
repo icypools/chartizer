@@ -26,9 +26,29 @@ fn a_chart_takes_the_file_as_it_is() {
     assert_eq!((&r["chart.rightMargin"], &r["tf.favorites"]), (&json!(12), &json!(["D"])));
     s.command(&json!({"cmd": "readPrefs", "text": "{}"}));
     assert_eq!(s.command(&json!({"cmd": "prefs"})), fresh, "what the file doesn't have is the default again");
-    let reset = s.command(&json!({"cmd": "resetPrefs"}));
-    assert!(reset["file"].as_object().unwrap().contains_key("screener.screens"));
-    assert!(reset["file"].get("watchlist.flags").is_none(), "the watchlists' flags stay");
+}
+
+#[test]
+fn reset_to_defaults_does_what_its_question_says() {
+    use chartizer_ffi::control::run;
+    let dir = std::env::temp_dir().join(format!("chartizer-reset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("prefs.json"), r#"{"chart.rightMargin": 12, "screener.screens": ["x"], "watchlist.flags": {"SPY": "red"}}"#).unwrap();
+    let mut s = chartizer_core::session::Session::default();
+    s.command(&json!({"cmd": "readPrefs", "text": std::fs::read_to_string(dir.join("prefs.json")).unwrap()}));
+    s.command(&json!({"cmd": "addStudy", "kind": "RSI"}));
+    s.interval = chartizer_core::Interval::D1;
+    let state = json!({"localDir": dir, "writeFiles": true});
+    let r = run(Some(&mut s), &json!({"command": "reset_settings", "state": state}));
+    assert_eq!(r["changes"]["files"], json!(["prefs.json"]), "{r}");
+    assert!(s.studies.is_empty() && s.interval == chartizer_core::session::defaults::INTERVAL && s.prefs.right_margin == 6);
+    let file: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("prefs.json")).unwrap()).unwrap();
+    assert!(file.get("screener.screens").is_none() && file["watchlist.flags"]["SPY"] == "red", "the watchlists' flags stay: {file}");
+    // One step to undo, the file too.
+    run(Some(&mut s), &json!({"command": "undo_edit", "state": state}));
+    assert!(s.studies.len() == 1 && s.prefs.right_margin == 12);
+    assert!(std::fs::read_to_string(dir.join("prefs.json")).unwrap().contains("screener.screens"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -3,123 +3,46 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Chartizer;
 
-/// <summary>Undo / redo of your own changes (Store.undoUserChange on the Mac): the active chart's settings
-/// (indicators, averages, drawings, compares, scales, style), the watchlists, layouts, portfolios, strategies and
-/// settings. The core's edit history decides what
-/// is a step (changes within a second are one), what an undo or redo puts back and when a snapshot is forgotten
-/// (control's `history`); the shell hands it the state before each change and puts back what it returns. Ctrl+Z,
-/// Ctrl+Y / Ctrl+Shift+Z, and Undo / Redo at the top of the chart's menu. An AI agent's changes keep their own Undo
-/// (the notice's button and the undo tool).</summary>
+/// <summary>Undo / redo of your own changes, on the core's edit history (control/more.rs), the same one an AI agent's
+/// changes and its undo_edit / redo_edit tools use. The app says when something was saved (edit_changed) and what is no
+/// edit (edit_base); the core tells what changed, what is one step, and what an undo puts back. Ctrl+Z, Ctrl+Y /
+/// Ctrl+Shift+Z, and Undo / Redo at the top of the chart's menu.</summary>
 public sealed partial class MainWindow
 {
-    private JsonObject? lastSnap;
-    private bool restoring, canUndo, canRedo;
+    private static bool canUndo, canRedo;
+    private bool editSaved;
 
-    private static JsonObject? History(string op, JsonNode? snap)
+    private JsonNode? EditCall(string command, JsonObject? args = null)
     {
-        var args = new JsonObject { ["op"] = op };
-        if (snap != null) args["snap"] = snap.DeepClone();
-        var r = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = "history", ["args"] = args }.ToJsonString()));
-        return r?["result"] as JsonObject;
+        string raw;
+        lock (chartLock) raw = Native.Control(chart, new JsonObject { ["command"] = command, ["args"] = args ?? new JsonObject(), ["state"] = ControlState() }.ToJsonString());
+        var r = JsonNode.Parse(raw)?["result"];
+        if ((bool?)r?["can_undo"] is { } u) (canUndo, canRedo) = (u, (bool?)r["can_redo"] == true);
+        return r;
     }
 
-    private JsonObject SnapNow() => new()
-    {
-        ["settings"] = Cmd(new { cmd = "settings" })?.DeepClone() ?? new JsonObject(),
-        ["watchlists"] = watchlistJson,
-        // Whose chart settings these are (several windows share one history).
-        ["window"] = windowId,
-        ["cell"] = active,
-        // Layouts, portfolios, strategies and prefs.json, as on the Mac (the core's userFilesNow).
-        ["files"] = Call(new { fn = "swift.userFilesNow", dir = ConfigDir })?["files"]?.DeepClone(),
-    };
+    /// <summary>One of the user's files was saved: maybe a change of yours in the window in front.</summary>
+    private static void UserFileSaved() => (OpenWindows.FirstOrDefault(x => x.windowActive) ?? OpenWindows.FirstOrDefault())?.NoteEdit();
 
-    private static bool filesNoted;
-    /// <summary>One of the user's files was saved: once the current event is handled, that is a change of yours.</summary>
-    private static void UserFileSaved(string path)
-    {
-        if (filesNoted || System.IO.Path.GetFileName(path) is not ("layouts.json" or "portfolios.json" or "strategies.json" or "prefs.json")) return;
-        if ((OpenWindows.FirstOrDefault(x => x.windowActive) ?? OpenWindows.FirstOrDefault()) is not { } w) return;
-        filesNoted = true;
-        if (!w.DispatcherQueue.TryEnqueue(() => { filesNoted = false; w.NoteEdit(); })) filesNoted = false;
-    }
+    /// <summary>The state as it is now is where the next change starts from: no step.</summary>
+    private void ResetUndoBase() => EditCall("edit_base");
 
-    /// <summary>Starts from the state as it is (at start, after switching the active chart): no step.</summary>
-    private void ResetUndoBase() => lastSnap = SnapNow();
-
-    /// <summary>After a change of yours (the chart's settings or the watchlists were saved): the state before it goes
-    /// into the history.</summary>
+    /// <summary>Something was saved: once the current event is handled, what changed is a step of yours.</summary>
     private void NoteEdit()
     {
-        if (restoring) return;
-        var now = SnapNow();
-        var before = lastSnap;
-        lastSnap = now;
-        // The lists and the files are every window's: another window's next step starts from them as they are.
-        foreach (var w in OpenWindows)
-            if (w != this && w.lastSnap is { } s) { s["watchlists"] = now["watchlists"]?.DeepClone(); s["files"] = now["files"]?.DeepClone(); }
-        if (before == null || before.ToJsonString() == now.ToJsonString()) return;
-        if (History("note", before) is { } r) { canUndo = (bool?)r["can_undo"] == true; canRedo = (bool?)r["can_redo"] == true; }
+        if (editSaved) return;
+        editSaved = true;
+        if (!DispatcherQueue.TryEnqueue(() => { editSaved = false; if (OpenWindows.Contains(this)) EditCall("edit_changed"); })) editSaved = false;
     }
 
-    /// <summary>"undo" or "redo": puts back the state the history returns; compares not loaded yet are fetched.</summary>
+    /// <summary>"undo" or "redo", in the window and the chart the step is of.</summary>
     private void UndoRedo(string op)
     {
-        // A step of another open window, or of another chart of the grid: that one is shown and puts it back (and the
-        // state a redo needs is its own).
-        var of = History("peek_" + op, null);
-        var w = (string?)of?["window"] is { } wid ? OpenWindows.FirstOrDefault(x => x.windowId == wid) ?? this : this;
-        if ((int?)of?["cell"] is { } cell) w.Activate(cell);
-        var r = History(op, w.SnapNow());
-        if (r == null) return;
-        w.canUndo = canUndo = (bool?)r["can_undo"] == true;
-        w.canRedo = canRedo = (bool?)r["can_redo"] == true;
-        if (r["restore"] is JsonObject back) w.Restore(back);
-    }
-
-    private async void Restore(JsonObject back)
-    {
-        restoring = true;
-        try
-        {
-            if (back["settings"] is JsonObject st) Cmd(new JsonObject { ["cmd"] = "applySettings", ["settings"] = st.DeepClone() });
-            if ((string?)back["watchlists"] is { Length: > 0 } w && w != watchlistJson)
-            {
-                watchlistJson = w;
-                SaveWatchlist();
-                ShowWatchlist();
-                if (IsMainWindow) RefreshQuotes();
-            }
-            if (back["files"] is JsonObject files && Call(new { fn = "swift.userFilesPutBack", dir = ConfigDir, files })?["changed"] is JsonArray changed && changed.Count > 0)
-                ReloadSynced(changed.Select(n => (string?)n ?? "").ToHashSet());
-            SelectSeries(null);
-            SaveChartSettings();
-            SyncHeader();
-            RefreshDrawTools();
-            Canvas.Invalidate();
-            var h = chart;
-            var isDemo = demo;
-            await Ci.Run(() => Native.Load(chartLock, h, "", "", isDemo, "compares"));
-            LoadExtras();
-            Canvas.Invalidate();
-        }
-        finally { restoring = false; }
-        lastSnap = SnapNow();
-    }
-
-    /// <summary>Undo and Redo for the chart's menu, while there is something to undo or redo.</summary>
-    private void AddUndoItems(MenuFlyout menu)
-    {
-        if (!canUndo && !canRedo) return;
-        var u = new MenuFlyoutItem { Text = W("undo"), IsEnabled = canUndo, Icon = new SymbolIcon(Symbol.Undo) };
-        u.Click += (_, _) => UndoRedo("undo");
-        var rd = new MenuFlyoutItem { Text = W("redo"), IsEnabled = canRedo, Icon = new SymbolIcon(Symbol.Redo) };
-        rd.Click += (_, _) => UndoRedo("redo");
-        u.KeyboardAcceleratorTextOverride = "Ctrl+Z";
-        rd.KeyboardAcceleratorTextOverride = "Ctrl+Y";
-        menu.Items.Add(u);
-        menu.Items.Add(rd);
-        menu.Items.Add(new MenuFlyoutSeparator());
+        var of = (string?)EditCall("edit_peek", new JsonObject { ["redo"] = op == "redo" })?["desk"];
+        var w = OpenWindows.FirstOrDefault(x => x.windowId == of) ?? this;
+        if (w != this) w.Activate();
+        w.RunSession(op + "_edit", new JsonObject(), false);
+        ResetUndoBase();
     }
 
     /// <summary>Debug hook: CHARTIZER_UNDO=undo removes the first indicator (a change of yours) and opens the chart's

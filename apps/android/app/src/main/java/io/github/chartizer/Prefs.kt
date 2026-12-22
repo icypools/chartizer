@@ -160,14 +160,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
-                    // Out of prefs.json too, the keys the app reads itself among them (the core's list).
-                    model.ask("resetPrefs")?.optJSONObject("file")?.let { model.writeKeys(it) }
-                    model.resetSync()
-                    model.resetDataSources()
-                    model.rereadPrefs()
-                    // The scale switches are chart settings.
-                    model.afterSettingsChange()
-                    scope.launch { model.load(null, null, demo) }
+                    scope.launch { model.resetSettings(demo) }
                 }) { Text(q.optString("button"), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(w("cancel")) } },

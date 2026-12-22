@@ -13,8 +13,8 @@
 //!   the file's sync base is forgotten, so the next pass merges this device's fresh file with the folder's instead of
 //!   taking it as this device having deleted everything.
 //! - Saving writes a temporary file next to the target and renames it over, so the file is always whole; a save that
-//!   fails leaves a notice too. Each app shows the notices (`take_notices`, `userFileNotices` over the C ABI), waiting
-//!   for them off its UI thread (`wait`, `userFileWait`), which also says when a save happened (for sync).
+//!   fails leaves a notice too. Each app shows the notices (`take_notices`), waiting for them off its UI
+//!   thread with the next sync (`wait`; `syncWait` over the C ABI).
 //! - Nothing piles up: only the newest damaged copy of each file is kept (an older one goes when a new one is set
 //!   aside), and at start (the first read in a folder) set-asides older than `ASIDE_DAYS` days, by the date in their
 //!   name, are deleted, as are temporary files a crash left between write and rename (`.<name>.tmp`, untouched for a
@@ -311,7 +311,7 @@ pub fn events() -> u64 {
 
 /// Blocks until a save or a notice comes after `since` (a count `events` or an earlier `wait` gave), or `timeout`
 /// passes, and answers the count then (unchanged: nothing happened). The shells wait on it off their UI thread to show
-/// the notices and to sync a local save, instead of checking every few seconds (`userFileWait` over the C ABI).
+/// the notices and to sync a local save, instead of checking every few seconds (`syncWait` over the C ABI).
 pub fn wait(since: u64, timeout: std::time::Duration) -> u64 {
     let g = EVENTS.lock().unwrap_or_else(|e| e.into_inner());
     let (g, _) = EVENT.wait_timeout_while(g, timeout, |n| *n == since).unwrap_or_else(|e| e.into_inner());

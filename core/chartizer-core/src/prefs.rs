@@ -223,7 +223,7 @@ pub fn reset_keys() -> Value {
 /// Keys left out of the file while they are at their default.
 const DEFAULT_UNWRITTEN: [&str; 5] = ["aiControl", "chart.layers", "chart.legendFolded", "draw.railCollapsed", "watchlist.collapsed"];
 /// What the session's answers have beside the prefs themselves.
-const NOT_SAVED: [&str; 3] = ["dark", "timeZoneTitle", "file"];
+const NOT_SAVED: [&str; 2] = ["dark", "timeZoneTitle"];
 
 /// prefs.json's text with `changes` written over it (null removes a key; every other key stays).
 pub fn edit(text: &str, changes: &Value) -> String {

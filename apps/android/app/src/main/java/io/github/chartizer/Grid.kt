@@ -62,10 +62,8 @@ fun ChartModel.editWindow(op: JSONObject, note: Boolean = true): JSONObject {
     r.optString("file").takeIf { it.isNotEmpty() }?.let { writeUser(layoutsFile, it) }
     // A layout was applied: what it hides and its order are saved.
     r.optJSONObject("prefs")?.let { writeKeys(it) }
-    val was = restoring
-    restoring = was || !note
-    try { afterSettingsChange() } finally { restoring = was }
-    if (!note) lastSnap = snapNow()
+    afterSettingsChange()
+    if (!note) rebaseEdits()
     val load = r.optJSONArray("load") ?: JSONArray()
     for (i in 0 until load.length()) MainScope().launch { loadCell(load.getInt(i)) }
     if (r.has("prefs")) loadExtrasLater()

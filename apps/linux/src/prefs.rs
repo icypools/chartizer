@@ -247,14 +247,10 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
 
 /// Reset to Defaults, once the person said yes.
 fn reset_all(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
-    let v = state.borrow_mut().s.command(&json!({"cmd":"resetPrefs"}));
-    write_keys(&v["file"]);
+    crate::control::run_session(state, ui, json!({"command": "reset_settings"}), false);
     crate::control::set_enabled(false);
-    crate::sync::reset();
-    crate::sources::reset();
-    reread(state, ui);
-    // The scale switches are chart settings: saved with chart.json.
-    crate::settings::save(state);
+    let _ = crate::grid::run(state, ui, json!({"op": "defaults"}));
+    crate::zoom::forget();
     let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
     glib::idle_add_local_once(move || fill(&d, &state, &ui));
 }

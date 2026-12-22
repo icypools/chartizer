@@ -221,8 +221,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Reset to defaults: the shipped order, every broker off (connections are kept).</summary>
-    private void ResetDataSources() => BrokerCall(new JsonObject { ["fn"] = "brokerResetOrder" });
-
     /// <summary>The Settings dialog's way in: closes it, then opens Data sources (one dialog at a time).</summary>
     private void AddDataSourcesEntry(StackPanel panel)
     {

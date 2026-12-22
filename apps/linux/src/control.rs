@@ -297,8 +297,8 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
 pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool) -> Value {
     // An undo or redo of another chart of the grid: that one is shown, and puts it back.
     if let Some(redo) = match q["command"].as_str() { Some("undo_edit") => Some(false), Some("redo_edit") => Some(true), _ => None } {
-        let of = control::run(None, &json!({"command": "edit_peek", "args": {"redo": redo}}));
-        if let Some(i) = of["result"]["cell"].as_u64() {
+        let of = crate::undo::call(state, "edit_peek", json!({"redo": redo}));
+        if let Some(i) = of["cell"].as_u64().filter(|_| of["desk"] == crate::windows::key(state).to_string().as_str()) {
             crate::grid::activate(state, ui, i as usize);
         }
     }

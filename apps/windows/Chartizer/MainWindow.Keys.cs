@@ -10,10 +10,15 @@ namespace Chartizer;
 /// symbol search with it. Text fields keep their own keys.</summary>
 public sealed partial class MainWindow
 {
+    private static readonly Lazy<List<JsonNode>> ShortcutItems = new(() =>
+        (Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray()).SelectMany(g => g!["items"]!.AsArray()).Select(i => i!).ToList());
+
+    /// <summary>A shortcut as a menu shows it ("Ctrl+N").</summary>
+    private static string KeyText(string id) => (string?)ShortcutItems.Value.FirstOrDefault(i => (string?)i["id"] == id)?["text"] ?? "";
+
     /// <summary>The core's shortcut for each combination with Ctrl ("mod+shift+k").</summary>
     private static readonly Lazy<Dictionary<string, string>> Shortcuts = new(() =>
-        (Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray())
-            .SelectMany(g => g!["items"]!.AsArray())
+        ShortcutItems.Value
             .SelectMany(i => i!["keys"]!.AsArray().Select(k => ((string)k!, (string)i["id"]!)))
             .ToDictionary(x => x.Item1, x => x.Item2));
 

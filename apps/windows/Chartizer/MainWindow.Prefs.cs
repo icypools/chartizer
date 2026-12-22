@@ -314,16 +314,12 @@ public sealed partial class MainWindow
                 PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = W("cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
             };
             if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
-            var reset = Cmd(new { cmd = "resetPrefs" })!;
-            // Out of prefs.json too, the keys the app reads itself among them (the core's list).
-            if (reset["file"] is JsonObject file) WriteKeys(file);
-            SetAIControl(false);
-            ResetSync();
-            ResetDataSources();
-            RereadPrefs();
-            // The scale switches are chart settings.
+            RunSession("reset_settings", new JsonObject(), false);
+            zoomWidths = zoomNoted = new JsonObject();
             SaveChartSettings();
-            Load(null, null);
+            zoomNoted = null;
+            SetAIControl(false);
+            EditWindow(new JsonObject { ["op"] = "defaults" });
         }
     }
 }

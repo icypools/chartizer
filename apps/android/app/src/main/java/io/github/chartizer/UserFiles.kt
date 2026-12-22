@@ -5,8 +5,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
@@ -30,28 +28,14 @@ fun readUser(f: File): String? {
 /** Saves the file whole; a failure is told through the notices. */
 fun writeUser(f: File, text: String) {
     call(JSONObject().put("fn", "swift.userFileSave").put("path", f.path).put("text", text))
-    if (f.name in setOf("layouts.json", "portfolios.json", "strategies.json", "prefs.json")) userFileSaved?.invoke()
+    userFileSaved?.invoke()
 }
 
-/** Set by the app: one of the files an undo puts back was saved (Undo.kt notes it as a change of yours). */
+/** Set by the app: a file was saved (Undo.kt notes what changed as a change of yours). */
 var userFileSaved: (() -> Unit)? = null
 
-/** The notices not yet closed (a damaged file moved aside, a save that failed), as `userFileWait` takes them. */
+/** The notices not yet closed (a damaged file moved aside, a save that failed), as the core's "syncWait" brings them. */
 val fileNotices = mutableStateOf(listOf<String>())
-
-/** Waits off the main thread up to `ms` for a save or a notice after `since` (null: answers at once) and answers the
- *  core's count then (unchanged: nothing happened); the notices it takes go to [fileNotices]. Sync.kt's watcher calls
- *  it in a loop, so nothing runs while nothing is saved. */
-suspend fun userFileWait(since: Long?, ms: Long): Long {
-    val r = withContext(Dispatchers.IO) {
-        val req = JSONObject().put("fn", "swift.userFileWait").put("ms", ms)
-        if (since != null) req.put("since", since)
-        callJson(req)
-    }
-    val a = r?.optJSONArray("notices")
-    if (a != null && a.length() > 0) fileNotices.value = fileNotices.value + List(a.length()) { a.getString(it) }
-    return r?.optLong("events", since ?: 0L) ?: (since ?: 0L)
-}
 
 /** Shows the notices (a damaged file moved aside, a save that failed) in a dialog. */
 @Composable

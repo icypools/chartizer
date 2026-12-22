@@ -20,10 +20,10 @@ public sealed partial class MainWindow
     private static void WriteUser(string path, string text)
     {
         Call(new { fn = "swift.userFileSave", path, text });
-        UserFileSaved(path);
+        UserFileSaved();
     }
 
-    /// <summary>Shows the notices (a damaged file moved aside, a save that failed; userFileWait takes them) in a bar that
+    /// <summary>Shows the notices (a damaged file moved aside, a save that failed; syncWait brings them) in a bar that
     /// stays until closed.</summary>
     private void ShowFileNotices(List<string> notices)
     {

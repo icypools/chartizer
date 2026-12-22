@@ -24,12 +24,15 @@ enum UserFile {
     }
 
     /// What happened to the user's files since the last call (a damaged file moved aside, a save that failed).
-    static func notices() -> [String] {
-        RustCore.call("userFileNotices", [:])?["notices"] as? [String] ?? []
+    /// Waits for them on a thread of its own (the core's `syncWait`, which also answers when a sync is due: none then).
+    static func notices() async -> [String] {
+        await withCheckedContinuation { c in
+            DispatchQueue.global(qos: .utility).async { c.resume(returning: RustCore.call("syncWait", [:])?["notices"] as? [String] ?? []) }
+        }
     }
 }
 
-/// Shows `UserFile.notices` as they come (checked every two seconds while the app is in front, else when it comes back), in a banner over the top of the window that
+/// Shows `UserFile.notices` as they come, in a banner over the top of the window that
 /// stays until closed. A banner rather than an alert: nothing is presented (no presentation modifier on the root
 /// view, whose menus and sheets stay as they were) until there is something to say.
 struct UserFileNotices: ViewModifier {
@@ -39,9 +42,7 @@ struct UserFileNotices: ViewModifier {
         content
             .task {
                 while !Task.isCancelled {
-                    let n = UserFile.notices()
-                    if !n.isEmpty { shown += n }
-                    await Platform.pause(active: 2, inactive: 120)
+                    shown += await UserFile.notices()
                 }
             }
             .overlay(alignment: .top) {
