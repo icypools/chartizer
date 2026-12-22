@@ -31,6 +31,8 @@ pub fn apply_all(state: &Shared, v: &Value) {
         if let Some(f) = ui.refresh_tools.borrow().as_ref() {
             f();
         }
+        // Extended hours.
+        crate::scale::refresh(&s, &ui);
         ui.area.queue_draw();
     }
 }

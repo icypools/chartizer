@@ -124,7 +124,9 @@ suspend fun ChartModel.runSync(ctx: Context) = withContext(NonCancellable) {
                 val remote = JSONObject()
                 for (n in names) {
                     val e = files[n]
-                    remote.put(n, JSONObject().put("text", e?.let { pf.read(it.first) } ?: JSONObject.NULL).put("modified", e?.second ?: 0L))
+                    val text = e?.let { runCatching { pf.read(it.first) }.getOrNull() }
+                    // There, but not to be read now: left alone, not taken for missing.
+                    remote.put(n, JSONObject().put("text", text ?: JSONObject.NULL).put("modified", e?.second ?: 0L).put("unread", e != null && text == null))
                 }
                 val res = syncCall(JSONObject().put("fn", "syncNow").put("remote", remote).put("fileOnly", pf.fileOnly))
                 val writes = res.optJSONObject("writeRemote") ?: JSONObject()

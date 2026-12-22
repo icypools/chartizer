@@ -1,5 +1,7 @@
 package io.github.chartizer
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 // Undo / redo of your own changes, on the core's edit history (control/more.rs). The app says when something was saved
@@ -29,13 +31,13 @@ fun ChartModel.noteEdit() {
 }
 
 /** "undo" or "redo", on the chart of the grid the step is of. */
-suspend fun ChartModel.undoRedo(op: String, demo: Boolean) {
+suspend fun ChartModel.undoRedo(op: String, demo: Boolean) = withContext(NonCancellable) {
     edit("edit_peek", op == "redo")?.optJSONObject("result")?.let { if (!it.isNull("cell")) activate(it.optInt("cell")) }
     takeChanges(edit("${op}_edit"), demo)
 }
 
 /** Settings' Reset to Defaults, once you said yes (the core's reset_settings, one step to undo). */
-suspend fun ChartModel.resetSettings(demo: Boolean) {
+suspend fun ChartModel.resetSettings(demo: Boolean) = withContext(NonCancellable) {
     zoom = JSONObject()
     takeChanges(edit("reset_settings"), demo)
     editWindow(JSONObject().put("op", "defaults"), note = false)

@@ -638,11 +638,25 @@ impl OptionsDesk {
             "spot": self.spot, "daysForward": self.days_forward, "ivShift": self.iv_shift, "defaultIV": self.default_iv})
     }
 
-    /// Puts a snapshot back (its symbol's chain is loaded again if it is another).
+    /// Whether two snapshots differ in the strategy itself: the payoff's zoom and the prices are no edits.
+    pub fn edited(a: &Value, b: &Value) -> bool {
+        let bare = |v: &Value| {
+            let mut v = v.clone();
+            v.as_object_mut().map(|o| (o.remove("spot"), o.remove("defaultIV")));
+            v.get_mut("strategy").and_then(Value::as_object_mut).map(|s| s.remove("view"));
+            v
+        };
+        a != b && bare(a) != bare(b)
+    }
+
+    /// Puts a snapshot back (its symbol's chain is loaded again if it is another). One from before any symbol leaves the
+    /// one there is, without legs.
     pub fn restore(&mut self, v: &Value) {
-        let s = strategy_from_value(&v["strategy"]);
+        let mut s = strategy_from_value(&v["strategy"]);
         if s.symbol.is_empty() {
-            self.set_symbol("");
+            s.symbol = self.strategy.symbol.clone();
+        }
+        if s.symbol.is_empty() {
             return;
         }
         if !self.strategy.symbol.eq_ignore_ascii_case(&s.symbol) {

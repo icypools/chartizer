@@ -1,5 +1,7 @@
 package io.github.chartizer
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.MainScope
 import android.os.Build
 import android.os.Bundle
@@ -201,9 +203,11 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** Counts the symbols and timeframes picked. */
     private var picks = 0
 
-    suspend fun load(symbol: String?, iv: String?, demo: Boolean) {
-        try { loadActive(symbol, iv, demo) } catch (e: kotlinx.coroutines.CancellationException) { loading = false; throw e }
+    /** To the end also when the screen that asked has gone. */
+    suspend fun load(symbol: String?, iv: String?, demo: Boolean) = withContext(NonCancellable) {
+        loadActive(symbol, iv, demo)
         if (reloadMissed && !loading && !demo) MainScope().launch { reloadIfStale() }
+        Unit
     }
 
     private suspend fun loadActive(symbol: String?, iv: String?, demo: Boolean) {

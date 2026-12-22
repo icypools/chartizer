@@ -61,7 +61,8 @@ final class OptionsDesk {
         a["op"] = op
         if chain != nil, let t = page.string("table") { a["have"] = t }
         guard var r = RustCore.call("optionsDo", a) else { return }
-        if r["was"] != nil || r["prefs"] is [String: Any] || r["strategies"] is String { store?.noteUserChange(strategy: r["was"]) }
+        // (Opening and closing save the window's own state: no edits.)
+        if r["was"] != nil || !["", "open", "close"].contains(op) && (r["prefs"] is [String: Any] || r["strategies"] is String) { store?.noteUserChange(strategy: r["was"]) }
         if let p = r["prefs"] as? [String: Any] {
             for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
             strategyWidth = LocalPrefs.shared.double("options.strategyWidth")

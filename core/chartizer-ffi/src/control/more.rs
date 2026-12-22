@@ -404,9 +404,7 @@ pub(super) fn restore_snap(ctx: &mut Ctx, snap: &Snap) -> Value {
         ch["window"] = snap.window.clone();
     }
     let id = desk_id(ctx);
-    // (A step from before the builder was opened has none.)
-    let opened = snap.builder["strategy"]["symbol"].as_str().is_some_and(|s| !s.is_empty());
-    if opened && with_desk(id, |d| d.snapshot()) != snap.builder {
+    if with_desk(id, |d| d.snapshot()) != snap.builder {
         with_desk(id, |d| d.restore(&snap.builder));
         ch["options"] = json!(true);
     }
@@ -503,7 +501,18 @@ fn differs(a: &Snap, b: &Snap) -> bool {
         }
         c
     };
-    a.files != b.files || a.builder != b.builder || still(&a.chart) != still(&b.chart)
+    // (A saved strategy keeps its payoff's zoom.)
+    let files = |f: &Value| {
+        let mut f = f.clone();
+        if let Some(mut l) = f["strategies"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+            l.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut).for_each(|s| {
+                s.remove("view");
+            });
+            f["strategies"] = l;
+        }
+        f
+    };
+    (a.files != b.files && files(&a.files) != files(&b.files)) || chartizer_core::options_desk::OptionsDesk::edited(&a.builder, &b.builder) || still(&a.chart) != still(&b.chart)
 }
 
 /// `edit_base`: the state now is where the person's next change starts from (at start, after an agent's change or an
@@ -519,7 +528,13 @@ pub(super) fn edit_noted(ctx: &Ctx, step: bool) -> Value {
         }
         was
     });
-    let window = chartizer_core::window::before_layout();
+    let mut window = chartizer_core::window::before_layout();
+    if let (false, Some(s)) = (step, HISTORY.lock().ok().as_mut().and_then(|h| h.undo.last_mut())) {
+        // An agent's layout, whose step is there already.
+        if window.is_some() && s.window.is_null() && s.desk == after.desk {
+            s.window = window.take().unwrap_or(Value::Null);
+        }
+    }
     if let Some(mut b) = before.filter(|b| step && (window.is_some() || b.cell == after.cell && differs(b, &after))) {
         b.window = window.unwrap_or(Value::Null);
         // Where the chart is scrolled to stays.
@@ -565,12 +580,14 @@ fn text_takes(v: &mut Value, (name, from, now): &(&'static str, Option<String>, 
     // No file in the step: without one here either, all of it is the sync's; else what was made here since goes.
     let empty = if from.as_deref().is_none_or(none) {
         None
+    } else if *name == "layouts.json" {
+        whole_file("layouts", &json!("")).as_str().map(String::from)
     } else {
-        Some(if now.trim_start().starts_with('[') { "[]" } else { "{}" })
+        Some(if now.trim_start().starts_with('[') { "[]" } else { "{}" }.to_string())
     };
     let took = match empty {
         None if none(t) => Some(now.clone()),
-        Some(e) if none(t) => chartizer_core::sync::rebased(name, from.as_deref(), now, e),
+        Some(e) if none(t) => chartizer_core::sync::rebased(name, from.as_deref(), now, &e),
         _ => chartizer_core::sync::rebased(name, from.as_deref(), now, t),
     };
     if let Some(t) = took {
@@ -627,7 +644,7 @@ fn snap_takes(s: &mut Snap, f: &(&'static str, Option<String>, String)) {
     match f.0 {
         "themes.json" if s.chart.is_object() => text_takes(&mut s.chart["themes"], f),
         "settings.json" if s.chart["settings"].is_object() => keys_take(&mut s.chart["settings"], &[("drawings", "drawings")], f),
-        "prefs.json" => {
+        "prefs.json" if s.chart["prefs"].is_object() => {
             let keys: Vec<String> = s.chart["prefs"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
             keys_take(&mut s.chart["prefs"], &keys.iter().map(|k| (k.as_str(), k.as_str())).collect::<Vec<_>>(), f);
         }
@@ -1898,6 +1915,12 @@ mod synced_tests {
         for k in ["portfolios", "strategies"] {
             assert_eq!(serde_json::from_str::<Value>(s.files[k].as_str().unwrap()).unwrap(), serde_json::from_str::<Value>(two).unwrap(), "{k}");
         }
+
+        let layouts = |ids: &[&str]| json!({"layouts": ids.iter().map(|i| json!({"id": i, "name": i})).collect::<Vec<_>>()}).to_string();
+        let mut s = Snap { files: json!({"layouts": ""}), ..s };
+        snap_takes(&mut s, &("layouts.json", Some(layouts(&["A"])), layouts(&["A", "B"])));
+        let v: Value = serde_json::from_str(s.files["layouts"].as_str().unwrap()).unwrap();
+        assert_eq!(v["layouts"].as_array().unwrap().iter().map(|l| l["id"].clone()).collect::<Vec<_>>(), ["B"]);
 
         let mut m = json!({"chart": "{\"prefs\":{}}", "shell": {"watchlists": [{"id": "A", "name": "Tech", "symbols": ["AAPL"]}], "flags": {"AAPL": "red"}}});
         shell_takes(&mut m, &f);

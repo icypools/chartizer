@@ -32,6 +32,7 @@ public sealed partial class MainWindow
         {
             w.EachChart(new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = prefs.DeepClone() });
             w.RefreshDrawTools();     // the magnet's button
+            w.SyncScaleButtons();     // extended hours
             w.Canvas.Invalidate();
         }
     }

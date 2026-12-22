@@ -259,6 +259,12 @@ fn ported_commands() {
     assert_eq!(r["changes"]["window"], before, "{r}");
     now["window"] = before;
     assert_eq!(go(&mut s, &now, "redo_edit", json!({}))["changes"]["window"], after);
+    // An agent's, applied by the app after the command made its step.
+    s.prefs.right_margin = 20;
+    edit(&mut s, &state, "edit_changed");
+    win.run(&mut cells, &json!({"op": "layout", "layout": chart("AMD")})).unwrap();
+    edit(&mut s, &state, "edit_base");
+    assert_eq!(go(&mut s, &now, "undo_edit", json!({}))["changes"]["window"], after);
     edit(&mut s, &state, "edit_base");
     // Undoing a visual-order change puts the live chart's order back too (it lives in prefs.json).
     let v = go(&mut s, &state, "set_visual_order", json!({"item": "volume", "move": "front"}));

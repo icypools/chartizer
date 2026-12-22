@@ -74,10 +74,10 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
             let (was, extra, is) = with_desk(id, |d| (d.snapshot(), d.act(v, now(), chartizer_core::watchlist::new_id), d.snapshot()));
             let mut out = with_desk(id, |d| d.view(v["have"].as_str(), now()));
             // The strategy as it was, when this changed it: a step to undo.
-            if matches!(v["op"].as_str(), Some("open" | "close") | None) {
-                crate::control::builder_moved(id, &was, &is);
-            } else if was != is {
+            if !matches!(v["op"].as_str(), Some("open" | "close") | None) && OptionsDesk::edited(&was, &is) {
                 out["was"] = was;
+            } else {
+                crate::control::builder_moved(id, &was, &is);
             }
             for (k, x) in extra {
                 out[k] = x;

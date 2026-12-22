@@ -321,6 +321,7 @@ public sealed partial class MainWindow : Window
         var part = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (part.Stale) return;
+        ShowLoadError(h, part);
         var at = cells.IndexOf(h);
         RestoreZoom(at);
         // Linked charts follow the one that changed, which may no longer be the active one; a later pick in the window wins.
@@ -333,7 +334,6 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (token != loadToken) return;
-        ShowLoadError(h, part);
         if (part.Error != null && screenshot != null) await Ci.Run(() => Native.Load(chartLock, h, "", "", true));
         ShowLegend();
         SyncTypeBox();
