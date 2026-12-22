@@ -38,14 +38,15 @@ final class Store {
     var selectedSymbol: String? {
         didSet {
             guard oldValue != selectedSymbol, loaded else { return }
-            scheduleUISave(); Task { await loadBars() }
+            scheduleUISave(); Task { await loadBars(); wakeRefresh() }
             if let s = selectedSymbol { syncSymbolToGrid(s) }
+            showLive()
         }
     }
     var interval: Interval = Defaults.interval {
         didSet {
             guard oldValue != interval, loaded else { return }
-            scheduleUISave(); Task { await loadBars() }
+            scheduleUISave(); Task { await loadBars(); wakeRefresh() }
             syncIntervalToGrid(interval)
         }
     }
@@ -575,6 +576,7 @@ final class Store {
         willSet { noteUserChange() }
         didSet {
             guard oldValue != compareSymbols else { return }
+            if loaded { showLive() }
             scheduleUISave()
             // Back to the $ axis once the last compare is removed (comparing switched it to %).
             // Only undoes the switch the compare made: if the user had chosen %, it stays.
@@ -1073,7 +1075,7 @@ final class Store {
         collapsedSections = Set(next)
         LocalPrefs.shared.set(Array(collapsedSections), forKey: "watchlist.collapsed")
         // An expanded section's rows are asked for now.
-        wakeRefresh()
+        showLive()
     }
 
     /// Symbol / Last / Chg% column widths.

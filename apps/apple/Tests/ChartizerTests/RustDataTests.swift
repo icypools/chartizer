@@ -188,4 +188,19 @@ extension RustDataTests {
         let day = try XCTUnwrap(b.first { abs($0.time.timeIntervalSince1970 - 1587355200) < 86_400 })
         XCTAssertGreaterThan(day.close, 0)
     }
+
+    /// Bitcoin's trades arrive through the app's websockets: several prices within seconds, and the size traded grows.
+    @MainActor func testLiveStream() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["CHARTIZER_LIVE"] == "1")
+        let s = "COINBASE:BTCUSD"
+        var prices: Set<Double> = [], traded = 0.0
+        LiveStream.show([s], charts: [s], active: true, visible: true) { a in
+            if let q = a.quotes[s] { prices.insert(q.price) }
+            traded = max(traded, a.charts[s] ?? 0)
+        }
+        for _ in 0..<40 where prices.count < 3 || traded == 0 { try await Task.sleep(for: .milliseconds(500)) }
+        LiveStream.show([], charts: [], active: true, visible: false) { _ in }
+        XCTAssertGreaterThanOrEqual(prices.count, 3)
+        XCTAssertGreaterThan(traded, 0)
+    }
 }
