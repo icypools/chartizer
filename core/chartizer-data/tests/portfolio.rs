@@ -121,7 +121,7 @@ fn daily_longer_and_intraday_agree() {
     assert!(checked > 30);
     // A change to the portfolio is a new series.
     let mut g = f.clone();
-    g.apply(&json!({"op": "set", "id": p.id, "startValue": 20000})).unwrap();
+    g.portfolios[0].start_value = 20_000.0;
     assert!(portfolio::result(&g.portfolios[0]).is_none());
     assert_eq!(portfolio::series(&g.portfolios[0], Interval::D1, &leaf).unwrap().bars[0].open, 20_000.0);
 }
