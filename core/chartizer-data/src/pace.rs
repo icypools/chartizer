@@ -120,6 +120,12 @@ pub fn is_open(symbol: &str, now: f64) -> bool {
     leaves.iter().any(|s| t.get(s).and_then(|e| e.hours.as_ref()).is_none_or(|h| h.periods.is_empty() || h.open_at(now)))
 }
 
+/// Seconds until an intraday chart's bars are loaded again, `age` seconds after its last load: a minute, so new candles,
+/// volumes and corrections come in; 0 when due. None: a daily or longer chart, or a closed market.
+pub fn bars_due(symbol: &str, interval: chartizer_core::Interval, age: f64, now: f64) -> Option<f64> {
+    (interval.is_intraday() && is_open(symbol, now)).then(|| (60.0 - age).max(0.0))
+}
+
 /// Whether `now` is inside the symbol's regular session by its noted periods (false when unknown).
 pub fn in_regular(symbol: &str, now: f64) -> bool {
     table().lock().ok().and_then(|t| t.get(symbol).and_then(|e| e.hours.as_ref().map(|h| h.in_regular(now)))).unwrap_or(false)

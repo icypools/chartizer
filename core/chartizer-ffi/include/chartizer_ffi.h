@@ -35,6 +35,7 @@ void cz_chart_zoom(CzChart *h, double factor);
 void cz_chart_reset_view(CzChart *h);
 void cz_chart_hover(CzChart *h, double x, double y);
 char *cz_chart_command(CzChart *h, const char *json);
+double cz_grid_sync(CzChart *const *charts, size_t n, size_t active, int crosshair, int time);
 char *cz_chart_render(CzChart *h, double width, double height);
 
 /* AI control commands on a chart (h may be NULL for data commands). */

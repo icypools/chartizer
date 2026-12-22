@@ -218,8 +218,10 @@ fn reset_all(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
         {
             let v = state.borrow_mut().s.command(&json!({"cmd":"resetPrefs"}));
             apply_all(&state, &v);
-            // The saved indicator defaults go too (IndicatorDefaults.clearAll).
-            set_study_defaults(&state, &Value::Null);
+            // The prefs.json keys the app keeps itself go too (the core's list).
+            set_file_prefs(&state, &v["file"]);
+            crate::draw_tools::set_folded(false);
+            crate::fill_list(&state, &ui);
             crate::control::set_enabled(false);
             crate::sync::reset();
             crate::sources::reset();
@@ -277,9 +279,13 @@ fn core_row(r: &Value, p: &Value, choices: &Value, dialog: &adw::PreferencesDial
         }
         "stepper" => {
             let row = adw::SpinRow::with_range(r["min"].as_f64().unwrap_or(0.0), r["max"].as_f64().unwrap_or(50.0), 1.0);
-            row.set_title(label);
+            // "Right Margin: 6 bars", the core's text, as on the Mac.
+            let text = |r: &Value, v: f64| chartizer_core::settings_ui::stepper_label(r, v as i64);
             row.set_subtitle(help);
             row.set_value(p[&key].as_f64().unwrap_or(6.0));
+            row.set_title(&text(r, row.value()));
+            let r = r.clone();
+            row.connect_value_notify(move |w| w.set_title(&text(&r, w.value())));
             row.connect_value_notify(move |w| set(&state, &ui, json!({ key.as_str(): w.value() })));
             row.upcast()
         }

@@ -114,6 +114,8 @@ run_windows() {
 run_android() {
   local o=$OUT/android; rm -rf "$o"; mkdir -p "$o"
   local sdk=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+  # Homebrew's command-line tools, when Android Studio's SDK isn't there.
+  [[ -x $sdk/emulator/emulator || -n ${ANDROID_HOME:-} ]] || sdk=/opt/homebrew/share/android-commandlinetools
   if [[ ! -x $sdk/emulator/emulator || ! -x $sdk/platform-tools/adb ]]; then
     result "android: SKIPPED (no Android SDK with an emulator in $sdk; CI's android.yml still covers it)"; return 0
   fi

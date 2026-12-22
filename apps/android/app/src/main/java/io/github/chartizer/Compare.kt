@@ -21,6 +21,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+private val moveColors: JSONObject by lazy { call(JSONObject().put("fn", "moveColors"))?.let { JSONObject(it) } ?: JSONObject() }
+
+/** A move's green or red, the core's (format.rs `move_colors`); `flat` when it is neither. */
+fun moveColor(dir: Int, flat: Color = Color.Gray): Color =
+    if (dir > 0) hexColor(moveColors.optString("up")) else if (dir < 0) hexColor(moveColors.optString("down")) else flat
+
 fun hexColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex.take(7))) }.getOrDefault(Color.Gray)
 
 /** The core's text: the change over the bars in view (the axis tag's number), "loading…" or "unavailable". */
@@ -32,7 +38,7 @@ fun ChartModel.addCompare(sym: String, demo: Boolean, scope: kotlinx.coroutines.
     if (!r.optBoolean("added")) return false
     afterSettingsChange()
     scope.launch {
-        Ci.io { lock.withLock { Core.take(Core.lib.cz_chart_command(handle, JSONObject().put("cmd", "loadCompares").put("demo", demo).toString())) } }
+        Ci.io { loadChart(handle, "", "", demo, "compares") }
         afterSettingsChange()
     }
     return true
@@ -72,7 +78,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { submit() }) { Text("Add") } },
+        confirmButton = { TextButton(onClick = { submit() }) { Text(w("add")) } },
         dismissButton = {
             TextButton(onClick = { model.cmd("clearCompares"); model.afterSettingsChange() }) { Text(w("removeAll")) }
         },

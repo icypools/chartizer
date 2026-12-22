@@ -110,6 +110,11 @@ impl ExtrasRequest {
     }
 }
 
+/// How long finer bars stay fresh.
+fn fine_secs(iv: Interval) -> f64 {
+    if iv.is_intraday() { 120.0 } else { 3600.0 }
+}
+
 /// What came back for an `ExtrasRequest` (`Session::set_extras`).
 #[derive(Clone, Debug)]
 pub struct Extras {
@@ -190,6 +195,8 @@ pub struct Session {
     /// When each finer timeframe and each venue sum was last asked for (also when nothing came back).
     pub(crate) fine_at: HashMap<Interval, f64>,
     pub(crate) net_volume_at: HashMap<String, f64>,
+    /// A load under way: the chart's symbol and timeframe when it began, and the ones it brings (`wanted`).
+    wants: Option<(String, Interval, String, Interval)>,
     /// The first bar in view the visible-range VWAPs were last computed from.
     pub(crate) vwap_from: Option<usize>,
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
@@ -266,6 +273,7 @@ impl Session {
             extras_for: String::new(),
             fine_at: HashMap::new(),
             net_volume_at: HashMap::new(),
+            wants: None,
             vwap_from: None,
             net_volume: HashMap::new(),
             scale_drag: None,
@@ -529,7 +537,7 @@ impl Session {
         // Newer bars for the chart already shown (same symbol and timeframe) keep its view: the candle width, the
         // right edge's place counted from the latest bar, the hand-set price range. A new symbol or timeframe opens at
         // home.
-        let key = self.extras_key();
+        let key = format!("{}|{}", self.symbol, self.interval.name());
         if self.bars_for == key {
             let n = self.chart.bars.len();
             self.chart.right_offset = crate::viewport::clamp_offset(self.chart.right_offset, self.chart.visible_count, n);
@@ -860,8 +868,22 @@ impl Session {
         id
     }
 
+    /// What a line on the chart is called wherever it is named: "8 MAs" (one: its own label), an average's label,
+    /// "Volume", an indicator's name, "Compare QQQ".
+    pub fn series_title(&self, key: &str) -> String {
+        match key.strip_prefix("ma:") {
+            Some(id) => self.averages.iter().find(|a| a.id == id).map(|a| a.label()).unwrap_or_else(|| crate::words::w("movingAverage").into()),
+            None if key == "ma" => match &self.averages[..] {
+                [one] => one.label(),
+                all => format!("{} MAs", all.len()),
+            },
+            None => crate::layers::title(key, &self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect::<Vec<_>>()),
+        }
+    }
+
     pub fn remove_study(&mut self, id: &str) {
         self.studies.retain(|s| s.id != id);
+        self.prefs.hidden.retain(|k| k.strip_prefix("st:") != Some(id));
         self.recompute();
     }
 
@@ -1227,7 +1249,10 @@ impl Session {
                 // The scale switches go back too (Store.resetToDefaults: log, %, invert off; auto on).
                 self.chart.options = crate::chart::ChartOptions { auto_scale: true, ..Default::default() };
                 self.percent_from_compare = false;
-                self.prefs_view()
+                // `file`: the prefs.json keys the shell keeps itself, to remove as well.
+                let mut p = self.prefs_view();
+                p["file"] = crate::prefs::RESET_FILE_KEYS.iter().map(|k| (k.to_string(), Value::Null)).collect::<serde_json::Map<_, _>>().into();
+                p
             }
             "choices" => self.choices(v),
             // The chart symbol's live quote (`{"symbol"?,"quote": {price, time, ext, extTime, session} | null}`) and
@@ -1462,11 +1487,14 @@ impl Session {
                 let mut prefs = false;
                 let removed = if let Some(id) = k.strip_prefix("st:") {
                     let had = self.studies.iter().any(|r| r.id == id);
+                    prefs = self.prefs.is_hidden(&k);
                     self.remove_study(id);
                     had
                 } else if let Some(id) = k.strip_prefix("ma:") {
                     let n = self.averages.len();
                     self.averages.retain(|m| m.id != id);
+                    prefs = self.prefs.is_hidden(&k);
+                    self.prefs.hidden.retain(|h| *h != k);
                     self.recompute();
                     n != self.averages.len()
                 } else if let Some(sym) = k.strip_prefix("cmp:") {
@@ -1501,14 +1529,9 @@ impl Session {
                 let drawing = self.chart.selected.is_some();
                 let target = if drawing { "drawings".to_string() } else { hit.clone().map(|k| if k.starts_with("ma:") { "ma".into() } else { k }).unwrap_or_else(|| "price".into()) };
                 let remove = hit.as_ref().filter(|k| k.starts_with("cmp:") || k.starts_with("st:") || k.starts_with("ma:") || *k == "volume").map(|k| {
-                    let title = if k == "volume" {
-                        "Volume".to_string()
-                    } else if let Some(id) = k.strip_prefix("st:") {
-                        self.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.short().to_string()).unwrap_or_default()
-                    } else if let Some(id) = k.strip_prefix("ma:") {
-                        self.averages.iter().find(|m| m.id == id).map(|m| format!("{} {}", m.kind.name(), m.length)).unwrap_or_else(|| "Moving Average".into())
-                    } else {
-                        format!("Compare {}", &k[4..])
+                    let title = match k.strip_prefix("st:") {
+                        Some(id) => self.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.short().to_string()).unwrap_or_default(),
+                        None => self.series_title(k),
                     };
                     json!({"key": k, "title": title})
                 });
@@ -1546,7 +1569,7 @@ impl Session {
                     .iter()
                     .rev()
                     .map(|k| {
-                        let title = if k == "ma" { format!("{} MAs", self.averages.len()) } else { lay::title(k, &studies) };
+                        let title = self.series_title(k);
                         let moves: serde_json::Map<String, Value> = lay::MOVES.iter().map(|m| (m.to_string(), json!(lay::moved(&self.prefs.layers, k, m, &present, &studies).is_some()))).collect();
                         json!({"key": k, "title": title, "moves": moves})
                     })
@@ -1555,16 +1578,8 @@ impl Session {
             }
             // What a selected line is called ("8 MAs", an average's own label, "Volume", an indicator, a compared symbol).
             "seriesTitle" => {
-                use crate::layers as lay;
                 let k = v["key"].as_str().unwrap_or("");
-                let studies: Vec<lay::LayerStudy> = self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect();
-                let title = match k.strip_prefix("ma:") {
-                    Some(id) => self.averages.iter().find(|a| a.id == id).map(|a| a.label()).unwrap_or_else(|| crate::words::w("movingAverage").into()),
-                    None if k == "ma" => format!("{} MAs", self.averages.len()),
-                    None if k.starts_with("cmp:") => crate::symbols::display(&k[4..]),
-                    None => lay::title(k, &studies),
-                };
-                json!({"title": title})
+                json!({"title": if k.starts_with("cmp:") { crate::symbols::display(&k[4..]) } else { self.series_title(k) }})
             }
             "moveLayer" => {
                 use crate::layers as lay;
@@ -1583,9 +1598,18 @@ impl Session {
                 }
                 json!({"ok": ok, "layers": self.prefs.layers})
             }
-            "candleWidth" => json!({"width": self.candle_width()}),
+            // With `chart` (its place in the grid) and `zoom` (the saved zooms, ui_state.rs `zoom_noted`): what to save
+            // now, null when nothing changed; and the way back.
+            "candleWidth" => {
+                let w = self.candle_width();
+                let noted = w.filter(|_| !v["chart"].is_null()).and_then(|w| crate::ui_state::zoom_noted(&v["zoom"], &v["chart"].to_string(), w));
+                json!({"width": w, "zoom": noted})
+            }
             "setCandleWidth" => {
-                self.pending_width = v["width"].as_f64().filter(|w| *w > 0.0);
+                self.pending_width = match &v["chart"] {
+                    Value::Null => v["width"].as_f64().filter(|w| *w > 0.0),
+                    chart => crate::ui_state::zoom_saved(&v["zoom"], &chart.to_string()),
+                };
                 json!({"ok": self.pending_width.is_some()})
             }
             "chartStyle" => self.chart_style_json(),
@@ -1830,7 +1854,7 @@ impl Session {
                     (Some(c), _, _) => format!("{c:+.2}%"),
                     (None, true, _) => "–".into(),
                     (None, false, Some(_)) => "unavailable".into(),
-                    (None, false, None) => "loading…".into(),
+                    (None, false, None) => crate::words::w("loading").into(),
                 };
                 json!({"symbol": s, "display": display(s), "color": COMPARE_COLORS[k % COMPARE_COLORS.len()],
                        "loaded": loaded, "change": change, "changeText": text, "error": error})
@@ -1913,7 +1937,7 @@ impl Session {
             if all_ma_hidden || is_hidden(format!("ma:{}", m.id)) {
                 self.ma_values.push((m.id.clone(), values));
             } else {
-                shown.push(SeriesLine { name: m.label(), values, color: m.color.clone(), width: m.width.unwrap_or(1.2), dashed: m.dashed.unwrap_or(false) });
+                shown.push(SeriesLine { name: m.label(), values, color: m.color.clone(), width: m.width.unwrap_or(crate::averages_ui::WIDTH), dashed: m.dashed.unwrap_or(false) });
             }
         }
         self.chart.averages = shown;
@@ -1995,7 +2019,33 @@ impl Session {
     }
 
     pub(crate) fn extras_key(&self) -> String {
-        format!("{}|{}", self.symbol, self.interval.name())
+        format!("{}|{}|{}", self.symbol, self.interval.name(), self.prefs.extended_hours)
+    }
+
+    /// What the chart is about to show: the symbol and timeframe of a load under way (`want`), else its own. A symbol or
+    /// timeframe set on the chart since the load began (a layout, an undo) ends that.
+    pub fn wanted(&self) -> (String, Interval) {
+        match &self.wants {
+            Some((from, from_iv, to, iv)) if *from == self.symbol && *from_iv == self.interval => (to.clone(), *iv),
+            _ => (self.symbol.clone(), self.interval),
+        }
+    }
+
+    pub fn want(&mut self, symbol: &str, interval: Interval) {
+        self.wants = Some((self.symbol.clone(), self.interval, symbol.to_string(), interval));
+    }
+
+    pub fn done_wanting(&mut self) {
+        self.wants = None;
+    }
+
+    /// What the studies need for `symbol` at `interval`, nothing loaded yet (a load asks before the chart changes).
+    pub fn extras_request_for(&mut self, symbol: &str, interval: Interval) -> Option<ExtrasRequest> {
+        let kept = (std::mem::replace(&mut self.symbol, symbol.to_string()), self.interval, std::mem::take(&mut self.fine_at), std::mem::take(&mut self.net_volume_at));
+        self.interval = interval;
+        let r = self.extras_request();
+        (self.symbol, self.interval, self.fine_at, self.net_volume_at) = kept;
+        r
     }
 
     /// 24-hour markets (crypto, market caps): profile periods start at 00:00 UTC.
@@ -2066,7 +2116,7 @@ impl Session {
         let mut fine: Vec<Interval> = vec![];
         for r in &self.studies {
             if let Some(iv) = self.profile_source(r) {
-                if !fine.contains(&iv) && !(same && fresh(self.fine_at.get(&iv), if iv.is_intraday() { 120.0 } else { 3600.0 })) {
+                if !fine.contains(&iv) && !(same && fresh(self.fine_at.get(&iv), fine_secs(iv))) {
                     fine.push(iv);
                 }
             }
@@ -2098,7 +2148,9 @@ impl Session {
         }
         let now = crate::names::now().t;
         for iv in e.asked {
-            self.fine_at.insert(iv, now);
+            // Bars that didn't come (a failed request) are asked for again in 15 seconds, not once they would be old.
+            let came = e.fine.iter().any(|(i, _)| *i == iv);
+            self.fine_at.insert(iv, if came { now } else { now - fine_secs(iv) + 15.0 });
         }
         for (iv, b) in e.fine {
             self.fine_bars.insert(iv, b);
@@ -2657,4 +2709,26 @@ pub fn ops_from_str(s: &str) -> Vec<crate::chart::Op> {
             })
         })
         .collect()
+}
+
+/// Keeps a grid's charts in step before they are drawn. `crosshair`: the others show a line at the time under the
+/// pointer (answered, none without one); `time`: they show the dates the active chart shows.
+pub fn sync_grid(charts: &mut [&mut Session], active: usize, crosshair: bool, time: bool) -> Option<f64> {
+    if charts.len() < 2 {
+        return None;
+    }
+    let src = charts.iter().position(|s| s.chart.hover.is_some()).filter(|_| crosshair);
+    let t = src.and_then(|i| charts[i].chart.hover_time(charts[i].size.0, charts[i].size.1));
+    for (i, s) in charts.iter_mut().enumerate() {
+        s.chart.sync_time = if Some(i) == src { None } else { t };
+    }
+    if time && active < charts.len() {
+        let r = charts[active].command(&json!({"cmd": "viewTimes"}));
+        if r["start"].is_f64() {
+            for (_, s) in charts.iter_mut().enumerate().filter(|(i, _)| *i != active) {
+                s.command(&json!({"cmd": "showTimes", "start": r["start"], "end": r["end"]}));
+            }
+        }
+    }
+    t
 }

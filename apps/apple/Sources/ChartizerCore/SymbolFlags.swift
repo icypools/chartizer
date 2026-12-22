@@ -131,13 +131,13 @@ struct FlagMenuItems: View {
                 }
             }
             Divider()
-            Button("Flag Colors…") { store.flagColorsShown = true }
+            Button(W("flagColors") + "…") { store.flagColorsShown = true }
         } label: { Label(W("flag"), systemImage: "flag") }
         if cur != nil {
             Button { store.unflag(symbol) } label: { Label(W("unflag"), systemImage: "flag.slash") }
         }
         if !store.flags.isEmpty {
-            Button { store.unflagAll() } label: { Label("Unflag All", systemImage: "flag.slash") }
+            Button { store.unflagAll() } label: { Label(W("unflagAll"), systemImage: "flag.slash") }
         }
     }
 }
@@ -166,7 +166,7 @@ struct FlagColorsView: View {
             Divider()
             HStack {
                 ColorPicker(W("newColor"), selection: $pick, supportsOpacity: false)
-                Button("Add") { error = store.editFlags(["op": "addColor", "color": pick.hexString]) }
+                Button(W("add")) { error = store.editFlags(["op": "addColor", "color": pick.hexString]) }
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {

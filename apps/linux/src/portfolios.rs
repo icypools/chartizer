@@ -45,7 +45,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     // New from a watchlist: its symbols, equally weighted.
     let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text(crate::w("newPortfolioHelp")).build();
     header.pack_start(&from_btn);
-    let chart_btn = gtk::Button::builder().label("Chart").css_classes(["suggested-action"]).tooltip_text(crate::w("chartPortfolio")).build();
+    let chart_btn = gtk::Button::builder().label(crate::w("chart")).css_classes(["suggested-action"]).tooltip_text(crate::w("chartPortfolio")).build();
     header.pack_end(&chart_btn);
     let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("duplicateOrDelete")).build();
     let menu = gio::Menu::new();
@@ -89,7 +89,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
                 let row = adw::ActionRow::builder().use_markup(false).title(p["name"].as_str().unwrap_or("")).subtitle(p["summary"].as_str().unwrap_or("")).build();
                 if let Some(g) = p["gain"].as_f64() {
                     let l = gtk::Label::builder().css_classes(["numeric", "caption"]).build();
-                    l.set_markup(&format!("<span foreground='{}'>{:+.1}%</span>", if g >= 0.0 { "#089981" } else { "#F23645" }, g));
+                    l.set_markup(&format!("<span foreground='{}'>{}</span>", crate::lists::move_color(if g >= 0.0 { 1 } else { -1 }, false), p["gainText"].as_str().unwrap_or("")));
                     row.add_suffix(&l);
                 }
                 let lr = gtk::ListBoxRow::builder().child(&row).name(p["id"].as_str().unwrap_or("")).build();
@@ -369,7 +369,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
 
     // Now: the core's table (a row a holding: weight at the start, now, P&L), then the value line.
     if let Some(n) = v["now"].as_object() {
-        let ng = adw::PreferencesGroup::builder().title("Now").build();
+        let ng = adw::PreferencesGroup::builder().title(crate::w("now")).build();
         let cols: Vec<String> = n.get("columns").and_then(|c| c.as_array()).into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
         let cells = |texts: &[&str], dim: bool, up: Option<bool>| {
             let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);

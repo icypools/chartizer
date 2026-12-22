@@ -102,7 +102,7 @@ public sealed partial class MainWindow
     private int? ChartIndex(JsonObject args, out string? error)
     {
         var k = (int?)args["chart"] ?? 1;
-        error = k > cells.Count ? $"No chart {k}; the window has {cells.Count}" : null;
+        error = k > cells.Count ? W("noChartN").Replace("{n}", $"{k}").Replace("{m}", $"{cells.Count}") : null;
         return error == null ? k - 1 : null;
     }
 
@@ -155,7 +155,7 @@ public sealed partial class MainWindow
     {
         var supported = (bool?)Call(new JsonObject { ["fn"] = "controlShellSupports", ["command"] = name, ["platform"] = "windows" })?["supported"] ?? false;
         if (!supported) return ControlError(Unavailable(name));
-        if (args["window"] is JsonNode wn && (int?)wn is int w && (w < 1 || w > OpenWindows.Count)) return ControlError($"No window {w}; there are {OpenWindows.Count}");
+        if (args["window"] is JsonNode wn && (int?)wn is int w && (w < 1 || w > OpenWindows.Count)) return ControlError(W("noWindowN").Replace("{n}", $"{w}").Replace("{m}", $"{OpenWindows.Count}"));
         switch (name)
         {
             case "list_windows":
@@ -282,7 +282,7 @@ public sealed partial class MainWindow
                     "settings" => OpenPrefs(),
                     _ => null,
                 };
-                if (open == null) return ControlError($"No panel {panel}");
+                if (open == null) return ControlError(W("noPanel", panel));
                 // The dialog stays open; its task ends when the person closes it.
                 _ = open.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                 return ShellOk(new JsonObject { ["opened"] = panel });

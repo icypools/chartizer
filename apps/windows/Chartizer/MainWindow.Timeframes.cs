@@ -283,7 +283,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(count, W("timeframeCountHelp"));
         var unit = new ComboBox { ItemsSource = units.Select(u => u.Item2).ToList(), SelectedIndex = 0, MinWidth = 110 };
         ToolTipService.SetToolTip(unit, W("timeframeUnit"));
-        var add = new Button { Content = "Add" };
+        var add = new Button { Content = W("add") };
         ToolTipService.SetToolTip(add, W("addTimeframeHelp"));
         var error = new TextBlock
         {

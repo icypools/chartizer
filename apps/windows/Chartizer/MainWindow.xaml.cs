@@ -23,6 +23,8 @@ public sealed class Row : INotifyPropertyChanged
     public string Symbol { get; init; } = "";
     public string Name { get; init; } = "";
     public bool IsSection { get; init; }
+    /// <summary>A collapsed section's header.</summary>
+    public bool Folded { get; init; }
     /// <summary>Position in the list's symbols (sections included), for move operations.</summary>
     public int Index { get; init; }
     public Style NameStyle => (Style)Application.Current.Resources[IsSection ? "CaptionTextBlockStyle" : "BodyStrongTextBlockStyle"];
@@ -238,21 +240,18 @@ public sealed partial class MainWindow : Window
         CurrentListName = list.GetProperty("name").GetString() ?? "";
         ListNames = lists.EnumerateArray().Select(l => (l.GetProperty("id").GetString() ?? "", l.GetProperty("name").GetString() ?? "")).ToList();
         rows.Clear();
-        var index = 0;
-        // Every section header shows; tickers under a collapsed one don't (Index stays the position in the full list).
-        var collapsed = CollapsedSections();
-        var hidden = false;
-        foreach (var sym in list.GetProperty("symbols").EnumerateArray().Select(x => x.GetString() ?? ""))
+        // The core's rows (watchlist.rs `shown_rows`): every section header, and the tickers outside collapsed ones
+        // (Index stays the position in the full list).
+        var all = JsonNode.Parse(list.GetProperty("symbols").GetRawText())!.AsArray();
+        listCount = all.Count;
+        var shown = Call(new JsonObject { ["fn"] = "watchRows", ["symbols"] = all, ["list"] = CurrentListId, ["collapsed"] = CollapsedSections() });
+        foreach (var r in shown?["rows"] as JsonArray ?? new())
         {
-            if (sym.StartsWith("###"))
-            {
-                hidden = collapsed.Contains($"{CurrentListId}|{sym[3..]}");
-                rows.Add(new Row { Symbol = sym, Name = sym[3..], IsSection = true, Index = index, Logo = Chevron(hidden) });
-            }
-            else if (!hidden) rows.Add(new Row { Symbol = sym, Name = Native.Display(sym), Index = index, Logo = Logo(sym) });
-            index++;
+            var (sym, index) = ((string?)r!["symbol"] ?? "", (int)r["index"]!);
+            rows.Add((string?)r["section"] is { } section
+                ? new Row { Symbol = sym, Name = section, IsSection = true, Index = index, Folded = (bool?)r["collapsed"] == true, Logo = Chevron((bool?)r["collapsed"] == true) }
+                : new Row { Symbol = sym, Name = Native.Display(sym), Index = index, Logo = Logo(sym) });
         }
-        listCount = index;
         ListButton.Content = CurrentListName;
         BuildListStrip();
         FillQuotes(null);
@@ -262,15 +261,12 @@ public sealed partial class MainWindow : Window
     }
 
     private string? lastQuotes;
-    private static (Brush Up, Brush Down)? lightChange, darkChange;
     private static Brush? lightFlat, darkFlat;
 
     /// <summary>A move's brush by the core's direction (format.rs quote_text): up green, down red, flat grey.</summary>
     private static Brush MoveBrush(int dir, bool dark)
     {
-        var (up, down) = ChangeBrushes(dark);
-        if (dir > 0) return up;
-        if (dir < 0) return down;
+        if (dir != 0) return MoveBrush(dir);
         return dark ? darkFlat ??= new SolidColorBrush(ColorHelper.FromArgb(255, 0x95, 0x98, 0xA1))
                     : lightFlat ??= new SolidColorBrush(ColorHelper.FromArgb(255, 0x78, 0x7B, 0x86));
     }
@@ -280,11 +276,6 @@ public sealed partial class MainWindow : Window
 
     private static string Str(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
     private static int Dir(JsonElement o, string k) => o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
-
-    /// <summary>The change column's up / down brushes for the theme, made once.</summary>
-    private static (Brush Up, Brush Down) ChangeBrushes(bool dark) => dark
-        ? darkChange ??= (new SolidColorBrush(ColorHelper.FromArgb(255, 0x4C, 0xC2, 0xA8)), new SolidColorBrush(ColorHelper.FromArgb(255, 0xF7, 0x70, 0x7B)))
-        : lightChange ??= (new SolidColorBrush(ColorHelper.FromArgb(255, 0x08, 0x99, 0x81)), new SolidColorBrush(ColorHelper.FromArgb(255, 0xF2, 0x36, 0x45)));
 
     private void FillQuotes(string? json)
     {
@@ -332,18 +323,25 @@ public sealed partial class MainWindow : Window
     {
         var token = ++loadToken;
         shownLegendRows = null;
-        Legend.Text = $"{Native.Display(symbol ?? Native.Symbol(chart))}  ·  {interval ?? Native.Interval(chart)}   loading…";
-        var err = await Ci.Run(() =>
+        Legend.Text = $"{Native.Display(symbol ?? Native.Symbol(chart))}  ·  {interval ?? Native.Interval(chart)}   {W("loading")}";
+        var h = chart;
+        var (stale, err) = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
+        // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
+        if (stale) return;
+        RestoreZoom(cells.IndexOf(h));
+        // Another chart of the grid was made the active one: this one is done, the header and panels are the other's.
+        if (h != chart)
         {
-            lock (chartLock) return Native.Load(chart, symbol ?? "", interval ?? "", demo);
-        });
+            Canvas.Invalidate();
+            if (!demo) _ = LoadEventsAfter(h);
+            return;
+        }
         if (token != loadToken) return;
-        RestoreZoom(active);
         if (err != null)
         {
             Error.Message = err;
             Error.IsOpen = true;
-            if (screenshot != null) lock (chartLock) Native.Load(chart, "", "", true);
+            if (screenshot != null) await Ci.Run(() => Native.Load(chartLock, h, "", "", true));
         }
         else Error.IsOpen = false;
         ShowLegend();

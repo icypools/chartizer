@@ -71,7 +71,7 @@ private struct BrokerRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(index.map { "\($0 + 1). \(broker.title)" } ?? broker.title).fontWeight(.medium)
                     Text(status.label).font(.caption)
-                        .foregroundStyle(status.isConnected ? Color(hex: "#089981") : (status == .notSetUp ? .secondary : Color(hex: "#F23645")))
+                        .foregroundStyle(status.isConnected ? Color.up : (status == .notSetUp ? .secondary : Color.down))
                 }
                 Button { showHelp = true } label: { Image(systemName: "info.circle") }
                     .accessibilityLabel(broker.text("helpLabel"))

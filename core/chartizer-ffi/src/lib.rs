@@ -9,7 +9,6 @@ use chartizer_core::indicators::StudyKind;
 use chartizer_core::session::{self, Session};
 use chartizer_core::theme::ChartType;
 use chartizer_core::watchlist::{self, WatchlistFile};
-use chartizer_core::Interval;
 use std::ffi::{c_char, CStr, CString};
 
 pub mod broker_call;
@@ -17,6 +16,7 @@ pub mod control;
 mod crypto_call;
 pub mod fred_call;
 mod grid_call;
+pub mod load;
 mod swift_broker;
 mod swift_call;
 mod swift_chart;
@@ -111,54 +111,27 @@ pub extern "C" fn cz_chart_interval(h: *mut Session) -> *mut c_char {
     out(with(h, |c| c.interval.name().to_string()).unwrap_or_default())
 }
 
-/// Fetches and shows `symbol` at `interval` ("D", "1h", …; empty keeps the current one). Blocks. Returns null on
-/// success, else an error message (to free). `demo`: generated bars instead of the network.
+/// Fetches and shows `symbol` at `interval` ("D", "1h", …; empty keeps the current one). Blocks, the chart's lock held
+/// by the caller all the while: a shell with a window uses load.rs's three steps. Returns null on success, else an error
+/// message (to free). `demo`: generated bars instead of the network.
 #[no_mangle]
 pub extern "C" fn cz_chart_load(h: *mut Session, symbol: *const c_char, interval: *const c_char, demo: i32) -> *mut c_char {
-    let (sym, iv) = (s(symbol).trim().to_uppercase(), s(interval));
+    let ask = serde_json::json!({"symbol": s(symbol), "interval": s(interval), "demo": demo != 0});
     let r = with(h, |c| {
-        if !sym.is_empty() {
-            c.symbol = sym.clone();
-        }
-        if let Some(i) = Interval::from_name(&iv) {
-            c.interval = i;
-        }
-        // A new symbol's earnings and dividends load alongside its bars.
-        let events = (demo == 0 && c.events_symbol != c.symbol).then(|| {
-            let sym = c.symbol.clone();
-            std::thread::spawn(move || chartizer_data::events(&sym))
-        });
-        let bars = if demo != 0 {
-            Ok(session::demo_bars(600, 42, c.interval))
-        } else {
-            chartizer_data::bars(&c.symbol, c.interval, c.prefs.extended_hours)
-        };
-        // Events never hold the chart back: ready with the bars, they're shown with them; else the shell picks them
-        // up with cz_chart_events_wait (off its lock) and cz_chart_events_apply (under it) and redraws.
-        if let Some(ev) = events {
-            let sym = c.symbol.clone();
-            if ev.is_finished() {
-                c.set_events(&sym, ev.join().unwrap_or_default(), None);
-            } else if let Ok(mut g) = PENDING_EVENTS.lock() {
-                g.put(h as usize, (sym, ev));
-            }
-        }
-        match bars {
-            Ok(b) if !b.is_empty() => {
-                c.set_bars(b);
-                load_compares(c, demo != 0);
-                // Finer bars for volume profiles and venue sums for net dollar volume, fresh with each load.
-                c.forget_extras();
-                load_extras(c, demo != 0);
-                None
-            }
-            Ok(_) => Some(format!("No data for {}", chartizer_core::symbols::display(&c.symbol))),
-            Err(e) => Some(format!("{}: {e}", chartizer_core::symbols::display(&c.symbol))),
-        }
+        let plan = load::plan(c, &ask);
+        load::take(h as usize, c, &load::fetch(&serde_json::json!({"plan": plan})))
     });
-    match r.flatten() {
+    match r.as_ref().and_then(|r| r["error"].as_str()) {
         None => std::ptr::null_mut(),
-        Some(e) => out(e),
+        Some(e) => out(e.to_string()),
+    }
+}
+
+/// Events still loading when their chart took its bars: the shell picks them up with cz_chart_events_wait (off its
+/// lock) and cz_chart_events_apply (under it) and redraws.
+pub(crate) fn hold_events(h: usize, symbol: String, job: std::thread::JoinHandle<Vec<chartizer_core::events::ChartEvent>>) {
+    if let Ok(mut g) = PENDING_EVENTS.lock() {
+        g.put(h, (symbol, job));
     }
 }
 
@@ -263,6 +236,24 @@ pub extern "C" fn cz_chart_hover(h: *mut Session, x: f64, y: f64) {
     with(h, |c| c.chart.hover = if x < 0.0 { None } else { Some((x, y)) });
 }
 
+/// Keeps the charts of a grid in step before they are drawn (session.rs `sync_grid`): `charts` are the `n` handles in the
+/// grid's order. Answers the time under the pointer the others show, or NaN.
+///
+/// # Safety
+/// `charts` points to `n` handles.
+#[no_mangle]
+pub unsafe extern "C" fn cz_grid_sync(charts: *const *mut Session, n: usize, active: usize, crosshair: i32, time: i32) -> f64 {
+    if charts.is_null() || n == 0 {
+        return f64::NAN;
+    }
+    let mut list: Vec<*mut Session> = std::slice::from_raw_parts(charts, n).to_vec();
+    if !list.iter().all(|h| live(*h)) || (1..n).any(|i| list[..i].contains(&list[i])) {
+        return f64::NAN;
+    }
+    let mut refs: Vec<&mut Session> = list.iter_mut().map(|h| &mut **h).collect();
+    chartizer_core::session::sync_grid(&mut refs, active, crosshair != 0, time != 0).unwrap_or(f64::NAN)
+}
+
 /// A JSON command for the chart (`Session::command`: indicators, their settings, moving averages, saved settings);
 /// returns the JSON answer.
 #[no_mangle]
@@ -271,7 +262,7 @@ pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut
     out(with(h, |c| {
         // Commands that fetch (and so block): the shells call them off the UI thread.
         if v["cmd"] == "loadCompares" {
-            load_compares(c, v["demo"].as_bool().unwrap_or(false));
+            load::load_compares(c, v["demo"].as_bool().unwrap_or(false));
             return c.command(&serde_json::json!({"cmd": "compares"})).to_string();
         }
         // What the volume profiles and net dollar volume need beyond the bars (after adding one of them).
@@ -281,6 +272,13 @@ pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut
             }
             let loaded = load_extras(c, v["demo"].as_bool().unwrap_or(false));
             return serde_json::json!({"loaded": loaded}).to_string();
+        }
+        // A load's first and last step (load.rs).
+        if v["cmd"] == "loadPlan" {
+            return load::plan(c, &v).to_string();
+        }
+        if v["cmd"] == "loadTake" {
+            return load::take(h as usize, c, &v).to_string();
         }
         // What "fetchExtras" fetched off the UI thread.
         if v["cmd"] == "takeExtras" {
@@ -328,41 +326,6 @@ pub fn load_extras(c: &mut Session, demo: bool) -> bool {
             true
         }
         None => false,
-    }
-}
-
-fn load_compares(c: &mut Session, demo: bool) {
-    let iv = c.interval;
-    let eth = c.prefs.extended_hours;
-    let missing = c.missing_compares();
-    let handles: Vec<_> = missing
-        .into_iter()
-        .enumerate()
-        .map(|(k, sym)| {
-            std::thread::spawn(move || {
-                let b = if demo {
-                    Ok(session::demo_bars(600, 43 + k as u64, iv))
-                } else {
-                    chartizer_data::bars(&sym, iv, eth)
-                };
-                (sym, b)
-            })
-        })
-        .collect();
-    // A fetch that failed (several at once can be refused for a moment) is tried once more, alone; still failing,
-    // the compare is marked so its chip says so instead of "loading…" for good.
-    for h in handles {
-        let Ok((sym, b)) = h.join() else { continue };
-        let b = match b {
-            Ok(b) if !b.is_empty() => Ok(b),
-            _ if demo => b,
-            _ => chartizer_data::bars(&sym, iv, eth),
-        };
-        match b {
-            Ok(b) if !b.is_empty() => c.set_compare_bars(&sym, b),
-            Ok(_) => c.set_compare_error(&sym, "No data"),
-            Err(e) => c.set_compare_error(&sym, &e.to_string()),
-        }
     }
 }
 
@@ -424,6 +387,9 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
     use serde_json::{json, Value};
     let file = || LayoutFile::parse(v["file"].as_str().unwrap_or(""));
     let r = match v["fn"].as_str().unwrap_or("") {
+        "loadFetch" => load::fetch(v),
+        // The read-only list's id, for the pickers that leave it out.
+        "portfoliosListId" => json!(chartizer_core::watchlist::PORTFOLIOS_ID),
         "gridPresets" => Value::Array(
             GridPreset::presets()
                 .into_iter()
@@ -473,6 +439,14 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // The indicator picker's rows (menus.rs `indicator_picker`).
         "indicatorPicker" => serde_json::json!({"items": chartizer_core::menus::indicator_picker(v), "footer": chartizer_core::menus::indicator_picker_footer(v)}),
         // Settings' sections, its General / Appearance / Chart rows and the reset question (settings_ui.rs).
+        // A list's rows that show, with collapsed sections' tickers left out: {symbols, list, collapsed: the saved keys}.
+        "watchRows" => json!({"rows": chartizer_core::watchlist::shown_rows(&texts(&v["symbols"]), v["list"].as_str().unwrap_or(""), &texts(&v["collapsed"]))}),
+        // Collapses or expands a section: {list, name, collapsed: the saved keys} → the keys to save.
+        "toggleSection" => json!({"collapsed": chartizer_core::watchlist::set_collapsed(v["list"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or(""), None, &texts(&v["collapsed"]))}),
+        // A move's green and red, wherever a number is up or down outside the chart.
+        "moveColors" => chartizer_core::format::move_colors(),
+        // A stepper row's label with its value: {row, value} ("Right Margin: 6 bars").
+        "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
         "settingsUi" => chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"]),
         // What a window's charts follow (menus.rs `grid_sync`): the toggles and their title.
         "gridSyncItems" => serde_json::json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])}),
@@ -551,7 +525,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             let hover = v["hover"].as_f64().and_then(|x| curve_view::index_at(cs.len(), w, x));
             let mut r = curve_view::view(spec.as_ref(), &cs, &overlays, t, w, v["h"].as_f64().unwrap_or(300.0), v["dark"].as_bool().unwrap_or(false), hover);
             if spec.is_none() {
-                r["empty"] = json!("No futures curve for this symbol.");
+                r["empty"] = json!(chartizer_core::words::w("curveNone"));
             }
             r
         }
@@ -1258,6 +1232,11 @@ pub(crate) static TEST_STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(
 #[cfg(test)]
 pub(crate) fn test_state() -> std::sync::MutexGuard<'static, ()> {
     TEST_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A JSON array's texts.
+pub(crate) fn texts(v: &serde_json::Value) -> Vec<String> {
+    v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect()
 }
 
 pub(crate) fn date_parse(v: &serde_json::Value) -> serde_json::Value {

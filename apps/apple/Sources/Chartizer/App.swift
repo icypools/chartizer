@@ -440,15 +440,7 @@ struct WatchlistView: View {
             Divider()
             let all = store.currentList?.symbols ?? []
             // Rows that are shown: every section header, and tickers whose section isn't collapsed.
-            let visible: [(Int, String)] = {
-                var out: [(Int, String)] = []
-                var hidden = false
-                for (i, s) in all.enumerated() {
-                    if s.hasPrefix("###") { hidden = store.isCollapsed(String(s.dropFirst(3))); out.append((i, s)) }
-                    else if !hidden { out.append((i, s)) }
-                }
-                return out
-            }()
+            let visible: [(Int, String)] = store.shownRows.map { ($0.index, $0.symbol) }
             // No List selection: the table's own selection scrolled rows into view and re-laid out the list when a row
             // was clicked (the jump). A click sets the symbol and the row gets the app's soft highlight; the list
             // scrolls only to bring a symbol picked elsewhere (typed, search, MCP) into view, and only if it's off-screen.

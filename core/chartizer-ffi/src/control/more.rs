@@ -126,7 +126,7 @@ pub fn shell_supports(name: &str, platform: &str) -> bool {
 pub fn single_window(args: &Value) -> Result<(), String> {
     match args["window"].as_i64() {
         None | Some(1) => Ok(()),
-        Some(w) => Err(format!("No window {w}; there are 1")),
+        Some(w) => Err(chartizer_core::words::counted("noWindowN", w, 1)),
     }
 }
 
@@ -157,7 +157,7 @@ pub fn pane_intervals(v: &Value) -> Result<Value, String> {
     }
     let cell = v["cell"].as_u64().map(|c| c as usize);
     if let Some(c) = cell.filter(|c| *c >= n) {
-        return Err(format!("No chart {}; the window has {n}", c + 1));
+        return Err(chartizer_core::words::counted("noChartN", c + 1, n));
     }
     match v["op"].as_str().unwrap_or("") {
         "set" => {
@@ -340,7 +340,7 @@ pub(super) fn check_args(c: &Command, args: &Value, state: &Value) -> Result<(),
     if let Some(w) = a.f64("window").map(|w| w as i64) {
         let count = state["window_count"].as_i64().unwrap_or(1).max(1);
         if w < 1 || w > count {
-            return Err(format!("No window {w}; there are {count}"));
+            return Err(chartizer_core::words::counted("noWindowN", w, count));
         }
     }
     if let Some(n) = a.f64("chart").map(|n| n as i64) {
@@ -349,7 +349,7 @@ pub(super) fn check_args(c: &Command, args: &Value, state: &Value) -> Result<(),
             let g = &state["grid"];
             let cells = g["cells"].as_i64().or_else(|| chartizer_core::layouts::GridPreset::from_json(&g["preset"]).map(|p| p.count() as i64)).unwrap_or(1);
             if n < 1 || n > cells {
-                return Err(format!("No chart {n}; the window has {cells}"));
+                return Err(chartizer_core::words::counted("noChartN", n, cells));
             }
             // Only when the shell says which chart is active (the session is that chart).
             if g["active"].as_i64().is_some_and(|a| a + 1 != n) {
@@ -459,6 +459,8 @@ pub(super) struct History {
 
 #[derive(Clone)]
 pub(super) struct Snap {
+    /// The grid chart `chart` is of (its index; null from a shell that doesn't say).
+    pub cell: Value,
     pub chart: Value,
     pub files: Value,
     pub builder: Value,
@@ -487,7 +489,7 @@ pub(super) fn files_now(ctx: &Ctx) -> Value {
 }
 
 pub(super) fn snap_now(ctx: &Ctx) -> Snap {
-    Snap { chart: ctx.s.as_ref().map(|s| snapshot(s)).unwrap_or(Value::Null), files: files_now(ctx), builder: builder_snapshot() }
+    Snap { cell: ctx.state["grid"]["active"].clone(), chart: ctx.s.as_ref().map(|s| snapshot(s)).unwrap_or(Value::Null), files: files_now(ctx), builder: builder_snapshot() }
 }
 
 /// Puts a snapshot back: the chart, the builder, and the files as changes (prefs.json also applied to the brokers'
@@ -512,7 +514,12 @@ pub(super) fn restore_snap(ctx: &mut Ctx, snap: &Snap) -> Value {
     let now = files_now(ctx);
     for k in ["watchlists", "layouts", "portfolios", "strategies"] {
         if snap.files[k] != now[k] {
-            ch[k] = snap.files[k].clone();
+            // No file yet then: an empty one, which every shell can save and read back.
+            ch[k] = match (k, snap.files[k].as_str()) {
+                ("layouts", Some("")) => json!(chartizer_core::layouts::LayoutFile::parse("").to_json().to_string()),
+                ("portfolios" | "strategies", Some("")) => json!("[]"),
+                _ => snap.files[k].clone(),
+            };
         }
     }
     if snap.files["prefsFile"] != now["prefsFile"] {
@@ -568,7 +575,13 @@ fn edit_state() -> Value {
 /// person's changes after they happen (`note_edit` with `before`).
 pub(super) fn edit_snapshot(ctx: &Ctx) -> Value {
     let s = snap_now(ctx);
-    json!({"chart": s.chart, "files": s.files, "builder": s.builder})
+    json!({"cell": s.cell, "chart": s.chart, "files": s.files, "builder": s.builder})
+}
+
+/// `edit_peek` {redo?}: the grid chart the next undo or redo is for, so the shell shows it before the step.
+pub(super) fn edit_peek(redo: bool) -> Value {
+    let cell = HISTORY.lock().ok().and_then(|h| if redo { h.redo.last() } else { h.undo.last() }.map(|s| s.cell.clone())).unwrap_or(Value::Null);
+    json!({"cell": cell})
 }
 
 /// `note_edit`: the shell is about to apply a change the person made, or (`before`: an `edit_snapshot` taken
@@ -578,7 +591,7 @@ pub(super) fn note_edit(ctx: &mut Ctx, before: Option<&Value>) -> Value {
     let fresh = HISTORY.lock().map(|h| t - h.last_note > 1.0).unwrap_or(false);
     if fresh {
         let snap = match before.filter(|b| b.is_object()) {
-            Some(b) => Snap { chart: b["chart"].clone(), files: b["files"].clone(), builder: b["builder"].clone() },
+            Some(b) => Snap { cell: b["cell"].clone(), chart: b["chart"].clone(), files: b["files"].clone(), builder: b["builder"].clone() },
             None => snap_now(ctx),
         };
         push_edit(snap);
@@ -674,6 +687,13 @@ pub(super) fn history_op(op: &str, snap: Option<Value>) -> Result<Map<String, Va
             }
             out.insert("restore".into(), back.unwrap_or(Value::Null));
             t.last_note = 0.0; // the next change is a new step
+        }
+        // Whose state the next step puts back: its snapshot's "cell" and "window", for the shell to show it first.
+        "peek_undo" | "peek_redo" => {
+            let top = if op == "peek_redo" { t.redo.last() } else { t.undo.last() }.and_then(|k| t.snaps.get(k));
+            for k in ["cell", "window"] {
+                out.insert(k.into(), top.map(|s| s[k].clone()).unwrap_or(Value::Null));
+            }
         }
         "agent" => {
             let tok = fresh(t, snap);

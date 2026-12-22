@@ -111,8 +111,8 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                         supportingContent = { Text(p.optString("summary"), maxLines = 1) },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (!p.isNull("gain")) { val g = p.getDouble("gain"); Text("%+.1f%%".format(g), color = pfColor(if (g >= 0) "#089981" else "#F23645")) }
-                                TextButton(onClick = { onChart(p.getString("symbol")) }) { Text("Chart") }
+                                if (!p.isNull("gain")) Text(p.optString("gainText"), color = moveColor(if (p.getDouble("gain") >= 0) 1 else -1))
+                                TextButton(onClick = { onChart(p.getString("symbol")) }) { Text(w("chart")) }
                             }
                         },
                         modifier = Modifier.clickable { id = p.getString("id"); editing = true },
@@ -181,7 +181,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
                 val dim = MaterialTheme.colorScheme.onSurfaceVariant
                 Row {
-                    Text("Now", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(w("now"), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     val cols = now.optJSONArray("columns") ?: JSONArray()
                     for (i in 0 until cols.length()) Text(cols.getString(i), Modifier.width(if (i == 2) 84.dp else 64.dp), color = dim, fontSize = 12.sp, textAlign = TextAlign.End)
                 }
@@ -193,7 +193,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                         Text(r.optString("start"), Modifier.width(64.dp), color = dim, textAlign = TextAlign.End)
                         Text(r.optString("now"), Modifier.width(64.dp), textAlign = TextAlign.End)
                         Text(r.optString("pnl"), Modifier.width(84.dp), textAlign = TextAlign.End,
-                            color = if (r.optBoolean("up", true)) Color(0xFF089981) else Color(0xFFF23645))
+                            color = moveColor(if (r.optBoolean("up", true)) 1 else -1))
                     }
                 }
                 if (now.has("valueLine")) Row {
@@ -203,7 +203,7 @@ fun PortfoliosSheet(model: ChartModel, onChart: (String) -> Unit, startEditing: 
                 if (now.has("note") && !now.isNull("note")) Text(now.optString("note"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onChart(v.optString("symbol")) }, enabled = v.optBoolean("chartable", true)) { Text("Chart") }
+                Button(onClick = { onChart(v.optString("symbol")) }, enabled = v.optBoolean("chartable", true)) { Text(w("chart")) }
                 OutlinedButton(onClick = { edit(JSONObject().put("op", "duplicate").put("id", pid)) }) { Text(w("duplicate")) }
                 var confirm by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { confirm = true }) { Text(w("delete")) }

@@ -32,7 +32,6 @@ const TABLE: &[(&str, &str)] = &[
     ("reload", "Reload"),
     ("undo", "Undo"),
     ("redo", "Redo"),
-    ("undoHelp", "Undo ({cmd}Z)"),
     ("name", "Name"),
     ("settings", "Settings"),
     ("settingsMore", "Settings…"),
@@ -229,6 +228,23 @@ const TABLE: &[(&str, &str)] = &[
     ("showNamed", "Show {name}"),
     ("hideNamed", "Hide {name}"),
     ("addToNamed", "Add to {name}"),
+    ("alreadyIn", "Already in {name}"),
+    ("endOfList", "End of List"),
+    ("otherWatchlist", "Other Watchlist"),
+    ("unflagAll", "Unflag All"),
+    ("allZones", "All Time Zones"),
+    ("matches", "Matches"),
+    ("recentZones", "Recent"),
+    ("now", "Now"),
+    ("startWeight", "Start"),
+    ("pnl", "P&L"),
+    ("deletePortfolioNote", "Charts and watchlists that show it lose it."),
+    ("loading", "loading…"),
+    ("defaultLayout", "Default"),
+    ("changedByAgent", "Changed by AI agent: {name}"),
+    ("noWindowN", "No window {n}; there are {m}"),
+    ("noChartN", "No chart {n}; the window has {m}"),
+    ("noPanel", "No panel {name}"),
     ("inNamed", "In {name}"),
     ("sortBy", "Sort by {name}"),
     ("dataSourceNamed", "Data source: {name}"),
@@ -274,6 +290,11 @@ const TABLE: &[(&str, &str)] = &[
     ("failed", "Failed"),
 ];
 
+/// A feature's own table with the words it shares with this one (`shared`: its key, then this table's), by its keys.
+pub fn with_shared(own: &[(&str, &str)], shared: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
+    own.iter().map(|(k, t)| (*k, *t)).chain(shared.iter().map(|(k, of)| (*k, w(of)))).map(|(k, t)| (k.to_string(), serde_json::json!(t))).collect()
+}
+
 /// The text for `key`, for the shells written in Rust; an unknown key shows itself (and fails the test below).
 pub fn w(key: &str) -> &'static str {
     TABLE.iter().find(|(k, _)| *k == key).map(|(_, t)| *t).unwrap_or_else(|| {
@@ -285,6 +306,11 @@ pub fn w(key: &str) -> &'static str {
 /// A text with {name} filled in.
 pub fn named(key: &str, name: &str) -> String {
     w(key).replace("{name}", name)
+}
+
+/// A text with two numbers in it, `{n}` and `{m}`.
+pub fn counted(key: &str, n: impl std::fmt::Display, m: impl std::fmt::Display) -> String {
+    w(key).replace("{n}", &n.to_string()).replace("{m}", &m.to_string())
 }
 
 /// Every text with the platform's keys in place, for the shells that ask once and keep them.

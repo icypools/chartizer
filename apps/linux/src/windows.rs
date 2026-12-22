@@ -180,6 +180,15 @@ pub fn close(ui: &Rc<Ui>) {
     }
 }
 
+/// The saved layouts changed in one tab: the others have them too (they share the one file, and would write theirs over
+/// it at their next edit).
+pub fn layouts_changed(from: &Shared) {
+    for (s, _) in others(from) {
+        let f = from.borrow().grid.layouts.clone();
+        s.borrow_mut().grid.layouts = f;
+    }
+}
+
 /// The watchlists changed in one tab: the others show them too.
 pub fn lists_changed(from: &Shared) {
     for (s, u) in others(from) {

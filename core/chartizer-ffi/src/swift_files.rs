@@ -22,10 +22,14 @@ const FNS: &[&str] = &[
     "layoutsText", "layoutsApply", "sameSetup", "gridNormalized", "gridMoved", "gridEqual", "gridPresets", "gridName",
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
-    "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
+    "pfStarted", "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
     "flags", "flagEdit", "tfEdit", "tfView",
-    "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
+    "userFilesNow", "userFilesPutBack", "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
+
+/// The files an undo of the person's own change puts back, with the watchlists (the app hands those over itself) and
+/// the chart.
+const UNDO_FILES: [&str; 4] = ["layouts.json", "portfolios.json", "strategies.json", "prefs.json"];
 
 fn known(f: &str) -> bool {
     FNS.contains(&f)
@@ -52,6 +56,27 @@ fn run(f: &str, v: &Value) -> R {
             Ok(()) => json!({}),
             Err(e) => json!({ "error": e.to_string() }),
         }),
+        // What an undo puts back besides the chart ("dir": the app's folder): the files' texts by name; and the ones
+        // that differ written again ("files": an earlier answer) → {"changed": names, for the app to read them again}.
+        "userFilesNow" => {
+            let dir = std::path::Path::new(st(&v["dir"]));
+            Ok(json!({ "files": UNDO_FILES.iter().map(|n| (n.to_string(), json!(userfile::read(&dir.join(n)).unwrap_or_default()))).collect::<serde_json::Map<_, _>>() }))
+        }
+        "userFilesPutBack" => {
+            let dir = std::path::Path::new(st(&v["dir"]));
+            let mut changed = vec![];
+            for n in UNDO_FILES {
+                let Some(text) = v["files"][n].as_str() else { continue };
+                if userfile::read(&dir.join(n)).unwrap_or_default() == text {
+                    continue;
+                }
+                // A file that wasn't there yet: its empty form.
+                let text = if text.is_empty() { "{}" } else { text };
+                userfile::save(&dir.join(n), text).map_err(|e| e.to_string())?;
+                changed.push(n);
+            }
+            Ok(json!({ "changed": changed }))
+        }
         "userFileNotices" => Ok(json!({ "notices": userfile::take_notices() })),
         // Blocks (off the UI thread) until a save or a notice comes after "since" (a count an earlier answer gave) or
         // "ms" pass (at most ten minutes): {"events": the count now (unchanged: nothing happened), "notices": [...]
@@ -209,6 +234,7 @@ fn run(f: &str, v: &Value) -> R {
         }
         // The theme list's and editor's words, and the editor's color groups.
         "themeUi" => Ok(json!({"words": chartizer_core::theme::ui_words(), "groups": chartizer_core::theme::color_keys_json()})),
+        "pfStarted" => Ok(json!({"text": pfs::started_note(v["t"].as_f64().unwrap_or(0.0), v["rebalances"].as_u64().unwrap_or(0) as usize)})),
         "pfEditor" => {
             let p = editor_portfolio(&v["portfolio"])?;
             let problems: Vec<String> = p.problems().into_iter().map(String::from).collect();

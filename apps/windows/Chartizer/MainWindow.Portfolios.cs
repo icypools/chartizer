@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         var scroll = new ScrollViewer { Content = editor };
         Grid.SetColumn(scroll, 1);
         host.Children.Add(scroll);
-        var dlg = new ContentDialog { Title = W("portfolios"), Content = host, PrimaryButtonText = "Chart", CloseButtonText = W("close"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = W("portfolios"), Content = host, PrimaryButtonText = W("chart"), CloseButtonText = W("close"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot };
         dlg.Resources["ContentDialogMaxWidth"] = 1000.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
         bool syncing = false;
@@ -90,7 +90,7 @@ public sealed partial class MainWindow
                 var head = new Grid();
                 head.Children.Add(new TextBlock { Text = (string)p["name"]!, FontWeight = FontWeights.SemiBold });
                 if ((double?)p["gain"] is double g)
-                    head.Children.Add(new TextBlock { Text = $"{g:+0.0;-0.0}%", HorizontalAlignment = HorizontalAlignment.Right, Foreground = HexBrush(g >= 0 ? "#089981" : "#F23645") });
+                    head.Children.Add(new TextBlock { Text = (string?)p["gainText"] ?? "", HorizontalAlignment = HorizontalAlignment.Right, Foreground = MoveBrush(g >= 0 ? 1 : -1) });
                 row.Children.Add(head);
                 row.Children.Add(new TextBlock { Text = (string?)p["summary"] ?? "", FontSize = 11, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis });
                 list.Items.Add(row);
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
 
             var hh = new Grid();
             hh.Children.Add(new TextBlock { Text = W("holdings"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
-            var add = new Button { Content = "Add", HorizontalAlignment = HorizontalAlignment.Right };
+            var add = new Button { Content = W("add"), HorizontalAlignment = HorizontalAlignment.Right };
             add.Click += (_, _) => { Edit(new JsonObject { ["op"] = "addHolding", ["id"] = id }); Render(); };
             hh.Children.Add(add);
             editor.Children.Add(hh);
@@ -173,12 +173,12 @@ public sealed partial class MainWindow
 
             if (v["now"] is JsonObject now)
             {
-                editor.Children.Add(new TextBlock { Text = "Now", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+                editor.Children.Add(new TextBlock { Text = W("now"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
                 // The core's table: a row a holding (weight at the start, now, P&L), then the value line.
                 var g = new Grid { ColumnSpacing = 16, RowSpacing = 4 };
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 foreach (var w in new[] { 70, 70, 90 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
-                var (up, down) = ChangeBrushes(IsDark);
+                var (up, down) = (MoveBrush(1), MoveBrush(-1));
                 int line = 0;
                 void Cell(string text, int col, Brush? fg = null, bool strong = false)
                 {

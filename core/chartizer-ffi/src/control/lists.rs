@@ -1,6 +1,6 @@
 //! The watchlist commands, as the Mac runs them (Control.swift's watchlist runners): the lists and the shown one are
 //! the shell's watchlists.json (`state.watchlists`), edited with the Store's own edits (`watchlist::Lists`, the
-//! section edits of `Watchlist::swift_edit`) and handed back as `changes.watchlists`. They need no chart.
+//! section edits of `Watchlist::edit`) and handed back as `changes.watchlists`. They need no chart.
 
 use super::*;
 use chartizer_core::watchlist::{self as wl, Lists};
@@ -159,15 +159,10 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if name == "collapse_section" {
         // "<shown list id>|<SECTION>", as the watchlist's own toggle keeps it.
         let id = l.current().map(|i| l.lists[i].id.clone()).unwrap_or_default();
-        let k = format!("{id}|{}", a.need("name")?.to_uppercase());
-        let want = a.bool("collapsed").unwrap_or(true);
-        let mut cur = more::pref_strings(&more::prefs_map(ctx), "watchlist.collapsed");
-        if cur.contains(&k) != want {
-            if want {
-                cur.push(k);
-            } else {
-                cur.retain(|x| *x != k);
-            }
+        let (name, want) = (a.need("name")?, a.bool("collapsed").unwrap_or(true));
+        let old = more::pref_strings(&more::prefs_map(ctx), "watchlist.collapsed");
+        if wl::is_collapsed(&id, &name, &old) != want {
+            let cur = wl::set_collapsed(&id, &name, Some(want), &old);
             more::edit_prefs(ctx, |m| more::set_or_remove(m, "watchlist.collapsed", json!(cur)));
         }
         return Ok(json!("ok"));
@@ -229,7 +224,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     }
                     match a.str("after").and_then(|x| w.symbols.iter().position(|s| *s == x.to_uppercase())) {
                         Some(k) => w.symbols.insert(k + 1, sym),
-                        None => w.swift_edit(&json!({"op": "add", "symbol": sym, "section": a.str("section")})),
+                        None => w.edit(&json!({"op": "add", "symbol": sym, "section": a.str("section")})),
                     }
                 }
                 "watchlist_remove" => {
@@ -246,13 +241,13 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     };
                     w.replace(&row, pick);
                 }
-                "watchlist_move_symbol" => w.swift_edit(&json!({"op": "move", "symbol": a.need("symbol")?.to_uppercase(), "section": a.str("section")})),
-                "add_section" => w.swift_edit(&json!({"op": "addSection", "name": a.need("name")?, "before": a.str("before").map(|b| b.to_uppercase())})),
-                "rename_section" => w.swift_edit(&json!({"op": "renameSection", "old": a.need("name")?.to_uppercase(), "name": a.need("new_name")?})),
+                "watchlist_move_symbol" => w.edit(&json!({"op": "move", "symbol": a.need("symbol")?.to_uppercase(), "section": a.str("section")})),
+                "add_section" => w.edit(&json!({"op": "addSection", "name": a.need("name")?, "before": a.str("before").map(|b| b.to_uppercase())})),
+                "rename_section" => w.edit(&json!({"op": "renameSection", "old": a.need("name")?.to_uppercase(), "name": a.need("new_name")?})),
                 "remove_section" => {
                     let n = a.need("name")?.to_uppercase();
                     let op = if a.bool("with_symbols") == Some(true) { "deleteSection" } else { "removeSection" };
-                    w.swift_edit(&json!({"op": op, "name": n}));
+                    w.edit(&json!({"op": op, "name": n}));
                 }
                 _ => return Err(format!("Unknown command {name}")),
             }

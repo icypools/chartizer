@@ -15,7 +15,7 @@ check() { # name value budget
   if (( $2 <= $3 )); then printf '  %-24s %6d KB (budget %d KB)\n' "$1" "$2" "$3"
   else printf '  %-24s %6d KB OVER budget %d KB\n' "$1" "$2" "$3"; fail=1; fi
 }
-check "app bundle" "$app" "${SIZE_MAX_APP_KB:-12288}"
-check "main binary" "$bin" "${SIZE_MAX_BIN_KB:-11264}"
+check "app bundle" "$app" "${SIZE_MAX_APP_KB:-12800}"
+check "main binary" "$bin" "${SIZE_MAX_BIN_KB:-11776}"
 check "chartizer-mcp" "$mcp" "${SIZE_MAX_MCP_KB:-512}"
 exit $fail

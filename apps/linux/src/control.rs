@@ -399,7 +399,7 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
                     count_core(&r, false);
                     Step::Done(r)
                 }
-                None => Step::Done(json!({"ok": false, "error": format!("No window {n}; there are {}", crate::windows::all().len())})),
+                None => Step::Done(json!({"ok": false, "error": chartizer_core::words::counted("noWindowN", n, crate::windows::all().len())})),
             },
             None => {
                 let r = run_session(state, ui, q, true);
@@ -413,7 +413,17 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
 
 /// Runs a chart command on the main thread and applies what it changed.
 pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool) -> Value {
+    // An undo or redo of another chart of the grid: that one is shown, and puts it back.
+    if let Some(redo) = match q["command"].as_str() { Some("undo_edit") => Some(false), Some("redo_edit") => Some(true), _ => None } {
+        let of = control::run(None, &json!({"command": "edit_peek", "args": {"redo": redo}}));
+        if let Some(i) = of["result"]["cell"].as_u64() {
+            crate::grid::activate(state, ui, i as usize);
+        }
+    }
     q["state"] = state_json(state);
+    if q["command"] == "save_layout" {
+        q["state"]["grid"]["snapshot"] = crate::grid::for_layout(&state.borrow());
+    }
     let r = {
         let mut st = state.borrow_mut();
         control::run(Some(&mut st.s), &q)
@@ -479,7 +489,7 @@ fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
 }
 
 fn show_toast(state: &Shared, ui: &Rc<Ui>, name: &str) {
-    let t = adw::Toast::builder().title(format!("AI agent: {}", name.replace('_', " "))).use_markup(false).button_label(crate::w("undo")).timeout(6).build();
+    let t = adw::Toast::builder().title(chartizer_core::words::named("changedByAgent", &name.replace('_', " "))).use_markup(false).button_label(crate::w("undo")).timeout(6).build();
     let (state, ui2) = (state.clone(), ui.clone());
     t.connect_button_clicked(move |_| {
         agent_undo(&state, &ui2, json!({"command": "undo"}));
@@ -503,6 +513,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         let _ = std::fs::create_dir_all(config_dir());
         crate::user_write(config_dir().join("layouts.json"), serde_json::to_string_pretty(&f.to_json()).unwrap_or_default());
         state.borrow_mut().grid.layouts = f;
+        crate::windows::layouts_changed(state);
     }
     if let Some(text) = ch["portfolios"].as_str() {
         let _ = std::fs::create_dir_all(config_dir());
@@ -637,7 +648,7 @@ fn chart_index(state: &Shared, args: &Value) -> Result<usize, String> {
     let n = state.borrow().grid.preset.count();
     let k = args["chart"].as_i64().unwrap_or(1);
     if k as usize > n {
-        return Err(format!("No chart {k}; the window has {n}"));
+        return Err(chartizer_core::words::counted("noChartN", k, n));
     }
     Ok(k as usize - 1)
 }
@@ -655,7 +666,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
         None => (front.clone(), front_ui.clone()),
         Some(n) => match crate::windows::get(n.max(0) as usize) {
             Some(w) => w,
-            None => return err(format!("No window {n}; there are {}", all.len())),
+            None => return err(chartizer_core::words::counted("noWindowN", n, all.len())),
         },
     };
     let (state, ui) = (&state, &ui);
@@ -848,7 +859,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                         closed.push(d);
                     }
                 }
-                p => return err(format!("No panel {p}")),
+                p => return err(chartizer_core::words::named("noPanel", p)),
             }
             ok(json!({"opened": panel}))
         }

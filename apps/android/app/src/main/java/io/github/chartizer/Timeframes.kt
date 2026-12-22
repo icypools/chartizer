@@ -156,7 +156,7 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
             Button(onClick = {
                 error = model.editTimeframes("addTimeframe", "interval" to (count.ifEmpty { "0" } + suffixes.getOrElse(unit) { "m" }))
                 if (error == null) count = ""
-            }) { Text("Add") }
+            }) { Text(w("add")) }
         }
         Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             names.forEachIndexed { k, n -> FilterChip(selected = unit == k, onClick = { unit = k; error = null }, label = { Text(n) }) }

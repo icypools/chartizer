@@ -179,7 +179,7 @@ public sealed partial class MainWindow
                 {
                     var tone = c < tones.Count ? (int?)tones[c] ?? 0 : 0;
                     var t = new TextBlock { Text = (string?)cells[c] ?? "", HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-                    if (tone != 0) t.Foreground = HexBrush(tone > 0 ? "#089981" : "#F23645");
+                    if (tone != 0) t.Foreground = MoveBrush(tone);
                     Grid.SetColumn(t, c + 1);
                     g.Children.Add(t);
                 }
@@ -324,7 +324,7 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    var unit = (string?)fd?["unit"] switch { "percent" => "%", "amount" => "e.g. 1.5B", "price" => "price", _ => "" };
+                    var unit = (string?)fd?["hint"] ?? "";
                     var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                     var mn = new TextBox { Text = (string?)f["min"] ?? "", PlaceholderText = unit.Length > 0 ? $"{W("min")} ({unit})" : W("min"), Width = 150 };
                     var mx = new TextBox { Text = (string?)f["max"] ?? "", PlaceholderText = unit.Length > 0 ? $"{W("max")} ({unit})" : W("max"), Width = 150 };
@@ -410,7 +410,7 @@ public sealed partial class MainWindow
             fresh.Click += (_, _) => AddMatches(null);
             toList.Items.Add(fresh);
             toList.Items.Add(new MenuFlyoutSeparator());
-            foreach (var l in ListNames.Where(x => !string.Equals(x.Name, "Portfolios", StringComparison.OrdinalIgnoreCase)))
+            foreach (var l in ListNames.Where(x => x.Id != PortfoliosId))
             {
                 var item = new MenuFlyoutItem { Text = l.Name };
                 var lid = l.Id;

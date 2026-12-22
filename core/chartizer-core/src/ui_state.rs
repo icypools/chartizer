@@ -83,6 +83,31 @@ pub fn price_scale(stretch: f64, shift: f64) -> (f64, f64) {
     (s, c)
 }
 
+/// A chart's zoom as saved: its candle width in points, 0.2–80, to two decimals.
+pub fn zoom_width(w: f64) -> f64 {
+    (smin(smax(w, 0.2), 80.0) * 100.0).round() / 100.0
+}
+
+/// The saved zooms (`zoom`: "<chart>|w" for each chart, "*|w" for one without its own) after chart `chart` was zoomed
+/// to `w`; none when nothing changed.
+pub fn zoom_noted(zoom: &serde_json::Value, chart: &str, w: f64) -> Option<serde_json::Value> {
+    let w = zoom_width(w);
+    let mut m = zoom.as_object().cloned().unwrap_or_default();
+    let keys = [format!("{chart}|w"), "*|w".to_string()];
+    if keys.iter().all(|k| m.get(k).and_then(serde_json::Value::as_f64) == Some(w)) {
+        return None;
+    }
+    for k in keys {
+        m.insert(k, serde_json::json!(w));
+    }
+    Some(serde_json::Value::Object(m))
+}
+
+/// The candle width saved for chart `chart`, else the last one saved for any chart.
+pub fn zoom_saved(zoom: &serde_json::Value, chart: &str) -> Option<f64> {
+    [format!("{chart}|w"), "*|w".to_string()].iter().find_map(|k| zoom[k.as_str()].as_f64()).filter(|w| *w > 0.0)
+}
+
 /// A saved watchlist width that can be used: a number, at least 150.
 pub fn saved_width(w: Option<f64>) -> Option<f64> {
     w.filter(|w| w.is_finite() && *w >= 150.0)
@@ -392,4 +417,16 @@ pub fn overlay_settings(file: &str, new: &Value) -> String {
         m.remove("volume");
     }
     settings_text(&Value::Object(m))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn zooms_are_kept_per_chart_and_for_new_ones() {
+        let z = super::zoom_noted(&serde_json::json!({"0|w": 5.0, "0|ps": 2.0}), "1", 7.123).unwrap();
+        assert_eq!(z, serde_json::json!({"0|w": 5.0, "0|ps": 2.0, "1|w": 7.12, "*|w": 7.12}));
+        assert_eq!((super::zoom_saved(&z, "0"), super::zoom_saved(&z, "1"), super::zoom_saved(&z, "4")), (Some(5.0), Some(7.12), Some(7.12)));
+        assert!(super::zoom_noted(&z, "1", 7.121).is_none());
+        assert_eq!((super::zoom_width(0.0), super::zoom_width(500.0), super::zoom_saved(&serde_json::Value::Null, "0")), (0.2, 80.0, None));
+    }
 }

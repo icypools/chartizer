@@ -43,7 +43,8 @@ pub fn view_times(times: &[f64], count: f64, offset: f64) -> Option<(f64, f64)> 
 /// half a bar keeps the current value, so two charts following each other settle.
 pub fn view_for_times(times: &[f64], start: f64, end: f64, count: f64, offset: f64, plot_width: f64) -> Option<(f64, f64)> {
     let n = times.len();
-    if n < 2 {
+    // Nothing to show either when the range ends before these bars begin.
+    if n < 2 || end < times[0] {
         return None;
     }
     let idx = |t: f64| times.iter().rposition(|x| *x <= t).unwrap_or(0);

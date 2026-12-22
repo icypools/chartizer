@@ -30,7 +30,7 @@ fn target(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, String), String> {
     let active = c["active"].as_i64().unwrap_or(0);
     let i = a.f64("chart").map(|x| x as i64).unwrap_or(active + 1) - 1;
     let Some(id) = usize::try_from(i).ok().and_then(|i| ids.get(i)) else {
-        return Err(format!("No chart {}; the window has {}", i + 1, ids.len()));
+        return Err(chartizer_core::words::counted("noChartN", i + 1, ids.len()));
     };
     if let Some(t) = a.str("timeframe") {
         parse_interval(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;

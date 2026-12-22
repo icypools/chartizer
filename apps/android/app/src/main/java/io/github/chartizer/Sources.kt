@@ -376,9 +376,9 @@ private fun FredKeyCard(model: ChartModel) {
 }
 
 private fun statusColor(state: String, scheme: ColorScheme): Color = when (state) {
-    "connected" -> Color(0xFF089981)
+    "connected" -> moveColor(1)
     "notSetUp" -> scheme.onSurfaceVariant
-    else -> Color(0xFFF23645)
+    else -> moveColor(-1)
 }
 
 /** One broker: on / off, "2. Schwab", its status, help, order arrows, and (expanded) its setup. */

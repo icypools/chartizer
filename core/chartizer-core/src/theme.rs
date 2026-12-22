@@ -481,7 +481,7 @@ pub const COLOR_KEYS: [(&str, &str, &str); 27] = [
 /// "#abc", "abc123", " #AABBCC " → "#AABBCC"; None when it isn't a 3- or 6-digit hex color.
 pub fn normalized_hex(s: &str) -> Option<String> {
     // Swift's CharacterSet.whitespaces (space separators and tab, not newlines) and Character.isHexDigit (fullwidth too).
-    let space = |c: char| c == '\t' || matches!(c, ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}');
+    let space = crate::watchlist::is_swift_space;
     let hex = |c: char| c.is_ascii_hexdigit() || matches!(c, '\u{ff10}'..='\u{ff19}' | '\u{ff21}'..='\u{ff26}' | '\u{ff41}'..='\u{ff46}');
     let mut h: Vec<char> = s.trim_matches(space).to_uppercase().chars().collect();
     if h.first() == Some(&'#') {
@@ -619,10 +619,10 @@ pub fn color_keys_json() -> Value {
 
 /// The words of the theme list and the theme editor, the same in every app ({name} stands for a theme's name).
 pub fn ui_words() -> Value {
-    Value::Object(THEME_WORDS.iter().map(|(k, v)| (k.to_string(), Value::String(v.to_string()))).collect())
+    Value::Object(crate::words::with_shared(THEME_WORDS, THEME_SHARED))
 }
 
-const THEME_WORDS: [(&str, &str); 49] = [
+const THEME_WORDS: &[(&str, &str)] = &[
     ("back", "Themes"),
     ("customThemes", "Custom Themes"),
     ("customHelp", "Your own themes, each with a light and a dark variant. Saved with your settings."),
@@ -635,7 +635,6 @@ const THEME_WORDS: [(&str, &str); 49] = [
     ("editHelp", "Edit {name}"),
     ("use", "Use This Theme"),
     ("inUse", "In Use"),
-    ("duplicate", "Duplicate"),
     ("customizeCopy", "Customize a Copy…"),
     ("actions", "Theme Actions"),
     ("import", "Import Theme…"),
@@ -650,28 +649,25 @@ const THEME_WORDS: [(&str, &str); 49] = [
     ("resetBody", "Every color goes back to the theme it was made from."),
     ("resetButton", "Reset"),
     ("delete", "Delete Theme…"),
-    ("deleteTitle", "Delete “{name}”?"),
     ("deleteBody", "Charts using it go back to Paper."),
-    ("deleteButton", "Delete"),
-    ("name", "Name"),
     ("editing", "Editing"),
     ("light", "Light"),
     ("dark", "Dark"),
-    ("cancel", "Cancel"),
-    ("done", "Done"),
     ("note", "Changes save as you make them. While this theme is in use, the chart shows the variant you're editing."),
     ("monospaced", "Monospaced Numbers and Labels"),
     ("deleted", "This theme was deleted."),
     ("customTheme", "Custom Theme"),
-    ("create", "Create"),
     ("importTitle", "Import Theme"),
     ("exportTitle", "Export Theme"),
-    ("theme", "Theme"),
     ("useButton", "Use"),
     ("inUseBoth", "In use, light and dark"),
     ("useHelp", "As the light and the dark theme"),
     ("resetToTheme", "Reset Colors to Theme"),
     ("resetToThemeHelp", "Candle, moving average and indicator colors you picked go back to the theme's."),
+];
+/// The ones that are the shared words (words.rs): this table's key, then theirs.
+const THEME_SHARED: &[(&str, &str)] = &[
+    ("theme", "theme"), ("done", "done"), ("cancel", "cancel"), ("deleteButton", "delete"), ("create", "create"), ("name", "name"), ("duplicate", "duplicate"), ("deleteTitle", "deleteNamed"),
 ];
 
 /// The person's custom themes: themes.json's contents.

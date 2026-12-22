@@ -54,7 +54,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(16.dp).background(runCatching { hexColor(hex) }.getOrDefault(Color.Gray), CircleShape))
                     OutlinedTextField(hex, { hex = it }, label = { Text(w("newColorHex")) }, singleLine = true, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { error = model.flagEdit(JSONObject().put("op", "addColor").put("color", hex)) }) { Text("Add") }
+                    TextButton(onClick = { error = model.flagEdit(JSONObject().put("op", "addColor").put("color", hex)) }) { Text(w("add")) }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }

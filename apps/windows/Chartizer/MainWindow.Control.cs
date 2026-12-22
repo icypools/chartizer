@@ -237,7 +237,14 @@ public sealed partial class MainWindow
     /// <summary>A chart command on the UI thread, then what it changed applied.</summary>
     private JsonNode RunSession(string name, JsonObject args, bool toast)
     {
+        // An undo or redo of another chart of the grid: that one is shown, and puts it back.
+        if (name is "undo_edit" or "redo_edit")
+        {
+            var peek = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = "edit_peek", ["args"] = new JsonObject { ["redo"] = name == "redo_edit" } }.ToJsonString()));
+            if ((int?)peek?["result"]?["cell"] is { } of && of < cells.Count) Activate(of);
+        }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
+        if (name == "save_layout" && cells.Count > 1) q["state"]!["grid"]!["snapshot"] = Snapshot();
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
         var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
@@ -299,7 +306,7 @@ public sealed partial class MainWindow
         }
         if (ch["layouts"] is JsonValue l && l.TryGetValue<string>(out var lf))
         {
-            layoutsFile = lf;
+            ShareLayouts(lf);
             Directory.CreateDirectory(ConfigDir);
             WriteUser(LayoutsPath, JsonNode.Parse(lf)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }

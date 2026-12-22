@@ -10,15 +10,11 @@ import org.json.JSONObject
 
 /** Zooms chart `i` (handle `h`) to its saved candle width, after new bars. */
 fun ChartModel.restoreZoom(i: Int, h: Pointer) {
-    val w = zoom.optDouble("$i|w").takeIf { !it.isNaN() } ?: zoom.optDouble("*|w").takeIf { !it.isNaN() } ?: return
-    commandOn(h, JSONObject().put("cmd", "setCandleWidth").put("width", w))
+    commandOn(h, JSONObject().put("cmd", "setCandleWidth").put("chart", i).put("zoom", zoom))
 }
 
 /** Saves the active chart's zoom once a pinch or a reset is over (not restores of a saved one). */
 fun ChartModel.saveZoom() {
-    val w = cmd("candleWidth")?.let { JSONObject(it).optDouble("width") }?.takeIf { !it.isNaN() && it > 0 } ?: return
-    val v = Math.round(w.coerceIn(0.2, 80.0) * 100) / 100.0
-    if (zoom.optDouble("$active|w") == v && zoom.optDouble("*|w") == v) return
-    zoom.put("$active|w", v).put("*|w", v)
+    zoom = cmd("candleWidth", "chart" to active, "zoom" to zoom)?.let { JSONObject(it).optJSONObject("zoom") } ?: return
     afterSettingsChange()
 }

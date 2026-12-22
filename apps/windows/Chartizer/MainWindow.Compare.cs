@@ -22,7 +22,7 @@ public sealed partial class MainWindow
             if (AddCompare(box.Text)) box.Text = "";
             e.Handled = true;
         };
-        var add = new Button { Content = "Add", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var add = new Button { Content = W("add"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         add.Click += (_, _) => { if (AddCompare(box.Text)) box.Text = ""; };
         var clear = new HyperlinkButton { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
         clear.Click += (_, _) => { Cmd(new { cmd = "clearCompares" }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
@@ -48,8 +48,7 @@ public sealed partial class MainWindow
         SaveChartSettings();
         RefreshCompares();
         Canvas.Invalidate();
-        _ = Ci.Run(() => { lock (chartLock) Native.Command(chart, $$"""{"cmd":"loadCompares","demo":{{(demo ? "true" : "false")}}}"""); })
-            .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { RefreshCompares(); Canvas.Invalidate(); }));
+        FetchCompares();
         return true;
     }
 
@@ -59,8 +58,15 @@ public sealed partial class MainWindow
     {
         var v = Cmd(new { cmd = "compares" });
         if (v?["compares"]?.AsArray().Any(c => (bool?)c?["loaded"] != true && c?["error"] == null) != true) return;
-        _ = Ci.Run(() => { lock (chartLock) Native.Command(chart, $$"""{"cmd":"loadCompares","demo":{{(demo ? "true" : "false")}}}"""); })
-            .ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { RefreshCompares(); Canvas.Invalidate(); }));
+        FetchCompares();
+    }
+
+    private async void FetchCompares()
+    {
+        var h = chart;
+        await Ci.Run(() => Native.Load(chartLock, h, "", "", demo, "compares"));
+        RefreshCompares();
+        Canvas.Invalidate();
     }
 
     /// <summary>Rebuilds the flyout's list from the core, with the legend's compare lines, and syncs the scale switches (a compare turns % on).</summary>

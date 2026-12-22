@@ -152,8 +152,8 @@ extension RustCore {
         return (due, next)
     }
 
-    /// Whether a symbol's market is open now by its source's trading periods (unknown: open).
-    static func paceOpen(_ symbol: String) -> Bool {
-        (call("paceOpen", ["symbol": symbol])?["open"] as? Bool) ?? true
+    /// Seconds until a chart's bars are loaded again, 0 when due, nil when they aren't (pace.rs `bars_due`).
+    static func barsDue(_ symbol: String, _ interval: Interval, age: Double) -> Double? {
+        call("barsDue", ["symbol": symbol, "interval": interval.rawValue, "age": min(max(age, 0), 1e9)])?["in"] as? Double
     }
 }

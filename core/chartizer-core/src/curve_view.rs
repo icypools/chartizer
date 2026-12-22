@@ -10,7 +10,7 @@ use crate::futures::{CurveSpec, CurveStructure};
 use serde_json::{json, Value};
 
 pub const DAY: f64 = 86_400.0;
-const BLUE: &str = "#2962FF";
+pub const BLUE: &str = "#2962FF";
 
 /// One contract: its Yahoo ticker, contract month (UTC first of month), last price and about a year of daily closes.
 #[derive(Clone, Debug, PartialEq)]
@@ -284,17 +284,30 @@ pub fn table(cs: &[CurveContract], now: f64) -> Value {
             json!({"label": m.labels[i], "symbol": c.symbol, "last": fmt(c.last), "vs": vs})
         })
         .collect();
-    json!({"columns": ["Contract", "Symbol", "Last", "vs 1W", "vs 1M", "vs 3M", "vs 1Y"], "rows": rows})
+    json!({"columns": COLUMNS, "rows": rows})
 }
 
 pub const SOURCE: &str = "Source: Yahoo Finance contract prices (delayed). Past curves use each contract's own close on that date; contracts that have expired since aren't available, so older curves start at today's front month.";
+
+/// The overlay choices: [{id, title, color}].
+pub fn overlay_choices() -> Value {
+    json!(Overlay::ALL.iter().map(|o| json!({"id": o.id(), "title": o.title(), "color": o.color()})).collect::<Vec<_>>())
+}
+
+/// The table's headings.
+pub const COLUMNS: [&str; 7] = ["Contract", "Symbol", "Last", "vs 1W", "vs 1M", "vs 3M", "vs 1Y"];
+
+/// The window's title and the line beside it.
+pub fn titles(s: &CurveSpec) -> (String, String) {
+    (format!("{} Futures Curve", s.name), format!("{} · {}", s.root, s.exchange))
+}
 
 /// Everything the window shows, for shells that go through the C ABI.
 #[allow(clippy::too_many_arguments)]
 pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay], now: f64, w: f64, h: f64, dark: bool, hover: Option<usize>) -> Value {
     json!({
-        "title": spec.map(|s| format!("{} Futures Curve", s.name)),
-        "subtitle": spec.map(|s| format!("{} · {}", s.root, s.exchange)),
+        "title": spec.map(|s| titles(s).0),
+        "subtitle": spec.map(|s| titles(s).1),
         "count": cs.len(),
         "summary": summary(cs),
         "overlays": Overlay::ALL.iter().map(|o| json!({"id": o.id(), "title": o.title(), "color": o.color(), "on": overlays.contains(o)})).collect::<Vec<_>>(),
@@ -303,7 +316,7 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
         "tip": hover.and_then(|i| cs.get(i)).map(|c| tip(c, overlays, now)),
         "table": table(cs, now),
         "source": SOURCE,
-        "empty": (cs.len() < 2).then_some("No contract prices available for this curve right now."),
+        "empty": (cs.len() < 2).then(|| crate::words::w("curveEmpty")),
     })
 }
 

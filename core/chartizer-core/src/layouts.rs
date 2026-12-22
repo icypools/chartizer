@@ -333,7 +333,7 @@ impl LayoutFile {
 
     /// The names for the menu: Default first, then the saved ones, each with its id.
     pub fn menu(&self) -> Value {
-        let mut v = vec![json!({"id": DEFAULT_LAYOUT_ID, "name": "Default", "builtIn": true})];
+        let mut v = vec![json!({"id": DEFAULT_LAYOUT_ID, "name": crate::words::w("defaultLayout"), "builtIn": true})];
         v.extend(self.layouts.iter().map(|l| json!({"id": l["id"], "name": l["name"], "charts": l["grid"]["cells"].as_array().map(|c| c.len()).unwrap_or(1)})));
         let cur = v.iter().find(|l| l["id"] == self.current_id()).and_then(|l| l["name"].as_str()).unwrap_or("");
         json!({"copyName": copy_name(&self.current_id(), cur), "current": self.current_id(), "includeSymbol": self.include_symbol, "layouts": v})
@@ -490,48 +490,21 @@ pub fn swift_layouts_text(contents: &Value) -> String {
     crate::swift_json::encoder(contents, true)
 }
 
-/// Store's layout edits on `layouts` (saved layouts, Swift's shape) and the current id, as Layouts.swift does them:
-/// `saveAs` (`layout`, with its new id and name: appended and made current), `save` (`layout`: replaces the current
-/// saved layout, keeping its id and name), `rename` (`id`, `name`), `delete` (`id`: the current one falls back to
-/// Default), `select` (`id`). Returns whether anything was done.
+/// Store's layout edits on its layouts and current id: `LayoutFile::apply`, `save` being of the current one. Returns
+/// whether the edit names something there is.
 pub fn swift_layouts_apply(layouts: &mut Vec<Value>, current: &mut String, op: &Value) -> bool {
-    let id = op["id"].as_str().unwrap_or("").to_ascii_uppercase();
-    match op["op"].as_str().unwrap_or("") {
-        "saveAs" => {
-            let l = op["layout"].clone();
-            let Some(lid) = l["id"].as_str().map(str::to_string) else { return false };
-            layouts.push(l);
-            *current = lid;
-            true
-        }
-        "save" => {
-            let Some(i) = layouts.iter().position(|l| l["id"].as_str() == Some(current.as_str())) else { return false };
-            let mut l = op["layout"].clone();
-            l["id"] = layouts[i]["id"].clone();
-            l["name"] = layouts[i]["name"].clone();
-            layouts[i] = l;
-            true
-        }
-        "rename" => match layouts.iter_mut().find(|l| l["id"].as_str() == Some(id.as_str())) {
-            Some(l) => {
-                l["name"] = op["name"].clone();
-                true
-            }
-            None => false,
-        },
-        "delete" => {
-            layouts.retain(|l| l["id"].as_str() != Some(id.as_str()));
-            if *current == id {
-                *current = DEFAULT_LAYOUT_ID.to_string();
-            }
-            true
-        }
-        "select" => {
-            *current = id;
-            true
-        }
+    let mut op = op.clone();
+    op["id"] = json!(if op["op"] == "save" { current.clone() } else { op["id"].as_str().unwrap_or("").to_ascii_uppercase() });
+    let mut f = LayoutFile { layouts: std::mem::take(layouts), current: Some(current.clone()), include_symbol: false };
+    let known = match op["op"].as_str().unwrap_or("") {
+        "save" | "rename" => f.get(op["id"].as_str().unwrap_or("")).is_some(),
+        "delete" | "select" => true,
         _ => false,
-    }
+    };
+    let done = f.apply(&op) || known;
+    *layouts = f.layouts;
+    *current = f.current.unwrap_or(DEFAULT_LAYOUT_ID.into());
+    done
 }
 
 /// ChartLayout.sameSetup (`a` against `b`, both in Swift's shape): the same chart setup, ignoring ids, names and the

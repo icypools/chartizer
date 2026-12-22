@@ -18,6 +18,8 @@ public sealed partial class MainWindow
 {
     private string CurrentListId = "", CurrentListName = "";
     private List<(string Id, string Name)> ListNames = new();
+    /// <summary>The read-only list of the portfolios (watchlist.rs).</summary>
+    private static readonly string PortfoliosId = (string?)Call(new { fn = "portfoliosListId" }) ?? "";
     private bool reorderPending;
 
     private void Edit(JsonObject op)
@@ -87,12 +89,12 @@ public sealed partial class MainWindow
 
     /// <summary>prefs.json "watchlist.collapsed": "&lt;list id&gt;|&lt;SECTION&gt;" for each collapsed section (the Mac's keys;
     /// AI control's collapse_section writes the same).</summary>
-    private HashSet<string> CollapsedSections()
+    private JsonArray CollapsedSections()
     {
         try
         {
             if (File.Exists(PrefsPath) && JsonNode.Parse(ReadUser(PrefsPath) ?? "null")?["watchlist.collapsed"] is JsonArray a)
-                return a.Select(x => (string?)x ?? "").ToHashSet();
+                return a.DeepClone().AsArray();
         }
         catch (Exception ex) when (ex is JsonException or IOException) { }
         return new();
@@ -100,14 +102,12 @@ public sealed partial class MainWindow
 
     private void ToggleCollapsed(string section)
     {
-        var set = CollapsedSections();
-        var k = $"{CurrentListId}|{section}";
-        if (!set.Remove(k)) set.Add(k);
+        var next = Call(new JsonObject { ["fn"] = "toggleSection", ["list"] = CurrentListId, ["name"] = section, ["collapsed"] = CollapsedSections() })?["collapsed"] as JsonArray ?? new();
         JsonObject file;
         try { file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new(); }
         catch (JsonException) { file = new(); }
-        if (set.Count == 0) file.Remove("watchlist.collapsed");
-        else file["watchlist.collapsed"] = new JsonArray(set.OrderBy(x => x).Select(x => (JsonNode?)x).ToArray());
+        if (next.Count == 0) file.Remove("watchlist.collapsed");
+        else file["watchlist.collapsed"] = next.DeepClone();
         Directory.CreateDirectory(ConfigDir);
         WriteUser(PrefsPath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         ShowWatchlist();
@@ -196,7 +196,7 @@ public sealed partial class MainWindow
         if (r.IsSection)
         {
             // The core's section menu (menus.rs), the same items on every platform.
-            var sec = Call(new JsonObject { ["fn"] = "sectionMenu", ["name"] = r.Name, ["collapsed"] = CollapsedSections().Contains($"{CurrentListId}|{r.Name}") });
+            var sec = Call(new JsonObject { ["fn"] = "sectionMenu", ["name"] = r.Name, ["collapsed"] = r.Folded });
             return CoreMenu(sec, async id =>
             {
                 switch (id)
@@ -361,22 +361,22 @@ public sealed partial class MainWindow
     /// <summary>An intraday chart whose market is open takes fresh bars a minute after its last load (volumes,
     /// corrections), without the "loading…" text and keeping the view. Called on a chart tick, so nothing runs while
     /// prices stand still.</summary>
+    private bool reloadAsked;
     private async void ReloadIfStale()
     {
-        if (demo || (DateTime.UtcNow - barsLoadedAt).TotalSeconds < 60 || !Monitor.TryEnter(chartLock)) return;
+        var age = (DateTime.UtcNow - barsLoadedAt).TotalSeconds;
+        if (demo || reloadAsked || !Monitor.TryEnter(chartLock)) return;
         string sym, iv;
         try { sym = Native.Symbol(chart); iv = Native.Interval(chart); }
         finally { Monitor.Exit(chartLock); }
-        if (!(iv.EndsWith('m') || iv.EndsWith('h'))) return;
-        barsLoadedAt = DateTime.UtcNow;
         var (token, handle) = (loadToken, chart);
-        var open = await Task.Run(() =>
-        {
-            try { return (bool?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "swift.paceOpen", ["symbol"] = sym }.ToJsonString()))?["open"] ?? true; }
-            catch { return true; }
-        });
-        if (!open || token != loadToken || handle != chart) return;
-        await Task.Run(() => { lock (chartLock) { if (token == loadToken && handle == chart) Native.Load(handle, "", "", false); } });
+        // The core's rule (pace.rs `bars_due`): an intraday chart in an open market, a minute after its last load.
+        reloadAsked = true;
+        var due = await Task.Run(() => (double?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "swift.barsDue", ["symbol"] = sym, ["interval"] = iv, ["age"] = age }.ToJsonString()))?["in"]);
+        reloadAsked = false;
+        if (due is not 0 || token != loadToken || handle != chart) return;
+        barsLoadedAt = DateTime.UtcNow;
+        await Task.Run(() => Native.Load(chartLock, handle, "", "", false));
         if (token == loadToken) Canvas.Invalidate();
     }
 

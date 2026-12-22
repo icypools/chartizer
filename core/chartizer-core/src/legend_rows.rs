@@ -55,8 +55,9 @@ impl Session {
             }
             if !narrow {
                 let (c, pc) = crate::legend::change(&self.chart.bars, i.unwrap_or(0));
-                let color = if c >= 0.0 { &self.chart.theme.up } else { &self.chart.theme.down };
-                runs.push(json!([format!("{} ({pc:+.2}%)", crate::format::fmt_change(c, b.close)), color, false]));
+                let (text, dir) = crate::format::move_text(c, pc, b.close);
+                let color = match dir { 1 => Some(&self.chart.theme.up), -1 => Some(&self.chart.theme.down), _ => None };
+                runs.push(json!([text, color, false]));
                 if self.chart.close_only {
                     runs.push(json!(["Close Only", null, true]));
                 }
@@ -276,7 +277,7 @@ impl Session {
                 Some(v) => fmt(v),
                 None if self.compare_bars.contains_key(s) => "–".into(),
                 None if error.is_some() => "unavailable".into(),
-                None => "loading…".into(),
+                None => crate::words::w("loading").into(),
             };
             let color = self.chart.theme.resolve(crate::session::COMPARE_COLORS[k % crate::session::COMPARE_COLORS.len()]);
             json!({"key": key, "title": crate::symbols::display(s), "dot": color, "hidden": self.prefs.is_hidden(&key),

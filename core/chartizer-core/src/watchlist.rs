@@ -29,6 +29,45 @@ pub fn open_symbols(symbols: &[String], collapsed: &[String]) -> Vec<String> {
     out
 }
 
+/// The rows of list `list` that show, in order: every section header, and the tickers outside collapsed sections.
+/// `collapsed` holds the saved keys ("<list id>|<SECTION>", prefs.json "watchlist.collapsed"). Each row: its place in
+/// the whole list (`index`), its `symbol`, and for a header its `section` name and whether it is `collapsed`.
+pub fn shown_rows(symbols: &[String], list: &str, collapsed: &[String]) -> serde_json::Value {
+    let mut hidden = false;
+    let mut out = vec![];
+    for (index, s) in symbols.iter().enumerate() {
+        if let Some(name) = section(s) {
+            hidden = is_collapsed(list, name, collapsed);
+            out.push(serde_json::json!({"index": index, "symbol": s, "section": name, "collapsed": hidden}));
+        } else if !hidden {
+            out.push(serde_json::json!({"index": index, "symbol": s}));
+        }
+    }
+    serde_json::Value::Array(out)
+}
+
+/// A collapsed section's saved key.
+pub fn collapse_key(list: &str, name: &str) -> String {
+    format!("{list}|{}", name.trim().to_uppercase())
+}
+
+pub fn is_collapsed(list: &str, name: &str, collapsed: &[String]) -> bool {
+    let k = collapse_key(list, name);
+    collapsed.iter().any(|c| *c == k || c.to_uppercase() == k.to_uppercase())
+}
+
+/// The saved keys after section `name` is collapsed or expanded (`to`; none: the other way round), sorted.
+pub fn set_collapsed(list: &str, name: &str, to: Option<bool>, collapsed: &[String]) -> Vec<String> {
+    let k = collapse_key(list, name);
+    let on = to.unwrap_or(!is_collapsed(list, name, collapsed));
+    let mut out: Vec<String> = collapsed.iter().filter(|c| c.to_uppercase() != k.to_uppercase()).cloned().collect();
+    if on {
+        out.push(k);
+    }
+    out.sort();
+    out
+}
+
 /// A section header row ("###STOCKS").
 pub fn section(s: &str) -> Option<&str> {
     s.strip_prefix("###")
@@ -297,77 +336,94 @@ impl WatchlistFile {
     /// Returns whether anything changed.
     pub fn apply(&mut self, op: &serde_json::Value) -> bool {
         let before = self.clone();
-        let st = |k: &str| op.get(k).and_then(|v| v.as_str()).map(String::from);
-        let target = st("list").and_then(|id| self.watchlists.iter().position(|w| w.id == id)).unwrap_or(self.current_index());
-        let editable = !self.watchlists[target].is_portfolios();
-        let w = &mut self.watchlists[target];
-        match op.get("op").and_then(|v| v.as_str()).unwrap_or("") {
-            "add" if editable => w.add(&normalize(&st("symbol").unwrap_or_default()), st("section").as_deref()),
-            "remove" if editable => w.remove(&st("symbol").unwrap_or_default()),
-            "replace" if editable => {
-                w.replace(&st("symbol").unwrap_or_default(), &normalize(&st("with").unwrap_or_default()));
+        let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
+        if !list_edit(&mut self.watchlists, &mut self.selected_list_id, op) {
+            let at = index_of(&self.watchlists, st("list").as_deref()).unwrap_or(self.current_index());
+            if let Some(w) = self.watchlists.get_mut(at).filter(|w| !w.is_portfolios()) {
+                w.edit(op);
             }
-            "move" if editable => {
-                let n = |k: &str| op.get(k).and_then(|v| v.as_u64()).map(|x| x as usize);
-                if let (Some(f), Some(t)) = (n("from"), n("to")) {
-                    w.move_row(f, t)
-                }
-            }
-            "moveToSection" if editable => w.move_to_section(&st("symbol").unwrap_or_default(), st("section").as_deref()),
-            "addSection" if editable => w.add_section(&st("name").unwrap_or_default(), st("before").as_deref()),
-            "renameSection" if editable => w.rename_section(&st("old").unwrap_or_default(), &st("name").unwrap_or_default()),
-            "removeSection" if editable => w.remove_section(&st("name").unwrap_or_default()),
-            "deleteSection" if editable => w.delete_section_and_tickers(&st("name").unwrap_or_default()),
-            "addMatches" => {
-                if let Some((at, _)) = add_matches(&mut self.watchlists, op) {
-                    self.selected_list_id = Some(self.watchlists[at].id.clone());
-                }
-            }
-            "newList" => {
-                let name = st("name").map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or("New List".into());
-                // An id already used (the same edit applied twice, e.g. replayed on a file that kept the first) selects
-                // that list: two lists with one id showed twice in the tabs and couldn't be told apart.
-                if let Some(id) = st("id") {
-                    if !self.watchlists.iter().any(|w| w.id == id) {
-                        self.watchlists.push(Watchlist { id: id.clone(), name, symbols: vec![] });
-                    }
-                    self.selected_list_id = Some(id);
-                }
-            }
-            "renameList" => {
-                let name = st("name").unwrap_or_default().trim().to_string();
-                if let Some(w) = self.watchlists.iter_mut().find(|w| Some(&w.id) == st("id").as_ref() && !w.is_portfolios()) {
-                    if !name.is_empty() {
-                        w.name = name;
-                    }
-                }
-            }
-            "deleteList" => {
-                if let Some(id) = st("id") {
-                    if self.watchlists.len() > 1 && id != PORTFOLIOS_ID {
-                        self.watchlists.retain(|w| w.id != id);
-                        if self.selected_list_id.as_ref() == Some(&id) || !self.watchlists.iter().any(|w| Some(&w.id) == self.selected_list_id.as_ref()) {
-                            self.selected_list_id = self.watchlists.first().map(|w| w.id.clone());
-                        }
-                    }
-                }
-            }
-            "moveList" => {
-                if let Some(i) = st("id").and_then(|id| self.watchlists.iter().position(|w| w.id == id)) {
-                    let j = i as i64 + op.get("by").and_then(|v| v.as_i64()).unwrap_or(0);
-                    if j >= 0 && (j as usize) < self.watchlists.len() {
-                        self.watchlists.swap(i, j as usize);
-                    }
-                }
-            }
-            "select" => {
-                if let Some(id) = st("id").filter(|id| self.watchlists.iter().any(|w| &w.id == id)) {
-                    self.selected_list_id = Some(id);
-                }
-            }
-            _ => {}
         }
         *self != before
+    }
+}
+
+fn index_of(lists: &[Watchlist], id: Option<&str>) -> Option<usize> {
+    let id = id?;
+    lists.iter().position(|w| w.id.eq_ignore_ascii_case(id))
+}
+
+/// The edits of the lists themselves (not of one list's rows), the same for every app: `newList` (`addList`; `name`,
+/// `id`: an id in use selects that list), `renameList` (`id`, `name`), `deleteList` (`id`), `moveList` (`id`, `by`),
+/// `select` (`id`), `addMatches` (`add_matches`), `syncPortfolios` (`symbols`: `sync_portfolios`). False for any other.
+fn list_edit(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, op: &Value) -> bool {
+    let st = |k: &str| op.get(k).and_then(Value::as_str);
+    let at = index_of(lists, st("id"));
+    match st("op").unwrap_or("") {
+        "addMatches" => {
+            if let Some((at, _)) = add_matches(lists, op) {
+                *selected = Some(lists[at].id.clone());
+            }
+        }
+        // An id already used (the same edit applied twice, e.g. replayed on a file that kept the first) selects that
+        // list: two lists with one id showed twice in the tabs and couldn't be told apart.
+        "newList" | "addList" => {
+            if let Some(id) = st("id").map(|i| swift_uuid(i).unwrap_or(i.into())) {
+                if at.is_none() {
+                    let name = Some(swift_trim(st("name").unwrap_or(""))).filter(|n| !n.is_empty()).unwrap_or("New List");
+                    lists.push(Watchlist { id: id.clone(), name: name.into(), symbols: vec![] });
+                }
+                *selected = Some(id);
+            }
+        }
+        "renameList" => {
+            let name = swift_trim(st("name").unwrap_or(""));
+            if let Some(w) = at.map(|i| &mut lists[i]).filter(|w| !w.is_portfolios() && !name.is_empty()) {
+                w.name = name.into();
+            }
+        }
+        "deleteList" => {
+            if let Some(i) = at.filter(|i| lists.len() > 1 && !lists[*i].is_portfolios()) {
+                lists.remove(i);
+                if index_of(lists, selected.as_deref()).is_none() {
+                    *selected = lists.first().map(|w| w.id.clone());
+                }
+            }
+        }
+        "moveList" => {
+            let j = at.map(|i| i as i64 + op["by"].as_i64().unwrap_or(0));
+            if let (Some(i), Some(j)) = (at, j.filter(|j| *j >= 0 && (*j as usize) < lists.len())) {
+                lists.swap(i, j as usize);
+            }
+        }
+        "select" => {
+            if let Some(i) = at {
+                *selected = Some(lists[i].id.clone());
+            }
+        }
+        "syncPortfolios" => {
+            let symbols = op["symbols"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            sync_portfolios(lists, selected, symbols);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// Keeps the "Portfolios" list equal to the saved portfolios' `symbols`: there once one exists, gone when none is left
+/// (unless it is the only list).
+pub fn sync_portfolios(lists: &mut Vec<Watchlist>, selected: &mut Option<String>, symbols: Vec<String>) {
+    match lists.iter().position(Watchlist::is_portfolios) {
+        Some(i) if symbols.is_empty() => {
+            if lists.len() > 1 {
+                lists.remove(i);
+                if selected.as_deref() == Some(PORTFOLIOS_ID) {
+                    *selected = lists.first().map(|w| w.id.clone());
+                }
+            }
+        }
+        Some(i) => (lists[i].symbols, lists[i].name) = (symbols, "Portfolios".into()),
+        None if !symbols.is_empty() => lists.push(Watchlist { id: PORTFOLIOS_ID.into(), name: "Portfolios".into(), symbols }),
+        None => {}
     }
 }
 
@@ -440,14 +496,6 @@ pub fn swift_trim(s: &str) -> &str {
     s.trim_matches(is_swift_space)
 }
 
-/// Swift's `Watchlist.header`: "###" + the trimmed name upper-cased; None when that adds no character to "###"
-/// (Swift's `h.count > 3`).
-pub fn swift_header(name: &str) -> Option<String> {
-    let n = swift_trim(name).to_uppercase();
-    let h = format!("###{n}");
-    if swift_json::characters(&h).len() > 3 { Some(h) } else { None }
-}
-
 fn list_json(w: &Watchlist) -> Value {
     json!({"id": w.id, "name": w.name, "symbols": w.symbols})
 }
@@ -515,40 +563,30 @@ impl Watchlist {
         }
     }
 
-    /// One of `Watchlist`'s section edits as Swift does it: `add` (`symbol`, `section`?), `move` (`symbol`,
-    /// `section`?), `replace` (`symbol`, `with`: the row's symbol changed in place), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
-    /// `deleteSection` (`name`).
-    pub fn swift_edit(&mut self, op: &Value) {
-        let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
-        let name = st("name").unwrap_or_default();
-        match op.get("op").and_then(Value::as_str).unwrap_or("") {
-            "add" => self.add(&st("symbol").unwrap_or_default(), st("section").as_deref()),
-            "move" => self.move_to_section(&st("symbol").unwrap_or_default(), st("section").as_deref()),
+    /// One edit of the list's rows: `add` (`symbol`, `section`?), `remove` (`symbol`), `replace` (`symbol`, `with`: the
+    /// row's symbol changed in place), `move` (`from`, `to`: rows; or as `moveToSection`), `moveToSection` (`symbol`,
+    /// `section`?), `addSection` (`name`, `before`?), `renameSection` (`old`, `name`), `removeSection` (`name`),
+    /// `deleteSection` (`name`: with its tickers).
+    pub fn edit(&mut self, op: &Value) {
+        let st = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
+        let section = op.get("section").and_then(Value::as_str);
+        let row = |k: &str| op.get(k).and_then(Value::as_u64).map(|x| x as usize);
+        match st("op") {
+            "add" => self.add(&normalize(st("symbol")), section),
+            "remove" => self.remove(st("symbol")),
             "replace" => {
-                self.replace(&st("symbol").unwrap_or_default(), &st("with").unwrap_or_default());
+                self.replace(st("symbol"), &normalize(st("with")));
             }
-            "addSection" => {
-                if let Some(h) = swift_header(&name).filter(|h| !self.symbols.contains(h)) {
-                    match st("before").and_then(|b| self.symbols.iter().position(|s| *s == b)) {
-                        Some(i) => self.symbols.insert(i, h),
-                        None => self.symbols.push(h),
-                    }
+            "move" if op.get("from").is_some() => {
+                if let (Some(f), Some(t)) = (row("from"), row("to")) {
+                    self.move_row(f, t)
                 }
             }
-            "renameSection" => {
-                if let Some(h) = swift_header(&name).filter(|h| !self.symbols.contains(h)) {
-                    let old = format!("###{}", st("old").unwrap_or_default());
-                    if let Some(i) = self.symbols.iter().position(|s| *s == old) {
-                        self.symbols[i] = h;
-                    }
-                }
-            }
-            "removeSection" => self.remove_section(&name),
-            "deleteSection" => {
-                if self.symbols.iter().any(|s| *s == format!("###{name}")) {
-                    self.delete_section_and_tickers(&name)
-                }
-            }
+            "move" | "moveToSection" => self.move_to_section(st("symbol"), section),
+            "addSection" => self.add_section(st("name"), op.get("before").and_then(Value::as_str)),
+            "renameSection" => self.rename_section(st("old"), st("name")),
+            "removeSection" => self.remove_section(st("name")),
+            "deleteSection" => self.delete_section_and_tickers(st("name")),
             _ => {}
         }
     }
@@ -577,129 +615,49 @@ impl Lists {
         self.selected.as_ref().and_then(|id| self.lists.iter().position(|w| &w.id == id)).or(if self.lists.is_empty() { None } else { Some(0) })
     }
 
-    fn index(&self, id: Option<&str>) -> Option<usize> {
-        let id = swift_uuid(id?)?;
-        self.lists.iter().position(|w| w.id == id)
-    }
-
-    /// One of Store's list edits as Swift does it. Returns the symbol to show, when the edit opens one.
+    /// One of Store's list edits. Returns the symbol to show, when the edit opens one.
     ///
     /// `addSymbol` (`raw`: spaces dropped), `add` (`raw`, `section`?: into the current list, spaces inside kept),
     /// `addToList` (`raw`, `list`, `section`?), `remove` (`symbol`), `moveRows` (`from`: offsets, `to`), `edit`
-    /// (`edit`: a section edit of the current list), `addList` (`name`, `id`), `moveList` (`id`, `by`),
-    /// `renameList` (`id`, `name`), `deleteList` (`id`), `deleteCurrentList`, `syncPortfolios` (`symbols`: the
-    /// portfolios' chart symbols), `addMatches` (`add_matches`).
+    /// (`edit`: an edit of the current list's rows, `Watchlist::edit`), `deleteCurrentList`, and the edits of the lists
+    /// themselves (`list_edit`). The read-only Portfolios list takes none of the first six.
     pub fn apply(&mut self, op: &Value) -> Option<String> {
-        let st = |k: &str| op.get(k).and_then(Value::as_str).map(String::from);
-        let cur = self.current();
-        let editable = |l: &Lists, i: usize| !l.lists[i].is_portfolios();
-        match op.get("op").and_then(Value::as_str).unwrap_or("") {
+        if list_edit(&mut self.lists, &mut self.selected, op) {
+            return None;
+        }
+        let st = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
+        let section = op.get("section").and_then(Value::as_str);
+        let raw = swift_trim(st("raw")).to_uppercase();
+        let name = st("op");
+        let at = if name == "addToList" { index_of(&self.lists, op.get("list").and_then(Value::as_str)) } else { self.current() };
+        if name == "deleteCurrentList" {
+            let id = self.lists[at?].id.clone();
+            list_edit(&mut self.lists, &mut self.selected, &json!({"op": "deleteList", "id": id}));
+            return None;
+        }
+        let list = at.map(|i| &mut self.lists[i]).filter(|w| !w.is_portfolios());
+        match name {
             "addSymbol" => {
-                let s: String = swift_trim(&st("raw").unwrap_or_default()).to_uppercase().replace(' ', "");
-                let i = cur?;
-                if s.is_empty() || self.lists[i].symbols.contains(&s) || !editable(self, i) {
-                    return None;
-                }
-                self.lists[i].symbols.push(s.clone());
-                return Some(s);
+                let s = raw.replace(' ', "");
+                let w = list?;
+                let n = w.symbols.len();
+                w.add(&s, None);
+                return (w.symbols.len() > n).then_some(s);
             }
+            // (The symbol opens whether or not the list takes it.)
             "add" => {
-                let s = swift_trim(&st("raw").unwrap_or_default()).to_uppercase();
-                if s.is_empty() {
-                    return None;
+                if let Some(w) = list {
+                    w.add(&raw, section);
                 }
-                if let Some(i) = cur {
-                    self.lists[i].add(&s, st("section").as_deref());
-                }
-                return Some(s);
+                return Some(raw).filter(|s| !s.is_empty());
             }
-            "addToList" => {
-                let s = swift_trim(&st("raw").unwrap_or_default()).to_uppercase();
-                let i = self.index(st("list").as_deref())?;
-                if s.is_empty() || !editable(self, i) || self.lists[i].symbols.contains(&s) {
-                    return None;
-                }
-                self.lists[i].add(&s, st("section").as_deref());
-            }
-            "remove" => {
-                let i = cur?;
-                if editable(self, i) {
-                    self.lists[i].remove(&st("symbol").unwrap_or_default());
-                }
-            }
+            "addToList" => list?.add(&raw, section),
+            "remove" => list?.remove(st("symbol")),
             "moveRows" => {
-                let i = cur?;
-                if editable(self, i) {
-                    let from: Vec<usize> = op["from"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()).unwrap_or_default();
-                    self.lists[i].move_offsets(&from, op["to"].as_u64().unwrap_or(0) as usize);
-                }
+                let from: Vec<usize> = op["from"].as_array().into_iter().flatten().filter_map(|x| x.as_u64().map(|x| x as usize)).collect();
+                list?.move_offsets(&from, op["to"].as_u64().unwrap_or(0) as usize);
             }
-            "edit" => {
-                let i = cur?;
-                self.lists[i].swift_edit(&op["edit"]);
-            }
-            "addMatches" => {
-                let (at, _) = add_matches(&mut self.lists, op)?;
-                self.selected = Some(self.lists[at].id.clone());
-            }
-            "addList" => {
-                let name = st("name").unwrap_or_default();
-                let id = swift_uuid(&st("id").unwrap_or_default())?;
-                self.lists.push(Watchlist { id: id.clone(), name: if name.is_empty() { "New List".into() } else { name }, symbols: vec![] });
-                self.selected = Some(id);
-            }
-            "moveList" => {
-                let i = self.index(st("id").as_deref())?;
-                let j = i as i64 + op["by"].as_i64().unwrap_or(0);
-                if j >= 0 && (j as usize) < self.lists.len() {
-                    self.lists.swap(i, j as usize);
-                }
-            }
-            "renameList" => {
-                let n = swift_trim(&st("name").unwrap_or_default()).to_string();
-                let i = self.index(st("id").as_deref())?;
-                if !n.is_empty() && editable(self, i) {
-                    self.lists[i].name = n;
-                }
-            }
-            "deleteList" => {
-                let id = swift_uuid(&st("id").unwrap_or_default())?;
-                if self.lists.len() > 1 && id != PORTFOLIOS_ID {
-                    self.lists.retain(|w| w.id != id);
-                    if self.lists.is_empty() || self.selected.as_deref() == Some(&id) {
-                        self.selected = self.lists.first().map(|w| w.id.clone());
-                    }
-                }
-            }
-            "deleteCurrentList" => {
-                let i = cur?;
-                let id = self.lists[i].id.clone();
-                if self.lists.len() > 1 && id != PORTFOLIOS_ID {
-                    self.lists.retain(|w| w.id != id);
-                    self.selected = self.lists.first().map(|w| w.id.clone());
-                }
-            }
-            "syncPortfolios" => {
-                let syms: Vec<String> = op["symbols"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-                match self.lists.iter().position(|w| w.is_portfolios()) {
-                    Some(i) if syms.is_empty() => {
-                        if self.lists.len() > 1 {
-                            self.lists.remove(i);
-                            if self.selected.as_deref() == Some(PORTFOLIOS_ID) {
-                                self.selected = self.lists.first().map(|w| w.id.clone());
-                            }
-                        }
-                    }
-                    Some(i) => {
-                        if self.lists[i].symbols != syms || self.lists[i].name != "Portfolios" {
-                            self.lists[i].symbols = syms;
-                            self.lists[i].name = "Portfolios".into();
-                        }
-                    }
-                    None if !syms.is_empty() => self.lists.push(Watchlist { id: PORTFOLIOS_ID.into(), name: "Portfolios".into(), symbols: syms }),
-                    None => {}
-                }
-            }
+            "edit" => list?.edit(&op["edit"]),
             _ => {}
         }
         None
@@ -709,6 +667,22 @@ impl Lists {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collapsed_sections_hide_their_rows() {
+        let l: Vec<String> = ["SPY", "###Stocks", "AAPL", "###CRYPTO", "BTC"].map(String::from).to_vec();
+        let on = set_collapsed("L", "Stocks", None, &[]);
+        assert_eq!(on, ["L|STOCKS"]);
+        let rows = shown_rows(&l, "L", &on);
+        let at: Vec<u64> = rows.as_array().unwrap().iter().map(|r| r["index"].as_u64().unwrap()).collect();
+        assert_eq!(at, [0, 1, 3, 4]);
+        assert_eq!((&rows[1]["collapsed"], &rows[2]["collapsed"]), (&serde_json::json!(true), &serde_json::json!(false)));
+        // Another list's section of the same name stays open; a key saved in the file's own case still counts.
+        assert_eq!(shown_rows(&l, "M", &on).as_array().unwrap().len(), 5);
+        assert!(is_collapsed("L", "STOCKS", &["L|Stocks".into()]));
+        assert!(set_collapsed("L", "STOCKS", None, &["L|Stocks".into()]).is_empty());
+        assert_eq!(set_collapsed("L", "STOCKS", Some(true), &on), on);
+    }
 
     #[test]
     fn screener_matches() {

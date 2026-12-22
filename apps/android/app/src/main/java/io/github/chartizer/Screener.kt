@@ -65,6 +65,9 @@ private data class Draft(
     }
 }
 
+/** The read-only list of the portfolios (watchlist.rs). */
+private val portfoliosId by lazy { call(JSONObject().put("fn", "portfoliosListId"))?.trim('"') ?: "" }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChart: (String) -> Unit, onDismiss: () -> Unit) {
@@ -88,8 +91,8 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
     var message by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     var runs by remember { mutableIntStateOf(0) }
-    val red = hexColor("#F23645")
-    val green = hexColor("#089981")
+    val red = moveColor(-1)
+    val green = moveColor(1)
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
 
     // The matches follow the screen: a run per change of what is shown (not while its filters are being typed).
@@ -151,7 +154,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                             DropdownMenuItem(text = { Text(w("newWatchlist", d.name.trim().ifEmpty { w("listName") })) }, onClick = { listMenu = false; addMatches(null) })
                             HorizontalDivider()
                             for (l in runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects()) {
-                                if (l.optString("name").equals("Portfolios", true)) continue
+                                if (l.optString("id") == portfoliosId) continue
                                 DropdownMenuItem(text = { Text(l.optString("name")) }, onClick = { listMenu = false; addMatches(l.optString("id")) })
                             }
                         }
@@ -217,7 +220,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
                                 FilterChip(selected = c in f.values, onClick = { set(f.copy(values = if (c in f.values) f.values - c else f.values + c)) }, label = { Text(c, fontSize = 12.sp) })
                         }
                     } else {
-                        val hint = when (fd?.optString("unit")) { "percent" -> " (%)"; "amount" -> " (e.g. 1.5B)"; else -> "" }
+                        val hint = fd?.optString("hint").orEmpty().let { if (it.isEmpty()) "" else " ($it)" }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(f.min, { set(f.copy(min = it)) }, label = { Text(w("min") + hint) }, singleLine = true, modifier = Modifier.weight(1f))
                             OutlinedTextField(f.max, { set(f.copy(max = it)) }, label = { Text(w("max") + hint) }, singleLine = true, modifier = Modifier.weight(1f),

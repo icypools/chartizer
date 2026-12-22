@@ -342,15 +342,15 @@ struct OptionChainView: View {
     }
 
     @ViewBuilder private func cell(_ col: OptionColumn, _ q: OptionContract?, _ text: String) -> some View {
-        let color: Color = col == .change ? ((q?.change ?? 0) >= 0 ? Color(hex: "#089981") : Color(hex: "#F23645")) : .primary
+        let color: Color = col == .change ? ((q?.change ?? 0) >= 0 ? Color.up : Color.down) : .primary
         if let q, col == .bid || col == .ask {
             // Sell at the bid, buy at the ask.
             Button { store.addOptionLeg(q, quantity: col == .ask ? 1 : -1) } label: {
                 Text(text).frame(width: w(col) - 6, alignment: .trailing).padding(.horizontal, 3).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 3).fill((col == .ask ? Color(hex: "#089981") : Color(hex: "#F23645")).opacity(0.08)))
+                    .background(RoundedRectangle(cornerRadius: 3).fill((col == .ask ? Color.up : Color.down).opacity(0.08)))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(col == .ask ? Color(hex: "#089981") : Color(hex: "#F23645"))
+            .foregroundStyle(col == .ask ? Color.up : Color.down)
             .help(col == .ask ? "Buy 1 \(q.right.name.lowercased()) at \(text)" : "Sell 1 \(q.right.name.lowercased()) at \(text)")
             .frame(width: w(col))
         } else {
@@ -460,7 +460,7 @@ struct StrategyBuilderView: View {
                     HStack(spacing: 2) {
                         Button { bump(i, -1) } label: { Image(systemName: "minus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("fewer"))
                         Text("\(l.quantity > 0 ? "+" : "")\(l.quantity)").monospacedDigit().lineLimit(1).fixedSize().frame(minWidth: 30)
-                            .foregroundStyle(l.quantity > 0 ? Color(hex: "#089981") : Color(hex: "#F23645"))
+                            .foregroundStyle(l.quantity > 0 ? Color.up : Color.down)
                         Button { bump(i, 1) } label: { Image(systemName: "plus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("more"))
                     }
                     .padding(.horizontal, 4).padding(.vertical, 1)
@@ -637,7 +637,7 @@ struct PayoffChart: View {
             let fx: (Double) -> CGFloat = { rect.minX + CGFloat(($0 - x0) / max(x1 - x0, 1e-9)) * rect.width }
             let fy: (Double) -> CGFloat = { rect.maxY - CGFloat(($0 - lo) / max(hi - lo, 1e-9)) * rect.height }
             Canvas { ctx, _ in
-                let green = Color(hex: "#089981"), red = Color(hex: "#F23645")
+                let green = Color.up, red = Color.down
                 // Profit / loss areas under the expiry curve.
                 for (positive, color) in [(true, green), (false, red)] {
                     var p = Path()

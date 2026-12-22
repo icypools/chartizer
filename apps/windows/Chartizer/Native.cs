@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 
 namespace Chartizer;
 
@@ -14,8 +15,6 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_search(string query, string watchlist, int online);
     [LibraryImport(Lib)] internal static partial void cz_chart_free(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_dark(IntPtr h, int dark);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial IntPtr cz_chart_load(IntPtr h, string symbol, string interval, int demo);
     [LibraryImport(Lib)] private static partial int cz_chart_events_wait(IntPtr h);
     [LibraryImport(Lib)] private static partial int cz_chart_events_apply(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_type(IntPtr h, uint index);
@@ -25,6 +24,7 @@ internal static partial class Native
     [LibraryImport(Lib)] internal static partial void cz_chart_reset_view(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_hover(IntPtr h, double x, double y);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_chart_command(IntPtr h, string json);
+    [LibraryImport(Lib)] private static partial double cz_grid_sync(IntPtr[] charts, nuint n, nuint active, int crosshair, int time);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_symbol(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_interval(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_render(IntPtr h, double width, double height);
@@ -43,13 +43,32 @@ internal static partial class Native
         return s;
     }
 
-    internal static string? Load(IntPtr h, string symbol, string interval, bool demo) => Take(cz_chart_load(h, symbol, interval, demo ? 1 : 0));
+    /// <summary>Loads a chart in the core's three steps (load.rs): its lock <paramref name="gate"/> is held only to ask what
+    /// to fetch and to take it, never while the network answers. <paramref name="only"/>: "compares" or "extras", the ones
+    /// not loaded yet. Stale: the chart moved on meanwhile and nothing changed. Blocks: call it off the UI thread.</summary>
+    internal static (bool Stale, string? Error) Load(object gate, IntPtr h, string symbol, string interval, bool demo, string only = "")
+    {
+        JsonNode? plan, taken;
+        lock (gate) plan = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadPlan", ["symbol"] = symbol, ["interval"] = interval, ["demo"] = demo, ["only"] = only }.ToJsonString()));
+        if (plan is not JsonObject || plan["error"] != null || (bool?)plan["empty"] == true) return (true, null);
+        var ticket = JsonNode.Parse(Call(new JsonObject { ["fn"] = "loadFetch", ["plan"] = plan.DeepClone() }.ToJsonString()))?["ticket"]?.DeepClone();
+        lock (gate) taken = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadTake", ["ticket"] = ticket }.ToJsonString()));
+        return ((bool?)taken?["stale"] == true, (string?)taken?["error"]);
+    }
+
     /// <summary>Waits (off the chart's lock) for the events a load left loading; true when there are some to apply.</summary>
     internal static bool EventsWait(IntPtr h) => cz_chart_events_wait(h) != 0;
     /// <summary>Shows them (under the chart's lock); true when the chart changed.</summary>
     internal static bool EventsApply(IntPtr h) => cz_chart_events_apply(h) != 0;
     /// <summary>A JSON command for the chart (Session::command in the core); returns its JSON answer.</summary>
     internal static string Command(IntPtr h, string json) => Take(cz_chart_command(h, json)) ?? "null";
+    /// <summary>Crosshair and time-range sync of a grid's charts before they are drawn (the core's sync_grid): the time under
+    /// the pointer the others show, or null.</summary>
+    internal static double? GridSync(IntPtr[] charts, int active, bool crosshair, bool time)
+    {
+        var t = cz_grid_sync(charts, (nuint)charts.Length, (nuint)active, crosshair ? 1 : 0, time ? 1 : 0);
+        return double.IsNaN(t) ? null : t;
+    }
     internal static string Symbol(IntPtr h) => Take(cz_chart_symbol(h)) ?? "";
     internal static string Interval(IntPtr h) => Take(cz_chart_interval(h)) ?? "";
     internal static string Render(IntPtr h, double w, double hgt) => Take(cz_chart_render(h, w, hgt)) ?? "[]";

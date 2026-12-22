@@ -191,14 +191,14 @@ fn prefs_map() -> serde_json::Map<String, Value> {
 
 /// The collapsed sections, as "<list id>|<SECTION>" (prefs.json "watchlist.collapsed", the Mac's key; AI control's
 /// collapse_section writes it too).
-pub fn collapsed() -> HashSet<String> {
-    let mut out: HashSet<String> = prefs_map().get(COLLAPSED_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+pub fn collapsed() -> Vec<String> {
+    let mut out: Vec<String> = prefs_map().get(COLLAPSED_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
     HOOK_COLLAPSED.with(|h| out.extend(h.borrow().iter().cloned()));
     out
 }
 
 pub fn collapse_key(state: &Shared, section: &str) -> String {
-    format!("{}|{}", state.borrow().lists.current().id, section.to_uppercase())
+    watchlist::collapse_key(&state.borrow().lists.current().id, section)
 }
 
 /// Collapses or expands a section of the shown list (saved in prefs.json).
@@ -210,12 +210,8 @@ pub fn toggle_collapsed(state: &Shared, ui: &Rc<Ui>, section: &str) {
         return;
     }
     let mut m = prefs_map();
-    let mut cur: Vec<String> = m.get(COLLAPSED_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-    if cur.contains(&k) {
-        cur.retain(|x| *x != k);
-    } else {
-        cur.push(k);
-    }
+    let cur: Vec<String> = m.get(COLLAPSED_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+    let cur = watchlist::set_collapsed(&state.borrow().lists.current().id, section, None, &cur);
     if cur.is_empty() {
         m.remove(COLLAPSED_KEY);
     } else {
@@ -370,7 +366,7 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
     let sym = &w.symbols[index];
     if let Some(sec) = watchlist::section(sym) {
         // The core's section menu (menus.rs), the same items on every platform.
-        let folded = collapsed().contains(&format!("{}|{}", w.id, sec.to_uppercase()));
+        let folded = watchlist::is_collapsed(&w.id, sec, &collapsed());
         let items = chartizer_core::menus::section_header(&json!({"name": sec, "collapsed": folded}));
         let sec = sec.to_string();
         let target = |id: &str| -> Option<(&'static str, String)> {
@@ -552,7 +548,7 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     vb.set_margin_end(10);
     let entry = gtk::Entry::builder().placeholder_text(crate::w("symbolOrFormula")).width_chars(20).build();
     let sections = gtk::DropDown::from_strings(&[]);
-    let add = gtk::Button::builder().label("Add").css_classes(["suggested-action"]).build();
+    let add = gtk::Button::builder().label(crate::w("add")).css_classes(["suggested-action"]).build();
     vb.append(&gtk::Label::builder().label(crate::w("addToWatchlist")).xalign(0.0).css_classes(["heading"]).build());
     vb.append(&entry);
     vb.append(&sections);
@@ -623,13 +619,11 @@ pub fn quote_text(q: &Quote) -> serde_json::Value {
     chartizer_core::format::quote_text(q.price, q.previous_close, q.ext, q.ext_label)
 }
 
-/// A move's color: the theme's up green, down red, or the dim text color when it rounds to nothing.
+/// A move's color: the core's up green or down red, or the dim text color when it rounds to nothing.
 pub fn move_color(dir: i64, dark: bool) -> &'static str {
     match (dir.signum(), dark) {
-        (1, false) => "#089981",
-        (1, true) => "#4CC2A8",
-        (-1, false) => "#F23645",
-        (-1, true) => "#F7707B",
+        (1, _) => chartizer_core::fin_view::GREEN,
+        (-1, _) => chartizer_core::fin_view::RED,
         (_, false) => "#787B86",
         (_, true) => "#9598A1",
     }

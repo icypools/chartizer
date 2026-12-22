@@ -4,7 +4,8 @@ using Microsoft.UI.Xaml.Controls;
 namespace Chartizer;
 
 /// <summary>Undo / redo of your own changes (Store.undoUserChange on the Mac): the active chart's settings
-/// (indicators, averages, drawings, compares, scales, style) and the watchlists. The core's edit history decides what
+/// (indicators, averages, drawings, compares, scales, style), the watchlists, layouts, portfolios, strategies and
+/// settings. The core's edit history decides what
 /// is a step (changes within a second are one), what an undo or redo puts back and when a snapshot is forgotten
 /// (control's `history`); the shell hands it the state before each change and puts back what it returns. Ctrl+Z,
 /// Ctrl+Y / Ctrl+Shift+Z, and Undo / Redo at the top of the chart's menu. An AI agent's changes keep their own Undo
@@ -28,7 +29,20 @@ public sealed partial class MainWindow
         ["watchlists"] = watchlistJson,
         // Whose chart settings these are (several windows share one history).
         ["window"] = windowId,
+        ["cell"] = active,
+        // Layouts, portfolios, strategies and prefs.json, as on the Mac (the core's userFilesNow).
+        ["files"] = Call(new { fn = "swift.userFilesNow", dir = ConfigDir })?["files"]?.DeepClone(),
     };
+
+    private static bool filesNoted;
+    /// <summary>One of the user's files was saved: once the current event is handled, that is a change of yours.</summary>
+    private static void UserFileSaved(string path)
+    {
+        if (filesNoted || System.IO.Path.GetFileName(path) is not ("layouts.json" or "portfolios.json" or "strategies.json" or "prefs.json")) return;
+        if ((OpenWindows.FirstOrDefault(x => x.windowActive) ?? OpenWindows.FirstOrDefault()) is not { } w) return;
+        filesNoted = true;
+        if (!w.DispatcherQueue.TryEnqueue(() => { filesNoted = false; w.NoteEdit(); })) filesNoted = false;
+    }
 
     /// <summary>Starts from the state as it is (at start, after switching the active chart): no step.</summary>
     private void ResetUndoBase() => lastSnap = SnapNow();
@@ -41,26 +55,26 @@ public sealed partial class MainWindow
         var now = SnapNow();
         var before = lastSnap;
         lastSnap = now;
+        // The lists and the files are every window's: another window's next step starts from them as they are.
+        foreach (var w in OpenWindows)
+            if (w != this && w.lastSnap is { } s) { s["watchlists"] = now["watchlists"]?.DeepClone(); s["files"] = now["files"]?.DeepClone(); }
         if (before == null || before.ToJsonString() == now.ToJsonString()) return;
         if (History("note", before) is { } r) { canUndo = (bool?)r["can_undo"] == true; canRedo = (bool?)r["can_redo"] == true; }
     }
 
     /// <summary>"undo" or "redo": puts back the state the history returns; compares not loaded yet are fetched.</summary>
-    private async void UndoRedo(string op)
+    private void UndoRedo(string op)
     {
-        var r = History(op, SnapNow());
+        // A step of another open window, or of another chart of the grid: that one is shown and puts it back (and the
+        // state a redo needs is its own).
+        var of = History("peek_" + op, null);
+        var w = (string?)of?["window"] is { } wid ? OpenWindows.FirstOrDefault(x => x.windowId == wid) ?? this : this;
+        if ((int?)of?["cell"] is { } cell) w.Activate(cell);
+        var r = History(op, w.SnapNow());
         if (r == null) return;
-        canUndo = (bool?)r["can_undo"] == true;
-        canRedo = (bool?)r["can_redo"] == true;
-        if (r["restore"] is not JsonObject back) return;
-        // A step of another open window: that window puts it back.
-        if ((string?)back["window"] is { } wid && wid != windowId && OpenWindows.FirstOrDefault(x => x.windowId == wid) is { } other)
-        {
-            other.canUndo = canUndo; other.canRedo = canRedo;
-            other.Restore(back);
-            return;
-        }
-        Restore(back);
+        w.canUndo = canUndo = (bool?)r["can_undo"] == true;
+        w.canRedo = canRedo = (bool?)r["can_redo"] == true;
+        if (r["restore"] is JsonObject back) w.Restore(back);
     }
 
     private async void Restore(JsonObject back)
@@ -76,6 +90,8 @@ public sealed partial class MainWindow
                 ShowWatchlist();
                 if (IsMainWindow) RefreshQuotes();
             }
+            if (back["files"] is JsonObject files && Call(new { fn = "swift.userFilesPutBack", dir = ConfigDir, files })?["changed"] is JsonArray changed && changed.Count > 0)
+                ReloadSynced(changed.Select(n => (string?)n ?? "").ToHashSet());
             SelectSeries(null);
             SaveChartSettings();
             SyncHeader();
@@ -83,7 +99,7 @@ public sealed partial class MainWindow
             Canvas.Invalidate();
             var h = chart;
             var isDemo = demo;
-            await Ci.Run(() => { lock (chartLock) Native.Command(h, new JsonObject { ["cmd"] = "loadCompares", ["demo"] = isDemo }.ToJsonString()); });
+            await Ci.Run(() => Native.Load(chartLock, h, "", "", isDemo, "compares"));
             LoadExtras();
             Canvas.Invalidate();
         }

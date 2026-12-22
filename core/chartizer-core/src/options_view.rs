@@ -11,8 +11,7 @@ use crate::options::{self, LegKind, OptionLeg, OptionModel, OptionRight, OptionS
 use crate::presets::{self, MarketView, Preset};
 use serde_json::{json, Value};
 
-pub const GREEN: &str = "#089981";
-pub const RED: &str = "#F23645";
+pub use crate::fin_view::{GREEN, RED};
 pub const ORANGE: &str = "#EE8E3C";
 pub const ACCENT: &str = "#2962FF";
 /// Calls below the underlying and puts above it are in the money (the table tints those cells).
@@ -299,17 +298,17 @@ pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy
 
 /// The Options window's words that are the same everywhere (`words` adds the rest).
 const WORDS: &[(&str, &str)] = &[
-    ("title", "Options"), ("chain", "Chain"), ("strategy", "Strategy"), ("reload", "Reload the chain"),
+    ("chain", "Chain"), ("strategy", "Strategy"), ("reload", "Reload the chain"),
     ("calls", "Calls"), ("puts", "Puts"), ("strike", "Strike"), ("strikes", "Strikes"), ("greeks", "Greeks"),
     ("allStrikesHint", "Show every listed strike (the table opens at the money)"),
     ("columns", "Columns"), ("columnsHint", "Choose the columns, greeks included"), ("columnsTitle", "Columns (Each Side)"),
     ("twoSided", "Only Strikes with Both a Call and a Put"),
     ("twoSidedHint", "Index weeklies list many strikes on one side only; hiding them keeps each row a call and a put"),
-    ("emptyColumns", "Empty columns (no volume or open interest from the source) are hidden."), ("reset", "Reset to Defaults"), ("done", "Done"),
+    ("emptyColumns", "Empty columns (no volume or open interest from the source) are hidden."),
     ("strategies", "Strategies"), ("strategiesHint", "Ready-made strategies around the money; short strikes picked by delta"),
-    ("saved", "Saved"), ("savedHint", "Strategies you saved: load or delete"), ("noSaved", "No Saved Strategies"), ("load", "Load"), ("delete", "Delete"),
+    ("saved", "Saved"), ("savedHint", "Strategies you saved: load or delete"), ("noSaved", "No Saved Strategies"), ("load", "Load"),
     ("addLeg", "Add Leg"), ("addLegHint", "Add a call, a put or shares to the strategy"),
-    ("save", "Save…"), ("saveTitle", "Save Strategy"), ("saveName", "Name"), ("saveOk", "Save"), ("cancel", "Cancel"),
+    ("save", "Save…"), ("saveTitle", "Save Strategy"),
     ("saveNote", "Saved on this device, in strategies.json."), ("clear", "Clear"),
     ("qty", "Qty"), ("type", "Type"), ("expiry", "Expiry"), ("price", "Price"), ("iv", "IV"),
     ("removeLeg", "Remove this leg"), ("fewer", "One fewer"), ("more", "One more"),
@@ -317,10 +316,14 @@ const WORDS: &[(&str, &str)] = &[
     ("date", "Date"), ("ivChange", "IV Change"), ("atExpiry", "At Expiry"), ("onDate", "On Date"),
     ("noChain", "No free source has futures options chains: add legs and they're priced from the volatility you set (Black-76)."),
 ];
+/// The ones that are the shared words (words.rs): this table's key, then theirs.
+const SHARED: &[(&str, &str)] = &[
+    ("done", "done"), ("cancel", "cancel"), ("saveOk", "save"), ("delete", "delete"), ("saveName", "name"), ("reset", "resetToDefaults"), ("title", "options"),
+];
 
 /// The Options window's words. `phone`: the short ones where a phone has no room. `multiplier`: shares per contract.
 pub fn words(phone: bool, multiplier: f64) -> Value {
-    let mut m: serde_json::Map<String, Value> = WORDS.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
+    let mut m = crate::words::with_shared(WORDS, SHARED);
     m.insert("allStrikes".into(), json!(if phone { "All" } else { "All Strikes" }));
     m.insert("empty".into(), json!(format!("{} a bid (sell) or an ask (buy) in the chain, or pick a strategy.", if phone { "Tap" } else { "Click" })));
     m.insert("columnTitles".into(), COLUMNS.iter().map(|(k, t)| (k.to_string(), json!(t))).collect::<serde_json::Map<_, _>>().into());
@@ -1007,15 +1010,29 @@ fn cost_label(cost: f64) -> &'static str {
 
 /// The builder's figures: `[title, value, color or null]`, breakevens last of the first six.
 pub fn stat_rows(a: &StrategyAnalysis) -> Value {
-    let g = a.greeks;
+    let (t, g) = (stat_texts(a), greek_texts(a));
     json!([
-        [cost_label(a.cost), money(Some(a.cost.abs())), null],
-        ["Prob. of Profit", a.prob_profit.map(|p| format!("{:.0}%", p * 100.0)).unwrap_or(DASH.into()), null],
-        ["Max Profit", money(a.max_profit), GREEN], ["Max Loss", money(a.max_loss), RED],
-        ["Breakevens", if a.breakevens.is_empty() { "None".to_string() } else { a.breakevens.iter().map(|b| fmt(*b)).collect::<Vec<_>>().join(", ") }, null],
-        ["Delta", format!("{:.2}", g.delta), null], ["Gamma", format!("{:.4}", g.gamma), null],
-        ["Theta / Day", money(Some(g.theta)), null], ["Vega / Vol Pt", money(Some(g.vega)), null], ["Rho / Rate Pt", money(Some(g.rho)), null],
+        [t["costLabel"], t["costText"], null], ["Prob. of Profit", t["probProfitText"], null],
+        ["Max Profit", t["maxProfitText"], GREEN], ["Max Loss", t["maxLossText"], RED], ["Breakevens", t["breakevensText"], null],
+        ["Delta", g["delta"], null], ["Gamma", g["gamma"], null],
+        ["Theta / Day", g["theta"], null], ["Vega / Vol Pt", g["vega"], null], ["Rho / Rate Pt", g["rho"], null],
     ])
+}
+
+fn stat_texts(a: &StrategyAnalysis) -> Value {
+    json!({
+        "costLabel": cost_label(a.cost), "costText": money(Some(a.cost.abs())), "maxProfitText": money(a.max_profit), "maxLossText": money(a.max_loss),
+        "breakevensText": if a.breakevens.is_empty() { "None".to_string() } else { a.breakevens.iter().map(|b| fmt(*b)).collect::<Vec<_>>().join(", ") },
+        "probProfitText": a.prob_profit.map(|p| format!("{:.0}%", p * 100.0)).unwrap_or(DASH.into()),
+    })
+}
+
+fn greek_texts(a: &StrategyAnalysis) -> Value {
+    let g = a.greeks;
+    json!({
+        "delta": format!("{:.2}", g.delta), "gamma": format!("{:.4}", g.gamma),
+        "theta": money(Some(g.theta)), "vega": money(Some(g.vega)), "rho": money(Some(g.rho)),
+    })
 }
 
 /// The line under the figures: what the greeks count and the model behind them.
@@ -1034,18 +1051,10 @@ pub fn payoff(s: &OptionStrategy, spot: f64, now: f64, date: f64, iv_shift: f64,
     let g = a.greeks;
     let max_days = a.expiry.map(|e| oc::dte(e, now)).unwrap_or(0);
     let days = ((date - now) / 86400.0).round().max(0.0);
-    let stats = json!({
-        "cost": a.cost, "costLabel": cost_label(a.cost), "costText": money(Some(a.cost.abs())),
-        "maxProfit": a.max_profit, "maxProfitText": money(a.max_profit),
-        "maxLoss": a.max_loss, "maxLossText": money(a.max_loss),
-        "breakevens": a.breakevens,
-        "breakevensText": if a.breakevens.is_empty() { "None".to_string() } else { a.breakevens.iter().map(|b| fmt(*b)).collect::<Vec<_>>().join(", ") },
-        "probProfit": a.prob_profit, "probProfitText": a.prob_profit.map(|p| format!("{:.0}%", p * 100.0)).unwrap_or(DASH.into()),
+    let mut stats = json!({
+        "cost": a.cost, "maxProfit": a.max_profit, "maxLoss": a.max_loss, "breakevens": a.breakevens, "probProfit": a.prob_profit,
         "greeks": {"delta": g.delta, "gamma": g.gamma, "theta": g.theta, "vega": g.vega, "rho": g.rho},
-        "greeksText": {
-            "delta": format!("{:.2}", g.delta), "gamma": format!("{:.4}", g.gamma),
-            "theta": money(Some(g.theta)), "vega": money(Some(g.vega)), "rho": money(Some(g.rho)),
-        },
+        "greeksText": greek_texts(&a),
         "rows": stat_rows(&a),
         "profitColor": GREEN, "lossColor": RED,
         "note": stats_note(s),
@@ -1057,6 +1066,9 @@ pub fn payoff(s: &OptionStrategy, spot: f64, now: f64, date: f64, iv_shift: f64,
         "priceRange": [a.prices.first(), a.prices.last()], "pnlRange": [lo, hi],
         "legend": [["At Expiry", "primary"], ["On Date", ORANGE]],
     });
+    if let (Value::Object(s), Value::Object(t)) = (&mut stats, stat_texts(&a)) {
+        s.extend(t);
+    }
     (stats, ops)
 }
 

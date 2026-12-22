@@ -85,7 +85,9 @@ pub fn page(section: &str, platform: &str, prefs: &Value) -> Value {
 
 /// "Right Margin: 6 bars", a stepper row's label with its value.
 pub fn stepper_label(row: &Value, value: i64) -> String {
-    format!("{}: {} {}", row["label"].as_str().unwrap_or(""), value, row["unit"].as_str().unwrap_or("")).trim_end().to_string()
+    let unit = row["unit"].as_str().unwrap_or("");
+    let unit = if value == 1 { unit.strip_suffix('s').unwrap_or(unit) } else { unit };
+    format!("{}: {value} {unit}", row["label"].as_str().unwrap_or("")).trim_end().to_string()
 }
 
 /// Where this platform keeps keys and sign-ins.
@@ -238,6 +240,7 @@ mod tests {
         assert_eq!(a["rows"][2]["enabled"], true);
         let c = page("chart", "linux", &json!({}));
         assert_eq!(stepper_label(&c["rows"][2], 6), "Right Margin: 6 bars");
+        assert_eq!(stepper_label(&c["rows"][2], 1), "Right Margin: 1 bar");
         assert!(page("general", "windows", &json!({}))["footer"].as_str().unwrap().contains("AppData"));
         assert!(page("data", "mac", &json!({})).is_null());
     }

@@ -313,7 +313,7 @@ extension Store {
         if s.symbol, let sym = selectedSymbol, window ?? liveWindow == liveWindow { syncSymbolToGrid(sym) }
         if s.interval {
             if window ?? liveWindow == liveWindow { syncIntervalToGrid(interval) }
-            else { chartWindows[w].ownInterval = nil; setSharedInterval(chartWindows[w].shared, window: chartWindows[w].id) }
+            else { planIntervals(w, ["op": "clear"]) }
         }
         scheduleGridSave()
     }
@@ -340,16 +340,27 @@ extension Store {
     /// own timeframe (back to shared when it matches), unless "Same Timeframe" sync is on, which changes them all.
     func syncIntervalToGrid(_ iv: Interval) {
         guard !applyingCell, let w = windowIndex(liveWindow) else { return }
-        var st = chartWindows[w]
-        if st.cells.count == 1 || st.sync.interval {
-            st.sharedInterval = iv; st.ownInterval = nil
-            chartWindows[w] = st
-            for k in st.cells.indices where k != st.active { setCellInterval(w, k, iv) }
-        } else {
-            var own = st.ownInterval ?? []
-            if iv == st.shared { own.remove(st.cellIDs[st.active]) } else { own.insert(st.cellIDs[st.active]) }
-            st.ownInterval = own.isEmpty ? nil : own
-            chartWindows[w] = st
+        planIntervals(w, ["op": "active", "interval": iv.rawValue])
+    }
+
+    /// Runs one of the core's grid timeframe rules (control/more.rs `pane_intervals`: "set", "clear", "shared",
+    /// "active") on a window, keeps the shared timeframe and the charts with their own, and reloads what changed.
+    private func planIntervals(_ w: Int, _ op: [String: Any]) {
+        let st = chartWindows[w]
+        let now = st.cells.indices.map { isLive(st.id, $0) ? interval : st.cells[$0].interval }
+        var q = op
+        q["intervals"] = now.map(\.rawValue)
+        q["shared"] = st.shared.rawValue
+        q["own"] = st.cells.indices.filter { st.hasOwnInterval($0) }
+        q["active"] = st.active
+        q["sync"] = st.sync.interval
+        guard let r = RustCore.call("controlPaneIntervals", q), let next = r["intervals"] as? [String], next.count == now.count else { return }
+        chartWindows[w].sharedInterval = (r["shared"] as? String).flatMap(Interval.init(rawValue:))
+        let own = Set((r["own"] as? [Int] ?? []).filter { st.cellIDs.indices.contains($0) }.map { st.cellIDs[$0] })
+        chartWindows[w].ownInterval = own.isEmpty ? nil : own
+        for k in now.indices {
+            guard let iv = Interval(rawValue: next[k]) else { continue }
+            if iv != now[k] { setCellInterval(w, k, iv) } else { chartWindows[w].cells[k].interval = iv }
         }
         scheduleGridSave()
     }
@@ -368,23 +379,14 @@ extension Store {
 
     /// The window's shared timeframe: every chart without its own timeframe follows.
     func setSharedInterval(_ iv: Interval, window: UUID? = nil) {
-        let w = ensureWindow(window ?? liveWindow)
-        chartWindows[w].sharedInterval = iv
-        for k in chartWindows[w].cells.indices where !chartWindows[w].hasOwnInterval(k) { setCellInterval(w, k, iv) }
-        scheduleGridSave()
+        planIntervals(ensureWindow(window ?? liveWindow), ["op": "shared", "interval": iv.rawValue])
     }
 
     /// Gives one chart its own timeframe (nil: back to the shared one).
     func setPaneInterval(_ iv: Interval?, window: UUID? = nil, cell: Int) {
         let w = ensureWindow(window ?? liveWindow)
         guard chartWindows[w].cells.indices.contains(cell) else { return }
-        if chartWindows[w].sharedInterval == nil { chartWindows[w].sharedInterval = chartWindows[w].shared }
-        let cid = chartWindows[w].cellIDs[cell]
-        var own = chartWindows[w].ownInterval ?? []
-        if let iv, iv != chartWindows[w].shared { own.insert(cid) } else { own.remove(cid) }
-        chartWindows[w].ownInterval = own.isEmpty ? nil : own
-        setCellInterval(w, cell, iv ?? chartWindows[w].shared)
-        scheduleGridSave()
+        planIntervals(w, iv.map { ["op": "set", "cell": cell, "interval": $0.rawValue] } ?? ["op": "clear", "cell": cell])
     }
 
     /// Puts a symbol on one chart (the live one through `selectedSymbol`).
@@ -401,9 +403,7 @@ extension Store {
 
     /// Every chart of a window back on the shared timeframe.
     func clearPaneIntervals(window: UUID? = nil) {
-        let w = ensureWindow(window ?? liveWindow)
-        chartWindows[w].ownInterval = nil
-        setSharedInterval(chartWindows[w].shared, window: chartWindows[w].id)
+        planIntervals(ensureWindow(window ?? liveWindow), ["op": "clear"])
     }
 
     func feed(_ cellID: UUID) -> CellFeed {

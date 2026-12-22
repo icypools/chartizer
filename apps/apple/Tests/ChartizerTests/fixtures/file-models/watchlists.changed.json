@@ -1,23 +1,48 @@
 {
   "apply.0": {
-    "commit": "dev 2026-12-20",
-    "h": "4f5a6101f210bae5",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "4b7f77c6ce66f85a",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.1": {
     "commit": "dev 2026-12-20",
     "h": "cef941deb45ae23d",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.10": {
+    "commit": "dev 2026-12-21",
+    "h": "1e0ee76db952e9b7",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.100": {
-    "commit": "dev 2026-12-20",
-    "h": "aa0fcb91eb400527",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "88089597a02e8da8",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.101": {
+    "commit": "dev 2026-12-21",
+    "h": "75869fdda19f4b4",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.102": {
+    "commit": "dev 2026-12-21",
+    "h": "b9af47e2f45f8e99",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.104": {
+    "commit": "dev 2026-12-21",
+    "h": "50a5ecf07540e6c7",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.107": {
+    "commit": "dev 2026-12-21",
+    "h": "f720f61584c66d1e",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.108": {
-    "commit": "dev 2026-12-20",
-    "h": "6d15737091df0f2c",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b8187acea3d4a82d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.11": {
     "commit": "dev 2026-12-20",
@@ -30,14 +55,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.113": {
-    "commit": "dev 2026-12-20",
-    "h": "315941b46f3f7e78",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "3cb1092f854b294f",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.116": {
     "commit": "dev 2026-12-20",
     "h": "6a7766f0e41b1aa6",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "apply.117": {
+    "commit": "dev 2026-12-21",
+    "h": "49bdb8baca5a1233",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.119": {
     "commit": "dev 2026-12-20",
@@ -45,9 +75,9 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.12": {
-    "commit": "dev 2026-12-20",
-    "h": "a3b9be683e68dc1f",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "6afb60ae876daa20",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.120": {
     "commit": "dev 2026-12-20",
@@ -55,9 +85,9 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.122": {
-    "commit": "dev 2026-12-20",
-    "h": "413585925d9284a0",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "a87056a009bd6619",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.123": {
     "commit": "dev 2026-12-20",
@@ -70,19 +100,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.127": {
-    "commit": "dev 2026-12-20",
-    "h": "b8811f5f2ca4d947",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "e75647730280c1d5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.128": {
-    "commit": "dev 2026-12-20",
-    "h": "e8f8df9c18ad1ccb",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "4016128576468957",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.13": {
-    "commit": "dev 2026-12-20",
-    "h": "cec741b34a95ca37",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "e0697b88e5f1195f",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.131": {
     "commit": "dev 2026-12-19",
@@ -90,34 +120,39 @@
     "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
   },
   "apply.133": {
-    "commit": "dev 2026-12-20",
-    "h": "83667e78cd021b47",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "7395a141c32c214d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.137": {
-    "commit": "dev 2026-12-20",
-    "h": "cd731d42ec46c7fb",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "5638e8a12bac5300",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.138": {
-    "commit": "dev 2026-12-20",
-    "h": "ea7d8584d1700482",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "c79e00741f9494b4",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.14": {
     "commit": "dev 2026-12-20",
     "h": "2e68b91504844703",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.140": {
+    "commit": "dev 2026-12-21",
+    "h": "f54f6ee9b131cfcd",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.142": {
-    "commit": "dev 2026-12-20",
-    "h": "f10ed8de25b2fd60",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "970d9820cdfead09",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.143": {
-    "commit": "dev 2026-12-20",
-    "h": "5cbea4e802c9e454",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "cfd9b1be27702b80",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.144": {
     "commit": "dev 2026-12-20",
@@ -130,19 +165,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.146": {
-    "commit": "dev 2026-12-20",
-    "h": "1a887d2127a64b6c",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b8da9650f76e8a24",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.15": {
-    "commit": "dev 2026-12-20",
-    "h": "5d7117bb532dfdd3",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "546b179b87b67c19",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.16": {
-    "commit": "dev 2026-12-20",
-    "h": "6d695fdcecf7c2a2",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "a5593d16286dbf04",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.18": {
     "commit": "dev 2026-12-20",
@@ -154,30 +189,35 @@
     "h": "65c27df726c2e6f6",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.21": {
+    "commit": "dev 2026-12-21",
+    "h": "9071553eeda42683",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.22": {
-    "commit": "dev 2026-12-20",
-    "h": "5d35c3acedf3124",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "f4c7e06ac6c83cd0",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.23": {
-    "commit": "dev 2026-12-20",
-    "h": "53dea88ed837c477",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "130fb05a660ebf71",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.26": {
-    "commit": "dev 2026-12-20",
-    "h": "30a3d404e8f48cee",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "6c324ca1952aa992",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.27": {
-    "commit": "dev 2026-12-20",
-    "h": "dbf64a3ba3e1ca7d",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "795441d892082123",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.28": {
-    "commit": "dev 2026-12-20",
-    "h": "9f74ac4641470e77",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "c07812008db23847",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.30": {
     "commit": "dev 2026-12-20",
@@ -190,19 +230,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.32": {
-    "commit": "dev 2026-12-20",
-    "h": "628b70950223d3c8",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "6170b2e5d91a0cd",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.33": {
-    "commit": "dev 2026-12-20",
-    "h": "1d38c8c8b37dc705",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "cbc9b33cffff0085",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.34": {
-    "commit": "dev 2026-12-20",
-    "h": "cbcb213f311533c9",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "d69e838fcdb11bd",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.35": {
     "commit": "dev 2026-12-20",
@@ -210,14 +250,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.36": {
-    "commit": "dev 2026-12-20",
-    "h": "f2dd2859a5fefd06",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "65b38e6cf28942aa",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.37": {
+    "commit": "dev 2026-12-21",
+    "h": "f2adac26f3ddabfb",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.38": {
-    "commit": "2026-12-21",
-    "h": "ddb15bbed0883c52",
-    "why": "Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21)"
+    "commit": "dev 2026-12-21",
+    "h": "a19e264956cf6438",
+    "why": "Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21). One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.39": {
     "commit": "dev 2026-12-20",
@@ -235,9 +280,9 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.42": {
-    "commit": "dev 2026-12-20",
-    "h": "9c9d79ee3078cf0d",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "6fb7175c8cd43f7e",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.43": {
     "commit": "dev 2026-12-20",
@@ -245,9 +290,9 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.44": {
-    "commit": "dev 2026-12-20",
-    "h": "1359089478fd349e",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "c24347f0e96d8bfe",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.47": {
     "commit": "dev 2026-12-20",
@@ -255,34 +300,69 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.48": {
-    "commit": "dev 2026-12-20",
-    "h": "aee05b796528428e",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b23b293588a4f223",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.49": {
     "commit": "dev 2026-12-20",
     "h": "4e88f8c4255d95e8",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.5": {
+    "commit": "dev 2026-12-21",
+    "h": "290e069c8ced8f80",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.50": {
+    "commit": "dev 2026-12-21",
+    "h": "5b8c257a41f81459",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.52": {
-    "commit": "dev 2026-12-20",
-    "h": "3f60a112f906a06a",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "1905ba7d672f933d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.54": {
+    "commit": "dev 2026-12-21",
+    "h": "48aa2bacbb8c5ee0",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.55": {
-    "commit": "dev 2026-12-20",
-    "h": "7f2ff89be2cfd013",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "dd570849346fd324",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.56": {
     "commit": "dev 2026-12-20",
     "h": "781894ba89e7f963",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.58": {
+    "commit": "dev 2026-12-21",
+    "h": "d5068d20bddd6649",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.6": {
+    "commit": "dev 2026-12-21",
+    "h": "813943d92c86d5a",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.60": {
+    "commit": "dev 2026-12-21",
+    "h": "5a0469487eee5899",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.63": {
+    "commit": "dev 2026-12-21",
+    "h": "74f3c39233294244",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.64": {
-    "commit": "dev 2026-12-20",
-    "h": "5c2d5f610fca50d7",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names; Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21)"
+    "commit": "dev 2026-12-21",
+    "h": "c79c60b8f7ab0ff6",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names; Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21). One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.65": {
     "commit": "dev 2026-12-20",
@@ -294,10 +374,15 @@
     "h": "b029b3dc30dec716",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.67": {
+    "commit": "dev 2026-12-21",
+    "h": "2dcab58ebcb40869",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.68": {
-    "commit": "dev 2026-12-20",
-    "h": "3cb6a8d70c15863a",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "ff6f720a841b133",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.69": {
     "commit": "dev 2026-12-20",
@@ -305,14 +390,14 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.70": {
-    "commit": "dev 2026-12-20",
-    "h": "6179958e609b116f",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "2c15592849d45eb4",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.71": {
-    "commit": "dev 2026-12-20",
-    "h": "d415868b44020a59",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "8731ddcf0db48f05",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.72": {
     "commit": "dev 2026-12-20",
@@ -329,10 +414,15 @@
     "h": "85c131be5b029fc6",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.75": {
+    "commit": "dev 2026-12-21",
+    "h": "57ac0595ce81b521",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.76": {
-    "commit": "2026-12-21",
-    "h": "bb0b45b456fa12f",
-    "why": "Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21)"
+    "commit": "dev 2026-12-21",
+    "h": "2e4f57bb03257116",
+    "why": "Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21). One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.77": {
     "commit": "2026-12-21",
@@ -340,19 +430,29 @@
     "why": "Generated names in Title Case: a copy is \"NAME Copy\", an unnamed watchlist \"New List\" (2026-12-21)"
   },
   "apply.78": {
-    "commit": "dev 2026-12-20",
-    "h": "636b46027c7a4dcb",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "a2001e86e7e2dcb0",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.79": {
     "commit": "dev 2026-12-20",
     "h": "1c5c8543041703ce",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "apply.8": {
+    "commit": "dev 2026-12-21",
+    "h": "1239e5da5d635f76",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.80": {
+    "commit": "dev 2026-12-21",
+    "h": "18e5e3899992c0e8",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "apply.81": {
-    "commit": "dev 2026-12-20",
-    "h": "ed3cc28885a4083f",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "e75e01eb739c587d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.82": {
     "commit": "dev 2026-12-20",
@@ -363,6 +463,11 @@
     "commit": "dev 2026-12-19",
     "h": "42eea447a66fc45c",
     "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+  },
+  "apply.86": {
+    "commit": "dev 2026-12-21",
+    "h": "168f215df8e7232d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.87": {
     "commit": "2026-12-21",
@@ -375,19 +480,34 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "apply.89": {
-    "commit": "dev 2026-12-20",
-    "h": "d18cf41144b9b5fc",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "732186a13d1c25bc",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.90": {
+    "commit": "dev 2026-12-21",
+    "h": "1fd0931ea1835554",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.91": {
-    "commit": "dev 2026-12-20",
-    "h": "285c20d468a82a4f",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "29fc95a4ee9412c5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.96": {
-    "commit": "dev 2026-12-20",
-    "h": "b8409c73e42f4d70",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "64828eee840a3870",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.97": {
+    "commit": "dev 2026-12-21",
+    "h": "98cda469c229b088",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "apply.98": {
+    "commit": "dev 2026-12-21",
+    "h": "541c3851bac5d96c",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "apply.99": {
     "commit": "dev 2026-12-20",
@@ -395,29 +515,79 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.0": {
-    "commit": "dev 2026-12-20",
-    "h": "769ffdad99fa7efc",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "d9072d3b71f8312b",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.10": {
+    "commit": "dev 2026-12-21",
+    "h": "df5f962be533f115",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.100": {
     "commit": "dev 2026-12-20",
     "h": "3aa600793edc0236",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "edit.101": {
+    "commit": "dev 2026-12-21",
+    "h": "c9457e6cfd68aac7",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.102": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.103": {
+    "commit": "dev 2026-12-21",
+    "h": "44fca6916dc1c653",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.104": {
+    "commit": "dev 2026-12-21",
+    "h": "be61ae75ef4670a1",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "edit.105": {
     "commit": "dev 2026-12-20",
     "h": "be69aac2e2c4c9a0",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "edit.107": {
+    "commit": "dev 2026-12-21",
+    "h": "4a91776083c02d3f",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "edit.11": {
-    "commit": "dev 2026-12-20",
-    "h": "71457ab987199dde",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "f45cecee4c69571",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.110": {
+    "commit": "dev 2026-12-21",
+    "h": "1cf78353de4e3b65",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.111": {
+    "commit": "dev 2026-12-21",
+    "h": "4202129a9f987c25",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.113": {
-    "commit": "dev 2026-12-20",
-    "h": "4b758052ca474d30",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "56687a9543f57dc7",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.116": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.117": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.118": {
     "commit": "dev 2026-12-20",
@@ -429,15 +599,20 @@
     "h": "63465eabc1048186",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "edit.12": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "edit.120": {
     "commit": "dev 2026-12-20",
     "h": "5efde37c8f0e3111",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.122": {
-    "commit": "dev 2026-12-20",
-    "h": "4a5b91e05ad7b50f",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "8938297c220becd",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.123": {
     "commit": "dev 2026-12-20",
@@ -445,34 +620,54 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.125": {
-    "commit": "dev 2026-12-20",
-    "h": "b3cfd05c8826d03d",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "6a2ead6ba7998cef",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.127": {
+    "commit": "dev 2026-12-21",
+    "h": "84a98bace76f96c6",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.128": {
+    "commit": "dev 2026-12-21",
+    "h": "e855d509fc2b46f1",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.13": {
-    "commit": "dev 2026-12-20",
-    "h": "d6be1bab793a1ba8",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.131": {
-    "commit": "dev 2026-12-19",
-    "h": "f2d299e701fca8d6",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+    "commit": "dev 2026-12-21",
+    "h": "6da9ca44f581e676",
+    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.133": {
-    "commit": "dev 2026-12-20",
-    "h": "deac8ec9749aff80",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "5b2b700a1e12c2c1",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.137": {
-    "commit": "dev 2026-12-20",
-    "h": "1ad0bd292a265397",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "a69aa1898841e2e9",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.138": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.14": {
     "commit": "dev 2026-12-20",
     "h": "eb6fc66b69cd5121",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.140": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.142": {
     "commit": "dev 2026-12-20",
@@ -480,34 +675,74 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.144": {
-    "commit": "dev 2026-12-20",
-    "h": "9b5a3c16bddd1685",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "81e94d7323298678",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.145": {
     "commit": "dev 2026-12-20",
     "h": "f200589efa7c6737",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "edit.146": {
+    "commit": "dev 2026-12-21",
+    "h": "6245d132a0d56705",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.16": {
+    "commit": "dev 2026-12-21",
+    "h": "a435844e75ecbee7",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "edit.18": {
-    "commit": "dev 2026-12-20",
-    "h": "34f2e5fdb192365c",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "3351079fef534f04",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.19": {
+    "commit": "dev 2026-12-21",
+    "h": "d15090c64568ae2f",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.2": {
-    "commit": "dev 2026-12-20",
-    "h": "8daef5c2107991e2",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.20": {
+    "commit": "dev 2026-12-21",
+    "h": "b8d5de66678cec2e",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.21": {
+    "commit": "dev 2026-12-21",
+    "h": "51a1f7eb38839499",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.22": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.26": {
-    "commit": "dev 2026-12-20",
-    "h": "f6bd7c17ed67624",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "f04cb6b49905663c",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.27": {
-    "commit": "dev 2026-12-20",
-    "h": "1fd8524047009176",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "de0d0a7895cce31d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.28": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.3": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.30": {
     "commit": "dev 2026-12-20",
@@ -515,24 +750,64 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.31": {
-    "commit": "dev 2026-12-20",
-    "h": "c2e76e8354241bdc",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "a110041e512a2245",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.32": {
-    "commit": "dev 2026-12-20",
-    "h": "64d39664fad66bff",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "3c54ac55093684e2",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.33": {
+    "commit": "dev 2026-12-21",
+    "h": "be6ad7a6cc3bf447",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.34": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.35": {
+    "commit": "dev 2026-12-21",
+    "h": "b5c148ed0729256e",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.36": {
+    "commit": "dev 2026-12-21",
+    "h": "584c05c1cfb9d1ee",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.37": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.4": {
-    "commit": "dev 2026-12-20",
-    "h": "c38b822f31a72420",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "331ac3af6d1de48f",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.40": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.42": {
     "commit": "dev 2026-12-20",
     "h": "7e6bc3cc310d5941",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.44": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.46": {
+    "commit": "dev 2026-12-21",
+    "h": "e4e38106b1b71cd",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.47": {
     "commit": "dev 2026-12-20",
@@ -540,9 +815,14 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.49": {
-    "commit": "dev 2026-12-20",
-    "h": "7bcd73cd02f2e83e",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "84fb87f2bfea9a12",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.5": {
+    "commit": "dev 2026-12-21",
+    "h": "28b2ba79f0711f75",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.50": {
     "commit": "dev 2026-12-20",
@@ -550,19 +830,29 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.52": {
-    "commit": "dev 2026-12-20",
-    "h": "215d50a6be7170b6",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "5f8eb5de97a91136",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.55": {
-    "commit": "dev 2026-12-20",
-    "h": "35edd9ab7a53af01",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "e3a4966184e34955",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.56": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.57": {
     "commit": "dev 2026-12-20",
     "h": "8c45381c8987b474",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.58": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.59": {
     "commit": "dev 2026-12-20",
@@ -570,9 +860,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.6": {
-    "commit": "dev 2026-12-20",
-    "h": "3db71541a7c93ac0",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "51e4eda62de3125b",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.60": {
+    "commit": "dev 2026-12-21",
+    "h": "4fa35fa55a10a665",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.63": {
+    "commit": "dev 2026-12-21",
+    "h": "a12cbfc003b24ec1",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.65": {
     "commit": "dev 2026-12-20",
@@ -580,14 +880,24 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.66": {
-    "commit": "dev 2026-12-20",
-    "h": "35c5bd56fcb739e8",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "425623780e4b368",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.68": {
     "commit": "dev 2026-12-20",
     "h": "9e6ffb0aacc005b4",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.70": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.71": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.72": {
     "commit": "dev 2026-12-20",
@@ -595,24 +905,39 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.73": {
-    "commit": "dev 2026-12-20",
-    "h": "76ae826eccfaffad",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "64c039bfb2f907e5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.74": {
     "commit": "dev 2026-12-20",
     "h": "46f3cadf41604b0",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
+  "edit.75": {
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
   "edit.77": {
-    "commit": "dev 2026-12-20",
-    "h": "877268ace027ff3d",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "98c9d24344132f3d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.78": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.79": {
-    "commit": "dev 2026-12-20",
-    "h": "9482fdbcef3b0292",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "54e3e8e4501a820d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.80": {
+    "commit": "dev 2026-12-21",
+    "h": "3affa43bf6c09fdf",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.82": {
     "commit": "dev 2026-12-20",
@@ -620,14 +945,19 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.84": {
-    "commit": "dev 2026-12-19",
-    "h": "a811db69fa573109",
-    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add"
+    "commit": "dev 2026-12-21",
+    "h": "49264bbd4bb21257",
+    "why": "One row per instrument (owner, 2026-12-19): a list keeps the first name of a continuous future (USOIL, CL1!) and drops a later one, on read and on add. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.85": {
     "commit": "dev 2026-12-20",
     "h": "3f51eae6cd004c43",
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+  },
+  "edit.86": {
+    "commit": "dev 2026-12-21",
+    "h": "1e889365e3257869",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.88": {
     "commit": "dev 2026-12-20",
@@ -635,29 +965,44 @@
     "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
   },
   "edit.89": {
-    "commit": "dev 2026-12-20",
-    "h": "3eca4f057f8a9202",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "456e5b07800aed0a",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.9": {
+    "commit": "dev 2026-12-21",
+    "h": "4c96c07b322c1b9d",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.90": {
-    "commit": "dev 2026-12-20",
-    "h": "72a3378ecfe19caf",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.91": {
-    "commit": "dev 2026-12-20",
-    "h": "9668af16ed83afc7",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "3f57c9e155852e8d",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.92": {
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.94": {
-    "commit": "dev 2026-12-20",
-    "h": "7f9caf06c0893813",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "edit.98": {
-    "commit": "dev 2026-12-20",
-    "h": "343950f6e10ea4ba",
-    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names"
+    "commit": "dev 2026-12-21",
+    "h": "b2c5114409272ca5",
+    "why": "One row per stock index (owner, 2026-12-20): an index's broker names and its plain cash index are one row and one search hit (SPX, US500 -> SPX500), shown under the index's own name (\"S&P 500\") with its source under it; Yahoo spellings (^VIX, DX-Y.NYB, EURUSD=X, GC=F) fold into the app's names. One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
+  },
+  "edit.99": {
+    "commit": "dev 2026-12-21",
+    "h": "c4c10fe4f642eefd",
+    "why": "One watchlist engine for every app (review, 2026-12-21), with the rules the other apps had: the Portfolios list takes no edits, a symbol added through an edit is upper-cased and a broker's spelling folds into the app's name (^GSPC -> SPX500), a new list's name is trimmed (blank: New List), deleting a list with a selection that names none selects the first"
   },
   "load.10": {
     "commit": "dev 2026-12-20",

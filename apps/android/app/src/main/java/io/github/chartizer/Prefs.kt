@@ -67,8 +67,9 @@ fun ChartModel.setCollapsed(next: Set<String>) {
 }
 
 fun ChartModel.toggleCollapsed(section: String) {
-    val k = "$listId|$section"
-    setCollapsed(if (k in collapsed) collapsed - k else collapsed + k)
+    val r = call(JSONObject().put("fn", "toggleSection").put("list", listId).put("name", section).put("collapsed", JSONArray(collapsed.toList()))) ?: return
+    val a = JSONObject(r).optJSONArray("collapsed") ?: return
+    setCollapsed((0 until a.length()).map { a.getString(it) }.toSet())
 }
 
 /** prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every chart; none
@@ -159,11 +160,13 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
-                    model.cmd("resetPrefs")?.let { model.applyPrefsAll(JSONObject(it)) }
-                    // The saved indicator defaults go too (IndicatorDefaults.clearAll).
-                    model.setStudyDefaults(null)
-                    model.setCollapsed(emptySet())
-                    model.setRailFolded(false)
+                    model.cmd("resetPrefs")?.let { JSONObject(it) }?.let { p ->
+                        model.applyPrefsAll(p)
+                        // The prefs.json keys the app keeps itself go too (the core's list).
+                        p.optJSONObject("file")?.let { model.setFilePrefs(it) }
+                    }
+                    model.loadCollapsed()
+                    model.showWatchlist()
                     model.resetSync()
                     model.resetDataSources()
                     model.setPref(JSONObject())
@@ -223,7 +226,7 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, choices: JSONObject, p
         "stepper" -> {
             val m = p.optInt(key, 6)
             ListItem(
-                headlineContent = { Text("${r.optString("label")}: $m ${r.optString("unit")}".trimEnd()) },
+                headlineContent = { Text(call(JSONObject().put("fn", "stepperText").put("row", r).put("value", m))?.let { JSONObject(it).optString("text") } ?: r.optString("label")) },
                 supportingContent = {
                     Column {
                         help?.invoke()

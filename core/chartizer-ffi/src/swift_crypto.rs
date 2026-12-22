@@ -51,10 +51,12 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let ms = next.is_finite().then(|| ((next - now).max(0.0) * 1000.0).ceil() as u64);
             Ok(json!({ "due": due, "nextMs": ms }))
         }
-        // Whether a symbol's market is open now by its source's periods (unknown: open).
-        "paceOpen" => {
+        // Seconds until a chart's bars are loaded again ({symbol, interval, age: seconds since the last load}): 0 due,
+        // null not at all (pace.rs `bars_due`).
+        "barsDue" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            Ok(json!({ "open": chartizer_data::pace::is_open(st(&v["symbol"]), now) }))
+            let iv = chartizer_core::Interval::from_name(st(&v["interval"]));
+            Ok(json!({ "in": iv.and_then(|i| chartizer_data::pace::bars_due(st(&v["symbol"]), i, v["age"].as_f64().unwrap_or(0.0), now)) }))
         }
         // The websockets stay URLSession's; their messages are built and read here.
         "streamSubscribe" => {

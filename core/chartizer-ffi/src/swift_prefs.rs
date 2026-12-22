@@ -33,6 +33,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let (l, d, m) = ui_state::resolved_appearance(o("lightTheme"), o("darkTheme"), old, o("appearance"), v["families"].as_bool().unwrap_or(false));
             Ok(json!({"light": l, "dark": d, "mode": m}))
         }
+        "uiZoomWidth" => Ok(json!({"width": ui_state::zoom_width(v["width"].as_f64().unwrap_or(0.0))})),
         // Doubles as their bit patterns (NaN and infinities too).
         "uiPriceScale" => {
             let b = |k: &str| f64::from_bits(v[k].as_u64().unwrap_or(0));

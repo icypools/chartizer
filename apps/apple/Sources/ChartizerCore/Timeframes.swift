@@ -104,7 +104,7 @@ struct AddTimeframeRow: View {
                     ForEach(TimeframeUnit.all) { u in Text(u.name).tag(u) }
                 }
                 .labelsHidden().fixedSize()
-                Button("Add", action: add).disabled(Int(count) == nil)
+                Button(W("add"), action: add).disabled(Int(count) == nil)
                     .help(W("addTimeframeHelp"))
             }
             if let error {

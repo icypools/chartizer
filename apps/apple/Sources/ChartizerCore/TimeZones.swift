@@ -125,7 +125,7 @@ struct TimeZonePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Search time zones", text: $query)
+            TextField(W("searchZones"), text: $query)
                 .textFieldStyle(.roundedBorder)
                 #if os(iOS)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -139,10 +139,10 @@ struct TimeZonePicker: View {
                     }
                     let rec = ChartTimeZone.recents.filter { TimeZone(identifier: $0) != nil }
                     if !rec.isEmpty {
-                        Section("Recent") { ForEach(rec, id: \.self) { row($0, ChartTimeZone.title($0, symbol: symbol)) } }
+                        Section(W("recentZones")) { ForEach(rec, id: \.self) { row($0, ChartTimeZone.title($0, symbol: symbol)) } }
                     }
                 }
-                Section(query.isEmpty ? "All time zones" : "Matches") {
+                Section(query.isEmpty ? W("allZones") : W("matches")) {
                     ForEach(matches, id: \.self) { id in row(id, "\(id.replacingOccurrences(of: "_", with: " ")) (\(ChartTimeZone.offset(TimeZone(identifier: id)!)))") }
                 }
             }

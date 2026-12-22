@@ -7,6 +7,8 @@ struct CurveSpec: Sendable {
     let root: String
     let exchange: String      // Yahoo suffix: NYM, CMX, CBT, CME, NYB
     let name: String
+    let title: String         // "Crude Oil Futures Curve"
+    let subtitle: String      // "CL · NYM"
     let months: [Int]         // listed contract months (1…12)
     let count: Int            // how many contracts to show
 
@@ -19,7 +21,7 @@ struct CurveSpec: Sendable {
         a["raw"] = raw
         guard let r = RustCore.call("curveSpec", a), let root = r["root"] as? String, let exchange = r["exchange"] as? String,
               let name = r["name"] as? String, let months = r["months"] as? [Int], let count = (r["count"] as? NSNumber)?.intValue else { return nil }
-        return CurveSpec(root: root, exchange: exchange, name: name, months: months, count: count)
+        return CurveSpec(root: root, exchange: exchange, name: name, title: r["title"] as? String ?? name, subtitle: r["subtitle"] as? String ?? root, months: months, count: count)
     }
 
     /// Contract months from the current month forward, e.g. CLF27.NYM.
@@ -72,13 +74,18 @@ struct CurveModel {
     /// Per contract: vs 1W / 1M / 3M / 1Y.
     var table: [[Cell]] = []
 
-    /// The core's (curve_view.rs: model).
-    static func make(_ cs: [CurveContract], shown: [FuturesCurveView.Overlay], now: Date) -> CurveModel {
+    /// What the core's curve calls take: the contracts and the overlays shown.
+    static func args(_ cs: [CurveContract], shown: [FuturesCurveView.Overlay], now: Date) -> [String: Any] {
         let list = cs.map { (c: CurveContract) -> [String: Any] in
             ["s": c.symbol, "m": RustCore.hex(c.month.timeIntervalSince1970), "l": RustCore.hex(c.last),
              "t": RustCore.enc(c.closes.map { $0.0.timeIntervalSince1970 }), "c": RustCore.enc(c.closes.map(\.1))]
         }
-        let args: [String: Any] = ["contracts": list, "shown": shown.map(\.rawValue), "now": RustCore.hex(now.timeIntervalSince1970)]
+        return ["contracts": list, "shown": shown.map(\.rawValue), "now": RustCore.hex(now.timeIntervalSince1970)]
+    }
+
+    /// The core's (curve_view.rs: model).
+    static func make(_ cs: [CurveContract], shown: [FuturesCurveView.Overlay], now: Date) -> CurveModel {
+        let args = Self.args(cs, shown: shown, now: now)
         var m = CurveModel()
         // Shaped like an answer, so the view's lookups hold even without one.
         m.labels = cs.map { _ in "" }
@@ -144,6 +151,19 @@ actor CurveProvider {
     }
 }
 
+/// The window's fixed parts, the core's (curve_view.rs).
+enum CurveUI {
+    private static let ui = RustCore.call("curveUi", [:]) ?? [:]
+    static let columns = ui["columns"] as? [String] ?? []
+    static let source = ui["source"] as? String ?? ""
+    static let blue = ui["blue"] as? String ?? "#2962FF"
+    static let overlays: [String: (title: String, color: String)] = {
+        var out: [String: (title: String, color: String)] = [:]
+        for o in (ui["overlays"] as? [[String: Any]]) ?? [] { out[o["id"] as? String ?? ""] = (o["title"] as? String ?? "", o["color"] as? String ?? "") }
+        return out
+    }()
+}
+
 // MARK: - View
 
 struct FuturesCurveView: View {
@@ -153,15 +173,14 @@ struct FuturesCurveView: View {
     @StateVar private var overlays: Set<Overlay> = Set((ProcessInfo.processInfo.environment["CHARTIZER_CURVE_OVERLAYS"] ?? LocalPrefs.shared.string("curve.overlays"))
         .split(separator: ",").compactMap { Overlay(rawValue: String($0)) })
     @StateVar private var hover: Int?
+    @StateVar private var hoverX: CGFloat = 0
+    @Environment(\.colorScheme) private var scheme
 
     enum Overlay: String, CaseIterable, Hashable {
         case w1 = "1W", m1 = "1M", m3 = "3M", y1 = "1Y"
-        var color: Color {
-            switch self {
-            case .w1: Color(hex: "#9598A1"); case .m1: Color(hex: "#9C27B0"); case .m3: Color(hex: "#00897B"); case .y1: Color(hex: "#FF9800")
-            }
-        }
-        var title: String { switch self { case .w1: "1 week ago"; case .m1: "1 month ago"; case .m3: "3 months ago"; case .y1: "1 year ago" } }
+        /// The core's title and color (curve_view.rs `overlay_choices`).
+        var color: Color { Color(hex: CurveUI.overlays[rawValue]?.color ?? "#9598A1") }
+        var title: String { CurveUI.overlays[rawValue]?.title ?? rawValue }
     }
 
     private var spec: CurveSpec? { CurveSpec.of(symbol) }
@@ -171,10 +190,10 @@ struct FuturesCurveView: View {
             HStack {
                 PanelCloseButton()
                 PanelSymbolSwitcher(symbol: symbol) {
-                    Text("\(spec?.name ?? SymbolMap.display(symbol)) Futures Curve").font(.title3.weight(.semibold))
+                    Text(spec?.title ?? SymbolMap.display(symbol)).font(.title3.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                Text(spec.map { "\($0.root) · \($0.exchange)" } ?? "").foregroundStyle(.secondary).lineLimit(1)
+                Text(spec?.subtitle ?? "").foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
             }
             if let contracts {
@@ -187,7 +206,7 @@ struct FuturesCurveView: View {
                     overlayPicker.font(.callout)
                     chart(contracts, model).frame(height: 300)
                     table(contracts, model)
-                    Text("Source: Yahoo Finance contract prices (delayed). Past curves use each contract's own close on that date; contracts that have expired since aren't available, so older curves start at today's front month.")
+                    Text(CurveUI.source)
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else {
@@ -242,43 +261,14 @@ struct FuturesCurveView: View {
 
     private func chart(_ cs: [CurveContract], _ model: CurveModel) -> some View {
         GeometryReader { geo in
-            let axisW: CGFloat = 64, top: CGFloat = 10, bottom: CGFloat = 20
-            let plot = CGRect(x: 24, y: top, width: max(10, geo.size.width - axisW - 24), height: max(10, geo.size.height - top - bottom))
-            let shown = shownOverlays
-            let scale = (lo: model.lo, hi: model.hi, ticks: model.ticks)
-            let n = cs.count
-            let step = n > 1 ? plot.width / CGFloat(n - 1) : plot.width
+            let n = cs.count, size = geo.size
             ZStack(alignment: .topLeading) {
-                Canvas { ctx, _ in
-                    func y(_ v: Double) -> CGFloat { plot.maxY - CGFloat((v - scale.lo) / (scale.hi - scale.lo)) * plot.height }
-                    func x(_ i: Int) -> CGFloat { plot.minX + step * CGFloat(i) }
-                    for t in scale.ticks where t >= scale.lo && t <= scale.hi {
-                        var p = Path(); p.move(to: CGPoint(x: plot.minX, y: y(t))); p.addLine(to: CGPoint(x: plot.maxX, y: y(t)))
-                        ctx.stroke(p, with: .color(Color.secondary.opacity(0.12)), lineWidth: 1)
-                        ctx.draw(Text(fmt(t)).font(.system(size: 10).monospacedDigit()).foregroundColor(.secondary),
-                                 at: CGPoint(x: plot.maxX + 8, y: y(t)), anchor: .leading)
-                    }
-                    func line(_ pts: [CGPoint], _ color: Color, width: CGFloat, dots: Bool) {
-                        guard pts.count > 1 else { return }
-                        var p = Path(); p.addLines(pts)
-                        ctx.stroke(p, with: .color(color), lineWidth: width)
-                        if dots { for pt in pts { ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 3, y: pt.y - 3, width: 6, height: 6)), with: .color(color)) } }
-                    }
-                    for o in shown.reversed() {
-                        let past = model.past[Overlay.allCases.firstIndex(of: o)!]
-                        let pts = cs.indices.compactMap { (i: Int) -> CGPoint? in past[i].map { CGPoint(x: x(i), y: y($0)) } }
-                        line(pts, o.color.opacity(0.85), width: 1.5, dots: true)
-                    }
-                    line(cs.indices.map { CGPoint(x: x($0), y: y(cs[$0].last)) }, Color(hex: "#2962FF"), width: 2.2, dots: true)
-                    let every = max(1, Int(ceil(CGFloat(n) * 44 / plot.width)))
-                    for i in cs.indices where i % every == 0 {
-                        ctx.draw(Text(model.labels[i]).font(.system(size: 10)).foregroundColor(.secondary), at: CGPoint(x: x(i), y: plot.maxY + 11))
-                    }
-                    if let h = hover, h < n {
-                        var p = Path(); p.move(to: CGPoint(x: x(h), y: top)); p.addLine(to: CGPoint(x: x(h), y: plot.maxY))
-                        ctx.stroke(p, with: .color(Color.secondary.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        ctx.fill(Path(ellipseIn: CGRect(x: x(h) - 5, y: y(cs[h].last) - 5, width: 10, height: 10)), with: .color(Color(hex: "#2962FF")))
-                    }
+                // The core's picture (curve_view.rs `chart`), as on every platform.
+                Canvas { ctx, size in
+                    var a = CurveModel.args(cs, shown: shownOverlays, now: Date())
+                    a["w"] = size.width; a["h"] = size.height; a["dark"] = scheme == .dark
+                    if let h = hover { a["hover"] = h }
+                    if let ops = RustCore.call("curveChart", a)?["ops"] as? String { DrawListPainter.paint(ctx, ops: ops) }
                 }
                 if let h = hover, h < n {
                     let tip = model.tips[h]
@@ -292,7 +282,7 @@ struct FuturesCurveView: View {
                     .padding(6)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                     .fixedSize()
-                    .offset(x: min(max(0, plot.minX + step * CGFloat(h) + 10), plot.maxX - 170), y: top + 4)
+                    .offset(x: min(max(0, hoverX + 10), size.width - 64 - 170), y: 14)
                     .allowsHitTesting(false)
                 }
             }
@@ -300,8 +290,8 @@ struct FuturesCurveView: View {
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let p):
-                    let i = Int(((p.x - plot.minX) / step).rounded())
-                    hover = (0..<n).contains(i) ? i : nil
+                    hover = RustCore.call("curveIndex", ["n": n, "w": size.width, "x": p.x])?["r"] as? Int
+                    hoverX = p.x
                 case .ended: hover = nil
                 }
             }
@@ -317,7 +307,7 @@ struct FuturesCurveView: View {
     @ViewBuilder private var overlayPicker: some View {
         #if os(macOS)
         HStack(spacing: 14) {
-            HStack(spacing: 4) { Circle().fill(Color(hex: "#2962FF")).frame(width: 8, height: 8); Text(W("today")) }
+            HStack(spacing: 4) { Circle().fill(Color(hex: CurveUI.blue)).frame(width: 8, height: 8); Text(W("today")) }
             ForEach(Overlay.allCases, id: \.self) { o in
                 Toggle(isOn: Binding(get: { overlays.contains(o) }, set: { setOverlay(o, $0) })) {
                     HStack(spacing: 4) { Circle().fill(o.color).frame(width: 8, height: 8); Text(o.title) }
@@ -329,7 +319,7 @@ struct FuturesCurveView: View {
         #else
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                HStack(spacing: 4) { Circle().fill(Color(hex: "#2962FF")).frame(width: 8, height: 8); Text(W("today")) }.padding(.trailing, 4)
+                HStack(spacing: 4) { Circle().fill(Color(hex: CurveUI.blue)).frame(width: 8, height: 8); Text(W("today")) }.padding(.trailing, 4)
                 ForEach(Overlay.allCases, id: \.self) { o in
                     let on = overlays.contains(o)
                     Button { setOverlay(o, !on) } label: {
@@ -349,10 +339,8 @@ struct FuturesCurveView: View {
         ScrollView(Platform.isPhone ? [.vertical, .horizontal] : .vertical) {
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 3) {
                 GridRow {
-                    Text("Contract").gridColumnAlignment(.leading)
-                    Text(W("symbol")).gridColumnAlignment(.leading)
-                    Text(W("last"))
-                    ForEach(Overlay.allCases, id: \.self) { o in Text("vs \(o.rawValue)") }
+                    // Contract and symbol from the left, the numbers from the right.
+                    ForEach(Array(CurveUI.columns.enumerated()), id: \.offset) { i, c in Text(c).gridColumnAlignment(i < 2 ? .leading : .trailing) }
                 }
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(cs.indices, id: \.self) { (i: Int) in

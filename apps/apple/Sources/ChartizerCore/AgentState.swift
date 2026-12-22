@@ -209,7 +209,8 @@ extension Store {
 
     /// Before a change: keep the state as it was, once per burst (a drag or a typed value is one step).
     func noteUserChange() {
-        guard loadedForUndo, !restoringUndo else { return }
+        // (Another chart of the grid coming to the front is no edit: its setup only replaces the live one.)
+        guard loadedForUndo, !restoringUndo, !applyingCell else { return }
         let r = EditHistory.call(["op": "note"])
         // The snapshot is taken only when the core starts a new step.
         if r["pushed"] as? Bool == true {

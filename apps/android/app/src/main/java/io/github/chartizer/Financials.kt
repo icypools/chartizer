@@ -171,8 +171,8 @@ private fun ChartBox(onWidth: (Int) -> Unit, height: Int, content: @Composable (
 /// A cell's color by its tone (fin_view.rs: "value", "secondary", "up", "down").
 @Composable
 private fun toneColor(cell: JSONObject): Color = when (cell.optString("tone")) {
-    "up" -> finColor("#089981")
-    "down" -> finColor("#F23645")
+    "up" -> moveColor(1)
+    "down" -> moveColor(-1)
     "secondary" -> MaterialTheme.colorScheme.onSurfaceVariant
     else -> MaterialTheme.colorScheme.onSurface
 }

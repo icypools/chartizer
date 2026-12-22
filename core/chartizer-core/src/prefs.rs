@@ -207,6 +207,10 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("watchlist.futuresNames", Kind::Bool),
 ];
 
+/// What "Reset to Defaults" removes from prefs.json beside the chart's own settings: the saved indicator defaults, the
+/// folded watchlist sections and the folded drawing tools.
+pub const RESET_FILE_KEYS: [&str; 4] = ["indicator.defaults", "indicator.movingAverages", "watchlist.collapsed", "draw.railCollapsed"];
+
 pub fn kind(key: &str) -> Option<Kind> {
     KEYS.iter().find(|(k, _)| *k == key).map(|(_, t)| *t)
 }

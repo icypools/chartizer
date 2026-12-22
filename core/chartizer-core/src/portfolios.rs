@@ -7,7 +7,7 @@
 
 use crate::format::printf_f;
 use crate::portfolio::{self, Holding, Portfolio, PortfolioResult, Rebalance, CURRENCIES, DEFAULT_START_VALUE};
-use crate::watchlist::{self, Watchlist, WatchlistFile, PORTFOLIOS_ID};
+use crate::watchlist::{self, WatchlistFile};
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use serde_json::{json, Map, Value};
 
@@ -560,21 +560,7 @@ pub fn sync_watchlists(old: &PortfoliosFile, new: &PortfoliosFile, wl: &mut Watc
         }
     }
     let syms: Vec<String> = new.portfolios.iter().map(SavedPortfolio::symbol).collect();
-    if let Some(i) = wl.watchlists.iter().position(Watchlist::is_portfolios) {
-        if syms.is_empty() {
-            if wl.watchlists.len() > 1 {
-                wl.watchlists.remove(i);
-                if wl.selected_list_id.as_deref() == Some(PORTFOLIOS_ID) {
-                    wl.selected_list_id = wl.watchlists.first().map(|w| w.id.clone());
-                }
-            }
-        } else if wl.watchlists[i].symbols != syms || wl.watchlists[i].name != "Portfolios" {
-            wl.watchlists[i].symbols = syms;
-            wl.watchlists[i].name = "Portfolios".into();
-        }
-    } else if !syms.is_empty() {
-        wl.watchlists.push(Watchlist { id: PORTFOLIOS_ID.into(), name: "Portfolios".into(), symbols: syms });
-    }
+    crate::watchlist::sync_portfolios(&mut wl.watchlists, &mut wl.selected_list_id, syms);
     *wl != before
 }
 
@@ -596,6 +582,13 @@ pub fn g4(v: f64) -> String {
         return format!("{}e{}{:02}", trim(m.to_string()), if exp < 0 { '-' } else { '+' }, exp.abs());
     }
     trim(printf_f(v, (3 - exp) as usize, false))
+}
+
+/// When a portfolio started and how often it was rebalanced, under its value now.
+pub fn started_note(started: f64, rebalances: usize) -> String {
+    let d = Utc.timestamp_opt(started as i64, 0).single().map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default();
+    let reb = if rebalances == 0 { String::new() } else { format!(", rebalanced {rebalances}×") };
+    format!("Started {d}{reb} (as of the last chart of it).")
 }
 
 /// The editor's content for portfolio `p` (PortfolioView.swift).
@@ -651,18 +644,14 @@ pub fn view(
     let now = result.and_then(|r| {
         let v = r.bars.last()?.close;
         let started = r.started_at;
-        let note = started.map(|s| {
-            let d = Utc.timestamp_opt(s as i64, 0).single().map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default();
-            let reb = if r.rebalances.is_empty() { String::new() } else { format!(", rebalanced {}×", r.rebalances.len()) };
-            format!("Started {d}{reb} (as of the last chart of it).")
-        });
+        let note = started.map(|s| started_note(s, r.rebalances.len()));
         // The Mac's table: a row a holding (its weight at the start and now, its P&L), then the value line.
         let rows: Vec<Value> = p.holdings.iter().enumerate().map(|(k, h)| {
             let (start, now, pnl, up) = portfolio::editor_row(&h.holding, r.weights.last().map(|w| w[k]), Some(r.pnl[k]));
             json!({"symbol": crate::symbols::display(&h.holding.symbol), "start": start, "now": now, "pnl": pnl, "up": up})
         }).collect();
         Some(json!({
-            "columns": ["Start", "Now", "P&L"],
+            "columns": [crate::words::w("startWeight"), crate::words::w("now"), crate::words::w("pnl")],
             "rows": rows,
             "valueLine": portfolio::value_line(v, p.start_value),
             "value": v,
@@ -713,6 +702,7 @@ pub fn view(
             "symbol": q.symbol(),
             "summary": q.holdings.iter().take(4).map(|h| crate::symbols::display(&h.holding.symbol)).collect::<Vec<_>>().join(", "),
             "gain": gains(&q.id),
+            "gainText": gains(&q.id).map(|g| format!("{g:+.1}%")),
         })).collect::<Vec<_>>(),
     })
 }

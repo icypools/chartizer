@@ -566,6 +566,9 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         let mut ctx = Ctx { s, state, changes: Map::new(), demo: false };
         return more::note_edit(&mut ctx, args.get("before"));
     }
+    if name == "edit_peek" {
+        return json!({"ok": true, "result": more::edit_peek(args["redo"].as_bool() == Some(true))});
+    }
     if name == "edit_snapshot" {
         let ctx = Ctx { s, state, changes: Map::new(), demo: false };
         return json!({"ok": true, "result": more::edit_snapshot(&ctx)});
@@ -1479,7 +1482,11 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 }
             };
             let include = a.bool("include_symbol").unwrap_or(f.include_symbol);
-            let l = ctx.s()?.capture_layout(&n, include);
+            let mut l = ctx.s()?.capture_layout(&n, include);
+            // Several charts: the window's grid, as the shell saves it with a layout of the person's.
+            if ctx.state["grid"]["snapshot"].is_object() {
+                l["grid"] = ctx.state["grid"]["snapshot"].clone();
+            }
             let existing = f.layouts.iter().find(|x| x["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&n))).and_then(|x| x["id"].as_str()).map(str::to_string);
             match &existing {
                 Some(id) => {
@@ -2075,6 +2082,15 @@ mod tests {
         let new_wl = r["changes"]["watchlists"].as_str().unwrap().to_string();
         assert!(new_wl.contains("\"INTC\""));
         state["watchlists"] = json!(new_wl);
+        state["grid"]["snapshot"] = json!({"cells": [{}, {}]});
+        let r = go(&mut s, &state, "save_layout", json!({"name": "Agent"}));
+        assert_eq!(serde_json::from_str::<Value>(r["changes"]["layouts"].as_str().unwrap()).unwrap()["layouts"][0]["grid"]["cells"].as_array().map(Vec::len), Some(2), "every chart of the grid");
+        // The first layout ever, undone: an empty file the shells can read, not empty text.
+        let mut saved = state.clone();
+        saved["layouts"] = r["changes"]["layouts"].clone();
+        let back = go(&mut s, &saved, "undo", json!({}));
+        let text = back["changes"]["layouts"].as_str().unwrap_or("none");
+        assert_eq!(serde_json::from_str::<Value>(text).expect("JSON")["layouts"], json!([]), "{back}");
         let r = go(&mut s, &state, "save_layout", json!({"name": "Agent"}));
         let layouts = r["changes"]["layouts"].as_str().unwrap().to_string();
         state["layouts"] = json!(layouts);
@@ -2106,7 +2122,7 @@ mod tests {
         let u = go(&mut s, &state, "undo", json!({}));
         assert!(!s.is_dark(), "{u}");
         let u = go(&mut s, &state, "undo", json!({}));
-        assert_eq!(u["changes"]["portfolios"], "", "{u}");
+        assert_eq!(u["changes"]["portfolios"], "[]", "{u}");
         for _ in 0..3 {
             go(&mut s, &state, "undo", json!({}));
         }
@@ -2448,7 +2464,7 @@ fn grid_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         "select_chart" => {
             let n = a.f64("chart").ok_or("Give chart (a number from 1)")? as usize;
             if n < 1 || n > cur.count() {
-                return Err(format!("No chart {n}; the window has {}", cur.count()));
+                return Err(chartizer_core::words::counted("noChartN", n, cur.count()));
             }
             ctx.changes.insert("grid".into(), json!({"select": n - 1}));
             Ok(json!({"grid": cur.name(), "charts": cur.count(), "active": n}))

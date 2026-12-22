@@ -88,26 +88,12 @@ suspend fun AwaitPointerEventScope.dividerDrag(model: ChartModel, down: PointerI
     return true
 }
 
-/** Crosshair sync (ChartView.syncTime): the other charts show a line at the time under the finger. Call while drawing. */
-fun ChartModel.syncCrosshair() {
+/** Keeps the charts in step (the core's sync_grid): the others show a line at the time under the finger and, with
+ *  time-range sync, the dates the active chart shows. Call while drawing. */
+fun ChartModel.syncCharts() {
     if (cells.size <= 1) return
-    var t: Double? = null
-    var src = -1
-    if (gridSync.optBoolean("crosshair", true)) {
-        for ((i, h) in cells.withIndex()) {
-            val v = commandOn(h, JSONObject().put("cmd", "hoverTime"))
-            if (v != null && !v.isNull("time")) { t = v.getDouble("time"); src = i; break }
-        }
-    }
-    cells.forEachIndexed { i, h -> commandOn(h, JSONObject().put("cmd", "syncTime").put("time", if (i == src || t == null) JSONObject.NULL else t)) }
-}
-
-/** Time-range sync: the other charts show the dates the active chart (the one panned or zoomed) shows. Call while drawing. */
-fun ChartModel.syncTimeRange() {
-    if (cells.size <= 1 || !gridSync.optBoolean("time")) return
-    val r = commandOn(handle, JSONObject().put("cmd", "viewTimes")) ?: return
-    if (!r.has("start")) return
-    cells.forEachIndexed { i, h -> if (i != active) commandOn(h, JSONObject().put("cmd", "showTimes").put("start", r.get("start")).put("end", r.get("end"))) }
+    val n = { x: Int -> com.sun.jna.NativeLong(x.toLong()) }
+    Core.lib.cz_grid_sync(cells.toTypedArray(), n(cells.size), n(active), if (gridSync.optBoolean("crosshair", true)) 1 else 0, if (gridSync.optBoolean("time")) 1 else 0)
 }
 
 /** Each chart's frame (x, y, w, h in dp) in a `w` × `h` area. */
@@ -134,15 +120,18 @@ fun ChartModel.activate(i: Int) {
     active = i
     handle = cells[i]
     interval = commandOn(handle, JSONObject().put("cmd", "layout"))?.optString("interval") ?: interval
-    afterSettingsChange()
+    // Looking at another chart is no change to undo: the next one is measured from this chart as it is.
+    restoring = true
+    try { afterSettingsChange() } finally { restoring = false }
+    lastSnap = snapNow()
 }
 
 /** Loads chart `i`'s bars (the active one goes through `load`). */
 suspend fun ChartModel.loadCell(i: Int, demo: Boolean) {
     if (i == active) { load(null, null, demo); return }
     val h = cells.getOrNull(i) ?: return
-    Ci.io { lock.withLock { Core.take(Core.lib.cz_chart_load(h, "", "", if (demo) 1 else 0)) } }
-    restoreZoom(i, h)
+    Ci.io { loadChart(h, "", "", demo) }
+    restoreZoom(cells.indexOf(h), h)
     refresh()
     loadEventsAfter(h)
 }
@@ -248,7 +237,7 @@ fun ChartModel.editLayouts(op: JSONObject) {
 
 fun ChartModel.defaultLayout(): JSONObject {
     val h = Core.lib.cz_chart_new(0)
-    val l = commandOn(h, JSONObject().put("cmd", "layout").put("name", "Default")) ?: JSONObject()
+    val l = commandOn(h, JSONObject().put("cmd", "layout").put("name", w("defaultLayout"))) ?: JSONObject()
     Core.lib.cz_chart_free(h)
     return l.put("id", DEFAULT_LAYOUT_ID)
 }

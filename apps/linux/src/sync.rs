@@ -126,10 +126,12 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
             crate::fill_list(state, ui);
             crate::lists::rebuild_menu(state, ui);
             crate::refresh_quotes(state, ui);
+            crate::windows::lists_changed(state);
         }
     }
     if has("layouts.json") {
         state.borrow_mut().grid.layouts = LayoutFile::parse(&read("layouts.json").unwrap_or_default());
+        crate::windows::layouts_changed(state);
     }
     if has("portfolios.json") {
         crate::portfolios::init();

@@ -61,8 +61,19 @@ enum AppCommands {
 
     private static func window(_ s: Store, _ a: CommandArgs) throws -> UUID {
         guard let n = a.int("window") else { return s.liveWindow }
-        guard s.chartWindows.indices.contains(n - 1) else { throw ControlError("No window \(n); there are \(s.chartWindows.count)") }
+        guard s.chartWindows.indices.contains(n - 1) else { throw ControlError(counted("noWindowN", n, s.chartWindows.count)) }
         return s.chartWindows[n - 1].id
+    }
+
+    /// The chart a command names (from 1) in window `id`.
+    private static func chart(_ s: Store, _ a: CommandArgs, _ id: UUID) throws -> Int {
+        let count = s.windowIndex(id).map { s.chartWindows[$0].cells.count } ?? 0
+        guard let n = a.int("chart"), n >= 1, n <= count else { throw ControlError(counted("noChartN", a.int("chart") ?? 0, count)) }
+        return n
+    }
+
+    private static func counted(_ key: String, _ n: Int, _ m: Int) -> String {
+        W(key).replacingOccurrences(of: "{n}", with: "\(n)").replacingOccurrences(of: "{m}", with: "\(m)")
     }
 
     static let all: [AppCommand] = {
@@ -79,7 +90,7 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "select_chart") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
-            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
+            let n = try chart(s, a, id)
             s.activate(window: id, cell: n - 1)
             return gridInfo(s, id)
         })
@@ -94,21 +105,21 @@ enum AppCommands {
         c.append(AppCommand(name: "set_pane_symbol") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
             guard let sym = a.optString("symbol"), !sym.isEmpty else { throw ControlError("symbol is required") }
-            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
+            let n = try chart(s, a, id)
             s.setPaneSymbol(sym.trimmingCharacters(in: .whitespaces), window: id, cell: n - 1)
             return gridInfo(s, id)
         })
         c.append(AppCommand(name: "set_pane_interval") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
             guard let t = a.optString("timeframe"), let iv = parseInterval(t) else { throw ControlError("Unknown timeframe") }
-            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
+            let n = try chart(s, a, id)
             s.setPaneInterval(iv, window: id, cell: n - 1)
             return gridInfo(s, id)
         })
         c.append(AppCommand(name: "clear_pane_interval") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
             if let n = a.int("chart") {
-                guard let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
+                _ = try chart(s, a, id)
                 s.setPaneInterval(nil, window: id, cell: n - 1)
             } else { s.clearPaneIntervals(window: id) }
             return gridInfo(s, id)
@@ -296,7 +307,7 @@ enum AppCommands {
             if let before { store.dropAgentSnapshot(ifUnchangedSince: before) }
             throw error
         }
-        if mutates { store.agentToast = AgentToast(text: "Changed by AI agent: " + name.replacingOccurrences(of: "_", with: " ")) }
+        if mutates { store.agentToast = AgentToast(text: W("changedByAgent", name.replacingOccurrences(of: "_", with: " "))) }
         return r
     }
 }

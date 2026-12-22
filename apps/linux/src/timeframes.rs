@@ -210,7 +210,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         .collect();
     let unit = gtk::DropDown::from_strings(&units.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
     unit.set_tooltip_text(Some(crate::w("timeframeUnit")));
-    let add = gtk::Button::builder().label("Add").tooltip_text(crate::w("addTimeframeHelp")).build();
+    let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addTimeframeHelp")).build();
     let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
     {
         let (state, ui, count, unit, error) = (state.clone(), ui.clone(), count.clone(), unit.clone(), error.clone());

@@ -166,7 +166,7 @@ struct CoreSettingsPage: View {
             .disabled(r["enabled"] as? Bool == false)
         case "stepper":
             Stepper(value: $store.rightMargin, in: (r["min"] as? Int ?? 0)...(r["max"] as? Int ?? 50)) {
-                label(r, "\(r["label"] as? String ?? ""): \(store.rightMargin) \(r["unit"] as? String ?? "")")
+                label(r, RustCore.call("stepperText", ["row": r, "value": store.rightMargin])?["text"] as? String ?? "")
             }
             .help(help)
         case "timeZone":

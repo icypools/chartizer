@@ -17,8 +17,11 @@ public sealed partial class MainWindow
         (string?)Call(new { fn = "swift.userFileRead", path })?["text"];
 
     /// <summary>Saves the file whole; a failure is told through the notices.</summary>
-    private static void WriteUser(string path, string text) =>
+    private static void WriteUser(string path, string text)
+    {
         Call(new { fn = "swift.userFileSave", path, text });
+        UserFileSaved(path);
+    }
 
     /// <summary>Shows the notices (a damaged file moved aside, a save that failed; userFileWait takes them) in a bar that
     /// stays until closed.</summary>

@@ -117,21 +117,21 @@ struct SearchHitButtons: View {
             if let list, list.symbols.contains(symbol.uppercased()) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.secondary).frame(width: 26, height: 22)
                     .contentShape(Rectangle())
-                    .tip("Already in \(list.name)")
-                    .accessibilityLabel("Already in \(list.name)")
+                    .tip(W("alreadyIn", list.name))
+                    .accessibilityLabel(W("alreadyIn", list.name))
             } else {
                 Menu {
                     if let list, !list.isPortfolios {
-                        Section("Add to \(list.name)") {
+                        Section(W("addToNamed", list.name)) {
                             ForEach(list.sections, id: \.self) { s in
                                 Button(s.capitalized) { store.add(symbol, toSection: s); onDone() }
                             }
-                            Button(list.sections.isEmpty ? "Add" : "End of List") { store.add(symbol, toSection: nil); onDone() }
+                            Button(list.sections.isEmpty ? W("add") : W("endOfList")) { store.add(symbol, toSection: nil); onDone() }
                         }
                     }
                     let others = store.watchlists.filter { $0.id != list?.id && !$0.isPortfolios }
                     if !others.isEmpty {
-                        Menu("Other Watchlist") {
+                        Menu(W("otherWatchlist")) {
                             ForEach(others) { w in
                                 if w.sections.isEmpty {
                                     Button(w.name) { store.add(symbol, toList: w.id, section: nil); onDone() }
@@ -139,7 +139,7 @@ struct SearchHitButtons: View {
                                 } else {
                                     Menu(w.name) {
                                         ForEach(w.sections, id: \.self) { s in Button(s.capitalized) { store.add(symbol, toList: w.id, section: s); onDone() } }
-                                        Button("End of List") { store.add(symbol, toList: w.id, section: nil); onDone() }
+                                        Button(W("endOfList")) { store.add(symbol, toList: w.id, section: nil); onDone() }
                                     }
                                     .disabled(w.symbols.contains(symbol.uppercased()))
                                 }

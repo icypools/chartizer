@@ -514,11 +514,7 @@ fn fill_form(state: &Shared, form: &gtk::Box, cat: &Value, ed: &Rc<RefCell<Ed>>,
                 }
             }
             rows.attach(&bounds, 1, at, 1, 1);
-            let hint = match fd["unit"].as_str() {
-                Some("percent") => "%",
-                Some("amount") => "1.5B, 500M, 20K",
-                _ => "",
-            };
+            let hint = fd["hint"].as_str().unwrap_or("");
             rows.attach(&gtk::Label::builder().label(hint).xalign(0.0).ellipsize(pango::EllipsizeMode::End).tooltip_text(hint).css_classes(["caption", "dim-label"]).build(), 2, at, 1, 1);
         }
         let rm = gtk::Button::builder().icon_name("list-remove-symbolic").css_classes(["flat"]).tooltip_text(w("removeFilter")).hexpand(true).halign(gtk::Align::End).build();
@@ -641,7 +637,7 @@ fn fill_results(state: &Shared, ui: &Rc<Ui>, root: &gtk::Box, ed: &Rc<RefCell<Ed
     table.append(&head);
 
     let dark = adw::StyleManager::default().is_dark();
-    let (up, down) = if dark { ("#26A69A", "#EF5350") } else { ("#089981", "#F23645") };
+    let (up, down) = (crate::lists::move_color(1, dark), crate::lists::move_color(-1, dark));
     let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     for r in res["rows"].as_array().into_iter().flatten() {
         let sym = r["symbol"].as_str().unwrap_or("").to_string();

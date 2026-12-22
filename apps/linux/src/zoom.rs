@@ -1,5 +1,5 @@
 //! Each chart's zoom, remembered as a candle width (points per bar), the same on every timeframe and across restarts
-//! (Store.zoomWidth): saved in zoom.json, this device's own ("<chart>" and "*" for a chart without one of its own),
+//! (Store.zoomWidth): saved in zoom.json, this device's own (the core's keys, ui_state.rs `zoom_noted`: "<chart>|w", and "*|w" for a chart without one of its own),
 //! once the person stops zooming; put back whenever a chart gets new bars (another symbol or timeframe, a restart).
 //! The core converts (`candleWidth`, `setCandleWidth`, applied at the next render when the plot's width is known).
 
@@ -21,34 +21,21 @@ fn read() -> Value {
     crate::user_read(path()).and_then(|t| serde_json::from_str(&t).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
-/// The saved candle width of chart `i` (else the last one saved for any chart).
-pub fn saved(i: usize) -> Option<f64> {
-    let v = read();
-    v[i.to_string()].as_f64().or_else(|| v["*"].as_f64())
-}
-
 /// Zooms a chart that just got bars to its saved candle width.
 pub fn restore(s: &mut Session, i: usize) {
-    if let Some(w) = saved(i) {
-        s.command(&json!({"cmd": "setCandleWidth", "width": w}));
-    }
+    s.command(&json!({"cmd": "setCandleWidth", "chart": i, "zoom": read()}));
 }
 
-/// Saves the active chart's candle width now (0.2–80 points, two decimals).
+/// Saves the active chart's candle width now.
 pub fn save_now(state: &Shared) {
-    let (w, i) = {
+    let v = {
         let mut st = state.borrow_mut();
         let i = st.grid.active;
-        (st.s.command(&json!({"cmd": "candleWidth"}))["width"].as_f64(), i)
+        st.s.command(&json!({"cmd": "candleWidth", "chart": i, "zoom": read()}))["zoom"].take()
     };
-    let Some(w) = w else { return };
-    let w = (w.clamp(0.2, 80.0) * 100.0).round() / 100.0;
-    let mut v = read();
-    if v[i.to_string()].as_f64() == Some(w) && v["*"].as_f64() == Some(w) {
+    if v.is_null() {
         return;
     }
-    v[i.to_string()] = json!(w);
-    v["*"] = json!(w);
     let _ = std::fs::create_dir_all(config_dir());
     crate::user_write(path(), v.to_string());
 }

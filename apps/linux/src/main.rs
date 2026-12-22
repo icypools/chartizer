@@ -268,8 +268,8 @@ pub(crate) fn reload_if_stale(state: &Shared, ui: &Rc<Ui>) {
         let st = state.borrow();
         (st.s.symbol.clone(), st.s.interval, st.s.prefs.extended_hours, st.loading)
     };
-    let due = LOADED_AT.with(|l| l.borrow().get(&key).is_some_and(|t| t.elapsed() >= std::time::Duration::from_secs(60)));
-    if !due || !interval.is_intraday() || env("CHARTIZER_DEMO").is_some() || !chartizer_data::pace::is_open(&symbol, chartizer_data::net::now()) {
+    let Some(age) = LOADED_AT.with(|l| l.borrow().get(&key).map(|t| t.elapsed().as_secs_f64())) else { return };
+    if env("CHARTIZER_DEMO").is_some() || chartizer_data::pace::bars_due(&symbol, interval, age, chartizer_data::net::now()) != Some(0.0) {
         return;
     }
     LOADED_AT.with(|l| l.borrow_mut().insert(key, std::time::Instant::now()));
@@ -313,12 +313,12 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
     // The chart's symbol is kept live whether or not the watchlist has it.
     lists::stream_set(state, ui);
     LOADED_AT.with(|l| l.borrow_mut().insert(Rc::as_ptr(state) as usize, std::time::Instant::now()));
-    let (symbol, interval, token) = {
+    let (symbol, interval, token, cell) = {
         let mut st = state.borrow_mut();
         st.loading += 1;
-        (st.s.symbol.clone(), st.s.interval, st.loading)
+        (st.s.symbol.clone(), st.s.interval, st.loading, st.grid.active)
     };
-    ui.legend.set_text(&format!("{}  ·  {}   loading…", display(&symbol), interval.name()));
+    ui.legend.set_text(&format!("{}  ·  {}   {}", display(&symbol), interval.name(), w("loading")));
     ui.empty.set_visible(false);
     // The tab's title: its chart's symbol.
     ui.page().set_title(&display(&symbol));
@@ -328,6 +328,11 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
         let s2 = symbol.clone();
         let eth = state.borrow().s.prefs.extended_hours;
         let res = crate::ci::blocking(move || if demo { Ok(demo_bars(600, 42, interval)) } else { chartizer_data::bars(&s2, interval, eth) }).await;
+        // Another chart was made the active one meanwhile: the bars are for the one that asked.
+        if state.borrow().grid.active != cell {
+            grid::take_bars(&state, &ui, cell, &symbol, interval, res, vec![]);
+            return;
+        }
         let mut st = state.borrow_mut();
         if st.loading != token {
             return; // another symbol or timeframe was picked meanwhile
@@ -457,11 +462,13 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     let (folded, list_id) = (lists::collapsed(), st.lists.current().id.clone());
     let flagged = flags::view();
     let badges = lists::delay_badges(&st.lists.current().symbols.iter().filter(|s| watchlist::section(s).is_none()).cloned().collect::<Vec<_>>());
-    let mut hidden = false;
-    for (index, s) in st.lists.current().symbols.iter().enumerate() {
-        if let Some(sec) = watchlist::section(s) {
+    // The core's rows (watchlist.rs `shown_rows`): the headers, and the tickers outside collapsed sections.
+    let shown = watchlist::shown_rows(&st.lists.current().symbols, &list_id, &folded);
+    for r in shown.as_array().into_iter().flatten() {
+        let (index, s) = (r["index"].as_u64().unwrap_or(0) as usize, r["symbol"].as_str().unwrap_or(""));
+        if let Some(sec) = r["section"].as_str() {
             // The header: a chevron and the name; a click collapses or expands the section.
-            hidden = folded.contains(&format!("{list_id}|{}", sec.to_uppercase()));
+            let hidden = r["collapsed"] == true;
             let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).margin_top(10).margin_start(8).build();
             hb.append(&gtk::Image::builder().icon_name(if hidden { "pan-end-symbolic" } else { "pan-down-symbolic" }).pixel_size(12).css_classes(["dim-label"]).build());
             hb.append(&gtk::Label::builder().label(sec).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
@@ -477,9 +484,6 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             row.add_controller(click);
             ui.list.append(&row);
             rows.push((row, index));
-            continue;
-        }
-        if hidden {
             continue;
         }
         let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(3).margin_bottom(3).build();

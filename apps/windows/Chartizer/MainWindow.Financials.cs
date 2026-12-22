@@ -19,6 +19,12 @@ public sealed partial class MainWindow
 
     private static Brush HexBrush(string h) => new SolidColorBrush(Hex(h));
 
+    private static readonly Lazy<JsonNode?> moveColors = new(() => JsonNode.Parse(Native.Call("{\"fn\":\"moveColors\"}")));
+    /// <summary>A move's green or red, the core's (format.rs `move_colors`).</summary>
+    private static Brush MoveBrush(int dir) => dir >= 0 ? upBrush ??= Of("up") : downBrush ??= Of("down");
+    private static Brush? upBrush, downBrush;
+    private static Brush Of(string k) => HexBrush((string?)moveColors.Value?[k] ?? "#787B86");
+
     private void Financials_Click(object sender, RoutedEventArgs e) => _ = OpenFinancials();
 
     private Brush Secondary => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
@@ -198,8 +204,8 @@ public sealed partial class MainWindow
         t.Text = (string?)cell["text"] ?? "—";
         switch ((string?)cell["tone"])
         {
-            case "up": t.Foreground = HexBrush("#089981"); break;
-            case "down": t.Foreground = HexBrush("#F23645"); break;
+            case "up": t.Foreground = MoveBrush(1); break;
+            case "down": t.Foreground = MoveBrush(-1); break;
             case "secondary": t.Foreground = Secondary; break;
         }
     }

@@ -36,6 +36,11 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let text = chartizer_core::settings_ui::sync_status(v["state"].as_str().unwrap_or("off"), v["synced"] == true, &changes, v["error"].as_str());
             Ok(json!({"text": text}))
         }
+        "watchRows" => Ok(json!({"rows": chartizer_core::watchlist::shown_rows(&crate::texts(&v["symbols"]), st(&v["list"]), &crate::texts(&v["collapsed"]))})),
+        "toggleSection" => Ok(json!({"collapsed": chartizer_core::watchlist::set_collapsed(st(&v["list"]), st(&v["name"]), None, &crate::texts(&v["collapsed"]))})),
+        "moveColors" => Ok(chartizer_core::format::move_colors()),
+        "controlPaneIntervals" => crate::control::pane_intervals(v),
+        "stepperText" => Ok(json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))})),
         "settingsUi" => Ok(chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"])),
         "gridSyncItems" => Ok(json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])})),
         "phoneChartMenu" => Ok(json!({"items": chartizer_core::menus::phone_chart(v)})),

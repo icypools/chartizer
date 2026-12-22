@@ -19,7 +19,8 @@ pub fn page(style: &Value, applied: &Value, prefs: &Value, tint: &str) -> Value 
         json!({"kind": "part", "id": show, "label": label, "shown": style[show] != false, "up": swatch(up), "down": swatch(down)})
     };
     let percent = |id: &str, label: &str, value: f64, min: f64, max: f64| {
-        json!({"kind": "percent", "id": id, "label": label, "value": value.clamp(min, max).round(), "min": min, "max": max, "text": format!("{}%", value.round())})
+        let value = value.clamp(min, max).round();
+        json!({"kind": "percent", "id": id, "label": label, "value": value, "min": min, "max": max, "text": format!("{value}%")})
     };
     let share = |id: &str, label: &str, d: f64, min: f64, max: f64| percent(id, label, style[id].as_f64().unwrap_or(d) * 100.0, min, max);
     let mono = style["monoBars"] != false;

@@ -113,7 +113,7 @@ against the code of each shell on 2026-12-14.
 | Settings: every setting, Reset to defaults | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | Grouped as each platform does it (Mac tabs, iPhone pages, libadwaita pages, one Windows dialog, the Android Settings tab) |
 | Sync (iCloud Drive on Apple, a picked folder elsewhere; same files) | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | Core `chartizer_core::sync` |
 | Settings export / import to a file | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
-| Undo / redo of your own changes | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-12 sim; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
+| Undo / redo of your own changes: the chart, watchlists, layouts, portfolios, option strategies and prefs.json; a step made in another chart or window shows that one first | ✓ | ✓ | ✓ | ✓ | ✓ | Mac, Linux and Windows driven 2026-12-22 (charts of a grid, layouts; Windows also portfolios); iOS 2026-12-12 sim; Android 2026-12-14 CI, the files not yet tried there | The core's `history`, `userFilesNow` and `userFilesPutBack` |
 | Menus mark the current choice with a checkmark | ✓ | ✓ | ✓ | ✓ | ✓ | iOS 2026-12-13 UI test; Linux 2026-12-14 CI; Windows 2026-12-14 CI; Android 2026-12-14 CI | |
 | Menus in the platform's own place | ✓ | ✓ | ✓ | ✓ | ✓ | 2026-12-13 CI | Mac menu bar, iPhone touch menus, GNOME main menu, WinUI command bar, Android menus |
 | Keyboard shortcuts (undo, timeframes, panels) | ✓ | n/a | ✓ | ✓ | n/a | Mac; Linux 2026-12-14 CI; Windows 2026-12-14 CI | n/a: touch apps, no keyboard expected |

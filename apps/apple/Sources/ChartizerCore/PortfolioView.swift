@@ -263,12 +263,12 @@ struct PortfolioView: View {
             let cur = store.selectedSymbol.flatMap { store.portfolio($0) } ?? store.portfolios.first
             if let cur { pick(cur.id) } else { newPortfolio() }
         }
-        .confirmationDialog("Delete \(draft.name)?", isPresented: $confirmDelete) {
+        .confirmationDialog(W("deleteNamed", draft.name), isPresented: $confirmDelete) {
             Button(W("delete"), role: .destructive) {
                 store.portfolios.removeAll { $0.id == selected }
                 if let f = store.portfolios.first { pick(f.id) } else { newPortfolio() }
             }
-        } message: { Text("Charts and watchlists that show it lose it.") }
+        } message: { Text(W("deletePortfolioNote")) }
     }
 
     private func detected(_ symbol: String) -> String? {
@@ -309,13 +309,13 @@ struct PortfolioView: View {
             }
         } header: {
             HStack {
-                Text("Now"); Spacer()
-                Text("Start").frame(width: 70, alignment: .trailing); Text("Now").frame(width: 70, alignment: .trailing)
-                Text("P&L").frame(width: 90, alignment: .trailing)
+                Text(W("now")); Spacer()
+                Text(W("startWeight")).frame(width: 70, alignment: .trailing); Text(W("now")).frame(width: 70, alignment: .trailing)
+                Text(W("pnl")).frame(width: 90, alignment: .trailing)
             }
         } footer: {
             if let s = r.startedAt {
-                Text("Started \(s.formatted(date: .abbreviated, time: .omitted))" + (r.rebalances.isEmpty ? "" : ", rebalanced \(r.rebalances.count)×") + " (as of the last chart of it).")
+                Text(RustCore.call("pfStarted", ["t": s.timeIntervalSince1970, "rebalances": r.rebalances.count])?["text"] as? String ?? "")
             }
         }
     }

@@ -44,7 +44,7 @@ fun ChartHeader(model: ChartModel, demo: Boolean, onSearch: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(t.optString("price"), style = small, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(t.optString("change"), style = small, maxLines = 1,
-                        color = if (dir > 0) Color(0xFF089981) else if (dir < 0) Color(0xFFF23645) else MaterialTheme.colorScheme.onSurfaceVariant)
+                        color = moveColor(dir, MaterialTheme.colorScheme.onSurfaceVariant))
                 }
             }
         }

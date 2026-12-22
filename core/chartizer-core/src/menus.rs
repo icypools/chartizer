@@ -63,7 +63,7 @@ pub fn row(v: &Value) -> Value {
         out.push(json!({"id": "unflag", "label": "Unflag", "icon": "flag.slash"}));
     }
     if flags["count"].as_u64().unwrap_or(0) > 0 {
-        out.push(json!({"id": "unflagAll", "label": "Unflag All", "icon": "flag.slash"}));
+        out.push(json!({"id": "unflagAll", "label": crate::words::w("unflagAll"), "icon": "flag.slash"}));
     }
 
     // The Portfolios list follows the saved portfolios: its rows are edited in their panel.
@@ -99,7 +99,7 @@ pub fn row(v: &Value) -> Value {
             .map(|s| json!({"id": format!("section:{s}"), "label": section_title(s), "enabled": at != Some(*s)}))
             .collect();
         items.push(sep());
-        items.push(json!({"id": "section:", "label": "End of List", "enabled": at.is_some()}));
+        items.push(json!({"id": "section:", "label": crate::words::w("endOfList"), "enabled": at.is_some()}));
         out.push(json!({"id": "moveToSection", "label": "Move to Section", "icon": "section", "items": items}));
     }
     out.push(json!({"id": "addSectionAbove", "label": "Add Section Above…", "icon": "addSection"}));
@@ -446,7 +446,7 @@ fn order_items(key: &str, layers: &Value) -> Vec<Value> {
     }
     vec![
         json!({"id": "visualOrder", "label": format!("Visual Order: {title}"), "icon": "layers", "items": layer_moves(key, &t["moves"], custom)}),
-        json!({"id": "arrange", "label": "Arrange All (Front to Back)", "items": all}),
+        json!({"id": "arrange", "label": crate::words::w("arrangeAll"), "items": all}),
     ]
 }
 
@@ -470,10 +470,8 @@ pub fn legend(v: &Value) -> Value {
     if editable {
         out.extend(order_items(key, &v["layers"]));
         let what = match key {
-            "ma" => "Moving Averages".to_string(),
-            "volume" => "Volume".to_string(),
-            k if k.starts_with("cmp:") => format!("Compare {}", &k[4..]),
-            _ => v["short"].as_str().unwrap_or("").to_string(),
+            k if k.starts_with("st:") => v["short"].as_str().unwrap_or("").to_string(),
+            k => crate::layers::title(k, &[]),
         };
         out.push(json!({"id": format!("remove:{key}"), "label": format!("Remove {what}"), "icon": "trash", "destructive": true}));
     }

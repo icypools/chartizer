@@ -41,8 +41,8 @@ private struct FinQuery: Equatable {
 
 private func tone(_ t: String?) -> Color {
     switch t {
-    case "up": Color(hex: "#089981")
-    case "down": Color(hex: "#F23645")
+    case "up": Color.up
+    case "down": Color.down
     case "secondary": .secondary
     default: .primary
     }

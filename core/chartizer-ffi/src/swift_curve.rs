@@ -12,12 +12,18 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "curveContracts" => contracts(v),
         "curveLabel" => num(&v["t"]).map(|t| json!({ "r": cv::label_of(t) })),
         "curveModel" => model(v),
+        // The window's fixed parts: the overlay choices, the table's headings, the source sentence.
+        "curveUi" => Ok(json!({"overlays": cv::overlay_choices(), "columns": cv::COLUMNS, "source": cv::SOURCE, "blue": cv::BLUE})),
+        // The drawn curve, as the other apps' (`cv::chart`): {contracts, shown, now, w, h, dark, hover} → {"ops"}.
+        "curveChart" => chart(v),
+        "curveIndex" => Ok(json!({"r": cv::index_at(v["n"].as_u64().unwrap_or(0) as usize, v["w"].as_f64().unwrap_or(0.0), v["x"].as_f64().unwrap_or(-1.0))})),
         _ => return None,
     })
 }
 
 fn spec_json(s: &CurveSpec) -> Value {
-    json!({ "root": s.root, "exchange": s.exchange, "name": s.name, "months": s.months, "count": s.count })
+    let (title, subtitle) = cv::titles(s);
+    json!({ "title": title, "subtitle": subtitle, "root": s.root, "exchange": s.exchange, "name": s.name, "months": s.months, "count": s.count })
 }
 
 /// `{"raw","t","tz"}` → the spec, or `{"r": null}`.
@@ -37,8 +43,15 @@ fn cell(c: &cv::Cell) -> Value {
     json!([c.text, c.color])
 }
 
-/// `{"contracts": [{"s","m","l","t"(times),"c"(closes)}], "shown": ["1W", …], "now"}` → the model.
-fn model(v: &Value) -> R {
+fn chart(v: &Value) -> R {
+    let (cs, shown) = given(v)?;
+    let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+    let ops = cv::chart(&cs, &shown, num(&v["now"])?, n("w"), n("h"), v["dark"] == true, v["hover"].as_u64().map(|h| h as usize));
+    Ok(json!({ "ops": chartizer_core::session::ops_json(&ops) }))
+}
+
+/// The contracts (`[{"s","m","l","t"(times),"c"(closes)}]`) and the overlays shown (`["1W", …]`) a call hands over.
+fn given(v: &Value) -> Result<(Vec<CurveContract>, Vec<Overlay>), String> {
     let cs = v["contracts"]
         .as_array()
         .cloned()
@@ -50,6 +63,12 @@ fn model(v: &Value) -> R {
         })
         .collect::<Result<Vec<_>, String>>()?;
     let shown: Vec<Overlay> = v["shown"].as_array().cloned().unwrap_or_default().iter().filter_map(|o| Overlay::from_id(st(o))).collect();
+    Ok((cs, shown))
+}
+
+/// `{"contracts", "shown", "now"}` → the model.
+fn model(v: &Value) -> R {
+    let (cs, shown) = given(v)?;
     let m = cv::model(&cs, &shown, num(&v["now"])?);
     Ok(json!({
         "tiles": m.tiles.iter().map(|t| json!([t.title, t.value, t.color, t.help])).collect::<Vec<_>>(),

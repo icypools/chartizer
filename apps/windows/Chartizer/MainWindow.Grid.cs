@@ -122,8 +122,7 @@ public sealed partial class MainWindow
         frames = Frames(sender.ActualWidth, sender.ActualHeight);
         // The legend and the source label follow the active chart when the frames move (a resize, a divider drag).
         if (!before.SequenceEqual(frames)) DispatcherQueue.TryEnqueue(() => PlaceLegend());
-        SyncCrosshair();
-        SyncTimeRange();
+        SyncCharts();
         for (var i = 0; i < cells.Count && i < frames.Count; i++)
         {
             var f = frames[i];
@@ -166,34 +165,16 @@ public sealed partial class MainWindow
 
     private double? lastSyncTime;
 
-    /// <summary>Crosshair sync (ChartView.syncTime): the other charts show a line at the time under the pointer.</summary>
-    private void SyncCrosshair()
+    /// <summary>Keeps the charts in step (the core's sync_grid): the others show a line at the time under the pointer
+    /// and, with time-range sync, the dates the active chart shows.</summary>
+    private void SyncCharts()
     {
         if (cells.Count <= 1 || !Monitor.TryEnter(chartLock)) return;
         try
         {
-            double? t = null;
-            var src = -1;
-            if ((bool?)gridSync["crosshair"] != false)
-                for (var i = 0; i < cells.Count && src < 0; i++)
-                    if (CommandOn(cells[i], new { cmd = "hoverTime" })?["time"] is JsonValue v) { t = v.GetValue<double>(); src = i; }
-            for (var i = 0; i < cells.Count; i++)
-                Native.Command(cells[i], new JsonObject { ["cmd"] = "syncTime", ["time"] = i == src || t == null ? null : JsonValue.Create(t.Value) }.ToJsonString());
+            var t = Native.GridSync(cells.ToArray(), active, (bool?)gridSync["crosshair"] != false, (bool?)gridSync["time"] == true);
             // The source's time comes from its last drawn size: draw once more when it changed.
             if (t != lastSyncTime) { lastSyncTime = t; DispatcherQueue.TryEnqueue(() => Canvas.Invalidate()); }
-        }
-        finally { Monitor.Exit(chartLock); }
-    }
-
-    /// <summary>Time-range sync: the other charts show the dates the active chart (the one scrolled or zoomed) shows.</summary>
-    private void SyncTimeRange()
-    {
-        if (cells.Count <= 1 || (bool?)gridSync["time"] != true || !Monitor.TryEnter(chartLock)) return;
-        try
-        {
-            if (CommandOn(cells[active], new { cmd = "viewTimes" }) is JsonObject r && r["start"] != null)
-                for (var i = 0; i < cells.Count; i++)
-                    if (i != active) Native.Command(cells[i], new JsonObject { ["cmd"] = "showTimes", ["start"] = r["start"]!.DeepClone(), ["end"] = r["end"]!.DeepClone() }.ToJsonString());
         }
         finally { Monitor.Exit(chartLock); }
     }
@@ -384,8 +365,8 @@ public sealed partial class MainWindow
     {
         if (i == active) { Load(null, null); return; }
         var h = cells[i];
-        await Ci.Run(() => { lock (chartLock) Native.Load(h, "", "", demo || cellDemo); });
-        RestoreZoom(i);
+        await Ci.Run(() => Native.Load(chartLock, h, "", "", demo || cellDemo));
+        RestoreZoom(cells.IndexOf(h));
         Canvas.Invalidate();
         if (demo || cellDemo) { lock (chartLock) CommandOn(h, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
         else await LoadEventsAfter(h);
@@ -583,11 +564,18 @@ public sealed partial class MainWindow
 
     private const string DefaultLayoutId = "00000000-0000-0000-0000-000000000001";
 
+    /// <summary>layouts.json as another window or a sync left it, for every window (they share the one file).</summary>
+    private void ShareLayouts(string text)
+    {
+        foreach (var w in OpenWindows) w.layoutsFile = text;
+        layoutsFile = text;
+    }
+
     private void EditLayouts(JsonObject op)
     {
         if (Call(new JsonObject { ["fn"] = "layoutsApply", ["file"] = layoutsFile, ["op"] = op }) is JsonValue v && v.GetValue<string>() is { } next)
         {
-            layoutsFile = next;
+            ShareLayouts(next);
             Directory.CreateDirectory(ConfigDir);
             WriteUser(LayoutsPath, JsonNode.Parse(next)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -596,7 +584,7 @@ public sealed partial class MainWindow
     private JsonObject DefaultLayout()
     {
         var h = Native.cz_chart_new(0);
-        var l = CommandOn(h, new { cmd = "layout", name = "Default" })!.AsObject();
+        var l = CommandOn(h, new { cmd = "layout", name = W("defaultLayout") })!.AsObject();
         Native.cz_chart_free(h);
         l["id"] = DefaultLayoutId;
         return l;

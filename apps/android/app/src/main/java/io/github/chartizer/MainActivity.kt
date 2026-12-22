@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -156,7 +157,16 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var collapsed by mutableStateOf(setOf<String>())
     /** Symbol flags as the core reads prefs.json: {"colors", "flags": {SYM: {color, hex, name}}, "count"} (Flags.kt). */
     var flagView by mutableStateOf(JSONObject())
-    fun isCollapsed(section: String) = "$listId|$section" in collapsed
+    /** The rows that show (watchlist.rs `shown_rows`), as positions in `rows`; the folded sections' names in `folded`. */
+    private fun watchRows(): List<JSONObject> {
+        val r = call(JSONObject().put("fn", "watchRows").put("symbols", JSONArray(rows.map { it.symbol })).put("list", listId).put("collapsed", JSONArray(collapsed.toList())))
+        val a = r?.let { JSONObject(it).optJSONArray("rows") } ?: return emptyList()
+        return List(a.length()) { a.getJSONObject(it) }
+    }
+    fun shownRows(): List<Int> = watchRows().map { it.getInt("index") }
+    /** The folded sections of the shown list. */
+    val foldedSections: Set<String> by derivedStateOf { watchRows().filter { it.optBoolean("collapsed") }.map { it.getString("section") }.toSet() }
+    fun isCollapsed(section: String) = section in foldedSections
     /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     var railFolded by mutableStateOf(false)
     /** Bumped when a crypto or index feed is picked: the source label, its menu and the funding line follow. */
@@ -211,15 +221,23 @@ class ChartModel(dark: Boolean, val filesDir: File) {
 
     /** An intraday chart whose market is open takes fresh bars a minute after its last load, without the loading
      *  state and keeping the view. */
+    private var reloadAsked = false
     suspend fun reloadIfStale() {
-        if (loading || System.currentTimeMillis() - barsLoadedAt < 60_000 || !(interval.endsWith("m") || interval.endsWith("h"))) return
-        barsLoadedAt = System.currentTimeMillis()
+        if (loading || reloadAsked) return
+        val age = (System.currentTimeMillis() - barsLoadedAt) / 1000.0
         val h = handle
+        val iv = interval
+        reloadAsked = true
         Ci.io {
             val sym = lock.withLock { Core.take(Core.lib.cz_chart_symbol(h)) ?: "" }
-            val open = runCatching { JSONObject(Core.take(Core.lib.cz_call(JSONObject().put("fn", "swift.paceOpen").put("symbol", sym).toString())) ?: "{}").optBoolean("open", true) }.getOrDefault(true)
-            if (open && h == handle && !loading) lock.withLock { Core.take(Core.lib.cz_chart_load(h, "", "", 0)) }
+            // The core's rule (pace.rs `bars_due`): an intraday chart in an open market, a minute after its last load.
+            val due = call(JSONObject().put("fn", "swift.barsDue").put("symbol", sym).put("interval", iv).put("age", age))?.let { JSONObject(it) }
+            if (due != null && !due.isNull("in") && due.optDouble("in") == 0.0 && h == handle && !loading) {
+                barsLoadedAt = System.currentTimeMillis()
+                loadChart(h, "", "", false)
+            }
         }
+        reloadAsked = false
         refresh()
     }
 
@@ -228,14 +246,38 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         barsLoadedAt = System.currentTimeMillis()
         if (symbol != null) selectedSeries = null
         if (iv != null) interval = iv
-        val err = Ci.io { lock.withLock { Core.take(Core.lib.cz_chart_load(handle, symbol ?: "", iv ?: "", if (demo) 1 else 0)) } }
-        error = err
+        val h = handle
+        val r = Ci.io { loadChart(h, symbol ?: "", iv ?: "", demo) }
+        // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
+        if (r.stale) return
+        restoreZoom(cells.indexOf(h), h)
+        // Another chart was made the active one: this one is done, the header is the other's.
+        if (h != handle) {
+            loading = false
+            refresh()
+            loadEventsAfter(h)
+            return
+        }
+        error = r.error
         loading = false
-        restoreZoom(active, handle)
         cmd("compares")?.let { compares = JSONObject(it) }
         refresh()
         if (symbol != null || iv != null) followActive(demo, kotlinx.coroutines.MainScope())
-        loadEventsAfter(handle)
+        loadEventsAfter(h)
+    }
+
+    class LoadResult(val stale: Boolean, val error: String?)
+
+    /** Loads a chart in the core's three steps (load.rs): the lock is held only to ask what to fetch and to take it, never
+     *  while the network answers. `only`: "compares" or "extras", the ones not loaded yet. Stale: the chart moved on
+     *  meanwhile and nothing changed. Blocks: call it off the UI thread. */
+    suspend fun loadChart(h: com.sun.jna.Pointer, symbol: String, iv: String, demo: Boolean, only: String = ""): LoadResult {
+        suspend fun ask(o: JSONObject) = lock.withLock { Core.take(Core.lib.cz_chart_command(h, o.toString())) }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val plan = ask(JSONObject().put("cmd", "loadPlan").put("symbol", symbol).put("interval", iv).put("demo", demo).put("only", only))
+        if (plan == null || plan.has("error") || plan.optBoolean("empty")) return LoadResult(true, null)
+        val got = Core.take(Core.lib.cz_call(JSONObject().put("fn", "loadFetch").put("plan", plan).toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val r = ask(JSONObject().put("cmd", "loadTake").put("ticket", got?.opt("ticket"))) ?: return LoadResult(true, null)
+        return LoadResult(r.optBoolean("stale"), if (r.isNull("error")) null else r.optString("error"))
     }
 
     /** A new symbol's earnings and dividends arrive after its bars (they never hold the chart back): waited for off
@@ -291,7 +333,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         val demo = demoMode
         val h = handle
         kotlinx.coroutines.MainScope().launch {
-            Ci.io { lock.withLock { Core.take(Core.lib.cz_chart_command(h, JSONObject().put("cmd", "loadExtras").put("demo", demo).toString())) } }
+            Ci.io { loadChart(h, "", "", demo, "extras") }
             afterSettingsChange()
         }
     }
@@ -376,7 +418,7 @@ class MainActivity : ComponentActivity() {
                 appContext = ctx.applicationContext
                 ChartModel(false, ctx.filesDir).also { m ->
                     extra("raw_prefs")?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { o -> o.keys().forEach { k -> m.setRawPref(k, o.get(k)) } }
-                    m.loadPrefs(extra("prefs"), extra("popup")); m.initPortfolios(); m.loadCryptoFeeds(ctx.cacheDir)
+                    m.loadPrefs(extra("prefs"), extra("popup")); m.initPortfolios(); m.loadCryptoFeeds(ctx.cacheDir); m.noteFileSaves()
                 }
             }
             val system = isSystemInDarkTheme()
@@ -649,7 +691,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                             val v = JSONObject()
                                 .put("file", layoutFile)
                                 .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("sync", model.gridSync))
-                                .put("layout", JSONObject().put("name", curLayout.optString("name", "Default")).put("modified", modified))
+                                .put("layout", JSONObject().put("name", curLayout.optString("name", w("defaultLayout"))).put("modified", modified))
                                 .put("panels", applies)
                                 .put("compares", model.compares.optJSONArray("compares")?.length() ?: 0)
                                 .put("omit", org.json.JSONArray(listOf("indicators", "chartType", "invert", "dataSource", "clearCompares")))
@@ -752,8 +794,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     val nc = drawContext.canvas.nativeCanvas
                     if (model.lock.tryLock()) {
                         try {
-                            model.syncCrosshair()
-                            model.syncTimeRange()
+                            model.syncCharts()
                             model.cells.forEachIndexed { i, hd ->
                                 val f = frames.getOrNull(i) ?: return@forEachIndexed
                                 Core.lib.cz_chart_set_dark(hd, if (model.dark) 1 else 0)

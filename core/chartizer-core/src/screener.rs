@@ -750,6 +750,8 @@ pub fn fields_json() -> Value {
                     // The name by the screen's timeframe (the same but for the fields in `TIMEFRAMED`).
                     "labels": {"1h": x.title("1h"), "1d": x.label, "1w": x.title("1w"), "1q": x.title("1q"), "1y": x.title("1y")},
                     "unit": match x.unit { Unit::Price => "price", Unit::Percent(_) => "percent", Unit::Ratio => "number", Unit::Big => "amount", Unit::Choice => "choice" },
+                    // What may be typed, beside the fields.
+                    "hint": match x.unit { Unit::Percent(_) => "%", Unit::Big => "1.5B, 500M, 20K", _ => "" },
                     "choices": x.choices(), "filterOnly": x.src == Src::Server || x.unit == Unit::Choice, "bars": x.src == Src::Bars,
                     "sortable": x.src != Src::Server && x.unit != Unit::Choice,
                 })
@@ -778,26 +780,26 @@ pub const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily")
 
 /// The screener window's words on every platform (Title Case for labels, sentence case for messages); `{name}`, `{n}`
 /// and `{m}` are filled in by the shell.
-const WORDS: [(&str, &str); 78] = [
-    ("screener", "Screener"), ("newScreen", "New Screen"), ("builtIn", "Built In"), ("myScreens", "My Screens"),
-    ("screens", "Screens"), ("edited", "Edited"), ("new", "New"), ("more", "More"), ("universe", "Universe"),
+const WORDS: &[(&str, &str)] = &[
+    ("builtIn", "Built In"), ("myScreens", "My Screens"),
+    ("screens", "Screens"), ("universe", "Universe"),
     ("technicalsOn", "Technicals On"),
     ("technicalsHelp", "The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"),
     ("sortBy", "Sort By"), ("order", "Order"), ("highest", "Highest First"), ("lowest", "Lowest First"), ("filters", "Filters"),
     ("addFilter", "Add Filter"), ("addFilterHelp", "Filter on another field"), ("removeFilter", "Remove this filter"),
     ("choose", "Choose…"), ("min", "Min"), ("max", "Max"), ("to", "to"), ("run", "Run Screen"), ("runShort", "Run"),
-    ("running", "Running…"), ("screening", "Screening…"), ("save", "Save"), ("saveAs", "Save As…"),
+    ("running", "Running…"), ("screening", "Screening…"), ("saveAs", "Save As…"),
     ("saveHelp", "Saves the filters, and the name when you changed it"),
     ("saveAsHelp", "Saves this as one of your screens under its name"), ("rename", "Rename…"), ("duplicate", "Duplicate…"),
-    ("delete", "Delete…"), ("deleteButton", "Delete"), ("revert", "Revert"), ("renameTitle", "Rename Screen"),
-    ("saveTitle", "Save Screen As"), ("screenName", "Screen Name"), ("name", "Name"), ("copyName", "{name} Copy"),
-    ("deleteTitle", "Delete “{name}”?"), ("reset", "Reset to Defaults…"), ("resetTitle", "Reset to Defaults?"),
+    ("renameTitle", "Rename Screen"),
+    ("saveTitle", "Save Screen As"), ("screenName", "Screen Name"), ("copyName", "{name} Copy"),
+    ("resetTitle", "Reset to Defaults?"),
     ("resetBody", "Every saved screen is deleted; the built-in ones stay."), ("resetButton", "Delete Them"),
-    ("cancel", "Cancel"), ("close", "Close"), ("symbol", "Symbol"), ("empty", "Nothing matches"),
+    ("empty", "Nothing matches"),
     ("emptyBody", "Loosen a filter and run it again."), ("idle", "Pick a screen, or set filters and run it."),
-    ("runFailed", "The screen couldn't be run. Check the connection and try again."), ("listName", "Screen"),
-    ("addToWatchlist", "Add to Watchlist"), ("addToHelp", "Put these matches in a watchlist"), ("addTo", "Add To"),
-    ("newWatchlist", "New Watchlist “{name}”"), ("portfolios", "Portfolios"), ("openChart", "Open Chart"),
+    ("listName", "Screen"),
+    ("addToHelp", "Put these matches in a watchlist"), ("addTo", "Add To"),
+    ("newWatchlist", "New Watchlist “{name}”"),
     ("compare", "Compare with Current Chart"), ("alreadyIn", "Already in that list."),
     ("allThere", "All of them are in {name} already"), ("added", "Added {n} to {name}"),
     ("match", "1 match"), ("matches", "{n} matches"), ("matchesOf", "{n} of {m} matches"), ("saveNew", "Save as New"),
@@ -807,15 +809,19 @@ const WORDS: [(&str, &str); 78] = [
     ("minHelp", "Minimum (leave empty for none)"), ("maxHelp", "Maximum (leave empty for none)"),
     ("sortHelp", "{name}: click to sort"), ("chartHelp", "Chart {name}"), ("addOneHelp", "Add {name} to the current watchlist"),
 ];
+/// The ones that are the shared words (words.rs): this table's key, then theirs.
+const SHARED: &[(&str, &str)] = &[
+    ("cancel", "cancel"), ("save", "save"), ("deleteButton", "delete"), ("delete", "deleteMore"), ("close", "close"), ("name", "name"), ("more", "more"), ("reset", "resetToDefaultsMore"), ("symbol", "symbol"), ("addToWatchlist", "addToWatchlist"), ("screener", "screener"), ("runFailed", "screenerFailed"), ("newScreen", "newScreen"), ("portfolios", "portfolios"), ("openChart", "openChart"), ("new", "newDraft"), ("edited", "edited"), ("revert", "revert"), ("deleteTitle", "deleteNamed"),
+];
 
 /// One of the screener's words; the key itself when there is none.
 pub fn word(key: &str) -> &str {
-    WORDS.iter().find(|w| w.0 == key).map_or(key, |w| w.1)
+    WORDS.iter().find(|w| w.0 == key).map(|w| w.1).or_else(|| SHARED.iter().find(|w| w.0 == key).map(|w| crate::words::w(w.1))).unwrap_or(key)
 }
 
 /// The screener's words, by key (`WORDS`).
 pub fn ui_words() -> Value {
-    Value::Object(WORDS.iter().map(|(k, v)| (k.to_string(), json!(v))).collect())
+    Value::Object(crate::words::with_shared(WORDS, SHARED))
 }
 
 /// One edit on a prefs.json text; the new text (the key is removed when no screen is left).

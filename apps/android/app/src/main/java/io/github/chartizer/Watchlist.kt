@@ -114,11 +114,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                 }
             }
         }
-        // Rows under a folded section are hidden (the header stays).
-        val shown = run {
-            var folded = false
-            model.rows.withIndex().filter { (_, r) -> if (r.section) { folded = model.isCollapsed(r.name); true } else !folded }
-        }
+        // The core's rows (watchlist.rs `shown_rows`): the headers, and the tickers outside folded sections.
+        val shown = remember(model.rows, model.listId, model.collapsed) { model.shownRows().map { IndexedValue(it, model.rows[it]) } }
         LazyColumn(Modifier.fillMaxSize()) {
             items(shown, key = { it.value.symbol }) { (i, r) ->
                 Box {
@@ -254,7 +251,7 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                 // As on the Mac: the price (which flashes, in its pill) with "post 814.25" under it, and beside it the
                 // change as plain green / red text with the after-hours move under it. Body size with even-width digits.
                 val flat = MaterialTheme.colorScheme.onSurfaceVariant
-                fun move(dir: Int) = when { dir > 0 -> Color(0xFF089981); dir < 0 -> Color(0xFFF23645); else -> flat }
+                fun move(dir: Int) = moveColor(dir, flat)
                 val digits = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum")
                 val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -305,7 +302,7 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (String, 
                 }
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim(), section); onDismiss() }) { Text("Add") } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim(), section); onDismiss() }) { Text(w("add")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
 }

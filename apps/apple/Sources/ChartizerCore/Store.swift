@@ -500,7 +500,7 @@ final class Store {
     }
     func zoomWidth(_ cell: UUID) -> Double? { zoomBars["\(cell)|w"] ?? zoomBars["*|w"] }
     func setZoomWidth(_ w: Double, cell: UUID) {
-        let v = (min(max(w, 0.2), 80) * 100).rounded() / 100
+        guard let v = RustCore.call("uiZoomWidth", ["width": w])?["width"] as? Double else { return }
         guard zoomBars["\(cell)|w"] != v || zoomBars["*|w"] != v else { return }
         zoomBars["\(cell)|w"] = v
         zoomBars["*|w"] = v
@@ -687,6 +687,7 @@ final class Store {
             if !compareSymbols.isEmpty { Task { await loadCompares() } }
         } catch {
             early?.cancel()
+            guard sym == selectedSymbol, iv == interval else { return }   // user moved on: not this chart's error
             self.error = error.localizedDescription
             errorFromQuotes = false
         }
@@ -765,14 +766,23 @@ final class Store {
     /// The shown list's rows outside collapsed sections: only these are quoted and streamed (a collapsed section
     /// fetches when it is expanded).
     var openListSymbols: [String] {
-        guard let l = currentList else { return [] }
-        var hidden = false
-        var out: [String] = []
-        for s in l.symbols {
-            if s.hasPrefix("###") { hidden = isCollapsed(String(s.dropFirst(3))) } else if !hidden { out.append(s) }
-        }
-        return out
+        shownRows.filter { $0.section == nil }.map(\.symbol)
     }
+
+    /// The shown list's rows with collapsed sections' tickers left out, the core's (watchlist.rs `shown_rows`); kept
+    /// while the list and the collapsed sections stay the same.
+    var shownRows: [ShownRow] {
+        guard let l = currentList else { return [] }
+        if let c = shownRowsCache, c.list == l.id, c.symbols == l.symbols, c.collapsed == collapsedSections { return c.rows }
+        let r = RustCore.call("watchRows", ["symbols": l.symbols, "list": l.id.uuidString, "collapsed": Array(collapsedSections)])
+        let rows: [ShownRow] = ((r?["rows"] as? [[String: Any]]) ?? []).map {
+            ShownRow(index: $0["index"] as? Int ?? 0, symbol: $0["symbol"] as? String ?? "", section: $0["section"] as? String, collapsed: $0["collapsed"] as? Bool ?? false)
+        }
+        shownRowsCache = (l.id, l.symbols, collapsedSections, rows)
+        return rows
+    }
+    struct ShownRow { let index: Int; let symbol: String; let section: String?; let collapsed: Bool }
+    @ObservationIgnored private var shownRowsCache: (list: UUID, symbols: [String], collapsed: Set<String>, rows: [ShownRow])?
 
     /// The crypto pairs that show: the shown list's open rows, the charts and their compares (not every pair of
     /// every watchlist).
@@ -863,8 +873,7 @@ final class Store {
         refreshFeeds()
         if gridHasOtherCharts { next = min(next, 60) }
         // Intraday bars: a full refresh each minute so new candles appear, while the symbol's market is open.
-        if interval.isIntraday, let s = selectedSymbol, RustCore.paceOpen(s) {
-            let due = 60 - Date().timeIntervalSince(lastFullBarLoad)
+        if let s = selectedSymbol, let due = RustCore.barsDue(s, interval, age: Date().timeIntervalSince(lastFullBarLoad)) {
             if due <= 0 { await loadBars(); next = min(next, 60) } else { next = min(next, due + 0.5) }
         }
         return min(max(next, 0.25), 3600)
@@ -1122,10 +1131,10 @@ final class Store {
 
     /// Collapsed sections, keyed "<list id>|<section name>".
     var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed"))
-    func isCollapsed(_ section: String) -> Bool { collapsedSections.contains("\(currentList?.id.uuidString ?? "")|\(section)") }
+    func isCollapsed(_ section: String) -> Bool { shownRows.contains { $0.section == section && $0.collapsed } }
     func toggleCollapsed(_ section: String) {
-        let k = "\(currentList?.id.uuidString ?? "")|\(section)"
-        if collapsedSections.contains(k) { collapsedSections.remove(k) } else { collapsedSections.insert(k) }
+        guard let next = RustCore.call("toggleSection", ["list": currentList?.id.uuidString ?? "", "name": section, "collapsed": Array(collapsedSections)])?["collapsed"] as? [String] else { return }
+        collapsedSections = Set(next)
         LocalPrefs.shared.set(Array(collapsedSections), forKey: "watchlist.collapsed")
         // An expanded section's rows are asked for now.
         wakeRefresh()
@@ -1366,7 +1375,7 @@ struct TickFlash: Equatable {
     var seq = 0
     var up = true
     static var enabled: Bool { LocalPrefs.shared.bool("flashTicks") }
-    var color: Color { up ? Color(hex: "#089981") : Color(hex: "#F23645") }
+    var color: Color { up ? Color.up : Color.down }
 }
 
 /// Background flash on a price tick: full, half, gone over ~0.36s. Three discrete steps instead of a per-frame

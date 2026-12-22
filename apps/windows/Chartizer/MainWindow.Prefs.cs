@@ -264,9 +264,11 @@ public sealed partial class MainWindow
                         panel.Children.Add(cb);
                         break;
                     case "stepper":
-                        var margin = new NumberBox { Header = Label(r), Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 50, Value = (double?)prefs[key] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
+                        // "Right Margin: 6 bars", the core's text, as on the Mac.
+                        object StepperText(double v) => (string?)Call(new JsonObject { ["fn"] = "stepperText", ["row"] = r!.DeepClone(), ["value"] = (int)v })?["text"] ?? Label(r);
+                        var margin = new NumberBox { Header = StepperText((double?)prefs[key] ?? 6), Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 50, Value = (double?)prefs[key] ?? 6, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline };
                         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(margin, (string?)r["label"]);
-                        margin.ValueChanged += (_, a) => { if (!double.IsNaN(a.NewValue)) SetPref(new JsonObject { [key] = a.NewValue }); };
+                        margin.ValueChanged += (_, a) => { if (double.IsNaN(a.NewValue)) return; margin.Header = StepperText(a.NewValue); SetPref(new JsonObject { [key] = a.NewValue }); };
                         panel.Children.Add(margin);
                         break;
                     case "timeZone":
@@ -314,10 +316,11 @@ public sealed partial class MainWindow
             ResetSync();
             ResetDataSources();
             ApplyPrefsAll(reset);
-            // The saved indicator defaults go too (IndicatorDefaults.clearAll).
-            SetStudyDefaults(null);
+            // The prefs.json keys the app keeps itself go too (the core's list).
+            if (reset["file"] is JsonObject file) SetFilePrefs((JsonObject)file.DeepClone());
             SetPref(new JsonObject());
-            SetToolRailFolded(false);
+            SetToolRailFolded(false, save: false);
+            ShowWatchlist();
             Load(null, null);
         }
     }

@@ -25,7 +25,7 @@ struct ChartLayout: Codable, Identifiable, Equatable {
 
     static let defaultID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
     static var builtInDefault: ChartLayout {
-        ChartLayout(id: defaultID, name: "Default", interval: Defaults.interval, chartStyle: Defaults.chartStyle,
+        ChartLayout(id: defaultID, name: W("defaultLayout"), interval: Defaults.interval, chartStyle: Defaults.chartStyle,
                     studies: Defaults.studies, movingAverages: Defaults.movingAverages, hidden: [],
                     logScale: Defaults.logScale, percentScale: Defaults.percentScale, inverted: Defaults.inverted,
                     autoScale: Defaults.autoScale, extendedHours: Defaults.extendedHours)

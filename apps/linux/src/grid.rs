@@ -7,6 +7,7 @@ use crate::{compare, env, load, paint, settings, Shared, Ui};
 use adw::prelude::*;
 use chartizer_core::layouts::{same_setup, GridDivider, GridPreset, GridShares, GridSync, LayoutFile, DEFAULT_LAYOUT_ID};
 use chartizer_core::session::{demo_bars, Session};
+use chartizer_core::{Bar, Interval};
 use chartizer_core::theme::ChartType;
 use gtk::{cairo, gio, glib};
 use serde_json::{json, Value};
@@ -156,26 +157,15 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
     let active = st.grid.active;
     let tools = st.grid.tools;
     let dark = adw::StyleManager::default().is_dark();
+    // Crosshair and time-range sync, the core's.
     {
-        let src = (0..n).find(|&i| if i == active { st.s.chart.hover.is_some() } else { st.grid.cells[i].chart.hover.is_some() });
-        let t = src.filter(|_| n > 1 && st.grid.sync.crosshair).and_then(|i| {
-            let f = st.grid.frames[i];
-            let s = if i == active { &st.s } else { &st.grid.cells[i] };
-            s.chart.hover_time(f.2, f.3)
-        });
-        for i in 0..n {
-            let s = if i == active { &mut st.s } else { &mut st.grid.cells[i] };
-            s.chart.sync_time = if Some(i) == src { None } else { t };
+        let (crosshair, time) = (st.grid.sync.crosshair, st.grid.sync.time);
+        let s = &mut st.s;
+        let mut charts: Vec<&mut Session> = st.grid.cells.iter_mut().take(n).collect();
+        if active < charts.len() {
+            charts[active] = s;
         }
-    }
-    // Time-range sync: the others show the dates the active chart (the one scrolled or zoomed) shows.
-    if n > 1 && st.grid.sync.time {
-        let r = st.s.command(&json!({"cmd": "viewTimes"}));
-        if r["start"].is_f64() {
-            for i in (0..n).filter(|&i| i != active) {
-                st.grid.cells[i].command(&json!({"cmd": "showTimes", "start": r["start"], "end": r["end"]}));
-            }
-        }
+        chartizer_core::session::sync_grid(&mut charts, active, crosshair, time);
     }
     for i in 0..n {
         let f = st.grid.frames[i];
@@ -340,6 +330,8 @@ pub fn activate(state: &Shared, ui: &Rc<Ui>, i: usize) {
         st.grid.active = i;
     }
     sync_ui(state, ui);
+    // Looking at another chart is no change to undo: the next one is measured from this chart as it is.
+    crate::undo::rebase(state);
 }
 
 /// Loads chart `i`'s bars (the active chart goes through `load`).
@@ -349,10 +341,11 @@ pub fn load_cell(state: &Shared, ui: &Rc<Ui>, i: usize) {
         return;
     }
     let eth = state.borrow().s.prefs.extended_hours;
-    let (symbol, interval, need_events) = {
+    let (symbol, interval, need_events, compares) = {
         let st = state.borrow();
         let s = &st.grid.cells[i];
-        (s.symbol.clone(), s.interval, s.events_symbol != s.symbol)
+        let compares = if s.chart.interval == s.interval { s.missing_compares() } else { s.compare_symbols.clone() };
+        (s.symbol.clone(), s.interval, s.events_symbol != s.symbol, compares)
     };
     let demo = env("CHARTIZER_DEMO").is_some();
     let (state, ui) = (state.clone(), ui.clone());
@@ -375,35 +368,41 @@ pub fn load_cell(state: &Shared, ui: &Rc<Ui>, i: usize) {
                 }
             });
         }
-        let r = crate::ci::blocking(move || if demo { Ok(demo_bars(600, seed, interval)) } else { chartizer_data::bars(&s2, interval, eth) }).await;
-        let mut guard = state.borrow_mut();
-        let st = &mut *guard;
-        let a = st.grid.active;
-        let Some(s) = (if i == a { Some(&mut st.s) } else { st.grid.cells.get_mut(i) }) else { return };
-        if s.symbol != symbol || s.interval != interval {
-            return;
-        }
-        let mut loaded = false;
-        if let Ok(Ok(bars)) = r {
-            if !bars.is_empty() {
-                loaded = true;
-                let missing = s.missing_compares();
-                s.set_bars(bars);
-                crate::zoom::restore(s, i);
-                for (k, c) in missing.into_iter().enumerate() {
-                    let b = if demo { Ok(demo_bars(600, 43 + k as u64, interval)) } else { chartizer_data::bars(&c, interval, eth) };
-                    if let Ok(b) = b {
-                        s.set_compare_bars(&c, b);
-                    }
-                }
-            }
-        }
-        drop(guard);
-        ui.area.queue_draw();
-        if loaded {
-            crate::extras::load(&state, &ui, i);
+        // Its compares with them, off the UI thread too.
+        let r = crate::ci::blocking(move || {
+            let bars = if demo { Ok(demo_bars(600, seed, interval)) } else { chartizer_data::bars(&s2, interval, eth) };
+            let compares = compares
+                .into_iter()
+                .enumerate()
+                .filter_map(|(k, c)| if demo { Some(demo_bars(600, 43 + k as u64, interval)) } else { chartizer_data::bars(&c, interval, eth).ok() }.map(|b| (c, b)))
+                .collect();
+            (bars, compares)
+        })
+        .await;
+        if let Ok((bars, compares)) = r {
+            take_bars(&state, &ui, i, &symbol, interval, Ok::<_, ()>(bars), compares);
         }
     });
+}
+
+/// Chart `i` takes the bars (and compares) it asked for, unless it shows another symbol or timeframe by now.
+pub fn take_bars<E, F>(state: &Shared, ui: &Rc<Ui>, i: usize, symbol: &str, interval: Interval, bars: Result<Result<Vec<Bar>, E>, F>, compares: Vec<(String, Vec<Bar>)>) {
+    let Ok(Ok(bars)) = bars else { return };
+    {
+        let mut guard = state.borrow_mut();
+        let st = &mut *guard;
+        let Some(s) = (if i == st.grid.active { Some(&mut st.s) } else { st.grid.cells.get_mut(i) }) else { return };
+        if s.symbol != symbol || s.interval != interval || bars.is_empty() {
+            return;
+        }
+        s.set_bars(bars);
+        crate::zoom::restore(s, i);
+        for (c, b) in compares {
+            s.set_compare_bars(&c, b);
+        }
+    }
+    ui.area.queue_draw();
+    crate::extras::load(state, ui, i);
 }
 
 /// Changes the grid: new charts copy the active one's setup and symbol (as setPreset).
@@ -795,6 +794,7 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
                 save_layouts(&st.grid.layouts);
             }
             drop(st);
+            crate::windows::layouts_changed(&state);
             rebuild();
         })
     };
@@ -901,7 +901,7 @@ fn layout_target(id: &str) -> Option<(&'static str, String)> {
 }
 
 fn default_layout() -> Value {
-    let mut l = Session::new(false).capture_layout("Default", false);
+    let mut l = Session::new(false).capture_layout(crate::w("defaultLayout"), false);
     l["id"] = json!(DEFAULT_LAYOUT_ID);
     l
 }
@@ -914,10 +914,16 @@ fn current_layout(st: &crate::State) -> Value {
 /// The active chart's setup, with the grid when there are several charts.
 fn capture(st: &crate::State, name: &str, include_symbol: bool) -> Value {
     let mut l = st.s.capture_layout(name, include_symbol);
-    if st.grid.cells.len() > 1 {
-        l["grid"] = snapshot(st);
+    let grid = for_layout(st);
+    if grid.is_object() {
+        l["grid"] = grid;
     }
     l
+}
+
+/// The grid a layout keeps: null with one chart.
+pub fn for_layout(st: &crate::State) -> Value {
+    if st.grid.cells.len() > 1 { snapshot(st) } else { Value::Null }
 }
 
 /// Applies a layout: its grid (or back to one chart), then the active chart's setup (Store.applyLayout).

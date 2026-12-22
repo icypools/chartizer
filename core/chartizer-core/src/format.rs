@@ -121,8 +121,12 @@ pub fn fmt(v: f64) -> String {
     if v.is_infinite() {
         return if v < 0.0 { "-∞".into() } else { "∞".into() };
     }
-    let d = if a >= 1.0 || a == 0.0 { 2 } else { (3 - a.log10().floor() as i64).clamp(4, 10) as usize };
-    decimal(v, d)
+    decimal(v, decimals(a))
+}
+
+/// The decimals a price of this size is shown with.
+fn decimals(a: f64) -> usize {
+    if a >= 1.0 || a == 0.0 { 2 } else { (3 - a.log10().floor() as i64).clamp(4, 10) as usize }
 }
 
 /// 1.23T, 4.56B, 7.89M, 1.2K, or a whole number.
@@ -173,8 +177,7 @@ pub fn change_pct(v: f64) -> (String, i8) {
 pub fn quote_text(price: f64, prev: f64, ext: Option<f64>, ext_label: Option<&str>) -> serde_json::Value {
     let pc = if prev != 0.0 { (price - prev) / prev * 100.0 } else { 0.0 };
     let (change, dir) = change_pct(pc);
-    let ch = fmt_change(price - prev, price);
-    let mv = if dir == 0 { format!("{} ({change})", ch.trim_start_matches(['+', '-'])) } else { format!("{ch} ({change})") };
+    let mv = move_text(price - prev, pc, price).0;
     let mut v = serde_json::json!({"price": fmt(price), "change": change, "dir": dir, "move": mv});
     if let (Some(e), Some(l)) = (ext, ext_label.filter(|l| !l.is_empty())) {
         let (xc, xd) = change_pct(if price != 0.0 { (e - price) / price * 100.0 } else { 0.0 });
@@ -187,10 +190,18 @@ pub fn quote_text(price: f64, prev: f64, ext: Option<f64>, ext_label: Option<&st
     v
 }
 
-/// Signed change, compact (−423.1M) when the price itself is in the billions.
+/// A move as the top quote and the chart's legend show it, "+9.03 (+2.75%)" ("0.00 (0.00%)" when it rounds to nothing),
+/// and its direction.
+pub fn move_text(change: f64, percent: f64, price: f64) -> (String, i8) {
+    let (p, dir) = change_pct(percent);
+    let ch = fmt_change(change, price);
+    (format!("{} ({p})", if dir == 0 { ch.trim_start_matches(['+', '-']) } else { &ch }), dir)
+}
+
+/// Signed change in the price's own decimals, compact (−423.1M) when the price itself is in the billions.
 pub fn fmt_change(c: f64, price: f64) -> String {
     let s = if c >= 0.0 { "+" } else { "-" };
-    if price.abs() >= 1e9 { format!("{s}{}", compact(c.abs())) } else { printf_f(c, 2, true) }
+    if price.abs() >= 1e9 { format!("{s}{}", compact(c.abs())) } else { printf_f(c, decimals(price.abs()), true) }
 }
 
 /// An indicator pane's axis label: fixed precision when the indicator has one, else by size.
@@ -210,6 +221,11 @@ pub fn pane_label(v: f64, precision: Option<usize>) -> String {
     } else {
         printf_f(v, 4, false)
     }
+}
+
+/// A move's colors outside the chart: up, down, as hex. A flat one takes the platform's secondary text color.
+pub fn move_colors() -> serde_json::Value {
+    serde_json::json!({"up": crate::fin_view::GREEN, "down": crate::fin_view::RED})
 }
 
 #[cfg(test)]

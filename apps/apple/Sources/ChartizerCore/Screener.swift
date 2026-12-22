@@ -10,6 +10,7 @@ struct ScreenField: Identifiable, Equatable {
     let labels: [String: String]
     let group: String
     let unit: String
+    let hint: String
     let choices: [String]
     let sortable: Bool
 
@@ -134,7 +135,7 @@ extension Store {
         c.groups = v["groups"] as? [String] ?? []
         c.fields = ((v["fields"] as? [[String: Any]]) ?? []).map {
             ScreenField(id: $0["id"] as? String ?? "", labels: $0["labels"] as? [String: String] ?? [:], group: $0["group"] as? String ?? "",
-                        unit: $0["unit"] as? String ?? "", choices: $0["choices"] as? [String] ?? [], sortable: $0["sortable"] as? Bool ?? false)
+                        unit: $0["unit"] as? String ?? "", hint: $0["hint"] as? String ?? "", choices: $0["choices"] as? [String] ?? [], sortable: $0["sortable"] as? Bool ?? false)
         }
         c.universes = ((v["universes"] as? [[String: Any]]) ?? []).map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
         c.timeframes = ((v["timeframes"] as? [[String: Any]]) ?? []).map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
@@ -473,14 +474,6 @@ struct ScreenerView: View {
         } label: { Label(SW("addFilter"), systemImage: "plus.circle") }
     }
 
-    private func unitHint(_ f: ScreenField?) -> String {
-        switch f?.unit {
-        case "percent": return "%"
-        case "amount": return "1.5B, 500M, 20K"
-        default: return ""
-        }
-    }
-
     @ViewBuilder private func filterRow(_ f: Binding<ScreenFilter>) -> some View {
         let field = catalog.field(f.wrappedValue.field)
         let label = field?.label(draft.timeframe) ?? f.wrappedValue.field
@@ -492,7 +485,7 @@ struct ScreenerView: View {
                     TextField(SW("min"), text: f.min).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
                     Text(SW("to")).foregroundStyle(.secondary)
                     TextField(SW("max"), text: f.max).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
-                    if field?.unit == "percent" { Text("%").foregroundStyle(.secondary) }
+                    if let h = field?.hint, !h.isEmpty { Text(h).font(.caption).foregroundStyle(.secondary) }
                 }
                 .autocorrectionDisabled().textInputAutocapitalization(.characters)
             }
@@ -504,7 +497,7 @@ struct ScreenerView: View {
                 TextField(SW("min"), text: f.min).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
                 Text(SW("to")).foregroundStyle(.secondary)
                 TextField(SW("max"), text: f.max).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { run() }
-                Text(unitHint(field)).font(.caption).foregroundStyle(.secondary)
+                Text(field?.hint ?? "").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             Button { draft.filters.removeAll { $0.id == f.wrappedValue.id } } label: { Image(systemName: "minus.circle") }

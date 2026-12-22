@@ -78,15 +78,7 @@ struct WatchlistsTab: View {
     var body: some View {
         NavigationStack {
             let all = store.currentList?.symbols ?? []
-            let visible: [(Int, String)] = {
-                var out: [(Int, String)] = []
-                var hidden = false
-                for (i, s) in all.enumerated() {
-                    if Watchlist.isHeader(s) { hidden = store.isCollapsed(String(s.dropFirst(3))); out.append((i, s)) }
-                    else if !hidden { out.append((i, s)) }
-                }
-                return out
-            }()
+            let visible: [(Int, String)] = store.shownRows.map { ($0.index, $0.symbol) }
             ScrollViewReader { rows in
             List {
                 ForEach(visible, id: \.1) { _, sym in row(sym) }
@@ -281,7 +273,7 @@ private struct ListAlerts: ViewModifier {
     }
     .alert(W("newSection"), isPresented: $newSection) {
         TextField(W("name"), text: $name)
-        Button("Add") { let n = name, b = sectionBefore; if !n.isEmpty { store.editCurrentList { $0.addSection(n, before: b) } } }
+        Button(W("add")) { let n = name, b = sectionBefore; if !n.isEmpty { store.editCurrentList { $0.addSection(n, before: b) } } }
         Button(W("cancel"), role: .cancel) {}
     }
     }

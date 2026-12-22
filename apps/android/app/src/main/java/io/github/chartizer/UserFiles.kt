@@ -32,7 +32,11 @@ fun readUser(f: File): String? {
 /** Saves the file whole; a failure is told through the notices. */
 fun writeUser(f: File, text: String) {
     call(JSONObject().put("fn", "swift.userFileSave").put("path", f.path).put("text", text))
+    if (f.name in setOf("layouts.json", "portfolios.json", "strategies.json", "prefs.json")) userFileSaved?.invoke()
 }
+
+/** Set by the app: one of the files an undo puts back was saved (Undo.kt notes it as a change of yours). */
+var userFileSaved: (() -> Unit)? = null
 
 /** The notices not yet closed (a damaged file moved aside, a save that failed), as `userFileWait` takes them. */
 val fileNotices = mutableStateOf(listOf<String>())

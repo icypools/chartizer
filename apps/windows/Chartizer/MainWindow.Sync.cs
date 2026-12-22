@@ -99,10 +99,12 @@ public sealed partial class MainWindow
         if (names.Contains("watchlists.json") && File.Exists(WatchlistPath))
         {
             watchlistJson = Native.Watchlists((ReadUser(WatchlistPath) ?? ""), Convert.ToHexString(Guid.NewGuid().ToByteArray()));
+            // Every window has its own copy of the lists: one left behind would write the old ones back at its next edit.
+            foreach (var w in OpenWindows) { w.watchlistJson = watchlistJson; w.ShowWatchlist(); w.ResetUndoBase(); }
             ShowWatchlist();
             RefreshQuotes();
         }
-        if (names.Contains("layouts.json")) layoutsFile = ReadUser(LayoutsPath) ?? "";
+        if (names.Contains("layouts.json")) ShareLayouts(ReadUser(LayoutsPath) ?? "");
         if (names.Contains("portfolios.json")) InitPortfolios();
         if (names.Contains("themes.json")) LoadThemes();
         if (names.Contains("prefs.json") && File.Exists(PrefsPath))
