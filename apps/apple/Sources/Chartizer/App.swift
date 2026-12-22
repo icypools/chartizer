@@ -19,7 +19,7 @@ struct ChartizerApp: App {
     var body: some Scene {
         // One window group; each window has an id that keys its chart grid in windows.json.
         WindowGroup("Chartizer", for: UUID.self) { $windowID in
-            ContentView(windowID: windowID ?? Store.mainWindowID)
+            ContentView(windowID: windowID)
                 // The chart theme sets the whole app's appearance (dark themes dark, light themes light), so the watchlist,
                 // toolbar and drawing tools match. Set on NSApp as well: a nil preferredColorScheme (back to a light theme)
                 // left the glass sidebar and tool rail dark until the window lost focus.

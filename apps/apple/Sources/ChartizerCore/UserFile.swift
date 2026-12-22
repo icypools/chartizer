@@ -20,7 +20,7 @@ enum UserFile {
 
     /// Saves the file whole; false when it couldn't be (told through `notices` too).
     @discardableResult static func write(_ d: Data, to url: URL) -> Bool {
-        RustCore.call("userFileSave", ["path": url.path, "text": String(decoding: d, as: UTF8.self)]).map { $0["error"] == nil } ?? false
+        RustCore.answer("userFileSave", ["path": url.path, "text": String(decoding: d, as: UTF8.self)])["error"] == nil
     }
 
     /// What happened to the user's files since the last call (a damaged file moved aside, a save that failed).

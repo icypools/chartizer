@@ -29,7 +29,7 @@ pub fn restore(s: &mut Session, i: usize) {
 
 /// Every chart back to the shipped zoom (Reset to Defaults).
 pub fn forget() {
-    crate::user_write(path(), "{}".into());
+    crate::user_write(path(), "{}".to_string());
 }
 
 /// Saves the active chart's candle width now.

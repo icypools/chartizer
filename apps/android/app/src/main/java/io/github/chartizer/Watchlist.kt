@@ -101,9 +101,12 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }) {
-                        UndoRedoItems(model, onDone = { listMenu = false }) { op -> undoScope.launch { model.undoRedo(op, model.demoMode) } }
                         // The core's watchlists menu (menus.rs), the same items on every platform.
-                        CoreMenuItems(remember(model.listView) { model.listMenu("lists", JSONObject().put("choices", true)) }, close = { listMenu = false }, run = { id -> run(id) })
+                        CoreMenuItems(
+                            remember(model.listView, model.canUndo, model.canRedo) { model.listMenu("lists", JSONObject().put("choices", true).put("undo", model.canUndo).put("redo", model.canRedo)) },
+                            close = { listMenu = false },
+                            run = { id -> if (id == "undo" || id == "redo") undoScope.launch { model.undoRedo(id, model.demoMode) } else run(id) },
+                        )
                     }
                 }
             },

@@ -57,10 +57,6 @@ fn edit(state: &Shared, ui: &Rc<Ui>, dialog: &adw::PreferencesDialog, req: Value
     Some(r)
 }
 
-fn rgba(hex: &str) -> gdk::RGBA {
-    gdk::RGBA::parse(&hex[..7.min(hex.len())]).unwrap_or(gdk::RGBA::BLACK)
-}
-
 fn refill_later(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, then_edit: Option<String>) {
     let (d, state, ui) = (dialog.clone(), state.clone(), ui.clone());
     glib::idle_add_local_once(move || {

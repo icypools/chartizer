@@ -48,7 +48,6 @@ mod zoom;
 use adw::prelude::*;
 use chartizer_core::format::price_in;
 use chartizer_core::session::Session;
-use chartizer_core::symbols::display;
 use chartizer_core::theme::ChartType;
 use chartizer_core::watchlist::{self, WatchlistFile};
 use chartizer_core::Interval;
@@ -669,7 +668,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     {
         let menu = gio::Menu::new();
         let tools = gio::Menu::new();
-        for p in chartizer_core::menus::panels(&Value::Null).as_array().into_iter().flatten() {
+        for p in chartizer_core::menus::panels(&serde_json::Value::Null).as_array().into_iter().flatten() {
             tools.append(p["title"].as_str(), Some(&format!("win.{}", p["id"].as_str().unwrap_or(""))));
         }
         menu.append_section(None, &tools);

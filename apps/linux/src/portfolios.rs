@@ -289,7 +289,7 @@ impl Desk {
             };
             row.add_prefix(&field(text(h, "symbol"), 12, crate::w("symbol"), "symbol"));
             let weight = field(text(h, "weightText"), 7, "%", "weight");
-            weight.set_xalign(1.0);
+            gtk::prelude::EntryExt::set_alignment(&weight, 1.0);
             weight.set_tooltip_text(Some(crate::w("weight")));
             row.add_suffix(&weight);
             row.add_suffix(&gtk::Label::new(Some("%")));

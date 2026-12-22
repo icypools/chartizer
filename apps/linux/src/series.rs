@@ -4,7 +4,7 @@
 use crate::{settings, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::rc::Rc;
 
 /// The actions the chart's and the legend's menu items run (installed once on the window): "win.chart-menu" with

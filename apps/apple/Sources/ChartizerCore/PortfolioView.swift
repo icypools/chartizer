@@ -14,7 +14,7 @@ final class PortfolioDesk {
     /// Opened on a portfolio's chart: that one.
     func open(_ store: Store, close: @escaping () -> Void) {
         (self.store, self.close) = (store, close)
-        act("open", ["symbol": store.selectedSymbol ?? "", "compares": store.compareSymbols, "netVolume": store.studies.contains { $0.kind == .netVolume }])
+        act("open", ["symbol": store.selectedSymbol ?? "", "compares": store.compareSymbols, "netVolume": store.studies.contains { $0.kind == "netVolume" }])
     }
 
     func closed() {

@@ -356,7 +356,7 @@ private fun Chain(c: JSONObject, act: Act) {
                     ) {
                         for (i in order) {
                             val hex = cell?.optJSONArray("color")?.optString(i)?.takeIf { it.startsWith("#") }
-                            val color = hex?.let(::optColor) ?: MaterialTheme.colorScheme.onSurface
+                            val color = hex?.let(::hexColor) ?: MaterialTheme.colorScheme.onSurface
                             // A bid sells one, an ask buys one.
                             val q = if (hex == null) 0 else cols.getJSONObject(i).optInt("tap")
                             val tap = if (q == 0) Modifier.padding(vertical = 5.dp) else Modifier.padding(horizontal = 1.dp).background(color.copy(alpha = 0.08f), RoundedCornerShape(3.dp))

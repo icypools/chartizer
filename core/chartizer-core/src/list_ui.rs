@@ -43,7 +43,7 @@ pub fn view(f: &WatchlistFile, collapsed: &[String], phone: bool) -> Value {
 }
 
 /// The watchlist's menus (menus.rs), by `menu`: "row" (`symbol`; `drag`, `open`: menus.rs `row`), "section" (`section`),
-/// "lists" (the watchlists menu; `choices`), "tab" (`list`), "area" (the panel's empty part), "add" (a search result's +,
+/// "lists" (the watchlists menu; `choices`; `undo`, `redo` where the menu carries them), "tab" (`list`), "area" (the panel's empty part), "add" (a search result's +,
 /// `symbol`: `add_menu`), "contract" (a future's other contracts, `symbol`). `prefs`: prefs.json's text (the flags),
 /// `collapsed`: the saved keys. Answers `{"items"}`; what an item does: `run`.
 pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
@@ -63,7 +63,7 @@ pub fn menu(f: &WatchlistFile, v: &Value) -> Value {
             let folded = is_collapsed(&l.id, v["section"].as_str().unwrap_or(""), &keys);
             crate::menus::section_header(&json!({"collapsed": folded}))
         }
-        "lists" => crate::menus::watchlists(&json!({"lists": names, "current": l.id, "choices": v["choices"]})),
+        "lists" => crate::menus::watchlists(&json!({"lists": names, "current": l.id, "choices": v["choices"], "undo": v["undo"], "redo": v["redo"]})),
         "tab" => crate::menus::list_tab(&json!({"lists": names, "id": v["list"]})),
         "area" => area_menu(f),
         "add" => return add_menu(f, sym),

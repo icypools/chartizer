@@ -144,7 +144,7 @@ pub fn watchlists(v: &Value) -> Value {
     let lists: Vec<&Value> = v["lists"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
     let cur = v["current"].as_str().unwrap_or("");
     let name = lists.iter().find(|l| l["id"] == cur).and_then(|l| l["name"].as_str()).unwrap_or("");
-    let mut out = vec![];
+    let mut out = undo(v["undo"] == true, v["redo"] == true);
     // The Portfolios list follows the saved portfolios: it has no sections of its own.
     if cur != crate::watchlist::PORTFOLIOS_ID {
         out.push(json!({"id": "addSection", "label": "Add Section…", "icon": "addSection"}));

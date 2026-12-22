@@ -261,7 +261,7 @@ struct StudySettings: View {
         switch r["kind"] as? String {
         case "number":
             SettingRow(label) {
-                TextField("", value: Binding(get: { num("value") }, set: { edit(rid, $0) }), format: .number)
+                TextField("", value: Binding(get: { num("value") }, set: { edit(rid, $0 as Any) }), format: .number)
                     .frame(width: 70).multilineTextAlignment(.trailing)
                 #if os(iOS)
                     .keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
@@ -272,7 +272,7 @@ struct StudySettings: View {
             SettingRow(label) {
                 Slider(value: Binding(get: { num("value") }, set: { edit(rid, $0.rounded()) }), in: num("min")...num("max"))
                     .frame(maxWidth: .infinity)
-                TextField("", value: Binding(get: { num("value") }, set: { edit(rid, $0) }), format: .number)
+                TextField("", value: Binding(get: { num("value") }, set: { edit(rid, $0 as Any) }), format: .number)
                     .frame(width: 44).multilineTextAlignment(.trailing)
             }
         case "stepper":

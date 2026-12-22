@@ -289,7 +289,7 @@ private fun DataSourcesDialog(model: ChartModel, onDismiss: () -> Unit) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(dataWord("title"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { model.resetDataSources() }) { Text(dataWord("resetOrder")) }
+                    TextButton(onClick = { model.brokerCall("brokerResetOrder"); dataSourcesRevision.intValue++ }) { Text(dataWord("resetOrder")) }
                     TextButton(onClick = onDismiss) { Text(dataWord("done")) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {

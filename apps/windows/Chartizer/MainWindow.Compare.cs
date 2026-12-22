@@ -16,6 +16,11 @@ public sealed partial class MainWindow
     private void BuildCompare()
     {
         var box = new TextBox { PlaceholderText = W("comparePrompt"), Width = 300 };
+        var hint = new TextBlock
+        {
+            Text = W("compareAbout"), TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        };
         box.KeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Enter) return;
@@ -27,11 +32,6 @@ public sealed partial class MainWindow
         var clear = new HyperlinkButton { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
         clear.Click += (_, _) => RunMenu("clearCompares");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, add } };
-        var hint = new TextBlock
-        {
-            Text = W("compareAbout"), TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-        };
         void Add()
         {
             if (AddCompare(box.Text) is { } why) hint.Text = why; else box.Text = "";

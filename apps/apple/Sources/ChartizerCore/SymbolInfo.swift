@@ -119,7 +119,7 @@ struct SourceLabel: View {
             while !Task.isCancelled {
                 guard let r = await RustData.reply("perpLine", ["symbol": symbol]), r["perp"] as? Bool == true else { break }
                 perpLine = r["line"] as? String ?? perpLine
-                try? await Task.sleep(for: .milliseconds(r.double("everyMs") ?? 30_000))
+                try? await Task.sleep(for: .milliseconds(r["everyMs"] as? Double ?? 30_000))
             }
         }
         // What served it changes (BrokerHub.changed follows the core's served-by record, which every routed poll updates).
@@ -174,7 +174,8 @@ final class SymbolSearch {
     private(set) var hits: [SearchHit] = []
     private(set) var pick = 0
     /// The line under the results (the keys, "Searching…", no matches), and the list's name before typing in a panel.
-    private(set) var status = "", caption = ""
+    private(set) var status = ""
+    private(set) var caption = ""
     /// The typed formula: what it charts, the hint and the button that charts it.
     private(set) var formula: (symbol: String, hint: String, label: String)?
     private var query = ""

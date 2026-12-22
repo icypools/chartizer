@@ -71,7 +71,7 @@ struct CustomTheme: Decodable, Identifiable {
 /// The user's custom themes, in themes.json beside the watchlists (syncs like them; Reset to defaults keeps them). The
 /// core has them (`themesLoad`) and every edit is its own (theme.rs CustomThemes); this keeps the file and what the views read.
 @Observable final class CustomThemes: @unchecked Sendable {
-    nonisolated(unsafe) static let shared = CustomThemes()
+    static let shared = CustomThemes()
     static var url: URL { LocalWatchlists.url.deletingLastPathComponent().appendingPathComponent("themes.json") }
 
     private(set) var families: [CustomTheme] = []
@@ -122,7 +122,7 @@ struct ThemeImportError: LocalizedError { var errorDescription: String? }
 
 /// The current chart theme, shared by every chart.
 @Observable final class ThemeState: @unchecked Sendable {
-    nonisolated(unsafe) static let shared = ThemeState()
+    static let shared = ThemeState()
     var id: String = Defaults.chartTheme
     /// Bumped when a custom theme's colors change, so charts redraw although the theme id stays the same.
     var revision = 0
