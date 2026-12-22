@@ -338,6 +338,7 @@ pub(super) fn set_prefs_text(ctx: &mut Ctx, text: String) {
     if let Ok(mut m) = PREFS_MEM.lock() {
         *m = text.clone();
     }
+    chartizer_data::crypto::load_feeds(&text);
     ctx.changes.insert("prefsFile".into(), json!(text));
 }
 
@@ -1343,28 +1344,15 @@ fn bundle(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let dir = local_dir(ctx).ok_or("The app didn't say where its settings live")?;
     let path = expand(&a.need("path")?);
     if name == "export_settings" {
-        let files: Vec<(String, String)> = sync::FILES
-            .iter()
-            .filter_map(|(f, _)| {
-                let local = dir.join(sync::local_name(f));
-                chartizer_core::userfile::read(&local).map(|t| (f.to_string(), t))
-            })
-            .collect();
-        sync::write_atomic(&path, &sync::export_bundle(&files)).map_err(|e| e.to_string())?;
+        sync::write_atomic(&path, &sync::export_dir(&dir, false)).map_err(|e| e.to_string())?;
         return Ok(json!({"path": path.display().to_string()}));
     }
     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let files = sync::import_bundle(&text).ok_or("Not a Chartizer settings file")?;
-    let mut changed = vec![];
-    for (f, remote) in files {
-        let local_path = dir.join(sync::local_name(&f));
-        let local = chartizer_core::userfile::read(&local_path);
-        if let Some(merged) = sync::import_file(&f, local.as_deref(), &remote).map_err(|e| e.to_string())? {
-            chartizer_core::userfile::save(&local_path, &merged).map_err(|e| e.to_string())?;
-            changed.push(f);
-        }
-    }
-    ctx.changes.insert("sync".into(), json!({"reload": changed}));
+    let changed = sync::import_dir(&dir, &text, false)?;
+    crate::sync_call::feeds_follow(&dir, &changed);
+    // The files as they are named here, to read again.
+    let reload: Vec<&str> = changed.iter().map(|f| sync::local_name(f)).collect();
+    ctx.changes.insert("sync".into(), json!({"reload": reload}));
     Ok(json!({"changed": changed}))
 }
 

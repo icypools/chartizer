@@ -39,16 +39,22 @@ enum RustCore {
         b.withUnsafeBytes { f($0.baseAddress?.assumingMemoryBound(to: Double.self)) }
     }
 
+    /// The core's answer; nil when it is a failure.
     static func call(_ fn: String, _ args: [String: Any]) -> [String: Any]? {
+        let r = answer(fn, args)
+        return r.isEmpty || r["error"] != nil ? nil : r
+    }
+
+    /// The same with a failure's "error" kept for the person to read.
+    static func answer(_ fn: String, _ args: [String: Any]) -> [String: Any] {
         var req = args
         req["fn"] = "swift." + fn
         guard let data = try? JSONSerialization.data(withJSONObject: req),
-              let text = String(data: data, encoding: .utf8) else { return nil }
-        guard let p = text.withCString({ cz_swift_call($0) }) else { return nil }
+              let text = String(data: data, encoding: .utf8) else { return [:] }
+        guard let p = text.withCString({ cz_swift_call($0) }) else { return [:] }
         defer { cz_free(p) }
         let reply = Data(bytesNoCopy: p, count: strlen(p), deallocator: .none)
-        guard let obj = (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any], obj["error"] == nil else { return nil }
-        return obj
+        return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
     }
 
     static func hex(_ x: Double) -> String {

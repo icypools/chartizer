@@ -64,7 +64,7 @@ fun ChartModel.editWindow(op: JSONObject, note: Boolean = true): JSONObject {
     interval = commandOn(handle, JSONObject().put("cmd", "layout"))?.optString("interval") ?: interval
     r.optString("file").takeIf { it.isNotEmpty() }?.let { writeUser(layoutsFile, it) }
     // A layout was applied: what it hides and its order are saved.
-    r.optJSONObject("prefs")?.let { p -> p.keys().forEach { k -> setRawPref(k, p.opt(k).takeUnless { it == JSONObject.NULL }) } }
+    r.optJSONObject("prefs")?.let { writeKeys(it) }
     val was = restoring
     restoring = was || !note
     try { afterSettingsChange() } finally { restoring = was }

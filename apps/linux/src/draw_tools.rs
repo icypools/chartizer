@@ -44,32 +44,32 @@ fn glyph(path: &str) -> gtk::DrawingArea {
 const FOLDED_KEY: &str = "draw.railCollapsed";
 
 thread_local! {
-    static SET_FOLDED: std::cell::RefCell<Option<Rc<dyn Fn(bool)>>> = const { std::cell::RefCell::new(None) };
-}
-
-fn prefs_map() -> serde_json::Map<String, Value> {
-    crate::user_read(crate::config_dir().join("prefs.json")).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default()
+    /// Each window's "show" button and strip.
+    static STRIPS: std::cell::RefCell<Vec<(gtk::glib::WeakRef<gtk::Button>, gtk::glib::WeakRef<gtk::Box>)>> = const { std::cell::RefCell::new(vec![]) };
 }
 
 /// Whether the strip is folded to one button (prefs.json; CHARTIZER_TOOLS_FOLDED=1 for screenshots).
 fn folded() -> bool {
-    crate::env("CHARTIZER_TOOLS_FOLDED").is_some() || prefs_map().get(FOLDED_KEY).and_then(Value::as_bool).unwrap_or(false)
+    crate::env("CHARTIZER_TOOLS_FOLDED").is_some() || crate::prefs::value(FOLDED_KEY) == true
 }
 
 /// Folds or unfolds the strip and remembers it (the button, or AI control's set_preferences drawing_tools_folded).
 pub fn set_folded(on: bool) {
-    let mut m = prefs_map();
-    if on {
-        m.insert(FOLDED_KEY.into(), json!(true));
-    } else {
-        m.remove(FOLDED_KEY);
-    }
-    let _ = std::fs::create_dir_all(crate::config_dir());
-    crate::user_write(crate::config_dir().join("prefs.json"), chartizer_core::prefs::file_text(&m));
-    crate::undo::changed();
-    if let Some(f) = SET_FOLDED.with(|f| f.borrow().clone()) {
-        f(on);
-    }
+    crate::prefs::write_keys(&json!({FOLDED_KEY: on}));
+    refresh_folded();
+}
+
+/// Every window's strip folded or not, as prefs.json says.
+pub fn refresh_folded() {
+    let on = folded();
+    STRIPS.with(|s| {
+        s.borrow_mut().retain(|(show, bar)| {
+            let (Some(show), Some(bar)) = (show.upgrade(), bar.upgrade()) else { return false };
+            show.set_visible(on);
+            bar.set_visible(!on);
+            true
+        })
+    });
 }
 
 pub struct Tools {
@@ -93,15 +93,8 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     bar.append(&hide);
     outer.append(&show);
     outer.append(&bar);
-    let apply_folded: Rc<dyn Fn(bool)> = {
-        let (show, bar) = (show.clone(), bar.clone());
-        Rc::new(move |on| {
-            show.set_visible(on);
-            bar.set_visible(!on);
-        })
-    };
-    apply_folded(folded());
-    SET_FOLDED.with(|f| *f.borrow_mut() = Some(apply_folded));
+    STRIPS.with(|s| s.borrow_mut().push((show.downgrade(), bar.downgrade())));
+    refresh_folded();
     let buttons: Rc<Vec<(String, gtk::ToggleButton)>> = Rc::new(
         tools
             .iter()
@@ -143,8 +136,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     bar.append(&cursor);
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     for (name, b) in buttons.iter() {
-        let (set_tool, name, syncing, refresh_later) = (set_tool.clone(), name.clone(), syncing.clone(), ());
-        let _ = refresh_later;
+        let (set_tool, name, syncing) = (set_tool.clone(), name.clone(), syncing.clone());
         b.connect_toggled(move |b| {
             if syncing.get() {
                 return;

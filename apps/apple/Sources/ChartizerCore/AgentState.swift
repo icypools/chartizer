@@ -75,7 +75,7 @@ extension Store {
     func chartState() -> String {
         let sym: String = selectedSymbol ?? ""
         var t: String = "{\"symbol\":\(CoreChart.json(sym)),\"interval\":\(CoreChart.json(interval.rawValue)),"
-        t += "\"prefs\":\(LocalPrefs.shared.fileText() ?? "{}"),"
+        t += "\"prefs\":\(LocalPrefs.shared.fileText()),"
         t += "\"settings\":{\"studies\":\(CoreChart.json(studies)),\"movingAverages\":\(CoreChart.json(movingAverages)),"
         t += "\"drawings\":\(CoreChart.json(drawings[sym] ?? [])),\"compareSymbols\":\(CoreChart.json(compareSymbols)),"
         let magnet: Bool = MagnetState.shared.mode, log: Bool = logScale, pct: Bool = percentScale
@@ -107,6 +107,8 @@ extension Store {
             guard let d = try? JSONSerialization.data(withJSONObject: v, options: .fragmentsAllowed) else { return nil }
             return try? JSONDecoder().decode(T.self, from: d)
         }
+        // prefs.json as the core wrote it, then what the session holds of it.
+        if let t = changes["prefsFile"] as? String { takePrefs(t) }
         if let v = changed("symbol") as? String { selectedSymbol = v }
         if let v = changed("interval") as? String, let i = Interval(rawValue: v) { interval = i }
         if let v = changed("settings", "studies"), let x = decode(v, as: [Study].self) { studies = x }
@@ -132,21 +134,6 @@ extension Store {
         if let v = changed("prefs", "chart.rightMargin") as? Int { rightMargin = v }
         if let v = changed("prefs", "chart.extPriceLine") as? Bool { extPriceLine = v }
         if let v = changed("prefs", "chart.events") as? Bool { showEvents = v }
-        // What the core wrote into prefs.json beside the session's own settings (the visual order).
-        if let text = changes["prefsFile"] as? String, let d = text.data(using: .utf8),
-           let m = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
-            let layers: [String] = m["chart.layers"] as? [String] ?? []
-            if layers != layerOrder { layerOrder = layers }
-            // Saved indicator and moving-average defaults (IndicatorDefaults), set or forgotten.
-            let defaults: [String: String]? = m["indicator.defaults"] as? [String: String]
-            if (defaults ?? [:]) != LocalPrefs.shared.stringMap("indicator.defaults") {
-                LocalPrefs.shared.set(defaults, forKey: "indicator.defaults")
-            }
-            let averages: String? = m["indicator.movingAverages"] as? String
-            if averages != LocalPrefs.shared.optionalString("indicator.movingAverages") {
-                LocalPrefs.shared.set(averages, forKey: "indicator.movingAverages")
-            }
-        }
         // The grid's saved zoom and price scales.
         if let z = changes["zoomBars"] as? [String: Double], z != zoomBars { zoomBars = z }
         // Last: setting the % scale clears the Store's "comparing switched it" flag.
@@ -285,7 +272,7 @@ extension Store {
             customIntervals = own
             // A star on a timeframe that is gone again goes with it.
             let stars: [Interval] = favoriteIntervals.filter { !$0.isCustom || own.contains($0) }
-            if stars != favoriteIntervals { favoriteIntervals = stars; LocalPrefs.shared.set(stars.map(\.rawValue), forKey: "tf.favorites") }
+            if stars != favoriteIntervals { favoriteIntervals = stars }
         }
         if collapsedTimeframeGroups != Set(s.foldedTimeframeGroups) { collapsedTimeframeGroups = Set(s.foldedTimeframeGroups) }
         if CloudSync.shared.enabled != s.sync { CloudSync.shared.setEnabled(s.sync) }

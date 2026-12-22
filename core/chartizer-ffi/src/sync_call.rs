@@ -16,7 +16,8 @@
 //!   `syncFromFile` are described at their code.
 //! - `{"fn":"syncCommit","localDir","error"?}` → status: after the `writeRemote` writes (or their error).
 //! - `{"fn":"syncStamp","localDir"}` → `{"stamp"}`: changes whenever a local synced file is saved.
-//! - `{"fn":"syncExport","localDir"}` → `{"text"}`: "Export settings…", the Mac's export document of the files here.
+//! - `{"fn":"syncExport","localDir","ownNames"?}` → `{"text"}`: "Export settings…", the files here in one document (ownNames:
+//!   the Mac and iPhone, whose settings.json has its own name).
 //! - `{"fn":"syncImport","localDir","text"}` → `{"changed","reload"}` (synced and local names of the files merged in;
 //!   re-read them) or `{"error"}`: "Import…", the document merged into the files here as the Mac does.
 //! - Debug hook: CHARTIZER_SYNC=1 counts as on (not saved), for CI screenshots with CHARTIZER_SYNC_DIR.
@@ -42,6 +43,13 @@ fn shared(v: &Value) -> Option<sync::Shared> {
 
 fn writes(p: &sync::Pass) -> Value {
     Value::Object(p.writes.iter().map(|(k, t)| (k.clone(), json!(t))).collect())
+}
+
+/// The crypto and index feed picks follow a prefs.json another device wrote.
+pub(crate) fn feeds_follow(dir: &Path, names: &[impl AsRef<str>]) {
+    if names.iter().any(|n| n.as_ref() == "prefs.json") {
+        chartizer_data::crypto::load_feeds(&chartizer_core::userfile::read(&dir.join("prefs.json")).unwrap_or_default());
+    }
 }
 
 /// The Mac and iPhone: they keep the switch and the picked place in their own settings, so these two know neither.
@@ -135,11 +143,15 @@ pub fn call(v: &Value) -> Value {
         st.enabled = true;
     }
     let keep = |st: &SyncState| SyncState { enabled: if forced { saved_enabled } else { st.enabled }, ..st.clone() };
+    let own = v["ownNames"] == true;
     match f {
         "syncStatus" => status(&dir, &st),
-        "syncExport" => json!({"text": sync::export_dir(&dir)}),
-        "syncImport" => match sync::import_dir(&dir, v["text"].as_str().unwrap_or("")) {
-            Ok(changed) => json!({"changed": changed, "text": chartizer_core::settings_ui::import_status(&changed), "reload": changed.iter().map(|n| sync::local_name(n)).collect::<Vec<_>>()}),
+        "syncExport" => json!({"text": sync::export_dir(&dir, own)}),
+        "syncImport" => match sync::import_dir(&dir, v["text"].as_str().unwrap_or(""), own) {
+            Ok(changed) => {
+                feeds_follow(&dir, &changed);
+                json!({"changed": changed, "text": chartizer_core::settings_ui::import_status(&changed), "reload": changed.iter().map(|n| if own { n } else { sync::local_name(n) }).collect::<Vec<_>>()})
+            }
             Err(e) => json!({"error": e}),
         },
         "syncStamp" => json!({"stamp": sync::local_stamp(&dir)}),
@@ -191,6 +203,7 @@ pub fn call(v: &Value) -> Value {
             };
             let mut s = status(&dir, &st);
             s["changes"] = json!(rep.changes);
+            feeds_follow(&dir, &rep.reload);
             s["reload"] = json!(rep.reload);
             s["stamp"] = json!(sync::local_stamp(&dir));
             if let Some(w) = out_writes {

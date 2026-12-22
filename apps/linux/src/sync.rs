@@ -138,14 +138,10 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
     }
     if has("themes.json") {
         crate::themes::load();
+        crate::prefs::apply_all(state, &json!({}));
     }
     if has("prefs.json") {
-        if let Some(v) = read("prefs.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-            crate::prefs::apply_all(state, &v);
-            crate::prefs::load_study_defaults(state);
-            crate::prefs::apply_appearance(state);
-            crate::prefs::refresh_dependents(state, ui);
-        }
+        crate::prefs::reread(state, ui);
     }
     if has("chart.json") {
         if let Some(v) = read("chart.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
@@ -157,15 +153,6 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
     }
     if has("prefs.json") || has("strategies.json") {
         crate::options::refresh();
-    }
-    let dark = adw::StyleManager::default().is_dark();
-    {
-        let mut st = state.borrow_mut();
-        let st = &mut *st;
-        st.s.set_dark(dark);
-        for c in &mut st.grid.cells {
-            c.set_dark(dark);
-        }
     }
     ui.area.queue_draw();
 }
@@ -304,25 +291,24 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
     page
 }
 
-/// Runs AI control's export_settings / import_settings (the core's bundle, the Mac's file) on this app's folder.
-fn bundle(command: &str, path: &str) -> Value {
-    chartizer_ffi::control::run(None, &json!({"command": command, "args": {"path": path}, "state": {"localDir": local_dir()}}))
-}
-
 /// Exports the synced files to one file, or merges one in (nothing here is dropped). Returns the status line.
 pub(crate) fn export_to(path: &str) -> String {
-    let r = bundle("export_settings", path);
-    if r["ok"] == true { w("exported") } else { r["error"].as_str().map_or_else(|| w("exportFailed"), String::from) }
+    let text = call(json!({"fn": "syncExport"}));
+    match std::fs::write(path, text["text"].as_str().unwrap_or("")) {
+        Ok(()) => w("exported"),
+        Err(_) => w("exportFailed"),
+    }
 }
 
 pub(crate) fn import_from(state: &Shared, ui: &Rc<Ui>, path: &str) -> String {
-    let r = bundle("import_settings", path);
-    if r["ok"] != true {
-        return r["error"].as_str().map_or_else(|| w("importFailed"), String::from);
+    let Ok(text) = std::fs::read_to_string(path) else { return w("importFailed") };
+    let r = call(json!({"fn": "syncImport", "text": text}));
+    if let Some(e) = r["error"].as_str() {
+        return e.to_string();
     }
-    let names: Vec<String> = r["result"]["changed"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
+    let names: Vec<String> = r["reload"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(String::from)).collect();
     reload(state, ui, &names);
-    chartizer_core::settings_ui::import_status(&names)
+    r["text"].as_str().unwrap_or("").to_string()
 }
 
 /// "Export Settings…" / "Import…": the sync fallback, one JSON file the Mac and iPhone read too.

@@ -11,20 +11,12 @@ struct FlagColor: Identifiable, Equatable {
 }
 
 extension Store {
-    /// The two keys as the core reads them.
-    var flagPrefsText: String {
-        var m: [String: Any] = [:]
-        if !flags.isEmpty { m["watchlist.flags"] = flags }
-        if !flagColors.isEmpty { m["watchlist.flagColors"] = flagColors }
-        return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-    }
-
     /// The colors to pick from and each flagged symbol's color.
     private func flagView() -> (palette: [FlagColor], hex: [String: String]) {
         // Asked for every watchlist row drawn: the answer is kept for the flags it was made from (compared as they
         // are; their JSON text only when they changed).
         if let c = flagCache, c.flags == flags, c.colors == flagColors { return (c.palette, c.hex) }
-        let v: [String: Any] = RustCore.call("flags", ["prefs": flagPrefsText]) ?? [:]
+        let v: [String: Any] = RustCore.call("flags", ["prefs": LocalPrefs.shared.fileText()]) ?? [:]
         let palette: [FlagColor] = ((v["colors"] as? [[String: Any]]) ?? []).compactMap { c in
             guard let id = c["id"] as? String, let hex = c["hex"] as? String else { return nil }
             return FlagColor(id: id, name: c["name"] as? String ?? id, hex: hex, custom: c["custom"] as? Bool ?? false)
@@ -39,23 +31,13 @@ extension Store {
 
     /// The color of a symbol's flag, nil without one.
     func flagHex(_ symbol: String) -> String? { flags.isEmpty ? nil : flagView().hex[symbol.uppercased()] }
-    func flagColorID(_ symbol: String) -> String? { flags[symbol.uppercased()] }
 
     /// One edit (flags.rs `edit`); the core's message when it is refused.
     @discardableResult func editFlags(_ op: [String: Any]) -> String? {
-        let r: [String: Any] = RustCore.call("flagEdit", ["prefs": flagPrefsText, "op": op]) ?? [:]
+        let r: [String: Any] = RustCore.call("flagEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
         guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("flagFailed") }
-        takeFlagPrefs(t)
+        takePrefs(t)
         return nil
-    }
-
-    /// The two keys from a prefs.json text (an edit's answer, AI control).
-    func takeFlagPrefs(_ text: String) {
-        let m: [String: Any] = ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]) ?? [:]
-        let f: [String: String] = m["watchlist.flags"] as? [String: String] ?? [:]
-        let c: [String] = m["watchlist.flagColors"] as? [String] ?? []
-        if c != flagColors { flagColors = c }
-        if f != flags { flags = f }
     }
 
     func setFlag(_ symbol: String, _ color: String) {

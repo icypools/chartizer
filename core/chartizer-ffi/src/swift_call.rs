@@ -41,7 +41,8 @@ fn dispatch(f: &str, v: &Value) -> R {
             Ok(crate::control::event_card(&v["spots"], &v["args"], now))
         }
         "symbol" => symbol(v),
-        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
+        "syncExport" | "syncImport" => Ok(crate::sync_call::call(v)),
+        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
     }
 }
 

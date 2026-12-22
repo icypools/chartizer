@@ -122,13 +122,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             let hits = chartizer_data::search(st(&v["q"]), &wl, v["online"] == true);
             Ok(json!({ "hits": hits.iter().map(|h| h.to_json()).collect::<Vec<_>>() }))
         }
-        // One futures contract's daily closes for the curve: `{"c": {last, closes: [[t, close]]} | null}`.
-        "curveContract" => {
-            let (sym, month) = (st(&v["symbol"]), crate::swift_call::num(&v["month"]).ok()?);
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            Ok(json!({ "c": chartizer_data::curve_contract(sym, month, now).map(|c| json!({
-                "last": hex(c.last), "closes": c.closes.iter().map(|(t, x)| json!([hex(*t), hex(*x)])).collect::<Vec<_>>() })) }))
-        }
         _ => return crate::swift_crypto::dispatch(f, v),
     })
 }

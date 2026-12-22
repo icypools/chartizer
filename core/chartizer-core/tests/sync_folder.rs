@@ -431,8 +431,8 @@ fn reimporting_a_fresh_export_changes_nothing() {
     std::fs::write(dev.join(local_name("settings.json")), settings).unwrap();
     std::fs::write(dev.join("layouts.json"), layouts).unwrap();
     std::fs::write(dev.join("prefs.json"), prefs).unwrap();
-    let export = sync::export_dir(&dev);
-    assert_eq!(sync::import_dir(&dev, &export).unwrap(), Vec::<String>::new(), "a round trip changes no file");
+    let export = sync::export_dir(&dev, false);
+    assert_eq!(sync::import_dir(&dev, &export, false).unwrap(), Vec::<String>::new(), "a round trip changes no file");
     assert_eq!(std::fs::read_to_string(dev.join("layouts.json")).unwrap(), layouts, "and rewrites none");
     // One file by itself, as the Mac imports.
     assert_eq!(sync::import_file("settings.json", Some(settings), &sync::import_bundle(&export).unwrap().iter().find(|f| f.0 == "settings.json").unwrap().1).unwrap(), None);
@@ -443,7 +443,7 @@ fn reimporting_a_fresh_export_changes_nothing() {
         ("settings.json".into(), settings.into()),
     ]))
     .unwrap();
-    let changed = sync::import_dir(&dev, &other.to_string()).unwrap();
+    let changed = sync::import_dir(&dev, &other.to_string(), false).unwrap();
     assert_eq!(changed, vec!["prefs.json".to_string()]);
     let p = get(&dev, "prefs.json");
     assert_eq!(p["flashTicks"], json!(true));

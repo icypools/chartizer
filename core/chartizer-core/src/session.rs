@@ -1154,6 +1154,12 @@ impl Session {
                 }
                 self.prefs_view()
             }
+            // prefs.json's text as it is now (at start, after a sync, a reset or an agent's edit): what it doesn't have
+            // goes back to the default.
+            "readPrefs" => {
+                self.apply_prefs(&crate::prefs::whole(v["text"].as_str().unwrap_or("")));
+                self.prefs_view()
+            }
             // Everything in the Settings window back to the shipped defaults.
             "resetPrefs" => {
                 self.prefs = crate::prefs::Prefs::default();
@@ -1163,9 +1169,9 @@ impl Session {
                 // The scale switches go back too (Store.resetToDefaults: log, %, invert off; auto on).
                 self.chart.options = crate::chart::ChartOptions { auto_scale: true, ..Default::default() };
                 self.percent_from_compare = false;
-                // `file`: the prefs.json keys the shell keeps itself, to remove as well.
+                // `file`: the prefs.json keys to remove (null each), the ones the shell reads itself among them.
                 let mut p = self.prefs_view();
-                p["file"] = crate::prefs::RESET_FILE_KEYS.iter().map(|k| (k.to_string(), Value::Null)).collect::<serde_json::Map<_, _>>().into();
+                p["file"] = crate::prefs::reset_keys();
                 p
             }
             "choices" => self.choices(v),

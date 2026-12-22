@@ -14,22 +14,16 @@ thread_local! {
     static LAST: RefCell<String> = RefCell::new("red".into());
 }
 
-fn text() -> String {
-    crate::user_read(crate::config_dir().join("prefs.json")).unwrap_or_else(|| "{}".into())
-}
-
 /// `{"colors", "flags": {SYM: {color, hex, name}}, "count"}`.
 pub fn view() -> Value {
-    chartizer_core::flags::view(&text())
+    chartizer_core::flags::view(&crate::prefs::text())
 }
 
 /// One edit (flags.rs `edit`), saved; the list redraws. The core's message when it is refused.
 pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
-    match chartizer_core::flags::edit(&text(), &op) {
+    match chartizer_core::flags::edit(&crate::prefs::text(), &op) {
         Ok(t) => {
-            let _ = std::fs::create_dir_all(crate::config_dir());
-            crate::user_write(crate::config_dir().join("prefs.json"), t);
-            crate::undo::changed();
+            crate::prefs::take_text(Some(&t));
             crate::fill_list(state, ui);
             None
         }

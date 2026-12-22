@@ -151,6 +151,7 @@ const TABLE: &[(&str, &str)] = &[
     ("curve", "Curve"),
     ("futuresCurve", "Futures Curve"),
     ("curveHelp", "Futures curve: every contract month, vs 1W / 1M / 3M / 1Y ago"),
+    ("curveLoading", "Loading contracts…"),
     ("curveEmpty", "No contract prices available for this curve right now."),
     ("curveNone", "No futures curve for this symbol."),
     ("today", "Today"),

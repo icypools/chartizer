@@ -27,15 +27,11 @@ struct TimeframeUnit: Identifiable, Hashable {
 }
 
 extension Store {
-    /// The three keys as the core reads them.
-    var timeframePrefsText: String {
-        let m: [String: Any] = ["tf.favorites": favoriteIntervals.map(\.rawValue), "tf.custom": customIntervals.map(\.rawValue),
-                                "tf.collapsed": Array(collapsedTimeframeGroups).sorted()]
-        return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-    }
-
     /// The picker as the core lays it out (timeframes.rs `view`), the same on every platform.
-    private var timeframeView: [String: Any] { RustCore.call("tfView", ["prefs": timeframePrefsText, "current": interval.rawValue]) ?? [:] }
+    private var timeframeView: [String: Any] {
+        _ = (favoriteIntervals, customIntervals, collapsedTimeframeGroups)  // what a view showing it follows
+        return RustCore.call("tfView", ["prefs": LocalPrefs.shared.fileText(), "current": interval.rawValue]) ?? [:]
+    }
 
     /// The picker's groups: the built-in timeframes with the person's own among them, in order.
     var timeframeGroups: [TimeframeGroup] {
@@ -52,28 +48,10 @@ extension Store {
 
     /// One edit (timeframes.rs `edit`); the core's message when it is refused.
     @discardableResult func editTimeframes(_ op: [String: Any]) -> String? {
-        let r: [String: Any] = RustCore.call("tfEdit", ["prefs": timeframePrefsText, "op": op]) ?? [:]
+        let r: [String: Any] = RustCore.call("tfEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
         guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("timeframesFailed") }
-        takeTimeframePrefs(t)
+        takePrefs(t)
         return nil
-    }
-
-    /// The three keys from a prefs.json text (an edit's answer, AI control, a sync).
-    func takeTimeframePrefs(_ text: String) {
-        let m: [String: Any] = ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]) ?? [:]
-        guard m["tf.favorites"] != nil || m["tf.custom"] != nil || m["tf.collapsed"] != nil else { return }
-        let list: (String) -> [Interval] = { k in Interval.ordered((m[k] as? [String] ?? []).compactMap(Interval.init(rawValue:))) }
-        if m["tf.favorites"] != nil {
-            let f: [Interval] = list("tf.favorites")
-            if f != favoriteIntervals {
-                favoriteIntervals = f
-                LocalPrefs.shared.set(f.map(\.rawValue), forKey: "tf.favorites")
-            }
-        }
-        let c: [Interval] = list("tf.custom").filter(\.isCustom)
-        if c != customIntervals { customIntervals = c }
-        let g: Set<String> = Set(m["tf.collapsed"] as? [String] ?? [])
-        if g != collapsedTimeframeGroups { collapsedTimeframeGroups = g }
     }
 
     /// Adds "<count><unit>" to the picker; the core's message when it is refused.

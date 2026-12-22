@@ -15,7 +15,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 }
 
 const FNS: &[&str] = &[
-    "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
+    "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
     "flags", "flagEdit", "tfEdit", "tfView",
@@ -108,14 +108,6 @@ fn run(f: &str, v: &Value) -> R {
             let w = Watchlist { id: String::new(), name: String::new(), symbols: strings(&v["symbols"]) };
             Ok(json!({"sections": w.sections(), "of": v["of"].as_str().map(|s| w.section_of(s))}))
         }
-        "syncExport" => {
-            let files: Vec<(String, String)> = v["files"].as_array().map(|a| a.iter().filter_map(|f| Some((f[0].as_str()?.to_string(), f[1].as_str()?.to_string()))).collect()).unwrap_or_default();
-            Ok(json!({"text": sync::export_bundle(&files)}))
-        }
-        "syncImport" => sync::import_bundle(st(&v["text"])).map(|f| json!({"files": f.iter().map(|(n, t)| json!([n, t])).collect::<Vec<_>>()})).ok_or_else(|| "Not a Chartizer settings file".to_string()),
-        // One file of an export merged into this device's copy: `{"name","local"?,"remote"}` → `{"text": what to write | null
-        // when nothing changes}` (sync::import_file).
-        "syncImportFile" => sync::import_file(st(&v["name"]), v["local"].as_str(), st(&v["remote"])).map(|t| json!({"text": t})).map_err(|e| e.to_string()),
         "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|(n, lo)| json!([n, lo])).collect::<Vec<_>>()})),
         // A window's edit or read (window.rs `Window::call`) on the Apple apps' charts, saved setups in `cells`; what the
         // app decodes comes back as text.

@@ -20,23 +20,16 @@ public sealed partial class MainWindow
     private string lastFlagColor = "red";
     private bool flagKeysHooked;
 
-    private string FlagPrefsText()
-    {
-        try { return File.Exists(PrefsPath) ? ReadUser(PrefsPath) ?? "{}" : "{}"; }
-        catch (IOException) { return "{}"; }
-    }
-
     /// <summary>{"colors", "flags": {SYM: {color, hex, name}}, "count"}.</summary>
-    private JsonNode? FlagsView() => Call(new JsonObject { ["fn"] = "flags", ["prefs"] = FlagPrefsText() });
+    private JsonNode? FlagsView() => Call(new JsonObject { ["fn"] = "flags", ["prefs"] = PrefsText() });
 
     /// <summary>One edit (flags.rs `edit`), saved; the rows' markers follow. The core's message when it is refused.</summary>
     private string? FlagEdit(JsonObject op)
     {
-        var r = Call(new JsonObject { ["fn"] = "flagEdit", ["prefs"] = FlagPrefsText(), ["op"] = op });
+        var r = Call(new JsonObject { ["fn"] = "flagEdit", ["prefs"] = PrefsText(), ["op"] = op });
         if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("flagFailed");
-        Directory.CreateDirectory(ConfigDir);
-        WriteUser(PrefsPath, text);
-        ApplyFlags();
+        WritePrefs(text);
+        foreach (var w in OpenWindows) w.ApplyFlags();
         return null;
     }
 
@@ -67,7 +60,6 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>The row menu's entries: Flag (the colors, the current one ticked, Flag colors…), Unflag, Unflag all.</summary>
     /// <summary>The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.</summary>
     private async void FlagColorsDialog()
     {

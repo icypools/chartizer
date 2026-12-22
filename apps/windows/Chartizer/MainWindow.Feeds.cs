@@ -42,8 +42,7 @@ public sealed partial class MainWindow
 
     private void InitFeeds()
     {
-        var prefs = ReadUser(PrefsPath) ?? "";
-        Call(new JsonObject { ["fn"] = "cryptoFeedsLoad", ["prefs"] = prefs, ["cacheDir"] = CryptoCacheDir });
+        Call(new JsonObject { ["fn"] = "cryptoFeedsLoad", ["prefs"] = PrefsText(), ["cacheDir"] = CryptoCacheDir });
         ToolTipService.SetToolTip(feedButton, W("feedAbout"));
         feedButton.Click += async (_, _) => await ShowFeedMenu();
         // Bottom left of the chart, above the time axis and right of the drawing strip (the scale capsule is bottom right).
@@ -69,24 +68,13 @@ public sealed partial class MainWindow
         perpTimer.Start();
     }
 
-    /// <summary>The active chart's index sources (null: not an index name).</summary>
-    private static JsonObject? IndexFeeds(string symbol) => Call(new { fn = "indexFeeds", symbol }) as JsonObject;
-
-    /// <summary>"funding 0.0013%/1h · OI $1.24B" beside the source in the pill when the chart shows a perpetual (a crypto perp,
-    /// its picked perp feed, or an index name showing its Hyperliquid perp).</summary>
+    /// <summary>"funding 0.0013%/1h · OI $1.24B" beside the source in the pill when the chart's prices are a perpetual's.</summary>
     private async Task RefreshPerpLine()
     {
         var token = ++perpToken;
-        var sym = Native.Symbol(chart);
-        var isDemo = demo;
-        var line = await Ci.Run(() =>
-        {
-            if (!IsCrypto(sym) && IndexFeeds(sym) == null) return null;
-            var r = Call(new { fn = "perpStats", symbol = sym, demo = isDemo });
-            if (r?["line"] is null && IsCrypto(sym) && (string?)Call(new { fn = "cryptoFeeds", symbol = sym })?["current"] is { Length: > 0 } feed)
-                r = Call(new { fn = "perpStats", symbol = feed, demo = isDemo });
-            return (string?)r?["line"];
-        });
+        if (feedButton.Visibility != Visibility.Visible) { perpText.Visibility = Visibility.Collapsed; return; }
+        var (symbol, isDemo) = (Native.Symbol(chart), demo);
+        var line = await Ci.Run(() => (string?)Call(new { fn = "swift.perpLine", symbol, demo = isDemo })?["line"]);
         if (token != perpToken) return;
         perpText.Text = line is { Length: > 0 } ? "· " + line : "";
         perpText.Visibility = line is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
@@ -109,11 +97,7 @@ public sealed partial class MainWindow
     private void SyncFeedButton()
     {
         var sym = Native.Symbol(chart);
-        var index = IndexFeeds(sym);
-        feedButton.Visibility = IsCrypto(sym) || index != null ? Visibility.Visible : Visibility.Collapsed;
-        ToolTipService.SetToolTip(feedButton, index != null
-            ? $"{(string?)index["index"]}: pick where the prices come from. The perpetual, the future and the cash index are different series (funding, basis), so the chart shows one at a time."
-            : W("feedAbout"));
+        feedButton.Visibility = (bool?)Call(new { fn = "swift.symbolInfo", symbol = sym })?["sourceMenu"] == true ? Visibility.Visible : Visibility.Collapsed;
         perpText.Visibility = Visibility.Collapsed;
         _ = RefreshPerpLine();
         SyncSourceLabel();
@@ -143,9 +127,6 @@ public sealed partial class MainWindow
         if (sourceBadge != null && Environment.TickCount64 - sourceShownAt >= 1000) SyncSourceLabel();
     }
 
-    /// <summary>Crypto: what the core calls a crypto symbol (symbols::crypto_product), with no network.</summary>
-    private static bool IsCrypto(string symbol) => Call(new { fn = "swift.symbol", op = "cryptoProduct", raw = symbol })?["r"] is JsonValue;
-
     /// <summary>The source menu, the core's (menus.rs `crypto_feed` / `index_feed`): a crypto symbol's markets or an
     /// index name's sources, and a source as its own watchlist row.</summary>
     private async Task ShowFeedMenu()
@@ -154,37 +135,18 @@ public sealed partial class MainWindow
         var inList = new JsonArray(rows.Select(r => (JsonNode?)JsonValue.Create(r.Symbol)).ToArray());
         var menu = await Ci.Run(() => Call(new JsonObject { ["fn"] = "feedMenu", ["symbol"] = sym, ["inList"] = inList, ["listId"] = CurrentListId }));
         if (menu?["items"] is not JsonArray items) return;
-        var fly = CoreMenu(items, id =>
-        {
-            var arg = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : "";
-            if (id.StartsWith("feed:")) SetFeed(sym, arg.Length == 0 ? null : arg);
-            else if (id.StartsWith("indexFeed:")) SetIndexFeed(sym, arg);
-            else if (id.StartsWith("addRow:")) Edit(Op("add", ("symbol", arg)));
-        });
+        var fly = CoreMenu(items, id => PickSource(sym, id));
         fly.Placement = FlyoutPlacementMode.Bottom;
         fly.ShowAt(feedButton);
     }
 
-    private void SetIndexFeed(string symbol, string feed)
+    /// <summary>Runs an item of the source menu (the core's feedPick): saves the pick and loads the chart again, or adds the row.</summary>
+    private void PickSource(string symbol, string id)
     {
-        var prefs = ReadUser(PrefsPath) ?? "{}";
-        if (Call(new JsonObject { ["fn"] = "indexFeedSet", ["prefs"] = prefs, ["symbol"] = symbol, ["feed"] = feed }) is JsonObject r && (string?)r["prefs"] is { } next)
-        {
-            Directory.CreateDirectory(ConfigDir);
-            WriteUser(PrefsPath, next);
-        }
-        Load(null, null);
-    }
-
-    private void SetFeed(string symbol, string? feed)
-    {
-        var prefs = ReadUser(PrefsPath) ?? "";
-        if (Call(new JsonObject { ["fn"] = "cryptoFeedSet", ["prefs"] = prefs, ["symbol"] = symbol, ["feed"] = feed }) is JsonValue v && v.GetValue<string>() is { } next)
-        {
-            Directory.CreateDirectory(ConfigDir);
-            WriteUser(PrefsPath, next);
-        }
-        feedButton.Content = W("dataSource");
+        var r = Call(new { fn = "swift.feedPick", prefs = PrefsText(), symbol, id });
+        if (r?["listEdit"] is JsonObject edit) Edit((JsonObject)edit.DeepClone());
+        if (r?["prefs"] is not JsonObject prefs) return;
+        WriteKeys(prefs);
         Load(null, null);
     }
 }

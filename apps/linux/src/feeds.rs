@@ -5,11 +5,10 @@
 //! row ("index.feeds"). Saved in prefs.json, as on the Mac. A perpetual's funding and open interest show under the
 //! legend, refreshed every 30 seconds. The button shows only for crypto symbols and index names.
 
-use crate::{config_dir, load, Shared, Ui};
+use crate::{load, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::symbols::crypto_product;
 use gtk::glib;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -22,51 +21,19 @@ thread_local! {
     static PERP: RefCell<HashMap<usize, (glib::WeakRef<gtk::Label>, String)>> = RefCell::new(HashMap::new());
 }
 
-fn prefs_path() -> std::path::PathBuf {
-    config_dir().join("prefs.json")
-}
-
-/// The source's label from the market lists already known (no network), for the button.
-fn source_label(symbol: &str) -> String {
-    let d = chartizer_data::crypto::directory_cached();
-    let raw = chartizer_data::crypto::feed(symbol).unwrap_or_else(|| symbol.to_string());
-    d.and_then(|d| d.resolve(&raw)).map(|p| p.label()).unwrap_or_else(|| crate::w("dataSource").into())
-}
-
-/// The perpetual a chart shows (a crypto perp, its picked feed, or an index name's perp source), if any.
-fn perp_symbol(sym: &str) -> Option<String> {
-    if let Some(p) = chartizer_data::index::perp_of(sym) {
-        return Some(p.to_string());
-    }
-    crypto_product(sym)?;
-    let raw = chartizer_data::crypto::feed(sym).unwrap_or_else(|| sym.to_string());
-    let p = chartizer_data::crypto::pair(&raw)?;
-    p.perp.then(|| p.symbol())
-}
-
-/// Shows the button for a crypto chart or an index name, with where its prices come from; the perp line follows.
+/// Shows the button for a symbol with sources to pick (crypto, an index name); the perp line follows.
 pub fn sync(state: &Shared) {
     let sym = state.borrow().s.symbol.clone();
     let key = crate::windows::key(state);
+    let menu = chartizer_ffi::call(&json!({"fn": "swift.symbolInfo", "symbol": sym}))["sourceMenu"] == true;
     BUTTON.with(|b| {
         if let Some(b) = b.borrow().get(&key) {
-            let index = chartizer_data::index::info(&sym);
-            let crypto = crypto_product(&sym).is_some();
-            b.set_visible(crypto || index.is_some());
-            let text = if let Some(i) = &index {
-                Some(format!("{} · {}", i["in_use_source"].as_str().unwrap_or(""), i["in_use_freshness"].as_str().unwrap_or("")))
-            } else {
-                crypto.then(|| source_label(&sym))
-            };
-            if let (Some(t), Some(l)) = (text, b.child().and_downcast::<gtk::Label>()) {
-                l.set_label(&t);
-                b.set_tooltip_text(Some(&format!("{t}\n\n{}", crate::w("feedAbout"))));
-            }
+            b.set_visible(menu);
         }
     });
     // The pill's plain label hides or shows with the picker.
     refresh_source(key);
-    let perp = perp_symbol(&sym);
+    let perp = menu.then(|| sym.clone());
     let hit = PERP.with(|p| {
         let mut p = p.borrow_mut();
         let (l, cur) = p.get_mut(&key)?;
@@ -83,18 +50,19 @@ pub fn sync(state: &Shared) {
     }
 }
 
-/// Fetches the perpetual's funding and open interest (off the main thread) into the line.
+/// Fetches the funding and open interest of the perpetual the symbol is shown from, if any (off the main thread), into
+/// the line.
 fn refresh_perp(key: usize, label: gtk::Label, perp: Option<String>) {
     let Some(perp) = perp else { return };
     let demo = crate::env("CHARTIZER_DEMO").is_some();
     glib::spawn_future_local(async move {
         let p2 = perp.clone();
-        let r = crate::ci::blocking(move || chartizer_ffi::call(&serde_json::json!({"fn": "perpStats", "symbol": p2, "demo": demo}))).await.unwrap_or(Value::Null);
-        // Still the chart's perpetual?
+        let r = crate::ci::blocking(move || chartizer_ffi::call(&json!({"fn": "swift.perpLine", "symbol": p2, "demo": demo}))).await.unwrap_or(Value::Null);
+        // Still the chart's symbol?
         if PERP.with(|p| p.borrow().get(&key).map(|(_, s)| s == &perp)) != Some(true) {
             return;
         }
-        if let Some(line) = r["line"].as_str() {
+        if let Some(line) = r["line"].as_str().filter(|l| !l.is_empty()) {
             label.set_label(line);
             label.set_visible(true);
         }
@@ -301,24 +269,11 @@ pub fn perp_label(state: &Shared) -> gtk::Label {
     l
 }
 
-/// An index name's source picked (None: automatic), saved in prefs.json.
-fn choose_index(state: &Shared, ui: &Rc<Ui>, symbol: &str, feed: Option<&str>) {
-    let old = crate::user_read(prefs_path()).unwrap_or_default();
-    let r = chartizer_ffi::call(&serde_json::json!({"fn": "indexFeedSet", "prefs": old, "symbol": symbol, "feed": feed.unwrap_or("automatic")}));
-    let Some(next) = r["prefs"].as_str() else { return };
-    let _ = std::fs::create_dir_all(config_dir());
-    crate::user_write(prefs_path(), next);
-    crate::undo::changed();
-    chartizer_data::crypto::load_feeds(next);
-    sync(state);
-    load(state, ui);
-}
-
 /// The open list's symbols and id (the core's source menus: "Add One Source as Its Own Watchlist Row").
 fn rows_context(state: &Shared) -> (Value, Value) {
     let st = state.borrow();
     let l = st.lists.current();
-    (serde_json::json!(l.symbols), serde_json::json!(l.id))
+    (json!(l.symbols), json!(l.id))
 }
 
 /// Draws a core source menu (menus.rs `crypto_feed` / `index_feed`) in the popover: choices as radio checks, sections
@@ -369,31 +324,22 @@ fn render(body: &gtk::Box, pop: &gtk::Popover, items: &Value, run: Rc<dyn Fn(&st
     }
 }
 
-/// Runs a source menu item: "feed:<market>" (crypto; empty: the default), "indexFeed:<kind>", "addRow:<symbol>".
+/// Runs a source menu item (the core's `feedPick`): saves the pick and loads the chart again, or adds the row.
 fn run_source(state: &Shared, ui: &Rc<Ui>, symbol: &str, id: &str) {
-    let (kind, arg) = id.split_once(':').unwrap_or((id, ""));
-    match kind {
-        "feed" => choose(state, ui, symbol, Some(arg).filter(|a| !a.is_empty())),
-        "indexFeed" => choose_index(state, ui, symbol, Some(arg).filter(|a| *a != "automatic")),
-        "addRow" => crate::lists::edit(state, ui, serde_json::json!({"op": "add", "symbol": arg})),
-        _ => {}
+    let r = chartizer_ffi::call(&json!({"fn": "swift.feedPick", "prefs": crate::prefs::text(), "symbol": symbol, "id": id}));
+    if r["listEdit"].is_object() {
+        crate::lists::edit(state, ui, r["listEdit"].clone());
     }
-}
-
-fn choose(state: &Shared, ui: &Rc<Ui>, symbol: &str, feed: Option<&str>) {
-    let old = crate::user_read(prefs_path()).unwrap_or_default();
-    let next = chartizer_core::crypto::set_feed_in_prefs(&old, symbol, feed);
-    let _ = std::fs::create_dir_all(config_dir());
-    crate::user_write(prefs_path(), &next);
-    crate::undo::changed();
-    chartizer_data::crypto::load_feeds(&next);
-    sync(state);
-    load(state, ui);
+    if r["prefs"].is_object() {
+        crate::prefs::write_keys(&r["prefs"]);
+        sync(state);
+        load(state, ui);
+    }
 }
 
 /// The header button; reads the saved choices.
 pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
-    chartizer_data::crypto::load_feeds(&crate::user_read(prefs_path()).unwrap_or_default());
+    chartizer_data::crypto::load_feeds(&crate::prefs::text());
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     let scroll = gtk::ScrolledWindow::builder().child(&body).propagate_natural_height(true).max_content_height(520).hscrollbar_policy(gtk::PolicyType::Never).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
@@ -411,7 +357,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         let (in_list, list_id) = rows_context(&state);
         glib::spawn_future_local(async move {
             // The core's source menu: an index name's sources, else a crypto symbol's markets (network on the first).
-            let req = serde_json::json!({"fn": "feedMenu", "symbol": sym, "inList": in_list, "listId": list_id});
+            let req = json!({"fn": "feedMenu", "symbol": sym, "inList": in_list, "listId": list_id});
             let m: Value = crate::ci::blocking(move || chartizer_ffi::call(&req)).await.unwrap_or(Value::Null);
             while let Some(c) = body.first_child() {
                 body.remove(&c);

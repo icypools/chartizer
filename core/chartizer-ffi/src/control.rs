@@ -1310,11 +1310,9 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "reset_to_defaults" => {
             // Chart options, indicators, moving averages, timeframe and preferences (watchlists, drawings and layouts
-            // stay), and the saved indicator defaults.
-            more::edit_prefs(ctx, |m| {
-                m.remove("indicator.defaults");
-                m.remove("indicator.movingAverages");
-            });
+            // stay), and everything else Settings' own reset takes out of prefs.json.
+            let text = chartizer_core::prefs::edit(&more::prefs_text(ctx), &chartizer_core::prefs::reset_keys());
+            more::set_prefs_text(ctx, text);
             let s = ctx.s()?;
             s.studies.clear();
             s.volume = session::defaults::VOLUME;
@@ -1630,7 +1628,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             use chartizer_core::futures::{CurveSpec, Now};
             let t = now();
             let spec = CurveSpec::of(&sym, Now::new(t, chartizer_core::timezones::exchange_zone(&sym))).ok_or_else(|| format!("No futures curve for {sym}"))?;
-            let cs = if demo { chartizer_core::curve_view::demo(&spec, t) } else { chartizer_data::curve(&spec) };
+            let cs = if demo { chartizer_core::curve_view::demo(&spec, t) } else { chartizer_data::curve(&spec, false) };
             let ago = [("1W", 7.0), ("1M", 30.0), ("3M", 91.0), ("1Y", 365.0)];
             Ok(json!({"name": spec.name, "root": spec.root, "contracts": cs.iter().map(|c| {
                 let mut r = json!({"symbol": c.symbol, "month": &iso(c.month)[..7], "last": c.last});

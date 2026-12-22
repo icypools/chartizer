@@ -43,12 +43,12 @@ private class ScreenerDesk(val model: ChartModel, val scope: CoroutineScope) {
     fun act(op: String, args: JSONObject = JSONObject()) {
         args.put("fn", "screenerDo").put("op", op)
         if (op != "min" && op != "max") {
-            args.put("prefs", model.screenPrefsText())
+            args.put("prefs", model.prefsText())
             args.put("lists", runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull())
         }
         if (table != null) args.put("have", page.optString("tableKey"))
         val r = call(args)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
-        r.optJSONObject("prefs")?.let { p -> p.keys().forEach { k -> model.setRawPref(k, p.get(k).takeIf { it != JSONObject.NULL }) } }
+        r.optJSONObject("prefs")?.let { model.writeKeys(it) }
         r.optJSONObject("listEdit")?.let { model.editList(it) }
         if (r.isNull("tableKey")) table = null else r.optJSONObject("table")?.let { table = it }
         page = r

@@ -78,11 +78,11 @@ public sealed partial class MainWindow
             req["have"] = (string?)last["tableKey"];
             if (!typing)
             {
-                req["prefs"] = FlagPrefsText();
+                req["prefs"] = PrefsText();
                 req["lists"] = JsonNode.Parse(watchlistJson)?["watchlists"]?.DeepClone();
             }
             if (Call(req) is not JsonObject r) return;
-            if (r["prefs"] is JsonObject prefs) foreach (var (k, v) in prefs) SetFilePref(k, v?.DeepClone());
+            if (r["prefs"] is JsonObject prefs) WriteKeys(prefs);
             if (r["listEdit"] is JsonObject edit) Edit((JsonObject)edit.DeepClone());
             syncing = true;
             Show(r, typing);

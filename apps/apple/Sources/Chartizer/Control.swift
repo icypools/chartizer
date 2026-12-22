@@ -88,7 +88,7 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "import_settings") { (_: Store, a: CommandArgs) async throws -> Any in
             let u = URL(fileURLWithPath: (try a.string("path") as NSString).expandingTildeInPath)
-            return ["changed": try CloudSync.shared.importBundle(Data(contentsOf: u))]
+            return ["changed": try CloudSync.shared.importBundle(Data(contentsOf: u)).changed]
         })
         c.append(AppCommand(name: "list_tabs") { (s: Store, _: CommandArgs) async throws -> Any in
             WindowTracker.syncTabGroups(s)
@@ -194,22 +194,14 @@ enum AppCommands {
             BrokerHub.shared.disconnect(b)
             return ["broker": b.rawValue, "status": BrokerHub.shared.status(b).label]
         })
-        // The feed picks: the core checks the pick and answers (control/more.rs); the Store applies it (its caches,
-        // the live feeds, the reload).
-        c.append(AppCommand(name: "set_crypto_feed") { (s: Store, a: CommandArgs) async throws -> Any in
-            let r = try await CoreControl.run("set_crypto_feed", a.raw, store: s)
-            if let d = r as? [String: Any], let sym = d["symbol"] as? String, let f = d["feed"] as? String {
-                s.setFeed(f == "default" ? nil : f, key: "crypto.feeds", for: sym)
-            }
-            return r
-        })
-        c.append(AppCommand(name: "set_index_feed") { (s: Store, a: CommandArgs) async throws -> Any in
-            let r = try await CoreControl.run("set_index_feed", a.raw, store: s)
-            if let d = r as? [String: Any], let sym = d["symbol"] as? String {
-                s.setFeed((d["feed"] as? String).flatMap { $0 == "automatic" ? nil : $0 }, key: "index.feeds", for: sym)
-            }
-            return r
-        })
+        // The feed picks: the core checks the pick and answers (control/more.rs); the charts load again.
+        for (name, key) in [("set_crypto_feed", "crypto.feeds"), ("set_index_feed", "index.feeds")] {
+            c.append(AppCommand(name: name) { (s: Store, a: CommandArgs) async throws -> Any in
+                let r = try await CoreControl.runChanging(name, a.raw, store: s)
+                if let t = r.changes["prefsFile"] as? String { s.takePrefs(t, only: [key]); s.feedsChanged() }
+                return r.result
+            })
+        }
         return c
     }()
 

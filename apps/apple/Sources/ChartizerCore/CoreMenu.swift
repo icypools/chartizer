@@ -114,7 +114,7 @@ extension Store {
     }
 
     /// The flag colors and flags as the core's menus read them (flags.rs `view`).
-    var flagsView: [String: Any] { RustCore.call("flags", ["prefs": flagPrefsText]) ?? [:] }
+    var flagsView: [String: Any] { RustCore.call("flags", ["prefs": LocalPrefs.shared.fileText()]) ?? [:] }
 
     /// A watchlist row's menu (menus.rs `row`); `open` on the phone, where it also opens the chart.
     func rowMenu(_ sym: String, drag: Bool, open: Bool = false) -> [[String: Any]] {

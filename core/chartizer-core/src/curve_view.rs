@@ -94,6 +94,12 @@ pub fn parse_overlays(s: &str) -> Vec<Overlay> {
     Overlay::ALL.into_iter().filter(|o| s.split(',').any(|p| p.trim() == o.id())).collect()
 }
 
+/// The list with one overlay switched on or off.
+pub fn toggled(s: &str, id: &str) -> String {
+    let on = parse_overlays(s);
+    Overlay::ALL.into_iter().filter(|o| on.contains(o) != (o.id() == id)).map(Overlay::id).collect::<Vec<_>>().join(",")
+}
+
 fn past(c: &CurveContract, o: Overlay, now: f64) -> Option<f64> {
     c.close_on_or_before(now - o.days() * DAY)
 }
@@ -114,7 +120,7 @@ pub struct Tile {
     pub help: String,
 }
 
-/// What the window shows besides the drawing (Swift's CurveModel): the summary tiles (two contracts or more), each
+/// What the window shows besides the drawing: the summary tiles (two contracts or more), each
 /// contract's label and past closes (per overlay in `Overlay::ALL` order), the value axis for today plus the shown
 /// overlays, the tips (title, Last, then each shown overlay) and the table cells (vs 1W … 1Y).
 #[derive(Clone, Debug, PartialEq)]
@@ -289,11 +295,6 @@ pub fn table(cs: &[CurveContract], now: f64) -> Value {
 
 pub const SOURCE: &str = "Source: Yahoo Finance contract prices (delayed). Past curves use each contract's own close on that date; contracts that have expired since aren't available, so older curves start at today's front month.";
 
-/// The overlay choices: [{id, title, color}].
-pub fn overlay_choices() -> Value {
-    json!(Overlay::ALL.iter().map(|o| json!({"id": o.id(), "title": o.title(), "color": o.color()})).collect::<Vec<_>>())
-}
-
 /// The table's headings.
 pub const COLUMNS: [&str; 7] = ["Contract", "Symbol", "Last", "vs 1W", "vs 1M", "vs 3M", "vs 1Y"];
 
@@ -310,6 +311,7 @@ pub fn view(spec: Option<&CurveSpec>, cs: &[CurveContract], overlays: &[Overlay]
         "subtitle": spec.map(|s| titles(s).1),
         "count": cs.len(),
         "summary": summary(cs),
+        "today": {"title": crate::words::w("today"), "color": BLUE},
         "overlays": Overlay::ALL.iter().map(|o| json!({"id": o.id(), "title": o.title(), "color": o.color(), "on": overlays.contains(o)})).collect::<Vec<_>>(),
         "ops": crate::session::ops_json(&chart(cs, overlays, now, w, h, dark, hover)),
         "plotLeft": PLOT_LEFT, "axisWidth": AXIS_W,

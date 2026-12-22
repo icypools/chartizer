@@ -21,22 +21,6 @@ fn w(key: &str) -> String {
     words()["words"][key].as_str().unwrap_or(key).to_string()
 }
 
-/// prefs.json's keys.
-pub fn prefs_map() -> serde_json::Map<String, Value> {
-    crate::user_read(crate::config_dir().join("prefs.json")).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default()
-}
-
-pub fn set_pref(key: &str, v: Option<Value>) {
-    let mut m = prefs_map();
-    match v {
-        Some(v) => m.insert(key.into(), v),
-        None => m.remove(key),
-    };
-    let _ = std::fs::create_dir_all(crate::config_dir());
-    crate::user_write(crate::config_dir().join("prefs.json"), chartizer_core::prefs::file_text(&m));
-    crate::undo::changed();
-}
-
 struct Parts {
     title: adw::WindowTitle,
     expiry: gtk::DropDown,
@@ -89,7 +73,7 @@ fn strategies_path() -> std::path::PathBuf {
 
 /// The files the core reads the window's settings and the saved strategies from.
 fn files() -> Value {
-    json!({"prefs": prefs_map(), "strategies": crate::user_read(strategies_path()).unwrap_or_default()})
+    json!({"prefs": chartizer_core::prefs::parse_file(&crate::prefs::text()), "strategies": crate::user_read(strategies_path()).unwrap_or_default()})
 }
 
 impl Desk {
@@ -103,9 +87,7 @@ impl Desk {
             r.extend(a.clone());
         }
         let r = chartizer_ffi::call(&req);
-        for (k, v) in r["prefs"].as_object().into_iter().flatten() {
-            set_pref(k, Some(v.clone()).filter(|v| !v.is_null()));
-        }
+        crate::prefs::write_keys(&r["prefs"]);
         if let Some(text) = r["strategies"].as_str() {
             let _ = std::fs::create_dir_all(crate::config_dir());
             crate::user_write(strategies_path(), text);

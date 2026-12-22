@@ -225,50 +225,23 @@ import SwiftUI
         if let e = err ?? thrown { throw e }
     }
 
-    // MARK: Three-way JSON merge (sync.rs)
-
     // MARK: Export / import (without iCloud)
 
-    /// Every synced file in one JSON document (sync.rs `export_bundle`).
-    func exportBundle() throws -> Data { try Self.exportBundle(localDir: localDir) }
-
-    static func exportBundle(localDir: URL) throws -> Data {
-        let files: [[String]] = Self.files.compactMap { f in
-            (try? Data(contentsOf: localDir.appendingPathComponent(f.name))).map { [f.name, String(decoding: $0, as: UTF8.self)] }
-        }
-        guard let t = RustCore.call("syncExport", ["files": files])?["text"] as? String else { throw CocoaError(.fileWriteUnknown) }
+    /// Every synced file in one JSON document (sync.rs `export_dir`).
+    func exportBundle() throws -> Data {
+        guard let t = RustCore.call("syncExport", ["localDir": localDir.path, "ownNames": true])?["text"] as? String else { throw CocoaError(.fileWriteUnknown) }
         return Data(t.utf8)
     }
 
-    /// Merges an exported document into this device's files (nothing here is dropped). Returns the files changed.
-    @discardableResult func importBundle(_ data: Data) throws -> [String] {
-        let changed = try Self.importBundle(data, localDir: localDir)
+    /// Merges an exported document into this device's files (nothing here is dropped): the files changed, and what the
+    /// page says about it.
+    @discardableResult func importBundle(_ data: Data) throws -> (changed: [String], text: String) {
+        let r = RustCore.answer("syncImport", ["localDir": localDir.path, "ownNames": true, "text": String(decoding: data, as: UTF8.self)])
+        guard let changed = r["changed"] as? [String] else {
+            throw NSError(domain: "Chartizer", code: 1, userInfo: [NSLocalizedDescriptionKey: r["error"] as? String ?? W("failed")])
+        }
         if !changed.isEmpty { store?.reloadSynced(Set(changed)) }
-        return changed
-    }
-
-    static func importBundle(_ data: Data, localDir: URL) throws -> [String] {
-        guard let files = RustCore.call("syncImport", ["text": String(decoding: data, as: UTF8.self)])?["files"] as? [[String]] else {
-            throw NSError(domain: "Chartizer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Not a Chartizer settings file"])
-        }
-        var changed: [String] = []
-        let files0 = Self.files
-        for f in files where f.count == 2 {
-            let name = f[0]
-            guard files0.contains(where: { $0.name == name }) else { continue }
-            let u = localDir.appendingPathComponent(name)
-            // The core merges and says whether anything changes (the same JSON however it's written: sync::import_file).
-            var req: [String: Any] = ["name": name, "remote": f[1]]
-            if let ld = try? Data(contentsOf: u) { req["local"] = String(decoding: ld, as: UTF8.self) }
-            guard let r = RustCore.call("syncImportFile", req) else {
-                throw NSError(domain: "Chartizer", code: 3, userInfo: [NSLocalizedDescriptionKey: "\(name) isn't JSON"])
-            }
-            guard let merged = r["text"] as? String else { continue }
-            try FileManager.default.createDirectory(at: localDir, withIntermediateDirectories: true)
-            try Data(merged.utf8).write(to: u, options: .atomic)
-            changed.append(name)
-        }
-        return changed
+        return (changed, r["text"] as? String ?? "")
     }
 
     var status: [String: Any] {
@@ -289,35 +262,43 @@ extension Store {
         if names.contains("layouts.json") { loadLayouts() }
         if names.contains("portfolios.json") { let p = PortfoliosFile.text; if p != portfolios { portfolios = p } }
         if names.contains("themes.json") { CustomThemes.shared.reload(); dropMissingCustomThemes() }
-        if names.contains("prefs.json") {
-            LocalPrefs.shared.reload()
-            favoriteIntervals = Interval.ordered(LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:)))
-            let own: [Interval] = Interval.ordered(LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)).filter(\.isCustom))
-            if own != customIntervals { customIntervals = own }
-            let folded: Set<String> = Set(LocalPrefs.shared.strings("tf.collapsed"))
-            if folded != collapsedTimeframeGroups { collapsedTimeframeGroups = folded }
-            hiddenSeries = Set(LocalPrefs.shared.strings("chart.hidden"))
-            let lo = LocalPrefs.shared.strings("chart.layers")
-            if lo != layerOrder { layerOrder = lo }
-            let tz = LocalPrefs.shared.string("chart.timeZone")
-            if tz != chartTimeZone { chartTimeZone = tz }
-            let sl = LocalPrefs.shared.bool("chart.showLocalTime")
-            if sl != showLocalTime { showLocalTime = sl }
-            let ep = LocalPrefs.shared.bool("chart.extPriceLine")
-            if ep != extPriceLine { extPriceLine = ep }
-            let ev = LocalPrefs.shared.bool("chart.events")
-            if ev != showEvents { showEvents = ev }
-            let rm = LocalPrefs.shared.int("chart.rightMargin")
-            if rm != rightMargin { rightMargin = rm }
-            collapsedSections = Set(LocalPrefs.shared.strings("watchlist.collapsed"))
-            let fc = LocalPrefs.shared.strings("watchlist.flagColors")
-            if fc != flagColors { flagColors = fc }
-            let fl = LocalPrefs.shared.stringMap("watchlist.flags")
-            if fl != flags { flags = fl }
-            let sc = LocalPrefs.shared.strings("screener.screens")
-            if sc != screens { screens = sc }
-        }
+        if names.contains("prefs.json") { LocalPrefs.shared.reload(); showPrefs() }
         if names.contains("settings.json") { reloadSharedUIState() }
         if !names.isDisjoint(with: ["strategies.json", "prefs.json"]) { options.refresh() }
+    }
+    /// Takes a prefs.json text the core made and shows it.
+    func takePrefs(_ text: String, only: [String]? = nil) {
+        LocalPrefs.shared.take(text, only: only)
+        showPrefs()
+    }
+
+    /// What the Store holds of prefs.json, as the file says it now (after a sync, a reset, an edit or AI control).
+    func showPrefs() {
+        func put<T: Equatable>(_ k: ReferenceWritableKeyPath<Store, T>, _ v: T) { if self[keyPath: k] != v { self[keyPath: k] = v } }
+        let p = LocalPrefs.shared
+        let intervals = { (k: String) -> [Interval] in p.strings(k).compactMap(Interval.init(rawValue:)) }
+        put(\.favoriteIntervals, Interval.ordered(intervals("tf.favorites")))
+        put(\.customIntervals, Interval.ordered(intervals("tf.custom").filter(\.isCustom)))
+        put(\.collapsedTimeframeGroups, Set(p.strings("tf.collapsed")))
+        put(\.hiddenSeries, Set(p.strings("chart.hidden")))
+        put(\.layerOrder, p.strings("chart.layers"))
+        put(\.chartTimeZone, p.string("chart.timeZone"))
+        put(\.showLocalTime, p.bool("chart.showLocalTime"))
+        put(\.extPriceLine, p.bool("chart.extPriceLine"))
+        put(\.extendedHours, p.bool("chart.eth"))
+        put(\.extHoursColor, p.string("chart.extHoursColor"))
+        put(\.extHoursOpacity, p.double("chart.extHoursOpacity"))
+        put(\.overnightOpacity, p.double("chart.overnightOpacity"))
+        put(\.showEvents, p.bool("chart.events"))
+        put(\.rightMargin, p.int("chart.rightMargin"))
+        put(\.legendFolded, p.bool("chart.legendFolded"))
+        put(\.toolRailCollapsed, p.bool("draw.railCollapsed"))
+        put(\.showFuturesNames, p.bool("watchlist.futuresNames"))
+        put(\.collapsedSections, Set(p.strings("watchlist.collapsed")))
+        put(\.colWidths, p.doubles("watchlist.colWidths").map { CGFloat($0) })
+        put(\.flagColors, p.strings("watchlist.flagColors"))
+        put(\.flags, p.stringMap("watchlist.flags"))
+        put(\.screens, p.strings("screener.screens"))
+        MagnetState.shared.reload()
     }
 }

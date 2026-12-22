@@ -106,15 +106,8 @@ public sealed partial class MainWindow
         }
         if (names.Contains("layouts.json")) ShareLayouts(ReadUser(LayoutsPath) ?? "");
         if (names.Contains("portfolios.json")) InitPortfolios();
-        if (names.Contains("themes.json")) LoadThemes();
-        if (names.Contains("prefs.json") && File.Exists(PrefsPath))
-        {
-            try { if (JsonNode.Parse(ReadUser(PrefsPath) ?? "null") is JsonObject p) ApplyPrefsAll(p); } catch (JsonException) { }
-            LoadStudyDefaults();
-            ApplyAppearance();
-            WatchlistPrefsChanged();
-            BuildIntervalChips();
-        }
+        if (names.Contains("themes.json")) { LoadThemes(); ApplyPrefsAll(new JsonObject()); }
+        if (names.Contains("prefs.json")) RereadPrefs();
         if (names.Contains("chart.json"))
         {
             lock (chartLock) LoadChartSettings();
@@ -123,7 +116,6 @@ public sealed partial class MainWindow
             LoadExtras();
         }
         if (names.Contains("prefs.json") || names.Contains("strategies.json")) foreach (var w in OpenWindows) w.refreshOptions?.Invoke();
-        lock (chartLock) foreach (var h in cells) Native.cz_chart_set_dark(h, IsDark ? 1 : 0);
         Canvas.Invalidate();
     }
 
@@ -237,7 +229,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>"Export Settings…" / "Import…" (SyncSettingsSection on the Mac): one JSON file with the watchlists,
-    /// layouts, strategies and settings (the core's export_settings / import_settings, the sync's files); an import is
+    /// layouts, strategies and settings (the core's syncExport / syncImport, the sync's files); an import is
     /// merged item by item, nothing here is dropped.</summary>
     private void AddExportImport(StackPanel panel)
     {
@@ -260,8 +252,7 @@ public sealed partial class MainWindow
             p.FileTypeChoices.Add(SyncWord("file"), new List<string> { ".json" });
             var f = await p.PickSaveFileAsync();
             if (f == null) return;
-            var r = SettingsBundle("export_settings", f.Path);
-            status.Text = (bool?)r?["ok"] == true ? SyncWord("exported") : (string?)r?["error"] ?? SyncWord("exportFailed");
+            status.Text = ExportSettings(f.Path);
         };
         import.Click += async (_, _) =>
         {
@@ -274,22 +265,23 @@ public sealed partial class MainWindow
         };
     }
 
-    /// <summary>Runs export_settings / import_settings on the settings folder; an import's changed files are reloaded
-    /// as a sync's are.</summary>
-    private JsonObject? SettingsBundle(string command, string path)
+    private static string ExportSettings(string path)
     {
-        var q = new JsonObject { ["command"] = command, ["args"] = new JsonObject { ["path"] = path }, ["state"] = ControlState() };
-        var r = JsonNode.Parse(Native.Control(IntPtr.Zero, q.ToJsonString())) as JsonObject;
-        if (r?["changes"] is JsonObject ch && ch.Count > 0) ApplyControlChanges((JsonObject)ch.DeepClone());
-        return r;
+        try { File.WriteAllText(path, (string?)SyncCall(new JsonObject { ["fn"] = "syncExport" })?["text"] ?? ""); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SyncWord("exportFailed"); }
+        return SyncWord("exported");
     }
 
+    /// <summary>Merges the file in; what changed is read back as a sync's is.</summary>
     private string ImportSettings(string path)
     {
-        var r = SettingsBundle("import_settings", path);
-        if ((bool?)r?["ok"] != true) return (string?)r?["error"] ?? SyncWord("importFailed");
-        var changed = r!["result"]?["changed"]?.AsArray().Select(x => (string?)x ?? "").ToList() ?? new();
-        return changed.Count == 0 ? SyncWord("nothingNew") : SyncWord("imported") + string.Join(", ", changed);
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SyncWord("importFailed"); }
+        var r = SyncCall(new JsonObject { ["fn"] = "syncImport", ["text"] = text });
+        if ((string?)r?["error"] is { } error) return error;
+        ReloadSynced(r?["reload"]?.AsArray().Select(n => (string?)n ?? "").ToHashSet() ?? new());
+        return (string?)r?["text"] ?? "";
     }
 
     /// <summary>Debug hooks (CI): CHARTIZER_EXPORT=&lt;file&gt; exports the settings at start, CHARTIZER_IMPORT=&lt;file&gt;
@@ -297,7 +289,7 @@ public sealed partial class MainWindow
     private void SettingsBundleDebug()
     {
         if (Environment.GetEnvironmentVariable("CHARTIZER_EXPORT") is { Length: > 0 } e)
-            File.WriteAllText(e + ".result.txt", SettingsBundle("export_settings", e)?.ToJsonString() ?? "null");
+            File.WriteAllText(e + ".result.txt", ExportSettings(e));
         if (Environment.GetEnvironmentVariable("CHARTIZER_IMPORT") is { Length: > 0 } i)
             File.WriteAllText(i + ".result.txt", ImportSettings(i));
     }

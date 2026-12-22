@@ -1251,8 +1251,6 @@ struct SettingsView: View {
                 // The person's own Reset: AI control goes back to its default too (off), the switch and the server.
                 LocalPrefs.shared.set(nil, forKey: "aiControl")
                 ControlServer.shared.setEnabled(Defaults.aiControl)
-                store.showFuturesNames = Defaults.showFuturesNames
-                store.toolRailCollapsed = Defaults.toolRailCollapsed
                 resets += 1
             }
         } message: {

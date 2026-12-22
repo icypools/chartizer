@@ -33,18 +33,9 @@ import org.json.JSONObject
 // long press its menu: hide, move, settings, remove. The chevron folds the rows to a count, as one setting for every chart
 // (prefs.json "chart.legendFolded", the Mac's).
 
-private const val FOLDED = "chart.legendFolded"
-
-/** Bumped when the fold changes; the file is the setting (undo, sync and Reset rewrite it). */
-private val foldRevision = mutableIntStateOf(0)
-
-private fun ChartModel.prefsFileMap(): JSONObject = readUser(prefsFile)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-
-private fun ChartModel.setLegendFolded(on: Boolean) {
-    val file = prefsFileMap()
-    if (on) file.put(FOLDED, true) else file.remove(FOLDED)
-    writeUser(prefsFile, file.toString(2))
-    foldRevision.intValue++
+private fun ChartModel.setLegendFold(on: Boolean) {
+    setRawPref("chart.legendFolded", on)
+    legendFolded = on
 }
 
 /** A JSON list's objects. */
@@ -53,8 +44,7 @@ fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else 
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
 fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.sun.jna.Pointer, f: FloatArray, density: Float) {
-    val folded = model.prefsFileMap().optBoolean(FOLDED)
-    val v = commandOn(chart, JSONObject().put("cmd", "legendLines").put("x", f[0].toDouble()).put("y", f[1].toDouble()).put("folded", folded)) ?: return
+    val v = commandOn(chart, JSONObject().put("cmd", "legendLines").put("x", f[0].toDouble()).put("y", f[1].toDouble()).put("folded", model.legendFolded)) ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
     val plain = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
     for (l in v.optJSONArray("lines").objects()) {
@@ -85,13 +75,11 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     remember(model.version, drawn, model.active) { model.cmd("legendRows")?.let { runCatching { JSONObject(it) }.getOrNull() } }?.let { last[0] = it }
     val v = last[0] ?: return
     val plotTop = remember(model.version, drawn, model.active) { model.cmd("plotRect")?.let { runCatching { JSONObject(it).optDouble("y", 0.0) }.getOrNull() } ?: 0.0 }
-    val stamp = model.prefsFile.lastModified()
-    val foldedSetting = remember(foldRevision.intValue, stamp) { model.prefsFileMap().optBoolean(FOLDED) }
     val f = model.lastFrames.getOrNull(model.active)?.takeIf { model.cells.size > 1 }
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
     val most = Modifier.widthIn(max = ((f?.get(2) ?: 400f) - 90f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
-    val folded = foldedSetting && rows.isNotEmpty()
+    val folded = model.legendFolded && rows.isNotEmpty()
     Column(Modifier.padding(start = (x + 4).dp, top = (y + plotTop.toFloat() + 2f).dp)) {
         // The first line: the prices of the bar (the symbol and timeframe too where there is room).
         val head = v.optJSONObject("head")?.optJSONArray("runs") ?: JSONArray()
@@ -106,7 +94,7 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
         if (rows.isNotEmpty()) {
             val fold = v.optJSONObject("fold") ?: JSONObject()
             val tip = fold.optString(if (folded) "show" else "hide")
-            Row(Modifier.clickable(onClickLabel = tip) { model.setLegendFolded(!folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clickable(onClickLabel = tip) { model.setLegendFold(!folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, tip, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (folded) Text(fold.optString("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

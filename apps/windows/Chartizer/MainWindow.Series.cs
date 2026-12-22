@@ -51,9 +51,7 @@ public sealed partial class MainWindow
         var r = Cmd(move);
         if ((bool?)r?["ok"] != true) return;
         var layers = r!["layers"] as JsonArray ?? new JsonArray();
-        // Every chart takes the order; prefs.json keeps it (removed when it's the shipped one).
-        ApplyPrefsAll(new JsonObject { ["chart.layers"] = layers.DeepClone() });
-        SetFilePref("chart.layers", layers.Count > 0 ? layers.DeepClone() : null);
+        SetFilePrefs(new JsonObject { ["chart.layers"] = layers.DeepClone() });
         Canvas.Invalidate();
     }
 

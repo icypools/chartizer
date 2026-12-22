@@ -102,8 +102,9 @@ final class LocalPrefs: @unchecked Sendable {
     private let lock = NSLock()
     /// What is saved (unknown keys included, so another device's keys survive a sync).
     private var dict: [String: Any] = [:]
-    /// Every known key as read (prefs.rs `resolved`).
+    /// Every known key as read (prefs.rs `resolved`), and the file's text for `dict`.
     private var resolved: [String: Any] = [:]
+    private var text = "{}"
     /// nil: a store that never touches the disk (tests).
     private let file: URL?
     /// Bumped on every change, so readers can tell the saved text changed without building it.
@@ -118,20 +119,20 @@ final class LocalPrefs: @unchecked Sendable {
                   "flashTicks", "aiControl", "fin.tab", "curve.overlays"] {
             if let v = Platform.defaults.object(forKey: k) { dict[k] = v }
         }
-        if dict.isEmpty { resolve() } else { write() }
+        if resolve(), !dict.isEmpty { write() }
     }
 
     /// A store on prefs.json text that is never saved (tests).
     init(text: String) {
         file = nil
-        if !load(text) { resolve() }
+        if !load(text) { _ = resolve() }
     }
 
     /// Takes the file's contents; false when unreadable.
     @discardableResult private func load(_ text: String) -> Bool {
         guard let r = RustCore.call("prefsLoad", ["text": text]), let m = r["map"] as? [String: Any],
               let res = r["resolved"] as? [String: Any] else { return false }
-        lock.lock(); dict = m; resolved = res; changeCount += 1; lock.unlock()
+        lock.lock(); dict = m; resolved = res; self.text = text; changeCount += 1; lock.unlock()
         Feeds.push(m)
         return true
     }
@@ -152,9 +153,34 @@ final class LocalPrefs: @unchecked Sendable {
     /// These keys as saved (the ones never set are missing).
     func saved(_ keys: [String]) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return dict.filter { keys.contains($0.key) } }
 
+    /// Saves a key (nil removes it). What the app reads already is not written again.
     func set(_ v: Any?, forKey k: String) {
-        lock.lock(); dict[k] = v; changeCount += 1; let now = dict; lock.unlock()
+        lock.lock()
+        let same = v.map { (resolved[k] as? NSObject)?.isEqual($0) == true } ?? (dict[k] == nil)
+        if !same { dict[k] = v; changeCount += 1 }
+        let now = dict
+        lock.unlock()
+        if same { return }
         if Feeds.keys.contains(k) { Feeds.push(now) }
+        if resolve() { write() }
+    }
+
+    /// Takes a prefs.json text the core made (an edit's answer, AI control, a reset) and saves it; `only`: these keys of
+    /// it. The Store shows it (`Store.takePrefs`).
+    func take(_ t: String, only: [String]? = nil) {
+        lock.lock(); let was = dict, old = text; lock.unlock()
+        guard t != old else { return }
+        guard load(t) else { return }
+        if let only {
+            lock.lock()
+            let new = dict
+            dict = was
+            for k in only { dict[k] = new[k] }
+            let now = dict
+            lock.unlock()
+            _ = resolve()
+            Feeds.push(now)
+        }
         write()
     }
 
@@ -164,36 +190,23 @@ final class LocalPrefs: @unchecked Sendable {
         load(String(decoding: d, as: UTF8.self))
     }
 
-    /// Forget every preference (back to Defaults).
-    func reset() {
-        lock.lock(); dict = [:]; changeCount += 1; lock.unlock()
-        Feeds.push([:])
-        resolve()
-        if let f = file { try? FileManager.default.removeItem(at: f) }
-    }
+    /// prefs.json's text for what is saved now.
+    func fileText() -> String { lock.lock(); defer { lock.unlock() }; return text }
 
-    /// prefs.json's text for what is saved now (nil when it can't be written, e.g. a NaN).
-    func fileText() -> String? { save()?.text }
-
-    private func save() -> (text: String, resolved: [String: Any])? {
+    /// The core's reading and text of what is saved now; false when it can't be written (a NaN or infinity, which
+    /// JSONSerialization would raise on): nothing is saved then.
+    private func resolve() -> Bool {
         lock.lock(); let snapshot = dict; lock.unlock()
-        // A NaN or infinity can't be written (JSONSerialization would raise): nothing is saved, as before.
         guard JSONSerialization.isValidJSONObject(snapshot), let r = RustCore.call("prefsSave", ["map": snapshot]), let t = r["text"] as? String,
-              let res = r["resolved"] as? [String: Any] else { return nil }
-        return (t, res)
-    }
-
-    private func resolve() {
-        guard let s = save() else { return }
-        lock.lock(); resolved = s.resolved; lock.unlock()
+              let res = r["resolved"] as? [String: Any] else { return false }
+        lock.lock(); text = t; resolved = res; lock.unlock()
+        return true
     }
 
     private func write() {
-        guard let s = save() else { return }
-        lock.lock(); resolved = s.resolved; lock.unlock()
         guard let f = file else { return }
         try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
-        UserFile.write(Data(s.text.utf8), to: f)
+        UserFile.write(Data(fileText().utf8), to: f)
     }
 }
 

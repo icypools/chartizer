@@ -37,20 +37,13 @@ static SERVER: Mutex<Option<Server>> = Mutex::new(None);
 
 const PREF_KEY: &str = "aiControl";
 
-fn prefs_path() -> PathBuf {
-    config_dir().join("prefs.json")
-}
-
 /// The saved switch (off unless the person turned it on).
 pub fn saved() -> bool {
-    crate::user_read(prefs_path()).and_then(|s| serde_json::from_str::<Value>(&s).ok()).and_then(|v| v[PREF_KEY].as_bool()).unwrap_or(false)
+    crate::prefs::value(PREF_KEY) == true
 }
 
 fn save(on: bool) {
-    let mut v: Value = crate::user_read(prefs_path()).and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
-    v[PREF_KEY] = json!(on);
-    let _ = std::fs::create_dir_all(config_dir());
-    crate::user_write(prefs_path(), serde_json::to_string_pretty(&v).unwrap_or_default());
+    crate::prefs::write_keys(&json!({PREF_KEY: on}));
 }
 
 pub fn running() -> bool {
@@ -424,24 +417,15 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     if ch["prefsFile"].is_string() {
         // update_indicator's save_as_default / reset write the saved indicator defaults there.
         crate::prefs::load_study_defaults(state);
-        crate::fill_list(state, ui);
     }
     if ch["prefs"] == true || ch["themes"].is_string() {
         let p = state.borrow().s.prefs.to_json();
         crate::prefs::apply_all(state, &p);
         crate::prefs::save(state);
-        crate::prefs::apply_appearance(state);
-        let dark = adw::StyleManager::default().is_dark();
-        {
-            let mut st = state.borrow_mut();
-            let st = &mut *st;
-            st.s.set_dark(dark);
-            for c in &mut st.grid.cells {
-                c.set_dark(dark);
-            }
-        }
-        // Futures names, the flash switch, timeframe stars, ETH.
-        crate::prefs::refresh_dependents(state, ui);
+    }
+    // Every window takes the file as it is now, and shows it (names, flash, timeframe stars, folded parts).
+    if ch["prefs"] == true || ch["themes"].is_string() || ch["prefsFile"].is_string() {
+        crate::prefs::reread(state, ui);
     }
     let sync = &ch["sync"];
     if sync["enabled"] == true {

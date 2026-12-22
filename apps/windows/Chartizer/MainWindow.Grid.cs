@@ -88,7 +88,7 @@ public sealed partial class MainWindow
         if (r["prefs"] is JsonObject prefs)
         {
             // A layout was applied: what it hides and its order are saved, and what its indicators need is fetched.
-            foreach (var (k, v) in prefs) SetFilePref(k, v?.DeepClone());
+            WriteKeys(prefs);
             SaveChartSettings();
             if (!load.Contains(active)) LoadExtras();
         }

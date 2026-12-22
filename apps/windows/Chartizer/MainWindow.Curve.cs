@@ -11,8 +11,6 @@ namespace Chartizer;
 /// drawn by the core (cz_call curveView; hover shows a contract's numbers), and the contract table.</summary>
 public sealed partial class MainWindow
 {
-    private static string CurveOverlaysPath => System.IO.Path.Combine(ConfigDir, "curve-overlays.txt");
-
     private void Curve_Click(object sender, RoutedEventArgs e) => _ = OpenCurve();
 
     private async Task OpenCurve(string? forSymbol = null)
@@ -20,14 +18,15 @@ public sealed partial class MainWindow
         var symbol = forSymbol ?? Native.Symbol(chart);
         var demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
         var overlays = Environment.GetEnvironmentVariable("CHARTIZER_CURVE_OVERLAYS")
-            ?? (ReadUser(CurveOverlaysPath)?.Trim() ?? "1M");
+            ?? (string?)FilePref("curve.overlays") ?? "";
         double? hoverX = null;
+        var again = false;
         double width = 820;
         var dark = IsDark;
         JsonObject? Fetch() => JsonNode.Parse(Native.Call(new JsonObject
         {
             ["fn"] = "curveView", ["symbol"] = symbol, ["demo"] = demo, ["overlays"] = overlays, ["w"] = width, ["h"] = 300.0,
-            ["dark"] = dark, ["hover"] = hoverX,
+            ["dark"] = dark, ["hover"] = hoverX, ["again"] = again,
         }.ToJsonString())) as JsonObject;
 
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
@@ -40,6 +39,7 @@ public sealed partial class MainWindow
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
         var shown = dlg.ShowAsync();
         var v = await Ci.Run(Fetch);
+        again = true;
         host.Children.Clear();
         if (v == null || v["empty"] is JsonNode empty)
         {
@@ -86,8 +86,8 @@ public sealed partial class MainWindow
 
         var toggles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         var today = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        today.Children.Add(Ellipse8(HexBrush("#2962FF")));
-        today.Children.Add(new TextBlock { Text = W("today") });
+        today.Children.Add(Ellipse8(HexBrush((string)v["today"]!["color"]!)));
+        today.Children.Add(new TextBlock { Text = (string)v["today"]!["title"]! });
         toggles.Children.Add(today);
         foreach (var o in v["overlays"]!.AsArray())
         {
@@ -98,10 +98,8 @@ public sealed partial class MainWindow
             var cb = new CheckBox { Content = label, IsChecked = (bool)o["on"]!, MinWidth = 0 };
             cb.Click += (_, _) =>
             {
-                var set = overlays.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-                if (cb.IsChecked == true) set.Add(id); else set.Remove(id);
-                overlays = string.Join(",", set);
-                try { Directory.CreateDirectory(ConfigDir); WriteUser(CurveOverlaysPath, overlays); } catch (IOException) { }
+                overlays = (string?)Call(new { fn = "curveToggle", overlays, id })?["overlays"] ?? overlays;
+                SetFilePref("curve.overlays", overlays);
                 Redraw();
             };
             toggles.Children.Add(cb);

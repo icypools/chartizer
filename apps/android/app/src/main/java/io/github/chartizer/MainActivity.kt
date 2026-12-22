@@ -176,6 +176,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun isCollapsed(section: String) = section in foldedSections
     /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     var railFolded by mutableStateOf(false)
+    var legendFolded by mutableStateOf(false)
     /** Bumped when a crypto or index feed is picked: the source label, its menu and the funding line follow. */
     var cryptoFeedVersion by mutableStateOf(0)
     /** The line, volume, profile or pane selected by a tap ("ma:<id>", "st:<id>", "cmp:<symbol>", "volume"; Layers.kt). */

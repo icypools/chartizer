@@ -1,4 +1,4 @@
-use chartizer_core::curve_view::{self, index_at, parse_overlays, CurveContract, Overlay};
+use chartizer_core::curve_view::{self, index_at, parse_overlays, toggled, CurveContract, Overlay};
 use chartizer_core::futures::{CurveSpec, Now};
 use chartizer_core::timezones::exchange_zone;
 
@@ -25,6 +25,9 @@ fn closes_labels_and_hit_testing() {
     assert_eq!(c.close_on_or_before(150.0), Some(60.0));
     assert_eq!(c.close_on_or_before(50.0), None);
     assert_eq!(parse_overlays("3M, 1W"), vec![Overlay::W1, Overlay::M3]);
+    assert_eq!(toggled("1M", "1Y"), "1M,1Y");
+    assert_eq!(toggled("1Y,1M", "1M"), "1Y");
+    assert_eq!(toggled("1M", "1M"), "");
     // 3 contracts over 860 wide: dots at 24, 410, 796.
     assert_eq!(index_at(3, 860.0, 30.0), Some(0));
     assert_eq!(index_at(3, 860.0, 400.0), Some(1));

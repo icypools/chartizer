@@ -20,16 +20,12 @@ thread_local! {
     static FOLDED: std::cell::Cell<Option<(Option<std::time::SystemTime>, bool)>> = const { std::cell::Cell::new(None) };
 }
 
-fn prefs_map() -> serde_json::Map<String, Value> {
-    crate::user_read(crate::config_dir().join("prefs.json")).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default()
-}
-
 pub fn folded() -> bool {
     let stamp = std::fs::metadata(crate::config_dir().join("prefs.json")).and_then(|m| m.modified()).ok();
     FOLDED.with(|f| match f.get() {
         Some((at, on)) if at == stamp => on,
         _ => {
-            let on = prefs_map().get(FOLDED_KEY).and_then(Value::as_bool).unwrap_or(false);
+            let on = crate::prefs::value(FOLDED_KEY) == true;
             f.set(Some((stamp, on)));
             on
         }
@@ -41,16 +37,8 @@ pub fn set_folded(on: bool) {
     if folded() == on {
         return;
     }
-    let mut m = prefs_map();
-    if on {
-        m.insert(FOLDED_KEY.into(), json!(true));
-    } else {
-        m.remove(FOLDED_KEY);
-    }
-    let _ = std::fs::create_dir_all(crate::config_dir());
-    crate::user_write(crate::config_dir().join("prefs.json"), chartizer_core::prefs::file_text(&m));
+    crate::prefs::write_keys(&json!({FOLDED_KEY: on}));
     FOLDED.with(|f| f.set(None));
-    crate::undo::changed();
     for (state, ui) in crate::windows::all() {
         show(&ui, &state.borrow().s);
     }

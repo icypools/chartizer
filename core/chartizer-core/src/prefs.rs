@@ -170,6 +170,7 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("chart.overnightOpacity", Kind::Number),
     ("chart.hidden", Kind::Strings),
     ("chart.layers", Kind::Strings),
+    ("chart.legendFolded", Kind::Bool),
     ("chart.rightMargin", Kind::Int),
     ("chart.showLocalTime", Kind::Bool),
     ("chart.timeZone", Kind::Str),
@@ -207,9 +208,52 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("watchlist.futuresNames", Kind::Bool),
 ];
 
-/// What "Reset to Defaults" removes from prefs.json beside the chart's own settings: the saved indicator defaults, the
-/// folded watchlist sections and the folded drawing tools.
-pub const RESET_FILE_KEYS: [&str; 4] = ["indicator.defaults", "indicator.movingAverages", "watchlist.collapsed", "draw.railCollapsed"];
+/// What "Reset to Defaults" leaves in prefs.json: the watchlists' flags (the lists themselves are kept), and what has
+/// a reset of its own: AI control (only the person turns it off, not an agent's reset), the brokers and sync.
+const RESET_KEEPS: [&str; 9] = [
+    "aiControl", "data.sources", "data.sources.off", "sync.bookmark", "sync.enabled", "sync.folder", "themes.families",
+    "watchlist.flagColors", "watchlist.flags",
+];
+
+/// Every prefs.json key "Reset to Defaults" removes, each with null, as `edit` takes them.
+pub fn reset_keys() -> Value {
+    Value::Object(KEYS.iter().filter(|(k, _)| !RESET_KEEPS.contains(k)).map(|(k, _)| (k.to_string(), Value::Null)).collect())
+}
+
+/// Keys left out of the file while they are at their default.
+const DEFAULT_UNWRITTEN: [&str; 5] = ["aiControl", "chart.layers", "chart.legendFolded", "draw.railCollapsed", "watchlist.collapsed"];
+/// What the session's answers have beside the prefs themselves.
+const NOT_SAVED: [&str; 3] = ["dark", "timeZoneTitle", "file"];
+
+/// prefs.json's text with `changes` written over it (null removes a key; every other key stays).
+pub fn edit(text: &str, changes: &Value) -> String {
+    let mut m = parse_file(text).unwrap_or_default();
+    for (k, v) in changes.as_object().into_iter().flatten().filter(|(k, _)| !NOT_SAVED.contains(&k.as_str())) {
+        if v.is_null() || (DEFAULT_UNWRITTEN.contains(&k.as_str()) && *v == default_of(k)) {
+            m.remove(k);
+        } else {
+            m.insert(k.clone(), v.clone());
+        }
+    }
+    file_text(&m)
+}
+
+/// Everything the charts take from a prefs.json text, the defaults for what it doesn't have.
+pub fn whole(text: &str) -> Value {
+    let mut p = Prefs::default().to_json();
+    p["indicator.defaults"] = Value::Null;
+    p["indicator.movingAverages"] = Value::Null;
+    for (k, v) in parse_file(text).unwrap_or_default() {
+        p[&k] = v;
+    }
+    p
+}
+
+/// These keys of a prefs.json text as the apps read them (`read`).
+pub fn values(text: &str, keys: &[&str]) -> Value {
+    let m = parse_file(text).unwrap_or_default();
+    Value::Object(keys.iter().map(|k| (k.to_string(), read(&m, k))).collect())
+}
 
 pub fn kind(key: &str) -> Option<Kind> {
     KEYS.iter().find(|(k, _)| *k == key).map(|(_, t)| *t)
@@ -225,6 +269,7 @@ pub fn default_of(key: &str) -> Value {
         "chart.extHoursColor" => json!(EXT_HOURS_COLOR),
         "chart.extHoursOpacity" => json!(EXT_HOURS_OPACITY),
         "chart.extPriceLine" => json!(EXT_PRICE_LINE),
+        "chart.legendFolded" => json!(LEGEND_FOLDED),
         "chart.overnightOpacity" => json!(OVERNIGHT_OPACITY),
         "chart.rightMargin" => json!(RIGHT_MARGIN),
         "chart.showLocalTime" => json!(SHOW_LOCAL_TIME),
@@ -657,13 +702,7 @@ impl Prefs {
 
     /// prefs.json's text with these values written over it (keys this app doesn't know are kept, for sync).
     pub fn merge_into(&self, file: &str) -> String {
-        let mut m: Map<String, Value> = serde_json::from_str(file).ok().and_then(|v: Value| v.as_object().cloned()).unwrap_or_default();
-        if let Value::Object(o) = self.to_json() {
-            for (k, v) in o {
-                m.insert(k, v);
-            }
-        }
-        file_text(&m)
+        edit(file, &self.to_json())
     }
 
     /// The theme to draw with when the system is (or isn't) dark.

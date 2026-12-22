@@ -161,12 +161,7 @@ fun ChartModel.reloadSynced(names: Set<String>) {
     }
     if ("portfolios.json" in names) initPortfolios()
     if ("themes.json" in names) { loadCustomThemes(); customThemesRevision.intValue++ }
-    if ("prefs.json" in names) {
-        val f = File(filesDir, "prefs.json")
-        readUser(f)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { applyPrefsAll(it) }
-        loadStudyDefaults()
-        loadCollapsed()
-    }
+    if ("prefs.json" in names) rereadPrefs()
     if ("chart.json" in names) loadSettings(null)
     // layouts.json is read when the layouts menu opens.
     refresh()

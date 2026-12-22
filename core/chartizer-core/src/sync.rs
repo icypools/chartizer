@@ -846,7 +846,7 @@ pub fn now_secs() -> f64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
-// MARK: - The Mac's export file (CloudSync.exportBundle / importBundle)
+// MARK: - The export file
 
 /// Every synced file that reads as JSON, in one document: `{"chartizer": 1, "files": {name: contents}}`.
 pub fn export_bundle(files: &[(String, String)]) -> String {
@@ -869,7 +869,7 @@ pub fn import_bundle(text: &str) -> Option<Vec<(String, String)>> {
 /// One file of an exported document merged into this device's copy (`local`; None or blank when there is none here):
 /// the text to write, or None when the import changes nothing. "Nothing" is the same JSON however each side wrote it
 /// (key order, spacing, a number's digits: 0.15 and 0.14999999999999999 are one double), so re-importing a fresh export
-/// changes no file. Every import (the Mac's, `import_dir`, AI control's import_settings) goes through here; the file's
+/// changes no file. Every import goes through here; the file's
 /// values win where both sides set one, and each file's device-only keys stay this device's.
 pub fn import_file(name: &str, local: Option<&str>, remote: &str) -> serde_json::Result<Option<String>> {
     match local.filter(|l| !l.trim().is_empty()) {
@@ -881,26 +881,26 @@ pub fn import_file(name: &str, local: Option<&str>, remote: &str) -> serde_json:
     }
 }
 
-/// "Export settings…" for the apps that keep their files in `dir` under `local_name`s (Linux, Windows, Android): the
-/// same document as the Mac's `CloudSync.exportBundle`.
-pub fn export_dir(dir: &Path) -> String {
+/// "Export settings…": the synced files in `dir` as one document. `own_names`: the Mac and iPhone keep every file under
+/// its synced name, the others under `local_name`s.
+pub fn export_dir(dir: &Path, own_names: bool) -> String {
     let files: Vec<(String, String)> =
-        FILES.iter().filter_map(|(name, _)| std::fs::read_to_string(dir.join(local_name(name))).ok().map(|t| (name.to_string(), t))).collect();
+        FILES.iter().filter_map(|(name, _)| std::fs::read_to_string(dir.join(if own_names { name } else { local_name(name) })).ok().map(|t| (name.to_string(), t))).collect();
     export_bundle(&files)
 }
 
-/// "Import…" into `dir` (the Mac's `CloudSync.importBundle`): each file of the document merged into this device's copy
+/// "Import…" into `dir`: each file of the document merged into this device's copy
 /// (nothing here is dropped; each file's device-only keys stay this device's), a file not here yet taken as is.
 /// Returns the synced names of the files that changed (re-read them), or an error when `text` isn't an export.
-pub fn import_dir(dir: &Path, text: &str) -> Result<Vec<String>, String> {
+pub fn import_dir(dir: &Path, text: &str, own_names: bool) -> Result<Vec<String>, String> {
     let files = import_bundle(text).ok_or_else(|| "Not a Chartizer settings file".to_string())?;
     let mut changed = vec![];
     for (name, remote) in files {
-        let p = dir.join(local_name(&name));
-        let local = std::fs::read_to_string(&p).ok();
+        let p = dir.join(if own_names { &name } else { local_name(&name) });
+        let local = crate::userfile::read(&p);
         let Some(merged) = import_file(&name, local.as_deref(), &remote).map_err(|e| e.to_string())? else { continue };
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        write_atomic(&p, &merged).map_err(|e| e.to_string())?;
+        crate::userfile::save(&p, &merged).map_err(|e| e.to_string())?;
         changed.push(name);
     }
     Ok(changed)

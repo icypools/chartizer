@@ -102,7 +102,7 @@ fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, 
     let stack = adw::ViewStack::new();
     let f = Rc::new(f);
     // The tab in view, the one asked for, else the one last used ("fin.tab").
-    let saved = crate::options::prefs_map().get("fin.tab").and_then(|v| v.as_str().map(String::from));
+    let saved = crate::prefs::value("fin.tab").as_str().map(String::from);
     let words = fin_view::words(false, was.as_deref().or(tab).map(String::from).or(env("CHARTIZER_FIN_TAB")).or(saved).as_deref());
     let data = Rc::new((divs, splits));
     for t in words["tabs"].as_array().into_iter().flatten() {
@@ -123,7 +123,7 @@ fn fill(win: &adw::Dialog, tb: &adw::ToolbarView, switcher: &adw::ViewSwitcher, 
     stack.set_visible_child_name(words["tab"].as_str().unwrap_or("earnings"));
     stack.connect_visible_child_name_notify(|s| {
         if let Some(t) = s.visible_child_name() {
-            crate::options::set_pref("fin.tab", Some(Value::from(t.as_str())));
+            crate::prefs::write_keys(&serde_json::json!({"fin.tab": t.as_str()}));
         }
     });
     switcher.set_stack(Some(&stack));

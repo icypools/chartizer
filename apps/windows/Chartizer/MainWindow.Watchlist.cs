@@ -88,28 +88,13 @@ public sealed partial class MainWindow
 
     /// <summary>prefs.json "watchlist.collapsed": "&lt;list id&gt;|&lt;SECTION&gt;" for each collapsed section (the Mac's keys;
     /// AI control's collapse_section writes the same).</summary>
-    private JsonArray CollapsedSections()
-    {
-        try
-        {
-            if (File.Exists(PrefsPath) && JsonNode.Parse(ReadUser(PrefsPath) ?? "null")?["watchlist.collapsed"] is JsonArray a)
-                return a.DeepClone().AsArray();
-        }
-        catch (Exception ex) when (ex is JsonException or IOException) { }
-        return new();
-    }
+    private static JsonArray CollapsedSections() => FilePref("watchlist.collapsed") as JsonArray ?? new();
 
     private void ToggleCollapsed(string section)
     {
         var next = Call(new JsonObject { ["fn"] = "toggleSection", ["list"] = CurrentListId, ["name"] = section, ["collapsed"] = CollapsedSections() })?["collapsed"] as JsonArray ?? new();
-        JsonObject file;
-        try { file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new(); }
-        catch (JsonException) { file = new(); }
-        if (next.Count == 0) file.Remove("watchlist.collapsed");
-        else file["watchlist.collapsed"] = next.DeepClone();
-        Directory.CreateDirectory(ConfigDir);
-        WriteUser(PrefsPath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        ShowWatchlist();
+        SetFilePref("watchlist.collapsed", next.DeepClone());
+        foreach (var w in OpenWindows) w.ShowWatchlist();
         RefreshQuotes();
     }
 

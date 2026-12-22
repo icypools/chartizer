@@ -36,7 +36,7 @@ struct SyncSettingsSection: View {
             guard ask == .settings else { CloudSync.shared.setPlace(u); refresh(); return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
             if let d = try? Data(contentsOf: u) {
-                do { let c = try CloudSync.shared.importBundle(d); status = c.isEmpty ? CoreSettings.sync("nothingNew") : CoreSettings.sync("imported") + c.joined(separator: ", ") }
+                do { status = try CloudSync.shared.importBundle(d).text }
                 catch { status = error.localizedDescription }
             }
         }

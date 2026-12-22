@@ -13,7 +13,7 @@ enum OptionsCommands {
             c.append(AppCommand(name: name) { (s: Store, a: CommandArgs) async throws -> Any in
                 let r = try await CoreControl.runChanging(name, a.raw, store: s)
                 if let t = r.changes["strategies"] as? String { StrategiesFile.save(t) }
-                if name.hasPrefix("set_option"), let t = r.changes["prefsFile"] as? String { OptionsDesk.prefs = t }
+                if let t = r.changes["prefsFile"] as? String { s.takePrefs(t) }
                 if r.changes["options"] as? Bool == true { s.options.refresh() }
                 if r.changes["panel"] as? String == "options" { showOptions(s) }
                 return r.result

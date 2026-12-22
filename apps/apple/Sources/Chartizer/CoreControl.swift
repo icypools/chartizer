@@ -131,7 +131,7 @@ enum CoreControl {
         if let l = changes["applyLayout"] as? [String: Any] { s.editWindow(["op": "layout", "layout": l]) }
         if let t = changes["portfolios"] as? String, t != s.portfolios { s.portfolios = t }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
-        if let t = changes["prefsFile"] as? String { s.takeFlagPrefs(t); s.takeTimeframePrefs(t); s.takeScreenPrefs(t) }
+        if let t = changes["prefsFile"] as? String { s.takePrefs(t) }
         if let m = changes["macSettings"] as? [String: Any] { takeSettings(m, into: s) }
         if let t = changes["macThemes"] as? [String: Any] {
             if let c = decode(t["custom"], as: [CustomTheme].self) {
@@ -148,14 +148,6 @@ enum CoreControl {
             if l.lists != s.watchlists { s.watchlists = l.lists }
             if l.selected != s.selectedListID { s.selectedListID = l.selected }
             if s.watchlists != before { s.showLive() }
-        }
-        if let text = changes["prefsFile"] as? String, let d = text.data(using: .utf8),
-           let m = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
-            let collapsed = Set(m["watchlist.collapsed"] as? [String] ?? [])
-            if collapsed != s.collapsedSections {
-                s.collapsedSections = collapsed
-                LocalPrefs.shared.set(Array(collapsed), forKey: "watchlist.collapsed")
-            }
         }
     }
 
@@ -208,7 +200,6 @@ enum CoreControl {
         if let v = m["overnight_opacity"] as? Double { s.overnightOpacity = v }
         if let v = m["favorite_timeframes"] as? [String] {
             s.favoriteIntervals = Interval.ordered(v.compactMap(Interval.init(rawValue:)))
-            LocalPrefs.shared.set(s.favoriteIntervals.map(\.rawValue), forKey: "tf.favorites")
         }
         if let v = (m["mode"] as? String).flatMap(AppearanceMode.init(rawValue:)) { s.appearance = v }
         if let v = m["light_theme"] as? String { s.lightTheme = v }
@@ -246,9 +237,8 @@ enum CoreControl {
     /// prefs.json (the crypto and index feed picks).
     @MainActor static func state(_ s: Store) -> [String: Any] {
         var st: [String: Any] = ["symbol": s.selectedSymbol ?? "", "interval": s.interval.rawValue, "localDir": Platform.supportDir.path,
-                                 "desk": s.options.id, "strategies": StrategiesFile.text]
+                                 "desk": s.options.id, "strategies": StrategiesFile.text, "prefsFile": LocalPrefs.shared.fileText()]
         if let w = LocalWatchlists.text(s.watchlists, selected: s.selectedListID) { st["watchlists"] = w }
-        if let p = LocalPrefs.shared.fileText() { st["prefsFile"] = p }
         return st
     }
 

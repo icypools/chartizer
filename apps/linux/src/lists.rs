@@ -168,16 +168,16 @@ thread_local! {
 
 const COLLAPSED_KEY: &str = "watchlist.collapsed";
 
-fn prefs_map() -> serde_json::Map<String, Value> {
-    crate::user_read(crate::config_dir().join("prefs.json")).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default()
-}
-
 /// The collapsed sections, as "<list id>|<SECTION>" (prefs.json "watchlist.collapsed", the Mac's key; AI control's
 /// collapse_section writes it too).
 pub fn collapsed() -> Vec<String> {
-    let mut out: Vec<String> = prefs_map().get(COLLAPSED_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+    let mut out: Vec<String> = saved_collapsed();
     HOOK_COLLAPSED.with(|h| out.extend(h.borrow().iter().cloned()));
     out
+}
+
+fn saved_collapsed() -> Vec<String> {
+    crate::prefs::value(COLLAPSED_KEY).as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect()
 }
 
 pub fn collapse_key(state: &Shared, section: &str) -> String {
@@ -192,17 +192,8 @@ pub fn toggle_collapsed(state: &Shared, ui: &Rc<Ui>, section: &str) {
         stream_set(state, ui);
         return;
     }
-    let mut m = prefs_map();
-    let cur: Vec<String> = m.get(COLLAPSED_KEY).and_then(Value::as_array).into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-    let cur = watchlist::set_collapsed(&state.borrow().lists.current().id, section, None, &cur);
-    if cur.is_empty() {
-        m.remove(COLLAPSED_KEY);
-    } else {
-        m.insert(COLLAPSED_KEY.into(), json!(cur));
-    }
-    let _ = std::fs::create_dir_all(crate::config_dir());
-    crate::user_write(crate::config_dir().join("prefs.json"), chartizer_core::prefs::file_text(&m));
-    crate::undo::changed();
+    let cur = watchlist::set_collapsed(&state.borrow().lists.current().id, section, None, &saved_collapsed());
+    crate::prefs::write_keys(&json!({COLLAPSED_KEY: cur}));
     fill_list(state, ui);
     // An expanded section's rows are asked for now; a collapsed one's stop.
     stream_set(state, ui);

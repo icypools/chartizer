@@ -35,8 +35,8 @@ final class LiveTests: XCTestCase {
             XCTAssertFalse(v.bool("load"), s)
             XCTAssertEqual(v.string("table") == nil, s == "CL1!", "\(s): \(v.string("note") ?? "")")
         }
-        let curve = await CurveProvider.shared.load(try XCTUnwrap(CurveSpec.of("CL1!")))
-        XCTAssertGreaterThan(curve.count, 6)
+        let curve = await RustData.reply("curveView", ["symbol": "CL1!"])
+        XCTAssertGreaterThan(curve?["count"] as? Int ?? 0, 6)
         let hits = await SearchHit.online("apple")
         XCTAssertTrue(hits.contains { $0.symbol == "AAPL" })
         let fut = await SearchHit.online("HE1!")     // lean hogs: not built in, so Yahoo's chart is asked

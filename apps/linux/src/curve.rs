@@ -17,21 +17,18 @@ pub fn spec_of(symbol: &str) -> Option<CurveSpec> {
     CurveSpec::of(symbol, Now::new(now(), chartizer_core::timezones::exchange_zone(symbol)))
 }
 
-fn overlays_path() -> std::path::PathBuf {
-    crate::config_dir().join("curve-overlays.txt")
-}
-
 pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let symbol = state.borrow().s.symbol.clone();
     let Some(spec) = spec_of(&symbol) else {
         ui.toast.add_toast(crate::toast(crate::w("curveNone")));
         return;
     };
-    let win = crate::panel_dialog(ui, &format!("{} Futures Curve", spec.name), 900, 760);
+    let (name, about) = curve_view::titles(&spec);
+    let win = crate::panel_dialog(ui, &name, 900, 760);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
     // Click the title to switch the curve to another symbol.
-    let title = adw::WindowTitle::new(&format!("{} Futures Curve", spec.name), &format!("{} · {}", spec.root, spec.exchange));
+    let title = adw::WindowTitle::new(&name, &about);
     let switch = {
         let (state2, ui2, win2) = (state.clone(), ui.clone(), win.clone());
         crate::panel_symbol::switcher(state, ui, &symbol, &title, move |_| {
@@ -47,7 +44,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let demo = env("CHARTIZER_DEMO").is_some();
     let dark = adw::StyleManager::default().is_dark();
     glib::spawn_future_local(async move {
-        let cs = crate::ci::blocking(move || if demo { curve_view::demo(&spec, now()) } else { chartizer_data::curve(&spec) }).await.unwrap_or_default();
+        let cs = crate::ci::blocking(move || if demo { curve_view::demo(&spec, now()) } else { chartizer_data::curve(&spec, false) }).await.unwrap_or_default();
         if cs.len() < 2 {
             tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(crate::w("curveEmpty")).build()));
             return;
@@ -58,8 +55,8 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
 
 fn content(cs: Rc<Vec<CurveContract>>, dark: bool) -> gtk::ScrolledWindow {
     let t = now();
-    let saved = env("CHARTIZER_CURVE_OVERLAYS").or_else(|| crate::user_read(overlays_path())).unwrap_or_else(|| "1M".into());
-    let overlays = Rc::new(RefCell::new(curve_view::parse_overlays(&saved)));
+    let saved = env("CHARTIZER_CURVE_OVERLAYS").or_else(|| crate::prefs::value("curve.overlays").as_str().map(str::to_string)).unwrap_or_default();
+    let overlays = Rc::new(RefCell::new(saved));
     let hover = Rc::new(Cell::new(None::<usize>));
     let root = gtk::Box::new(gtk::Orientation::Vertical, 14);
     root.set_margin_top(12);
@@ -89,21 +86,15 @@ fn content(cs: Rc<Vec<CurveContract>>, dark: bool) -> gtk::ScrolledWindow {
     // Overlay toggles.
     let area = gtk::DrawingArea::builder().content_height(300).hexpand(true).build();
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 14);
-    row.append(&gtk::Label::builder().use_markup(true).label("<span foreground='#2962FF'>●</span> Today").build());
+    row.append(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}'>●</span> {}", curve_view::BLUE, crate::w("today"))).build());
     for o in Overlay::ALL {
-        let c = gtk::CheckButton::builder().active(overlays.borrow().contains(&o)).build();
+        let c = gtk::CheckButton::builder().active(curve_view::parse_overlays(&overlays.borrow()).contains(&o)).build();
         c.set_child(Some(&gtk::Label::builder().use_markup(true).label(format!("<span foreground='{}'>●</span> {}", o.color(), o.title())).build()));
         let (overlays, area) = (overlays.clone(), area.clone());
-        c.connect_toggled(move |c| {
-            let mut v = overlays.borrow_mut();
-            v.retain(|x| *x != o);
-            if c.is_active() {
-                v.push(o);
-            }
-            let ordered: Vec<Overlay> = Overlay::ALL.into_iter().filter(|x| v.contains(x)).collect();
-            *v = ordered;
-            let _ = std::fs::create_dir_all(crate::config_dir());
-            crate::user_write(overlays_path(), v.iter().map(|x| x.id()).collect::<Vec<_>>().join(","));
+        c.connect_toggled(move |_| {
+            let next = curve_view::toggled(&overlays.borrow(), o.id());
+            crate::prefs::write_keys(&serde_json::json!({"curve.overlays": next}));
+            *overlays.borrow_mut() = next;
             area.queue_draw();
         });
         row.append(&c);
@@ -113,7 +104,7 @@ fn content(cs: Rc<Vec<CurveContract>>, dark: bool) -> gtk::ScrolledWindow {
     // The chart.
     {
         let (cs, overlays, hover) = (cs.clone(), overlays.clone(), hover.clone());
-        area.set_draw_func(move |_, cr, w, h| paint::paint(cr, &curve_view::chart(&cs, &overlays.borrow(), t, w as f64, h as f64, dark, hover.get())));
+        area.set_draw_func(move |_, cr, w, h| paint::paint(cr, &curve_view::chart(&cs, &curve_view::parse_overlays(&overlays.borrow()), t, w as f64, h as f64, dark, hover.get())));
     }
     let motion = gtk::EventControllerMotion::new();
     {
@@ -123,7 +114,7 @@ fn content(cs: Rc<Vec<CurveContract>>, dark: bool) -> gtk::ScrolledWindow {
             if i != hover.get() {
                 hover.set(i);
                 let tip = i.map(|i| {
-                    let v = curve_view::tip(&cs[i], &overlays.borrow(), t);
+                    let v = curve_view::tip(&cs[i], &curve_view::parse_overlays(&overlays.borrow()), t);
                     let mut s = v["title"].as_str().unwrap_or("").to_string();
                     for l in v["lines"].as_array().into_iter().flatten() {
                         s += "\n";

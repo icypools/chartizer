@@ -753,7 +753,6 @@ struct MobileSettings: View {
             .confirmationDialog(CoreSettings.reset["title"] as? String ?? "", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button(CoreSettings.reset["button"] as? String ?? "", role: .destructive) {
                     store.resetToDefaults()
-                    store.showFuturesNames = Defaults.showFuturesNames
                     resets += 1
                 }
             } message: {

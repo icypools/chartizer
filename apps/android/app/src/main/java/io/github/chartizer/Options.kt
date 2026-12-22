@@ -78,7 +78,7 @@ private class OptionsDesk(val model: ChartModel, val demo: Boolean, val scope: C
         if (op in listOf("open", "save", "load", "delete", "close")) args.put("strategies", strategies())
         if (!page.isNull("table")) args.put("have", page.getString("table"))
         val r = ask(args) ?: return
-        r.optJSONObject("prefs")?.let { p -> p.keys().forEach { k -> model.setRawPref(k, p.get(k).takeIf { it != JSONObject.NULL }) } }
+        r.optJSONObject("prefs")?.let { model.writeKeys(it) }
         if (r.has("strategies")) writeUser(file, r.getString("strategies"))
         if (r.isNull("table")) chain = null else r.optJSONObject("chain")?.let { chain = it }
         page = r

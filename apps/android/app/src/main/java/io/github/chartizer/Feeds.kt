@@ -28,25 +28,10 @@ import java.io.File
 // exchange, with older daily history from the exchange that goes back furthest) or one exchange's spot market or
 // perpetual (Coinbase, Kraken, Binance, OKX). Saved in prefs.json ("crypto.feeds"), as on the Mac.
 
-private val ChartModel.feedPrefsFile get() = File(filesDir, "prefs.json")
-
 /** The saved feed choices, and where to cache the exchanges' market lists. Call at start, before the first load. */
 fun ChartModel.loadCryptoFeeds(cacheDir: File) {
-    val prefs = readUser(feedPrefsFile) ?: ""
-    call(JSONObject().put("fn", "cryptoFeedsLoad").put("prefs", prefs).put("cacheDir", cacheDir.absolutePath))
+    call(JSONObject().put("fn", "cryptoFeedsLoad").put("prefs", prefsText()).put("cacheDir", cacheDir.absolutePath))
 }
-
-private fun ChartModel.setCryptoFeed(symbol: String, feed: String?) {
-    val prefs = readUser(feedPrefsFile) ?: ""
-    val r = call(JSONObject().put("fn", "cryptoFeedSet").put("prefs", prefs).put("symbol", symbol).put("feed", feed ?: JSONObject.NULL)) ?: return
-    runCatching { JSONArray("[$r]").getString(0) }.getOrNull()?.let { writeUser(feedPrefsFile, it) }
-}
-
-/** A crypto symbol as the core reads one (COINBASE:BTCUSD, KRAKEN:KASUSD, BTC-USD, OKX:BTCUSDT.P; symbols::crypto_product),
- * with no network. */
-fun isCryptoSymbol(raw: String): Boolean =
-    call(JSONObject().put("fn", "swift.symbol").put("op", "cryptoProduct").put("raw", raw))
-        ?.let { runCatching { !JSONObject(it).isNull("r") }.getOrNull() } ?: false
 
 /** A crypto symbol's or an index name's source menu, the core's (lib.rs "feedMenu"), with the open list for "Add One
  *  Source as Its Own Watchlist Row"; "source" is the market in use (crypto). Network on the first call. */
@@ -56,8 +41,8 @@ fun ChartModel.feedMenu(sym: String): JSONObject? {
         ?.let { runCatching { JSONObject(it) }.getOrNull() }
 }
 
-/** "funding 0.0013%/1h · OI $1.24B" for a perpetual, or an index name showing its perpetual, or a crypto symbol whose
- *  picked feed is one (the core's perpStats; demo: canned stats); null otherwise. Every 30 s, as on the Mac. */
+/** "funding 0.0013%/1h · OI $1.24B" while the symbol's prices are a perpetual's (the core's perpLine; demo: canned
+ *  stats); null otherwise. Every 30 s, as on the Mac. */
 @Composable
 private fun perpLine(model: ChartModel, sym: String, demo: Boolean, version: Int): String? {
     var line by remember(sym, version) { mutableStateOf<String?>(null) }
@@ -65,22 +50,15 @@ private fun perpLine(model: ChartModel, sym: String, demo: Boolean, version: Int
     val front = appForeground.value
     LaunchedEffect(sym, version, front) {
         if (!front) return@LaunchedEffect
-        val target = Ci.io {
-            if (!isCryptoSymbol(sym)) sym
-            else call(JSONObject().put("fn", "cryptoFeeds").put("symbol", sym))?.let { runCatching { JSONObject(it) }.getOrNull() }
-                ?.let { if (it.isNull("current")) null else it.optString("current") } ?: sym
-        }
         while (true) {
-            val r = Ci.io { call(JSONObject().put("fn", "perpStats").put("symbol", target).put("demo", demo))?.let { runCatching { JSONObject(it) }.getOrNull() } }
-            if (r == null || r.has("error")) { line = null; return@LaunchedEffect }
-            line = r.optString("line").ifEmpty { null }
+            val r = Ci.io { call(JSONObject().put("fn", "swift.perpLine").put("symbol", sym).put("demo", demo))?.let { runCatching { JSONObject(it) }.getOrNull() } }
+            if (r?.optBoolean("perp") != true) { line = null; return@LaunchedEffect }
+            if (!r.isNull("line")) line = r.getString("line")
             delay(30_000)
         }
     }
     return line
 }
-
-private val ChartModel.prefsText get() = readUser(feedPrefsFile) ?: ""
 
 /** The chart's source label, bottom left of the chart, always shown (the Mac's SourceLabel): one rule for every symbol,
  *  the core's source::label: "Yahoo · pre-market", "E*TRADE · after hours · Yahoo history" (the live quote's source,
@@ -105,7 +83,7 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
     }
     // A symbol with sources to pick (a crypto coin's exchanges, an index name's sources): the label is the menu, as on
     // the Mac (CryptoFeedLabel, IndexFeedLabel), with a perpetual's funding and open interest under it.
-    val picks = remember(sym) { isCryptoSymbol(sym) || call(JSONObject().put("fn", "indexFeeds").put("symbol", sym)).let { it != null && it != "null" } }
+    val picks = remember(sym) { call(JSONObject().put("fn", "swift.symbolInfo").put("symbol", sym))?.let { JSONObject(it).optBoolean("sourceMenu") } == true }
     val perpLine = if (picks) perpLine(model, sym, demo, model.cryptoFeedVersion) else null
     var open by remember { mutableStateOf(openAtStart) }
     var menu by remember(sym, model.cryptoFeedVersion) { mutableStateOf<JSONArray?>(null) }
@@ -113,16 +91,9 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
         if (open && menu == null) menu = Ci.io { model.feedMenu(sym)?.optJSONArray("items") }
     }
     fun pick(id: String) {
-        val arg = id.substringAfter(":", "")
-        when {
-            id.startsWith("feed:") -> model.setCryptoFeed(sym, arg.ifEmpty { null })
-            id.startsWith("indexFeed:") -> {
-                val r = call(JSONObject().put("fn", "indexFeedSet").put("prefs", model.prefsText).put("symbol", sym).put("feed", arg))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
-                if (r.has("prefs")) writeUser(model.feedPrefsFile, r.getString("prefs"))
-            }
-            id.startsWith("addRow:") -> { model.editList(JSONObject().put("op", "add").put("symbol", arg)); menu = null; return }
-            else -> return
-        }
+        val r = call(JSONObject().put("fn", "swift.feedPick").put("prefs", model.prefsText()).put("symbol", sym).put("id", id))?.let { JSONObject(it) } ?: return
+        r.optJSONObject("listEdit")?.let { model.editList(it); menu = null }
+        model.writeKeys(r.optJSONObject("prefs") ?: return)
         model.cryptoFeedVersion++
         scope.launch { model.load(null, null, demo) }
     }

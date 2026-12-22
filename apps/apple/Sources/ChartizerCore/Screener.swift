@@ -19,7 +19,7 @@ final class ScreenerDesk {
         a["op"] = op
         if table != nil, let k = page.string("tableKey") { a["have"] = k }
         if let store {
-            a["prefs"] = store.screenPrefsText
+            a["prefs"] = LocalPrefs.shared.fileText()
             a["lists"] = store.watchlists.map { ["id": $0.id.uuidString, "name": $0.name, "symbols": $0.symbols] as [String: Any] }
         }
         guard let r = RustCore.call("screenerDo", a) else { return }
@@ -45,21 +45,6 @@ final class ScreenerDesk {
 /// The screener's words from the core (screener.rs `WORDS`).
 private let screenerWords = RustCore.call("screenerWords", [:])?["words"] as? [String: String] ?? [:]
 private func SW(_ key: String) -> String { screenerWords[key] ?? key }
-
-extension Store {
-    /// The saved screens as the core reads them.
-    var screenPrefsText: String {
-        let m: [String: Any] = screens.isEmpty ? [:] : ["screener.screens": screens]
-        return (try? JSONSerialization.data(withJSONObject: m, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-    }
-
-    /// The saved screens from a prefs.json text (AI control).
-    func takeScreenPrefs(_ text: String) {
-        let m: [String: Any] = ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]) ?? [:]
-        let s: [String] = m["screener.screens"] as? [String] ?? []
-        if s != screens { screens = s }
-    }
-}
 
 struct ScreenerView: View {
     @Environment(Store.self) private var store

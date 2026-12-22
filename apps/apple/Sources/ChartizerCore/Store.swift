@@ -325,14 +325,13 @@ final class Store {
         }
     }
     /// Starred timeframes shown in the top bar, saved in prefs.json "tf.favorites".
-    var favoriteIntervals: [Interval] = {
-        LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:))
-    }()
+    var favoriteIntervals: [Interval] = LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:)) {
+        didSet { if oldValue != favoriteIntervals { LocalPrefs.shared.set(favoriteIntervals.map(\.rawValue), forKey: "tf.favorites") } }
+    }
     func toggleFavorite(_ iv: Interval) {
         var set = Set(favoriteIntervals)
         if set.contains(iv) { set.remove(iv) } else { set.insert(iv) }
         favoriteIntervals = Interval.ordered(Array(set))
-        LocalPrefs.shared.set(favoriteIntervals.map(\.rawValue), forKey: "tf.favorites")
     }
     /// Timeframes the person added to the picker (Timeframes.swift), saved in prefs.json "tf.custom".
     var customIntervals: [Interval] = Interval.ordered(LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)).filter(\.isCustom)) {
@@ -537,7 +536,6 @@ final class Store {
         if key == "ma" { movingAverages = [] } else { volumeOn = false }
         if keys.contains(where: hiddenSeries.contains) {
             hiddenSeries.subtract(keys)
-            LocalPrefs.shared.set(Array(hiddenSeries), forKey: "chart.hidden")
         }
     }
     var compareSymbols: [String] = [] {
@@ -832,7 +830,6 @@ final class Store {
 
     /// settings.json without what is per device (symbol, timeframe, compares, panel width), after a sync.
     func reloadSharedUIState() {
-        MagnetState.shared.reload()
         guard let d = UserFile.read(Self.settingsURL), let u = Self.decodeUIState(d) else { return }
         if locked != u.locked { locked = u.locked }
         if logScale != u.logScale { logScale = u.logScale }
@@ -880,45 +877,30 @@ final class Store {
         }
     }
 
-    /// Everything back to the shipped defaults (Defaults.swift). Watchlists, drawings and layouts are kept.
+    /// Everything back to the shipped defaults (Defaults.swift). Watchlists, drawings and layouts are kept, and AI control
+    /// stays as the person set it (Settings → AI Control turns it off with its own Reset): an agent's reset_to_defaults
+    /// leaves the server it talks through running.
     func resetToDefaults() {
-        legendFolded = Defaults.legendFolded
         // The chart's options, indicators, moving averages, timeframe and preferences: the core resets a session that
         // holds the Store's chart (control.rs reset_to_defaults), and what it changed comes back through `take`.
         let c = CoreChart(dark: false)
         c.mirrorState(chartState())
-        let req: String = "{\"command\":\"reset_to_defaults\",\"args\":{},\"state\":{\"withSnapshot\":true,\"shellUndo\":true}}"
-        if let t = c.control(req), let r = (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any],
+        let req: [String: Any] = ["command": "reset_to_defaults", "args": [String: Any](),
+                                  "state": ["withSnapshot": true, "shellUndo": true, "prefsFile": LocalPrefs.shared.fileText()] as [String: Any]]
+        if let q = try? JSONSerialization.data(withJSONObject: req), let t = c.control(String(decoding: q, as: UTF8.self)), let r = (try? JSONSerialization.jsonObject(with: Data(t.utf8))) as? [String: Any],
            let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] {
             take(b, a, changes: r["changes"] as? [String: Any] ?? [:])
         }
         locked = Defaults.locked
-        IndicatorDefaults.clearAll()
         appearance = Defaults.appearance; lightTheme = Defaults.lightTheme; darkTheme = Defaults.darkTheme
-        extHoursColor = Defaults.extHoursColor; extHoursOpacity = Defaults.extHoursOpacity; overnightOpacity = Defaults.overnightOpacity
-        extPriceLine = Defaults.extPriceLine
-        showEvents = Defaults.chartEvents
         zoomBars = [:]
         compareBars = [:]
         editWindow(["op": "reset"])
         editWindow(["op": "watchlist", "shown": Defaults.showWatchlist])
-        // AI control stays as the person set it: only they turn it on or off (Settings → AI Control, which also
-        // turns it off with its own Reset). An agent's reset_to_defaults leaves the server it talks through running,
-        // and the switch must keep saying so.
-        let aiControl = LocalPrefs.shared.bool("aiControl")
-        LocalPrefs.shared.reset()
-        if aiControl != Defaults.aiControl { LocalPrefs.shared.set(aiControl, forKey: "aiControl") }
         // Every broker off (the shipped state; connections are kept, and a connected one is switched on again by hand).
         BrokerHub.shared.resetSwitches()
-        MagnetState.shared.mode = Defaults.magnetMode
         CloudSync.shared.setEnabled(Defaults.iCloudSync)
-        collapsedSections = []; layerOrder = Defaults.layerOrder
-        LocalPrefs.shared.set(nil, forKey: "chart.timeZoneRecents")
-        favoriteIntervals = Defaults.favoriteIntervals
-        customIntervals = []
-        collapsedTimeframeGroups = []
         savedWatchlistWidth = nil
-        colWidths = Store.defaultColWidths
         saveUIStateNow()
     }
 
@@ -981,12 +963,13 @@ final class Store {
         return true
     }
 
-    /// Hidden chart legend items (averages, volume, compares), saved in UserDefaults "chart.hidden".
-    var hiddenSeries: Set<String> = Set(LocalPrefs.shared.strings("chart.hidden"))
+    /// Hidden chart legend items (averages, volume, compares), saved in prefs.json "chart.hidden".
+    var hiddenSeries: Set<String> = Set(LocalPrefs.shared.strings("chart.hidden")) {
+        didSet { if oldValue != hiddenSeries { LocalPrefs.shared.set(hiddenSeries.sorted(), forKey: "chart.hidden") } }
+    }
     func toggleHidden(_ key: String) {
         noteUserChange()
         if hiddenSeries.contains(key) { hiddenSeries.remove(key) } else { hiddenSeries.insert(key) }
-        LocalPrefs.shared.set(Array(hiddenSeries), forKey: "chart.hidden")
     }
 
     /// Symbol flags (SymbolFlags.swift): symbol → a built-in color's id or an added "#RRGGBB"; the added colors.
@@ -1008,19 +991,22 @@ final class Store {
     @ObservationIgnored var flagCache: (flags: [String: String], colors: [String], palette: [FlagColor], hex: [String: String])?
 
     /// Collapsed sections, keyed "<list id>|<section name>".
-    var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed"))
+    var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed")) {
+        didSet { if oldValue != collapsedSections { LocalPrefs.shared.set(collapsedSections.isEmpty ? nil : collapsedSections.sorted(), forKey: "watchlist.collapsed") } }
+    }
     func isCollapsed(_ section: String) -> Bool { shownRows.contains { $0.section == section && $0.collapsed } }
     func toggleCollapsed(_ section: String) {
         guard let next = RustCore.call("toggleSection", ["list": currentList?.id.uuidString ?? "", "name": section, "collapsed": Array(collapsedSections)])?["collapsed"] as? [String] else { return }
         collapsedSections = Set(next)
-        LocalPrefs.shared.set(Array(collapsedSections), forKey: "watchlist.collapsed")
         // An expanded section's rows are asked for now.
         showLive()
     }
 
     /// Symbol / Last / Chg% column widths.
     nonisolated static var defaultColWidths: [CGFloat] { Defaults.colWidths.map { CGFloat($0) } }
-    var colWidths: [CGFloat] = LocalPrefs.shared.doubles("watchlist.colWidths").map { CGFloat($0) }
+    var colWidths: [CGFloat] = LocalPrefs.shared.doubles("watchlist.colWidths").map { CGFloat($0) } {
+        didSet { if oldValue != colWidths { LocalPrefs.shared.set(colWidths.map(Double.init), forKey: "watchlist.colWidths") } }
+    }
     /// Watchlist panel width (measured by the view); the columns are fitted to it.
     var watchlistWidth: CGFloat = 280
     /// Saved divider position, or nil on first run (then the watchlist gets ~24% of the window).
@@ -1040,7 +1026,6 @@ final class Store {
     }
     func setColWidth(_ i: Int, _ w: CGFloat?) {
         colWidths[i] = max(36, w ?? Store.defaultColWidths[i])
-        LocalPrefs.shared.set(colWidths.map(Double.init), forKey: "watchlist.colWidths")
     }
 
     func moveSymbols(from: IndexSet, to: Int) { applyListEdit(["op": "moveRows", "from": Array(from), "to": to]) }

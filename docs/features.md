@@ -242,4 +242,4 @@ Where each platform stands: [parity.md](parity.md).
   reads up to 2,000 candidates, and the filters that need price history (moving averages, RSI, ADR, performance
   beyond the 52-week numbers) are checked on the first 300 of them, which the window says when it applies. Growth,
   margins, return on equity, debt, sector and exchange filter US stocks and ETFs only and show no column.
-  "Reset to defaults" forgets your saved screens.
+  "Reset to Defaults" forgets your saved screens; it keeps watchlists, their flags, drawings and layouts.

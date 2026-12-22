@@ -11,13 +11,23 @@ fn path() -> std::path::PathBuf {
     config_dir().join("prefs.json")
 }
 
-/// Every chart (the active one and the grid's others) takes the same prefs.
-pub fn apply_all(state: &Shared, v: &Value) {
+/// Runs a prefs command on every chart of a window (the active one and the grid's others).
+fn each(state: &Shared, cmd: &Value) {
     let mut st = state.borrow_mut();
     let st = &mut *st;
-    st.s.apply_prefs(v);
+    st.s.command(cmd);
     for c in &mut st.grid.cells {
-        c.apply_prefs(v);
+        c.command(cmd);
+    }
+}
+
+/// Every chart of every window takes the same prefs (there is one prefs.json).
+pub fn apply_all(state: &Shared, v: &Value) {
+    let cmd = json!({"cmd": "applyPrefs", "prefs": v});
+    each(state, &cmd);
+    for (s, ui) in crate::windows::others(state) {
+        each(&s, &cmd);
+        ui.area.queue_draw();
     }
 }
 
@@ -25,27 +35,39 @@ pub fn apply_all(state: &Shared, v: &Value) {
 pub fn load(state: &Shared) {
     // Custom themes first, so prefs naming one of them keep it.
     crate::themes::load();
-    if let Some(v) = crate::user_read(path()).and_then(|s| serde_json::from_str::<Value>(&s).ok()) {
-        apply_all(state, &v);
-    }
+    each(state, &json!({"cmd": "readPrefs", "text": text()}));
     // Debug hook: CHARTIZER_PREFS, a prefs object applied at start (CI screenshots; not saved).
     if let Some(v) = env("CHARTIZER_PREFS").and_then(|j| serde_json::from_str::<Value>(&j).ok()) {
-        apply_all(state, &v);
+        each(state, &json!({"cmd": "applyPrefs", "prefs": v}));
     }
     crate::themes::demo_hook(state);
     apply_appearance(state);
 }
 
-/// prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") and
-/// "indicator.movingAverages" (the saved average set) into every chart; none when the file has no such key. After a
-/// sync or an AI-control change of the file.
-pub fn load_study_defaults(state: &Shared) {
-    let mut m = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
-    let mut v = json!({});
-    for k in ["indicator.defaults", "indicator.movingAverages"] {
-        v[k] = m.remove(k).unwrap_or(Value::Null);
+/// prefs.json was written by something else (a sync, a reset, an agent): every window takes it as it is now.
+pub fn reread(state: &Shared, ui: &Rc<Ui>) {
+    let cmd = json!({"cmd": "readPrefs", "text": text()});
+    for (s, _) in crate::windows::all() {
+        each(&s, &cmd);
     }
-    apply_all(state, &v);
+    crate::draw_tools::refresh_folded();
+    show(state, ui);
+}
+
+/// prefs.json's text now.
+pub fn text() -> String {
+    crate::user_read(path()).unwrap_or_default()
+}
+
+/// One of its keys as the core reads it: the saved value, else the default.
+pub fn value(key: &str) -> Value {
+    chartizer_core::prefs::values(&text(), &[key])[key].take()
+}
+
+/// The saved default per indicator kind and the saved average set into every chart: after an AI-control
+/// change of the file.
+pub fn load_study_defaults(state: &Shared) {
+    apply_all(state, &chartizer_core::prefs::values(&text(), &["indicator.defaults", "indicator.movingAverages"]));
 }
 
 /// `write_keys`, and every chart has them too: the saved moving-average set of `saveAveragesDefault` / `resetAverages`.
@@ -54,19 +76,18 @@ pub fn set_file_prefs(state: &Shared, prefs: &Value) {
     apply_all(state, prefs);
 }
 
-/// Writes the prefs.json keys a command's answer gives (key → value, null removes the key).
+/// Writes these keys over prefs.json (the core's `prefsEdit`; null removes one).
 pub fn write_keys(prefs: &Value) {
-    let Some(p) = prefs.as_object() else { return };
-    let mut m = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
-    for (k, v) in p {
-        if v.is_null() {
-            m.remove(k);
-        } else {
-            m.insert(k.clone(), v.clone());
-        }
+    if prefs.is_object() {
+        take_text(chartizer_ffi::call(&json!({"fn": "prefsEdit", "prefs": text(), "set": prefs}))["prefs"].as_str());
     }
+}
+
+/// Saves the file's new text, as an edit the person can undo.
+pub fn take_text(t: Option<&str>) {
+    let Some(t) = t else { return };
     let _ = std::fs::create_dir_all(config_dir());
-    crate::user_write(path(), chartizer_core::prefs::file_text(&m));
+    crate::user_write(path(), t);
     crate::undo::changed();
 }
 
@@ -76,12 +97,10 @@ pub fn set_study_defaults(state: &Shared, defaults: &Value) {
     set_file_prefs(state, &json!({"indicator.defaults": if defaults.is_object() { defaults.clone() } else { Value::Null }}));
 }
 
+/// Saves the prefs the charts hold.
 pub fn save(state: &Shared) {
-    let d = config_dir();
-    let _ = std::fs::create_dir_all(&d);
-    let old = crate::user_read(path()).unwrap_or_default();
-    crate::user_write(path(), state.borrow().s.prefs.merge_into(&old));
-    crate::undo::changed();
+    let p = state.borrow().s.prefs.to_json();
+    write_keys(&p);
 }
 
 /// Always light / dark, or the system's mode.
@@ -107,17 +126,27 @@ pub(crate) fn set(state: &Shared, ui: &Rc<Ui>, v: Value) {
         apply_all(state, &json!({"chart.timeZoneRecents": recents}));
     }
     save(state);
+    show(state, ui);
+}
+
+/// The appearance, and every window drawn again with the prefs its charts hold.
+fn show(state: &Shared, ui: &Rc<Ui>) {
     apply_appearance(state);
     let dark = adw::StyleManager::default().is_dark();
-    {
-        let mut st = state.borrow_mut();
-        let st = &mut *st;
-        st.s.set_dark(dark);
-        for c in &mut st.grid.cells {
-            c.set_dark(dark);
+    for (s, u) in crate::windows::all() {
+        {
+            let mut st = s.borrow_mut();
+            let st = &mut *st;
+            st.s.set_dark(dark);
+            for c in &mut st.grid.cells {
+                c.set_dark(dark);
+            }
+        }
+        u.area.queue_draw();
+        if !Rc::ptr_eq(&s, state) {
+            refresh_dependents(&s, &u);
         }
     }
-    ui.area.queue_draw();
     refresh_dependents(state, ui);
 }
 
@@ -218,24 +247,16 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
 
 /// Reset to Defaults, once the person said yes.
 fn reset_all(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
-    {
-        {
-            let v = state.borrow_mut().s.command(&json!({"cmd":"resetPrefs"}));
-            apply_all(&state, &v);
-            // The prefs.json keys the app keeps itself go too (the core's list).
-            set_file_prefs(&state, &v["file"]);
-            crate::draw_tools::set_folded(false);
-            crate::fill_list(&state, &ui);
-            crate::control::set_enabled(false);
-            crate::sync::reset();
-            crate::sources::reset();
-            // The scale switches are chart settings: saved with chart.json.
-            crate::settings::save(&state);
-            set(&state, &ui, json!({}));
-            let (d2, state, ui) = (d.clone(), state.clone(), ui.clone());
-            glib::idle_add_local_once(move || fill(&d2, &state, &ui));
-        }
-    }
+    let v = state.borrow_mut().s.command(&json!({"cmd":"resetPrefs"}));
+    write_keys(&v["file"]);
+    crate::control::set_enabled(false);
+    crate::sync::reset();
+    crate::sources::reset();
+    reread(state, ui);
+    // The scale switches are chart settings: saved with chart.json.
+    crate::settings::save(state);
+    let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
+    glib::idle_add_local_once(move || fill(&d, &state, &ui));
 }
 
 /// One of the core's rows (settings_ui.rs) as a libadwaita row bound to its prefs key; the help is the subtitle.

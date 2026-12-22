@@ -115,9 +115,4 @@ enum IndicatorDefaults {
     }
 
     static func clearAverages() { LocalPrefs.shared.set(nil, forKey: averagesKey) }
-
-    static func clearAll() {
-        LocalPrefs.shared.set(nil, forKey: studiesKey)
-        LocalPrefs.shared.set(nil, forKey: averagesKey)
-    }
 }

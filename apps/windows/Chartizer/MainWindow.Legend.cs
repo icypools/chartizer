@@ -29,10 +29,15 @@ public sealed partial class MainWindow
     /// <summary>Folds or unfolds the rows and remembers it; every window's legend follows.</summary>
     private void SetLegendFolded(bool on)
     {
-        if (LegendFolded != on) SetFilePref("chart.legendFolded", on ? true : null);
+        SetFilePref("chart.legendFolded", on);
+        ShowLegendFold();
+    }
+
+    private static void ShowLegendFold()
+    {
         foreach (var w in OpenWindows)
         {
-            w.legendFolded = on;
+            w.legendFolded = null;
             w.shownLegendRows = null;
             w.ShowLegend();
         }

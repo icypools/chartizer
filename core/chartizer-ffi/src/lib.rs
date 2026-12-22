@@ -12,7 +12,6 @@ use std::ffi::{c_char, CStr, CString};
 
 pub mod broker_call;
 pub mod control;
-mod crypto_call;
 pub mod fred_call;
 mod grid_call;
 pub mod load;
@@ -28,7 +27,6 @@ mod swift_data;
 mod swift_crypto;
 mod swift_feeds;
 mod options_call;
-mod swift_curve;
 mod sync_call;
 
 fn s(p: *const c_char) -> String {
@@ -415,9 +413,15 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             let inner: Vec<Vec<f64>> = v["inner"].as_array().map(|a| a.iter().map(|r| r.as_array().map(|r| r.iter().filter_map(Value::as_f64).collect()).unwrap_or_default()).collect()).unwrap_or_default();
             json!(p.frames(f("w"), f("h"), f("gap"), &outer, &inner).iter().map(|r| [r.0, r.1, r.2, r.3]).collect::<Vec<_>>())
         }
-        // Grid dividers and the crypto Feed menu: see `grid_call` and `crypto_call`.
+        // Grid dividers: see `grid_call`.
         "gridDivider" | "gridDrag" | "gridEven" => grid_call::call(v),
-        f if f.starts_with("cryptoFeed") => crypto_call::call(v),
+        // At start: {prefs: prefs.json's text, cacheDir} gives the core the feed picks bars and quotes follow, and its
+        // cache folder (the exchanges' market lists, financials, events, SEC series) → null.
+        "cryptoFeedsLoad" => {
+            chartizer_data::net::set_cache_dir(v["cacheDir"].as_str().unwrap_or(""));
+            chartizer_data::crypto::load_feeds(v["prefs"].as_str().unwrap_or(""));
+            serde_json::Value::Null
+        }
         "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
         // A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol",
         // "listId", "inList"}`; the markets come from the exchanges (network on the first call).
@@ -433,6 +437,15 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "moveColors" => chartizer_core::format::move_colors(),
         // A stepper row's label with its value: {row, value} ("Right Margin: 6 bars").
         "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
+        // prefs.json's keys, read and written the same way by every app: `prefsEdit` {prefs: the file's text, set: {key:
+        // value, null removes}} → {prefs: the new text} (the crypto and index feed picks follow it), `prefsValues`
+        // {prefs, keys} → {key: the value as saved, else its default}.
+        "prefsEdit" => {
+            let t = chartizer_core::prefs::edit(v["prefs"].as_str().unwrap_or(""), &v["set"]);
+            chartizer_data::crypto::load_feeds(&t);
+            json!({"prefs": t})
+        }
+        "prefsValues" => chartizer_core::prefs::values(v["prefs"].as_str().unwrap_or(""), &texts(&v["keys"]).iter().map(String::as_str).collect::<Vec<_>>()),
         "settingsUi" => chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"]),
         // What a window's charts follow (menus.rs `grid_sync`): the toggles and their title.
         // What the phone's or tablet's window has room for (screen.rs).
@@ -464,27 +477,11 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             let (n, b) = chartizer_data::cache::clear();
             json!({"files": n, "bytes": b})
         }
-        // The futures curve window: {"fn":"curveView","symbol","overlays":"1M,1Y","w","h","dark","hover"(x),"demo"}.
-        "curveView" => {
-            use chartizer_core::curve_view;
-            use chartizer_core::futures::{CurveSpec, Now};
-            let sym = v["symbol"].as_str().unwrap_or("").trim();
-            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
-            let spec = CurveSpec::of(sym, Now::new(t, chartizer_core::timezones::exchange_zone(sym)));
-            let cs = match &spec {
-                Some(sp) if v["demo"].as_bool() == Some(true) => curve_view::demo(sp, t),
-                Some(sp) => chartizer_data::curve(sp),
-                None => vec![],
-            };
-            let w = v["w"].as_f64().unwrap_or(860.0);
-            let overlays = curve_view::parse_overlays(v["overlays"].as_str().unwrap_or("1M"));
-            let hover = v["hover"].as_f64().and_then(|x| curve_view::index_at(cs.len(), w, x));
-            let mut r = curve_view::view(spec.as_ref(), &cs, &overlays, t, w, v["h"].as_f64().unwrap_or(300.0), v["dark"].as_bool().unwrap_or(false), hover);
-            if spec.is_none() {
-                r["empty"] = json!(chartizer_core::words::w("curveNone"));
-            }
-            r
-        }
+        // The futures curve window (blocks on the network): {"symbol", "overlays": the "curve.overlays" pref, "w", "h",
+        // "dark", "hover"(x), "demo", "again": true to redraw what is loaded, however old}.
+        "curveView" => curve_call(v),
+        // One of its past curves switched on or off: {"overlays", "id"} → {"overlays"} to save and show.
+        "curveToggle" => swift_call::call(v),
         // The Financials window: its words, tabs and the tab to open on ({"fn":"finWords","phone","tab"}), and a tab's
         // content (see `fin_view_call`).
         "finWords" => chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str()),
@@ -532,10 +529,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             }
             r
         }
-        // Index names' sources (the Feed menu): `{"fn":"indexFeeds","symbol"}` → list_index_feeds' answer or null;
-        // `{"fn":"indexFeedSet","prefs","symbol","feed"}` (feed "automatic" for none) → `{"prefs"}` (the new prefs.json
-        // text, picks loaded) or `{"error"}`. `{"fn":"perpStats","symbol","demo"?}` (blocks) → get_perp_stats' answer,
-        // with "line" ("funding 0.0013%/1h · OI $1.24B"), or `{"error"}`.
         // A chart style row's change (style_ui.rs): {"row", "value"} → {"style"} or {"prefs"} to save.
         "styleEdit" => chartizer_core::style_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"]),
         // A typed date: {"text", "dayFirst"} → {"y", "m", "d", "minutes"} or null.
@@ -572,15 +565,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // makes a step and answers the whole view; "load" in it asks for `{"fn":"screenerRun","desk"}` in the background
         // (it blocks on the network), then `screenerDo` without an op. `{"fn":"screenerWords"}` → `{"words"}`.
         "screenerDo" | "screenerRun" | "screenerWords" => screener_call(v["fn"].as_str().unwrap_or(""), v),
-        "indexFeeds" => chartizer_data::index::info(v["symbol"].as_str().unwrap_or("")).unwrap_or(Value::Null),
-        "indexFeedSet" => match chartizer_data::index::set_choice(v["prefs"].as_str().unwrap_or("{}"), v["symbol"].as_str().unwrap_or(""), v["feed"].as_str()) {
-            Ok(t) => json!({"prefs": t}),
-            Err(e) => json!({"error": e}),
-        },
-        "perpStats" => {
-            let r = control::run(None, &json!({"command": "get_perp_stats", "args": {"symbol": v["symbol"]}, "state": {"demo": v["demo"]}}));
-            if r["ok"] == true { r["result"].clone() } else { json!({"error": r["error"]}) }
-        }
         // Ticker logos: which one (logoKind), the disk copy, fetch / re-check, keep (swift_data.rs; chartizer_data::logos).
         f if f.starts_with("logo") => swift_call::call(v),
         // The Mac and iOS apps (swift_call.rs; they call it through cz_swift_call).
@@ -773,6 +757,31 @@ pub(crate) fn panels_for(v: &serde_json::Value) -> serde_json::Value {
         "options": !matches!(chartizer_data::option_venue(sym), chartizer_core::option_chain::OptionVenue::None),
         "curve": chartizer_core::futures::CurveSpec::of(sym, now).is_some(),
     })
+}
+
+/// The futures curve window's view ("curveView").
+pub(crate) fn curve_call(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    use chartizer_core::curve_view;
+    use chartizer_core::futures::{CurveSpec, Now};
+    let sym = v["symbol"].as_str().unwrap_or("").trim();
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let spec = CurveSpec::of(sym, Now::new(t, chartizer_core::timezones::exchange_zone(sym)));
+    let cs = match &spec {
+        // The titles alone, while the contracts load.
+        _ if v["head"] == true => vec![],
+        Some(sp) if v["demo"] == true => curve_view::demo(sp, t),
+        Some(sp) => chartizer_data::curve(sp, v["again"] == true),
+        None => vec![],
+    };
+    let w = v["w"].as_f64().unwrap_or(860.0);
+    let overlays = curve_view::parse_overlays(v["overlays"].as_str().unwrap_or(chartizer_core::prefs::defaults::CURVE_OVERLAYS));
+    let hover = v["hover"].as_f64().and_then(|x| curve_view::index_at(cs.len(), w, x));
+    let mut r = curve_view::view(spec.as_ref(), &cs, &overlays, t, w, v["h"].as_f64().unwrap_or(300.0), v["dark"] == true, hover);
+    if spec.is_none() {
+        r["empty"] = json!(chartizer_core::words::w("curveNone"));
+    }
+    r
 }
 
 /// The Financials window's content: `{"fn":"finView","symbol","demo","cached", …}` with fin_view::page's query. "cached":

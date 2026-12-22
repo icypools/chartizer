@@ -32,11 +32,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private bool AIControlSaved()
-    {
-        try { return File.Exists(PrefsPath) && JsonNode.Parse(ReadUser(PrefsPath) ?? "null") is JsonObject p && (bool?)p["aiControl"] == true; }
-        catch (Exception) { return false; }
-    }
+    private static bool AIControlSaved() => (bool?)FilePref("aiControl") == true;
 
     /// <summary>At start: the server runs when the setting (or CHARTIZER_MCP) is on.</summary>
     private void InitControl()
@@ -47,12 +43,7 @@ public sealed partial class MainWindow
     /// <summary>The Settings switch: saved in prefs.json, then the server starts or stops.</summary>
     private void SetAIControl(bool on)
     {
-        JsonObject file;
-        try { file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new JsonObject(); }
-        catch (JsonException) { file = new JsonObject(); }
-        file["aiControl"] = on;
-        Directory.CreateDirectory(ConfigDir);
-        WriteUser(PrefsPath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        SetFilePref("aiControl", on);
         if (on) StartControl(); else StopControl();
     }
 
@@ -316,17 +307,10 @@ public sealed partial class MainWindow
         if (ch["portfolios"] is JsonValue p && p.TryGetValue<string>(out var pf))
             SavePortfolios(pf);
         // update_indicator's save_as_default / reset write the saved indicator defaults to prefs.json.
-        if (ch["prefsFile"] is JsonValue) { LoadStudyDefaults(); ApplyFlags(); }
-        if ((bool?)ch["prefs"] == true && Cmd(new { cmd = "prefs" }) is JsonObject prefs)
-        {
-            prefs.Remove("dark");
-            prefs.Remove("timeZoneTitle");
-            SetPref(prefs);
-            // prefs.json keys the shell reads itself (collapsed watchlist sections).
-            ShowWatchlist();
-            // add_timeframe / remove_timeframe and stars: the chips follow.
-            BuildIntervalChips();
-        }
+        if (ch["prefsFile"] is JsonValue) LoadStudyDefaults();
+        if ((bool?)ch["prefs"] == true) SavePrefs();
+        // Every window takes the file as it is now, and shows it.
+        if ((bool?)ch["prefs"] == true || ch["prefsFile"] is JsonValue) RereadPrefs();
         // set_preferences drawing_tools_folded: the strip is the shell's.
         if (ch["toolRailCollapsed"] is JsonValue tr && tr.TryGetValue<bool>(out var folded)) SetToolRailFolded(folded);
         if (ch["legendFolded"] is JsonValue legendFold && legendFold.TryGetValue<bool>(out var rowsFolded)) SetLegendFolded(rowsFolded);

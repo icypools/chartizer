@@ -27,7 +27,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 // The futures curve sheet (FuturesCurveView): summary tiles, overlay chips (1W / 1M / 3M / 1Y ago), the curve drawn
 // by the core (cz_call curveView; a tap shows a contract's numbers), and the contract table.
@@ -39,8 +38,8 @@ private fun curveColor(h: String) = Color(android.graphics.Color.parseColor(h))
 fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismiss: () -> Unit) {
     val symbol = remember(model.loading, model.version) { commandOn(model.handle, JSONObject().put("cmd", "layout").put("includeSymbol", true))?.optString("symbol") ?: "" }
     val scope = rememberCoroutineScope()
-    val file = remember { File(model.filesDir, "curve-overlays.txt") }
-    var overlays by remember { mutableStateOf(startOverlays ?: readUser(file)?.trim() ?: "1M") }
+    var again by remember { mutableStateOf(false) }
+    var overlays by remember { mutableStateOf(startOverlays ?: model.rawPref("curve.overlays") as? String ?: "") }
     var width by remember { mutableIntStateOf(0) }
     var hoverX by remember { mutableStateOf<Float?>(null) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
@@ -48,10 +47,11 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
         if (width == 0) return@LaunchedEffect
         v = Ci.io {
             val o = JSONObject().put("fn", "curveView").put("symbol", symbol).put("demo", demo).put("overlays", overlays)
-                .put("w", width).put("h", 260).put("dark", model.dark)
+                .put("w", width).put("h", 260).put("dark", model.dark).put("again", again)
             hoverX?.let { o.put("hover", it.toDouble()) }
             call(o)?.let { runCatching { JSONObject(it) }.getOrNull() }
         }
+        again = true
     }
     val density = LocalDensity.current.density
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -89,7 +89,8 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                     }
                     // Overlay chips that scroll sideways, as on the iPhone.
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(curveColor("#2962FF")); Text(" Today", fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+                        val today = m.getJSONObject("today")
+                        Dot(curveColor(today.getString("color"))); Text(" " + today.getString("title"), fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
                         val os = m.optJSONArray("overlays") ?: JSONArray()
                         for (i in 0 until os.length()) {
                             val o = os.getJSONObject(i)
@@ -99,11 +100,8 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                                 Modifier.background(if (on) col.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                                     .border(1.dp, if (on) col else Color.Transparent, RoundedCornerShape(50))
                                     .clickable {
-                                        val set = overlays.split(",").filter { it.isNotBlank() }.toMutableSet()
-                                        val id = o.getString("id")
-                                        if (on) set.remove(id) else set.add(id)
-                                        overlays = set.joinToString(",")
-                                        writeUser(file, overlays)
+                                        call(JSONObject().put("fn", "curveToggle").put("overlays", overlays).put("id", o.getString("id")))?.let { overlays = JSONObject(it).getString("overlays") }
+                                        model.setRawPref("curve.overlays", overlays)
                                     }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,

@@ -2,7 +2,7 @@
 //! their items and Delete do to a line, the volume, a profile or a pane (`layers`, `moveLayer`, `removeSeries`); the
 //! visual order is saved in prefs.json "chart.layers".
 
-use crate::{config_dir, settings, Shared, Ui};
+use crate::{settings, Shared, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
@@ -26,20 +26,9 @@ fn remove(state: &Shared, ui: &Rc<Ui>, key: &str) {
     crate::grid::sync_ui(state, ui);
 }
 
-/// Saves the visual order (prefs.json "chart.layers", removed when it is the shipped order, as the Mac does) and gives
-/// it to every chart of the grid.
+/// Saves the visual order (prefs.json "chart.layers") and gives it to every chart of the grid.
 fn save_layers(state: &Shared, layers: &Value) {
-    let p = config_dir().join("prefs.json");
-    let mut m = crate::user_read(&p).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
-    if layers.as_array().is_some_and(|a| !a.is_empty()) {
-        m.insert("chart.layers".into(), layers.clone());
-    } else {
-        m.remove("chart.layers");
-    }
-    let _ = std::fs::create_dir_all(config_dir());
-    crate::user_write(&p, chartizer_core::prefs::file_text(&m));
-    crate::undo::changed();
-    crate::prefs::apply_all(state, &json!({"chart.layers": layers}));
+    crate::prefs::set_file_prefs(state, &json!({"chart.layers": layers}));
 }
 
 /// The actions the chart's and the legend's menu items run (installed once on the window): "win.chart-menu" with

@@ -27,38 +27,46 @@ import java.io.File
 
 val ChartModel.prefsFile get() = File(filesDir, "prefs.json")
 
-/** Every chart (the grid's too) takes the same prefs. */
-fun ChartModel.applyPrefsAll(p: JSONObject) {
-    cells.forEach { commandOn(it, JSONObject().put("cmd", "applyPrefs").put("prefs", p)) }
+/** prefs.json's text now. */
+fun ChartModel.prefsText(): String = readUser(prefsFile) ?: ""
+
+/** Runs a prefs command on every chart (the grid's too). */
+private fun ChartModel.eachChart(cmd: JSONObject) {
+    cells.forEach { commandOn(it, cmd) }
     prefs = commandOn(handle, JSONObject().put("cmd", "prefs")) ?: prefs
     appearance = prefs.optString("appearance", "system")
+}
+
+/** Every chart (the grid's too) takes the same prefs. */
+fun ChartModel.applyPrefsAll(p: JSONObject) = eachChart(JSONObject().put("cmd", "applyPrefs").put("prefs", p))
+
+/** prefs.json as it is now, into every chart and what the app keeps of it: at start, after a sync or a reset. */
+fun ChartModel.rereadPrefs() {
+    eachChart(JSONObject().put("cmd", "readPrefs").put("text", prefsText()))
+    railFolded = rawPref("draw.railCollapsed") == true
+    legendFolded = rawPref("chart.legendFolded") == true
+    collapsed = (rawPref("watchlist.collapsed") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
+    loadFlags()
 }
 
 /** themes.json and prefs.json at start, then the `prefs` extra (a debug hook for CI screenshots; not saved).
  *  Debug hook: popup=theme-demo or theme-edit adds a sample custom theme and picks it (Themes.kt). */
 fun ChartModel.loadPrefs(extra: String?, popup: String? = null) {
     loadCustomThemes()
-    readUser(prefsFile)?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { applyPrefsAll(it) }
+    rereadPrefs()
     extra?.let { e -> runCatching { JSONObject(e) }.getOrNull()?.let { applyPrefsAll(it) } }
-    loadStudyDefaults()
     if (popup == "theme-demo" || popup == "theme-edit") customThemeDemo()
     applyPrefsAll(JSONObject())
-    loadCollapsed()
 }
 
-/** A prefs.json key the shell keeps itself (the core's session doesn't read it), e.g. "watchlist.collapsed". */
+/** A prefs.json key as the core reads it: the saved value, else the default (null for none). */
 fun ChartModel.rawPref(key: String): Any? =
-    readUser(prefsFile)?.let { runCatching { JSONObject(it) }.getOrNull() }?.opt(key)
+    call(JSONObject().put("fn", "prefsValues").put("prefs", prefsText()).put("keys", JSONArray().put(key)))
+        ?.let { JSONObject(it).opt(key) }?.takeUnless { it == JSONObject.NULL }
 
 fun ChartModel.setRailFolded(on: Boolean) {
     railFolded = on
     setRawPref("draw.railCollapsed", on)
-}
-
-fun ChartModel.loadCollapsed() {
-    railFolded = rawPref("draw.railCollapsed") == true
-    loadFlags()
-    collapsed = (rawPref("watchlist.collapsed") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet()
 }
 
 fun ChartModel.setCollapsed(next: Set<String>) {
@@ -72,13 +80,6 @@ fun ChartModel.toggleCollapsed(section: String) {
     setCollapsed((0 until a.length()).map { a.getString(it) }.toSet())
 }
 
-/** prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every chart; none
- *  when the file has no such key. At start and after a sync. */
-fun ChartModel.loadStudyDefaults() {
-    applyPrefsAll(JSONObject().put("indicator.defaults", (rawPref("indicator.defaults") as? JSONObject) ?: JSONObject.NULL)
-        .put("indicator.movingAverages", (rawPref("indicator.movingAverages") as? String) ?: JSONObject.NULL))
-}
-
 /** Writes the saved defaults a saveStudyDefault / resetStudy answer gives (none removes the key, as the Mac does) and
  *  gives them to every chart, so new indicators there start from them too. */
 fun ChartModel.setStudyDefaults(answer: String?) {
@@ -89,22 +90,22 @@ fun ChartModel.setStudyDefaults(answer: String?) {
 /** Writes the prefs.json keys a command's answer gives ("prefs": key → value, null removes the key) and gives them to
  *  every chart: the saved moving-average set of saveAveragesDefault / resetAverages. */
 fun ChartModel.setFilePrefs(prefs: JSONObject) {
-    prefs.keys().forEach { k -> setRawPref(k, prefs.opt(k).takeUnless { it == JSONObject.NULL }) }
+    writeKeys(prefs)
     applyPrefsAll(prefs)
 }
 
-/** Writes such a key (null removes it), keeping the rest of the file. */
-fun ChartModel.setRawPref(key: String, value: Any?) {
-    val file = readUser(prefsFile)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-    if (value == null) file.remove(key) else file.put(key, value)
-    writeUser(prefsFile, file.toString(2))
+/** Writes these keys over prefs.json (the core's prefsEdit; null removes one). */
+fun ChartModel.writeKeys(set: JSONObject) {
+    val r = call(JSONObject().put("fn", "prefsEdit").put("prefs", prefsText()).put("set", set)) ?: return
+    writeUser(prefsFile, JSONObject(r).getString("prefs"))
 }
+
+/** Writes one key (null removes it). */
+fun ChartModel.setRawPref(key: String, value: Any?) = writeKeys(JSONObject().put(key, value ?: JSONObject.NULL))
 
 fun ChartModel.setPref(change: JSONObject) {
     applyPrefsAll(change)
-    val file = readUser(prefsFile)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-    prefs.keys().forEach { k -> if (k != "dark" && k != "timeZoneTitle") file.put(k, prefs.get(k)) }
-    writeUser(prefsFile, file.toString(2))
+    writeKeys(prefs)
     refresh()
 }
 
@@ -160,16 +161,14 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
-                    model.cmd("resetPrefs")?.let { JSONObject(it) }?.let { p ->
-                        model.applyPrefsAll(p)
-                        // The prefs.json keys the app keeps itself go too (the core's list).
-                        p.optJSONObject("file")?.let { model.setFilePrefs(it) }
-                    }
-                    model.loadCollapsed()
-                    model.showWatchlist()
+                    // Out of prefs.json too, the keys the app reads itself among them (the core's list).
+                    model.cmd("resetPrefs")?.let { JSONObject(it).optJSONObject("file") }?.let { model.writeKeys(it) }
                     model.resetSync()
                     model.resetDataSources()
-                    model.setPref(JSONObject())
+                    model.rereadPrefs()
+                    model.showWatchlist()
+                    // The scale switches are chart settings.
+                    model.afterSettingsChange()
                     scope.launch { model.load(null, null, demo) }
                 }) { Text(q.optString("button"), color = MaterialTheme.colorScheme.error) }
             },
@@ -290,18 +289,15 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
 
 /** The flag colors and each flagged symbol's color, read from prefs.json: at start, after an edit or a sync. */
 fun ChartModel.loadFlags() {
-    val req = JSONObject().put("fn", "flags").put("prefs", readUser(prefsFile) ?: "{}")
+    val req = JSONObject().put("fn", "flags").put("prefs", prefsText())
     flagView = call(req)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 }
 
 /** One edit (flags.rs `edit`), saved; the core's message when it is refused. */
 fun ChartModel.flagEdit(op: JSONObject): String? {
-    val r = call(JSONObject().put("fn", "flagEdit").put("prefs", readUser(prefsFile) ?: "{}").put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    val r = call(JSONObject().put("fn", "flagEdit").put("prefs", prefsText()).put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
     val text = r?.optString("prefs")?.takeIf { it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: w("flagFailed")
     writeUser(prefsFile, text)
     loadFlags()
     return null
 }
-
-/** prefs.json as the screener reads it (Screener.kt): the saved screens are its "screener.screens". */
-fun ChartModel.screenPrefsText(): String = readUser(prefsFile) ?: "{}"

@@ -20,34 +20,21 @@ public sealed partial class MainWindow
     private Border? toolRailHost;
     private StackPanel? toolRail;
 
-    /// <summary>prefs.json "draw.railCollapsed": the strip folded to one button (the Mac's toolRailCollapsed).</summary>
-    private bool ToolRailFolded
-    {
-        get
-        {
-            try { return File.Exists(PrefsPath) && (bool?)JsonNode.Parse(ReadUser(PrefsPath) ?? "null")?["draw.railCollapsed"] == true; }
-            catch (System.Text.Json.JsonException) { return false; }
-        }
-    }
-
-    /// <summary>Folds the drawing-tools strip to one button, or shows it in full; kept in prefs.json (only when folded,
-    /// as the default is shown).</summary>
     /// <summary>The "More drawing tools" button and its tools (CI: the menu with the tool in use checked).</summary>
     private (Button Button, List<string> Names)? moreTools;
 
-    private void SetToolRailFolded(bool folded, bool save = true)
+    /// <summary>Folds the drawing-tools strip to one button in every window, or shows it in full, and remembers it
+    /// (prefs.json "draw.railCollapsed", the Mac's).</summary>
+    private static void SetToolRailFolded(bool folded)
     {
-        if (save)
-        {
-            JsonObject file;
-            try { file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new(); }
-            catch (System.Text.Json.JsonException) { file = new(); }
-            if (folded) file["draw.railCollapsed"] = true; else file.Remove("draw.railCollapsed");
-            Directory.CreateDirectory(ConfigDir);
-            WriteUser(PrefsPath, file.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-        }
+        SetFilePref("draw.railCollapsed", folded);
+        foreach (var w in OpenWindows) w.ShowToolRail();
+    }
+
+    private void ShowToolRail()
+    {
         if (toolRailHost == null || toolRail == null) return;
-        if (folded)
+        if ((bool?)FilePref("draw.railCollapsed") == true)
         {
             var open = new Button
             {
@@ -155,7 +142,7 @@ public sealed partial class MainWindow
         };
         ChartGrid.Children.Add(host);
         (toolRailHost, toolRail) = (host, bar);
-        if (ToolRailFolded) SetToolRailFolded(true, save: false);
+        ShowToolRail();
         Root.KeyDown += (_, e) =>
         {
             if (e.OriginalSource is TextBox or AutoSuggestBox) return;

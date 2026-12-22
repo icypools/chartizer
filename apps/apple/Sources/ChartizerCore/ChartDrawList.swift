@@ -148,7 +148,7 @@ final class CoreChart {
         var text = "{}"
         if k != key {
             key = k
-            if prefsText?.changes != pc { prefsText = (pc, LocalPrefs.shared.fileText() ?? "{}") }
+            if prefsText?.changes != pc { prefsText = (pc, LocalPrefs.shared.fileText()) }
             text = Self.stateText(i, prefs: prefsText?.text ?? "{}")
         }
         _ = text.withCString { (p: UnsafePointer<CChar>) -> Int32 in cz_mirror_state(handle, p) }

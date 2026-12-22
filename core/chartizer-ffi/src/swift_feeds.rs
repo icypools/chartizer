@@ -14,12 +14,36 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({}))
         }
         "feedMenu" => Ok(crate::feed_menu(v)),
-        // A perpetual's funding and open interest, or an index name's shown from one (blocks): `{"perp", "line": text | null}`.
+        "curveView" => Ok(crate::curve_call(v)),
+        "curveToggle" => Ok(json!({"overlays": chartizer_core::curve_view::toggled(st(&v["overlays"]), st(&v["id"]))})),
+        // Runs a source menu's item for a symbol ({prefs: prefs.json's text, symbol, id}): "feed:<market>" (crypto; empty:
+        // the default) and "indexFeed:<kind>" → {"prefs": the keys to save}, the charts to load again; "addRow:<symbol>"
+        // → {"listEdit"}.
+        "feedPick" => {
+            let (sym, text) = (st(&v["symbol"]), st(&v["prefs"]));
+            let (kind, arg) = st(&v["id"]).split_once(':').unwrap_or_default();
+            let next = match kind {
+                "feed" => Ok(("crypto.feeds", chartizer_core::crypto::set_feed_in_prefs(text, sym, Some(arg)))),
+                "indexFeed" => index::set_choice(text, sym, Some(arg).filter(|a| !a.is_empty())).map(|t| ("index.feeds", t)),
+                "addRow" => return Some(Ok(json!({"listEdit": {"op": "add", "symbol": arg}}))),
+                _ => return Some(Ok(json!({}))),
+            };
+            next.map(|(k, t)| json!({"prefs": {k: chartizer_core::prefs::parse_file(&t).and_then(|m| m.get(k).cloned())}}))
+        }
+        // The funding and open interest under a perpetual's chart: the symbol's own, the picked feed's or the one an index
+        // name is shown from (blocks): `{"perp", "line": text | null}`.
         "perpLine" => {
             let sym = st(&v["symbol"]);
-            let perp = index::perp_of(sym).unwrap_or(sym);
+            let picked = index::perp_of(sym).map(str::to_string).or_else(|| crypto::feed(sym));
+            let perp = picked.as_deref().unwrap_or(sym);
             let shown = symbols::is_perp(perp) || crypto::pair(perp).is_some_and(|p| p.perp);
-            Ok(json!({ "perp": shown, "line": shown.then(|| crypto::perp_stats(perp)).flatten().map(|s| index::perp_line(&s)) }))
+            let stats = || if v["demo"] == true {
+                let r = crate::control::run(None, &json!({"command": "get_perp_stats", "args": {"symbol": perp}, "state": {"demo": true}}));
+                Some(r["result"].clone())
+            } else {
+                crypto::perp_stats(perp)
+            };
+            Ok(json!({ "perp": shown, "line": shown.then(stats).flatten().map(|s| index::perp_line(&s)) }))
         }
         "validateList" => Ok(json!({
             "symbols": validate::SYMBOLS.iter().map(|(f, s)| json!([f, s])).collect::<Vec<_>>(),

@@ -49,16 +49,14 @@ impl Desk {
         let typing = matches!(op, "min" | "max" | "choice");
         let mut req = json!({"fn": "screenerDo", "desk": self.id, "op": op, "have": self.last.borrow()["tableKey"]});
         if !typing {
-            req["prefs"] = json!(crate::user_read(crate::config_dir().join("prefs.json")).unwrap_or_default());
+            req["prefs"] = json!(crate::prefs::text());
             req["lists"] = self.state.borrow().lists.watchlists.iter().map(|w| json!({"id": w.id, "name": w.name, "symbols": w.symbols})).collect();
         }
         if let (Some(r), Some(a)) = (req.as_object_mut(), args.as_object()) {
             r.extend(a.clone());
         }
         let r = chartizer_ffi::call(&req);
-        for (k, v) in r["prefs"].as_object().into_iter().flatten() {
-            crate::options::set_pref(k, Some(v.clone()).filter(|v| !v.is_null()));
-        }
+        crate::prefs::write_keys(&r["prefs"]);
         if r["listEdit"].is_object() {
             crate::lists::edit(&self.state, &self.ui, r["listEdit"].clone());
         }

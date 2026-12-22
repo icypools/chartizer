@@ -76,31 +76,19 @@ enum Feeds {
 }
 
 extension Store {
-    /// Picks a symbol's source: an exchange's market ("crypto.feeds") or an index name's kind ("index.feeds"), nil for
-    /// the default, and reloads everything showing it.
-    func setFeed(_ feed: String?, key: String, for symbol: String) {
-        var m = LocalPrefs.shared.stringMap(key)
-        m[symbol.uppercased()] = feed
-        LocalPrefs.shared.set(m.isEmpty ? nil : m, forKey: key)
-        feedsChanged()
-    }
-
     /// After a change of picks: the core has dropped the old source's bars; the charts load again.
     func feedsChanged() {
         feedVersion += 1
         Task { await reloadAll() }
     }
 
-    /// Runs a source menu item: "feed:<market>" (crypto), "indexFeed:<kind>", "addRow:<symbol>".
+    /// Runs a source menu item (the core's feedPick): saves the pick and loads the charts again, or adds the row.
     fileprivate func runSourceMenu(_ id: String, symbol: String) {
-        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
-        let arg = parts.count > 1 ? parts[1] : ""
-        switch parts.first {
-        case "feed": setFeed(arg.isEmpty ? nil : arg, key: "crypto.feeds", for: symbol)
-        case "indexFeed": setFeed(arg == "automatic" || arg.isEmpty ? nil : arg, key: "index.feeds", for: symbol)
-        case "addRow": addSymbol(arg)
-        default: break
-        }
+        let r = RustCore.call("feedPick", ["prefs": LocalPrefs.shared.fileText(), "symbol": symbol, "id": id]) ?? [:]
+        if let e = r["listEdit"] as? [String: Any] { applyListEdit(e) }
+        guard let p = r["prefs"] as? [String: Any] else { return }
+        for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
+        feedsChanged()
     }
 }
 

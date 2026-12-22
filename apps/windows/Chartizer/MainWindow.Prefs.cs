@@ -14,21 +14,34 @@ public sealed partial class MainWindow
 {
     private static string PrefsPath => System.IO.Path.Combine(ConfigDir, "prefs.json");
 
-    /// <summary>Every chart in the window takes the same prefs.</summary>
-    private void ApplyPrefsAll(JsonNode prefs)
+    /// <summary>prefs.json's text now.</summary>
+    private static string PrefsText() => ReadUser(PrefsPath) ?? "";
+
+    /// <summary>Runs a prefs command on every chart of the window.</summary>
+    private void EachChart(JsonObject cmd)
     {
+        var text = cmd.ToJsonString();
         lock (chartLock)
-            foreach (var h in cells) Native.Command(h, new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = prefs.DeepClone() }.ToJsonString());
+            foreach (var h in cells) Native.Command(h, text);
+    }
+
+    /// <summary>Every chart of every window takes the same prefs (there is one prefs.json).</summary>
+    private static void ApplyPrefsAll(JsonNode prefs)
+    {
+        foreach (var w in OpenWindows)
+        {
+            w.EachChart(new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = prefs.DeepClone() });
+            w.Canvas.Invalidate();
+        }
     }
 
     private void LoadPrefs()
     {
         // Custom themes first, so prefs naming one of them keep it.
         LoadThemes();
-        if (File.Exists(PrefsPath))
-            try { if (JsonNode.Parse(ReadUser(PrefsPath) ?? "null") is JsonObject p) ApplyPrefsAll(p); } catch (JsonException) { }
+        EachChart(new JsonObject { ["cmd"] = "readPrefs", ["text"] = PrefsText() });
         // Debug hook: CHARTIZER_PREFS, a prefs object applied at start (CI screenshots; not saved).
-        if (Environment.GetEnvironmentVariable("CHARTIZER_PREFS") is { Length: > 0 } j && JsonNode.Parse(j) is JsonObject d) ApplyPrefsAll(d);
+        if (Environment.GetEnvironmentVariable("CHARTIZER_PREFS") is { Length: > 0 } j && JsonNode.Parse(j) is JsonObject d) EachChart(new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = d });
         ThemeDemoHook();
         ApplyAppearance();
         WatchlistPrefsChanged();
@@ -53,22 +66,40 @@ public sealed partial class MainWindow
         };
     }
 
-    private void SavePrefs()
+    /// <summary>Saves the prefs the charts hold.</summary>
+    private void SavePrefs() => WriteKeys(Cmd(new { cmd = "prefs" })!.AsObject());
+
+    /// <summary>The saved default per indicator kind ("Save as My Default") and the saved averages into every chart, after
+    /// AI control changed the file.</summary>
+    private void LoadStudyDefaults() => ApplyPrefsAll(Call(new { fn = "prefsValues", prefs = PrefsText(), keys = new[] { "indicator.defaults", "indicator.movingAverages" } })!);
+
+    /// <summary>prefs.json was written by something else (a sync, a reset, AI control): every window takes it as it is now.</summary>
+    private void RereadPrefs()
     {
-        var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
-        var file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new JsonObject();
-        foreach (var (k, v) in prefs)
-            if (k is not ("dark" or "timeZoneTitle")) file[k] = v?.DeepClone();
-        Directory.CreateDirectory(ConfigDir);
-        WriteUser(PrefsPath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        var text = PrefsText();
+        foreach (var w in OpenWindows)
+        {
+            w.EachChart(new JsonObject { ["cmd"] = "readPrefs", ["text"] = text });
+            w.ShowWatchlist();
+            w.ShowToolRail();
+        }
+        ShowLegendFold();
+        ShowPrefs();
     }
 
-    /// <summary>prefs.json "indicator.defaults" (the saved default per indicator kind, "Save as My Default") into every
-    /// chart; none when the file has no such key. At start, after a sync and after AI control changed the file.</summary>
-    private void LoadStudyDefaults() => ApplyPrefsAll(new JsonObject
+    /// <summary>Every window drawn again with the prefs its charts hold.</summary>
+    private void ShowPrefs()
     {
-        ["indicator.defaults"] = FilePref("indicator.defaults"), ["indicator.movingAverages"] = FilePref("indicator.movingAverages"),
-    });
+        foreach (var w in OpenWindows)
+        {
+            w.ApplyAppearance();
+            lock (w.chartLock) foreach (var h in w.cells) Native.cz_chart_set_dark(h, w.IsDark ? 1 : 0);
+            if (w == this || w.IsMainWindow) w.WatchlistPrefsChanged();
+            w.BuildIntervalChips();
+            w.SyncScaleButtons();
+            w.Canvas.Invalidate();
+        }
+    }
 
     /// <summary>Writes the saved defaults a saveStudyDefault / resetStudy answer gives (null removes the key, as the Mac
     /// does) and gives them to every chart, so new indicators there start from them too.</summary>
@@ -79,26 +110,26 @@ public sealed partial class MainWindow
     /// them to every chart: the saved moving-average set of saveAveragesDefault / resetAverages.</summary>
     private void SetFilePrefs(JsonObject prefs)
     {
-        foreach (var (k, v) in prefs) SetFilePref(k, v?.DeepClone());
-        ApplyPrefsAll((JsonObject)prefs.DeepClone());
+        WriteKeys(prefs);
+        ApplyPrefsAll(prefs);
     }
 
-    /// <summary>A prefs.json key the shell keeps itself (not in the session's prefs), or null.</summary>
-    private static JsonNode? FilePref(string key)
+    /// <summary>A prefs.json key as the core reads it: the saved value, else the default.</summary>
+    private static JsonNode? FilePref(string key) => Call(new { fn = "prefsValues", prefs = PrefsText(), keys = new[] { key } })?[key]?.DeepClone();
+
+    /// <summary>Writes (or with null removes) one prefs.json key.</summary>
+    private static void SetFilePref(string key, JsonNode? value) => WriteKeys(new JsonObject { [key] = value });
+
+    /// <summary>Writes these keys over prefs.json (the core's prefsEdit; null removes one).</summary>
+    private static void WriteKeys(JsonObject set)
     {
-        try { return File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null")?[key]?.DeepClone() : null; }
-        catch (JsonException) { return null; }
+        if ((string?)Call(new JsonObject { ["fn"] = "prefsEdit", ["prefs"] = PrefsText(), ["set"] = set.DeepClone() })?["prefs"] is { } text) WritePrefs(text);
     }
 
-    /// <summary>Writes (or with null removes) a prefs.json key the shell keeps itself; the other keys stay.</summary>
-    private static void SetFilePref(string key, JsonNode? value)
+    private static void WritePrefs(string text)
     {
-        JsonObject file;
-        try { file = File.Exists(PrefsPath) ? JsonNode.Parse(ReadUser(PrefsPath) ?? "null") as JsonObject ?? new() : new(); }
-        catch (JsonException) { file = new(); }
-        if (value == null) file.Remove(key); else file[key] = value;
         Directory.CreateDirectory(ConfigDir);
-        WriteUser(PrefsPath, file.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        WriteUser(PrefsPath, text);
     }
 
     private void ApplyAppearance()
@@ -157,22 +188,7 @@ public sealed partial class MainWindow
     {
         ApplyPrefsAll(change);
         SavePrefs();
-        ApplyAppearance();
-        lock (chartLock) foreach (var h in cells) Native.cz_chart_set_dark(h, IsDark ? 1 : 0);
-        WatchlistPrefsChanged();
-        BuildIntervalChips();
-        SyncScaleButtons();
-        Canvas.Invalidate();
-        // The other windows take the same prefs (one prefs.json).
-        foreach (var w in OpenWindows.Where(w => w != this))
-        {
-            w.ApplyPrefsAll(change);
-            w.ApplyAppearance();
-            lock (w.chartLock) foreach (var h in w.cells) Native.cz_chart_set_dark(h, w.IsDark ? 1 : 0);
-            w.BuildIntervalChips();
-            w.SyncScaleButtons();
-            w.Canvas.Invalidate();
-        }
+        ShowPrefs();
     }
 
     private void MoreSettings_Click(object sender, RoutedEventArgs e) => _ = OpenPrefs();
@@ -312,15 +328,14 @@ public sealed partial class MainWindow
             };
             if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
             var reset = Cmd(new { cmd = "resetPrefs" })!;
+            // Out of prefs.json too, the keys the app reads itself among them (the core's list).
+            if (reset["file"] is JsonObject file) WriteKeys(file);
             SetAIControl(false);
             ResetSync();
             ResetDataSources();
-            ApplyPrefsAll(reset);
-            // The prefs.json keys the app keeps itself go too (the core's list).
-            if (reset["file"] is JsonObject file) SetFilePrefs((JsonObject)file.DeepClone());
-            SetPref(new JsonObject());
-            SetToolRailFolded(false, save: false);
-            ShowWatchlist();
+            RereadPrefs();
+            // The scale switches are chart settings.
+            SaveChartSettings();
             Load(null, null);
         }
     }

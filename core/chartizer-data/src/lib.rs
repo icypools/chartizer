@@ -1456,9 +1456,7 @@ fn keep_fresh<V>(m: &mut std::collections::HashMap<String, (f64, V)>, now: f64, 
 // MARK: - Futures curves
 
 /// One contract's year of daily closes, or None when Yahoo has nothing recent for it (expired or not yet listed).
-/// One futures contract's year of daily closes (CurveProvider.fetch): a Yahoo chart answer read as the Mac read it
-/// (times that aren't numbers dropped before pairing with the closes, a `meta` object required). None for an expired
-/// contract (nothing in the last 10 days) or no price.
+/// Times that aren't numbers are dropped before pairing with the closes; a `meta` object is required.
 pub fn parse_curve_contract(v: &Value, symbol: &str, month: f64, now: f64) -> Option<chartizer_core::curve_view::CurveContract> {
     let res = net::objects(&v["chart"]["result"])?.into_iter().next()?;
     let meta = res.get("meta")?.as_object()?;
@@ -1487,13 +1485,14 @@ pub fn curve_contract(symbol: &str, month: f64, now: f64) -> Option<chartizer_co
     parse_curve_contract(&v, symbol, month, now)
 }
 
-pub fn curve(spec: &chartizer_core::futures::CurveSpec) -> Vec<chartizer_core::curve_view::CurveContract> {
+/// A curve's contracts, kept five minutes; `again` takes what is loaded, however old (a redraw never waits for the network).
+pub fn curve(spec: &chartizer_core::futures::CurveSpec, again: bool) -> Vec<chartizer_core::curve_view::CurveContract> {
     use chartizer_core::curve_view::CurveContract;
     type Cache = Mutex<HashMap<&'static str, (std::time::Instant, Vec<CurveContract>)>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some((t, c)) = cache.lock().ok().and_then(|m| m.get(spec.root).cloned()) {
-        if t.elapsed() < Duration::from_secs(300) {
+        if again || t.elapsed() < Duration::from_secs(300) {
             return c;
         }
     }

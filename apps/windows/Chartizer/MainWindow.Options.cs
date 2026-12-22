@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     private static JsonNode? optionWords;
 
     /// <summary>The files the core reads the dialog's settings and the saved strategies from.</summary>
-    private static JsonObject OptionFiles() => new() { ["prefs"] = ReadUser(PrefsPath) ?? "", ["strategies"] = ReadUser(StrategiesPath) ?? "" };
+    private static JsonObject OptionFiles() => new() { ["prefs"] = PrefsText(), ["strategies"] = ReadUser(StrategiesPath) ?? "" };
 
     /// <summary>Opens the dialog on the chart's symbol (or another); `builder`: on the strategy AI control built.</summary>
     private async Task OpenOptions(string? preset = null, bool builder = false, string? forSymbol = null)
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             req["op"] = op;
             req["have"] = (string?)last["table"];
             if (Call(req) is not JsonObject r) return;
-            if (r["prefs"] is JsonObject prefs) foreach (var (k, v) in prefs) SetFilePref(k, v?.DeepClone());
+            if (r["prefs"] is JsonObject prefs) WriteKeys(prefs);
             if ((string?)r["strategies"] is { } text)
             {
                 Directory.CreateDirectory(ConfigDir);
