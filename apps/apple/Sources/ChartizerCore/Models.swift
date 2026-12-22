@@ -224,13 +224,8 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable {
         }
     }
     /// Clicks needed to place the drawing.
-    var clicks: Int {
-        switch self {
-        case .horizontalRay, .horizontalLine, .verticalLine: 1
-        case .parallelChannel: 3
-        default: 2
-        }
-    }
+    var clicks: Int { Self.clickTable[rawValue] ?? 2 }
+    private static let clickTable = (RustCore.call("toolClicks", [:]) as? [String: Int]) ?? [:]
 }
 
 struct Drawing: Codable, Identifiable, Hashable {

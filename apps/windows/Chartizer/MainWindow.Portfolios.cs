@@ -48,9 +48,9 @@ public sealed partial class MainWindow
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, Width = 220 };
         var editor = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 16, 8) };
         var newBtn = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
-        ToolTipService.SetToolTip(newBtn, "New portfolio");
-        var dupBtn = new Button { Content = "Duplicate" };
-        var delBtn = new Button { Content = "Delete" };
+        ToolTipService.SetToolTip(newBtn, W("newPortfolio"));
+        var dupBtn = new Button { Content = W("duplicate") };
+        var delBtn = new Button { Content = W("delete") };
         var errorText = new TextBlock { Foreground = HexBrush("#F23645"), TextWrapping = TextWrapping.Wrap, FontSize = 12 };
         var host = new Grid { Width = Math.Min(900, Root.ActualWidth - 120), Height = Math.Min(620, Root.ActualHeight - 200), ColumnSpacing = 16 };
         host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -61,7 +61,7 @@ public sealed partial class MainWindow
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         // New from a watchlist: its symbols, equally weighted (the core resolves the list).
         var fromBtn = new Button { Content = new FontIcon { Glyph = "\uE8FD", FontSize = 12 } };
-        ToolTipService.SetToolTip(fromBtn, "New portfolio from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap)");
+        ToolTipService.SetToolTip(fromBtn, W("newPortfolioHelp"));
         tools.Children.Add(newBtn); tools.Children.Add(fromBtn); tools.Children.Add(dupBtn); tools.Children.Add(delBtn);
         left.Children.Add(tools);
         Grid.SetRow(list, 1);
@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         var scroll = new ScrollViewer { Content = editor };
         Grid.SetColumn(scroll, 1);
         host.Children.Add(scroll);
-        var dlg = new ContentDialog { Title = "Portfolios", Content = host, PrimaryButtonText = "Chart", CloseButtonText = "Close", DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = W("portfolios"), Content = host, PrimaryButtonText = "Chart", CloseButtonText = W("close"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot };
         dlg.Resources["ContentDialogMaxWidth"] = 1000.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
         bool syncing = false;
@@ -79,7 +79,7 @@ public sealed partial class MainWindow
         {
             var v = Call(new JsonObject { ["fn"] = "portfolioView", ["file"] = file, ["id"] = id });
             editor.Children.Clear();
-            if (v == null || v["error"] != null) { editor.Children.Add(new TextBlock { Text = "No portfolios. Add one with +.", Foreground = Secondary }); return; }
+            if (v == null || v["error"] != null) { editor.Children.Add(new TextBlock { Text = W("portfoliosEmpty"), Foreground = Secondary }); return; }
             view = v;
             id = (string?)v["id"];
             syncing = true;
@@ -100,13 +100,13 @@ public sealed partial class MainWindow
             dlg.Title = (string?)v["name"];
             errorText.Text = error ?? "";
             editor.Children.Add(errorText);
-            editor.Children.Add(new TextBlock { Text = $"Charts as {(string?)v["symbol"]}  ·  geometric index {(string?)v["geoSymbol"]}", Foreground = Secondary, FontSize = 12 });
-            var name = new TextBox { Header = "Name", Text = (string?)v["name"] ?? "" };
+            editor.Children.Add(new TextBlock { Text = W("chartsAs", (string?)v["symbol"]) + "  ·  " + W("geoIndex", (string?)v["geoSymbol"]), Foreground = Secondary, FontSize = 12 });
+            var name = new TextBox { Header = W("name"), Text = (string?)v["name"] ?? "" };
             name.LostFocus += (_, _) => { if (name.Text != (string?)view["name"]) { Edit(new JsonObject { ["op"] = "rename", ["id"] = id, ["name"] = name.Text }); Render(); } };
             editor.Children.Add(name);
 
             var hh = new Grid();
-            hh.Children.Add(new TextBlock { Text = "Holdings", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
+            hh.Children.Add(new TextBlock { Text = W("holdings"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var add = new Button { Content = "Add", HorizontalAlignment = HorizontalAlignment.Right };
             add.Click += (_, _) => { Edit(new JsonObject { ["op"] = "addHolding", ["id"] = id }); Render(); };
             hh.Children.Add(add);
@@ -119,17 +119,17 @@ public sealed partial class MainWindow
                 var row = new Grid { ColumnSpacing = 8 };
                 foreach (var w in new[] { new GridLength(120), new GridLength(110), new GridLength(100), new GridLength(1, GridUnitType.Star), GridLength.Auto })
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
-                var s = new TextBox { Text = (string?)h["symbol"] ?? "", PlaceholderText = "Symbol" };
+                var s = new TextBox { Text = (string?)h["symbol"] ?? "", PlaceholderText = W("symbol") };
                 s.LostFocus += (_, _) => { if (s.Text != (string?)h["symbol"]) { Edit(new JsonObject { ["op"] = "setHolding", ["id"] = id, ["holding"] = idx, ["symbol"] = s.Text }); Render(); } };
                 var wt = new NumberBox { Value = (double?)h["weight"] ?? 0, Minimum = 0, Maximum = 1000, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1 };
                 wt.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue) && e.NewValue != e.OldValue) { Edit(new JsonObject { ["op"] = "setHolding", ["id"] = id, ["holding"] = idx, ["weight"] = e.NewValue }); Render(); } };
-                var side = new ComboBox { Items = { "Long", "Short" }, SelectedIndex = (bool?)h["short"] == true ? 1 : 0 };
+                var side = new ComboBox { Items = { W("sideLong"), W("sideShort") }, SelectedIndex = (bool?)h["short"] == true ? 1 : 0 };
                 side.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "setHolding", ["id"] = id, ["holding"] = idx, ["short"] = side.SelectedIndex == 1 }); Render(); };
                 var info = new List<string> { (string?)h["display"] ?? "" };
                 if ((string?)h["shown"] is { Length: > 0 } cur) info.Add(cur);
                 var desc = new TextBlock { Text = string.Join("  ·  ", info), Foreground = Secondary, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 var rm = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 } };
-                ToolTipService.SetToolTip(rm, "Remove this holding");
+                ToolTipService.SetToolTip(rm, W("removeHolding"));
                 rm.Click += (_, _) => { Edit(new JsonObject { ["op"] = "removeHolding", ["id"] = id, ["holding"] = idx }); Render(); };
                 var cells = new FrameworkElement[] { s, wt, side, desc, rm };
                 for (int c = 0; c < cells.Length; c++) { Grid.SetColumn(cells[c], c); row.Children.Add(cells[c]); }
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
             foreach (var p in v["problems"]!.AsArray())
                 editor.Children.Add(new TextBlock { Text = (string)p!, FontSize = 12, Foreground = HexBrush("#F23645"), TextWrapping = TextWrapping.Wrap });
 
-            editor.Children.Add(new TextBlock { Text = "Start and Rules", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+            editor.Children.Add(new TextBlock { Text = W("startAndRules"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
             var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
             rules.ColumnDefinitions.Add(new ColumnDefinition());
             rules.ColumnDefinitions.Add(new ColumnDefinition());
@@ -148,25 +148,26 @@ public sealed partial class MainWindow
             // The start is a calendar day (the core's startDay: a start at midnight UTC is that day in every zone),
             // shown at this machine's midnight so the picker doesn't move it to the day before west of UTC.
             var startDay = ((string?)v["startDay"] ?? "");
-            var start = new CalendarDatePicker { Header = "Start Date", HorizontalAlignment = HorizontalAlignment.Stretch };
+            var start = new CalendarDatePicker { Header = W("startDate"), HorizontalAlignment = HorizontalAlignment.Stretch };
             if (DateTime.TryParseExact(startDay, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var sd)) start.Date = new DateTimeOffset(sd);
             start.DateChanged += (_, e) => { if (e.NewDate is DateTimeOffset d && !syncing) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["start"] = d.ToString("yyyy-MM-dd") }); Render(); } };
-            var sv = new NumberBox { Header = "Starting Value", Value = (double?)v["startValue"] ?? 10000, Minimum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1000 };
+            var sv = new NumberBox { Header = W("startingValue"), Value = (double?)v["startValue"] ?? 10000, Minimum = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, SmallChange = 1000 };
             sv.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue) && e.NewValue != e.OldValue) { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["startValue"] = e.NewValue }); Render(); } };
             var opts = v["rebalanceOptions"]!.AsArray().Select(o => ((string)o!["value"]!, (string)o["title"]!)).ToList();
-            var reb = new ComboBox { Header = "Rebalance", HorizontalAlignment = HorizontalAlignment.Stretch };
+            var reb = new ComboBox { Header = W("rebalance"), HorizontalAlignment = HorizontalAlignment.Stretch };
             foreach (var o in opts) reb.Items.Add(o.Item2);
             reb.SelectedIndex = Math.Max(0, opts.FindIndex(o => o.Item1 == (string?)v["rebalance"]));
             reb.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["rebalance"] = opts[reb.SelectedIndex].Item1 }); Render(); };
             var curs = v["currencies"]!.AsArray().Select(c => (string)c!).ToList();
-            var bas = new ComboBox { Header = "Base Currency", HorizontalAlignment = HorizontalAlignment.Stretch };
+            var bas = new ComboBox { Header = W("baseCurrency"), HorizontalAlignment = HorizontalAlignment.Stretch };
             foreach (var c in curs) bas.Items.Add(c);
             bas.SelectedIndex = Math.Max(0, curs.IndexOf((string?)v["base"] ?? "USD"));
             bas.SelectionChanged += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["base"] = curs[bas.SelectedIndex] }); Render(); };
             var cells2 = new FrameworkElement[] { WithDatePresets(start), sv, reb, bas };
             for (int k = 0; k < 4; k++) { Grid.SetRow(cells2[k], k / 2); Grid.SetColumn(cells2[k], k % 2); rules.Children.Add(cells2[k]); }
             editor.Children.Add(rules);
-            var div = new ToggleSwitch { Header = "Reinvest dividends (paid into cash on the ex-date; shorts owe them)", IsOn = (bool?)v["dividends"] == true };
+            var div = new ToggleSwitch { Header = W("reinvest"), IsOn = (bool?)v["dividends"] == true };
+            ToolTipService.SetToolTip(div, W("reinvestHelp"));
             div.Toggled += (_, _) => { Edit(new JsonObject { ["op"] = "set", ["id"] = id, ["dividends"] = div.IsOn }); Render(); };
             editor.Children.Add(div);
 
@@ -198,7 +199,7 @@ public sealed partial class MainWindow
                 if ((string?)now["valueLine"] is string valueLine)
                 {
                     var vg = new Grid();
-                    vg.Children.Add(new TextBlock { Text = "Value", FontWeight = FontWeights.SemiBold });
+                    vg.Children.Add(new TextBlock { Text = W("portfolioValue"), FontWeight = FontWeights.SemiBold });
                     vg.Children.Add(new TextBlock { Text = valueLine, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Right });
                     editor.Children.Add(vg);
                 }
@@ -226,7 +227,7 @@ public sealed partial class MainWindow
             }
             catch (System.Text.Json.JsonException) { }
             // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
-            var sectors = new MenuFlyoutSubItem { Text = "Sector Baskets" };
+            var sectors = new MenuFlyoutSubItem { Text = W("sectorBaskets") };
             foreach (var b in (Call(new JsonObject { ["fn"] = "baskets" })?["baskets"] as JsonArray ?? new JsonArray()).Where(b => (bool?)b?["sector"] == true))
             {
                 var bid = (string?)b!["id"] ?? "";
@@ -251,8 +252,8 @@ public sealed partial class MainWindow
         {
             var fly = new Flyout();
             var p = new StackPanel { Spacing = 8 };
-            p.Children.Add(new TextBlock { Text = $"Delete “{(string?)view["name"]}”? Its chart and its row in the Portfolios list go with it.", TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
-            var yes = new Button { Content = "Delete", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            p.Children.Add(new TextBlock { Text = W("deleteNamed", (string?)view["name"]) + " " + W("portfolioDeleteText"), TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
+            var yes = new Button { Content = W("delete"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             yes.Click += (_, _) => { fly.Hide(); Edit(new JsonObject { ["op"] = "delete", ["id"] = id }); Render(); };
             p.Children.Add(yes);
             fly.Content = p;

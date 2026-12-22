@@ -167,9 +167,9 @@ struct IndicatorPicker: View {
                 }
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search indicators")
-        .navigationTitle("Indicators").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: W("searchIndicators"))
+        .navigationTitle(W("indicators")).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button(W("done")) { dismiss() } } }
     }
 
     /// A row on the phone: what's on the chart opens its settings and swipes away; the rest adds (or adds back).
@@ -183,15 +183,15 @@ struct IndicatorPicker: View {
                 MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
                     .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
             } label: { LabeledContent(label, value: detail) }
-            .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeBuiltin("ma") } } }
+            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.removeBuiltin("ma") } } }
         } else if id.hasPrefix("edit:"), let uid = UUID(uuidString: arg) {
             NavigationLink {
                 StudySettings(id: uid).frame(maxWidth: .infinity).navigationTitle(label).navigationBarTitleDisplayMode(.inline)
             } label: { LabeledContent(label, value: detail) }
-            .swipeActions { Button("Remove", role: .destructive) { removeAfterEditing { store.removeStudy(uid) } } }
+            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.removeStudy(uid) } } }
         } else if id.hasPrefix("remove:") {
             LabeledContent(label, value: detail)
-                .swipeActions { Button("Remove", role: .destructive) { store.removeBuiltin(arg) } }
+                .swipeActions { Button(W("remove"), role: .destructive) { store.removeBuiltin(arg) } }
         } else {
             Button { run(id) } label: {
                 HStack {
@@ -208,7 +208,7 @@ struct IndicatorPicker: View {
     #else
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Search indicators", text: $query).textFieldStyle(.roundedBorder)
+            TextField(W("searchIndicators"), text: $query).textFieldStyle(.roundedBorder)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in

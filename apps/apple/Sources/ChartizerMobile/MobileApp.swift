@@ -39,13 +39,13 @@ struct MobileRoot: View {
     var body: some View {
         TabView(selection: $tab) {
             WatchlistsTab(openChart: { tab = .chart })
-                .tabItem { Label("Watchlists", systemImage: "list.bullet") }.tag(MobileTab.watchlists)
+                .tabItem { Label(W("watchlists"), systemImage: "list.bullet") }.tag(MobileTab.watchlists)
             ChartTab(openSearch: { tab = .search })
-                .tabItem { Label("Chart", systemImage: "chart.xyaxis.line") }.tag(MobileTab.chart)
+                .tabItem { Label(W("chart"), systemImage: "chart.xyaxis.line") }.tag(MobileTab.chart)
             SearchTab(openChart: { tab = .chart })
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(MobileTab.search)
+                .tabItem { Label(W("search"), systemImage: "magnifyingglass") }.tag(MobileTab.search)
             MobileSettings()
-                .tabItem { Label("Settings", systemImage: "gearshape") }.tag(MobileTab.settings)
+                .tabItem { Label(W("settings"), systemImage: "gearshape") }.tag(MobileTab.settings)
         }
         .minimizingTabBarOnScroll()
         // The question a core menu's "confirm" item asks, from whichever tab's menu.
@@ -182,7 +182,7 @@ struct WatchlistsTab: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(store.currentList?.name ?? "Watchlist").font(.headline)
+                Text(store.currentList?.name ?? W("watchlist")).font(.headline)
                 Image(systemName: "chevron.down").font(.caption.weight(.semibold))
             }
             .foregroundStyle(.primary)
@@ -231,7 +231,7 @@ struct WatchlistsTab: View {
                 .padding(.horizontal, 6).padding(.vertical, 2))
             .swipeActions {
                 if store.currentList?.isPortfolios != true {
-                    Button(role: .destructive) { store.removeSymbol(sym) } label: { Label("Remove", systemImage: "trash") }
+                    Button(role: .destructive) { store.removeSymbol(sym) } label: { Label(W("remove"), systemImage: "trash") }
                 }
             }
             .contextMenu { rowMenu(sym) }
@@ -264,25 +264,25 @@ private struct ListAlerts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-        .alert("New Watchlist", isPresented: $newList) {
-            TextField("Name", text: $name)
-            Button("Create") { if !name.isEmpty { store.addList(name) } }
-            Button("Cancel", role: .cancel) {}
+        .alert(W("newWatchlist"), isPresented: $newList) {
+            TextField(W("name"), text: $name)
+            Button(W("create")) { if !name.isEmpty { store.addList(name) } }
+            Button(W("cancel"), role: .cancel) {}
     }
-    .alert("Rename Watchlist", isPresented: $renameList) {
-        TextField("Name", text: $name)
-        Button("Rename") { if !name.isEmpty, let id = store.currentList?.id { store.renameList(id, to: name) } }
-        Button("Cancel", role: .cancel) {}
+    .alert(W("renameWatchlist"), isPresented: $renameList) {
+        TextField(W("name"), text: $name)
+        Button(W("rename")) { if !name.isEmpty, let id = store.currentList?.id { store.renameList(id, to: name) } }
+        Button(W("cancel"), role: .cancel) {}
     }
-    .alert("Rename Section", isPresented: Binding(get: { renamingSection != nil }, set: { if !$0 { renamingSection = nil } })) {
-        TextField("Name", text: $name)
-        Button("Rename") { if let old = renamingSection, !name.isEmpty { store.editCurrentList { $0.renameSection(old, to: name) } } }
-        Button("Cancel", role: .cancel) {}
+    .alert(W("renameSection"), isPresented: Binding(get: { renamingSection != nil }, set: { if !$0 { renamingSection = nil } })) {
+        TextField(W("name"), text: $name)
+        Button(W("rename")) { if let old = renamingSection, !name.isEmpty { store.editCurrentList { $0.renameSection(old, to: name) } } }
+        Button(W("cancel"), role: .cancel) {}
     }
-    .alert("New Section", isPresented: $newSection) {
-        TextField("Name", text: $name)
+    .alert(W("newSection"), isPresented: $newSection) {
+        TextField(W("name"), text: $name)
         Button("Add") { let n = name, b = sectionBefore; if !n.isEmpty { store.editCurrentList { $0.addSection(n, before: b) } } }
-        Button("Cancel", role: .cancel) {}
+        Button(W("cancel"), role: .cancel) {}
     }
     }
 }
@@ -360,9 +360,9 @@ struct ChartTab: View {
                     if store.canUndo || store.canRedo {
                         HStack(spacing: 0) {
                             Button { store.undoUserChange() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 34, height: 34) }
-                                .disabled(!store.canUndo).accessibilityLabel("Undo")
+                                .disabled(!store.canUndo).accessibilityLabel(W("undo"))
                             Button { store.redoUserChange() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 34, height: 34) }
-                                .disabled(!store.canRedo).accessibilityLabel("Redo")
+                                .disabled(!store.canRedo).accessibilityLabel(W("redo"))
                         }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.plain)
@@ -379,7 +379,7 @@ struct ChartTab: View {
                     .buttonStyle(.plain)
                     .glassCapsule(interactive: true)
                     .padding(.trailing, 10).padding(.bottom, 6)
-                    .accessibilityLabel(drawing ? "Hide drawing tools" : "Drawing tools")
+                    .accessibilityLabel(drawing ? W("hideDrawingTools") : W("drawingTools"))
                 }
                 Divider()
                 ChartGridView(windowID: Store.mainWindowID)
@@ -427,7 +427,7 @@ struct ChartTab: View {
                             // Debug-only entries (CHARTIZER_SHEET=ma|study): the Indicators sheet's pages, opened directly.
                             case .ma:
                                 MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
-                                    .navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
+                                    .navigationTitle(W("movingAverages")).navigationBarTitleDisplayMode(.inline)
                             case .study:
                                 if let st = store.studies.first {
                                     StudySettings(id: st.id).frame(maxWidth: .infinity)
@@ -442,14 +442,14 @@ struct ChartTab: View {
                 // iPad: the chain, statements and curve need the room of a page sheet, not a narrow form.
                 .modifier(PageSheetSizing())
             }
-            .alert(layoutName?.rename == nil ? "Save Layout As" : "Rename Layout",
+            .alert(layoutName?.rename == nil ? W("saveLayoutAs") : W("renameLayout"),
                    isPresented: Binding(get: { layoutName != nil }, set: { if !$0 { layoutName = nil } })) {
-                TextField("Layout name", text: $nameText)
-                Button("Save") {
+                TextField(W("layoutName"), text: $nameText)
+                Button(W("save")) {
                     let n = nameText.trimmingCharacters(in: .whitespaces)
                     if !n.isEmpty { if let id = layoutName?.rename { store.renameLayout(id, to: n) } else { store.saveLayoutAs(n) } }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(W("cancel"), role: .cancel) {}
             }
             .onChange(of: store.panelRequest) { _, r in
                 if let r { sheet = MobileSheet(rawValue: r.name) }
@@ -512,14 +512,14 @@ struct ChartTab: View {
                 Button { sheet = .financials } label: { Image(systemName: "doc.text.magnifyingglass") }
             }
             if Portfolio.isPortfolio(sym) {
-                Button { sheet = .portfolio } label: { Image(systemName: "briefcase") }.accessibilityLabel("Portfolio")
+                Button { sheet = .portfolio } label: { Image(systemName: "briefcase") }.accessibilityLabel(W("portfolio"))
             }
             Menu {
                 UndoRedoItems()
                 // The core's phone chart menu (menus.rs `phone_chart`), as on Android; the panels are the buttons
                 // beside it, the crypto Data Source this phone's own list.
                 CoreMenuItems(items: chartMenuItems(sym), custom: ["dataSource": AnyView(
-                    Menu { CryptoFeedItems(symbol: sym) } label: { Label("Data Source", systemImage: "antenna.radiowaves.left.and.right") })]) { runChartMenu($0) }
+                    Menu { CryptoFeedItems(symbol: sym) } label: { Label(W("dataSource"), systemImage: "antenna.radiowaves.left.and.right") })]) { runChartMenu($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel("Chart menu")
             }
@@ -636,7 +636,7 @@ struct SearchTab: View {
                         Label("Pick a symbol to compare with \(SymbolMap.display(store.selectedSymbol ?? ""))", systemImage: "plus.forwardslash.minus")
                             .font(.subheadline)
                         Spacer()
-                        Button("Cancel") { store.searchForCompare = false }.buttonStyle(.borderless)
+                        Button(W("cancel")) { store.searchForCompare = false }.buttonStyle(.borderless)
                     }
                     .listRowBackground(Color.accentColor.opacity(0.1))
                 }
@@ -669,11 +669,11 @@ struct SearchTab: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            Button { store.searchForCompare = false; open(h.symbol) } label: { Label("Open Chart", systemImage: "chart.xyaxis.line") }
+                            Button { store.searchForCompare = false; open(h.symbol) } label: { Label(W("openChart"), systemImage: "chart.xyaxis.line") }
                             Button { compare(h.symbol) } label: { Label("Compare with Current Chart", systemImage: "plus.forwardslash.minus") }
                         }
                         .swipeActions(edge: .leading) {
-                            Button { compare(h.symbol) } label: { Label("Compare", systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
+                            Button { compare(h.symbol) } label: { Label(W("compare"), systemImage: "plus.forwardslash.minus") }.tint(.accentColor)
                         }
                         // Same buttons as on the Mac: + (watchlist, section, other list) and compare (the chart's compare icon).
                         SearchHitButtons(symbol: h.symbol, onCompare: { compare($0) })
@@ -682,7 +682,7 @@ struct SearchTab: View {
                 }
             }
             .listStyle(.plain)
-            .navigationTitle("Search")
+            .navigationTitle(W("search"))
             // Debug: CHARTIZER_QUERY=<text> fills the search field for screenshots.
             .onAppear { if text.isEmpty, let q = ProcessInfo.processInfo.environment["CHARTIZER_QUERY"] { text = q.uppercased() } }
             .searchable(text: Binding(get: { text }, set: { text = $0.uppercased() }),
@@ -747,13 +747,13 @@ struct MobileSettings: View {
                     }
                 }
                 Section {
-                    Button("Reset to Defaults…", role: .destructive) { confirmReset = true }
+                    Button(W("resetToDefaultsMore"), role: .destructive) { confirmReset = true }
                 } footer: {
                     Text("Settings, watchlists and layouts are saved on this device. AI control (MCP) is in the Mac app only.")
                 }
             }
             .id(resets)
-            .navigationTitle("Settings")
+            .navigationTitle(W("settings"))
             .navigationDestination(for: SettingsSection.self) { s in
                 Form { SettingsSectionContent(section: s) }
                     .keyboardDoneButton()
@@ -780,8 +780,8 @@ struct UndoRedoItems: View {
     var body: some View {
         if store.canUndo || store.canRedo {
             ControlGroup {
-                Button { store.undoUserChange() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(!store.canUndo)
-                Button { store.redoUserChange() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }.disabled(!store.canRedo)
+                Button { store.undoUserChange() } label: { Label(W("undo"), systemImage: "arrow.uturn.backward") }.disabled(!store.canUndo)
+                Button { store.redoUserChange() } label: { Label(W("redo"), systemImage: "arrow.uturn.forward") }.disabled(!store.canRedo)
             }
         }
     }
@@ -816,12 +816,12 @@ struct MobileDrawingBar: View {
                         Image(systemName: store.locked ? "lock.fill" : "lock.open").frame(width: 36, height: 34)
                             .foregroundStyle(store.locked ? Color.accentColor : .primary)
                     }
-                    .accessibilityLabel(store.locked ? "Unlock chart" : "Lock chart in place")
+                    .accessibilityLabel(store.locked ? W("unlockChart") : W("lockChart"))
                     Button(role: .destructive) { if let s = store.selectedSymbol { store.drawings[s] = [] } } label: {
                         Image(systemName: "trash").frame(width: 36, height: 34)
                     }
                     .disabled((store.selectedSymbol.flatMap { store.drawings[$0] } ?? []).isEmpty)
-                    .accessibilityLabel("Remove all drawings on this symbol")
+                    .accessibilityLabel(W("removeDrawings"))
                     Button { store.activeTool = nil; close() } label: {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 36, height: 34)
                     }

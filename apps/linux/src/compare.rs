@@ -26,7 +26,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         let dot = gtk::Label::new(None);
         dot.set_markup(&format!("<span foreground=\"{color}\">●</span>"));
         let label = gtk::Label::builder().label(format!("{name}  {change}")).css_classes(["numeric"]).hexpand(true).xalign(0.0).build();
-        let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(format!("Remove {name}")).css_classes(["flat", "circular"]).build();
+        let remove = gtk::Button::builder().icon_name("window-close-symbolic").tooltip_text(chartizer_core::words::named("removeNamed", &name)).css_classes(["flat", "circular"]).build();
         {
             let (state, ui) = (state.clone(), ui.clone());
             remove.connect_clicked(move |_| {
@@ -74,7 +74,7 @@ pub fn fetch(state: &Shared, ui: &Rc<Ui>) {
                     }
                     ui.toast.add_toast(crate::toast(&format!("{}: {e}", chartizer_core::symbols::display(&sym))));
                 }
-                Ok(Ok(_)) if state.borrow().s.interval == interval => state.borrow_mut().s.set_compare_error(&sym, "No data"),
+                Ok(Ok(_)) if state.borrow().s.interval == interval => state.borrow_mut().s.set_compare_error(&sym, crate::w("noData")),
                 _ => {}
             }
             refresh(&state, &ui);
@@ -97,9 +97,9 @@ pub fn add(state: &Shared, ui: &Rc<Ui>, sym: &str) -> bool {
 
 /// The header's Compare button: a field for a symbol or formula, and the compares with remove buttons.
 pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
-    let entry = gtk::Entry::builder().placeholder_text("Symbol or formula, e.g. QQQ or AAPL/MSFT").width_chars(30).build();
-    let hint = gtk::Label::builder().label("Drawn in % from the first visible bar. Formulas take + − × ÷ and parentheses.").wrap(true).max_width_chars(36).xalign(0.0).css_classes(["dim-label", "caption"]).build();
-    let clear = gtk::Button::builder().label("Remove All").css_classes(["flat"]).halign(gtk::Align::End).build();
+    let entry = gtk::Entry::builder().placeholder_text(crate::w("comparePrompt")).width_chars(30).build();
+    let hint = gtk::Label::builder().label(crate::w("compareAbout")).wrap(true).max_width_chars(36).xalign(0.0).css_classes(["dim-label", "caption"]).build();
+    let clear = gtk::Button::builder().label(crate::w("removeAll")).css_classes(["flat"]).halign(gtk::Align::End).build();
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     body.append(&entry);
     body.append(&hint);
@@ -127,5 +127,5 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
             ui.area.queue_draw();
         });
     }
-    gtk::MenuButton::builder().icon_name("list-add-symbolic").popover(&pop).tooltip_text("Compare with other symbols or formulas (Ctrl+Shift+K)").build()
+    gtk::MenuButton::builder().icon_name("list-add-symbolic").popover(&pop).tooltip_text(crate::w("compareHelp")).build()
 }

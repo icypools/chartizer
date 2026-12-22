@@ -26,7 +26,7 @@ import org.json.JSONObject
 // Arrange all, front to back). The hit test and the order are the core's (seriesAt, paneAt, layers, moveLayer).
 
 /** The four moves, in the Mac's words. */
-val layerMoves = listOf("front" to "Bring to Front", "forward" to "Bring Forward", "backward" to "Send Backward", "back" to "Send to Back")
+val layerMoves = listOf("front" to w("bringToFront"), "forward" to w("bringForward"), "backward" to w("sendBackward"), "back" to w("sendToBack"))
 
 fun ChartModel.layers(): JSONObject = cmd("layers")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 
@@ -44,16 +44,7 @@ fun ChartModel.selectSeries(key: String?) {
 }
 
 /** The name the legend gives it: "8 MAs", "VWAP Session", "Compare MSFT", "Volume", an indicator's name. */
-fun ChartModel.seriesTitle(key: String): String {
-    val items = layers().optJSONArray("items") ?: JSONArray()
-    for (i in 0 until items.length()) items.getJSONObject(i).let { if (it.optString("key") == key) return it.optString("title") }
-    if (key.startsWith("st:")) {
-        val st = cmd("studies")?.let { runCatching { JSONArray(it) }.getOrNull() } ?: JSONArray()
-        for (i in 0 until st.length()) st.getJSONObject(i).let { if (it.optString("id") == key.removePrefix("st:")) return it.optString("kind") }
-    }
-    if (key.startsWith("ma:")) return "Moving average"
-    return key.removePrefix("cmp:")
-}
+fun ChartModel.seriesTitle(key: String): String = cmd("seriesTitle", "key" to key)?.let { JSONObject(it).optString("title") } ?: key
 
 /** Removes it (the volume and the moving averages are indicators: removed too), saving the chart and, when it was
  *  hidden, prefs.json. */
@@ -127,16 +118,16 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
             TextButton(onClick = { model.removeSeries(key) }) {
                 Icon(Icons.Filled.Delete, null)
                 Spacer(Modifier.width(4.dp))
-                Text("Remove")
+                Text(w("remove"))
             }
             Box {
-                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     val items = remember(key, model.version, more) { model.legendMenu(key) }
                     CoreMenuItems(items, close = { more = false }, run = { id -> model.runLegendMenu(key, id, onSettings) })
                 }
             }
-            IconButton(onClick = { model.selectSeries(null) }) { Icon(Icons.Filled.Close, "Deselect") }
+            IconButton(onClick = { model.selectSeries(null) }) { Icon(Icons.Filled.Close, w("deselect")) }
         }
     }
 }
@@ -168,9 +159,9 @@ fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
     val marked = model.selectedSeries?.let { if (it.startsWith("ma:")) "ma" else it }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-        dismissButton = { if (l.optBoolean("custom")) TextButton(onClick = { model.moveLayer(null, null); tick++ }) { Text("Reset Order") } },
-        title = { Text("Arrange All (Front to Back)") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(w("done")) } },
+        dismissButton = { if (l.optBoolean("custom")) TextButton(onClick = { model.moveLayer(null, null); tick++ }) { Text(w("resetOrder")) } },
+        title = { Text(w("arrangeAll")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (i in 0 until items.length()) {

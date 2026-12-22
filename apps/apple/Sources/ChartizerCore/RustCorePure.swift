@@ -263,6 +263,8 @@ extension RustCore {
 
     static func zoneValid(_ setting: String) -> Bool? { r("tzValid", ["setting": setting]) as? Bool }
     static func offsetLabel(seconds: Int) -> String? { string("tzOffset", ["secs": seconds]) }
+    static func zoneAbbr(_ id: String, at d: Date) -> String? { string("tzAbbr", ["id": id, "t": hex(d.timeIntervalSince1970)]) }
+    static func zoneSearch(_ query: String) -> [String] { r("tzSearch", ["query": query]) as? [String] ?? [] }
     static func city(_ id: String) -> String? { string("tzCity", ["id": id]) }
     static func zoneTitle(_ setting: String, zone: String, seconds: Int) -> String? {
         string("tzTitle", ["setting": setting, "zone": zone, "secs": seconds])
@@ -526,6 +528,8 @@ extension RustCore {
 
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.
 func W(_ key: String) -> String { SharedWords.table[key] ?? "" }
+/// A text with a name in it.
+func W(_ key: String, _ name: String) -> String { W(key).replacingOccurrences(of: "{name}", with: name) }
 
 private enum SharedWords {
     static let table = RustCore.call("words", ["platform": Platform.isMac ? "mac" : "ios"]) as? [String: String] ?? [:]

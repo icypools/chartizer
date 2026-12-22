@@ -37,7 +37,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
     val colors = colorsOf(model.flagView)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Flag Colors") },
+        title = { Text(w("flagColors")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 colors.forEach { c ->
@@ -46,20 +46,20 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                         Text(c.optString("name"), Modifier.weight(1f))
                         if (c.optBoolean("custom")) {
                             IconButton(onClick = { error = model.flagEdit(JSONObject().put("op", "removeColor").put("color", c.optString("id"))) }) {
-                                Icon(Icons.Filled.Delete, contentDescription = "Remove ${c.optString("name")} and its flags")
+                                Icon(Icons.Filled.Delete, contentDescription = w("removeFlagNamed", c.optString("name")))
                             }
                         }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(16.dp).background(runCatching { hexColor(hex) }.getOrDefault(Color.Gray), CircleShape))
-                    OutlinedTextField(hex, { hex = it }, label = { Text("New color (#RRGGBB)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(hex, { hex = it }, label = { Text(w("newColorHex")) }, singleLine = true, modifier = Modifier.weight(1f))
                     TextButton(onClick = { error = model.flagEdit(JSONObject().put("op", "addColor").put("color", hex)) }) { Text("Add") }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(w("done")) } },
         dismissButton = {
             TextButton(
                 enabled = colors.any { it.optBoolean("custom") },
@@ -67,7 +67,7 @@ fun FlagColorsDialog(model: ChartModel, onDismiss: () -> Unit) {
                     colors.filter { it.optBoolean("custom") }.forEach { model.flagEdit(JSONObject().put("op", "removeColor").put("color", it.optString("id"))) }
                     error = null
                 },
-            ) { Text("Reset to Defaults") }
+            ) { Text(w("resetToDefaults")) }
         },
     )
 }

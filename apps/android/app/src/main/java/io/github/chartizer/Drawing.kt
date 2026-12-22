@@ -125,7 +125,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
     // Folded to one button (the Mac's ToolRail; prefs.json "draw.railCollapsed").
     if (model.railFolded) {
         Surface(modifier, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
-            IconButton(onClick = { model.setRailFolded(false) }) { Icon(Icons.Filled.Draw, "Show drawing tools") }
+            IconButton(onClick = { model.setRailFolded(false) }) { Icon(Icons.Filled.Draw, w("showDrawingTools")) }
         }
         return
     }
@@ -133,11 +133,11 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
         // Scrolls when the chart is shorter than the strip (a phone held upright), so remove-all stays reachable.
         Column(Modifier.verticalScroll(rememberScrollState()).padding(2.dp)) {
             IconButton(onClick = { model.setRailFolded(true) }, modifier = Modifier.height(28.dp)) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Hide drawing tools", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("hideDrawingTools"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).
             val noTool = !ds.has("tool") || ds.isNull("tool")
-            IconToggleButton(checked = noTool, onCheckedChange = { setTool(null) }) { Icon(glyph(CURSOR_GLYPH), "Cursor") }
+            IconToggleButton(checked = noTool, onCheckedChange = { setTool(null) }) { Icon(glyph(CURSOR_GLYPH), w("cursor")) }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
             for (i in 0 until tools.length()) {
                 val t = tools.getJSONObject(i)
@@ -148,7 +148,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 }
             }
             Box {
-                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, "More drawing tools") }
+                IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, w("moreDrawingTools")) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     for (i in 0 until tools.length()) {
                         val t = tools.getJSONObject(i)
@@ -161,22 +161,22 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
             }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
             IconToggleButton(checked = ds.optBoolean("magnet"), onCheckedChange = { model.cmd("magnet", "on" to it); model.afterSettingsChange() }) {
-                Icon(glyph(magnetIcon), "Magnet")
+                Icon(glyph(magnetIcon), w("magnet"))
             }
             // Lock chart in place: no moving, zooming or drawing by touch until unlocked (the core refuses the gestures).
             val locked = ds.optBoolean("locked")
             IconToggleButton(checked = locked, onCheckedChange = { model.cmd("lock", "on" to it); model.afterSettingsChange() }) {
-                Icon(Icons.Filled.Lock, if (locked) "Unlock chart" else "Lock chart in place",
+                Icon(Icons.Filled.Lock, if (locked) w("unlockChart") else w("lockChart"),
                     tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
             }
             if (!ds.isNull("selected") && ds.has("selected")) {
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     ColorChoicePublic(ds.optString("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
                 }
-                IconButton(onClick = { model.cmd("deleteSelected"); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, "Delete Drawing") }
+                IconButton(onClick = { model.cmd("deleteSelected"); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
             IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }) {
-                Icon(Icons.Filled.DeleteSweep, "Remove all drawings on this symbol", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Filled.DeleteSweep, w("removeDrawings"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

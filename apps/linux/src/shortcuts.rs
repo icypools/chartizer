@@ -2,10 +2,11 @@
 
 use gtk::prelude::*;
 
+/// Group, then each shortcut's accelerator and what it does (keys of words.rs).
 const GROUPS: &[(&str, &[(&str, &str)])] = &[
-    ("General", &[("<Control>n", "New Window"), ("<Control>t", "New Tab"), ("<Control>z", "Undo"), ("<Control><Shift>z", "Redo"), ("<Control>comma", "Settings"), ("<Control>question", "Keyboard shortcuts")]),
-    ("Chart", &[("<Control>k", "Symbol search (or start typing on the chart)"), ("<Control><Shift>k", "Compare symbol"), ("<Control>slash", "Indicators"), ("<Control>s", "Save the layout"), ("Escape", "Stop drawing, clear the selection"), ("Delete", "Delete the selected drawing or series")]),
-    ("Panels", &[("<Control>e", "Financials"), ("<Control>o", "Options")]),
+    ("general", &[("<Control>n", "newWindow"), ("<Control>t", "newTab"), ("<Control>z", "undo"), ("<Control><Shift>z", "redo"), ("<Control>comma", "settings"), ("<Control>question", "keyboardShortcuts")]),
+    ("chart", &[("<Control>k", "searchKey"), ("<Control><Shift>k", "compareSymbol"), ("<Control>slash", "indicators"), ("<Control>s", "saveTheLayout"), ("Escape", "stopDrawing"), ("Delete", "deleteSelected")]),
+    ("panels", &[("<Control>e", "financials"), ("<Control>o", "options")]),
 ];
 
 fn esc(s: &str) -> String {
@@ -15,9 +16,9 @@ fn esc(s: &str) -> String {
 pub fn window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
     let mut xml = String::from(r#"<interface><object class="GtkShortcutsWindow" id="w"><property name="modal">1</property><child><object class="GtkShortcutsSection"><property name="section-name">main</property>"#);
     for (title, items) in GROUPS {
-        xml.push_str(&format!(r#"<child><object class="GtkShortcutsGroup"><property name="title">{}</property>"#, esc(title)));
+        xml.push_str(&format!(r#"<child><object class="GtkShortcutsGroup"><property name="title">{}</property>"#, esc(crate::w(title))));
         for (accel, label) in *items {
-            xml.push_str(&format!(r#"<child><object class="GtkShortcutsShortcut"><property name="accelerator">{}</property><property name="title">{}</property></object></child>"#, esc(accel), esc(label)));
+            xml.push_str(&format!(r#"<child><object class="GtkShortcutsShortcut"><property name="accelerator">{}</property><property name="title">{}</property></object></child>"#, esc(accel), esc(crate::w(label))));
         }
         xml.push_str("</object></child>");
     }

@@ -47,16 +47,16 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
     fun submit() { if (model.addCompare(text, demo, scope)) text = "" else bad = text.isNotBlank() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Compare") },
+        title = { Text(w("compare")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = text, onValueChange = { text = it; bad = false }, singleLine = true, isError = bad,
-                    label = { Text("Symbol or Formula") }, placeholder = { Text("QQQ or AAPL/MSFT") },
+                    label = { Text(w("symbolOrFormula")) }, placeholder = { Text(w("comparePrompt")) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Drawn in % from the first visible bar. Formulas take + − × ÷ and parentheses.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(w("compareAbout"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val list = model.compares.optJSONArray("compares")
                 if (list != null) for (i in 0 until list.length()) {
                     val c = list.getJSONObject(i)
@@ -66,7 +66,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
                         headlineContent = { Text(c.optString("display"), fontWeight = FontWeight.SemiBold) },
                         supportingContent = { Text(changeText(c)) },
                         trailingContent = {
-                            IconButton(onClick = { model.cmd("removeCompare", "symbol" to c.getString("symbol")); model.afterSettingsChange() }) { Icon(Icons.Filled.Close, "Remove") }
+                            IconButton(onClick = { model.cmd("removeCompare", "symbol" to c.getString("symbol")); model.afterSettingsChange() }) { Icon(Icons.Filled.Close, w("remove")) }
                         },
                     )
                 }
@@ -74,7 +74,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { submit() }) { Text("Add") } },
         dismissButton = {
-            TextButton(onClick = { model.cmd("clearCompares"); model.afterSettingsChange() }) { Text("Remove All") }
+            TextButton(onClick = { model.cmd("clearCompares"); model.afterSettingsChange() }) { Text(w("removeAll")) }
         },
     )
 }

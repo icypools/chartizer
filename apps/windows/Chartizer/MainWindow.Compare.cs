@@ -15,7 +15,7 @@ public sealed partial class MainWindow
 
     private void BuildCompare()
     {
-        var box = new TextBox { PlaceholderText = "Symbol or formula, e.g. QQQ or AAPL/MSFT", Width = 300 };
+        var box = new TextBox { PlaceholderText = W("comparePrompt"), Width = 300 };
         box.KeyDown += (_, e) =>
         {
             if (e.Key != Windows.System.VirtualKey.Enter) return;
@@ -24,12 +24,12 @@ public sealed partial class MainWindow
         };
         var add = new Button { Content = "Add", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         add.Click += (_, _) => { if (AddCompare(box.Text)) box.Text = ""; };
-        var clear = new HyperlinkButton { Content = "Remove All", HorizontalAlignment = HorizontalAlignment.Right };
+        var clear = new HyperlinkButton { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
         clear.Click += (_, _) => { Cmd(new { cmd = "clearCompares" }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, add } };
         var hint = new TextBlock
         {
-            Text = "Drawn in % from the first visible bar. Formulas take + − × ÷ and parentheses.", TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
+            Text = W("compareAbout"), TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         };
         CompareButton.Flyout = new Flyout
@@ -83,7 +83,7 @@ public sealed partial class MainWindow
                 Content = new FontIcon { Glyph = "\uE711", FontSize = 10 }, Padding = new Thickness(4), MinWidth = 0, MinHeight = 0,
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
-            ToolTipService.SetToolTip(remove, $"Remove {name}");
+            ToolTipService.SetToolTip(remove, W("removeNamed", name));
             remove.Click += (_, _) => { Cmd(new { cmd = "removeCompare", symbol = sym }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             if ((string?)c["error"] is { Length: > 0 } why) ToolTipService.SetToolTip(panel, why);

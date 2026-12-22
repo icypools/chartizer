@@ -44,12 +44,12 @@ public sealed partial class MainWindow
     {
         var prefs = ReadUser(PrefsPath) ?? "";
         Call(new JsonObject { ["fn"] = "cryptoFeedsLoad", ["prefs"] = prefs, ["cacheDir"] = CryptoCacheDir });
-        ToolTipService.SetToolTip(feedButton, "Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.");
+        ToolTipService.SetToolTip(feedButton, W("feedAbout"));
         feedButton.Click += async (_, _) => await ShowFeedMenu();
         // Bottom left of the chart, above the time axis and right of the drawing strip (the scale capsule is bottom right).
         // The red mark once a broker's reconnect prompt was closed (InitDataSources' poll shows it): to Data sources.
         sourceWarning.Click += (_, _) => _ = OpenDataSources();
-        ToolTipService.SetToolTip(sourceWarning, "Open Settings > Data sources to reconnect");
+        ToolTipService.SetToolTip(sourceWarning, W("reconnectHelp"));
         var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         sourceRow.Children.Add(sourceWarning);
         sourceRow.Children.Add(sourceText);
@@ -103,7 +103,7 @@ public sealed partial class MainWindow
         row.Children.Add(new TextBlock { Text = text, Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 460 });
         row.Children.Add(new FontIcon { Glyph = "\uE70D", FontSize = 9, Opacity = 0.75 });
         feedButton.Content = row;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(feedButton, $"Data source: {text}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(feedButton, W("dataSourceNamed", text));
     }
 
     private void SyncFeedButton()
@@ -113,7 +113,7 @@ public sealed partial class MainWindow
         feedButton.Visibility = IsCrypto(sym) || index != null ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(feedButton, index != null
             ? $"{(string?)index["index"]}: pick where the prices come from. The perpetual, the future and the cash index are different series (funding, basis), so the chart shows one at a time."
-            : "Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.");
+            : W("feedAbout"));
         perpText.Visibility = Visibility.Collapsed;
         _ = RefreshPerpLine();
         SyncSourceLabel();
@@ -129,7 +129,7 @@ public sealed partial class MainWindow
         var menu = feedButton.Visibility == Visibility.Visible;
         sourceText.Text = label ?? "";
         sourceText.Visibility = menu ? Visibility.Collapsed : Visibility.Visible;
-        if (menu) SetFeedText(label ?? "Feed");
+        if (menu) SetFeedText(label ?? W("dataSource"));
         if (sourceBadge == null) return;
         sourceBadge.Visibility = string.IsNullOrEmpty(label) && !menu ? Visibility.Collapsed : Visibility.Visible;
         // Clicks go through to the chart unless the warning or the menu is there to take one.
@@ -184,7 +184,7 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(ConfigDir);
             WriteUser(PrefsPath, next);
         }
-        feedButton.Content = "Feed";
+        feedButton.Content = W("dataSource");
         Load(null, null);
     }
 }

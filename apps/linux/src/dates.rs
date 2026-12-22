@@ -26,7 +26,7 @@ pub fn presets_button(pick: impl Fn(i64) + 'static) -> gtk::MenuButton {
         });
         body.append(&b);
     }
-    let button = gtk::MenuButton::builder().icon_name("document-open-recent-symbolic").tooltip_text("Quick dates").popover(&pop).css_classes(["flat"]).valign(gtk::Align::Center).build();
+    let button = gtk::MenuButton::builder().icon_name("document-open-recent-symbolic").tooltip_text(crate::w("quickDates")).popover(&pop).css_classes(["flat"]).valign(gtk::Align::Center).build();
     // Debug hook CHARTIZER_DATE_PRESETS=1: the first such menu opened once it is on screen (CI screenshots).
     thread_local! {
         static HOOKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

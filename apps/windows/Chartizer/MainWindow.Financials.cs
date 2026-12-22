@@ -37,7 +37,7 @@ public sealed partial class MainWindow
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
         var titleBar = SwitcherTitle(symbol, $"{symbol} · {Fw("title")}", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
-        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = "Close", XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;

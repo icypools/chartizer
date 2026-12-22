@@ -65,7 +65,7 @@ fn step(redo: bool) {
     let r = crate::control::run_session(&state, &ui, json!({"command": if redo { "redo_edit" } else { "undo_edit" }}), false);
     rebase(&state);
     if r["ok"] != true {
-        ui.toast.add_toast(adw::Toast::builder().title(if redo { "Nothing to redo" } else { "Nothing to undo" }).timeout(2).build());
+        ui.toast.add_toast(adw::Toast::builder().title(crate::w(if redo { "nothingToRedo" } else { "nothingToUndo" })).timeout(2).build());
     }
 }
 

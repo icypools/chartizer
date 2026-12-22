@@ -53,7 +53,7 @@ extension Store {
     /// One edit (timeframes.rs `edit`); the core's message when it is refused.
     @discardableResult func editTimeframes(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("tfEdit", ["prefs": timeframePrefsText, "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? "Couldn't change the timeframes" }
+        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("timeframesFailed") }
         takeTimeframePrefs(t)
         return nil
     }
@@ -93,19 +93,19 @@ struct AddTimeframeRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("ADD TIMEFRAME").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
-                TextField("Count", text: Binding(get: { count }, set: { count = String($0.filter(\.isNumber).prefix(4)); error = nil }))
+                TextField(W("timeframeCount"), text: Binding(get: { count }, set: { count = String($0.filter(\.isNumber).prefix(4)); error = nil }))
                     .textFieldStyle(.roundedBorder).frame(width: 58)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
                     .onSubmit(add)
-                    .accessibilityLabel("How many of the unit one bar spans")
-                Picker("Unit", selection: $unit) {
+                    .accessibilityLabel(W("timeframeCountHelp"))
+                Picker(W("timeframeUnit"), selection: $unit) {
                     ForEach(TimeframeUnit.all) { u in Text(u.name).tag(u) }
                 }
                 .labelsHidden().fixedSize()
                 Button("Add", action: add).disabled(Int(count) == nil)
-                    .help("Add this timeframe to the list")
+                    .help(W("addTimeframeHelp"))
             }
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -166,11 +166,11 @@ struct TimeframeEditor: View {
                 }
                 Section { AddTimeframeRow() }
             }
-            .navigationTitle("Timeframes")
+            .navigationTitle(W("timeframes"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(W("done")) { dismiss() } } }
         }
     }
 }

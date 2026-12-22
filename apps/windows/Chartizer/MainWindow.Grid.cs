@@ -43,6 +43,9 @@ public sealed partial class MainWindow
     /// <summary>A label, tooltip or prompt from the core's table (words.rs), the same words in every app.</summary>
     internal static string W(string key) => (string?)Words?[key] ?? "";
 
+    /// <summary>A text with a name in it.</summary>
+    internal static string W(string key, string? name) => W(key).Replace("{name}", name ?? "");
+
     private static JsonNode? CommandOn(IntPtr h, object o) => JsonNode.Parse(Native.Command(h, JsonSerializer.Serialize(o)));
 
     private void InitGrid()
@@ -631,11 +634,11 @@ public sealed partial class MainWindow
             {
                 case "save": EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }); break;
                 case "saveAs":
-                    if (await AskName("Save Layout As", (string?)menu["copyName"] ?? "") is { } n)
+                    if (await AskName(W("saveLayoutAs"), (string?)menu["copyName"] ?? "") is { } n)
                         EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) });
                     break;
                 case "rename":
-                    if (await AskName("Rename Layout", (string?)cur["name"] ?? "") is { } r) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = r });
+                    if (await AskName(W("renameLayout"), (string?)cur["name"] ?? "") is { } r) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = r });
                     break;
                 case "revert": ApplyLayout((JsonObject)cur.DeepClone()); break;
                 case "delete": EditLayouts(new JsonObject { ["op"] = "delete", ["id"] = current }); break;
@@ -644,10 +647,10 @@ public sealed partial class MainWindow
         });
         // Another window, its own charts (File > New Window on the Mac).
         m.Items.Add(new MenuFlyoutSeparator());
-        var nw = new MenuFlyoutItem { Text = "New Window", KeyboardAcceleratorTextOverride = "Ctrl+N" };
+        var nw = new MenuFlyoutItem { Text = W("newWindow"), KeyboardAcceleratorTextOverride = "Ctrl+N" };
         nw.Click += (_, _) => OpenNewWindow();
         m.Items.Add(nw);
-        var nt = new MenuFlyoutItem { Text = "New Tab", KeyboardAcceleratorTextOverride = "Ctrl+T" };
+        var nt = new MenuFlyoutItem { Text = W("newTab"), KeyboardAcceleratorTextOverride = "Ctrl+T" };
         nt.Click += (_, _) => OpenNewTab();
         m.Items.Add(nt);
         return m;

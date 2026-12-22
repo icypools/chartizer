@@ -175,7 +175,7 @@ impl Toolbar {
         sb.append(&logo);
         sb.append(&name);
         sb.append(&badge);
-        let symbol = gtk::Button::builder().child(&sb).tooltip_text("Symbol search (Ctrl+K, or just start typing)").build();
+        let symbol = gtk::Button::builder().child(&sb).tooltip_text(crate::w("symbolSearchHelp")).build();
         let stack = gtk::Stack::builder().hhomogeneous(false).transition_type(gtk::StackTransitionType::Crossfade).transition_duration(90).valign(gtk::Align::Center).build();
         stack.add_named(&symbol, Some("symbol"));
         stack.add_named(search, Some("search"));
@@ -188,12 +188,12 @@ impl Toolbar {
         }
         let contract = gtk::MenuButton::builder()
             .icon_name("pan-down-symbolic")
-            .tooltip_text("Switch contract: front month, next month or a dated contract")
+            .tooltip_text(crate::w("switchContractHelp"))
             .css_classes(["flat"])
             .valign(gtk::Align::Center)
             .visible(false)
             .build();
-        contract.update_property(&[gtk::accessible::Property::Label("Switch contract")]);
+        contract.update_property(&[gtk::accessible::Property::Label(crate::w("switchContract"))]);
         let labels: RefCell<Vec<(gtk::Widget, u32)>> = RefCell::default();
         let panels = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(2).css_classes(["bar-group"]).build();
         let panel = |kind: &'static str, text: &str, tip: &str, action: &str| {
@@ -203,14 +203,14 @@ impl Toolbar {
             panels.append(&b);
             b
         };
-        let financials = panel("financials", "Financials", "Earnings, revenue, P/E (Ctrl+E)", "win.financials");
-        let options = panel("options", "Options", "Options chain and strategy builder (Ctrl+O)", "win.options");
-        let portfolio = panel("portfolio", "Portfolio", "Portfolios: chart a basket of holdings from a start date", "win.portfolios");
-        let screener = panel("screener", "Screener", "Stock screener: filter US stocks, ETFs or a watchlist on price, volume, fundamentals and technicals (Ctrl+Shift+S)", "win.screener");
-        let curve = panel("curve", "Curve", "Futures curve: every contract month, vs 1W / 1M / 3M / 1Y ago", "win.curve");
+        let financials = panel("financials", crate::w("financials"), crate::w("financialsHelp"), "win.financials");
+        let options = panel("options", crate::w("options"), crate::w("optionsHelp"), "win.options");
+        let portfolio = panel("portfolio", crate::w("portfolio"), crate::w("portfoliosHelp"), "win.portfolios");
+        let screener = panel("screener", crate::w("screener"), crate::w("screenerHelp"), "win.screener");
+        let curve = panel("curve", crate::w("curve"), crate::w("curveHelp"), "win.curve");
         let quote = gtk::Label::builder().use_markup(true).css_classes(["numeric", "bar-quote"]).build();
-        let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text("Reload the chart (Ctrl+R)").build();
-        let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text("Show or hide the watchlist").active(true).build();
+        let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(crate::w("reloadHelp")).build();
+        let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text(crate::w("showHideWatchlist")).active(true).build();
         let panel_buttons = vec![financials.clone(), options.clone(), portfolio, screener, curve];
         Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }

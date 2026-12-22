@@ -97,6 +97,8 @@ struct ScreenResults {
 struct ScreenerCatalog {
     var saved: [ScreenDraft] = []
     var builtin: [ScreenDraft] = []
+    /// What "New Screen" starts from.
+    var new: [String: Any] = [:]
     var fields: [ScreenField] = []
     var groups: [String] = []
     var universes: [(id: String, label: String)] = []
@@ -128,6 +130,7 @@ extension Store {
         var c = ScreenerCatalog()
         c.saved = ((v["saved"] as? [[String: Any]]) ?? []).map(ScreenDraft.init)
         c.builtin = ((v["builtin"] as? [[String: Any]]) ?? []).map(ScreenDraft.init)
+        c.new = v["new"] as? [String: Any] ?? [:]
         c.groups = v["groups"] as? [String] ?? []
         c.fields = ((v["fields"] as? [[String: Any]]) ?? []).map {
             ScreenField(id: $0["id"] as? String ?? "", labels: $0["labels"] as? [String: String] ?? [:], group: $0["group"] as? String ?? "",
@@ -317,10 +320,7 @@ struct ScreenerView: View {
     }
 
     private func newScreen() {
-        var d = ScreenDraft()
-        d.filters = [ScreenFilter(field: "price", min: "5"), ScreenFilter(field: "volume", min: "500K")]
-        d.sort = "change"
-        draft = d
+        draft = ScreenDraft(catalog.new)
         results = nil
         message = nil
     }
@@ -534,7 +534,7 @@ struct ScreenerView: View {
         running = true
         message = nil
         added = nil
-        var args: [String: Any] = ["screen": draft.json, "limit": 200]
+        var args: [String: Any] = ["screen": draft.json]
         if draft.universe.hasPrefix("watchlist:") {
             let n = String(draft.universe.dropFirst("watchlist:".count)).lowercased()
             args["symbols"] = store.watchlists.first { $0.name.lowercased() == n }?.symbols ?? []

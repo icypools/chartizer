@@ -709,6 +709,13 @@ pub fn builtin() -> Vec<Screen> {
     ]
 }
 
+/// What "New Screen" starts from: liquid stocks, the day's biggest gains first.
+fn new_screen() -> Screen {
+    let mut s = preset("new", "", json!([{"field": "price", "min": 5}, {"field": "volume", "min": "500K"}]), "change", true);
+    (s.id, s.builtin) = (String::new(), false);
+    s
+}
+
 fn map_of(text: &str) -> Map<String, Value> {
     serde_json::from_str::<Value>(text).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
@@ -751,7 +758,7 @@ pub fn fields_json() -> Value {
     )
 }
 
-/// What the screener window needs: `{saved: [screen], builtin: [screen], fields, groups, universes: [{id, label}]}`
+/// What the screener window needs: `{saved: [screen], builtin: [screen], new: screen, fields, groups, universes: [{id, label}]}`
 /// (`watchlists`: the names of the person's lists, each a universe).
 pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
     let mut universes = vec![json!({"id": US_STOCKS, "label": "US Stocks"}), json!({"id": US_ETFS, "label": "US ETFs"})];
@@ -760,6 +767,7 @@ pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
     json!({
         "saved": saved(&map_of(prefs_text)).iter().map(Screen::view).collect::<Vec<_>>(),
         "builtin": builtin().iter().map(Screen::view).collect::<Vec<_>>(),
+        "new": new_screen().view(),
         "fields": fields_json(), "groups": GROUPS, "universes": universes, "words": ui_words(),
         "timeframes": BAR_TIMEFRAMES.iter().map(|t| json!({"id": t.0, "label": t.1})).collect::<Vec<_>>(),
     })

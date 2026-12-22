@@ -48,7 +48,7 @@ pub fn toggle(state: &Shared, ui: &Rc<Ui>, symbol: &str) {
 
 /// The marker a flagged row starts with: a 3 px bar in the flag's color.
 pub fn marker(hex: &str) -> gtk::DrawingArea {
-    let a = gtk::DrawingArea::builder().content_width(3).content_height(16).valign(gtk::Align::Center).tooltip_text("Flagged").build();
+    let a = gtk::DrawingArea::builder().content_width(3).content_height(16).valign(gtk::Align::Center).tooltip_text(crate::w("flagged")).build();
     let c = crate::settings::rgba(hex);
     a.set_draw_func(move |_, cr, w, h| {
         cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, 1.0);
@@ -85,7 +85,7 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
 
 /// The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.
 fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
-    let dialog = adw::Dialog::builder().title("Flag Colors").content_width(320).build();
+    let dialog = adw::Dialog::builder().title(crate::w("flagColors")).content_width(320).build();
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
     let tv = adw::ToolbarView::new();
     tv.add_top_bar(&adw::HeaderBar::new());
@@ -115,7 +115,7 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
                 row.add_prefix(&marker(hex));
                 if c["custom"] == true {
                     added += 1;
-                    let b = gtk::Button::builder().icon_name("list-remove-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text("Remove this color and its flags").build();
+                    let b = gtk::Button::builder().icon_name("list-remove-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(crate::w("flagRemoveHelp")).build();
                     let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
                     b.connect_clicked(move |_| {
                         edit(&state, &ui, json!({"op": "removeColor", "color": id}));
@@ -128,12 +128,12 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             body.append(&list);
             let pick = Rc::new(RefCell::new("#FFD600".to_string()));
             let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
-            hb.append(&gtk::Label::builder().label("New Color").hexpand(true).xalign(0.0).build());
+            hb.append(&gtk::Label::builder().label(crate::w("newColor")).hexpand(true).xalign(0.0).build());
             {
                 let pick = pick.clone();
                 hb.append(&crate::settings::color_button("#FFD600", move |h| *pick.borrow_mut() = h));
             }
-            let add = gtk::Button::builder().label("Add").tooltip_text("Add this color to the flag colors").build();
+            let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addColorHelp")).build();
             let err = gtk::Label::builder().xalign(0.0).visible(false).wrap(true).css_classes(["error", "caption"]).build();
             {
                 let (state, ui, run, err) = (state.clone(), ui.clone(), run.clone(), err.clone());
@@ -148,7 +148,7 @@ fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             hb.append(&add);
             body.append(&hb);
             body.append(&err);
-            let reset = gtk::Button::builder().label("Reset to Defaults").sensitive(added > 0).halign(gtk::Align::Start).tooltip_text("Back to the seven built-in colors; flags in an added color are removed").build();
+            let reset = gtk::Button::builder().label(crate::w("resetToDefaults")).sensitive(added > 0).halign(gtk::Align::Start).tooltip_text(crate::w("flagResetHelp")).build();
             {
                 let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
                 reset.connect_clicked(move |_| {

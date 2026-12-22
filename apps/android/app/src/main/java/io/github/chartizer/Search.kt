@@ -45,7 +45,7 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
     ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(max = 480.dp)) {
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (hits.isEmpty() && !searching) {
-            Text("No matches. Search charts the text as typed (formulas too: AAPL/MSFT).", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            Text(w("noMatches"), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
         }
         LazyColumn {
             items(hits, key = { it.getString("symbol") }) { h ->
@@ -68,9 +68,9 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                         Row {
                             var added by remember { mutableStateOf(inList) }
                             IconButton(enabled = !added, onClick = { model.editList(JSONObject().put("op", "add").put("symbol", sym)); added = true }) {
-                                Icon(if (added) Icons.Filled.CheckCircle else Icons.Filled.Add, if (added) "In the watchlist" else "Add to the watchlist")
+                                Icon(if (added) Icons.Filled.CheckCircle else Icons.Filled.Add, if (added) w("inTheWatchlist") else w("addToTheWatchlist"))
                             }
-                            IconButton(onClick = { model.addCompare(sym, demo, scope); onDone(null) }) { Icon(Icons.Filled.CompareArrows, "Compare") }
+                            IconButton(onClick = { model.addCompare(sym, demo, scope); onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
                         }
                     },
                 )

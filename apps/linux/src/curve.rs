@@ -24,7 +24,7 @@ fn overlays_path() -> std::path::PathBuf {
 pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let symbol = state.borrow().s.symbol.clone();
     let Some(spec) = spec_of(&symbol) else {
-        ui.toast.add_toast(crate::toast("No futures curve for this symbol"));
+        ui.toast.add_toast(crate::toast(crate::w("curveNone")));
         return;
     };
     let win = crate::panel_dialog(ui, &format!("{} Futures Curve", spec.name), 900, 760);
@@ -49,7 +49,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     glib::spawn_future_local(async move {
         let cs = crate::ci::blocking(move || if demo { curve_view::demo(&spec, now()) } else { chartizer_data::curve(&spec) }).await.unwrap_or_default();
         if cs.len() < 2 {
-            tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title("No contract prices available for this curve right now.").build()));
+            tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(crate::w("curveEmpty")).build()));
             return;
         }
         tb.set_content(Some(&content(Rc::new(cs), dark)));

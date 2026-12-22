@@ -392,7 +392,7 @@ private fun ThemeColorSheet(title: String, initial: String, onDismiss: () -> Uni
                     onPick(themeHex(Color(c)))
                 }
             }, label = { Text("Hex") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Done") }
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(w("done")) }
         }
     }
 }

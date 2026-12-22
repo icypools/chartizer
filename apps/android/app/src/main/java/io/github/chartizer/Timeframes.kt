@@ -49,7 +49,7 @@ private fun ChartModel.toggleFavoriteTimeframe(name: String) {
 
 /** A picker edit (addTimeframe, removeTimeframe, toggleTimeframeGroup): saves the lists it answers; its error or null. */
 private fun ChartModel.editTimeframes(name: String, vararg args: Pair<String, Any?>): String? {
-    val r = cmd(name, *args)?.let { s -> runCatching { JSONObject(s) }.getOrNull() } ?: return "Couldn't change the timeframes"
+    val r = cmd(name, *args)?.let { s -> runCatching { JSONObject(s) }.getOrNull() } ?: return w("timeframesFailed")
     if (r.has("error")) return r.optString("error")
     if (r.has("added") || r.optBoolean("changed")) {
         setPref(JSONObject().put("tf.favorites", r.optJSONArray("favorites") ?: JSONArray())
@@ -74,7 +74,7 @@ fun TimeframeChips(model: ChartModel, onPick: (String) -> Unit, onMore: () -> Un
         FilterChip(selected = on, onClick = { if (iv != model.interval) onPick(iv) }, label = { Text(iv) },
             modifier = if (on) Modifier.bringIntoViewRequester(current) else Modifier)
     }
-    AssistChip(onClick = onMore, label = { Text("More") }, trailingIcon = { Icon(Icons.Filled.ArrowDropDown, "All timeframes", Modifier.size(18.dp)) })
+    AssistChip(onClick = onMore, label = { Text(w("more")) }, trailingIcon = { Icon(Icons.Filled.ArrowDropDown, w("allTimeframes"), Modifier.size(18.dp)) })
 }
 
 /** Every timeframe by group; a row switches the chart to it, its star adds it to the chips or takes it away. */
@@ -84,7 +84,7 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
     val tf = rememberTimeframes(model)
     val groups = tf.optJSONArray("groups") ?: JSONArray()
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text("Timeframes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        Text(w("timeframes"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             for (g in 0 until groups.length()) {
                 val group = groups.getJSONObject(g)
@@ -95,7 +95,7 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                 item(key = "h$title") {
                     // The heading folds its group; folded, it names the current timeframe when that is inside.
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = if (folded) "Show $title" else "Hide $title") { model.editTimeframes("toggleTimeframeGroup", "title" to title) }
+                        Modifier.fillMaxWidth().clickable(onClickLabel = w(if (folded) "showNamed" else "hideNamed", title)) { model.editTimeframes("toggleTimeframeGroup", "title" to title) }
                             .padding(start = 16.dp, top = 14.dp, bottom = 6.dp, end = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -119,11 +119,11 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (iv.optBoolean("custom")) {
-                                        IconButton(onClick = { model.editTimeframes("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, "Remove $name") }
+                                        IconButton(onClick = { model.editTimeframes("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, w("removeNamed", name)) }
                                     }
                                     IconButton(onClick = { model.toggleFavoriteTimeframe(name) }) {
-                                        if (starred) Icon(Icons.Filled.Star, "Remove from favorites", tint = MaterialTheme.colorScheme.primary)
-                                        else Icon(Icons.Filled.StarBorder, "Add to favorites")
+                                        if (starred) Icon(Icons.Filled.Star, w("removeFromFavorites"), tint = MaterialTheme.colorScheme.primary)
+                                        else Icon(Icons.Filled.StarBorder, w("addToFavorites"))
                                     }
                                 }
                             },
@@ -147,11 +147,11 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
     val suffixes = List(units.length()) { units.getJSONObject(it).optString("suffix") }
     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
         HorizontalDivider(Modifier.padding(bottom = 12.dp))
-        Text("Add Timeframe", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        Text(w("addTimeframe"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = count, onValueChange = { v -> count = v.filter { it.isDigit() }.take(4); error = null }, singleLine = true,
-                label = { Text("Count") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp),
+                label = { Text(w("timeframeCount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp),
             )
             Button(onClick = {
                 error = model.editTimeframes("addTimeframe", "interval" to (count.ifEmpty { "0" } + suffixes.getOrElse(unit) { "m" }))

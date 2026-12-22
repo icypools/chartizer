@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         box.SelectAll();
         var d = new ContentDialog
         {
-            Title = title, Content = box, PrimaryButtonText = "Save", CloseButtonText = "Cancel",
+            Title = title, Content = box, PrimaryButtonText = W("save"), CloseButtonText = W("cancel"),
             DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
         };
         return await d.ShowAsync() == ContentDialogResult.Primary && box.Text.Trim().Length > 0 ? box.Text.Trim() : null;
@@ -71,9 +71,9 @@ public sealed partial class MainWindow
         if (item.StartsWith("list:")) { Edit(Op("select", ("id", item[5..]))); return; }
         switch (item)
         {
-            case "addSection": if (await AskName("New Section") is { } s) Edit(Op("addSection", ("name", s))); break;
-            case "newList": if (await AskName("New Watchlist") is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); break;
-            case "renameList": if (await AskName("Rename Watchlist", name) is { } r) Edit(Op("renameList", ("id", id), ("name", r))); break;
+            case "addSection": if (await AskName(W("newSection")) is { } s) Edit(Op("addSection", ("name", s))); break;
+            case "newList": if (await AskName(W("newWatchlist")) is { } n) Edit(Op("newList", ("name", n), ("id", Native.NewId()))); break;
+            case "renameList": if (await AskName(W("renameWatchlist"), name) is { } r) Edit(Op("renameList", ("id", id), ("name", r))); break;
             case "deleteList": Edit(Op("deleteList", ("id", id))); break;
             case "moveLeft": Edit(Op("moveList", ("id", id), ("by", -1))); break;
             case "moveRight": Edit(Op("moveList", ("id", id), ("by", 1))); break;
@@ -134,7 +134,7 @@ public sealed partial class MainWindow
                 Content = name, IsChecked = on, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 2, 10, 3), MinHeight = 0, MinWidth = 0,
                 FontSize = 12, FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             };
-            ToolTipService.SetToolTip(tab, "Click to open · right-click for more");
+            ToolTipService.SetToolTip(tab, W("rowHelp"));
             tab.Click += (_, _) => { if (id != CurrentListId) Edit(Op("select", ("id", id))); else tab.IsChecked = true; };
             tab.ContextFlyout = TabMenu(id, name);
             ListStrip.Children.Add(tab);
@@ -152,7 +152,7 @@ public sealed partial class MainWindow
     {
         AddSection.Items.Clear();
         foreach (var s in Sections()) AddSection.Items.Add("In " + Title(s));
-        AddSection.Items.Add("At the End");
+        AddSection.Items.Add(W("atTheEnd"));
         AddSection.SelectedIndex = 0;
         AddSection.Visibility = Sections().Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -202,8 +202,8 @@ public sealed partial class MainWindow
                 switch (id)
                 {
                     case "toggle": ToggleCollapsed(r.Name); break;
-                    case "rename": if (await AskName("Rename Section", Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); break;
-                    case "addSection": if (await AskName("New Section") is { } a) Edit(Op("addSection", ("name", a))); break;
+                    case "rename": if (await AskName(W("renameSection"), Title(r.Name)) is { } n) Edit(Op("renameSection", ("old", r.Name), ("name", n))); break;
+                    case "addSection": if (await AskName(W("newSection")) is { } a) Edit(Op("addSection", ("name", a))); break;
                     case "removeSection": Edit(Op("removeSection", ("name", r.Name))); break;
                     case "deleteSection": Edit(Op("deleteSection", ("name", r.Name))); break;
                 }
@@ -233,7 +233,7 @@ public sealed partial class MainWindow
             case "editPortfolio": _ = OpenPortfolios(); break;
             case "contract": SwitchRowContract(r, arg); break;
             case "section": Edit(Op("moveToSection", ("symbol", r.Symbol), ("section", arg.Length == 0 ? null : arg))); break;
-            case "addSectionAbove": if (await AskName("New Section") is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); break;
+            case "addSectionAbove": if (await AskName(W("newSection")) is { } n) Edit(Op("addSection", ("name", n), ("before", r.Symbol))); break;
             case "remove": Edit(Op("remove", ("symbol", r.Symbol))); break;
         }
     }

@@ -18,7 +18,7 @@ struct PanelSymbolSwitcher<Label: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Switch to another symbol")
+        .help(W("switchSymbol"))
         .popover(isPresented: $open, arrowEdge: .bottom) {
             PanelSymbolSearch(current: symbol) { s in
                 open = false
@@ -41,7 +41,7 @@ struct PanelSymbolSearch: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Ticker or company", text: Binding(get: { text }, set: { text = $0.uppercased() }))
+            TextField(W("switchPrompt"), text: Binding(get: { text }, set: { text = $0.uppercased() }))
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 #if os(iOS)
@@ -53,7 +53,7 @@ struct PanelSymbolSearch: View {
                 .onKeyPress(.upArrow) { sel = max(sel - 1, 0); return .handled }
             if text.isEmpty {
                 // Before typing: the current watchlist, for one-click hops between its companies.
-                Text(store.currentList?.name ?? "Watchlist").font(.caption).foregroundStyle(.secondary)
+                Text(store.currentList?.name ?? W("watchlist")).font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {

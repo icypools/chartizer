@@ -41,7 +41,7 @@ public sealed partial class MainWindow
                 ["values"] = f["values"]?.DeepClone() ?? new JsonArray(),
             }).ToArray()),
         };
-        JsonObject NewDraft() => new() { ["name"] = W("newScreen"), ["builtin"] = false, ["universe"] = "us_stocks", ["timeframe"] = "1d", ["desc"] = true, ["filters"] = new JsonArray() };
+        JsonObject NewDraft() { var d = Draft(cat["new"]!.AsObject()); d["name"] = W("newScreen"); return d; }
         // What the core takes: empty bounds left out.
         JsonObject ScreenJson(JsonObject d)
         {
@@ -154,7 +154,7 @@ public sealed partial class MainWindow
                     Content = new TextBlock { Text = ((string?)cols[c]!["label"] ?? "") + (sorted ? ((bool?)results["desc"] == true ? " ↓" : " ↑") : ""), FontSize = 11, Foreground = Secondary },
                     HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(0),
                 };
-                ToolTipService.SetToolTip(h, $"Sort by {(string?)cols[c]!["title"]}");
+                ToolTipService.SetToolTip(h, W("sortBy", (string?)cols[c]!["title"]));
                 h.Click += (_, _) =>
                 {
                     if ((string?)draft["sort"] == id) draft["desc"] = !((bool?)draft["desc"] ?? true);
@@ -190,7 +190,7 @@ public sealed partial class MainWindow
         void Run()
         {
             var screen = ScreenJson(draft);
-            var req = new JsonObject { ["fn"] = "screenerRun", ["screen"] = screen, ["limit"] = 200, ["demo"] = demo };
+            var req = new JsonObject { ["fn"] = "screenerRun", ["screen"] = screen, ["demo"] = demo };
             if (((string?)draft["universe"] ?? "").StartsWith("watchlist:", StringComparison.OrdinalIgnoreCase))
             {
                 var name = ((string)draft["universe"]!)["watchlist:".Length..].Trim();
@@ -217,7 +217,7 @@ public sealed partial class MainWindow
                 try { r = t.IsCompletedSuccessfully ? JsonNode.Parse(t.Result) as JsonObject : null; }
                 catch (System.Text.Json.JsonException) { }
                 if (r?["rows"] is JsonArray) results = r;
-                else message = (string?)r?["error"] ?? "The screen couldn't be run. Check the connection and try again.";
+                else message = (string?)r?["error"] ?? W("screenerFailed");
                 RenderResults();
             }));
         }
@@ -226,7 +226,7 @@ public sealed partial class MainWindow
         string? EditScreens(JsonObject op)
         {
             var r = Call(new JsonObject { ["fn"] = "screenerEdit", ["prefs"] = FlagPrefsText(), ["op"] = op });
-            if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? "Couldn't save the screen";
+            if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("screenSaveFailed");
             Directory.CreateDirectory(ConfigDir);
             WriteUser(PrefsPath, text);
             cat = Catalog();

@@ -26,13 +26,11 @@ fn prefs_path() -> std::path::PathBuf {
     config_dir().join("prefs.json")
 }
 
-const FEED_TIP: &str = "Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.";
-
 /// The source's label from the market lists already known (no network), for the button.
 fn source_label(symbol: &str) -> String {
     let d = chartizer_data::crypto::directory_cached();
     let raw = chartizer_data::crypto::feed(symbol).unwrap_or_else(|| symbol.to_string());
-    d.and_then(|d| d.resolve(&raw)).map(|p| p.label()).unwrap_or_else(|| "Feed".into())
+    d.and_then(|d| d.resolve(&raw)).map(|p| p.label()).unwrap_or_else(|| crate::w("dataSource").into())
 }
 
 /// The perpetual a chart shows (a crypto perp, its picked feed, or an index name's perp source), if any.
@@ -62,7 +60,7 @@ pub fn sync(state: &Shared) {
             };
             if let (Some(t), Some(l)) = (text, b.child().and_downcast::<gtk::Label>()) {
                 l.set_label(&t);
-                b.set_tooltip_text(Some(&format!("{t}\n\n{FEED_TIP}")));
+                b.set_tooltip_text(Some(&format!("{t}\n\n{}", crate::w("feedAbout"))));
             }
         }
     });
@@ -400,14 +398,14 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let scroll = gtk::ScrolledWindow::builder().child(&body).propagate_natural_height(true).max_content_height(520).hscrollbar_policy(gtk::PolicyType::Never).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
     // In the chart's source pill, in place of its plain label (show_source): the source's text and a chevron.
-    let text = gtk::Label::builder().label("Feed").ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(56).build();
-    let b = gtk::MenuButton::builder().child(&text).always_show_arrow(true).has_frame(false).css_classes(["scale-capsule", "source-label", "caption"]).valign(gtk::Align::End).tooltip_text(FEED_TIP).popover(&pop).visible(false).build();
+    let text = gtk::Label::builder().label(crate::w("dataSource")).ellipsize(gtk::pango::EllipsizeMode::Middle).max_width_chars(56).build();
+    let b = gtk::MenuButton::builder().child(&text).always_show_arrow(true).has_frame(false).css_classes(["scale-capsule", "source-label", "caption"]).valign(gtk::Align::End).tooltip_text(crate::w("feedAbout")).popover(&pop).visible(false).build();
     let (state2, ui2) = (state.clone(), ui.clone());
     pop.connect_show(move |pop| {
         while let Some(c) = body.first_child() {
             body.remove(&c);
         }
-        body.append(&gtk::Label::builder().label("Loading the exchanges' markets…").css_classes(["dim-label"]).build());
+        body.append(&gtk::Label::builder().label(crate::w("feedLoading")).css_classes(["dim-label"]).build());
         let sym = state2.borrow().s.symbol.clone();
         let (body, pop, state, ui) = (body.clone(), pop.clone(), state2.clone(), ui2.clone());
         let (in_list, list_id) = rows_context(&state);

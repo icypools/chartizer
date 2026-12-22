@@ -1553,6 +1553,19 @@ impl Session {
                     .collect();
                 json!({"items": items, "custom": !self.prefs.layers.is_empty()})
             }
+            // What a selected line is called ("8 MAs", an average's own label, "Volume", an indicator, a compared symbol).
+            "seriesTitle" => {
+                use crate::layers as lay;
+                let k = v["key"].as_str().unwrap_or("");
+                let studies: Vec<lay::LayerStudy> = self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect();
+                let title = match k.strip_prefix("ma:") {
+                    Some(id) => self.averages.iter().find(|a| a.id == id).map(|a| a.label()).unwrap_or_else(|| crate::words::w("movingAverage").into()),
+                    None if k == "ma" => format!("{} MAs", self.averages.len()),
+                    None if k.starts_with("cmp:") => crate::symbols::display(&k[4..]),
+                    None => lay::title(k, &studies),
+                };
+                json!({"title": title})
+            }
             "moveLayer" => {
                 use crate::layers as lay;
                 let studies: Vec<(String, StudyKind)> = self.studies.iter().map(|r| (r.id.clone(), r.study.kind)).collect();

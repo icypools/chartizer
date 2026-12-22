@@ -143,12 +143,12 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         if (perpLine != null) Text(perpLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    if (picks) Icon(Icons.Filled.ArrowDropDown, "Data Source", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (picks) Icon(Icons.Filled.ArrowDropDown, w("dataSource"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 val m = menu
-                if (m == null) DropdownMenuItem(text = { Text("Loading the exchanges' markets…") }, onClick = {}, enabled = false)
+                if (m == null) DropdownMenuItem(text = { Text(w("feedLoading")) }, onClick = {}, enabled = false)
                 else CoreMenuItems(m, close = { open = false }, run = { id -> pick(id) })
             }
         }

@@ -58,7 +58,7 @@ pub fn widgets() -> Widgets {
         .min_content_width(240)
         .build();
     let pop = gtk::Popover::builder().child(&scroll).build();
-    let picker = gtk::MenuButton::builder().popover(&pop).icon_name("pan-down-symbolic").tooltip_text("All timeframes").build();
+    let picker = gtk::MenuButton::builder().popover(&pop).icon_name("pan-down-symbolic").tooltip_text(crate::w("allTimeframes")).build();
     Widgets { chips, picker, list, compact: Default::default() }
 }
 
@@ -123,7 +123,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         ui.tf.picker.set_label(&cur);
         ui.tf.picker.set_always_show_arrow(true);
     }
-    ui.tf.picker.set_tooltip_text(Some(&format!("All timeframes · now {}", long(&cur))));
+    ui.tf.picker.set_tooltip_text(Some(&chartizer_core::words::named("timeframesNow", &long(&cur))));
 }
 
 /// The popover's list: each group, each timeframe with its star.
@@ -147,7 +147,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             .child(&head_box)
             .css_classes(["flat"])
             .margin_top(4)
-            .tooltip_text(if folded { format!("Show {title}") } else { format!("Hide {title}") })
+            .tooltip_text(chartizer_core::words::named(if folded { "showNamed" } else { "hideNamed" }, &title))
             .build();
         {
             let (state, ui, title) = (state.clone(), ui.clone(), title.clone());
@@ -179,7 +179,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             let star = gtk::Button::builder()
                 .icon_name(if starred { "starred-symbolic" } else { "non-starred-symbolic" })
                 .css_classes(["flat", "circular"])
-                .tooltip_text(if starred { "Remove from the toolbar" } else { "Show in the toolbar" })
+                .tooltip_text(if starred { crate::w("removeFromFavorites") } else { crate::w("addToFavorites") })
                 .valign(gtk::Align::Center)
                 .build();
             {
@@ -188,7 +188,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             }
             row.append(&go);
             if i["custom"].as_bool() == Some(true) {
-                let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat", "circular"]).tooltip_text("Remove this timeframe").valign(gtk::Align::Center).build();
+                let remove = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::w("removeTimeframe")).valign(gtk::Align::Center).build();
                 let (state, ui, name) = (state.clone(), ui.clone(), name.clone());
                 remove.connect_clicked(move |_| edit(&state, &ui, json!({"cmd": "removeTimeframe", "interval": name})));
                 row.append(&remove);
@@ -201,7 +201,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     list.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
     let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
     let count = gtk::SpinButton::with_range(1.0, 1439.0, 1.0);
-    count.set_tooltip_text(Some("How many of the unit one bar spans"));
+    count.set_tooltip_text(Some(crate::w("timeframeCountHelp")));
     let units: Vec<(String, String)> = tf["units"]
         .as_array()
         .into_iter()
@@ -209,8 +209,8 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         .map(|u| (u["suffix"].as_str().unwrap_or("").to_string(), u["name"].as_str().unwrap_or("").to_string()))
         .collect();
     let unit = gtk::DropDown::from_strings(&units.iter().map(|u| u.1.as_str()).collect::<Vec<_>>());
-    unit.set_tooltip_text(Some("Unit"));
-    let add = gtk::Button::builder().label("Add").tooltip_text("Add this timeframe to the list").build();
+    unit.set_tooltip_text(Some(crate::w("timeframeUnit")));
+    let add = gtk::Button::builder().label("Add").tooltip_text(crate::w("addTimeframeHelp")).build();
     let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
     {
         let (state, ui, count, unit, error) = (state.clone(), ui.clone(), count.clone(), unit.clone(), error.clone());
@@ -227,7 +227,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             }
         });
     }
-    add_row.append(&gtk::Label::builder().label("Add Timeframe").css_classes(["caption-heading", "dim-label"]).build());
+    add_row.append(&gtk::Label::builder().label(crate::w("addTimeframe")).css_classes(["caption-heading", "dim-label"]).build());
     add_row.append(&count);
     add_row.append(&unit);
     add_row.append(&add);

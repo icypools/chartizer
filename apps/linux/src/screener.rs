@@ -117,7 +117,7 @@ fn run(state: &Shared, ed: &Rc<RefCell<Ed>>, render: &Render) {
         e.note.clear();
         (screen_json(&e.draft), e.run_id)
     };
-    let mut req = json!({"fn": "screenerRun", "screen": screen, "limit": 200, "demo": env("CHARTIZER_DEMO").is_some()});
+    let mut req = json!({"fn": "screenerRun", "screen": screen, "demo": env("CHARTIZER_DEMO").is_some()});
     if let Some(name) = screen["universe"].as_str().and_then(|u| u.strip_prefix("watchlist:")) {
         let st = state.borrow();
         req["symbols"] = json!(st.lists.watchlists.iter().find(|w| w.name.eq_ignore_ascii_case(name.trim())).map(|w| w.symbols.clone()).unwrap_or_default());
@@ -135,7 +135,7 @@ fn run(state: &Shared, ed: &Rc<RefCell<Ed>>, render: &Render) {
             if r["rows"].is_array() {
                 e.results = Some(r);
             } else {
-                e.message = r["error"].as_str().unwrap_or("The screen couldn't be run. Check the connection and try again.").to_string();
+                e.message = r["error"].as_str().unwrap_or(crate::w("screenerFailed")).to_string();
             }
         }
         rerender(&render, RESULTS);
@@ -163,7 +163,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     header.pack_start(&new_btn);
     let run_btn = gtk::Button::builder().label(w("runShort")).css_classes(["suggested-action"]).tooltip_text(w("run")).build();
     header.pack_end(&run_btn);
-    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("Save, rename, delete, reset").build();
+    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("screenerActions")).build();
     let menu = gio::Menu::new();
     menu.append(Some(&w("save")), Some("sc.save"));
     menu.append(Some(&w("saveAs")), Some("sc.save-as"));
@@ -236,12 +236,12 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         run_btn.connect_clicked(move |_| run(&state, &ed, &render));
     }
     {
-        let (ed, render) = (ed.clone(), render.clone());
+        let (state, ed, render) = (state.clone(), ed.clone(), render.clone());
         new_btn.connect_clicked(move |_| {
+            let fresh = catalog(&state)["new"].clone();
             {
                 let mut e = ed.borrow_mut();
-                e.draft = json!({"id": "", "name": "", "builtin": false, "universe": "us_stocks", "sort": "change", "desc": true,
-                    "filters": [{"field": "price", "min": "5", "max": "", "values": []}, {"field": "volume", "min": "500K", "max": "", "values": []}]});
+                e.draft = draft_of(&fresh);
                 e.results = None;
                 e.message.clear();
             }
@@ -307,7 +307,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
             let d = ed.borrow().draft.clone();
             let id = d["id"].as_str().unwrap_or("").to_string();
             if d["builtin"] == true || id.is_empty() {
-                ed.borrow_mut().message = "Save the screen first: built-in screens keep their names".into();
+                ed.borrow_mut().message = crate::w("screenBuiltinRename").into();
                 saved(Ok(()), String::new());
                 return;
             }
@@ -321,7 +321,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
             let d = ed.borrow().draft.clone();
             let id = d["id"].as_str().unwrap_or("").to_string();
             if d["builtin"] == true || id.is_empty() {
-                ed.borrow_mut().message = "Built-in screens can't be deleted".into();
+                ed.borrow_mut().message = crate::w("screenBuiltinDelete").into();
                 rerender(&render, RESULTS);
                 return;
             }

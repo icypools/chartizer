@@ -394,7 +394,7 @@ struct ThemePicker: View {
 
     private var grid: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Appearance", selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
+            Picker(W("appearance"), selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
                 ForEach(AppearanceMode.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)

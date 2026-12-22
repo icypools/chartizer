@@ -286,10 +286,10 @@ public sealed partial class MainWindow
 
         var dlg = new ContentDialog
         {
-            Title = "Settings",
+            Title = W("settings"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = "Done",
-            SecondaryButtonText = "Reset to Defaults…",
+            PrimaryButtonText = W("done"),
+            SecondaryButtonText = W("resetToDefaultsMore"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };
@@ -306,7 +306,7 @@ public sealed partial class MainWindow
             var ask = new ContentDialog
             {
                 Title = (string?)confirm["title"], Content = new TextBlock { Text = (string?)confirm["message"], TextWrapping = TextWrapping.Wrap },
-                PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
+                PrimaryButtonText = (string?)confirm["button"] ?? "OK", CloseButtonText = W("cancel"), DefaultButton = ContentDialogButton.Close, XamlRoot = Root.XamlRoot,
             };
             if (await ask.ShowAsync() != ContentDialogResult.Primary) return;
             var reset = Cmd(new { cmd = "resetPrefs" })!;

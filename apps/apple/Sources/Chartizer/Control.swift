@@ -79,7 +79,7 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "select_chart") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
-            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError("No such chart") }
+            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
             s.activate(window: id, cell: n - 1)
             return gridInfo(s, id)
         })
@@ -94,21 +94,21 @@ enum AppCommands {
         c.append(AppCommand(name: "set_pane_symbol") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
             guard let sym = a.optString("symbol"), !sym.isEmpty else { throw ControlError("symbol is required") }
-            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError("No such chart") }
+            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
             s.setPaneSymbol(sym.trimmingCharacters(in: .whitespaces), window: id, cell: n - 1)
             return gridInfo(s, id)
         })
         c.append(AppCommand(name: "set_pane_interval") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
             guard let t = a.optString("timeframe"), let iv = parseInterval(t) else { throw ControlError("Unknown timeframe") }
-            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError("No such chart") }
+            guard let n = a.int("chart"), let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
             s.setPaneInterval(iv, window: id, cell: n - 1)
             return gridInfo(s, id)
         })
         c.append(AppCommand(name: "clear_pane_interval") { (s: Store, a: CommandArgs) async throws -> Any in
             let id = try window(s, a)
             if let n = a.int("chart") {
-                guard let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError("No such chart") }
+                guard let w = s.windowIndex(id), s.chartWindows[w].cells.indices.contains(n - 1) else { throw ControlError(W("noSuchChart")) }
                 s.setPaneInterval(nil, window: id, cell: n - 1)
             } else { s.clearPaneIntervals(window: id) }
             return gridInfo(s, id)
@@ -204,7 +204,7 @@ enum AppCommands {
         })
         // State and data
         c.append(AppCommand(name: "screenshot") { (_: Store, _: CommandArgs) async throws -> Any in
-            guard let png = windowPNG() else { throw ControlError("No window to capture") }
+            guard let png = windowPNG() else { throw ControlError(W("noWindowToCapture")) }
             return ["image_png_base64": png.base64EncodedString()]
         })
 
@@ -404,7 +404,7 @@ final class ControlServer: @unchecked Sendable {
     private func respond(_ line: Data) -> Data {
         func encode(_ o: [String: Any]) -> Data { (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{\"ok\":false}".utf8) }
         guard let req = try? JSONSerialization.jsonObject(with: line) as? [String: Any], let cmd = req["command"] as? String else {
-            return encode(["ok": false, "error": "Bad request"])
+            return encode(["ok": false, "error": W("badRequest")])
         }
         let args = req["args"] as? [String: Any] ?? [:]
         let sem = DispatchSemaphore(value: 0)
@@ -417,10 +417,10 @@ final class ControlServer: @unchecked Sendable {
                     let r = try await AppCommands.run(cmd, args, store: store)
                     result = JSONSerialization.isValidJSONObject(["r": r]) ? ["ok": true, "result": r] : ["ok": true, "result": String(describing: r)]
                 } catch { result = ["ok": false, "error": String(describing: error)] }
-            } else { result = ["ok": false, "error": "App not ready"] }
+            } else { result = ["ok": false, "error": W("appNotReady")] }
             sem.signal()
         }
-        if sem.wait(timeout: .now() + 60) == .timedOut { return encode(["ok": false, "error": "Timed out"]) }
+        if sem.wait(timeout: .now() + 60) == .timedOut { return encode(["ok": false, "error": W("timedOut")]) }
         return encode(result)
     }
 }

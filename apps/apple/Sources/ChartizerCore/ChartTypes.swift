@@ -63,14 +63,10 @@ struct ChartStyle: Codable, Equatable {
     }
 }
 
-/// True when most bars have no range (open = high = low = close): the source only publishes closes, so the chart
-/// draws a line whatever type is chosen. Derived from the data each time, never saved.
+/// True when most bars have no range: the source only publishes closes, so the chart draws a line whatever type is
+/// chosen (theme.rs). Derived from the data each time, never saved.
 func isCloseOnly(_ bars: [Bar], symbol: String) -> Bool {
-    let n = min(bars.count, 200)
-    // Thin crypto markets have many single-trade minutes; those are real candles, not a close-only feed.
-    guard n > 0, SymbolMap.cryptoProduct(symbol) == nil, !IndexCFD.perpBacked(symbol) else { return false }
-    let flat = bars.suffix(n).filter { $0.high == $0.low }.count
-    return Double(flat) / Double(n) > 0.8
+    RustCore.call("closeOnly", ["flat": bars.suffix(200).map { $0.high == $0.low }, "symbol": symbol, "perp": IndexCFD.perpBacked(symbol)])?["r"] as? Bool ?? false
 }
 
 /// Heikin-Ashi bars for drawing, computed once per bar set instead of on every frame (the chart redraws on each hover,
@@ -132,7 +128,7 @@ struct ChartTypeMenu: View {
                     .tip("This series only has closing prices, so it's drawn as a line. Your chart type is unchanged.")
             }
             Button { showStyle.toggle() } label: { Image(systemName: "slider.horizontal.3") }
-                .buttonStyle(.borderless).tip("Chart style settings")
+                .buttonStyle(.borderless).tip(W("chartStyleSettings"))
                 .popover(isPresented: $showStyle, arrowEdge: .bottom) { ChartStyleSettings().environment(store) }
         }
     }

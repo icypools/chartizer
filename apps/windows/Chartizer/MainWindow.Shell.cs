@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         q["intervals"] = CellIntervals();
         q["own"] = gridOwn.DeepClone();
         q["shared"] = gridShared;
-        return Call(q) as JsonObject ?? new JsonObject { ["error"] = "No answer" };
+        return Call(q) as JsonObject ?? new JsonObject { ["error"] = W("noAnswer") };
     }
 
     /// <summary>Runs one of controlPaneIntervals' ops, keeps the answer and reloads the charts whose timeframe changed
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
     {
         var before = CellIntervals();
         var r = IntervalState(op);
-        if (r["error"] is JsonNode e) return (string?)e ?? "Failed";
+        if (r["error"] is JsonNode e) return (string?)e ?? W("failed");
         gridOwn = r["own"] is JsonArray own ? (JsonArray)own.DeepClone() : new JsonArray();
         gridShared = (string?)r["shared"];
         var after = r["intervals"] as JsonArray ?? new JsonArray();
@@ -252,7 +252,7 @@ public sealed partial class MainWindow
             }
             case "screenshot":
                 var png = await WindowPng();
-                return png == null ? ControlError("No window to capture") : ShellOk(new JsonObject { ["image_png_base64"] = Convert.ToBase64String(png) });
+                return png == null ? ControlError(W("noWindowToCapture")) : ShellOk(new JsonObject { ["image_png_base64"] = Convert.ToBase64String(png) });
             case "open_panel":
             {
                 var panel = (string?)args["panel"] ?? "";

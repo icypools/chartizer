@@ -214,7 +214,7 @@ public sealed partial class MainWindow
         string family;
         lock (chartLock) family = (string?)JsonNode.Parse(Native.Command(chart, "{\"cmd\":\"prefs\"}"))?[IsDark ? "darkTheme" : "lightTheme"] ?? "paper";
         from.SelectedIndex = Math.Max(0, fams.FindIndex(f => f.Item1 == family || family == f.Item1 + "-dark" || family == f.Item1 + "-light"));
-        var create = new Button { Content = "Create", Style = (Style)Application.Current.Resources["AccentButtonStyle"], VerticalAlignment = VerticalAlignment.Bottom };
+        var create = new Button { Content = W("create"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], VerticalAlignment = VerticalAlignment.Bottom };
         create.Click += (_, _) =>
         {
             var baseId = from.SelectedIndex >= 0 && from.SelectedIndex < fams.Count ? fams[from.SelectedIndex].Item1 : "paper";

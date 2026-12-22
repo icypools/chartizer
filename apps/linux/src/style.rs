@@ -15,7 +15,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     // Scrolls when the window is short (a popover taller than the screen never opens).
     let scroll = gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true).max_content_height(560).build();
     let pop = gtk::Popover::builder().child(&scroll).build();
-    let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text("Chart Style").popover(&pop).build();
+    let btn = gtk::MenuButton::builder().icon_name("applications-graphics-symbolic").tooltip_text(crate::w("chartStyleSettings")).popover(&pop).build();
     let (state, ui) = (state.clone(), ui.clone());
     pop.connect_show(move |_| fill(&body, &state, &ui));
     btn

@@ -729,7 +729,7 @@ pub fn grid_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
             }
         });
     }
-    gtk::MenuButton::builder().icon_name("view-grid-symbolic").popover(&pop).tooltip_text("Charts in the window").build()
+    gtk::MenuButton::builder().icon_name("view-grid-symbolic").popover(&pop).tooltip_text(crate::w("chartsInWindow")).build()
 }
 
 /// A small drawing of a preset's cells.
@@ -752,7 +752,7 @@ fn preset_icon(p: &GridPreset) -> gtk::DrawingArea {
 pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     // One menu, refilled in place when it opens (a new model would replace the popover as it opens).
     let menu = gio::Menu::new();
-    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), "Layout", 2)).always_show_arrow(true).tooltip_text("Saved layouts").menu_model(&menu).build();
+    let b = gtk::MenuButton::builder().child(&ui.bar.labelled(&crate::toolbar::icon("layout"), crate::w("layout"), 2)).always_show_arrow(true).tooltip_text(crate::w("savedLayouts")).menu_model(&menu).build();
     let rebuild: Rc<dyn Fn()> = {
         let (state, ui2) = (state.clone(), ui.clone());
         Rc::new(move || {
@@ -830,7 +830,7 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
         action("layout-save-as", Box::new(move |_| {
             let (state, edit) = (state.clone(), edit.clone());
             let start = state.borrow().grid.layouts.menu()["copyName"].as_str().unwrap_or("").to_string();
-            crate::lists::ask_name(&ui, "Save Layout As", &start, move |name| {
+            crate::lists::ask_name(&ui, crate::w("saveLayoutAs"), &start, move |name| {
                 let l = {
                     let st = state.borrow();
                     capture(&st, &name, st.grid.layouts.include_symbol)
@@ -849,7 +849,7 @@ pub fn layout_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
                 (id, name)
             };
             let edit = edit.clone();
-            crate::lists::ask_name(&ui, "Rename Layout", &name, move |n| edit(json!({"op":"rename","id":id,"name":n})));
+            crate::lists::ask_name(&ui, crate::w("renameLayout"), &name, move |n| edit(json!({"op":"rename","id":id,"name":n})));
         }), None);
     }
     {

@@ -15,7 +15,7 @@ pub fn switcher(state: &Shared, ui: &Rc<Ui>, symbol: &str, label: &impl IsA<gtk:
     let inner = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).build();
     inner.append(label);
     inner.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
-    let entry = gtk::SearchEntry::builder().placeholder_text("Ticker or company").build();
+    let entry = gtk::SearchEntry::builder().placeholder_text(crate::w("switchPrompt")).build();
     let caption = gtk::Label::builder().css_classes(["caption", "dim-label"]).xalign(0.0).build();
     let results = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).selection_mode(gtk::SelectionMode::Browse).build();
     let scroll = gtk::ScrolledWindow::builder().child(&results).min_content_height(300).min_content_width(360).hscrollbar_policy(gtk::PolicyType::Never).build();
@@ -24,7 +24,7 @@ pub fn switcher(state: &Shared, ui: &Rc<Ui>, symbol: &str, label: &impl IsA<gtk:
     body.append(&caption);
     body.append(&scroll);
     let pop = gtk::Popover::builder().child(&body).build();
-    let button = gtk::MenuButton::builder().child(&inner).popover(&pop).css_classes(["flat"]).tooltip_text("Switch to another symbol").build();
+    let button = gtk::MenuButton::builder().child(&inner).popover(&pop).css_classes(["flat"]).tooltip_text(crate::w("switchSymbol")).build();
     let current = symbol.to_string();
     let hits: Rc<RefCell<Vec<SearchHit>>> = Rc::default();
     let pick: Rc<dyn Fn(String)> = {

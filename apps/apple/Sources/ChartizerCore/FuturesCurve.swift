@@ -179,7 +179,7 @@ struct FuturesCurveView: View {
             }
             if let contracts {
                 if contracts.count < 2 {
-                    Text("No contract prices available for this curve right now.").foregroundStyle(.secondary)
+                    Text(W("curveEmpty")).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     let model = Self.model(contracts, shownOverlays)
@@ -317,7 +317,7 @@ struct FuturesCurveView: View {
     @ViewBuilder private var overlayPicker: some View {
         #if os(macOS)
         HStack(spacing: 14) {
-            HStack(spacing: 4) { Circle().fill(Color(hex: "#2962FF")).frame(width: 8, height: 8); Text("Today") }
+            HStack(spacing: 4) { Circle().fill(Color(hex: "#2962FF")).frame(width: 8, height: 8); Text(W("today")) }
             ForEach(Overlay.allCases, id: \.self) { o in
                 Toggle(isOn: Binding(get: { overlays.contains(o) }, set: { setOverlay(o, $0) })) {
                     HStack(spacing: 4) { Circle().fill(o.color).frame(width: 8, height: 8); Text(o.title) }
@@ -329,7 +329,7 @@ struct FuturesCurveView: View {
         #else
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                HStack(spacing: 4) { Circle().fill(Color(hex: "#2962FF")).frame(width: 8, height: 8); Text("Today") }.padding(.trailing, 4)
+                HStack(spacing: 4) { Circle().fill(Color(hex: "#2962FF")).frame(width: 8, height: 8); Text(W("today")) }.padding(.trailing, 4)
                 ForEach(Overlay.allCases, id: \.self) { o in
                     let on = overlays.contains(o)
                     Button { setOverlay(o, !on) } label: {
@@ -350,8 +350,8 @@ struct FuturesCurveView: View {
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 3) {
                 GridRow {
                     Text("Contract").gridColumnAlignment(.leading)
-                    Text("Symbol").gridColumnAlignment(.leading)
-                    Text("Last")
+                    Text(W("symbol")).gridColumnAlignment(.leading)
+                    Text(W("last"))
                     ForEach(Overlay.allCases, id: \.self) { o in Text("vs \(o.rawValue)") }
                 }
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)

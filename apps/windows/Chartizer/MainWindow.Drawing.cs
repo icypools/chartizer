@@ -54,8 +54,8 @@ public sealed partial class MainWindow
                 Content = new FontIcon { Glyph = "\uE70F", FontSize = 15 }, Width = 36, Height = 34, Padding = new Thickness(0),
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
-            ToolTipService.SetToolTip(open, "Show drawing tools");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(open, "Show drawing tools");
+            ToolTipService.SetToolTip(open, W("showDrawingTools"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(open, W("showDrawingTools"));
             open.Click += (_, _) => SetToolRailFolded(false);
             toolRailHost.Child = new Border { Child = open, Padding = new Thickness(4) };
         }
@@ -88,14 +88,14 @@ public sealed partial class MainWindow
             return b;
         }
         // Fold the strip to one button (as the Mac's chevron at its top).
-        var fold = Plain(new FontIcon { Glyph = "\uE76B", FontSize = 10, Opacity = 0.7 }, "Hide drawing tools");
+        var fold = Plain(new FontIcon { Glyph = "\uE76B", FontSize = 10, Opacity = 0.7 }, W("hideDrawingTools"));
         fold.Height = 20;
         fold.Click += (_, _) => SetToolRailFolded(true);
         bar.Children.Add(fold);
         // The cursor: lit while no tool is being placed; a click puts the tool down (the Mac's).
         cursorButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE8B0", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-        ToolTipService.SetToolTip(cursorButton, "Cursor");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cursorButton, "Cursor");
+        ToolTipService.SetToolTip(cursorButton, W("cursor"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(cursorButton, W("cursor"));
         cursorButton.Click += (_, _) => { if (!syncingTools) SetTool(null); };
         bar.Children.Add(cursorButton);
         bar.Children.Add(new MenuFlyoutSeparator());
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             toolButtons.Add((name, b));
             bar.Children.Add(b);
         }
-        var more = Plain(new FontIcon { Glyph = "", FontSize = 14 }, "More drawing tools");
+        var more = Plain(new FontIcon { Glyph = "", FontSize = 14 }, W("moreDrawingTools"));
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.Right };
         var moreItems = new List<(string Name, ToggleMenuFlyoutItem Item)>();
         foreach (var t in tools.Where(t => (bool?)t!["favorite"] != true))
@@ -131,19 +131,19 @@ public sealed partial class MainWindow
         bar.Children.Add(more);
         bar.Children.Add(new MenuFlyoutSeparator());
         magnetButton = new ToggleButton { Content = Glyph((string?)icons?["magnet"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
-        ToolTipService.SetToolTip(magnetButton, "Magnet: snap points to the nearest high, low, open or close");
+        ToolTipService.SetToolTip(magnetButton, W("magnetHelp"));
         magnetButton.Click += (_, _) => { Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true }); SaveChartSettings(); };
         bar.Children.Add(magnetButton);
         // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
         lockButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE785", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
         lockButton.Click += (_, _) => { Cmd(new { cmd = "lock", on = lockButton.IsChecked == true }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
         bar.Children.Add(lockButton);
-        drawColorButton = Plain(new Border(), "Drawing color");
+        drawColorButton = Plain(new Border(), W("drawingColor"));
         bar.Children.Add(drawColorButton);
-        deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, "Delete drawing (Delete)");
+        deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, W("deleteDrawingHelp"));
         deleteDrawingButton.Click += (_, _) => DeleteSelectedDrawing();
         bar.Children.Add(deleteDrawingButton);
-        var clear = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, "Remove all drawings on this symbol");
+        var clear = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
         clear.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
         bar.Children.Add(clear);
         var host = new Border
@@ -190,7 +190,7 @@ public sealed partial class MainWindow
         var locked = (bool?)ds["locked"] == true;
         lockButton!.IsChecked = locked;
         ((FontIcon)lockButton.Content).Glyph = locked ? "\uE72E" : "\uE785";
-        ToolTipService.SetToolTip(lockButton, locked ? "Unlock chart (allow moving, zooming and drawing)" : "Lock chart in place");
+        ToolTipService.SetToolTip(lockButton, locked ? W("unlockChartHelp") : W("lockChart"));
         var selected = ds["selected"] != null;
         drawColorButton!.Visibility = deleteDrawingButton!.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         if (selected)

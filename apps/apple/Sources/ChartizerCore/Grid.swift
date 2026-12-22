@@ -699,9 +699,9 @@ struct GridCellView: View {
             if bars.isEmpty {
                 let err = isLive ? store.error : feed.error, busy = isLive ? store.loading : feed.loading
                 Group {
-                    if let e = err { ContentUnavailableView("Couldn't load data", systemImage: "wifi.exclamationmark", description: Text(e)) }
+                    if let e = err { ContentUnavailableView(W("couldntLoad"), systemImage: "wifi.exclamationmark", description: Text(e)) }
                     else if busy { ProgressView() }
-                    else { ContentUnavailableView("Type a symbol to start", systemImage: "chart.xyaxis.line") }
+                    else { ContentUnavailableView(W("typeASymbol"), systemImage: "chart.xyaxis.line") }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -849,7 +849,7 @@ struct GridPanel: View {
     var body: some View {
         let st = store.chartWindows.first { $0.id == windowID }
         VStack(alignment: .leading, spacing: 10) {
-            Text("Charts in This Window").font(.headline)
+            Text(W("chartsInWindow")).font(.headline)
             ForEach(GridPreset.presets, id: \.0) { n, ps in
                 HStack(spacing: 6) {
                     Text("\(n)").font(.callout.monospacedDigit()).foregroundStyle(.secondary).frame(width: 20, alignment: .trailing)
@@ -905,7 +905,7 @@ struct GridPanel: View {
                 .font(.caption).foregroundStyle(.secondary).frame(width: 380, alignment: .leading)
             HStack {
                 Spacer()
-                Button("Reset to Defaults") {
+                Button(W("resetToDefaults")) {
                     store.clearPaneIntervals(window: windowID)
                     store.setPreset(.single, window: windowID); store.setSync(GridSync(), window: windowID)
                 }
@@ -1077,10 +1077,10 @@ struct NewWindowButton: View {
     let store: Store
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button("New Window") { openWindow(value: store.newWindowState()) }
+        Button(W("newWindow")) { openWindow(value: store.newWindowState()) }
             .keyboardShortcut("n")
         #if os(macOS)
-        Button("New Tab") { openWindow(value: store.newTabState()) }
+        Button(W("newTab")) { openWindow(value: store.newTabState()) }
             .keyboardShortcut("t")
         #endif
     }

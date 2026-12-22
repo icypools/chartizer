@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         var inList = JsonNode.Parse(watchlistJson)?["watchlists"]?.AsArray().FirstOrDefault(w => (string?)w?["id"] == CurrentListId)?["symbols"]?.AsArray()
             .Any(x => (string?)x == h.Symbol.ToUpperInvariant()) == true;
         Button? add = null;
-        add = Small(inList ? "\uE73E" : "\uE710", inList ? "In the watchlist" : "Add to the watchlist", () =>
+        add = Small(inList ? "\uE73E" : "\uE710", inList ? W("inTheWatchlist") : W("addToTheWatchlist"), () =>
         {
             Edit(Op("add", ("symbol", h.Symbol)));
             add!.Content = new FontIcon { Glyph = "\uE73E", FontSize = 12 };
@@ -74,13 +74,13 @@ public sealed partial class MainWindow
         });
         add.IsEnabled = !inList;
         Put(add, 3);
-        Put(Small("\uE8A9", "Compare with the chart", () => { AddCompare(h.Symbol); searchToken++; SymbolBox.Text = ""; SymbolBox.ItemsSource = null; }), 4);
+        Put(Small("\uE8A9", W("compareWithChart"), () => { AddCompare(h.Symbol); searchToken++; SymbolBox.Text = ""; SymbolBox.ItemsSource = null; }), 4);
         return g;
     }
 
     private void BuildSearch()
     {
-        SymbolBox.PlaceholderText = "Symbol, name or formula";
+        SymbolBox.PlaceholderText = W("searchPrompt");
         SymbolBox.UpdateTextOnSelect = false;
         // The results list is as wide as the box by default: let it be wide enough for names and exchanges.
         SymbolBox.Loaded += (_, _) =>

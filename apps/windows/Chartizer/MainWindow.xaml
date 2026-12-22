@@ -2,6 +2,7 @@
     x:Class="Chartizer.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Chartizer"
     xmlns:win2d="using:Microsoft.Graphics.Canvas.UI.Xaml"
     Title="Chartizer">
     <Window.SystemBackdrop>
@@ -33,7 +34,7 @@
                     </Border>
                     <TextBlock x:Name="QuoteChange" />
                 </StackPanel>
-                <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Reload (Ctrl+R)" AutomationProperties.Name="Reload">
+                <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{local:Word Key=reloadHelp}" AutomationProperties.Name="{local:Word Key=reload}">
                     <FontIcon Glyph="&#xE72C;" FontSize="14" />
                 </Button>
             </StackPanel>
@@ -41,59 +42,59 @@
                 <!-- The chart's symbol with its logo (the Mac's symbol button); a click, Ctrl+K or typing turns it into the
                      search box, which goes back to the symbol when it loses focus (MainWindow.Search.cs). -->
                 <Grid>
-                    <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="Symbol" Width="128" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
+                    <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="{local:Word Key=symbol}" Width="128" ToolTipService.ToolTip="{local:Word Key=symbolSearchHelp}" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
                     <Button x:Name="SymbolChip" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,0"
-                            Click="SymbolChip_Click" ToolTipService.ToolTip="Symbol search (Ctrl+K, or start typing)" AutomationProperties.Name="Symbol search" />
+                            Click="SymbolChip_Click" ToolTipService.ToolTip="{local:Word Key=symbolSearchHelp}" AutomationProperties.Name="{local:Word Key=symbolSearch}" />
                 </Grid>
                 <!-- A future: its other contracts (front, next, third month and the dated ones; MainWindow.Contracts.cs). -->
-                <Button x:Name="ContractButton" Visibility="Collapsed" Padding="6,4" MinWidth="0" ToolTipService.ToolTip="Switch contract: front month, next month or a dated contract" AutomationProperties.Name="Switch contract">
+                <Button x:Name="ContractButton" Visibility="Collapsed" Padding="6,4" MinWidth="0" ToolTipService.ToolTip="{local:Word Key=switchContractHelp}" AutomationProperties.Name="{local:Word Key=switchContract}">
                     <FontIcon Glyph="&#xE70D;" FontSize="12" />
                 </Button>
-                <Button x:Name="CompareButton" ToolTipService.ToolTip="Compare with other symbols or formulas (Ctrl+Shift+K)" AutomationProperties.Name="Compare">
+                <Button x:Name="CompareButton" ToolTipService.ToolTip="{local:Word Key=compareHelp}" AutomationProperties.Name="{local:Word Key=compare}">
                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                 </Button>
                 <!-- Starred timeframes as chips, then every timeframe in groups (stars there pick the chips). -->
                 <StackPanel x:Name="IntervalChips" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
-                <DropDownButton x:Name="IntervalMore" AutomationProperties.Name="All timeframes" ToolTipService.ToolTip="All timeframes" MinWidth="0" Padding="8,4" />
-                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" ToolTipService.ToolTip="Chart type" />
-                <Button x:Name="StyleButton" AutomationProperties.Name="Chart style settings" Click="StyleButton_Click" ToolTipService.ToolTip="Chart style settings">
+                <DropDownButton x:Name="IntervalMore" AutomationProperties.Name="{local:Word Key=allTimeframes}" ToolTipService.ToolTip="{local:Word Key=allTimeframes}" MinWidth="0" Padding="8,4" />
+                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" ToolTipService.ToolTip="{local:Word Key=chartType}" />
+                <Button x:Name="StyleButton" AutomationProperties.Name="{local:Word Key=chartStyleSettings}" Click="StyleButton_Click" ToolTipService.ToolTip="{local:Word Key=chartStyleSettings}">
                     <FontIcon Glyph="&#xE790;" FontSize="14" />
                 </Button>
-                <Button x:Name="LayoutButton" AutomationProperties.Name="Saved layouts" Content="Layout" Click="LayoutButton_Click" ToolTipService.ToolTip="Saved layouts" />
-                <Button x:Name="GridButton" AutomationProperties.Name="Charts in the window" Click="GridButton_Click" ToolTipService.ToolTip="Charts in the window">
+                <Button x:Name="LayoutButton" AutomationProperties.Name="{local:Word Key=savedLayouts}" Content="{local:Word Key=layout}" Click="LayoutButton_Click" ToolTipService.ToolTip="{local:Word Key=savedLayouts}" />
+                <Button x:Name="GridButton" AutomationProperties.Name="{local:Word Key=chartsInWindow}" Click="GridButton_Click" ToolTipService.ToolTip="{local:Word Key=chartsInWindow}">
                     <FontIcon Glyph="&#xF0E2;" FontSize="14" />
                 </Button>
-                <ToggleButton x:Name="WatchlistToggle" IsChecked="True" Click="WatchlistToggle_Click" ToolTipService.ToolTip="Show or hide the watchlist" AutomationProperties.Name="Watchlist panel">
+                <ToggleButton x:Name="WatchlistToggle" IsChecked="True" Click="WatchlistToggle_Click" ToolTipService.ToolTip="{local:Word Key=showHideWatchlist}" AutomationProperties.Name="Watchlist panel">
                     <FontIcon Glyph="&#xE90D;" FontSize="14" />
                 </ToggleButton>
-                <DropDownButton x:Name="StudiesButton" AutomationProperties.Name="Indicators" Content="Indicators" ToolTipService.ToolTip="Indicators (Ctrl+/)">
+                <DropDownButton x:Name="StudiesButton" AutomationProperties.Name="{local:Word Key=indicators}" Content="{local:Word Key=indicators}" ToolTipService.ToolTip="{local:Word Key=indicatorsHelp}">
                     <DropDownButton.Flyout>
                         <Flyout x:Name="StudiesFlyout" Placement="Bottom" />
                     </DropDownButton.Flyout>
                 </DropDownButton>
-                <Button x:Name="ChartSettingsButton" AutomationProperties.Name="Indicator and moving average settings" Click="ChartSettings_Click" ToolTipService.ToolTip="Indicator and moving average settings">
+                <Button x:Name="ChartSettingsButton" AutomationProperties.Name="{local:Word Key=indicatorSettingsHelp}" Click="ChartSettings_Click" ToolTipService.ToolTip="{local:Word Key=indicatorSettingsHelp}">
                     <FontIcon Glyph="&#xE9E9;" FontSize="14" />
                 </Button>
-                <Button x:Name="FinancialsButton" AutomationProperties.Name="Financials" Click="Financials_Click" ToolTipService.ToolTip="Financials (Ctrl+E)">
+                <Button x:Name="FinancialsButton" AutomationProperties.Name="{local:Word Key=financials}" Click="Financials_Click" ToolTipService.ToolTip="{local:Word Key=financialsHelp}">
                     <FontIcon Glyph="&#xE9D2;" FontSize="14" />
                 </Button>
-                <Button x:Name="OptionsButton" AutomationProperties.Name="Options" Click="Options_Click" ToolTipService.ToolTip="Options (Ctrl+O)">
+                <Button x:Name="OptionsButton" AutomationProperties.Name="{local:Word Key=options}" Click="Options_Click" ToolTipService.ToolTip="{local:Word Key=optionsHelp}">
                     <FontIcon Glyph="&#xE8FD;" FontSize="14" />
                 </Button>
-                <Button x:Name="PortfoliosButton" AutomationProperties.Name="Portfolios" Click="Portfolios_Click" ToolTipService.ToolTip="Portfolios">
+                <Button x:Name="PortfoliosButton" AutomationProperties.Name="{local:Word Key=portfolios}" Click="Portfolios_Click" ToolTipService.ToolTip="{local:Word Key=portfolios}">
                     <FontIcon Glyph="&#xE821;" FontSize="14" />
                 </Button>
-                <Button x:Name="ScreenerButton" AutomationProperties.Name="Screener" Click="Screener_Click" ToolTipService.ToolTip="Screener">
+                <Button x:Name="ScreenerButton" AutomationProperties.Name="{local:Word Key=screener}" Click="Screener_Click" ToolTipService.ToolTip="{local:Word Key=screener}">
                     <FontIcon Glyph="&#xE71C;" FontSize="14" />
                 </Button>
-                <Button x:Name="CurveButton" AutomationProperties.Name="Futures Curve" Click="Curve_Click" ToolTipService.ToolTip="Futures Curve">
+                <Button x:Name="CurveButton" AutomationProperties.Name="{local:Word Key=futuresCurve}" Click="Curve_Click" ToolTipService.ToolTip="{local:Word Key=futuresCurve}">
                     <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                 </Button>
-                <Button x:Name="PrefsButton" AutomationProperties.Name="Settings" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
+                <Button x:Name="PrefsButton" AutomationProperties.Name="{local:Word Key=settings}" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
                 </Button>
                 <!-- Narrow windows: the buttons that don't fit move into this menu (FitHeader). -->
-                <DropDownButton x:Name="OverflowButton" AutomationProperties.Name="More" Visibility="Collapsed" ToolTipService.ToolTip="More" MinWidth="0" Padding="8,4">
+                <DropDownButton x:Name="OverflowButton" AutomationProperties.Name="{local:Word Key=more}" Visibility="Collapsed" ToolTipService.ToolTip="{local:Word Key=more}" MinWidth="0" Padding="8,4">
                     <FontIcon Glyph="&#xE712;" FontSize="14" />
                     <DropDownButton.Flyout>
                         <MenuFlyout x:Name="OverflowMenu" Placement="Bottom" />
@@ -115,15 +116,15 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="ListButton" Content="Watchlist" Click="ListButton_Click" Background="Transparent" BorderThickness="0"
-                        FontWeight="SemiBold" HorizontalAlignment="Left" ToolTipService.ToolTip="Watchlists" />
-                <Button x:Name="AddButton" AutomationProperties.Name="Add symbol" Grid.Column="1" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="Add symbol">
+                <Button x:Name="ListButton" Content="{local:Word Key=watchlist}" Click="ListButton_Click" Background="Transparent" BorderThickness="0"
+                        FontWeight="SemiBold" HorizontalAlignment="Left" ToolTipService.ToolTip="{local:Word Key=watchlists}" />
+                <Button x:Name="AddButton" AutomationProperties.Name="{local:Word Key=addSymbol}" Grid.Column="1" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{local:Word Key=addSymbol}">
                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                     <Button.Flyout>
                         <Flyout x:Name="AddFlyout" Opening="AddFlyout_Opening" Placement="BottomEdgeAlignedRight">
                             <StackPanel Spacing="8" Width="240">
-                                <TextBlock Text="Add to Watchlist" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBox x:Name="AddBox" PlaceholderText="Symbol or Formula" KeyDown="AddBox_KeyDown" />
+                                <TextBlock Text="{local:Word Key=addToWatchlist}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBox x:Name="AddBox" PlaceholderText="{local:Word Key=symbolOrFormula}" KeyDown="AddBox_KeyDown" />
                                 <ComboBox x:Name="AddSection" HorizontalAlignment="Stretch" />
                                 <Button Content="Add" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="AddSymbol_Click" />
                             </StackPanel>
@@ -143,9 +144,9 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="58" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="Symbol" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            <TextBlock Grid.Column="1" Text="Last" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-            <TextBlock Grid.Column="2" Text="Chg%" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="{local:Word Key=symbol}" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Grid.Column="1" Text="{local:Word Key=last}" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+            <TextBlock Grid.Column="2" Text="{local:Word Key=changePercent}" FontSize="11" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
         </Grid>
         <ListView x:Name="Watchlist" Grid.Row="3" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Watchlist_ItemClick" Padding="4,0,4,8"
                   CanDragItems="True" CanReorderItems="True" AllowDrop="True"
@@ -156,7 +157,7 @@
                         <!-- The symbol's flag: a bar in its color at the row's left edge (MainWindow.Flags.cs). -->
                         <Border Background="{x:Bind FlagBrush, Mode=OneWay}" Visibility="{x:Bind FlagVisibility, Mode=OneWay}" Width="3" Height="16"
                                 CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-2,0,0,0"
-                                ToolTipService.ToolTip="Flagged" AutomationProperties.Name="Flagged" />
+                                ToolTipService.ToolTip="{local:Word Key=flagged}" AutomationProperties.Name="{local:Word Key=flagged}" />
                         <Grid Padding="4,6" ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -224,14 +225,14 @@
                 <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,82,30" Padding="2" CornerRadius="12" BorderThickness="1"
                         Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                     <StackPanel Orientation="Horizontal" Spacing="2">
-                        <ToggleButton x:Name="PercentButton" Content="%" Click="Scale_Click" ToolTipService.ToolTip="Percentage price scale (great for comparing)" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="LogButton" Content="log" Click="Scale_Click" ToolTipService.ToolTip="Logarithmic price scale" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="InvertButton" Content="invert" Click="Scale_Click" ToolTipService.ToolTip="Invert the chart" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="EthButton" Content="ETH" Click="Scale_Click" Visibility="Collapsed" ToolTipService.ToolTip="Extended trading hours: pre-market and after-hours on intraday stock charts" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="AutoButton" Content="auto" Click="Scale_Click" ToolTipService.ToolTip="Auto-fit the price scale to the visible bars. Dragging the price axis turns it off." Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
+                        <ToggleButton x:Name="PercentButton" Content="%" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scalePercent}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
+                        <ToggleButton x:Name="LogButton" Content="log" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scaleLog}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
+                        <ToggleButton x:Name="InvertButton" Content="invert" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scaleInvert}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
+                        <ToggleButton x:Name="EthButton" Content="ETH" Click="Scale_Click" Visibility="Collapsed" ToolTipService.ToolTip="{local:Word Key=scaleExtended}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
+                        <ToggleButton x:Name="AutoButton" Content="auto" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scaleAuto}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
                     </StackPanel>
                 </Border>
-                <InfoBar x:Name="Error" Title="Couldn't load data" Severity="Warning" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" />
+                <InfoBar x:Name="Error" Title="{local:Word Key=couldntLoad}" Severity="Warning" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" />
             </Grid>
         </Border>
     </Grid>

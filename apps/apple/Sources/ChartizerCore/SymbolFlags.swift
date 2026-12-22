@@ -44,7 +44,7 @@ extension Store {
     /// One edit (flags.rs `edit`); the core's message when it is refused.
     @discardableResult func editFlags(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("flagEdit", ["prefs": flagPrefsText, "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? "Couldn't change the flag" }
+        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("flagFailed") }
         takeFlagPrefs(t)
         return nil
     }
@@ -112,7 +112,7 @@ struct FlagMarker: View {
     var body: some View {
         if let h = store.flagHex(symbol) {
             RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: h)).frame(width: 3, height: height)
-                .accessibilityLabel("Flagged")
+                .accessibilityLabel(W("flagged"))
         }
     }
 }
@@ -132,9 +132,9 @@ struct FlagMenuItems: View {
             }
             Divider()
             Button("Flag Colors…") { store.flagColorsShown = true }
-        } label: { Label("Flag", systemImage: "flag") }
+        } label: { Label(W("flag"), systemImage: "flag") }
         if cur != nil {
-            Button { store.unflag(symbol) } label: { Label("Unflag", systemImage: "flag.slash") }
+            Button { store.unflag(symbol) } label: { Label(W("unflag"), systemImage: "flag.slash") }
         }
         if !store.flags.isEmpty {
             Button { store.unflagAll() } label: { Label("Unflag All", systemImage: "flag.slash") }
@@ -151,7 +151,7 @@ struct FlagColorsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Flag Colors").font(.headline)
+            Text(W("flagColors")).font(.headline)
             ForEach(store.flagPalette) { c in
                 HStack(spacing: 8) {
                     Circle().fill(Color(hex: c.hex)).frame(width: 14, height: 14)
@@ -159,25 +159,25 @@ struct FlagColorsView: View {
                     Spacer()
                     if c.custom {
                         Button { error = store.editFlags(["op": "removeColor", "color": c.id]) } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless).help("Remove this color and its flags").accessibilityLabel("Remove \(c.name)")
+                            .buttonStyle(.borderless).help(W("flagRemoveHelp")).accessibilityLabel("Remove \(c.name)")
                     }
                 }
             }
             Divider()
             HStack {
-                ColorPicker("New Color", selection: $pick, supportsOpacity: false)
+                ColorPicker(W("newColor"), selection: $pick, supportsOpacity: false)
                 Button("Add") { error = store.editFlags(["op": "addColor", "color": pick.hexString]) }
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
-                Button("Reset to Defaults") {
+                Button(W("resetToDefaults")) {
                     for c in store.flagPalette where c.custom { store.editFlags(["op": "removeColor", "color": c.id]) }
                     error = nil
                 }
                 .disabled(store.flagColors.isEmpty)
-                .help("Back to the seven built-in colors; flags in an added color are removed")
+                .help(W("flagResetHelp"))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(W("done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)

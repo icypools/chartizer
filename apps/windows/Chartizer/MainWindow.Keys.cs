@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         var include = (bool?)menu?["includeSymbol"] == true;
         if (current != DefaultLayoutId)
             EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) });
-        else if (await AskName("Save Layout As") is { } n)
+        else if (await AskName(W("saveLayoutAs")) is { } n)
             EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) });
     }
 

@@ -95,9 +95,9 @@ public sealed partial class MainWindow
     private void AddUndoItems(MenuFlyout menu)
     {
         if (!canUndo && !canRedo) return;
-        var u = new MenuFlyoutItem { Text = "Undo", IsEnabled = canUndo, Icon = new SymbolIcon(Symbol.Undo) };
+        var u = new MenuFlyoutItem { Text = W("undo"), IsEnabled = canUndo, Icon = new SymbolIcon(Symbol.Undo) };
         u.Click += (_, _) => UndoRedo("undo");
-        var rd = new MenuFlyoutItem { Text = "Redo", IsEnabled = canRedo, Icon = new SymbolIcon(Symbol.Redo) };
+        var rd = new MenuFlyoutItem { Text = W("redo"), IsEnabled = canRedo, Icon = new SymbolIcon(Symbol.Redo) };
         rd.Click += (_, _) => UndoRedo("redo");
         u.KeyboardAcceleratorTextOverride = "Ctrl+Z";
         rd.KeyboardAcceleratorTextOverride = "Ctrl+Y";

@@ -48,7 +48,7 @@ public sealed partial class MainWindow
         NoteEdit();
     }
 
-    private readonly TextBox indicatorSearch = new() { PlaceholderText = "Search indicators" };
+    private readonly TextBox indicatorSearch = new() { PlaceholderText = W("searchIndicators") };
     private readonly StackPanel indicatorRows = new();
 
     /// <summary>The Indicators flyout: "Settings…", a search, then the core's rows (menus.rs `indicator_picker`), as
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     /// "On the Price Chart" / "Below the Chart", each click adding one more.</summary>
     private void BuildIndicatorPicker()
     {
-        var settings = new Button { Content = "Settings…", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+        var settings = new Button { Content = W("settingsMore"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
         settings.Click += (_, _) => { StudiesFlyout.Hide(); OpenChartSettings(0); };
         indicatorSearch.TextChanged += (_, _) => SyncStudiesMenu();
         var panel = new StackPanel { Spacing = 6, Width = 320 };
@@ -185,7 +185,7 @@ public sealed partial class MainWindow
         if (only == null) root.Children.Add(bar);
         root.Children.Add(body);
         var title = study != null ? (string?)Cmd(new { cmd = "studyPage", id = study })?["title"] ?? "" : only != null ? W("movingAverages") : W("chartSettings");
-        settingsDialog = new ContentDialog { Title = title, Content = root, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
+        settingsDialog = new ContentDialog { Title = title, Content = root, CloseButtonText = W("done"), XamlRoot = Root.XamlRoot };
         settingsDialog.Resources["ContentDialogMaxWidth"] = 720.0;
         await settingsDialog.ShowAsync();
         settingsDialog = null;

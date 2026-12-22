@@ -62,7 +62,7 @@ suspend fun ChartModel.undoRedo(op: String, demo: Boolean) {
 @Composable
 fun UndoRedoItems(model: ChartModel, onDone: () -> Unit, run: (String) -> Unit) {
     if (!model.canUndo && !model.canRedo) return
-    DropdownMenuItem(text = { Text("Undo") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, null) }, enabled = model.canUndo, onClick = { onDone(); run("undo") })
-    DropdownMenuItem(text = { Text("Redo") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Redo, null) }, enabled = model.canRedo, onClick = { onDone(); run("redo") })
+    DropdownMenuItem(text = { Text(w("undo")) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, null) }, enabled = model.canUndo, onClick = { onDone(); run("undo") })
+    DropdownMenuItem(text = { Text(w("redo")) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Redo, null) }, enabled = model.canRedo, onClick = { onDone(); run("redo") })
     HorizontalDivider()
 }

@@ -20,7 +20,7 @@ public sealed partial class MainWindow
             Content = inner, Padding = new Thickness(4, 2, 6, 2), BorderThickness = new Thickness(0),
             Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent),
         };
-        ToolTipService.SetToolTip(button, "Switch to another symbol");
+        ToolTipService.SetToolTip(button, W("switchSymbol"));
         var flyout = new Flyout();
         flyout.Opening += (_, _) => flyout.Content = SwitcherSearch(symbol, s => { flyout.Hide(); if (!s.Equals(symbol, StringComparison.OrdinalIgnoreCase)) pick(s); });
         button.Flyout = flyout;
@@ -43,7 +43,7 @@ public sealed partial class MainWindow
     private UIElement SwitcherSearch(string current, Action<string> pick)
     {
         var panel = new StackPanel { Spacing = 8, Width = 380 };
-        var box = new TextBox { PlaceholderText = "Ticker or company" };
+        var box = new TextBox { PlaceholderText = W("switchPrompt") };
         var caption = new TextBlock { Text = CurrentListName, FontSize = 12, Foreground = Secondary };
         var list = new ListView { Height = 300, SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true };
         panel.Children.Add(box);

@@ -210,7 +210,7 @@ pub fn title_with(setting: &str, zone_id: &str, secs: i64) -> String {
     }
 }
 
-/// Every zone id, or those matching a search (city, id, abbreviation-free offset like "utc+9").
+/// Every zone id, or those matching a search (city, id, offset like "utc+9", or its abbreviation: "jst").
 pub fn search(query: &str) -> Vec<String> {
     let q = query.trim().to_lowercase();
     let t = now();
@@ -220,7 +220,7 @@ pub fn search(query: &str) -> Vec<String> {
             let n = z.name();
             n.contains('/') && !n.starts_with("Etc/") && !n.starts_with("SystemV/") && !n.starts_with("US/") && n.chars().next().is_some_and(|c| c.is_ascii_uppercase())
         })
-        .filter(|z| q.is_empty() || z.name().to_lowercase().replace('_', " ").contains(&q) || offset(**z, t).to_lowercase().replace('−', "-").contains(&q))
+        .filter(|z| q.is_empty() || z.name().to_lowercase().replace('_', " ").contains(&q) || offset(**z, t).to_lowercase().replace('−', "-").contains(&q) || abbr(**z, t).to_lowercase() == q)
         .map(|z| z.name().to_string())
         .collect()
 }

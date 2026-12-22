@@ -34,7 +34,7 @@ private fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.len
 private data class DraftFilter(val field: String, val min: String = "", val max: String = "", val values: List<String> = emptyList())
 
 private data class Draft(
-    val id: String? = null, val name: String = "New Screen", val builtin: Boolean = false, val universe: String = "us_stocks",
+    val id: String? = null, val name: String = "", val builtin: Boolean = false, val universe: String = "us_stocks",
     val sort: String? = null, val desc: Boolean = true, val filters: List<DraftFilter> = emptyList(),
     /** The bars the technical filters are worked out on: "1h", "1d", "1w", "1q" or "1y". */
     val timeframe: String = "1d",
@@ -97,7 +97,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
         val d = draft ?: return@LaunchedEffect
         if (editing) return@LaunchedEffect
         running = true; message = null
-        val req = JSONObject().put("fn", "screenerRun").put("screen", d.json()).put("limit", 100).put("demo", demo)
+        val req = JSONObject().put("fn", "screenerRun").put("screen", d.json()).put("demo", demo)
         if (d.universe.startsWith("watchlist:", true)) {
             val name = d.universe.substring("watchlist:".length).trim()
             val list = runCatching { JSONObject(model.watchlistJson).optJSONArray("watchlists") }.getOrNull().objects().firstOrNull { it.optString("name").equals(name, true) }
@@ -142,7 +142,7 @@ fun ScreenerSheet(model: ChartModel, demo: Boolean, open: String? = null, onChar
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (d != null) IconButton(onClick = { if (editing && results != null) { editing = false; runs++ } else { draft = null; editing = false; results = null; message = null } }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, w("back")) }
                 Text(if (d == null) w("screener") else d.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (d == null) IconButton(onClick = { draft = Draft(name = w("newScreen")); editing = true; results = null; message = null }) { Icon(Icons.Filled.Add, w("newScreen")) }
+                if (d == null) IconButton(onClick = { draft = Draft.of(cat.optJSONObject("new") ?: JSONObject()).copy(name = w("newScreen")); editing = true; results = null; message = null }) { Icon(Icons.Filled.Add, w("newScreen")) }
                 else if (!editing) {
                     var listMenu by remember { mutableStateOf(false) }
                     Box {

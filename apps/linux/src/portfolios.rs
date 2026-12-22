@@ -37,20 +37,20 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         let v = chartizer_ffi::call(&json!({"fn": "portfolioView", "file": ed.borrow().file, "symbol": sym}));
         ed.borrow_mut().id = v["id"].as_str().map(String::from);
     }
-    let win = crate::panel_dialog(ui, "Portfolios", 980, 720);
+    let win = crate::panel_dialog(ui, crate::w("portfolios"), 980, 720);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New portfolio").build();
+    let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(crate::w("newPortfolio")).build();
     header.pack_start(&new_btn);
     // New from a watchlist: its symbols, equally weighted.
-    let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text("New portfolio from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap)").build();
+    let from_btn = gtk::MenuButton::builder().icon_name("view-list-symbolic").tooltip_text(crate::w("newPortfolioHelp")).build();
     header.pack_start(&from_btn);
-    let chart_btn = gtk::Button::builder().label("Chart").css_classes(["suggested-action"]).tooltip_text("Chart this portfolio").build();
+    let chart_btn = gtk::Button::builder().label("Chart").css_classes(["suggested-action"]).tooltip_text(crate::w("chartPortfolio")).build();
     header.pack_end(&chart_btn);
-    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("Duplicate or delete").build();
+    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("duplicateOrDelete")).build();
     let menu = gio::Menu::new();
-    menu.append(Some("Duplicate"), Some("pf.duplicate"));
-    menu.append(Some("Delete…"), Some("pf.delete"));
+    menu.append(Some(crate::w("duplicate")), Some("pf.duplicate"));
+    menu.append(Some(crate::w("deleteMore")), Some("pf.delete"));
     more.set_menu_model(Some(&menu));
     header.pack_end(&more);
     tb.add_top_bar(&header);
@@ -75,7 +75,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
                 while let Some(c) = body.first_child() {
                     body.remove(&c);
                 }
-                body.append(&adw::StatusPage::builder().icon_name("folder-symbolic").title("No portfolios").description("Add one with +.").build());
+                body.append(&adw::StatusPage::builder().icon_name("folder-symbolic").title(crate::w("portfoliosEmpty")).build());
                 return;
             }
             ed.borrow_mut().id = v["id"].as_str().map(String::from);
@@ -143,7 +143,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
             b.append(&item);
         }
         // The sector baskets: the S&P 500's stocks of one sector, weighted by market cap from their quotes.
-        b.append(&gtk::Label::builder().label("Sector Baskets").xalign(0.0).css_classes(["dim-label", "caption"]).margin_top(6).margin_start(8).build());
+        b.append(&gtk::Label::builder().label(crate::w("sectorBaskets")).xalign(0.0).css_classes(["dim-label", "caption"]).margin_top(6).margin_start(8).build());
         for basket in chartizer_core::baskets::BASKETS.iter().filter(|x| x.2) {
             let item = gtk::Button::builder().label(basket.1).css_classes(["flat"]).build();
             let (state, ui, ed, r, pop2, id) = (state.clone(), ui.clone(), ed.clone(), r.clone(), pop.clone(), basket.0);
@@ -190,8 +190,8 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         let (state, ui, ed, r, win) = (state.clone(), ui.clone(), ed.clone(), r.clone(), win.clone());
         del.connect_activate(move |_, _| {
             let name = ed.borrow().view["name"].as_str().unwrap_or("").to_string();
-            let d = adw::AlertDialog::new(Some(&format!("Delete “{name}”?")), Some("Its chart, and its row in the Portfolios list, go with it."));
-            d.add_responses(&[("cancel", "Cancel"), ("delete", "Delete")]);
+            let d = adw::AlertDialog::new(Some(&chartizer_core::words::named("deleteNamed", &name)), Some(crate::w("portfolioDeleteText")));
+            d.add_responses(&[("cancel", crate::w("cancel")), ("delete", crate::w("delete"))]);
             d.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
             let (state, ui, ed, r) = (state.clone(), ui.clone(), ed.clone(), r.clone());
             d.connect_response(None, move |_, resp| {
@@ -253,8 +253,8 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     };
 
     // Name and symbol.
-    let g = adw::PreferencesGroup::builder().title("Portfolio").description(crate::esc(&format!("Charts as {}  ·  geometric index {}", v["symbol"].as_str().unwrap_or(""), v["geoSymbol"].as_str().unwrap_or("")))).build();
-    let name = adw::EntryRow::builder().use_markup(false).title("Name").text(v["name"].as_str().unwrap_or("")).show_apply_button(true).build();
+    let g = adw::PreferencesGroup::builder().title(crate::w("portfolio")).description(crate::esc(&format!("{}  ·  {}", chartizer_core::words::named("chartsAs", v["symbol"].as_str().unwrap_or("")), chartizer_core::words::named("geoIndex", v["geoSymbol"].as_str().unwrap_or(""))))).build();
+    let name = adw::EntryRow::builder().use_markup(false).title(crate::w("name")).text(v["name"].as_str().unwrap_or("")).show_apply_button(true).build();
     {
         let (op, id) = (op.clone(), id.clone());
         name.connect_apply(move |e| op(json!({"op": "rename", "id": id, "name": e.text().to_string()}), true));
@@ -263,8 +263,8 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     page.add(&g);
 
     // Holdings.
-    let hg = adw::PreferencesGroup::builder().title("Holdings").description(crate::esc(v["weightSummary"].as_str().unwrap_or(""))).build();
-    let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("Add a holding").css_classes(["flat"]).build();
+    let hg = adw::PreferencesGroup::builder().title(crate::w("holdings")).description(crate::esc(v["weightSummary"].as_str().unwrap_or(""))).build();
+    let add = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(crate::w("addHolding")).css_classes(["flat"]).build();
     {
         let (op, id) = (op.clone(), id.clone());
         add.connect_clicked(move |_| op(json!({"op": "addHolding", "id": id}), true));
@@ -272,7 +272,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     hg.set_header_suffix(Some(&add));
     for (i, h) in v["holdings"].as_array().into_iter().flatten().enumerate() {
         let row = adw::ActionRow::builder().use_markup(false).build();
-        let sym = gtk::Entry::builder().text(h["symbol"].as_str().unwrap_or("")).placeholder_text("Symbol").width_chars(12).valign(gtk::Align::Center).build();
+        let sym = gtk::Entry::builder().text(h["symbol"].as_str().unwrap_or("")).placeholder_text(crate::w("symbol")).width_chars(12).valign(gtk::Align::Center).build();
         {
             let (op, id) = (op.clone(), id.clone());
             sym.connect_activate(move |e| op(json!({"op": "setHolding", "id": id, "holding": i, "symbol": e.text().to_string()}), true));
@@ -285,7 +285,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
             let (op, id) = (op.clone(), id.clone());
             w.connect_value_changed(move |s| op(json!({"op": "setHolding", "id": id, "holding": i, "weight": s.value()}), true));
         }
-        let side = gtk::DropDown::from_strings(&["Long", "Short"]);
+        let side = gtk::DropDown::from_strings(&[crate::w("sideLong"), crate::w("sideShort")]);
         side.set_selected(if h["short"].as_bool() == Some(true) { 1 } else { 0 });
         side.set_valign(gtk::Align::Center);
         {
@@ -301,7 +301,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
         row.add_suffix(&w);
         row.add_suffix(&gtk::Label::new(Some("%")));
         row.add_suffix(&side);
-        let rm = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text("Remove this holding").css_classes(["flat"]).valign(gtk::Align::Center).build();
+        let rm = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(crate::w("removeHolding")).css_classes(["flat"]).valign(gtk::Align::Center).build();
         {
             let (op, id) = (op.clone(), id.clone());
             rm.connect_clicked(move |_| op(json!({"op": "removeHolding", "id": id, "holding": i}), true));
@@ -317,8 +317,8 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
 
     // Start and rules. The start is a calendar day: the core's startDay (a start saved at midnight UTC is that day in
     // every zone; typed days are saved so).
-    let sg = adw::PreferencesGroup::builder().title("Start and Rules").build();
-    let start = adw::EntryRow::builder().use_markup(false).title("Start Date (YYYY-MM-DD)").text(v["startDay"].as_str().unwrap_or("")).show_apply_button(true).build();
+    let sg = adw::PreferencesGroup::builder().title(crate::w("startAndRules")).build();
+    let start = adw::EntryRow::builder().use_markup(false).title(crate::w("startDate")).text(v["startDay"].as_str().unwrap_or("")).show_apply_button(true).build();
     {
         let (op, id) = (op.clone(), id.clone());
         start.connect_apply(move |e| op(json!({"op": "set", "id": id, "start": e.text().to_string()}), true));
@@ -333,7 +333,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     }
     sg.add(&start);
     let sv = adw::SpinRow::with_range(1.0, 1e12, 1000.0);
-    sv.set_title("Starting Value");
+    sv.set_title(crate::w("startingValue"));
     sv.set_value(v["startValue"].as_f64().unwrap_or(10000.0));
     {
         let (op, id) = (op.clone(), id.clone());
@@ -342,14 +342,14 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     sg.add(&sv);
     let opts: Vec<(String, String)> = v["rebalanceOptions"].as_array().into_iter().flatten().map(|o| (o["value"].as_str().unwrap_or("").to_string(), o["title"].as_str().unwrap_or("").to_string())).collect();
     let titles: Vec<&str> = opts.iter().map(|o| o.1.as_str()).collect();
-    let reb = adw::ComboRow::builder().use_markup(false).title("Rebalance").model(&gtk::StringList::new(&titles)).build();
+    let reb = adw::ComboRow::builder().use_markup(false).title(crate::w("rebalance")).model(&gtk::StringList::new(&titles)).build();
     reb.set_selected(opts.iter().position(|o| v["rebalance"].as_str() == Some(o.0.as_str())).unwrap_or(0) as u32);
     {
         let (op, id, opts) = (op.clone(), id.clone(), opts.clone());
         reb.connect_selected_notify(move |c| op(json!({"op": "set", "id": id, "rebalance": opts.get(c.selected() as usize).map(|o| o.0.clone())}), true));
     }
     sg.add(&reb);
-    let div = adw::SwitchRow::builder().use_markup(false).title("Reinvest Dividends").subtitle("Paid into cash on the ex-date (shorts owe them)").active(v["dividends"].as_bool() == Some(true)).build();
+    let div = adw::SwitchRow::builder().use_markup(false).title(crate::w("reinvest")).subtitle(crate::w("reinvestHelp")).active(v["dividends"].as_bool() == Some(true)).build();
     {
         let (op, id) = (op.clone(), id.clone());
         div.connect_active_notify(move |s| op(json!({"op": "set", "id": id, "dividends": s.is_active()}), true));
@@ -357,7 +357,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
     sg.add(&div);
     let curs: Vec<String> = v["currencies"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(String::from)).collect();
     let cref: Vec<&str> = curs.iter().map(String::as_str).collect();
-    let base = adw::ComboRow::builder().use_markup(false).title("Base Currency").model(&gtk::StringList::new(&cref)).build();
+    let base = adw::ComboRow::builder().use_markup(false).title(crate::w("baseCurrency")).model(&gtk::StringList::new(&cref)).build();
     base.set_selected(curs.iter().position(|c| v["base"].as_str() == Some(c.as_str())).unwrap_or(0) as u32);
     {
         let (op, id, curs) = (op.clone(), id.clone(), curs.clone());
@@ -392,7 +392,7 @@ fn editor(state: &Shared, ui: &Rc<Ui>, ed: &Rc<RefCell<Ed>>, body: &gtk::Box, v:
             ng.add(&row);
         }
         if let Some(line) = n.get("valueLine").and_then(|x| x.as_str()) {
-            let r = adw::ActionRow::builder().use_markup(false).title("Value").css_classes(["heading"]).build();
+            let r = adw::ActionRow::builder().use_markup(false).title(crate::w("portfolioValue")).css_classes(["heading"]).build();
             r.add_suffix(&gtk::Label::builder().label(line).css_classes(["numeric", "heading"]).build());
             ng.add(&r);
         }

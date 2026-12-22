@@ -70,21 +70,7 @@ enum ChartTimeZone {
 
     /// A legible abbreviation for axis labels: ET, CT, PT, GMT/BST, CET/CEST, JST, …; else "UTC+9".
     static func abbr(_ tz: TimeZone, at d: Date = Date()) -> String {
-        if tz.secondsFromGMT(for: d) == 0, ["UTC", "GMT"].contains(tz.identifier) { return "UTC" }
-        let dst = tz.isDaylightSavingTime(for: d)
-        let central = ["Europe/Berlin", "Europe/Paris", "Europe/Amsterdam", "Europe/Brussels", "Europe/Rome", "Europe/Madrid",
-                       "Europe/Zurich", "Europe/Stockholm", "Europe/Oslo", "Europe/Copenhagen", "Europe/Vienna", "Europe/Prague",
-                       "Europe/Warsaw", "Europe/Budapest", "Europe/Luxembourg"]
-        if central.contains(tz.identifier) { return dst ? "CEST" : "CET" }
-        let fixed = ["Europe/London": dst ? "BST" : "GMT", "Europe/Dublin": dst ? "IST" : "GMT", "Europe/Lisbon": dst ? "WEST" : "WET",
-                     "Europe/Helsinki": dst ? "EEST" : "EET", "Europe/Athens": dst ? "EEST" : "EET", "Asia/Tokyo": "JST",
-                     "Asia/Seoul": "KST", "Asia/Hong_Kong": "HKT", "Asia/Singapore": "SGT", "Asia/Kolkata": "IST",
-                     "Asia/Shanghai": "CST", "Asia/Taipei": "CST", "Australia/Sydney": dst ? "AEDT" : "AEST",
-                     "Pacific/Auckland": dst ? "NZDT" : "NZST", "Asia/Dubai": "GST"]
-        if let f = fixed[tz.identifier] { return f }
-        if let g = tz.localizedName(for: .shortGeneric, locale: Locale(identifier: "en_US")), g.count <= 4, !g.contains(" "),
-           !g.hasPrefix("GMT") { return g }
-        return offset(tz, at: d)
+        RustCore.zoneAbbr(tz.identifier, at: d) ?? offset(tz, at: d)
     }
 
     /// The second zone shown under the chart's own: this device's, when "Also Show My Time Zone" is on and it
@@ -118,14 +104,7 @@ struct TimeZonePicker: View {
     @StateVar private var query = ""
 
     private var matches: [String] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let all = TimeZone.knownTimeZoneIdentifiers
-        guard !q.isEmpty else { return all }
-        return all.filter { id in
-            id.lowercased().replacingOccurrences(of: "_", with: " ").contains(q)
-                || (TimeZone(identifier: id)?.abbreviation()?.lowercased() == q)
-                || ChartTimeZone.offset(TimeZone(identifier: id)!).lowercased().replacingOccurrences(of: "−", with: "-").contains(q)
-        }
+        RustCore.zoneSearch(query)
     }
 
     private func row(_ setting: String, _ title: String) -> some View {
@@ -206,8 +185,8 @@ struct TimeZoneCornerButton: View {
             #if os(iOS)
             NavigationStack {
                 TimeZonePicker(symbol: symbol, onDone: { show = false }).padding(.horizontal)
-                    .navigationTitle("Time Zone").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { show = false } }
+                    .navigationTitle(W("timeZone")).navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button(W("done")) { show = false } }
             }
             .environment(store)
             #else
@@ -221,7 +200,7 @@ struct TimeZoneCornerButton: View {
 struct TimeZoneSettingRow: View {
     @Environment(Store.self) private var store
     /// The core's label (settings_ui.rs); the "Also Show My Time Zone" switch is a row of its own there.
-    var label = "Time Zone"
+    var label = W("timeZone")
     @StateVar private var show = false
     var body: some View {
         let sym = store.selectedSymbol ?? ""

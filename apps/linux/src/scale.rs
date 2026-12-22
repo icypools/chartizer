@@ -46,11 +46,11 @@ pub fn capsule() -> Capsule {
         .css_classes(["scale-capsule"])
         .build();
     let c = Capsule {
-        percent: t("%", "Percent scale"),
-        log: t("log", "Logarithmic scale"),
-        inverted: t("inv", "Invert scale"),
-        eth: t("ETH", "Extended trading hours"),
-        auto: t("auto", "Auto-fit the price scale"),
+        percent: t("%", crate::w("scalePercent")),
+        log: t("log", crate::w("scaleLog")),
+        inverted: t("inv", crate::w("scaleInvert")),
+        eth: t("ETH", crate::w("scaleExtended")),
+        auto: t("auto", crate::w("scaleAuto")),
         widget,
         zone: gtk::Button::builder()
             .halign(gtk::Align::End)

@@ -33,7 +33,7 @@ public sealed partial class MainWindow
     private string? FlagEdit(JsonObject op)
     {
         var r = Call(new JsonObject { ["fn"] = "flagEdit", ["prefs"] = FlagPrefsText(), ["op"] = op });
-        if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? "Couldn't change the flag";
+        if ((string?)r?["prefs"] is not { } text) return (string?)r?["error"] ?? W("flagFailed");
         Directory.CreateDirectory(ConfigDir);
         WriteUser(PrefsPath, text);
         ApplyFlags();
@@ -74,8 +74,8 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 8, Width = 320 };
         var list = new StackPanel { Spacing = 4 };
         var error = new TextBlock { Foreground = new SolidColorBrush(Hex("#F23645")), TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-        var reset = new Button { Content = "Reset to Defaults" };
-        ToolTipService.SetToolTip(reset, "Back to the seven built-in colors; flags in an added color are removed");
+        var reset = new Button { Content = W("resetToDefaults") };
+        ToolTipService.SetToolTip(reset, W("flagResetHelp"));
         void Fill()
         {
             list.Children.Clear();
@@ -95,8 +95,8 @@ public sealed partial class MainWindow
                 {
                     added++;
                     var rm = new Button { Content = new FontIcon { Glyph = "\uE738", FontSize = 12 }, Padding = new Thickness(6, 2, 6, 2) };
-                    ToolTipService.SetToolTip(rm, "Remove this color and its flags");
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(rm, $"Remove {id}");
+                    ToolTipService.SetToolTip(rm, W("flagRemoveHelp"));
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(rm, W("removeNamed", id));
                     rm.Click += (_, _) => { FlagEdit(new JsonObject { ["op"] = "removeColor", ["color"] = id }); Fill(); };
                     Grid.SetColumn(rm, 2);
                     row.Children.Add(rm);
@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         }
         Fill();
         var picker = new ColorPicker { IsAlphaEnabled = false, IsColorSpectrumVisible = true, IsColorPreviewVisible = false, IsColorChannelTextInputVisible = false, IsHexInputVisible = true, Color = Hex("#FFD600") };
-        var add = new Button { Content = "Add Color" };
+        var add = new Button { Content = W("addColor") };
         add.Click += (_, _) =>
         {
             var e = FlagEdit(new JsonObject { ["op"] = "addColor", ["color"] = Hex(picker.Color) });
@@ -126,7 +126,7 @@ public sealed partial class MainWindow
         panel.Children.Add(add);
         panel.Children.Add(error);
         panel.Children.Add(reset);
-        var d = new ContentDialog { Title = "Flag Colors", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Done", XamlRoot = Root.XamlRoot };
+        var d = new ContentDialog { Title = W("flagColors"), Content = new ScrollViewer { Content = panel }, CloseButtonText = W("done"), XamlRoot = Root.XamlRoot };
         await d.ShowAsync();
     }
 }

@@ -86,8 +86,8 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     let outer = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).valign(gtk::Align::Center).margin_start(8).build();
     let bar = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).css_classes(["toolbar", "card", "drawing-tools"]).build();
     // Folded: one button that brings the strip back (the Mac's); unfolded, a chevron at its top folds it.
-    let show = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text("Show drawing tools").css_classes(["circular", "card"]).build();
-    let hide = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text("Hide drawing tools").css_classes(["flat"]).build();
+    let show = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text(crate::w("showDrawingTools")).css_classes(["circular", "card"]).build();
+    let hide = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text(crate::w("hideDrawingTools")).css_classes(["flat"]).build();
     show.connect_clicked(|_| set_folded(false));
     hide.connect_clicked(|_| set_folded(true));
     bar.append(&hide);
@@ -130,7 +130,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     // Guards re-entry while refresh() sets the toggles.
     let syncing = Rc::new(std::cell::Cell::new(false));
     // The cursor: lit while no tool is being placed; a click puts the tool down.
-    let cursor = gtk::ToggleButton::builder().child(&glyph("M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z")).tooltip_text("Cursor").css_classes(["flat"]).build();
+    let cursor = gtk::ToggleButton::builder().child(&glyph("M3,1L3,13L6.2,10.2L8.4,15L10.4,14.1L8.3,9.5L12.5,9.5Z")).tooltip_text(crate::w("cursor")).css_classes(["flat"]).build();
     {
         let (set_tool, syncing) = (set_tool.clone(), syncing.clone());
         cursor.connect_toggled(move |_| {
@@ -161,7 +161,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         item.set_action_and_target_value(Some("win.draw-tool"), Some(&name.to_variant()));
         more_menu.append_item(&item);
     }
-    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text("More drawing tools").menu_model(&more_menu).css_classes(["flat"]).direction(gtk::ArrowType::Right).build();
+    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("moreDrawingTools")).menu_model(&more_menu).css_classes(["flat"]).direction(gtk::ArrowType::Right).build();
     bar.append(&more);
     {
         // Stateful: the menu marks the tool being placed (refresh keeps the state).
@@ -173,7 +173,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     let magnet = gtk::ToggleButton::builder()
         .child(&glyph(icons["magnet"].as_str().unwrap_or("")))
-        .tooltip_text("Magnet: snap points to the nearest high, low, open or close")
+        .tooltip_text(crate::w("magnetHelp"))
         .css_classes(["flat"])
         .build();
     {
@@ -188,7 +188,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     }
     bar.append(&magnet);
     // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
-    let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").tooltip_text("Lock chart in place").css_classes(["flat"]).build();
+    let lock = gtk::ToggleButton::builder().icon_name("changes-allow-symbolic").tooltip_text(crate::w("lockChart")).css_classes(["flat"]).build();
     {
         let (state, syncing, refresh) = (state.clone(), syncing.clone(), lock_refresh.clone());
         lock.connect_toggled(move |b| {
@@ -204,7 +204,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     }
     bar.append(&lock);
     // The selected drawing: its color, and delete.
-    let color = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).tooltip_text("Drawing color").visible(false).build();
+    let color = gtk::ColorDialogButton::builder().dialog(&gtk::ColorDialog::builder().with_alpha(false).build()).tooltip_text(crate::w("drawingColor")).visible(false).build();
     {
         let (state, ui, syncing) = (state.clone(), ui.clone(), syncing.clone());
         color.connect_rgba_notify(move |b| {
@@ -219,9 +219,9 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         });
     }
     bar.append(&color);
-    let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text("Delete drawing (Delete)").css_classes(["flat"]).visible(false).build();
+    let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(crate::w("deleteDrawingHelp")).css_classes(["flat"]).visible(false).build();
     bar.append(&delete);
-    let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text("Remove all drawings on this symbol").css_classes(["flat"]).build();
+    let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text(crate::w("removeDrawings")).css_classes(["flat"]).build();
     bar.append(&clear);
     let refresh: Rc<dyn Fn()> = {
         let (state, buttons, cursor, magnet, lock, color, delete, syncing, win) = (state.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), syncing.clone(), ui.actions.clone());
@@ -236,7 +236,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             let locked = ds["locked"].as_bool().unwrap_or(false);
             lock.set_active(locked);
             lock.set_icon_name(if locked { "changes-prevent-symbolic" } else { "changes-allow-symbolic" });
-            lock.set_tooltip_text(Some(if locked { "Unlock chart (allow moving, zooming and drawing)" } else { "Lock chart in place" }));
+            lock.set_tooltip_text(Some(if locked { crate::w("unlockChartHelp") } else { crate::w("lockChart") }));
             if let Some(a) = win.lookup_action("draw-tool").and_downcast::<gtk::gio::SimpleAction>() {
                 a.set_state(&ds["tool"].as_str().unwrap_or("").to_variant());
             }

@@ -63,7 +63,7 @@ extension Store {
 struct SectionNameSheet: View {
     let title: String
     @StateVar var name: String
-    var placeholder = "Section name"
+    var placeholder = W("sectionName")
     let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -74,8 +74,8 @@ struct SectionNameSheet: View {
                 .onSubmit { save() }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).glassButton()
-                Button("Save") { save() }.keyboardShortcut(.defaultAction).glassProminentButton()
+                Button(W("cancel")) { dismiss() }.keyboardShortcut(.cancelAction).glassButton()
+                Button(W("save")) { save() }.keyboardShortcut(.defaultAction).glassProminentButton()
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -155,14 +155,14 @@ struct SearchHitButtons: View {
                 .fixedSize()
                 #endif
                 .tip("Add to watchlist (⌥Return)")
-                .accessibilityLabel("Add to Watchlist")
+                .accessibilityLabel(W("addToWatchlist"))
             }
             Button { if let onCompare { onCompare(symbol) } else { store.addCompare(symbol); onDone() } } label: {
                 Image(systemName: "plus.circle").frame(width: 26, height: 22).contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .tip("Compare with the chart (⌘Return)")
-            .accessibilityLabel("Compare with the chart")
+            .accessibilityLabel(W("compareWithChart"))
         }
     }
 }

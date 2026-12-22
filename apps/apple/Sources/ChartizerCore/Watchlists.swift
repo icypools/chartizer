@@ -19,5 +19,5 @@ enum LocalWatchlists {
 
     /// First-run default when there is no saved watchlist (watchlist.rs `defaults`).
     static let defaults: [Watchlist] = RustCore.call("wlDefaults", ["id": UUID().uuidString]).flatMap(RustCore.lists)?.lists
-        ?? [Watchlist(name: "Watchlist", symbols: [])]
+        ?? [Watchlist(name: W("watchlist"), symbols: [])]
 }

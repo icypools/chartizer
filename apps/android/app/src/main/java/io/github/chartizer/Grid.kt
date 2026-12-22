@@ -36,6 +36,9 @@ private val words by lazy { call(JSONObject().put("fn", "words").put("platform",
 /** A label, tooltip or prompt from the core's table (words.rs), the same words in every app. */
 fun w(key: String): String = words.optString(key)
 
+/** A text with a name in it. */
+fun w(key: String, name: String): String = w(key).replace("{name}", name)
+
 fun commandOn(h: Pointer, o: JSONObject): JSONObject? = Core.take(Core.lib.cz_chart_command(h, o.toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
 
 /** Each row's and cell's share (the dividers' places), saved with the grid as outer / inner; and the area's size. */
@@ -294,7 +297,7 @@ fun ChartModel.runLayoutMenu(id: String, demo: Boolean, scope: CoroutineScope, a
 @Composable
 fun LayoutNameDialog(model: ChartModel, ask: Pair<String, String>?, onDone: () -> Unit) {
     val (what, initial) = ask ?: return
-    NameDialog(if (what == "saveAs") "Save Layout As" else "Rename Layout", initial, onDismiss = onDone) { name ->
+    NameDialog(if (what == "saveAs") w("saveLayoutAs") else w("renameLayout"), initial, onDismiss = onDone) { name ->
         onDone()
         val file = readUser(File(model.filesDir, "layouts.json")) ?: ""
         val menu = call(JSONObject().put("fn", "layoutsMenu").put("file", file))?.let { JSONObject(it) } ?: JSONObject()

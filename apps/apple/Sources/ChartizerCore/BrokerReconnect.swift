@@ -56,7 +56,7 @@ struct BrokerReconnectPrompt: ViewModifier {
             Spacer(minLength: 0)
             Button { BrokerHub.shared.dismissPrompt(b); refresh() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Close")
+                .accessibilityLabel(W("close"))
                 .tip("Close until \(b.title) ends a later sign-in (Settings → Data Sources still has Reconnect)")
         }
         .padding(12)
@@ -98,7 +98,7 @@ struct BrokerWarning: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.red)
-                .tip("Open Settings → Data Sources to reconnect")
+                .tip(W("reconnectHelp"))
                 .accessibilityIdentifier("brokerWarning")
             }
         }
@@ -152,7 +152,7 @@ struct ReconnectControls: View {
             busy = false
             if let e = r["error"] as? String { message = e; return }
             if let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) { openURL(u) }
-            codeLabel = r["codeLabel"] as? String ?? "Code"
+            codeLabel = r["codeLabel"] as? String ?? W("signInCode")
             finish = r["finish"] as? String
             message = r["prompt"] as? String
         }

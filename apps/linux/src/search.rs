@@ -27,11 +27,11 @@ fn row(state: &Shared, ui: &Rc<Ui>, h: &SearchHit, pop: &gtk::Popover, entry: &g
     let in_list = state.borrow().lists.current().symbols.contains(&h.symbol.to_uppercase());
     let add = gtk::Button::builder()
         .icon_name(if in_list { "object-select-symbolic" } else { "list-add-symbolic" })
-        .tooltip_text(if in_list { "In the watchlist" } else { "Add to the watchlist" })
+        .tooltip_text(if in_list { crate::w("inTheWatchlist") } else { crate::w("addToTheWatchlist") })
         .sensitive(!in_list)
         .css_classes(["flat", "circular"])
         .build();
-    let cmp = gtk::Button::builder().label("vs").tooltip_text("Compare with the chart").css_classes(["flat"]).build();
+    let cmp = gtk::Button::builder().label("vs").tooltip_text(crate::w("compareWithChart")).css_classes(["flat"]).build();
     {
         let (state, ui, s, pop) = (state.clone(), ui.clone(), h.symbol.clone(), pop.clone());
         add.connect_clicked(move |b| {
@@ -105,9 +105,9 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
                 results.select_row(Some(&r));
             }
             status.set_text(match (list.is_empty(), done) {
-                (_, false) => "Searching…",
-                (true, true) => "No matches. Enter charts the text as typed (formulas too: AAPL/MSFT).",
-                (false, true) => "Enter opens the selected one · ↑↓ to move",
+                (_, false) => crate::w("searching"),
+                (true, true) => crate::w("noMatches"),
+                (false, true) => crate::w("searchKeys"),
             });
             *hits.borrow_mut() = list;
             // Answers that come after the tab closed (or while it is hidden) show nothing.

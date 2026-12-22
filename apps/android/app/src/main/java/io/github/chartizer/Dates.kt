@@ -66,9 +66,9 @@ fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max
             supportingText = if (text.isNotBlank() && parseDate(text) == null) { { Text(w("notADate")) } } else null,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = { calendar = true }) { Icon(Icons.Filled.CalendarMonth, "Calendar") }
+        IconButton(onClick = { calendar = true }) { Icon(Icons.Filled.CalendarMonth, w("calendar")) }
         if (presets) Box {
-            IconButton(onClick = { quick = true }) { Icon(Icons.Filled.History, "Quick dates") }
+            IconButton(onClick = { quick = true }) { Icon(Icons.Filled.History, w("quickDates")) }
             DropdownMenu(expanded = quick, onDismissRequest = { quick = false }) {
                 datePresets().forEach { (_, d, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { quick = false; set(d) }) }
             }
@@ -89,7 +89,7 @@ fun DateField(label: String, date: LocalDate, modifier: Modifier = Modifier, max
                     state.selectedDateMillis?.let { set(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton(onClick = { calendar = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { calendar = false }) { Text(w("cancel")) } },
         ) {
             DatePicker(state)
             if (presets) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

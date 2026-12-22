@@ -10,7 +10,7 @@ enum CoreControl {
     /// One request, answered on this thread (the list and the checks: no network).
     static func call(_ req: [String: Any]) -> [String: Any] {
         guard let d = try? JSONSerialization.data(withJSONObject: req), let text = String(data: d, encoding: .utf8),
-              let p = text.withCString({ cz_control(nil, $0) }) else { return ["ok": false, "error": "Bad request"] }
+              let p = text.withCString({ cz_control(nil, $0) }) else { return ["ok": false, "error": W("badRequest")] }
         defer { cz_free(p) }
         let reply = Data(bytesNoCopy: p, count: strlen(p), deallocator: .none)
         return ((try? JSONSerialization.jsonObject(with: reply)) as? [String: Any]) ?? ["ok": false, "error": "Bad answer"]
@@ -56,7 +56,7 @@ enum CoreControl {
         if name != "undo" { st["shellSnap"] = store.undoSnapshot() }
         let r: [String: Any] = call(["command": name, "args": args, "state": st])
         if let snap = (r["changes"] as? [String: Any])?["restore"] as? [String: Any] { store.restoreStep(snap, agent: name == "undo") }
-        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? "Failed") }
+        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
         return r["result"] ?? NSNull()
     }
 
@@ -121,7 +121,7 @@ enum CoreControl {
         } else if let o = ch["viewOffset"] as? Double, o != store.panOffset {
             store.panRequest = PanRequest(bars: o - store.panOffset)
         }
-        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? "Failed") }
+        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
         return r["result"] ?? NSNull()
     }
 
@@ -323,7 +323,7 @@ enum CoreControl {
               let r = (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] else { throw ControlError("Bad answer") }
         // What the router learnt (names, currencies, crypto sources, the brokers' state), noted as after a chart's fetch.
         if let n = (r["changes"] as? [String: Any])?["route"] as? [String: Any] { RustRoute.apply(n, brokers: true) }
-        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? "Failed") }
+        guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
         // Where this app's bars for a crypto symbol came from is the app's own record.
         if name == "describe_symbol", var d = r["result"] as? [String: Any], let sym = d["symbol"] as? String,
            d["crypto_market"] != nil, let i = CryptoSources.shared.info(sym) {

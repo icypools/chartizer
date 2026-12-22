@@ -45,7 +45,7 @@ enum BrokerID: String, CaseIterable, Codable, Sendable, Identifiable {
     var signsInInBrowser: Bool { (info["flow"] as? String ?? "").hasPrefix("oauth") }
     /// Settings' texts that name the broker ("use", "helpTip", "disconnect"…; the core's `BrokerId::texts`).
     func text(_ key: String) -> String { (info["texts"] as? [String: String])?[key] ?? "" }
-    var connectLabel: String { info["connectLabel"] as? String ?? "Connect" }
+    var connectLabel: String { info["connectLabel"] as? String ?? W("connect") }
     var codeLabel: String { info["codeLabel"] as? String ?? "Address the browser ended on" }
 
     /// Whether the adapter has run against a live account (the core says; the others show a note in Settings).

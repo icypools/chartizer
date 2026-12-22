@@ -148,7 +148,7 @@ pub fn open_zone(state: &Shared, ui: &Rc<Ui>) {
 
 pub(crate) fn open_dialog(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesDialog {
     let dialog = adw::PreferencesDialog::new();
-    dialog.set_title("Settings");
+    dialog.set_title(crate::w("settings"));
     fill(&dialog, state, ui);
     dialog.present(Some(&ui.window));
     dialog
@@ -188,14 +188,14 @@ pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>)
     appearance.add(&crate::themes::group(dialog, state, ui));
     ai.add(&crate::control::settings_group());
     let reset = adw::PreferencesGroup::new();
-    let btn = gtk::Button::builder().label("Reset to Defaults…").halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
+    let btn = gtk::Button::builder().label(crate::w("resetToDefaultsMore")).halign(gtk::Align::Center).css_classes(["destructive-action", "pill"]).build();
     {
         let (state, ui, d) = (state.clone(), ui.clone(), dialog.clone());
         let confirm = core["reset"].clone();
         btn.connect_clicked(move |_| {
             let (parent, d, state, ui) = (d.clone(), d.clone(), state.clone(), ui.clone());
             let q = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
-            q.add_responses(&[("cancel", "Cancel"), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
+            q.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
             q.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
             q.set_close_response("cancel");
             q.connect_response(None, move |_, r| if r == "ok" { reset_all(&d, &state, &ui) });
@@ -301,14 +301,14 @@ fn p_str(state: &Shared, key: &str) -> String {
 
 /// Exchange, UTC, Local, recent zones, and every zone with a search field.
 fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
-    let page = adw::NavigationPage::builder().title("Time Zone").build();
+    let page = adw::NavigationPage::builder().title(crate::w("timeZone")).build();
     let tb = adw::ToolbarView::new();
     tb.add_top_bar(&adw::HeaderBar::new());
     let b = gtk::Box::new(gtk::Orientation::Vertical, 8);
     b.set_margin_start(12);
     b.set_margin_end(12);
     b.set_margin_top(6);
-    let entry = gtk::SearchEntry::builder().placeholder_text("Search zones, cities or UTC+9").build();
+    let entry = gtk::SearchEntry::builder().placeholder_text(crate::w("searchZones")).build();
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
     b.append(&entry);

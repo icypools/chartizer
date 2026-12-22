@@ -10,15 +10,7 @@ enum CapSeries: String, CaseIterable {
     case btc = "BTC", eth = "ETH", usdt = "USDT", usdc = "USDC"
 
     var isDominance: Bool { rawValue.hasSuffix(".D") }
-    var name: String {
-        switch self {
-        case .total: "Crypto total market cap"; case .total2: "Crypto market cap excluding BTC"
-        case .total3: "Crypto market cap excluding BTC and ETH"; case .others: "Crypto market cap excluding the top 10"
-        case .btcD: "Bitcoin dominance, %"; case .ethD: "Ether dominance, %"; case .usdtD: "Tether dominance, %"
-        case .usdcD: "USD Coin dominance, %"; case .othersD: "Dominance of coins outside the top 10, %"
-        case .btc: "Bitcoin market cap"; case .eth: "Ether market cap"; case .usdt: "Tether market cap"; case .usdc: "USD Coin market cap"
-        }
-    }
+    var name: String { RustCore.call("capName", ["id": rawValue])?["r"] as? String ?? rawValue }
 
     /// "CRYPTOCAP:TOTAL", "CRYPTOCAP:BTC.D", or the bare dominance / TOTAL names.
     static func of(_ raw: String) -> CapSeries? { (RustCore.optString("cap", raw) ?? nil).flatMap(CapSeries.init(rawValue:)) }

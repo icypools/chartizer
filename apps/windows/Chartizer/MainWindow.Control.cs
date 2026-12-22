@@ -126,7 +126,7 @@ public sealed partial class MainWindow
                     catch (Exception ex) { answer = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
                     var output = (bool?)answer["ok"] == true
                         ? new JsonObject { ["ok"] = true, ["result"] = answer["result"]?.DeepClone() }
-                        : new JsonObject { ["ok"] = false, ["error"] = answer["error"]?.DeepClone() ?? "Failed" };
+                        : new JsonObject { ["ok"] = false, ["error"] = answer["error"]?.DeepClone() ?? W("failed") };
                     await writer.WriteLineAsync(output.ToJsonString());
                 }
             }
@@ -138,7 +138,7 @@ public sealed partial class MainWindow
     {
         var tcs = new TaskCompletionSource<T>();
         if (!DispatcherQueue.TryEnqueue(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } }))
-            tcs.SetException(new InvalidOperationException("App not ready"));
+            tcs.SetException(new InvalidOperationException(W("appNotReady")));
         return tcs.Task;
     }
 
@@ -146,7 +146,7 @@ public sealed partial class MainWindow
     {
         var tcs = new TaskCompletionSource<T>();
         if (!DispatcherQueue.TryEnqueue(async () => { try { tcs.SetResult(await f()); } catch (Exception ex) { tcs.SetException(ex); } }))
-            tcs.SetException(new InvalidOperationException("App not ready"));
+            tcs.SetException(new InvalidOperationException(W("appNotReady")));
         return tcs.Task;
     }
 
@@ -154,7 +154,7 @@ public sealed partial class MainWindow
 
     private async Task<JsonNode> Dispatch(JsonObject? req)
     {
-        if (req?["command"] is not JsonValue cv || !cv.TryGetValue<string>(out var name)) return ControlError("Bad request");
+        if (req?["command"] is not JsonValue cv || !cv.TryGetValue<string>(out var name)) return ControlError(W("badRequest"));
         var args = req["args"] as JsonObject ?? new JsonObject();
         if (name == "list") return JsonNode.Parse(Native.Control(IntPtr.Zero, """{"command":"list"}"""))!;
         var kind = (string?)Call(new { fn = "controlInfo", command = name })?["kind"] ?? "";
@@ -200,7 +200,7 @@ public sealed partial class MainWindow
             {
                 // The core checks the arguments (the Mac's rules) and hands them back; the shell answers.
                 var check = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = name, ["args"] = args.DeepClone() }.ToJsonString()));
-                if ((bool?)check?["shell"] != true) return check ?? ControlError("No answer");
+                if ((bool?)check?["shell"] != true) return check ?? ControlError(W("noAnswer"));
                 var checkedArgs = check["args"] as JsonObject ?? new JsonObject();
                 return await OnUiAsync(() => TargetWindow(checkedArgs).RunShellCommand(name, checkedArgs));
             }
@@ -240,7 +240,7 @@ public sealed partial class MainWindow
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
-        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = "No answer" };
+        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
         if (r["changes"] is JsonObject ch)
         {
             // An agent's change has its own undo (the notice, the undo tool): not a step of yours.
@@ -275,7 +275,7 @@ public sealed partial class MainWindow
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
         string raw;
         lock (chartLock) raw = Native.Control(cells[k], q.ToJsonString());
-        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = "No answer" };
+        var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
         var before = r["before"]?.DeepClone();
         r.Remove("before");
         r.Remove("snapshot");
@@ -399,7 +399,7 @@ public sealed partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(0, 0, 0, 96),
             };
-            var undo = new Button { Content = "Undo" };
+            var undo = new Button { Content = W("undo") };
             var b = bar;
             undo.Click += (_, _) =>
             {

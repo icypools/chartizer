@@ -126,7 +126,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         if (startOnSync) listState.scrollToItem(snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 } - 1)
     }
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
+        item { Text(w("settings"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
         // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs): its labels, order and help.
         for (id in listOf("general", "appearance", "chart")) {
             val page = ui.optJSONObject("pages")?.optJSONObject(id) ?: continue
@@ -145,7 +145,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         item { DamagedFilesEntry(model) }
         item {
             Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
-                OutlinedButton(onClick = { confirmReset = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Reset to Defaults…") }
+                OutlinedButton(onClick = { confirmReset = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(w("resetToDefaultsMore")) }
             }
         }
     }
@@ -170,7 +170,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
                     scope.launch { model.load(null, null, demo) }
                 }) { Text(q.optString("button"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(w("cancel")) } },
         )
     }
     when (val k = picker) {
@@ -269,8 +269,8 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
     }
     val current = model.prefs.optString("chart.timeZone")
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Text("Time Zone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        OutlinedTextField(q, { q = it }, placeholder = { Text("Search zones, cities or UTC+9") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+        Text(w("timeZone"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        OutlinedTextField(q, { q = it }, placeholder = { Text(w("searchZones")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             items(zones) { z ->
                 ListItem(
@@ -294,7 +294,7 @@ fun ChartModel.loadFlags() {
 /** One edit (flags.rs `edit`), saved; the core's message when it is refused. */
 fun ChartModel.flagEdit(op: JSONObject): String? {
     val r = call(JSONObject().put("fn", "flagEdit").put("prefs", readUser(prefsFile) ?: "{}").put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
-    val text = r?.optString("prefs")?.takeIf { it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Couldn't change the flag"
+    val text = r?.optString("prefs")?.takeIf { it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: w("flagFailed")
     writeUser(prefsFile, text)
     loadFlags()
     return null
@@ -306,7 +306,7 @@ fun ChartModel.screenPrefsText(): String = readUser(prefsFile) ?: "{}"
 /** One edit of the saved screens (screener.rs `edit`), saved. The core's message when it is refused. */
 fun ChartModel.screenEdit(op: JSONObject): String? {
     val r = call(JSONObject().put("fn", "screenerEdit").put("prefs", screenPrefsText()).put("op", op))?.let { runCatching { JSONObject(it) }.getOrNull() }
-    val text = r?.optString("prefs")?.takeIf { r.has("prefs") && it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: "Couldn't save the screen"
+    val text = r?.optString("prefs")?.takeIf { r.has("prefs") && it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: w("screenSaveFailed")
     writeUser(prefsFile, text)
     return null
 }

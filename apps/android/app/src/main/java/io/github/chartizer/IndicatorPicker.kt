@@ -36,7 +36,7 @@ fun IndicatorPicker(model: ChartModel, run: (String) -> Unit) {
     }
     val rows = answer.optJSONArray("items") ?: JSONArray()
     Column(Modifier.padding(bottom = 24.dp)) {
-        OutlinedTextField(query, { query = it }, placeholder = { Text("Search indicators") }, singleLine = true,
+        OutlinedTextField(query, { query = it }, placeholder = { Text(w("searchIndicators")) }, singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Search, null) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         LazyColumn(Modifier.heightIn(max = 520.dp)) {
             for (i in 0 until rows.length()) {

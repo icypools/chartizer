@@ -86,7 +86,7 @@ extension View {
         return alert(c.pending?.title ?? "", isPresented: Binding(get: { c.pending != nil }, set: { if !$0 { c.pending = nil } }),
                      presenting: c.pending) { p in
             Button(p.button, role: .destructive) { p.run() }
-            Button("Cancel", role: .cancel) {}
+            Button(W("cancel"), role: .cancel) {}
         } message: { p in Text(p.message) }
     }
 }

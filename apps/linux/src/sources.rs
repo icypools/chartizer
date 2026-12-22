@@ -134,7 +134,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
     let reconnect = gtk::Button::builder().css_classes(["suggested-action"]).valign(gtk::Align::Center).build();
     let code = gtk::Entry::builder().visible(false).width_chars(24).valign(gtk::Align::Center).build();
     let finish = gtk::Button::builder().label(w("finish")).visible(false).valign(gtk::Align::Center).build();
-    let close = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text("Close until this broker ends a later sign-in (Settings → Data sources still has Reconnect)").build();
+    let close = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(crate::w("closeUntilSignIn")).build();
     for w in [icon.upcast_ref::<gtk::Widget>(), text.upcast_ref(), code.upcast_ref(), finish.upcast_ref(), reconnect.upcast_ref(), close.upcast_ref()] {
         bar.append(w);
     }
@@ -152,7 +152,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
             if *broker.borrow() != id {
                 *broker.borrow_mut() = id;
                 text.set_label(p["text"].as_str().unwrap_or(""));
-                reconnect.set_label(p["button"].as_str().unwrap_or("Reconnect"));
+                reconnect.set_label(p["button"].as_str().unwrap_or(crate::w("reconnect")));
                 reconnect.set_visible(true);
                 code.set_visible(false);
                 finish.set_visible(false);
@@ -362,7 +362,7 @@ fn damaged_row() -> adw::ActionRow {
 fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let st = chartizer_ffi::call(&json!({"fn": "fredStatus"}));
     let group = adw::PreferencesGroup::builder().title(w("fred")).description(crate::esc(st["blurb"].as_str().unwrap_or(""))).build();
-    let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or("FRED API Key")).show_apply_button(true).build();
+    let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or(crate::w("fredKey"))).show_apply_button(true).build();
     let remove = gtk::Button::builder().label(w("remove")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     let get = gtk::Button::builder().label(w("fredGet")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&get));
@@ -545,11 +545,11 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
             message.set_visible(!s.is_empty());
         }
     };
-    let code = adw::EntryRow::builder().use_markup(false).title(r["codeLabel"].as_str().unwrap_or("Code")).visible(r["signingIn"] == true).build();
+    let code = adw::EntryRow::builder().use_markup(false).title(r["codeLabel"].as_str().unwrap_or(crate::w("signInCode"))).visible(r["signingIn"] == true).build();
     let finish = gtk::Button::builder().label(w("finish")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     code.add_suffix(&finish);
     let buttons = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
-    let connect = gtk::Button::builder().label(r["connectLabel"].as_str().unwrap_or("Connect")).css_classes(["suggested-action"]).build();
+    let connect = gtk::Button::builder().label(r["connectLabel"].as_str().unwrap_or(crate::w("connect"))).css_classes(["suggested-action"]).build();
     buttons.append(&connect);
     let connected = st["state"] != "notSetUp";
     let test = gtk::Button::builder().label(w("test")).visible(connected).build();
@@ -558,7 +558,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     buttons.append(&disconnect);
 
     // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
-    let again = gtk::Button::builder().label(r["reconnectLabel"].as_str().unwrap_or("Reconnect")).css_classes(["suggested-action"]).visible(r["signIn"] == "needsReconnect").build();
+    let again = gtk::Button::builder().label(r["reconnectLabel"].as_str().unwrap_or(crate::w("reconnect"))).css_classes(["suggested-action"]).visible(r["signIn"] == "needsReconnect").build();
     buttons.prepend(&again);
     {
         let (id, ui, say, code) = (id.clone(), ui.clone(), say.clone(), code.clone());
@@ -661,7 +661,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
 
 /// A new credential from the core: into the keyring (off the UI thread), and the message.
 fn saved(id: &str, v: &Value, say: &impl Fn(&str)) {
-    say(v["message"].as_str().unwrap_or("Connected."));
+    say(v["message"].as_str().unwrap_or(crate::w("connected")));
     if let Some(c) = v["credential"].as_str() {
         let (id, c) = (id.to_string(), c.to_string());
         std::thread::spawn(move || {

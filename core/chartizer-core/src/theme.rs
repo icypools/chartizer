@@ -403,12 +403,13 @@ pub fn heikin_ashi(b: &[Bar]) -> Vec<Bar> {
 /// True when most of the last 200 bars have no range: a close-only feed, drawn as a line whatever the type.
 /// `real_candles`: crypto and perpetual markets, whose single-trade minutes are real candles.
 pub fn is_close_only(bars: &[Bar], real_candles: bool) -> bool {
-    let n = bars.len().min(200);
-    if n == 0 || real_candles {
-        return false;
-    }
-    let flat = bars[bars.len() - n..].iter().filter(|b| b.high == b.low).count();
-    flat as f64 / n as f64 > 0.8
+    mostly_flat(bars[bars.len().saturating_sub(200)..].iter().map(|b| b.high == b.low), real_candles)
+}
+
+/// `is_close_only` on whether each bar has no range.
+pub fn mostly_flat(flat: impl Iterator<Item = bool>, real_candles: bool) -> bool {
+    let (n, k) = flat.fold((0, 0), |(n, k), f| (n + 1, k + f as usize));
+    n > 0 && !real_candles && k as f64 / n as f64 > 0.8
 }
 
 /// A fixed price range as a stretch and shift of the auto-fitted one.

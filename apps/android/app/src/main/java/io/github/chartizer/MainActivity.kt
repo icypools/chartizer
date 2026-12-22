@@ -481,9 +481,9 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == 0, onClick = { zoneAsked = false; tab = 0 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Watchlist") })
+                NavigationBarItem(selected = tab == 0, onClick = { zoneAsked = false; tab = 0 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text(w("watchlist")) })
                 NavigationBarItem(selected = tab == 1, onClick = { zoneAsked = false; tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text("Chart") })
-                NavigationBarItem(selected = tab == 2, onClick = { zoneAsked = false; tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
+                NavigationBarItem(selected = tab == 2, onClick = { zoneAsked = false; tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(w("settings")) })
             }
         },
     ) { pad ->
@@ -581,7 +581,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             title = {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it.uppercase() }, singleLine = true,
-                    placeholder = { Text("Symbol, name or formula") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
+                    placeholder = { Text(w("searchPrompt")) }, leadingIcon = { Icon(Icons.Filled.Search, null) },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { val s = firstHit ?: query.trim(); if (s.isNotEmpty()) { query = ""; scope.launch { model.load(s, null, demo) } } }),
                     shape = MaterialTheme.shapes.extraLarge,
@@ -594,14 +594,14 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 val contracts = remember(chartSym) { contractChoices(chartSym) }
                 if (contracts.isNotEmpty()) {
                     Box {
-                        IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, "Switch contract") }
+                        IconButton(onClick = { contractMenu = true }) { Icon(Icons.Filled.UnfoldMore, w("switchContract")) }
                         DropdownMenu(expanded = contractMenu, onDismissRequest = { contractMenu = false }) {
                             ContractMenuItems(contracts) { s -> contractMenu = false; scope.launch { model.load(s, null, demo) } }
                         }
                     }
                 }
                 Box {
-                    IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, "Chart type") }
+                    IconButton(onClick = { typeMenu = true }) { Icon(Icons.Filled.CandlestickChart, w("chartType")) }
                     DropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
                         // The core's chart type menu (menus.rs `chart_type`): the types, then Style Settings….
                         val items = remember(model.version, typeMenu) {
@@ -614,13 +614,13 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         })
                     }
                 }
-                IconButton(onClick = { studySheet = true }) { Icon(Icons.Filled.Functions, "Indicators") }
+                IconButton(onClick = { studySheet = true }) { Icon(Icons.Filled.Functions, w("indicators")) }
                 IconToggleButton(checked = drawing, onCheckedChange = { drawing = it; if (!it) { model.cmd("setTool", "tool" to null); model.afterSettingsChange() } }) {
-                    Icon(Icons.Filled.Draw, "Drawing tools")
+                    Icon(Icons.Filled.Draw, w("drawingTools"))
                 }
                 // The rest in the overflow menu, so the search field keeps its room on a phone.
                 Box {
-                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                    IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
                     DropdownMenu(expanded = moreMenu || undoHook, onDismissRequest = { moreMenu = false; undoHook = false }) {
                         // Undo / Redo of your own changes, while there is something to undo or redo (Undo.kt).
                         UndoRedoItems(model, onDone = { moreMenu = false; undoHook = false }) { op -> scope.launch { model.undoRedo(op, demo) } }
@@ -810,8 +810,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     if (studySheet) {
         ModalBottomSheet(onDismissRequest = { studySheet = false }) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Indicators", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { studySheet = false; settingsPage = 0 }) { Text("Settings") }
+                Text(w("indicators"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { studySheet = false; settingsPage = 0 }) { Text(w("settings")) }
             }
             IndicatorPicker(model) { id ->
                 when {

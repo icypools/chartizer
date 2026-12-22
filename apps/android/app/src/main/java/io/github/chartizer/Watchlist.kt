@@ -47,8 +47,8 @@ fun NameDialog(title: String, initial: String = "", onDismiss: () -> Unit, onSav
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()); onDismiss() }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onSave(text.trim()); onDismiss() }) { Text(w("save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
 }
 
@@ -70,9 +70,9 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     fun runListMenu(item: String, id: String, name: String) {
         when {
             item.startsWith("list:") -> edit(op("select", "id" to item.removePrefix("list:")))
-            item == "addSection" -> naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n)) }
-            item == "newList" -> naming = Triple("New Watchlist", "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
-            item == "renameList" -> naming = Triple("Rename Watchlist", name) { n -> edit(op("renameList", "id" to id, "name" to n)) }
+            item == "addSection" -> naming = Triple(w("newSection"), "") { n -> edit(op("addSection", "name" to n)) }
+            item == "newList" -> naming = Triple(w("newWatchlist"), "") { n -> edit(op("newList", "name" to n, "id" to model.newId())) }
+            item == "renameList" -> naming = Triple(w("renameWatchlist"), name) { n -> edit(op("renameList", "id" to id, "name" to n)) }
             item == "deleteList" -> edit(op("deleteList", "id" to id))
             item == "moveLeft" -> edit(op("moveList", "id" to id, "by" to -1))
             item == "moveRight" -> edit(op("moveList", "id" to id, "by" to 1))
@@ -95,7 +95,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                     }
                 }
             },
-            actions = { IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "Add symbol") } },
+            actions = { IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, w("addSymbol")) } },
         )
         // Every watchlist as a tab, like the Mac's tab strip; tap one to show it.
         if (model.lists.size > 1) {
@@ -130,7 +130,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(if (model.isCollapsed(r.name)) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-                                if (model.isCollapsed(r.name)) "Expand section" else "Collapse section",
+                                if (model.isCollapsed(r.name)) w("expandSection") else w("collapseSection"),
                                 tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).padding(end = 2.dp))
                             Text(r.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                         }
@@ -142,7 +142,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             state = dismiss, enableDismissFromStartToEnd = false,
                             backgroundContent = {
                                 Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterEnd) {
-                                    Icon(Icons.Filled.Delete, "Remove", tint = MaterialTheme.colorScheme.error)
+                                    Icon(Icons.Filled.Delete, w("remove"), tint = MaterialTheme.colorScheme.error)
                                 }
                             },
                         ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
@@ -153,8 +153,8 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                         }, close = { rowMenu = -1 }, run = { id ->
                             when (id) {
                                 "toggle" -> model.toggleCollapsed(r.name)
-                                "rename" -> naming = Triple("Rename Section", titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) }
-                                "addSection" -> naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n)) }
+                                "rename" -> naming = Triple(w("renameSection"), titlecase(r.name)) { n -> edit(op("renameSection", "old" to r.name, "name" to n)) }
+                                "addSection" -> naming = Triple(w("newSection"), "") { n -> edit(op("addSection", "name" to n)) }
                                 "removeSection" -> edit(op("removeSection", "name" to r.name))
                                 "deleteSection" -> edit(op("deleteSection", "name" to r.name))
                             }
@@ -178,7 +178,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                                 "moveUp" -> model.rows.lastOrNull { !it.section && it.index < r.index }?.let { edit(op("move", "from" to r.index, "to" to it.index)) }
                                 "moveDown" -> model.rows.firstOrNull { !it.section && it.index > r.index }?.let { edit(op("move", "from" to r.index, "to" to it.index + 1)) }
                                 "section" -> edit(op("moveToSection", "symbol" to r.symbol, "section" to arg.ifEmpty { null }))
-                                "addSectionAbove" -> naming = Triple("New Section", "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) }
+                                "addSectionAbove" -> naming = Triple(w("newSection"), "") { n -> edit(op("addSection", "name" to n, "before" to r.symbol)) }
                                 "remove" -> edit(op("remove", "symbol" to r.symbol))
                             }
                         })
@@ -295,17 +295,17 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (String, 
     var section by remember { mutableStateOf(secs.firstOrNull()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to ${model.listName}") },
+        title = { Text(w("addToNamed", model.listName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text("Symbol or Formula") })
+                OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text(w("symbolOrFormula")) })
                 if (secs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     secs.forEach { s -> FilterChip(selected = section == s, onClick = { section = s }, label = { Text(titlecase(s)) }) }
-                    FilterChip(selected = section == null, onClick = { section = null }, label = { Text("At the End") })
+                    FilterChip(selected = section == null, onClick = { section = null }, label = { Text(w("atTheEnd")) })
                 }
             }
         },
         confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onAdd(text.trim(), section); onDismiss() }) { Text("Add") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
 }

@@ -79,21 +79,11 @@ extension Study {
     var source: PriceSource? { style?.source ?? kind.defaultSource }
     var maType: MovingAverage.Kind? { style?.maType ?? kind.defaultMA }
 
-    /// Inputs within sense: lengths at least 1 (and whole), other inputs positive.
+    /// Inputs within sense (indicators.rs `validate`).
     var validated: Study {
-        var s = self
-        for k in s.params.indices {
-            var v = s.params[k]
-            if !v.isFinite { v = k < kind.params.count ? kind.params[k].1 : 1 }
-            v = kind.isInteger(k) ? max(1, min(v.rounded(), 5000)) : max(0.0001, v)
-            s.params[k] = v
-        }
-        if var st = s.style {
-            if let o = st.offset { st.offset = o == 0 ? nil : min(max(o, -500), 500) }
-            if let p = st.precision { st.precision = min(max(p, 0), 8) }
-            if let lv = st.levels { st.levels = lv.filter(\.isFinite).sorted() }
-            s.style = st.isEmpty ? nil : st
-        }
+        guard let d = try? JSONEncoder().encode(self), let o = try? JSONSerialization.jsonObject(with: d),
+              let r = RustCore.call("studyValid", ["study": o])?["r"], let back = try? JSONSerialization.data(withJSONObject: r),
+              let s = try? JSONDecoder().decode(Study.self, from: back) else { return self }
         return s
     }
 

@@ -65,6 +65,6 @@ struct PanelCloseButton: View {
         .glassCircle()
         .keyboardShortcut(.cancelAction)
         .help("Close (Esc)")
-        .accessibilityLabel("Close")
+        .accessibilityLabel(W("close"))
     }
 }

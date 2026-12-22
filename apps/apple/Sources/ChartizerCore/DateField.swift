@@ -34,7 +34,7 @@ struct DateField: View {
                 .help(invalid ? W("notADate") : "Type a date, or pick one from the calendar")
             Button { calendar.toggle() } label: { Image(systemName: "calendar") }
                 .buttonStyle(.borderless)
-                .help("Calendar")
+                .help(W("calendar"))
                 .popover(isPresented: $calendar, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 8) {
                         DatePicker("", selection: Binding(get: { date }, set: { set($0) }), in: range,
@@ -57,7 +57,7 @@ struct DateField: View {
                 #if os(macOS)
                 .fixedSize()
                 #endif
-                .help("Quick dates")
+                .help(W("quickDates"))
             }
         }
         .onAppear { text = Self.format(date, time: time) }
@@ -98,11 +98,8 @@ struct DateField: View {
 
     /// (short label, date, menu title)
     static func presetList(now: Date = Date()) -> [(String, Date, String)] {
-        let cal = Calendar.current
-        let ytd = cal.date(from: cal.dateComponents([.year], from: now)) ?? now
-        func ago(_ y: Int) -> Date { cal.date(byAdding: .year, value: -y, to: cal.startOfDay(for: now)) ?? now }
-        return [("YTD", ytd, "Start of this year"), ("1Y", ago(1), "1 year ago"), ("3Y", ago(3), "3 years ago"),
-                ("5Y", ago(5), "5 years ago"), ("10Y", ago(10), "10 years ago")]
+        let r = RustCore.call("datePresets", ["zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970])?["r"] as? [[String: Any]] ?? []
+        return r.map { ($0["short"] as? String ?? "", Date(timeIntervalSince1970: $0["date"] as? Double ?? 0), $0["title"] as? String ?? "") }
     }
 
     static func format(_ d: Date, time: Bool) -> String {

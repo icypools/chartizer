@@ -68,12 +68,12 @@ public sealed partial class MainWindow
     private (Button Button, string Text, string Glyph, Action Open)[] OverflowItems() => new (Button, string, string, Action)[]
     {
         (ChartSettingsButton, "Indicator Settings", "\uE9E9", () => OpenChartSettings(0)),
-        (FinancialsButton, "Financials", "\uE9D2", () => _ = OpenFinancials()),
-        (OptionsButton, "Options", "\uE8FD", () => _ = OpenOptions()),
-        (PortfoliosButton, "Portfolios", "\uE821", () => _ = OpenPortfolios()),
-        (ScreenerButton, "Screener", "\uE71C", () => _ = OpenScreener()),
-        (CurveButton, "Futures Curve", "\uE9D9", () => _ = OpenCurve()),
-        (PrefsButton, "Settings", "\uE713", () => _ = OpenPrefs()),
+        (FinancialsButton, W("financials"), "\uE9D2", () => _ = OpenFinancials()),
+        (OptionsButton, W("options"), "\uE8FD", () => _ = OpenOptions()),
+        (PortfoliosButton, W("portfolios"), "\uE821", () => _ = OpenPortfolios()),
+        (ScreenerButton, W("screener"), "\uE71C", () => _ = OpenScreener()),
+        (CurveButton, W("futuresCurve"), "\uE9D9", () => _ = OpenCurve()),
+        (PrefsButton, W("settings"), "\uE713", () => _ = OpenPrefs()),
     }.Where(i => i.Item1 != CurveButton || hasCurve).ToArray();
 
     private bool hasCurve;
@@ -123,8 +123,8 @@ public sealed partial class MainWindow
             return Controls.DesiredSize.Width;
         }
         // First the text buttons go compact (their tooltips keep the names).
-        StudiesButton.Content = "Indicators";
-        LayoutButton.Content = "Layout";
+        StudiesButton.Content = W("indicators");
+        LayoutButton.Content = W("layout");
         if (Needed() > room)
         {
             StudiesButton.Content = "ƒx";
@@ -218,7 +218,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 2),
             };
-            ToolTipService.SetToolTip(head, (folded ? "Show " : "Hide ") + title);
+            ToolTipService.SetToolTip(head, W(folded ? "showNamed" : "hideNamed", title));
             head.Click += (_, _) =>
             {
                 var r = Cmd(new { cmd = "toggleTimeframeGroup", title });
@@ -250,7 +250,7 @@ public sealed partial class MainWindow
                     Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(8, 5, 8, 5), VerticalAlignment = VerticalAlignment.Stretch,
                 };
                 if (starred) star.Foreground = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
-                ToolTipService.SetToolTip(star, starred ? "Remove from favorites" : "Add to favorites");
+                ToolTipService.SetToolTip(star, starred ? W("removeFromFavorites") : W("addToFavorites"));
                 star.Click += (_, _) => { ToggleFavorite(name); fly.Content = TimeframePanel(fly); };
                 Grid.SetColumn(star, 2);
                 row.Children.Add(pick);
@@ -261,8 +261,8 @@ public sealed partial class MainWindow
                         Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 },
                         Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(6, 5, 6, 5), VerticalAlignment = VerticalAlignment.Stretch,
                     };
-                    ToolTipService.SetToolTip(remove, "Remove this timeframe");
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove " + name);
+                    ToolTipService.SetToolTip(remove, W("removeTimeframe"));
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, W("removeNamed", name));
                     remove.Click += (_, _) =>
                     {
                         var r = Cmd(new { cmd = "removeTimeframe", interval = name });
@@ -280,11 +280,11 @@ public sealed partial class MainWindow
         // Add timeframe: a count and a unit.
         var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => ((string?)u?["suffix"] ?? "", (string?)u?["name"] ?? "")).ToList();
         var count = new NumberBox { Value = 1, Minimum = 1, Maximum = 1439, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
-        ToolTipService.SetToolTip(count, "How many of the unit one bar spans");
+        ToolTipService.SetToolTip(count, W("timeframeCountHelp"));
         var unit = new ComboBox { ItemsSource = units.Select(u => u.Item2).ToList(), SelectedIndex = 0, MinWidth = 110 };
-        ToolTipService.SetToolTip(unit, "Unit");
+        ToolTipService.SetToolTip(unit, W("timeframeUnit"));
         var add = new Button { Content = "Add" };
-        ToolTipService.SetToolTip(add, "Add this timeframe to the list");
+        ToolTipService.SetToolTip(add, W("addTimeframeHelp"));
         var error = new TextBlock
         {
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap, MaxWidth = 520,
@@ -302,7 +302,7 @@ public sealed partial class MainWindow
         var addRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 10, 0, 0) };
         addRow.Children.Add(new TextBlock
         {
-            Text = "Add Timeframe", VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Text = W("addTimeframe"), VerticalAlignment = VerticalAlignment.Center, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });
         addRow.Children.Add(count);

@@ -59,7 +59,7 @@ fun FileNotices() {
         AlertDialog(
             onDismissRequest = { fileNotices.value = emptyList() },
             confirmButton = { TextButton(onClick = { fileNotices.value = emptyList() }) { Text("OK") } },
-            title = { Text("Your Files") },
+            title = { Text(w("yourFiles")) },
             text = { Text(shown.joinToString("\n\n")) },
         )
     }

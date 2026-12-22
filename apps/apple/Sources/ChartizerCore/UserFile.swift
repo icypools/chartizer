@@ -49,13 +49,13 @@ struct UserFileNotices: ViewModifier {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Your Files").font(.headline)
+                            Text(W("yourFiles")).font(.headline)
                             Text(shown.joined(separator: "\n\n")).font(.callout).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 0)
                         Button { shown = [] } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Close")
+                            .accessibilityLabel(W("close"))
                     }
                     .padding(12)
                     .frame(maxWidth: 520)

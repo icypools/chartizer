@@ -182,8 +182,6 @@ struct ChartView: View {
     private var showVolume: Bool { volume && !hidden.contains("volume") }
     private func maVisible(_ ma: MovingAverage) -> Bool { !hidden.contains("ma") && !hidden.contains("ma:\(ma.id)") }
     private func compareVisible(_ s: String) -> Bool { !hidden.contains("cmp:\(s)") }
-    /// True when most bars have no range (open = high = low = close): the source only publishes closes.
-    private var closeOnly: Bool { isCloseOnly(bars, symbol: symbol) }
     @StateVar private var eventPopover: EventPop?
     @StateVar private var pointer = false
 
@@ -258,9 +256,9 @@ struct ChartView: View {
                     HStack(spacing: 10) {
                         Text(seriesName(k)).font(.callout.weight(.medium)).lineLimit(1)
                         Button(role: .destructive) { selectedSeries = nil; removeSeries(k) } label: {
-                            Label("Remove", systemImage: "trash")
+                            Label(W("remove"), systemImage: "trash")
                         }
-                        Button { selectedSeries = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Deselect")
+                        Button { selectedSeries = nil } label: { Image(systemName: "xmark") }.accessibilityLabel(W("deselect"))
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .glassCapsule(interactive: true)
@@ -652,11 +650,7 @@ struct ChartView: View {
     }
 
     private func seriesName(_ k: String) -> String {
-        if k.hasPrefix("ma:"), let ma = averages.first(where: { "ma:\($0.id)" == k }) { return ma.label }
-        if k.hasPrefix("cmp:") { return SymbolMap.display(String(k.dropFirst(4))) }
-        if k == "volume" { return "Volume" }
-        if let st = studies.first(where: { "st:\($0.id)" == k }) { return st.kind.rawValue }
-        return k
+        core.command(["cmd": "seriesTitle", "key": k])["title"] as? String ?? k
     }
 
     private func removeSeries(_ k: String) {
@@ -818,7 +812,7 @@ struct ChartView: View {
                     NavigationStack {
                         StudySettings(id: st.id).environment(store)
                             .navigationTitle(st.kind.rawValue).navigationBarTitleDisplayMode(.inline)
-                            .toolbar { Button("Done") { studySettings = nil } }
+                            .toolbar { Button(W("done")) { studySettings = nil } }
                     }
                     #else
                     StudySettings(id: st.id).environment(store)
@@ -1115,8 +1109,8 @@ struct ChartView: View {
                     .environment(store)
                 #if os(iOS)
                 NavigationStack {
-                    editor.navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
-                        .toolbar { Button("Done") { showMASettings = false } }
+                    editor.navigationTitle(W("movingAverages")).navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button(W("done")) { showMASettings = false } }
                 }
                 #else
                 ScrollView { editor }.frame(maxHeight: 620)

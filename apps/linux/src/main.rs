@@ -294,12 +294,12 @@ fn show_empty(ui: &Ui, st: &State, failed: Option<&str>) {
     match failed {
         Some(why) => {
             ui.empty.set_icon_name(Some("network-offline-symbolic"));
-            ui.empty.set_title("Couldn't load data");
+            ui.empty.set_title(crate::w("couldntLoad"));
             ui.empty.set_description(Some(&glib::markup_escape_text(why)));
         }
         None => {
             ui.empty.set_icon_name(Some("system-search-symbolic"));
-            ui.empty.set_title("Type a symbol to start");
+            ui.empty.set_title(crate::w("typeASymbol"));
             ui.empty.set_description(None);
         }
     }
@@ -342,8 +342,8 @@ pub(crate) fn load(state: &Shared, ui: &Rc<Ui>) {
                 fetch_extras = true;
             }
             Ok(Ok(_)) => {
-                ui.toast.add_toast(crate::toast(&format!("No data for {}", display(&symbol))));
-                failed = Some(format!("No data for {}", display(&symbol)));
+                ui.toast.add_toast(crate::toast(&chartizer_core::words::named("noDataFor", &display(&symbol))));
+                failed = Some(chartizer_core::words::named("noDataFor", &display(&symbol)));
             }
             Ok(Err(e)) => {
                 ui.toast.add_toast(crate::toast(&format!("{}: {e}", display(&symbol))));
@@ -465,7 +465,7 @@ pub(crate) fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).margin_top(10).margin_start(8).build();
             hb.append(&gtk::Image::builder().icon_name(if hidden { "pan-end-symbolic" } else { "pan-down-symbolic" }).pixel_size(12).css_classes(["dim-label"]).build());
             hb.append(&gtk::Label::builder().label(sec).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
-            let row = gtk::ListBoxRow::builder().child(&hb).activatable(false).selectable(false).tooltip_text(if hidden { "Expand" } else { "Collapse" }).build();
+            let row = gtk::ListBoxRow::builder().child(&hb).activatable(false).selectable(false).tooltip_text(if hidden { crate::w("expandSection") } else { crate::w("collapseSection") }).build();
             let click = gtk::GestureClick::builder().button(1).build();
             {
                 let (state, ui, sec) = (state.clone(), ui.clone(), sec.to_string());
@@ -632,7 +632,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             scale::place_for(&st, &capsule);
         });
     }
-    let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text("Open Settings → Data Sources to reconnect").build();
+    let broker_warning = gtk::Button::builder().visible(false).css_classes(["flat", "error", "caption"]).tooltip_text(crate::w("reconnectHelp")).build();
     let source_row = feeds::chart_source_label(&state, &broker_warning);
     overlay.add_overlay(&source_row);
     let empty = adw::StatusPage::builder().visible(false).can_target(false).build();
@@ -642,8 +642,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     // Sidebar: the watchlist.
     let list = gtk::ListBox::builder().css_classes(["navigation-sidebar"]).build();
     let scroller = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
-    let list_button = gtk::MenuButton::builder().label("Watchlist").css_classes(["flat", "heading"]).tooltip_text("Watchlists").build();
-    let add_button = gtk::MenuButton::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text("Add symbol").build();
+    let list_button = gtk::MenuButton::builder().label(crate::w("watchlist")).css_classes(["flat", "heading"]).tooltip_text(crate::w("watchlists")).build();
+    let add_button = gtk::MenuButton::builder().icon_name("list-add-symbolic").css_classes(["flat"]).tooltip_text(crate::w("addSymbol")).build();
     // The panel's own title row (the window's header runs across the top, as the Mac's toolbar does).
     let side_header = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_start(6).margin_end(6).margin_top(6).margin_bottom(4).build();
     side_header.append(&list_button);
@@ -658,18 +658,18 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     side.set_content(Some(&scroller));
 
     // Header bar: symbol, timeframe, chart type, indicators.
-    let search = gtk::SearchEntry::builder().placeholder_text("Symbol, name or formula").width_chars(14).search_delay(150).build();
+    let search = gtk::SearchEntry::builder().placeholder_text(crate::w("searchPrompt")).width_chars(14).search_delay(150).build();
     let tf = timeframes::widgets();
     let type_names: Vec<&str> = ChartType::ALL.iter().map(|t| t.label()).collect();
     let type_drop = gtk::DropDown::from_strings(&type_names);
     type_drop.set_selected(1);
-    type_drop.set_tooltip_text(Some("Chart type"));
+    type_drop.set_tooltip_text(Some(crate::w("chartType")));
     let ind_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     ind_box.set_margin_top(6);
     ind_box.set_margin_bottom(6);
     let ind_scroll = gtk::ScrolledWindow::builder().child(&ind_box).min_content_height(420).min_content_width(340).hscrollbar_policy(gtk::PolicyType::Never).build();
     let ind_pop = gtk::Popover::builder().child(&ind_scroll).build();
-    let ind_btn = gtk::MenuButton::builder().label("Indicators").popover(&ind_pop).tooltip_text("Indicators (Ctrl+/)").build();
+    let ind_btn = gtk::MenuButton::builder().label(crate::w("indicators")).popover(&ind_pop).tooltip_text(crate::w("indicatorsHelp")).build();
 
     let header = adw::HeaderBar::new();
     let bar = toolbar::Toolbar::new(&search);
@@ -698,10 +698,10 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     let tools_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(4).css_classes(["bar-group"]).build();
     tools_box.append(&type_drop);
     bar.fold_at(&type_drop, toolbar::TYPE_GONE);
-    let ind_label = bar.labelled(&toolbar::icon("indicators"), "Indicators", 2);
+    let ind_label = bar.labelled(&toolbar::icon("indicators"), crate::w("indicators"), 2);
     ind_btn.set_child(Some(&ind_label));
     ind_btn.add_css_class("flat");
-    let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text("Indicator and moving average settings").build();
+    let settings_btn = gtk::Button::builder().icon_name("emblem-system-symbolic").tooltip_text(crate::w("indicatorSettingsHelp")).build();
     // Gone with the chart type in the narrowest header: the Indicators menu's Settings… opens the same page.
     bar.fold_at(&settings_btn, toolbar::TYPE_GONE);
     // As wide as the header, to fit the bar to (toolbar::fit).
@@ -779,26 +779,26 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     {
         let menu = gio::Menu::new();
         let tools = gio::Menu::new();
-        tools.append(Some("Financials"), Some("win.financials"));
-        tools.append(Some("Futures Curve"), Some("win.curve"));
-        tools.append(Some("Options"), Some("win.options"));
-        tools.append(Some("Portfolios"), Some("win.portfolios"));
-        tools.append(Some("Screener"), Some("win.screener"));
+        tools.append(Some(crate::w("financials")), Some("win.financials"));
+        tools.append(Some(crate::w("futuresCurve")), Some("win.curve"));
+        tools.append(Some(crate::w("options")), Some("win.options"));
+        tools.append(Some(crate::w("portfolios")), Some("win.portfolios"));
+        tools.append(Some(crate::w("screener")), Some("win.screener"));
         menu.append_section(None, &tools);
         let file = gio::Menu::new();
-        file.append(Some("New Window"), Some("win.new-window"));
-        file.append(Some("New Tab"), Some("win.new-tab"));
+        file.append(Some(crate::w("newWindow")), Some("win.new-window"));
+        file.append(Some(crate::w("newTab")), Some("win.new-tab"));
         menu.append_section(None, &file);
         let edit = gio::Menu::new();
-        edit.append(Some("Undo"), Some("win.undo"));
-        edit.append(Some("Redo"), Some("win.redo"));
+        edit.append(Some(crate::w("undo")), Some("win.undo"));
+        edit.append(Some(crate::w("redo")), Some("win.redo"));
         menu.append_section(None, &edit);
         undo::install(&state, &ui);
         let general = gio::Menu::new();
-        general.append(Some("Settings"), Some("win.settings"));
-        general.append(Some("Keyboard Shortcuts"), Some("win.show-shortcuts"));
+        general.append(Some(crate::w("settings")), Some("win.settings"));
+        general.append(Some(crate::w("keyboardShortcuts")), Some("win.show-shortcuts"));
         menu.append_section(None, &general);
-        let primary = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main menu").menu_model(&menu).primary(true).build();
+        let primary = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text(crate::w("mainMenu")).menu_model(&menu).primary(true).build();
         header.pack_end(&primary);
         header.pack_end(&ui.bar.reload);
         header.pack_end(&ui.bar.quote);
@@ -900,7 +900,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         settings_btn.connect_clicked(move |_| settings::open(&state, &ui, "studies"));
     }
     // Indicators popover: "Settings…" (their inputs), a search, then the core's rows (picker.rs).
-    let ind_settings = gtk::Button::builder().label("Settings…").css_classes(["flat"]).margin_start(6).margin_end(6).build();
+    let ind_settings = gtk::Button::builder().label(crate::w("settingsMore")).css_classes(["flat"]).margin_start(6).margin_end(6).build();
     {
         let (state, ui, pop) = (state.clone(), ui.clone(), ind_pop.clone());
         ind_settings.connect_clicked(move |_| {
@@ -909,7 +909,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         });
     }
     ind_box.append(&ind_settings);
-    let ind_search = gtk::SearchEntry::builder().placeholder_text("Search indicators").margin_start(6).margin_end(6).build();
+    let ind_search = gtk::SearchEntry::builder().placeholder_text(crate::w("searchIndicators")).margin_start(6).margin_end(6).build();
     ind_box.append(&ind_search);
     let ind_list = gtk::Box::new(gtk::Orientation::Vertical, 0);
     ind_box.append(&ind_list);

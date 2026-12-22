@@ -48,14 +48,14 @@ pub(crate) fn color_button(hex_value: &str, changed: impl Fn(String) + 'static) 
 
 /// The dialog, opened on `page` ("studies" or "averages"), or for one legend line only ("st:<id>", "ma").
 pub fn open(state: &Shared, ui: &Rc<Ui>, page: &str) {
-    let dialog = adw::PreferencesDialog::builder().title("Chart Settings").search_enabled(false).build();
-    let studies = adw::PreferencesPage::builder().title("Indicators").icon_name("emblem-system-symbolic").name("studies").build();
-    let averages = adw::PreferencesPage::builder().title("Moving Averages").icon_name("view-list-symbolic").name("averages").build();
+    let dialog = adw::PreferencesDialog::builder().title(crate::w("chartSettings")).search_enabled(false).build();
+    let studies = adw::PreferencesPage::builder().title(crate::w("indicators")).icon_name("emblem-system-symbolic").name("studies").build();
+    let averages = adw::PreferencesPage::builder().title(crate::w("movingAverages")).icon_name("view-list-symbolic").name("averages").build();
     let only = page.strip_prefix("st:");
     if let Some(id) = only {
-        dialog.set_title(state.borrow().s.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.name()).unwrap_or("Indicators"));
+        dialog.set_title(state.borrow().s.studies.iter().find(|r| r.id == id).map(|r| r.study.kind.name()).unwrap_or(crate::w("indicators")));
     } else if page == "ma" {
-        dialog.set_title("Moving Averages");
+        dialog.set_title(crate::w("movingAverages"));
     }
     if page != "ma" {
         dialog.add(&studies);

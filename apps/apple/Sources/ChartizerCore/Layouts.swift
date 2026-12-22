@@ -167,14 +167,14 @@ struct LayoutMenu: View {
         #if os(macOS)
         // ⌘S: the menu's Save Layout (the core's items carry no shortcuts).
         .background {
-            Button("Save Layout") {
+            Button(W("saveLayout")) {
                 store.runLayoutMenu(cur.id == ChartLayout.defaultID ? "saveAs" : "save") { nameEdit = NameEdit(rename: $0, name: $1) }
             }
             .keyboardShortcut("s", modifiers: [.command]).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         #endif
         .sheet(item: $nameEdit) { e in
-            SectionNameSheet(title: e.rename == nil ? "Save Layout As" : "Rename Layout", name: e.name, placeholder: "Layout name") { n in
+            SectionNameSheet(title: e.rename == nil ? W("saveLayoutAs") : W("renameLayout"), name: e.name, placeholder: W("layoutName")) { n in
                 if let id = e.rename { store.renameLayout(id, to: n) } else { store.saveLayoutAs(n) }
             }
         }

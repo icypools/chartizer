@@ -164,7 +164,7 @@ extension Store {
     }
 
     /// A unique name: "Portfolio", "Portfolio 2"…
-    func newPortfolioName(_ base: String = "Portfolio") -> String { PortfoliosFile.name(base, among: portfolios) }
+    func newPortfolioName(_ base: String = W("portfolio")) -> String { PortfoliosFile.name(base, among: portfolios) }
 
     /// After portfolios change: the book that data loading reads, cached bars, and a renamed portfolio's symbol wherever
     /// it's in use.

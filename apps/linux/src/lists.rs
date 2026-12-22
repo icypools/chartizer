@@ -111,7 +111,7 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
     };
     for (k, (id, name)) in lists.into_iter().enumerate() {
         let on = id == current;
-        let b = gtk::Button::builder().label(&name).css_classes(["flat", "list-tab"]).tooltip_text("Click to open · drag to reorder · right-click for more").build();
+        let b = gtk::Button::builder().label(&name).css_classes(["flat", "list-tab"]).tooltip_text(crate::w("rowHelp")).build();
         if on {
             b.add_css_class("current");
         }
@@ -241,7 +241,7 @@ pub fn collapse_hook(state: &Shared) {
 pub fn ask_name(ui: &Rc<Ui>, title: &str, initial: &str, done: impl Fn(String) + 'static) {
     let entry = gtk::Entry::builder().text(initial).activates_default(true).build();
     let d = adw::AlertDialog::builder().heading(title).extra_child(&entry).build();
-    d.add_responses(&[("cancel", "Cancel"), ("save", "Save")]);
+    d.add_responses(&[("cancel", crate::w("cancel")), ("save", crate::w("save"))]);
     d.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     d.set_default_response(Some("save"));
     d.set_close_response("cancel");
@@ -283,12 +283,12 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     }
     add("new-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "New Watchlist", "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":new_id()})));
+        ask_name(ui, crate::w("newWatchlist"), "", move |n| edit(&st, &ui2, json!({"op":"newList","name":n,"id":new_id()})));
     }));
     add("rename-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (id, name) = { let b = st.borrow(); (b.lists.current().id.clone(), b.lists.current().name.clone()) };
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "Rename Watchlist", &name, move |n| edit(&st, &ui2, json!({"op":"renameList","id":id,"name":n})));
+        ask_name(ui, crate::w("renameWatchlist"), &name, move |n| edit(&st, &ui2, json!({"op":"renameList","id":id,"name":n})));
     }));
     add("delete-list", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (id, items) = { let b = st.borrow(); (b.lists.current().id.clone(), chartizer_core::menus::watchlists(&json!({"lists": lists_json(&b), "current": b.lists.current().id}))) };
@@ -306,7 +306,7 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     }));
     add("add-section", None, with!(|st: &Shared, ui: &Rc<Ui>, _v| {
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "New Section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n})));
+        ask_name(ui, crate::w("newSection"), "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n})));
     }));
     {
         // A future's contract menus (toolbar and row): stateful, so the menu marks the contract shown.
@@ -350,13 +350,13 @@ pub fn install_actions(state: &Shared, ui: &Rc<Ui>) {
     add("section-above", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
         let before = s(v);
         let (st, ui2) = (st.clone(), ui.clone());
-        ask_name(ui, "New Section", "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n,"before":before})));
+        ask_name(ui, crate::w("newSection"), "", move |n| edit(&st, &ui2, json!({"op":"addSection","name":n,"before":before})));
     }));
     add("rename-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| {
         let old = s(v);
         let (st, ui2) = (st.clone(), ui.clone());
         let o2 = old.clone();
-        ask_name(ui, "Rename Section", &old, move |n| edit(&st, &ui2, json!({"op":"renameSection","old":o2,"name":n})));
+        ask_name(ui, crate::w("renameSection"), &old, move |n| edit(&st, &ui2, json!({"op":"renameSection","old":o2,"name":n})));
     }));
     add("toggle-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| toggle_collapsed(st, ui, &s(v))));
     add("remove-section", str_ty, with!(|st: &Shared, ui: &Rc<Ui>, v| edit(st, ui, json!({"op":"removeSection","name":s(v)}))));
@@ -422,7 +422,7 @@ fn row_menu(state: &Shared, index: usize) -> gio::Menu {
 /// Asks a core menu item's "confirm" question ({title, message, button}); `then` runs on the destructive answer.
 pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
-    d.add_responses(&[("cancel", "Cancel"), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
+    d.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
     d.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
     d.set_close_response("cancel");
     d.connect_response(None, move |_, r| if r == "ok" { then() });
@@ -550,10 +550,10 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     vb.set_margin_bottom(10);
     vb.set_margin_start(10);
     vb.set_margin_end(10);
-    let entry = gtk::Entry::builder().placeholder_text("Symbol or Formula").width_chars(20).build();
+    let entry = gtk::Entry::builder().placeholder_text(crate::w("symbolOrFormula")).width_chars(20).build();
     let sections = gtk::DropDown::from_strings(&[]);
     let add = gtk::Button::builder().label("Add").css_classes(["suggested-action"]).build();
-    vb.append(&gtk::Label::builder().label("Add to Watchlist").xalign(0.0).css_classes(["heading"]).build());
+    vb.append(&gtk::Label::builder().label(crate::w("addToWatchlist")).xalign(0.0).css_classes(["heading"]).build());
     vb.append(&entry);
     vb.append(&sections);
     vb.append(&add);
@@ -562,8 +562,8 @@ pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
         let (state, sections) = (state.clone(), sections.clone());
         pop.connect_show(move |_| {
             let secs = state.borrow().lists.current().sections();
-            let mut items: Vec<String> = secs.iter().map(|s| format!("In {}", chartizer_core::menus::section_title(s))).collect();
-            items.push("At the End".into());
+            let mut items: Vec<String> = secs.iter().map(|s| chartizer_core::words::named("inNamed", &chartizer_core::menus::section_title(s))).collect();
+            items.push(crate::w("atTheEnd").into());
             let refs: Vec<&str> = items.iter().map(String::as_str).collect();
             sections.set_model(Some(&gtk::StringList::new(&refs)));
             sections.set_selected(0);
@@ -724,12 +724,12 @@ pub fn row_subtitle(symbol: &str, show_futures_names: bool) -> String {
 pub fn column_header() -> gtk::Box {
     let b = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(20).margin_end(20).margin_bottom(4).build();
     let l = |t: &str, x: f32| gtk::Label::builder().label(t).xalign(x).css_classes(["caption", "dim-label"]).build();
-    let symbol = l("Symbol", 0.0);
+    let symbol = l(crate::w("symbol"), 0.0);
     symbol.set_hexpand(true);
-    let chg = l("Chg%", 1.0);
+    let chg = l(crate::w("changePercent"), 1.0);
     chg.set_width_chars(CHANGE_CHARS);
     b.append(&symbol);
-    b.append(&l("Last", 1.0));
+    b.append(&l(crate::w("last"), 1.0));
     b.append(&chg);
     b
 }

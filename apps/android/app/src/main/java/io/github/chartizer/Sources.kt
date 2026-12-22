@@ -206,7 +206,7 @@ fun ReconnectBar(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier
                 }) { Text(dataWord("close")) }
             }
             if (step?.optString("finish") == "paste") {
-                OutlinedTextField(code, { code = it }, label = { Text(step?.optString("codeLabel").orEmpty().ifEmpty { "Code" }) }, singleLine = true,
+                OutlinedTextField(code, { code = it }, label = { Text(step?.optString("codeLabel").orEmpty().ifEmpty { w("signInCode") }) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
                 Button(enabled = !busy && code.isNotBlank(), onClick = {
                     busy = true
@@ -233,7 +233,7 @@ fun ReconnectBar(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier
                         if (v.optString("finish") == "form") dataSourcesOpen.value = true
                         step = v
                     }
-                }) { Text(cur.optString("button", "Reconnect")) }
+                }) { Text(cur.optString("button", w("reconnect"))) }
             }
             if (message.isNotEmpty()) Text(message, style = MaterialTheme.typography.bodySmall)
         }
@@ -360,7 +360,7 @@ private fun FredKeyCard(model: ChartModel) {
         Text(st.optString("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = draft, onValueChange = { draft = it }, singleLine = true,
-            label = { Text(st.optString("title", "FRED API Key")) },
+            label = { Text(st.optString("title", w("fredKey"))) },
             placeholder = { Text(if (has) dataWord("fredHave") else st.optString("placeholder")) },
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -424,7 +424,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
         if (c.isNotEmpty()) {
             runCatching { brokerStoreSet(ctx, id, c) }.onFailure { message = "${dataWord("saveFailed")}: ${it.message}"; return }
         }
-        message = v.optString("message", "Connected.")
+        message = v.optString("message", w("connected"))
         reload()
     }
 
@@ -494,7 +494,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
                                 if (v.optString("finish") == "paste") signingIn = true
                                 message = v.optString("prompt")
                             }
-                        }) { Text(r.optString("reconnectLabel", "Reconnect")) }
+                        }) { Text(r.optString("reconnectLabel", w("reconnect"))) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = !busy, onClick = {
@@ -506,7 +506,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
                                 signingIn = true
                                 message = v.optString("prompt")
                             }
-                        }) { Text(r.optString("connectLabel", "Connect")) }
+                        }) { Text(r.optString("connectLabel", w("connect"))) }
                         if (st.optString("state") != "notSetUp") {
                             OutlinedButton(enabled = !busy, onClick = {
                                 message = dataWord("testing")
@@ -518,7 +518,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, count
                         }
                     }
                     if (signingIn) {
-                        OutlinedTextField(code, { code = it }, label = { Text(r.optString("codeLabel", "Code")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(code, { code = it }, label = { Text(r.optString("codeLabel", w("signInCode"))) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Button(enabled = !busy && code.isNotBlank(), onClick = {
                             blocking(JSONObject().put("fn", "brokerFinishOAuth").put("broker", id).put("code", code)) { v ->
                                 if (v.has("error")) { message = v.optString("error"); return@blocking }

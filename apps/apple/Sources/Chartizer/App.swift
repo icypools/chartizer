@@ -50,19 +50,19 @@ struct ChartizerApp: App {
             CommandGroup(replacing: .newItem) { NewWindowButton(store: store) }
             // ⌘Z / ⇧⌘Z: text being edited first (its own undo), else the last chart or watchlist change.
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo") {
+                Button(W("undo")) {
                     if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
                     else { store.undoUserChange() }
                 }.keyboardShortcut("z")
-                Button("Redo") {
+                Button(W("redo")) {
                     if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
                     else { store.redoUserChange() }
                 }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandGroup(after: .toolbar) {
-                Button("Symbol Search…") { store.searchForCompare = false; store.showSearch = true }
+                Button(W("symbolSearchMore")) { store.searchForCompare = false; store.showSearch = true }
                     .keyboardShortcut("k")
-                Button("Compare Symbol…") { store.searchForCompare = true; store.showSearch = true }
+                Button(W("compareSymbolMore")) { store.searchForCompare = true; store.showSearch = true }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
             }
         }
@@ -234,8 +234,8 @@ struct ToolRail: View {
             }
             .buttonStyle(.borderless)
             .padding(4).glassCapsule()
-            .help("Show drawing tools")
-            .accessibilityLabel("Show drawing tools")
+            .help(W("showDrawingTools"))
+            .accessibilityLabel(W("showDrawingTools"))
         } else {
             rail
         }
@@ -247,8 +247,8 @@ struct ToolRail: View {
             Button { withAnimation(.snappy(duration: 0.2)) { store.toolRailCollapsed = true } } label: {
                 Image(systemName: "chevron.left").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 28, height: 18)
             }
-            .buttonStyle(.borderless).help("Hide drawing tools")
-            toolButton(nil, icon: "cursorarrow", help: "Cursor")
+            .buttonStyle(.borderless).help(W("hideDrawingTools"))
+            toolButton(nil, icon: "cursorarrow", help: W("cursor"))
             Divider().frame(width: 20)
             ForEach(DrawingTool.favorites) { t in toolButton(t, icon: t.icon, help: t.rawValue) }
             Menu {
@@ -256,7 +256,7 @@ struct ToolRail: View {
                     MenuChoice(t.rawValue, icon: t.icon, selected: store.activeTool == t) { store.activeTool = store.activeTool == t ? nil : t }
                 }
             } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28).help("More drawing tools")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28).help(W("moreDrawingTools"))
             Divider().frame(width: 20)
             magnetButton
             Button { store.locked.toggle() } label: {
@@ -264,11 +264,11 @@ struct ToolRail: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(store.locked ? Color.accentColor : .primary)
-            .help(store.locked ? "Unlock chart (allow moving, zooming and drawing)" : "Lock chart in place")
+            .help(store.locked ? W("unlockChartHelp") : W("lockChart"))
             Button {
                 if let s = store.selectedSymbol { store.drawings[s] = [] }
             } label: { Image(systemName: "trash").frame(width: 28, height: 28) }
-                .buttonStyle(.borderless).help("Remove all drawings on this symbol")
+                .buttonStyle(.borderless).help(W("removeDrawings"))
         }
         .padding(.vertical, 10).padding(.horizontal, 4)
         .glassCapsule()
@@ -374,12 +374,12 @@ struct WatchlistView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Lists and sections")
-                Text(store.currentList?.name ?? "Watchlist").font(.headline).lineLimit(1).truncationMode(.tail)
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("listsAndSections"))
+                Text(store.currentList?.name ?? W("watchlist")).font(.headline).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
                 Button { store.searchForCompare = false; store.searchText = ""; store.showSearch = true } label: {
                     Image(systemName: "plus")
-                }.buttonStyle(.borderless).help("Add symbol")
+                }.buttonStyle(.borderless).help(W("addSymbol"))
             }
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
             // One click between lists: a horizontally scrolling strip of list names, the current one highlighted.
@@ -417,7 +417,7 @@ struct WatchlistView: View {
                                     })
                                 // The core's tab menu (menus.rs).
                                 .contextMenu { CoreMenuItems(items: store.listTabMenu(w.id)) { id in withAnimation { runListMenu(id, w) } } }
-                                .help("Click to open · drag to reorder · right-click for more")
+                                .help(W("rowHelp"))
                                 .id(w.id)
                         }
                     }
@@ -520,13 +520,13 @@ struct WatchlistView: View {
             .contextMenu {
                 // Right-click on empty space in the list (rows have their own menu).
                 if store.currentList?.isPortfolios == true {
-                    Button("New Portfolio…") { store.panelRequest = PanelRequest(name: "portfolio") }
+                    Button(W("newPortfolioMore")) { store.panelRequest = PanelRequest(name: "portfolio") }
                 } else {
-                Button("Add Symbol…") { store.searchForCompare = false; store.searchText = ""; store.showSearch = true }
-                Button("Add Section…") { sectionEdit = SectionEdit(old: nil) }
+                Button(W("addSymbolMore")) { store.searchForCompare = false; store.searchText = ""; store.showSearch = true }
+                Button(W("addSectionMore")) { sectionEdit = SectionEdit(old: nil) }
                 Divider()
-                Button("New Watchlist…") { listNameEdit = ListNameEdit(list: nil, name: "") }
-                if let l = store.currentList { Button("Rename List…") { listNameEdit = ListNameEdit(list: l.id, name: l.name) } }
+                Button(W("newWatchlistMore")) { listNameEdit = ListNameEdit(list: nil, name: "") }
+                if let l = store.currentList { Button(W("renameListMore")) { listNameEdit = ListNameEdit(list: l.id, name: l.name) } }
                 }
             }
             // ⌘⌫ removes the selected symbol (as in Finder). A plain Delete did too, so one stray Backspace, say
@@ -544,7 +544,7 @@ struct WatchlistView: View {
         .sheet(isPresented: Bindable(store).flagColorsShown) { FlagColorsView().environment(store) }
         .coreMenuConfirmations()
         .sheet(item: $sectionEdit) { e in
-            SectionNameSheet(title: e.old == nil ? "New Section" : "Rename Section", name: e.old?.capitalized ?? "") { n in
+            SectionNameSheet(title: e.old == nil ? W("newSection") : W("renameSection"), name: e.old?.capitalized ?? "") { n in
                 if let old = e.old { store.editCurrentList { $0.renameSection(old, to: n) } }
                 else { store.editCurrentList { $0.addSection(n, before: e.before) } }
             }
@@ -555,7 +555,7 @@ struct WatchlistView: View {
                 .onChange(of: g.size.width) { _, w in store.watchlistWidth = w }
         })
         .sheet(item: $listNameEdit) { e in
-            SectionNameSheet(title: e.list == nil ? "New Watchlist" : "Rename Watchlist", name: e.name, placeholder: "Watchlist name") { n in
+            SectionNameSheet(title: e.list == nil ? W("newWatchlist") : W("renameWatchlist"), name: e.name, placeholder: W("watchlistName")) { n in
                 if let id = e.list { store.renameList(id, to: n) } else { store.addList(n) }
             }
         }
@@ -648,11 +648,11 @@ struct ColumnHeader: View {
         // Same column model as the rows, so headers line up at any panel width; handles sit on the column edges.
         // Handles sit on the Symbol|Last and Last|Chg% boundaries; Symbol takes the remaining width.
         WatchColumns(widths: store.fittedColWidths, edge: { $0 < 2 ? AnyView(handle($0 + 1)) : AnyView(EmptyView()) }) {
-            Text("Symbol").lineLimit(1)
+            Text(W("symbol")).lineLimit(1)
         } last: {
-            Text("Last").lineLimit(1)
+            Text(W("last")).lineLimit(1)
         } chg: {
-            Text("Chg%").lineLimit(1)
+            Text(W("changePercent")).lineLimit(1)
         }
         .font(.caption).foregroundStyle(.secondary)
         .padding(.horizontal, watchInset).padding(.bottom, 4)
@@ -692,7 +692,7 @@ struct SectionHeader: View {
             Image(systemName: collapsed ? "chevron.right" : "chevron.down")
                 .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).frame(width: 12)
             if renaming {
-                TextField("Section name", text: $draft).textFieldStyle(.plain).font(.caption.weight(.bold))
+                TextField(W("sectionName"), text: $draft).textFieldStyle(.plain).font(.caption.weight(.bold))
                     .focused($focused)
                     .onSubmit { commit() }
                     .onExitCommand { renaming = false }
@@ -707,7 +707,7 @@ struct SectionHeader: View {
             } label: { Image(systemName: "ellipsis") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .opacity(hovering ? 1 : 0)
-                .help("Section options")
+                .help(W("sectionOptions"))
         }
         .padding(.top, 6)
         .frame(height: 26)
@@ -768,11 +768,11 @@ struct SearchPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 PanelCloseButton { dismiss() }
-                Text(store.searchForCompare ? "Compare symbol" : "Symbol search").font(.headline)
+                Text(store.searchForCompare ? W("compareSymbol") : W("symbolSearch")).font(.headline)
                 Spacer()
             }
             // Tickers read best in capitals: what's typed shows in uppercase (name searches don't care about case).
-            TextField("Ticker, name, or a formula like AAPL/COST or (NVDA+AMD)/2",
+            TextField(W("searchPrompt"),
                       text: Binding(get: { store.searchText }, set: { store.searchText = $0.uppercased() }))
                 .autocorrectionDisabled()
                 .textFieldStyle(.roundedBorder).font(.title3)
@@ -1108,28 +1108,28 @@ struct DetailView: View {
 
     private func panelsGroup(_ level: Int, live: Bool) -> some View {
         HStack(spacing: level >= 1 ? 8 : 11) {
-                Button { showFinancials = true } label: { barLabel("Financials", "chart.bar.doc.horizontal", level) }
+                Button { showFinancials = true } label: { barLabel(W("financials"), "chart.bar.doc.horizontal", level) }
                     .buttonStyle(.borderless).fixedSize()
                     .keyboardShortcut(live ? KeyboardShortcut("e", modifiers: [.command]) : nil)
-                    .tip("Earnings, revenue, P/E (⌘E)")
+                    .tip(W("financialsHelp"))
                     .disabled(!(store.selectedSymbol.map(SymbolMap.hasFinancials) ?? false))
                 Button { showOptions = true } label: {
-                    if level >= 2 { OptionsChainIcon() } else { Label { Text("Options") } icon: { OptionsChainIcon() } }
+                    if level >= 2 { OptionsChainIcon() } else { Label { Text(W("options")) } icon: { OptionsChainIcon() } }
                 }
                     .buttonStyle(.borderless).fixedSize()
                     .keyboardShortcut(live ? KeyboardShortcut("o", modifiers: [.command]) : nil)
-                    .tip("Options chain and strategy builder (⌘O)")
+                    .tip(W("optionsHelp"))
                     .disabled(store.selectedSymbol.map { OptionVenue.of($0) == .none } ?? true)
-                Button { showPortfolio = true } label: { barLabel("Portfolio", "briefcase", level) }
+                Button { showPortfolio = true } label: { barLabel(W("portfolio"), "briefcase", level) }
                     .buttonStyle(.borderless).fixedSize()
-                    .tip("Portfolios: chart a basket of holdings from a start date")
-                Button { showScreener = true } label: { barLabel("Screener", "line.3.horizontal.decrease.circle", level) }
+                    .tip(W("portfoliosHelp"))
+                Button { showScreener = true } label: { barLabel(W("screener"), "line.3.horizontal.decrease.circle", level) }
                     .buttonStyle(.borderless).fixedSize()
-                    .tip("Stock screener: filter US stocks, ETFs or a watchlist on price, volume, fundamentals and technicals")
+                    .tip(W("screenerHelp"))
                 if store.selectedSymbol.flatMap(CurveSpec.of) != nil {
-                    Button { showCurve = true } label: { barLabel("Curve", "chart.line.uptrend.xyaxis", level) }
+                    Button { showCurve = true } label: { barLabel(W("curve"), "chart.line.uptrend.xyaxis", level) }
                         .buttonStyle(.borderless).fixedSize()
-                        .tip("Futures curve: every contract month, vs 1W / 1M / 3M / 1Y ago")
+                        .tip(W("curveHelp"))
                 }
         }
         .padding(.horizontal, 4)
@@ -1158,10 +1158,10 @@ struct DetailView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
                     if let sel = store.selectedSymbol { TickerLogo(symbol: sel) }
-                    Text(SymbolMap.display(store.selectedSymbol ?? "Search")).fontWeight(.semibold)
+                    Text(SymbolMap.display(store.selectedSymbol ?? W("search"))).fontWeight(.semibold)
                     if let sel = store.selectedSymbol { DelayBadge(symbol: sel) }
                 }
-            }.buttonStyle(.borderless).tip("Symbol search (or just start typing)").fixedSize()
+            }.buttonStyle(.borderless).tip(W("symbolSearchHelp")).fixedSize()
             // A future: its other contracts (front, next, third month and the dated ones).
             if let sel = store.selectedSymbol, !ContractChoices.of(sel).isEmpty {
                 Menu {
@@ -1169,8 +1169,8 @@ struct DetailView: View {
                 } label: { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .padding(.leading, -4)
-                    .tip("Switch contract: front month, next month or a dated contract")
-                    .accessibilityLabel("Switch contract").accessibilityIdentifier("contractMenu")
+                    .tip(W("switchContractHelp"))
+                    .accessibilityLabel(W("switchContract")).accessibilityIdentifier("contractMenu")
             }
             Button { store.searchForCompare = true; store.searchText = ""; store.showSearch = true } label: {
                 Image(systemName: "plus.circle")
@@ -1211,7 +1211,7 @@ struct DetailView: View {
     }
 
     @ViewBuilder private func indicatorsButton(_ level: Int, live: Bool) -> some View {
-        let b = Button { showIndicators.toggle() } label: { barLabel("Indicators", "function", level) }
+        let b = Button { showIndicators.toggle() } label: { barLabel(W("indicators"), "function", level) }
             .buttonStyle(.borderless).fixedSize()
             .tip("Indicator library (⌘/)")
         if live {
@@ -1227,7 +1227,7 @@ struct DetailView: View {
     /// Grid and watchlist, when the bar is too narrow for their buttons.
     private var overflowMenu: some View {
         Menu {
-            Menu("Charts in This Window") {
+            Menu(W("chartsInWindow")) {
                 ForEach(GridPreset.presets.flatMap(\.1).prefix(14), id: \.self) { p in
                     MenuChoice(p.count == 1 ? "1 chart" : "\(p.name)  (\(p.count) charts)",
                                selected: store.chartWindows.first { $0.id == windowID }?.preset == p) { store.setPreset(p, window: windowID) }
@@ -1317,7 +1317,7 @@ struct SettingsView: View {
                     Divider()
                     HStack {
                         Spacer()
-                        Button("Reset to Defaults…") { confirmReset = true }
+                        Button(W("resetToDefaultsMore")) { confirmReset = true }
                     }
                     .padding(.horizontal, 20).padding(.vertical, 10)
                 }
@@ -1405,14 +1405,14 @@ struct TimeframePicker: View {
                 Button { store.removeTimeframe(iv) } label: {
                     Image(systemName: "trash").foregroundStyle(.secondary).opacity(hovered == iv ? 1 : 0.35)
                 }
-                .buttonStyle(.borderless).help("Remove this timeframe").accessibilityLabel("Remove \(iv.longName)")
+                .buttonStyle(.borderless).help(W("removeTimeframe")).accessibilityLabel("Remove \(iv.longName)")
             }
             Button { store.toggleFavorite(iv) } label: {
                 Image(systemName: fav ? "star.fill" : "star")
                     .foregroundStyle(fav ? Color(hex: "#F7C600") : Color.secondary)
                     .opacity(fav || hovered == iv ? 1 : 0.35)
             }
-            .buttonStyle(.borderless).help(fav ? "Remove from favorites" : "Add to favorites")
+            .buttonStyle(.borderless).help(fav ? W("removeFromFavorites") : W("addToFavorites"))
         }
         .padding(.horizontal, 12).padding(.vertical, 4)
         .background(hovered == iv ? Color.secondary.opacity(0.12) : .clear)
@@ -1459,7 +1459,7 @@ struct ReloadButton: View {
     @Environment(Store.self) private var store
     var body: some View {
         Button { Task { await store.reloadAll() } } label: { Image(systemName: "arrow.clockwise") }
-            .tip(store.lastUpdate.map { "Reload · updated \($0.formatted(date: .omitted, time: .standard))" } ?? "Reload")
+            .tip(store.lastUpdate.map { "Reload · updated \($0.formatted(date: .omitted, time: .standard))" } ?? W("reload"))
     }
 }
 

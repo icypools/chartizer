@@ -80,7 +80,7 @@ struct CryptoFeedLabel: View {
         #if os(macOS)
         .fixedSize()
         #endif
-        .help("Where the prices come from. Pick an exchange, spot or perpetual; Default joins older daily history from the exchange that goes back furthest.")
+        .help(W("feedAbout"))
         .task(id: "\(p?.key ?? "")|\(store.cryptoFeedVersion)") {
             perpLine = nil
             guard let p, p.perp else { return }

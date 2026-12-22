@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -9,10 +10,13 @@ public sealed partial class MainWindow
 {
     private static IEnumerable<(string Title, DateTimeOffset Date)> DatePresetList()
     {
-        var today = DateTime.Today;
-        DateTimeOffset Local(DateTime d) => new(DateTime.SpecifyKind(d, DateTimeKind.Local));
-        yield return ("Start of this year", Local(new DateTime(today.Year, 1, 1)));
-        foreach (var y in new[] { 1, 3, 5, 10 }) yield return ($"{y} year{(y == 1 ? "" : "s")} ago", Local(today.AddYears(-y)));
+        var now = DateTimeOffset.Now;
+        foreach (var p in Call(new { fn = "datePresets", now = now.ToUnixTimeSeconds(), offset = (int)now.Offset.TotalSeconds })?.AsArray() ?? new JsonArray())
+        {
+            // The core gives midnight at today's offset; the day itself, in this device's zone on that date.
+            var day = DateTimeOffset.FromUnixTimeSeconds((long)(double)p!["date"]!).ToOffset(now.Offset).Date;
+            yield return ((string?)p["title"] ?? "", new DateTimeOffset(DateTime.SpecifyKind(day, DateTimeKind.Local)));
+        }
     }
 
     /// <summary>The picker with a quick-dates button after it; picking one sets the picker's date (its DateChanged runs).</summary>
@@ -32,7 +36,7 @@ public sealed partial class MainWindow
             menu.Items.Add(item);
         }
         var b = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Flyout = menu, Padding = new Thickness(8, 6, 8, 6), VerticalAlignment = VerticalAlignment.Bottom };
-        ToolTipService.SetToolTip(b, "Quick dates");
+        ToolTipService.SetToolTip(b, W("quickDates"));
         Grid.SetColumn(b, 1);
         g.Children.Add(b);
         if (Environment.GetEnvironmentVariable("CHARTIZER_DATE_PRESETS") is { Length: > 0 })

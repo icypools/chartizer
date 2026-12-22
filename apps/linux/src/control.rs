@@ -155,7 +155,7 @@ fn serve(stream: UnixStream, running: Arc<AtomicBool>) {
         }
         let answer = match serde_json::from_str::<Value>(&line) {
             Ok(req) if req["command"].is_string() => dispatch(req),
-            _ => json!({"ok": false, "error": "Bad request"}),
+            _ => json!({"ok": false, "error": crate::w("badRequest")}),
         };
         let out = if answer["ok"] == true { json!({"ok": true, "result": answer["result"]}) } else { json!({"ok": false, "error": answer["error"]}) };
         if writeln!(w, "{out}").is_err() {
@@ -176,7 +176,7 @@ fn dispatch(req: Value) -> Value {
         // Taken out first: a command may change the window in front (new_window, select_tab).
         let ctx = CTX.with(|c| c.borrow().clone());
         let step = ctx.map(|(state, ui)| handle(&state, &ui, &req));
-        let _ = tx.send(step.unwrap_or_else(|| Step::Done(json!({"ok": false, "error": "App not ready"}))));
+        let _ = tx.send(step.unwrap_or_else(|| Step::Done(json!({"ok": false, "error": crate::w("appNotReady")}))));
     });
     match rx.recv_timeout(std::time::Duration::from_secs(60)) {
         Ok(Step::Done(v)) => v,
@@ -206,7 +206,7 @@ fn dispatch(req: Value) -> Value {
             }
             r
         }
-        Err(_) => json!({"ok": false, "error": "Timed out"}),
+        Err(_) => json!({"ok": false, "error": crate::w("timedOut")}),
     }
 }
 
@@ -455,7 +455,7 @@ fn cell_command(state: &Shared, name: &str, args: &Value) -> Option<usize> {
 /// A zoom or price-scale command on a chart of the grid other than the active one: it runs on that chart's own
 /// session, and its change is a step of the agent's undo here (the core's undo stack is the active chart's).
 fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
-    let Some(k) = cell_command(state, name, &q["args"]) else { return json!({"ok": false, "error": "No such chart"}) };
+    let Some(k) = cell_command(state, name, &q["args"]) else { return json!({"ok": false, "error": crate::w("noSuchChart")}) };
     q["state"] = state_json(state);
     q["state"]["grid"]["active"] = json!(k);
     q["state"]["shellUndo"] = json!(true);
@@ -479,7 +479,7 @@ fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
 }
 
 fn show_toast(state: &Shared, ui: &Rc<Ui>, name: &str) {
-    let t = adw::Toast::builder().title(format!("AI agent: {}", name.replace('_', " "))).use_markup(false).button_label("Undo").timeout(6).build();
+    let t = adw::Toast::builder().title(format!("AI agent: {}", name.replace('_', " "))).use_markup(false).button_label(crate::w("undo")).timeout(6).build();
     let (state, ui2) = (state.clone(), ui.clone());
     t.connect_button_clicked(move |_| {
         agent_undo(&state, &ui2, json!({"command": "undo"}));
@@ -810,7 +810,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
         }
         "screenshot" => match window_png(ui) {
             Some(png) => ok(json!({"image_png_base64": base64(&png)})),
-            None => err("No window to capture"),
+            None => err(crate::w("noWindowToCapture")),
         },
         "open_panel" => {
             let panel = args["panel"].as_str().unwrap_or("");

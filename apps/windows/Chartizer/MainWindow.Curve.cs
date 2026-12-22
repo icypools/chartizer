@@ -33,8 +33,8 @@ public sealed partial class MainWindow
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = Math.Min(640, Root.ActualHeight - 200) };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
-        var titleBar = SwitcherTitle(symbol, "Futures Curve", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenCurve(x)));
-        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = "Close", XamlRoot = Root.XamlRoot };
+        var titleBar = SwitcherTitle(symbol, W("futuresCurve"), out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenCurve(x)));
+        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         if (v == null || v["empty"] is JsonNode empty)
         {
             host.Height = 160;
-            host.Children.Add(new TextBlock { Text = (string?)v?["empty"] ?? "No futures curve for this symbol.", Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+            host.Children.Add(new TextBlock { Text = (string?)v?["empty"] ?? W("curveNone"), Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
             await shown;
             return;
         }
@@ -87,7 +87,7 @@ public sealed partial class MainWindow
         var toggles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         var today = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         today.Children.Add(Ellipse8(HexBrush("#2962FF")));
-        today.Children.Add(new TextBlock { Text = "Today" });
+        today.Children.Add(new TextBlock { Text = W("today") });
         toggles.Children.Add(today);
         foreach (var o in v["overlays"]!.AsArray())
         {

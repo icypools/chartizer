@@ -107,7 +107,7 @@ public sealed partial class MainWindow
             Text = (string?)st?["blurb"] ?? "", TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Res("TextFillColorSecondaryBrush"),
         });
-        var box = new PasswordBox { Header = (string?)st?["title"] ?? "FRED API Key", PlaceholderText = (string?)st?["placeholder"] ?? "" };
+        var box = new PasswordBox { Header = (string?)st?["title"] ?? W("fredKey"), PlaceholderText = (string?)st?["placeholder"] ?? "" };
         var note = new TextBlock { Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         var save = new Button { Content = DataWord("save") };
         var remove = new Button { Content = DataWord("remove") };
@@ -234,7 +234,7 @@ public sealed partial class MainWindow
             {
                 reconnectBroker = id;
                 bar.Message = (string?)p?["text"] ?? "";
-                go.Content = (string?)p?["button"] ?? "Reconnect";
+                go.Content = (string?)p?["button"] ?? W("reconnect");
                 go.Visibility = Visibility.Visible;
                 code.Visibility = finish.Visibility = Visibility.Collapsed;
             }
@@ -262,7 +262,7 @@ public sealed partial class MainWindow
                 {
                     case "paste":
                         go.Visibility = Visibility.Collapsed;
-                        code.PlaceholderText = (string?)v?["codeLabel"] ?? "Code";
+                        code.PlaceholderText = (string?)v?["codeLabel"] ?? W("signInCode");
                         code.Visibility = finish.Visibility = Visibility.Visible;
                         code.Focus(FocusState.Programmatic);
                         break;
@@ -495,9 +495,9 @@ public sealed partial class MainWindow
 
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         void Say(string s) { message.Text = s; message.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-        var code = new TextBox { Header = (string?)r["codeLabel"] ?? "Code", Visibility = (bool?)r["signingIn"] == true ? Visibility.Visible : Visibility.Collapsed };
+        var code = new TextBox { Header = (string?)r["codeLabel"] ?? W("signInCode"), Visibility = (bool?)r["signingIn"] == true ? Visibility.Visible : Visibility.Collapsed };
         var finish = new Button { Content = DataWord("finish"), Visibility = code.Visibility, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        var connect = new Button { Content = (string?)r["connectLabel"] ?? "Connect", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var connect = new Button { Content = (string?)r["connectLabel"] ?? W("connect"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var connected = (string?)st?["state"] != "notSetUp";
         var test = new Button { Content = DataWord("test"), Visibility = connected ? Visibility.Visible : Visibility.Collapsed };
         var disconnect = new Button { Content = Text("disconnect"), Visibility = test.Visibility };
@@ -506,7 +506,7 @@ public sealed partial class MainWindow
         // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
         var again = new Button
         {
-            Content = (string?)r["reconnectLabel"] ?? "Reconnect", Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Content = (string?)r["reconnectLabel"] ?? W("reconnect"), Style = (Style)Application.Current.Resources["AccentButtonStyle"],
             Visibility = (string?)r["signIn"] == "needsReconnect" ? Visibility.Visible : Visibility.Collapsed,
         };
         buttons.Children.Insert(0, again);
@@ -531,7 +531,7 @@ public sealed partial class MainWindow
                 try { VaultSet(id, c); }
                 catch (Exception e) { Say(DataWord("saveFailed") + ": " + e.Message); return; }
             }
-            Say((string?)v?["message"] ?? "Connected.");
+            Say((string?)v?["message"] ?? W("connected"));
             openBroker = id;
             fill(BrokerCall(new JsonObject { ["fn"] = "brokerList" }));
         }
