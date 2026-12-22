@@ -238,7 +238,7 @@ pub fn paint(cr: &gtk::cairo::Context, kind: &LogoKind, x: f64, y: f64, s: f64, 
                 _ => None,
             });
             let Some(img) = img else {
-                return letter(cr, &key.trim_start_matches("coin-").chars().next().map(String::from).unwrap_or_default(), x, y, s, fg);
+                return letter(cr, &logo::placeholder(key), x, y, s, fg);
             };
             let _ = cr.save();
             circle(cr, x, y, s);

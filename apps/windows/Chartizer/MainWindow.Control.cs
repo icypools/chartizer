@@ -365,7 +365,7 @@ public sealed partial class MainWindow
         {
             bar = new InfoBar
             {
-                Title = "AI Agent",
+                Title = W("aiAgent"),
                 Severity = InfoBarSeverity.Informational,
                 IsClosable = true,
                 HorizontalAlignment = HorizontalAlignment.Center,

@@ -51,7 +51,7 @@ public sealed partial class MainWindow
                 return g;
             }
             case "remote":
-                return RemoteLogo((string?)k["key"] ?? "", k["urls"]?.AsArray().Select(u => (string?)u ?? "").ToList() ?? new(), size);
+                return RemoteLogo((string?)k["key"] ?? "", (string?)k["text"] ?? "", k["urls"]?.AsArray().Select(u => (string?)u ?? "").ToList() ?? new(), size);
             case "flag":
                 return Flag(FlagCode((string?)k["text"]) ?? "", size);
             case "symbol":
@@ -99,14 +99,14 @@ public sealed partial class MainWindow
     private Grid Letter(string letter, double size) =>
         Disc(size, new SolidColorBrush(Windows.UI.Color.FromArgb(77, 128, 128, 128)), Text(letter.ToUpperInvariant(), size * 0.5, new SolidColorBrush(Microsoft.UI.Colors.White)));
 
-    private FrameworkElement RemoteLogo(string key, List<string> urls, double size)
+    private FrameworkElement RemoteLogo(string key, string letter, List<string> urls, double size)
     {
         var host = new Grid { Width = size, Height = size };
-        host.Children.Add(Letter(key.Replace("coin-", "")[..Math.Min(1, key.Replace("coin-", "").Length)], size));
+        host.Children.Add(Letter(letter, size));
         async void Show()
         {
             BitmapImage bmp;
-            LogoInk ink;
+            (Windows.UI.Color Light, Windows.UI.Color Dark) discs;
             try
             {
                 byte[]? png;
@@ -119,14 +119,12 @@ public sealed partial class MainWindow
                 }
                 if (png == null) return;
                 bmp = await Decoded(key, png);
-                ink = await Ink(key, png);
+                discs = await Discs(key, png);
             }
             catch (Exception) { return; } // (the letter stays: a cache file gone mid-read, a logo that doesn't decode)
             host.Children.Clear();
-            // The disc behind the logo follows its ink (LogoInk.cs): white on light themes, dark grey for light ink
-            // (QQQ's white marks); dark themes a faint one, a soft white one for dark ink. Clipped round like the Mac's.
-            var d = LogoInks.Disc(IsDark, ink);
-            host.Children.Add(new Ellipse { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(d.A, d.R, d.G, d.B)) });
+            // A disc the logo's ink shows on; clipped round like the Mac's.
+            host.Children.Add(new Ellipse { Fill = new SolidColorBrush(IsDark ? discs.Dark : discs.Light) });
             host.Children.Add(new Ellipse { Fill = new ImageBrush { ImageSource = bmp, Stretch = Stretch.Uniform } });
         }
         Show();
@@ -144,12 +142,14 @@ public sealed partial class MainWindow
         return bmp;
     }
 
-    /// <summary>Key → its logo's ink, measured once on a 24 × 24 copy (all on the UI thread).</summary>
-    private static readonly Dictionary<string, LogoInk> logoInks = new();
+    /// <summary>Key → the discs behind its logo on light and dark themes, from its pixels on a 24 × 24 copy (the core's
+    /// logo.rs `discs`; all on the UI thread).</summary>
+    private static readonly Dictionary<string, (Windows.UI.Color, Windows.UI.Color)> logoDiscs = new();
 
-    private static async Task<LogoInk> Ink(string key, byte[] png)
+    private static async Task<(Windows.UI.Color Light, Windows.UI.Color Dark)> Discs(string key, byte[] png)
     {
-        if (logoInks.TryGetValue(key, out var ink)) return ink;
+        if (logoDiscs.TryGetValue(key, out var known)) return known;
+        var px = Array.Empty<byte>();
         try
         {
             using var input = new InMemoryRandomAccessStream();
@@ -157,12 +157,13 @@ public sealed partial class MainWindow
             input.Seek(0);
             var dec = await BitmapDecoder.CreateAsync(input);
             var t = new BitmapTransform { ScaledWidth = 24, ScaledHeight = 24, InterpolationMode = BitmapInterpolationMode.Fant };
-            var data = await dec.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, t, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-            ink = LogoInks.Classify(data.DetachPixelData());
+            var data = await dec.GetPixelDataAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied, t, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+            px = data.DetachPixelData();
         }
-        catch { ink = LogoInk.Opaque; }
-        logoInks[key] = ink;
-        return ink;
+        catch (Exception) { } // (unreadable: the core's disc for an opaque logo)
+        var r = LogoCall(new JsonObject { ["fn"] = "logoDiscs", ["px"] = Convert.ToBase64String(px), ["premultiplied"] = true });
+        Windows.UI.Color Of(string k) => r?[k]?.AsArray().Select(x => (byte)(int)x!).ToArray() is { Length: 4 } c ? Windows.UI.Color.FromArgb(c[3], c[0], c[1], c[2]) : Microsoft.UI.Colors.White;
+        return logoDiscs[key] = (Of("light"), Of("dark"));
     }
 
     private static async Task<BitmapImage> Bitmap(byte[] png)
@@ -268,7 +269,7 @@ public sealed partial class MainWindow
                 ScaledWidth = (uint)Math.Max(1, Math.Round(dec.PixelWidth * scale)), ScaledHeight = (uint)Math.Max(1, Math.Round(dec.PixelHeight * scale)),
                 InterpolationMode = BitmapInterpolationMode.Fant,
             };
-            using var bmp = await dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, t, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+            using var bmp = await dec.GetSoftwareBitmapAsync(BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied, t, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
             using var output = new InMemoryRandomAccessStream();
             var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
             enc.SetSoftwareBitmap(bmp);

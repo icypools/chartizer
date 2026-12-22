@@ -361,13 +361,13 @@ private fun ThemeColorSheet(title: String, initial: String, onDismiss: () -> Uni
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(current).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)))
                 Text(title, style = MaterialTheme.typography.titleLarge)
             }
-            Text("Hue", style = MaterialTheme.typography.labelMedium)
+            Text(w("hue"), style = MaterialTheme.typography.labelMedium)
             Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))
                 .background(Brush.horizontalGradient((0..6).map { Color(android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) })))
             Slider(h, { h = it; changed() }, valueRange = 0f..360f)
-            Text("Saturation", style = MaterialTheme.typography.labelMedium)
+            Text(w("saturation"), style = MaterialTheme.typography.labelMedium)
             Slider(s, { s = it; changed() }, valueRange = 0f..1f)
-            Text("Brightness", style = MaterialTheme.typography.labelMedium)
+            Text(w("brightness"), style = MaterialTheme.typography.labelMedium)
             Slider(b, { b = it; changed() }, valueRange = 0f..1f)
             OutlinedTextField(text, { t ->
                 text = t
@@ -376,7 +376,7 @@ private fun ThemeColorSheet(title: String, initial: String, onDismiss: () -> Uni
                     val o = FloatArray(3); android.graphics.Color.colorToHSV(c, o); h = o[0]; s = o[1]; b = o[2]
                     onPick(themeHex(Color(c)))
                 }
-            }, label = { Text("Hex") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }, label = { Text(w("hex")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text(w("done")) }
         }
     }

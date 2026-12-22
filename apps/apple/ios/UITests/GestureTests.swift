@@ -109,7 +109,7 @@ final class GestureTests: XCTestCase {
         tapMenuItem("Stocks")
         wait("SPY in STOCKS") { _ in self.sections()["STOCKS"]?.contains("SPY") == true }
 
-        let more = app.navigationBars.buttons["Watchlist actions"].firstMatch
+        let more = app.navigationBars.buttons["Lists and sections"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5))
         more.tap()
         tapMenuItem("Rename", prefix: true)

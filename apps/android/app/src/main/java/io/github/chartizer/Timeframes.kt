@@ -91,16 +91,15 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                 val title = group.optString("title")
                 val folded = group.optBoolean("collapsed")
                 val ivs = group.optJSONArray("intervals") ?: JSONArray()
-                val inside = (0 until ivs.length()).any { ivs.getJSONObject(it).optString("name") == model.interval }
                 item(key = "h$title") {
-                    // The heading folds its group; folded, it names the current timeframe when that is inside.
+                    // The heading folds its group.
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = w(if (folded) "showNamed" else "hideNamed", title)) { model.editTimeframes("toggleTimeframeGroup", "title" to title) }
+                        Modifier.fillMaxWidth().clickable(onClickLabel = group.optString("tip")) { model.editTimeframes("toggleTimeframeGroup", "title" to title) }
                             .padding(start = 16.dp, top = 14.dp, bottom = 6.dp, end = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(if (folded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(if (folded && inside) "$title · ${model.interval}" else title, style = MaterialTheme.typography.titleSmall,
+                        Text(group.optString("heading"), style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
@@ -173,20 +172,13 @@ fun ChartModel.setScaleOption(key: String, on: Boolean, demo: Boolean, scope: Co
     if (r.optBoolean("reload")) scope.launch { load(null, null, demo) }
 }
 
-/** % log invert ETH (when the symbol has extended hours) auto, as toggle chips; selected = on. */
+/** The core's scale switches (% log invert ETH auto) as toggle chips; selected = on. */
 @Composable
 fun ScaleChips(model: ChartModel, demo: Boolean) {
     val scope = rememberCoroutineScope()
-    val s = model.scale
-    val items = buildList {
-        add(Triple("percent", "%", s.optBoolean("percent")))
-        add(Triple("log", "log", s.optBoolean("log")))
-        add(Triple("inverted", "invert", s.optBoolean("inverted")))
-        if (s.optBoolean("ethApplies")) add(Triple("eth", "ETH", s.optBoolean("eth")))
-        add(Triple("autoScale", "auto", s.optBoolean("autoScale", true)))
-    }
-    items.forEach { (key, label, on) ->
-        FilterChip(selected = on, onClick = { model.setScaleOption(key, !on, demo, scope) }, label = { Text(label) })
+    model.scale.optJSONArray("chips").objects().forEach { c ->
+        val on = c.optBoolean("on")
+        FilterChip(selected = on, onClick = { model.setScaleOption(c.optString("key"), !on, demo, scope) }, label = { Text(c.optString("label")) })
     }
 }
 

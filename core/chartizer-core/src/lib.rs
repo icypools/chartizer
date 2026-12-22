@@ -48,6 +48,7 @@ pub mod screener;
 pub mod screener_desk;
 pub mod search;
 pub mod session;
+pub mod shortcuts;
 pub mod settings_ui;
 pub mod study_ui;
 pub mod style_ui;

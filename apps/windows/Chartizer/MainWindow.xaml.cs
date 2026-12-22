@@ -394,7 +394,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (pinch is { } z) Cmd(new { cmd = "pinch", x = z.X, y = z.Y, magnification = Spread() / z.Spread });
-            if (dragging) SyncScaleButtons(Cmd(new { cmd = "pointerMove", x = p.X, y = p.Y }));
+            if (dragging) { Cmd(new { cmd = "pointerMove", x = p.X, y = p.Y }); SyncScaleButtons(); }
             else SetChartCursor((string?)Cmd(new { cmd = "cursorAt", x = p.X, y = p.Y })?["cursor"]);
             Native.cz_chart_hover(chart, p.X, p.Y);
             ShowLegend();

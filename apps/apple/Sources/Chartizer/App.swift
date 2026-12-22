@@ -53,17 +53,19 @@ struct ChartizerApp: App {
                 Button(W("undo")) {
                     if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
                     else { store.undoUserChange() }
-                }.keyboardShortcut("z")
+                }.keyboardShortcut(Shortcut.key("undo"))
                 Button(W("redo")) {
                     if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
                     else { store.redoUserChange() }
-                }.keyboardShortcut("z", modifiers: [.command, .shift])
+                }.keyboardShortcut(Shortcut.key("redo"))
             }
             CommandGroup(after: .toolbar) {
                 Button(W("symbolSearchMore")) { store.searchForCompare = false; store.showSearch = true }
-                    .keyboardShortcut("k")
+                    .keyboardShortcut(Shortcut.key("search"))
                 Button(W("compareSymbolMore")) { store.searchForCompare = true; store.showSearch = true }
-                    .keyboardShortcut("k", modifiers: [.command, .shift])
+                    .keyboardShortcut(Shortcut.key("compare"))
+                Button(W("reload")) { Task { await store.reloadAll() } }
+                    .keyboardShortcut(Shortcut.key("reload"))
             }
         }
         Settings {
@@ -284,9 +286,8 @@ struct ToolRail: View {
                 .selectedHighlight(magnet.active)
         }
         .buttonStyle(.borderless)
-        .help(magnet.mode ? "Magnet mode is on: points snap to high, low, open or close (hold ⌘ to place freely)"
-                          : "Magnet mode (hold ⌘): points snap to high, low, open or close")
-        .accessibilityLabel("Magnet mode")
+        .help(W(magnet.mode ? "magnetOnHelpMac" : "magnetHelpMac"))
+        .accessibilityLabel(W("magnet"))
         .accessibilityAddTraits(magnet.active ? .isSelected : [])
         .animation(.easeOut(duration: 0.12), value: magnet.active)
     }
@@ -601,7 +602,7 @@ struct ColumnHeader: View {
                 }
                 .onEnded { _ in dragStart = nil })
             .onTapGesture(count: 2) { store.setColWidth(i, nil) }
-            .help("Drag to resize · double-click to reset")
+            .help(W("columnHelp"))
     }
 }
 
@@ -1005,31 +1006,31 @@ struct DetailView: View {
         .padding(.horizontal, 4)
     }
 
+    private static let panelIcons = ["financials": "chart.bar.doc.horizontal", "portfolios": "briefcase", "screener": "line.3.horizontal.decrease.circle", "curve": "chart.line.uptrend.xyaxis"]
+
+    private func openPanel(_ id: String) {
+        switch id {
+        case "financials": showFinancials = true
+        case "options": showOptions = true
+        case "portfolios": showPortfolio = true
+        case "screener": showScreener = true
+        default: showCurve = true
+        }
+    }
+
     private func panelsGroup(_ level: Int, live: Bool) -> some View {
         HStack(spacing: level >= 1 ? 8 : 11) {
-                Button { showFinancials = true } label: { barLabel(W("financials"), "chart.bar.doc.horizontal", level) }
-                    .buttonStyle(.borderless).fixedSize()
-                    .keyboardShortcut(live ? KeyboardShortcut("e", modifiers: [.command]) : nil)
-                    .tip(W("financialsHelp"))
-                    .disabled(!SymbolMap.has("financials", store.selectedSymbol))
-                Button { showOptions = true } label: {
-                    if level >= 2 { OptionsChainIcon() } else { Label { Text(W("options")) } icon: { OptionsChainIcon() } }
+            ForEach(SymbolMap.panels(store.selectedSymbol).filter { $0["shown"] as? Bool == true }, id: \.panelID) { p in
+                Button { openPanel(p.text("id")) } label: {
+                    if p.text("id") == "options" {
+                        if level >= 2 { OptionsChainIcon() } else { Label { Text(p.text("label")) } icon: { OptionsChainIcon() } }
+                    } else { barLabel(p.text("label"), Self.panelIcons[p.text("id")] ?? "", level) }
                 }
-                    .buttonStyle(.borderless).fixedSize()
-                    .keyboardShortcut(live ? KeyboardShortcut("o", modifiers: [.command]) : nil)
-                    .tip(W("optionsHelp"))
-                    .disabled(!SymbolMap.has("options", store.selectedSymbol))
-                Button { showPortfolio = true } label: { barLabel(W("portfolio"), "briefcase", level) }
-                    .buttonStyle(.borderless).fixedSize()
-                    .tip(W("portfoliosHelp"))
-                Button { showScreener = true } label: { barLabel(W("screener"), "line.3.horizontal.decrease.circle", level) }
-                    .buttonStyle(.borderless).fixedSize()
-                    .tip(W("screenerHelp"))
-                if SymbolMap.has("curve", store.selectedSymbol) {
-                    Button { showCurve = true } label: { barLabel(W("curve"), "chart.line.uptrend.xyaxis", level) }
-                        .buttonStyle(.borderless).fixedSize()
-                        .tip(W("curveHelp"))
-                }
+                .buttonStyle(.borderless).fixedSize()
+                .keyboardShortcut(live ? Shortcut.key(p.text("id")) : nil)
+                .tip(W(p.text("tip")))
+                .disabled(p["enabled"] as? Bool != true)
+            }
         }
         .padding(.horizontal, 4)
     }
@@ -1042,7 +1043,7 @@ struct DetailView: View {
                         Text(SymbolMap.display(s)).font(.caption)
                         Button { store.runMenu("remove:cmp:\(s)") } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.borderless).font(.caption)
-                            .tip("Remove \(SymbolMap.display(s)) from the comparison").accessibilityLabel("Remove \(SymbolMap.display(s)) from the comparison")
+                            .tip(W("removeCompare", SymbolMap.display(s))).accessibilityLabel(W("removeCompare", SymbolMap.display(s)))
                     }
                 }
             }
@@ -1070,7 +1071,7 @@ struct DetailView: View {
             .tip(W("switchContractHelp"))
             Button { store.searchForCompare = true; store.searchText = ""; store.showSearch = true } label: {
                 Image(systemName: "plus.circle")
-            }.buttonStyle(.borderless).tip("Compare or add symbol")
+            }.buttonStyle(.borderless).tip(W("compareHelp"))
         }
     }
 
@@ -1086,10 +1087,10 @@ struct DetailView: View {
                         .selectedChip(store.interval == iv)
                 }
                 .buttonStyle(.borderless).fixedSize()
-                .tip("\(iv.longName) chart")
+                .tip(W("chartAt", iv.longName))
             }
             let chevron = Button { showTimeframes.toggle() } label: { Image(systemName: "chevron.down").padding(.horizontal, 3) }
-                .buttonStyle(.borderless).tip("All timeframes (star one to pin it to the bar)")
+                .buttonStyle(.borderless).tip(W("allTimeframesHelp"))
             if live {
                 chevron.popover(isPresented: $showTimeframes, arrowEdge: .bottom) {
                     TimeframePicker(onPick: { showTimeframes = false }).environment(store)
@@ -1105,15 +1106,15 @@ struct DetailView: View {
             toggleWatchlist()
         } label: { Image(systemName: "sidebar.right") }
             .buttonStyle(.borderless).fixedSize()
-            .tip("Show or hide the watchlist in this window")
+            .tip(W("showHideWatchlist"))
     }
 
     @ViewBuilder private func indicatorsButton(_ level: Int, live: Bool) -> some View {
         let b = Button { showIndicators.toggle() } label: { barLabel(W("indicators"), "function", level) }
             .buttonStyle(.borderless).fixedSize()
-            .tip("Indicator library (⌘/)")
+            .tip(W("indicatorsHelp"))
         if live {
-            b.keyboardShortcut("/", modifiers: [.command])
+            b.keyboardShortcut(Shortcut.key("indicators"))
                 .popover(isPresented: $showIndicators) {
                     IndicatorPicker(onEditMAs: { showIndicators = false; DispatchQueue.main.async { showMAEditor = true } })
                         .environment(store).padding()
@@ -1134,7 +1135,7 @@ struct DetailView: View {
             Button(W("showHideWatchlist")) { toggleWatchlist() }
         } label: { Image(systemName: "chevron.right.2") }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
-            .tip("More: charts in this window, watchlist")
+            .tip(W("more"))
     }
 
     /// Floating over the chart's bottom edge: the data source (always: SourceLabel, the core's one rule for every
@@ -1310,11 +1311,11 @@ struct TimeframePicker: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(store.timeframeGroups) { g in
-                    // The heading folds its group; folded, it names the current timeframe when that is inside.
+                    // The heading folds its group.
                     Button { store.toggleTimeframeGroup(g.title) } label: {
                         HStack(spacing: 4) {
                             Image(systemName: g.collapsed ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold))
-                            Text(g.title.uppercased() + (g.collapsed && g.intervals.contains(store.interval) ? " · \(store.interval.rawValue)" : ""))
+                            Text(g.heading.uppercased())
                                 .font(.caption2.weight(.semibold))
                             Spacer()
                         }
@@ -1322,8 +1323,8 @@ struct TimeframePicker: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
-                    .help(g.collapsed ? "Show \(g.title.lowercased())" : "Hide \(g.title.lowercased())")
-                    .accessibilityLabel(g.collapsed ? "Show \(g.title.lowercased())" : "Hide \(g.title.lowercased())")
+                    .help(g.tip)
+                    .accessibilityLabel(g.tip)
                     if !g.collapsed { ForEach(g.intervals) { iv in row(iv) } }
                 }
                 Divider().padding(.vertical, 8)
@@ -1347,7 +1348,7 @@ struct TimeframePicker: View {
                 Button { store.removeTimeframe(iv) } label: {
                     Image(systemName: "trash").foregroundStyle(.secondary).opacity(hovered == iv ? 1 : 0.35)
                 }
-                .buttonStyle(.borderless).help(W("removeTimeframe")).accessibilityLabel("Remove \(iv.longName)")
+                .buttonStyle(.borderless).help(W("removeTimeframe")).accessibilityLabel(W("removeNamed", iv.longName))
             }
             Button { store.toggleFavorite(iv) } label: {
                 Image(systemName: fav ? "star.fill" : "star")
@@ -1401,7 +1402,7 @@ struct ReloadButton: View {
     @Environment(Store.self) private var store
     var body: some View {
         Button { Task { await store.reloadAll() } } label: { Image(systemName: "arrow.clockwise") }
-            .tip(store.lastUpdate.map { "Reload · updated \($0.formatted(date: .omitted, time: .standard))" } ?? W("reload"))
+            .tip(store.lastUpdate.map { W("reloadUpdated", $0.formatted(date: .omitted, time: .standard)) } ?? W("reload"))
     }
 }
 

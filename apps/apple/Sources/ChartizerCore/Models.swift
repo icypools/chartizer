@@ -45,6 +45,9 @@ extension SymbolMap {
     /// Whether a symbol panel ("financials", "options", "curve", "portfolio") applies to `raw`.
     static func has(_ panel: String, _ raw: String?) -> Bool { raw.flatMap { RustCore.call("panelsFor", ["symbol": $0])?[panel] as? Bool } ?? false }
 
+    /// The panels of a chart on `raw` in order (menus.rs `panels`).
+    static func panels(_ raw: String?) -> [[String: Any]] { (RustCore.call("panelsFor", ["symbol": raw ?? ""]) ?? [:]).list("items") }
+
     static func hasExtendedSession(_ raw: String) -> Bool { RustCore.flag("hasExtended", raw) ?? false }
 }
 
@@ -96,23 +99,6 @@ struct Interval: RawRepresentable, Hashable, Identifiable, Codable {
     /// One the person added (not a built-in).
     var isCustom: Bool { !Self.allCases.contains(self) }
 
-    /// The picker's order: sub-day timeframes by their minutes, then days, weeks and months.
-    var sortKey: Int {
-        switch unit {
-        case "m": count
-        case "h": count * 60
-        case "D": 100_000 + count
-        case "W": 200_000 + count
-        default: 300_000 + count
-        }
-    }
-
-    /// `list` in the picker's order, each once.
-    static func ordered(_ list: [Interval]) -> [Interval] {
-        var seen: Set<Interval> = []
-        return list.filter { seen.insert($0).inserted }.sorted { $0.sortKey < $1.sortKey }
-    }
-
     /// Long name for the picker ("6 Hours", "90 Minutes"; the core's `long_name`), kept per timeframe.
     var longName: String {
         if let n = Self.longNames[rawValue] { return n }
@@ -140,7 +126,6 @@ struct Watchlist: Codable, Identifiable, Hashable {
 // MARK: - Drawings
 
 enum DrawingTool: String, Codable, CaseIterable, Identifiable {
-    // Default favorites first, in favorites-bar order.
     case horizontalRay = "Horizontal ray"
     case trendLine = "Trend line"
     case parallelChannel = "Parallel channel"
@@ -148,15 +133,14 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable {
     case longPosition = "Long position"
     case shortPosition = "Short position"
     case fibRetracement = "Fib retracement"
-    // Extras
     case horizontalLine = "Horizontal line"
     case verticalLine = "Vertical line"
     case ray = "Ray"
     case rectangle = "Rectangle"
 
     var id: String { rawValue }
-    static let favorites: [DrawingTool] = [.horizontalRay, .trendLine, .parallelChannel, .priceRange,
-                                           .longPosition, .shortPosition, .fibRetracement]
+    /// The tools the bar shows; the rest are under More.
+    static let favorites = allCases.filter { table[$0.rawValue]?["favorite"] as? Bool == true }
     var icon: String {
         switch self {
         case .horizontalRay: "arrow.right"
@@ -172,8 +156,8 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable {
         case .rectangle: "rectangle"
         }
     }
-    /// Clicks needed to place the drawing.
-    var clicks: Int { Self.table[rawValue]?["clicks"] as? Int ?? 2 }
+    /// What to do next, with the tool in hand on a touch screen.
+    var tapHint: String { Self.table[rawValue]?["hint"] as? String ?? "" }
     /// The name in menus and tooltips ("Horizontal Ray"); `rawValue` is the saved one.
     var title: String { Self.table[rawValue]?["title"] as? String ?? rawValue }
     nonisolated(unsafe) private static let table = (RustCore.call("tools", [:]) as? [String: [String: Any]]) ?? [:]
@@ -191,4 +175,9 @@ enum SymbolMap {
 
     /// Short name for display.
     static func display(_ raw: String) -> String { RustCore.string("display", raw) ?? raw }
+}
+
+extension [String: Any] {
+    /// A panel item's id, for ForEach.
+    var panelID: String { text("id") }
 }

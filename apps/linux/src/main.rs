@@ -220,9 +220,10 @@ pub(crate) struct Ui {
 
 impl Ui {
     /// Keyboard shortcuts for one of this tab's actions ("win.name").
-    pub(crate) fn accel(&self, action: &str, keys: &[&str]) {
-        for k in keys {
-            if let Some(t) = gtk::ShortcutTrigger::parse_string(k) {
+    /// Gives a window action the core's shortcut `id`.
+    pub(crate) fn accel(&self, action: &str, id: &str) {
+        for k in shortcuts::accels(id) {
+            if let Some(t) = gtk::ShortcutTrigger::parse_string(&k) {
                 self.shortcuts.add_shortcut(gtk::Shortcut::new(Some(t), Some(gtk::NamedAction::new(action))));
             }
         }
@@ -672,11 +673,9 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
     {
         let menu = gio::Menu::new();
         let tools = gio::Menu::new();
-        tools.append(Some(crate::w("financials")), Some("win.financials"));
-        tools.append(Some(crate::w("futuresCurve")), Some("win.curve"));
-        tools.append(Some(crate::w("options")), Some("win.options"));
-        tools.append(Some(crate::w("portfolios")), Some("win.portfolios"));
-        tools.append(Some(crate::w("screener")), Some("win.screener"));
+        for p in chartizer_core::menus::panels(&Value::Null).as_array().into_iter().flatten() {
+            tools.append(p["title"].as_str(), Some(&format!("win.{}", p["id"].as_str().unwrap_or(""))));
+        }
         menu.append_section(None, &tools);
         let file = gio::Menu::new();
         file.append(Some(crate::w("newWindow")), Some("win.new-window"));
@@ -699,12 +698,12 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (st2, ui2) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| prefs::open(&st2, &ui2));
         actions.add_action(&act);
-        ui.accel("win.settings", &["<Control>comma"]);
+        ui.accel("win.settings", "settings");
         let act = gio::SimpleAction::new("financials", None);
         let (st3, ui3) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| financials::open(&st3, &ui3));
         actions.add_action(&act);
-        ui.accel("win.financials", &["<Control>e", "<Control><Shift>f"]);
+        ui.accel("win.financials", "financials");
         let act = gio::SimpleAction::new("curve", None);
         let (st5, ui5) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| curve::open(&st5, &ui5));
@@ -713,7 +712,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (st4, ui4) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| options::open(&st4, &ui4));
         actions.add_action(&act);
-        ui.accel("win.options", &["<Control>o", "<Control><Shift>o"]);
+        ui.accel("win.options", "options");
         let act = gio::SimpleAction::new("portfolios", None);
         let (st6, ui6) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| portfolios::open(&st6, &ui6));
@@ -722,35 +721,35 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (st7, ui7) = (state.clone(), ui.clone());
         act.connect_activate(move |_, _| screener::open(&st7, &ui7));
         actions.add_action(&act);
-        ui.accel("win.screener", &["<Control><Shift>s"]);
+        ui.accel("win.screener", "screener");
     }
-    // The Mac's shortcuts (Ctrl for ⌘): symbol search, compare, indicators, save the layout.
+    // The actions behind the core's other shortcuts.
     {
-        let add = |name: &str, keys: &[&str], f: Box<dyn Fn()>| {
+        let add = |name: &str, shortcut: &str, f: Box<dyn Fn()>| {
             let a = gio::SimpleAction::new(name, None);
             a.connect_activate(move |_, _| f());
             actions.add_action(&a);
-            ui.accel(&format!("win.{name}"), keys);
+            ui.accel(&format!("win.{name}"), shortcut);
         };
         let s2 = ui.clone();
-        add("symbol-search", &["<Control>k"], Box::new(move || toolbar::search(&s2, None)));
+        add("symbol-search", "search", Box::new(move || toolbar::search(&s2, None)));
         let (st4, ui4) = (state.clone(), ui.clone());
-        add("reload", &["<Control>r"], Box::new(move || load(&st4, &ui4)));
+        add("reload", "reload", Box::new(move || load(&st4, &ui4)));
         let st2 = state.clone();
-        add("new-window", &["<Control>n"], Box::new(move || {
+        add("new-window", "newWindow", Box::new(move || {
             windows::open(&st2);
         }));
         let (st3, ui3) = (state.clone(), ui.clone());
-        add("new-tab", &["<Control>t"], Box::new(move || {
+        add("new-tab", "newTab", Box::new(move || {
             windows::open_tab(&st3, &ui3);
         }));
         let c2 = compare_btn.clone();
-        add("compare", &["<Control><Shift>k"], Box::new(move || c2.popup()));
+        add("compare", "compare", Box::new(move || c2.popup()));
         let i2 = ind_btn.clone();
-        add("indicators", &["<Control>slash"], Box::new(move || i2.popup()));
-        ui.accel("win.layout-save", &["<Control>s"]);
+        add("indicators", "indicators", Box::new(move || i2.popup()));
+        ui.accel("win.layout-save", "saveLayout");
         let w2 = window.clone();
-        add("show-shortcuts", &["<Control>question"], Box::new(move || shortcuts::window(&w2).present()));
+        add("show-shortcuts", "shortcuts", Box::new(move || shortcuts::window(&w2).present()));
     }
     {
         // The legend follows the active chart's frame when the window resizes.

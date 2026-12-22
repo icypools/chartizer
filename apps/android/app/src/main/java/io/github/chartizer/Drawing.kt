@@ -131,7 +131,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                         val t = tools.getJSONObject(i)
                         if (t.optBoolean("favorite")) continue
                         DropdownMenuItem(text = { Text(t.optString("title")) }, leadingIcon = { Icon(glyph(t.getString("icon")), null) },
-                            trailingIcon = { if (ds.optString("tool") == t.getString("name")) Icon(Icons.Filled.Check, "Selected") },
+                            trailingIcon = { if (ds.optString("tool") == t.getString("name")) Icon(Icons.Filled.Check, w("selected")) },
                             onClick = { more = false; setTool(t.getString("name")) })
                     }
                 }

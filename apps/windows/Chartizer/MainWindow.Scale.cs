@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 
@@ -9,25 +10,30 @@ namespace Chartizer;
 /// core's (setScale), saved with the chart settings; ETH is a pref. Debug hook: CHARTIZER_SCALE=invert,log,percent,noauto,stretch,pane.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>Brings the capsule in step with the active chart (after loads, layouts, agent changes).</summary>
-    private void SyncScaleButtons(JsonNode? s = null)
+    /// <summary>Brings the capsule in step with the active chart (after loads, gestures, layouts, agent changes): the
+    /// core's chips, each named by its setScale key.</summary>
+    private void SyncScaleButtons()
     {
-        s ??= Cmd(new { cmd = "scale" });
-        if (s?["auto"] is { } auto) AutoButton.IsChecked = (bool?)auto; // a gesture's answer
-        if (s?["log"] == null) return;
-        PercentButton.IsChecked = (bool?)s["percent"] == true;
-        LogButton.IsChecked = (bool?)s["log"] == true;
-        InvertButton.IsChecked = (bool?)s["inverted"] == true;
-        AutoButton.IsChecked = (bool?)s["autoScale"] == true;
-        EthButton.IsChecked = (bool?)s["eth"] == true;
-        EthButton.Visibility = (bool?)s["ethApplies"] == true ? Visibility.Visible : Visibility.Collapsed;
+        var chips = Cmd(new { cmd = "scale" })?["chips"]?.AsArray().OfType<JsonObject>().ToList() ?? new();
+        if (!ScaleChips.Children.OfType<ToggleButton>().Select(b => (string)b.Tag).SequenceEqual(chips.Select(c => (string?)c["key"] ?? "")))
+        {
+            ScaleChips.Children.Clear();
+            foreach (var c in chips)
+            {
+                var b = new ToggleButton { Content = (string?)c["label"], Tag = (string?)c["key"] ?? "", Padding = new Thickness(8, 1, 8, 1), MinHeight = 0, MinWidth = 0, FontSize = 12, CornerRadius = new CornerRadius(10) };
+                ToolTipService.SetToolTip(b, (string?)c["tip"]);
+                b.Click += Scale_Click;
+                ScaleChips.Children.Add(b);
+            }
+        }
+        foreach (var (b, c) in ScaleChips.Children.OfType<ToggleButton>().Zip(chips)) b.IsChecked = (bool?)c["on"] == true;
     }
 
     private void Scale_Click(object sender, RoutedEventArgs e)
     {
-        var key = sender == PercentButton ? "percent" : sender == LogButton ? "log" : sender == InvertButton ? "inverted" : sender == EthButton ? "eth" : "autoScale";
-        var on = (sender as ToggleButton)?.IsChecked == true;
-        var r = Cmd(new JsonObject { ["cmd"] = "setScale", [key] = on });
+        var chip = (ToggleButton)sender;
+        var on = chip.IsChecked == true;
+        var r = Cmd(new JsonObject { ["cmd"] = "setScale", [(string)chip.Tag] = on });
         SaveChartSettings();
         if ((bool?)r?["prefs"] == true)
         {
@@ -35,7 +41,7 @@ public sealed partial class MainWindow
             ApplyPrefsAll(new JsonObject { ["chart.eth"] = on });
             SavePrefs();
         }
-        SyncScaleButtons(r);
+        SyncScaleButtons();
         if ((bool?)r?["reload"] == true) Load(null, null);
         Canvas.Invalidate();
     }

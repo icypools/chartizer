@@ -31,7 +31,7 @@ struct DateField: View {
                 .onKeyPress(keys: [.upArrow, .downArrow]) { k in
                     step(k.key == .upArrow ? 1 : -1); return .handled
                 }
-                .help(invalid ? W("notADate") : "Type a date, or pick one from the calendar")
+                .help(invalid ? W("notADate") : W("typeDate"))
             Button { calendar.toggle() } label: { Image(systemName: "calendar") }
                 .buttonStyle(.borderless)
                 .help(W("calendar"))

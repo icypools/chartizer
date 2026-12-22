@@ -73,7 +73,7 @@ enum RustData {
                 reply.status = Int32(http.statusCode)
                 reply.data = data ?? Data()
             } else {
-                reply.error = error?.localizedDescription ?? "No response"
+                reply.error = error?.localizedDescription ?? W("noAnswer")
             }
             done.signal()
         }.resume()
@@ -125,7 +125,7 @@ enum RustData {
     /// A data call's reply; a source's own failure (`failed`) is thrown as it worded it.
     static func call(_ fn: String, _ args: [String: Any]) async throws -> [String: Any] {
         guard let s = await text(fn, args), let obj = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] else {
-            throw DataError.badResponse("Unexpected response")
+            throw DataError.badResponse(W("badAnswer"))
         }
         if let e = obj["error"] as? String { throw DataError.badResponse(e) }
         if let e = obj["failed"] as? String { throw DataError.badResponse(e) }

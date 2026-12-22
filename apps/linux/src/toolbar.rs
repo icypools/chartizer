@@ -59,7 +59,8 @@ pub struct Toolbar {
 }
 
 /// A 16 × 16 icon drawn with the widget's foreground color (the panels have no icon in every icon theme).
-pub fn icon(kind: &'static str) -> gtk::DrawingArea {
+pub fn icon(kind: &str) -> gtk::DrawingArea {
+    let kind = kind.to_string();
     let a = gtk::DrawingArea::builder().content_width(16).content_height(16).valign(gtk::Align::Center).build();
     a.set_draw_func(move |a, cr, _, _| {
         let c = a.color();
@@ -75,7 +76,7 @@ pub fn icon(kind: &'static str) -> gtk::DrawingArea {
             cr.arc(x + r, y + r, r, std::f64::consts::PI, 1.5 * std::f64::consts::PI);
             cr.close_path();
         };
-        match kind {
+        match kind.as_str() {
             // Bars rising over a baseline.
             "financials" => {
                 for (x, h) in [(2.0, 5.0), (6.5, 8.0), (11.0, 11.0)] {
@@ -195,22 +196,19 @@ impl Toolbar {
         contract.update_property(&[gtk::accessible::Property::Label(crate::w("switchContract"))]);
         let labels: RefCell<Vec<(gtk::Widget, u32)>> = RefCell::default();
         let panels = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(2).css_classes(["bar-group"]).build();
-        let panel = |kind: &'static str, text: &str, tip: &str, action: &str| {
-            let (c, l) = content(&icon(kind), text);
+        // The core's panels in order (menus.rs `panels`).
+        let mut panel_buttons = vec![];
+        for p in chartizer_core::menus::panels(&serde_json::Value::Null).as_array().into_iter().flatten() {
+            let t = |k: &str| p[k].as_str().unwrap_or("");
+            let (c, l) = content(&icon(t("icon")), t("label"));
             labels.borrow_mut().push((l.upcast(), 1));
-            let b = gtk::Button::builder().child(&c).tooltip_text(tip).action_name(action).css_classes(["flat"]).build();
+            let b = gtk::Button::builder().child(&c).tooltip_text(crate::w(t("tip"))).action_name(format!("win.{}", t("id"))).css_classes(["flat"]).build();
             panels.append(&b);
-            b
-        };
-        let financials = panel("financials", crate::w("financials"), crate::w("financialsHelp"), "win.financials");
-        let options = panel("options", crate::w("options"), crate::w("optionsHelp"), "win.options");
-        let portfolio = panel("portfolio", crate::w("portfolio"), crate::w("portfoliosHelp"), "win.portfolios");
-        let screener = panel("screener", crate::w("screener"), crate::w("screenerHelp"), "win.screener");
-        let curve = panel("curve", crate::w("curve"), crate::w("curveHelp"), "win.curve");
+            panel_buttons.push(b);
+        }
         let quote = gtk::Label::builder().use_markup(true).css_classes(["numeric", "bar-quote"]).build();
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(crate::w("reloadHelp")).build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text(crate::w("showHideWatchlist")).active(true).build();
-        let panel_buttons = vec![financials.clone(), options.clone(), portfolio, screener, curve];
         Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
@@ -268,16 +266,14 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         }
         // As on the Mac: Financials and Options greyed out where they don't apply, the curve only for a future with one.
         // The window's actions, so the main menu and the shortcuts follow too (the buttons take their state).
-        let enable = |name: &str, on: bool| {
-            if let Some(a) = ui.actions.lookup_action(name).and_downcast::<gtk::gio::SimpleAction>() {
-                a.set_enabled(on);
-            }
-        };
         let panels = chartizer_ffi::call(&serde_json::json!({"fn": "panelsFor", "symbol": symbol}));
-        enable("financials", panels["financials"] == true);
-        enable("options", panels["options"] == true);
+        for p in panels["items"].as_array().into_iter().flatten() {
+            let id = p["id"].as_str().unwrap_or("");
+            if let Some(a) = ui.actions.lookup_action(id).and_downcast::<gtk::gio::SimpleAction>() {
+                a.set_enabled(p["enabled"] == true);
+            }
+        }
         bar.has_curve.set(panels["curve"] == true);
-        enable("curve", bar.has_curve.get());
         apply_panels(&bar.panel_buttons, bar.has_curve.get(), bar.level.get());
         *bar.shown.borrow_mut() = symbol;
         lists::select_current(state, ui);

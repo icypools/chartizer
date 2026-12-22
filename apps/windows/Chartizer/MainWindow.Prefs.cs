@@ -46,23 +46,10 @@ public sealed partial class MainWindow
         ApplyAppearance();
         WatchlistPrefsChanged();
         InitPortfolios();
-        // Ctrl+, opens Settings (the comma key has no VirtualKey name, so no KeyboardAccelerator).
         Root.PreviewKeyDown += (_, e) =>
         {
-            var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Control)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-            if (ctrl && (int)e.Key == 188) { e.Handled = true; _ = OpenPrefs(); }
-            // Undo / redo of your own changes (a text field keeps its own).
-            var typing = e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox;
-            var shiftDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-            if (ctrl && !typing && e.Key == Windows.System.VirtualKey.Z) { e.Handled = true; UndoRedo(shiftDown ? "redo" : "undo"); }
-            if (ctrl && !typing && e.Key == Windows.System.VirtualKey.Y) { e.Handled = true; UndoRedo("redo"); }
-            var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-            if (ctrl && shift && e.Key == Windows.System.VirtualKey.F) { e.Handled = true; _ = OpenFinancials(); }
-            else if (ctrl && shift && e.Key == Windows.System.VirtualKey.O) { e.Handled = true; _ = OpenOptions(); }
-            else if (!e.Handled && HandleShortcut(e, ctrl, shift)) e.Handled = true;
+            static bool Down(Windows.System.VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+            if (HandleShortcut(e, Down(Windows.System.VirtualKey.Control), Down(Windows.System.VirtualKey.Shift))) e.Handled = true;
         };
     }
 
@@ -199,7 +186,7 @@ public sealed partial class MainWindow
         var zone = new AutoSuggestBox { Header = (string?)r["label"], PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
         ToolTipService.SetToolTip(zone, (string?)r["help"]);
         List<(string id, string title)> Zones(string q) =>
-            Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray().Take(200).Select(z => ((string)z!["id"]!, (string)z["title"]!)).ToList();
+            Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray().SelectMany(p => p!["rows"]!.AsArray()).Select(z => ((string)z!["id"]!, (string)z["title"]!)).ToList();
         var shown = Zones("");
         zone.ItemsSource = shown.Select(z => z.title).ToList();
         zone.GotFocus += (_, _) => zone.IsSuggestionListOpen = true;

@@ -38,7 +38,20 @@ impl DrawingTool {
         Self::Ray,
         Self::Rectangle,
     ];
-    pub const FAVORITES: usize = 7;
+    const FAVORITES: usize = 7;
+
+    /// One of the tools a toolbar shows; the rest are under its More menu.
+    pub fn favorite(self) -> bool {
+        Self::ALL.iter().position(|t| *t == self).is_some_and(|i| i < Self::FAVORITES)
+    }
+
+    /// What to do next on a touch screen, while the tool is in hand.
+    pub fn tap_hint(self) -> String {
+        match self.clicks() {
+            1 => format!("{}: tap the chart", self.title()),
+            n => format!("{}: tap {n} points on the chart", self.title()),
+        }
+    }
 
     /// Swift's raw value.
     pub fn name(self) -> &'static str {

@@ -6,6 +6,8 @@ import SwiftUI
 struct TimeframeGroup: Identifiable {
     let title: String
     let collapsed: Bool
+    /// The heading's text and what clicking it does.
+    let heading, tip: String
     let intervals: [Interval]
     var id: String { title }
 }
@@ -36,7 +38,7 @@ extension Store {
     /// The picker's groups: the built-in timeframes with the person's own among them, in order.
     var timeframeGroups: [TimeframeGroup] {
         (timeframeView["groups"] as? [[String: Any]] ?? []).map { g in
-            TimeframeGroup(title: g["title"] as? String ?? "", collapsed: g["collapsed"] as? Bool ?? false,
+            TimeframeGroup(title: g["title"] as? String ?? "", collapsed: g["collapsed"] as? Bool ?? false, heading: g.text("heading"), tip: g.text("tip"),
                            intervals: (g["intervals"] as? [[String: Any]] ?? []).compactMap { ($0["name"] as? String).flatMap(Interval.init(rawValue:)) })
         }
     }
@@ -69,7 +71,7 @@ struct AddTimeframeRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("ADD TIMEFRAME").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Text(W("addTimeframe").uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 TextField(W("timeframeCount"), text: Binding(get: { count }, set: { count = String($0.filter(\.isNumber).prefix(4)); error = nil }))
                     .textFieldStyle(.roundedBorder).frame(width: 58)
@@ -119,12 +121,12 @@ struct TimeframeEditor: View {
                                     }
                                     if iv.isCustom {
                                         Button { store.removeTimeframe(iv) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
-                                            .accessibilityLabel("Remove \(iv.longName)")
+                                            .accessibilityLabel(W("removeNamed", iv.longName))
                                     }
                                     Button { store.toggleFavorite(iv) } label: {
                                         Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color(hex: "#F7C600") : Color.secondary)
                                     }
-                                    .accessibilityLabel(fav ? "Remove \(iv.longName) from favorites" : "Add \(iv.longName) to favorites")
+                                    .accessibilityLabel(W(fav ? "removeFromFavorites" : "addToFavorites"))
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -133,13 +135,13 @@ struct TimeframeEditor: View {
                         Button { withAnimation { store.toggleTimeframeGroup(g.title) } } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: g.collapsed ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
-                                Text(g.title + (g.collapsed && g.intervals.contains(store.interval) ? " · \(store.interval.rawValue)" : ""))
+                                Text(g.heading)
                                 Spacer()
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(g.collapsed ? "Show \(g.title.lowercased())" : "Hide \(g.title.lowercased())")
+                        .accessibilityLabel(g.tip)
                     }
                 }
                 Section { AddTimeframeRow() }

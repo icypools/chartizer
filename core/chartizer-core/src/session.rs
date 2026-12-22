@@ -356,19 +356,9 @@ impl Session {
 
     /// The pickers' choices: theme families, and time zones (Exchange, UTC, Local, recent ones, then all or a search).
     fn choices(&self, v: &Value) -> Value {
-        use crate::timezones as tz;
         let fams: Vec<Value> = theme::all_families_json();
         let themes: Vec<Value> = theme::all_themes().iter().map(|t| json!({"id": t.id, "name": t.name, "dark": t.dark, "background": t.background, "up": t.up_body, "down": t.down_body, "line": t.line, "custom": t.id.starts_with(theme::CUSTOM_PREFIX)})).collect();
-        let q = v["query"].as_str().unwrap_or("");
-        let mut zones: Vec<Value> = vec![];
-        if q.is_empty() {
-            for s in [tz::EXCHANGE, tz::UTC, tz::LOCAL].iter().map(|s| s.to_string()).chain(self.prefs.time_zone_recents.iter().cloned()) {
-                zones.push(json!({"id": s, "title": tz::title(&s, &self.symbol), "recent": ![tz::EXCHANGE, tz::UTC, tz::LOCAL].contains(&s.as_str())}));
-            }
-        }
-        for id in tz::search(q) {
-            zones.push(json!({"id": id, "title": tz::title(&id, &self.symbol)}));
-        }
+        let zones = crate::timezones::picker(v["query"].as_str().unwrap_or(""), &self.prefs.time_zone_recents, &self.symbol);
         json!({"families": fams, "themes": themes, "timeZones": zones, "appearances": crate::settings_ui::appearance_choices()})
     }
 
@@ -1023,8 +1013,7 @@ impl Session {
             "maKinds" => json!(MaKind::ALL.iter().map(|k| k.name()).collect::<Vec<_>>()),
             "tools" => json!(DrawingTool::ALL
                 .iter()
-                .enumerate()
-                .map(|(i, t)| json!({"name": t.name(), "title": t.title(), "clicks": t.clicks(), "favorite": i < DrawingTool::FAVORITES, "icon": crate::drawings::icon_path(&t.icon())}))
+                .map(|t| json!({"name": t.name(), "title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint(), "icon": crate::drawings::icon_path(&t.icon())}))
                 .collect::<Vec<_>>()),
             "icons" => json!({"magnet": crate::drawings::icon_path(&crate::drawings::magnet_icon())}),
             "drawState" => {
@@ -2175,12 +2164,22 @@ impl Session {
     }
 
     /// The scale switches (ScaleControls: % log invert ETH auto), and whether ETH applies to this symbol.
+    /// The switches by their `setScale` keys, and `chips`: the row every app shows them in, in order ({key, label,
+    /// tip, on}; "ETH" only for a symbol with extended hours).
     pub fn scale_json(&self) -> Value {
         let o = self.chart.options;
+        let eth = crate::symbols::has_extended_session(&self.symbol, crate::names::now());
+        let chips = [
+            ("percent", "%", "scalePercent", Some(o.percent)),
+            ("log", "log", "scaleLog", Some(o.log)),
+            ("inverted", "invert", "scaleInvert", Some(o.inverted)),
+            ("eth", "ETH", "scaleExtended", eth.then_some(self.prefs.extended_hours)),
+            ("autoScale", "auto", "scaleAuto", Some(o.auto_scale)),
+        ];
         json!({
+            "chips": chips.iter().filter_map(|(k, label, tip, on)| on.map(|on| json!({"key": k, "label": label, "tip": crate::words::w(tip), "on": on}))).collect::<Vec<_>>(),
             "log": o.log, "percent": o.percent, "inverted": o.inverted, "autoScale": o.auto_scale,
             "eth": self.prefs.extended_hours,
-            "ethApplies": crate::symbols::has_extended_session(&self.symbol, crate::names::now()),
             "stretched": self.chart.manual_range.is_some(),
         })
     }

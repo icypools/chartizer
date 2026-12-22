@@ -266,19 +266,22 @@ private fun ChoiceSheet(title: String, items: List<Pair<String, String>>, curren
 private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var q by remember { mutableStateOf("") }
     val zones = remember(q) {
-        model.cmd("choices", "query" to q)?.let { JSONObject(it).optJSONArray("timeZones") }?.let { a -> (0 until minOf(a.length(), 300)).map { a.getJSONObject(it) } } ?: emptyList()
+        model.cmd("choices", "query" to q)?.let { JSONObject(it).optJSONArray("timeZones") }.objects()
     }
     val current = model.prefs.optString("chart.timeZone")
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(w("timeZone"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         OutlinedTextField(q, { q = it }, placeholder = { Text(w("searchZones")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
-            items(zones) { z ->
-                ListItem(
-                    headlineContent = { Text(z.optString("title")) },
-                    trailingContent = { if (z.optString("id") == current) Icon(Icons.Filled.Check, null) },
-                    modifier = Modifier.clickable { onPick(z.optString("id")) },
-                )
+            for (part in zones) {
+                if (!part.isNull("title")) item { Text(part.optString("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                items(part.optJSONArray("rows").objects()) { z ->
+                    ListItem(
+                        headlineContent = { Text(z.optString("title")) },
+                        trailingContent = { if (z.optString("id") == current) Icon(Icons.Filled.Check, null) },
+                        modifier = Modifier.clickable { onPick(z.optString("id")) },
+                    )
+                }
             }
         }
     }

@@ -49,7 +49,7 @@ fun PanelSymbolSearch(model: ChartModel, current: String, onDismiss: () -> Unit,
     val rows = remember(view) { view.optJSONArray("hits").objects().map { Triple(it.optString("symbol"), it.optString("display"), it.optString("name")) } }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { model.searchChoice(text, view)?.let(pick) }) { Text("Open") } },
+        confirmButton = { TextButton(onClick = { model.searchChoice(text, view)?.let(pick) }) { Text(w("open")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
         title = { Text(w("switchSymbol")) },
         text = {
@@ -71,7 +71,7 @@ fun PanelSymbolSearch(model: ChartModel, current: String, onDismiss: () -> Unit,
                                     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             },
-                            trailingContent = { if (sym == current) Icon(Icons.Filled.Check, "Shown") },
+                            trailingContent = { if (sym == current) Icon(Icons.Filled.Check, w("shown")) },
                         )
                     }
                 }
@@ -83,5 +83,5 @@ fun PanelSymbolSearch(model: ChartModel, current: String, onDismiss: () -> Unit,
 /** A menu's mark for the current choice (MenuChoice): a checkmark, or the same room left empty. */
 @Composable
 fun CheckMark(on: Boolean) {
-    if (on) Icon(Icons.Filled.Check, "Selected") else Spacer(Modifier.size(24.dp))
+    if (on) Icon(Icons.Filled.Check, w("selected")) else Spacer(Modifier.size(24.dp))
 }

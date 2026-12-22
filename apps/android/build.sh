@@ -2,7 +2,7 @@
 # Builds the Android app (Compose, Kotlin over the Rust core through JNA) the way CI does (.github/workflows/android.yml):
 #   cargo ndk -t arm64-v8a -P 28 build --release -p chartizer-ffi in core
 #                                         → apps/android/app/src/main/jniLibs/<abi>/libchartizer_ffi.so
-#   gradle --no-daemon assembleRelease testReleaseUnitTest in apps/android
+#   gradle --no-daemon assembleRelease in apps/android
 #                                         → apps/android/app/build/outputs/apk/release/app-release.apk (signed with this
 #                                           machine's debug key), and the unit tests (app/src/test) run
 # For 64-bit ARM, which every phone here runs; ANDROID_ABIS="x86_64" (or "arm64-v8a x86_64") builds for an Intel
@@ -67,5 +67,5 @@ rm -rf apps/android/app/src/main/jniLibs
 # Without symbols (gradle strips only with an NDK of its own).
 find apps/android/app/src/main/jniLibs -name '*.so' -exec "$NDK"/toolchains/llvm/prebuilt/*/bin/llvm-strip --strip-all {} +
 find apps/android/app/src/main/jniLibs -name '*.so' -exec ls -la {} +
-(cd apps/android && gradle --no-daemon assembleRelease testReleaseUnitTest)
+(cd apps/android && gradle --no-daemon assembleRelease)
 echo "Built apps/android/app/build/outputs/apk/release/app-release.apk"

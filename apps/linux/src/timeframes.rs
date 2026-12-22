@@ -138,16 +138,14 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
         let title = g["title"].as_str().unwrap_or("").to_string();
         let folded = g["collapsed"].as_bool().unwrap_or(false);
         // The heading folds its group (the current timeframe's row stays findable: the heading names it).
-        let inside = g["intervals"].as_array().is_some_and(|a| a.iter().any(|i| i["name"].as_str() == Some(cur.as_str())));
         let head_box = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         head_box.append(&gtk::Image::from_icon_name(if folded { "pan-end-symbolic" } else { "pan-down-symbolic" }));
-        let text = if folded && inside { format!("{title} · {cur}") } else { title.clone() };
-        head_box.append(&gtk::Label::builder().label(text).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
+        head_box.append(&gtk::Label::builder().label(g["heading"].as_str().unwrap_or("")).xalign(0.0).css_classes(["caption-heading", "dim-label"]).build());
         let head = gtk::Button::builder()
             .child(&head_box)
             .css_classes(["flat"])
             .margin_top(4)
-            .tooltip_text(chartizer_core::words::named(if folded { "showNamed" } else { "hideNamed" }, &title))
+            .tooltip_text(g["tip"].as_str().unwrap_or(""))
             .build();
         {
             let (state, ui, title) = (state.clone(), ui.clone(), title.clone());
@@ -200,7 +198,7 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     // Add timeframe: a count and a unit.
     list.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
     let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
-    let count = gtk::SpinButton::with_range(1.0, 1439.0, 1.0);
+    let count = gtk::SpinButton::with_range(1.0, tf["units"][0]["max"].as_f64().unwrap_or(1.0), 1.0);
     count.set_tooltip_text(Some(crate::w("timeframeCountHelp")));
     let units: Vec<(String, String)> = tf["units"]
         .as_array()

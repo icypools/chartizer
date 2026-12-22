@@ -51,10 +51,10 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "tzZone" => tz_zone(v),
         "tzOffset" => Ok(json!({ "r": tzs::offset_label(int(&v["secs"]).unwrap_or(0)) })),
         "tzAbbr" => Ok(json!({ "r": st(&v["id"]).parse::<chrono_tz::Tz>().ok().map(|z| tzs::abbr(z, num(&v["t"]).unwrap_or(0.0))) })),
-        "tzSearch" => Ok(json!({ "r": tzs::search(st(&v["query"])) })),
+        "tzPicker" => Ok(json!({ "sections": tzs::picker(st(&v["query"]), &crate::texts(&v["recents"]), st(&v["symbol"])) })),
         "datePresets" => Ok(json!({ "r": crate::call(&json!({"fn": "datePresets", "zone": v["zone"], "offset": v["offset"], "now": v["now"]})) })),
         // Each drawing tool's title and the clicks it takes, by name.
-        "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks()}))).collect::<serde_json::Map<_, _>>().into()),
+        "tools" => Ok(chartizer_core::drawings::DrawingTool::ALL.iter().map(|t| (t.name().to_string(), json!({"title": t.title(), "clicks": t.clicks(), "favorite": t.favorite(), "hint": t.tap_hint()}))).collect::<serde_json::Map<_, _>>().into()),
         "chartTypeButton" => Ok(chartizer_core::menus::chart_type_button(v)),
         "intervalName" => Ok(json!({ "r": chartizer_core::model::Interval::from_name(st(&v["interval"])).map(|i| i.long_name()) })),
         "tzTitle" => Ok(json!({ "r": tzs::title_with(st(&v["setting"]), st(&v["zone"]), int(&v["secs"]).unwrap_or(0)) })),

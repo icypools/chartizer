@@ -82,7 +82,7 @@ actor FinancialsProvider {
         // disk, Nasdaq).
         let t = Task { () async throws -> Financials in
             let r = try await RustData.call("finLoad", ["symbol": raw])
-            guard let o = r["r"] as? [String: Any] else { throw DataError.badResponse("No financial data for \(SymbolMap.display(raw))") }
+            guard let o = r["r"] as? [String: Any] else { throw DataError.badResponse(W("noDataFor", SymbolMap.display(raw))) }
             return RustFinancials.financials(o)
         }
         inflight[sym] = t

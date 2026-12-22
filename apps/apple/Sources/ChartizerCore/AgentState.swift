@@ -90,7 +90,11 @@ extension Store {
     }
 
     /// What the live chart's session answers about the chart as it is now (its settings' pages, the indicator picker).
-    func chartAnswer(_ cmd: [String: Any]) -> [String: Any] { (CoreChart.live ?? scratchChart).answer(cmd, state: chartState()) }
+    func chartAnswer(_ cmd: [String: Any]) -> [String: Any] {
+        // The saved preferences aren't observed: the Store's copies are, so a view that asks draws again with them.
+        _ = (extendedHours, showEvents, extHoursColor, extHoursOpacity, overnightOpacity)
+        return (CoreChart.live ?? scratchChart).answer(cmd, state: chartState())
+    }
 
     /// Runs one of the session's commands on the chart (`chart`: the one it was chosen on, else the live one) as a
     /// change of the person's: an undo step, and what it changed goes through the Store's setters. The command's answer.
@@ -289,7 +293,7 @@ extension Store {
         if flagColors != s.flagColors { flagColors = s.flagColors }
         if flags != s.flags { flags = s.flags }
         if screens != s.screens { screens = s.screens }
-        let own: [Interval] = Interval.ordered(s.customIntervals.compactMap(Interval.init(rawValue:)).filter(\.isCustom))
+        let own: [Interval] = s.customIntervals.compactMap(Interval.init(rawValue:))
         if customIntervals != own {
             customIntervals = own
             // A star on a timeframe that is gone again goes with it.

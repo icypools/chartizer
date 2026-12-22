@@ -9,17 +9,14 @@ use crate::{env, Shared, Ui};
 use adw::prelude::*;
 use chartizer_core::chart::{AXIS_WIDTH, TIME_AXIS_HEIGHT};
 use serde_json::{json, Value};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct Capsule {
     pub widget: gtk::Box,
-    percent: gtk::ToggleButton,
-    log: gtk::ToggleButton,
-    inverted: gtk::ToggleButton,
-    eth: gtk::ToggleButton,
-    auto: gtk::ToggleButton,
+    /// The core's chips by their `setScale` key.
+    chips: Rc<RefCell<Vec<(String, gtk::ToggleButton)>>>,
     /// The chart's time zone in the corner under the price axis (TimeZoneCornerButton); a click opens the picker.
     pub zone: gtk::Button,
 }
@@ -37,7 +34,6 @@ pub fn capsule() -> Capsule {
     if let Some(d) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(&d, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
-    let t = |label: &str, tip: &str| gtk::ToggleButton::builder().label(label).tooltip_text(tip).css_classes(["flat"]).build();
     let widget = gtk::Box::builder()
         .orientation(gtk::Orientation::Horizontal)
         .spacing(1)
@@ -46,11 +42,7 @@ pub fn capsule() -> Capsule {
         .css_classes(["scale-capsule"])
         .build();
     let c = Capsule {
-        percent: t("%", crate::w("scalePercent")),
-        log: t("log", crate::w("scaleLog")),
-        inverted: t("invert", crate::w("scaleInvert")),
-        eth: t("ETH", crate::w("scaleExtended")),
-        auto: t("auto", crate::w("scaleAuto")),
+        chips: Rc::default(),
         widget,
         zone: gtk::Button::builder()
             .halign(gtk::Align::End)
@@ -60,9 +52,6 @@ pub fn capsule() -> Capsule {
             .css_classes(["flat", "zone-corner"])
             .build(),
     };
-    for b in [&c.percent, &c.log, &c.inverted, &c.eth, &c.auto] {
-        c.widget.append(b);
-    }
     place(&c, 0.0, 0.0);
     c
 }
@@ -97,17 +86,6 @@ fn place(c: &Capsule, right: f64, bottom: f64) {
 
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
     let c = &ui.scale;
-    for (b, key) in [(&c.percent, "percent"), (&c.log, "log"), (&c.inverted, "inverted"), (&c.eth, "eth"), (&c.auto, "autoScale")] {
-        let (state, ui) = (state.clone(), ui.clone());
-        b.connect_toggled(move |b| {
-            if ui.syncing.get() {
-                return;
-            }
-            let mut v = json!({"cmd":"setScale"});
-            v[key] = json!(b.is_active());
-            set(&state, &ui, v);
-        });
-    }
     {
         let (state, ui) = (state.clone(), ui.clone());
         c.zone.connect_clicked(move |_| crate::prefs::open_zone(&state, &ui));
@@ -136,6 +114,25 @@ fn after(state: &Shared, ui: &Rc<Ui>, r: &Value) {
     refresh(state, ui);
 }
 
+/// One of the core's chips as a toggle in the capsule.
+fn chip(state: &Shared, ui: &Rc<Ui>, x: &Value) -> gtk::ToggleButton {
+    let b = gtk::ToggleButton::builder().label(x["label"].as_str().unwrap_or("")).tooltip_text(x["tip"].as_str().unwrap_or("")).css_classes(["flat"]).build();
+    let (state, ui, key) = (state.clone(), ui.clone(), x["key"].as_str().unwrap_or("").to_string());
+    ui.scale.widget.append(&b);
+    b.connect_toggled(move |b| {
+        if !ui.syncing.get() {
+            let mut v = json!({"cmd":"setScale"});
+            v[key.as_str()] = json!(b.is_active());
+            // After the click: a chip that goes with the change isn't removed under it.
+            let (state, ui) = (state.clone(), ui.clone());
+            gtk::glib::idle_add_local_once(move || {
+                set(&state, &ui, v);
+            });
+        }
+    });
+    b
+}
+
 /// The toggles from the active chart, and the capsule over it.
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let (r, right, bottom, zone, zone_tip) = {
@@ -156,12 +153,16 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     }
     c.zone.set_tooltip_text(Some(&zone_tip));
     let was = ui.syncing.replace(true);
-    c.percent.set_active(r["percent"] == true);
-    c.log.set_active(r["log"] == true);
-    c.inverted.set_active(r["inverted"] == true);
-    c.eth.set_active(r["eth"] == true);
-    c.eth.set_visible(r["ethApplies"] == true);
-    c.auto.set_active(r["autoScale"] == true);
+    let chips: Vec<&Value> = r["chips"].as_array().into_iter().flatten().collect();
+    if !c.chips.borrow().iter().map(|(k, _)| k.as_str()).eq(chips.iter().filter_map(|x| x["key"].as_str())) {
+        while let Some(old) = c.widget.first_child() {
+            c.widget.remove(&old);
+        }
+        *c.chips.borrow_mut() = chips.iter().map(|x| (x["key"].as_str().unwrap_or("").to_string(), chip(state, ui, x))).collect();
+    }
+    for ((_, b), x) in c.chips.borrow().iter().zip(&chips) {
+        b.set_active(x["on"] == true);
+    }
     ui.syncing.set(was);
     place(c, right, bottom);
 }

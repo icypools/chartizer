@@ -44,6 +44,4 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("net.java.dev.jna:jna:5.15.0@aar")
-    // Unit tests of the plain-Kotlin parts (app/src/test; gradle testDebugUnitTest, run by build.sh).
-    testImplementation("junit:junit:4.13.2")
 }

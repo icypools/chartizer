@@ -138,7 +138,7 @@ struct WatchlistsTab: View {
                 UndoRedoItems()
                 // (The title's picker lists the watchlists.)
                 CoreMenuItems(items: store.listMenu("lists")) { store.runListItem($0) }
-            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Watchlist actions") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel(W("listsAndSections")) }
         }
     }
 
@@ -438,7 +438,7 @@ struct ChartTab: View {
                 // beside it, the source is the chart's own label.
                 CoreMenuItems(items: chartMenuItems()) { runChartMenu($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
-            .accessibilityLabel("Chart menu")
+            .accessibilityLabel(W("chartMenu"))
             if beside {
                 Button {
                     if let w = store.chartWindows.first(where: { $0.id == Store.mainWindowID }) { withAnimation { _ = store.editWindow(["op": "watchlist", "shown": !w.showWatchlist], in: w.id) } }
@@ -507,7 +507,7 @@ struct ChartTab: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(.tint)
-            .accessibilityLabel("All Timeframes")
+            .accessibilityLabel(W("allTimeframes"))
         }
         // The capsule stays the width of what's visible and its chips scroll inside it, so the undo buttons beside it
         // never cut its end off.
@@ -636,7 +636,7 @@ struct MobileSettings: View {
                 Section {
                     Button(W("resetToDefaultsMore"), role: .destructive) { confirmReset = true }
                 } footer: {
-                    Text("Settings, watchlists and layouts are saved on this device. AI control (MCP) is in the Mac app only.")
+                    Text(W("phoneSettingsNote"))
                 }
             }
             .id(resets)
@@ -697,7 +697,7 @@ struct MobileDrawingBar: View {
                         MagnetGlyph().foregroundStyle(magnet.active ? Color.accentColor : Color.primary)
                             .frame(width: 36, height: 34).selectedHighlight(magnet.active)
                     }
-                    .accessibilityLabel("Magnet mode: snap to high, low, open or close")
+                    .accessibilityLabel(W("magnetHelp"))
                     Button { store.locked.toggle() } label: {
                         Image(systemName: store.locked ? "lock.fill" : "lock.open").frame(width: 36, height: 34)
                             .foregroundStyle(store.locked ? Color.accentColor : .primary)
@@ -711,7 +711,7 @@ struct MobileDrawingBar: View {
                     Button { store.activeTool = nil; close() } label: {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold)).frame(width: 36, height: 34)
                     }
-                    .accessibilityLabel("Close drawing tools")
+                    .accessibilityLabel(W("hideDrawingTools"))
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 6).padding(.vertical, 2)
@@ -719,7 +719,7 @@ struct MobileDrawingBar: View {
             .glassCapsule(interactive: true)
             .padding(.horizontal, 10)
             if let t = store.activeTool {
-                Text(t.clicks == 1 ? "\(t.title): tap the chart" : "\(t.title): tap \(t.clicks) points on the chart")
+                Text(t.tapHint)
                     .font(.caption).padding(.horizontal, 10).padding(.vertical, 4).glassCapsule()
             }
         }

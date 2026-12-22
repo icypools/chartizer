@@ -43,8 +43,8 @@ private fun logoCall(o: JSONObject): JSONObject? = call(o)?.let { runCatching { 
 
 private object LogoStore {
     val memory = LruCache<String, Bitmap>(600)
-    /** Each logo's ink (dark ink gets a light disc on dark themes, light ink a dark disc on light themes). */
-    val ink = HashMap<String, LogoInk>()
+    /** The disc behind each logo on light and dark themes, from its pixels (the core's logo.rs `discs`). */
+    val discs = HashMap<String, Pair<Color, Color>>()
     val misses = HashSet<String>()
     val kinds = LruCache<String, JSONObject>(2000)
     /** At most 4 downloads at a time. */
@@ -101,7 +101,7 @@ private object LogoStore {
         path?.let { p -> Ci.io { BitmapFactory.decodeFile(p) } }?.let { bmp ->
             memory.put(key, bmp)
             if (l.optBoolean("due")) Ci.io {
-                gate.withPermit { fetch(key, urls, check = true) }?.let { fresh -> memory.put(key, fresh); ink.remove(key); changed[key] = (changed[key] ?: 0) + 1 }
+                gate.withPermit { fetch(key, urls, check = true) }?.let { fresh -> memory.put(key, fresh); discs.remove(key); changed[key] = (changed[key] ?: 0) + 1 }
             }
             return memory.get(key)
         }
@@ -111,14 +111,20 @@ private object LogoStore {
         return bmp
     }
 
-    /** How the logo's ink reads against a disc (LogoInk.kt), measured once per logo on 24 × 24 pixels. */
-    fun inkOf(key: String, bmp: Bitmap): LogoInk = ink.getOrPut(key) {
-        val n = 24
-        val s = Bitmap.createScaledBitmap(bmp, n, n, true)
-        val px = IntArray(n * n)
-        s.getPixels(px, 0, n, 0, 0, n, n)
-        if (s !== bmp) s.recycle()
-        logoInk(px)
+    /** Measured once per logo on 24 × 24 pixels. */
+    fun disc(key: String, bmp: Bitmap, dark: Boolean): Color {
+        val (light, night) = discs.getOrPut(key) {
+            val n = 24
+            val s = Bitmap.createScaledBitmap(bmp, n, n, true)
+            val px = IntArray(n * n)
+            s.getPixels(px, 0, n, 0, 0, n, n)
+            if (s !== bmp) s.recycle()
+            val rgba = ByteArray(n * n * 4) { i -> (px[i / 4] ushr intArrayOf(16, 8, 0, 24)[i % 4]).toByte() }
+            val r = logoCall(JSONObject().put("fn", "logoDiscs").put("px", Base64.encodeToString(rgba, Base64.NO_WRAP)))
+            fun color(k: String) = r?.optJSONArray(k)?.let { Color(it.getInt(0), it.getInt(1), it.getInt(2), it.getInt(3)) } ?: Color.White
+            color("light") to color("dark")
+        }
+        return if (dark) night else light
     }
 }
 
@@ -184,11 +190,9 @@ private fun RemoteLogo(k: JSONObject, size: Dp) {
     var img by remember(key) { mutableStateOf(LogoStore.memory.get(key)) }
     LaunchedEffect(key, changed) { LogoStore.load(key, urls)?.let { img = it } }
     val bmp = img
-    if (bmp == null) { LetterLogo(key.removePrefix("coin-").take(1), size); return }
-    // A disc the ink shows on (logoDisc): white on light themes unless the logo is light ink on transparency (QQQ),
-    // which would vanish; on dark themes a light disc only for dark ink.
+    if (bmp == null) { LetterLogo(k.optString("text"), size); return }
     val dark = MaterialTheme.colorScheme.surface.let { (it.red + it.green + it.blue) / 3 < 0.5f }
-    val disc = Color(logoDisc(dark, LogoStore.inkOf(key, bmp)))
+    val disc = LogoStore.disc(key, bmp, dark)
     Box(Modifier.size(size).clip(CircleShape).background(disc), contentAlignment = Alignment.Center) {
         Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
     }

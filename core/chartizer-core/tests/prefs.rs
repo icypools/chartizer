@@ -56,7 +56,7 @@ fn session_follows_prefs() {
     assert_eq!(s.chart.tz.name(), "America/New_York");
     assert_eq!(s.chart.right_offset, -6.0);
     let z = s.command(&json!({"cmd":"choices","query":"kolkata"}));
-    assert_eq!(z["timeZones"][0]["id"], "Asia/Kolkata");
+    assert_eq!(z["timeZones"][0]["rows"][0]["id"], "Asia/Kolkata");
 }
 
 #[test]

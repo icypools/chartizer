@@ -321,12 +321,10 @@ final class Store {
         didSet { if oldValue != favoriteIntervals { LocalPrefs.shared.set(favoriteIntervals.map(\.rawValue), forKey: "tf.favorites") } }
     }
     func toggleFavorite(_ iv: Interval) {
-        var set = Set(favoriteIntervals)
-        if set.contains(iv) { set.remove(iv) } else { set.insert(iv) }
-        favoriteIntervals = Interval.ordered(Array(set))
+        editTimeframes(["op": "star", "interval": iv.rawValue])
     }
     /// Timeframes the person added to the picker (Timeframes.swift), saved in prefs.json "tf.custom".
-    var customIntervals: [Interval] = Interval.ordered(LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)).filter(\.isCustom)) {
+    var customIntervals: [Interval] = LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)) {
         didSet { if oldValue != customIntervals { LocalPrefs.shared.set(customIntervals.isEmpty ? nil : customIntervals.map(\.rawValue), forKey: "tf.custom") } }
     }
     /// The picker groups folded shut ("Minutes", "Hours" …), saved in prefs.json "tf.collapsed".

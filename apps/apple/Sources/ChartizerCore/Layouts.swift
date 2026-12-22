@@ -65,16 +65,16 @@ struct LayoutMenu: View {
             HStack(spacing: 3) {
                 Image(systemName: "rectangle.3.group")
                 if !compact { Text(m.text("name")).lineLimit(1) }
-                if m["modified"] as? Bool == true { Circle().fill(Color.secondary).frame(width: 5, height: 5).tip("Changed since saved") }
+                if m["modified"] as? Bool == true { Circle().fill(Color.secondary).frame(width: 5, height: 5).tip(W("changedSinceSaved")) }
             }
         }
         .borderlessMenu().fixedSize()
-        .tip("Chart layouts: indicators, chart type, timeframe and options")
+        .tip(W("savedLayouts"))
         #if os(macOS)
         // ⌘S: the menu's Save Layout (the core's items carry no shortcuts).
         .background {
             Button(W("saveLayout")) { ask = store.runWindowMenu("save") }
-            .keyboardShortcut("s", modifiers: [.command]).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+            .keyboardShortcut(Shortcut.key("saveLayout")).opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
         #endif
         .namePrompt($ask)

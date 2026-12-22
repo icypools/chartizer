@@ -68,7 +68,7 @@ pub fn page(section: &str, platform: &str, prefs: &Value) -> Value {
             "rows": [
                 {"key": "chart.timeZone", "kind": "timeZone", "label": "Time Zone",
                  "help": "The zone the chart's times are in: the exchange's, UTC, this device's or any other"},
-                {"key": "chart.showLocalTime", "kind": "toggle", "label": "Also Show My Time Zone",
+                {"key": "chart.showLocalTime", "kind": "toggle", "label": crate::words::w("alsoMyZone"),
                  "help": "A second row on the time axis and crosshair with the same times in this device's zone (intraday)"},
                 {"key": "chart.rightMargin", "kind": "stepper", "label": "Right Margin", "min": 0, "max": 50, "unit": "bars",
                  "help": "Empty space between the last candle and the price axis when a chart opens or goes back to the latest bar. Scrolling the chart sets it too"},

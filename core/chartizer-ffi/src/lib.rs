@@ -430,6 +430,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // Which of the toolbar's symbol panels apply to a symbol (the Mac's panelsGroup): Financials and Options are
         // greyed out where they don't, the futures curve's button shows only for a future with a curve.
         "panelsFor" => panels_for(v),
+        "shortcuts" => chartizer_core::shortcuts::all(),
         // Blocks (network). `reportedOn` (unix seconds, optional): adds "reportedQuarter", the key of the quarter an
         // earnings release on that date reports (the E marker's popover).
         "financials" => match chartizer_data::financials(v["symbol"].as_str().unwrap_or("").trim()) {
@@ -720,12 +721,14 @@ pub(crate) fn panels_for(v: &serde_json::Value) -> serde_json::Value {
     let sym = v["symbol"].as_str().unwrap_or("").trim();
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     let now = chartizer_core::futures::Now::new(at, chartizer_core::timezones::exchange_zone(sym));
-    serde_json::json!({
+    let mut r = serde_json::json!({
         "financials": chartizer_core::symbols::has_financials(sym, now),
         "portfolio": chartizer_core::portfolio::Portfolio::is_portfolio(sym),
         "options": !matches!(chartizer_data::option_venue(sym), chartizer_core::option_chain::OptionVenue::None),
         "curve": chartizer_core::futures::CurveSpec::of(sym, now).is_some(),
-    })
+    });
+    r["items"] = chartizer_core::menus::panels(&r);
+    r
 }
 
 /// The futures curve window's view ("curveView").

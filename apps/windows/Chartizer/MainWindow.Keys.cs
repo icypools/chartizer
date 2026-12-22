@@ -6,33 +6,45 @@ using Windows.System;
 
 namespace Chartizer;
 
-/// <summary>Keyboard shortcuts (the Mac's menu keys, Ctrl for ⌘): Ctrl+Z / Ctrl+Y undo and redo, Ctrl+K symbol search,
-/// Ctrl+Shift+K compare, Ctrl+E financials, Ctrl+O options, Ctrl+/ indicators, Ctrl+S save the layout, Ctrl+N a new
-/// window, Ctrl+T a new tab, Ctrl+, settings;
-/// typing a letter or digit over the chart starts a symbol search with it. Text fields keep their own keys.</summary>
+/// <summary>The core's keyboard shortcuts (shortcuts.rs), with Ctrl; typing a letter or digit over the chart starts a
+/// symbol search with it. Text fields keep their own keys.</summary>
 public sealed partial class MainWindow
 {
+    /// <summary>The core's shortcut for each combination with Ctrl ("mod+shift+k").</summary>
+    private static readonly Lazy<Dictionary<string, string>> Shortcuts = new(() =>
+        (Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray())
+            .SelectMany(g => g!["items"]!.AsArray())
+            .SelectMany(i => i!["keys"]!.AsArray().Select(k => ((string)k!, (string)i["id"]!)))
+            .ToDictionary(x => x.Item1, x => x.Item2));
+
     private bool HandleShortcut(KeyRoutedEventArgs e, bool ctrl, bool shift)
     {
         var typing = e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox;
-        if (typing) return false;
         var key = e.Key;
         if (ctrl)
         {
-            switch (key)
+            // The comma and slash keys have no VirtualKey name.
+            var name = (int)key switch { 188 => ",", 191 => "/", _ => key.ToString().ToLowerInvariant() };
+            if (!Shortcuts.Value.TryGetValue("mod+" + (shift ? "shift+" : "") + name, out var id)) return false;
+            if (typing && id != "settings") return false;
+            switch (id)
             {
-                case VirtualKey.K when shift: CompareButton.Flyout?.ShowAt(CompareButton); return true;
-                case VirtualKey.K: SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
-                case VirtualKey.R: Load(null, null); return true;
-                case VirtualKey.E: if (FinancialsButton.IsEnabled) _ = OpenFinancials(); return true;
-                case VirtualKey.O: if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
-                case (VirtualKey)191: StudiesButton.Flyout?.ShowAt(StudiesButton); return true; // the / key
-                case VirtualKey.S: SaveLayoutShortcut(); return true;
-                case VirtualKey.N: OpenNewWindow(); return true;
-                case VirtualKey.T: OpenNewTab(); return true;
+                case "settings": _ = OpenPrefs(); return true;
+                case "undo" or "redo": UndoRedo(id); return true;
+                case "compare": CompareButton.Flyout?.ShowAt(CompareButton); return true;
+                case "search": SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
+                case "reload": Load(null, null); return true;
+                case "financials": if (FinancialsButton.IsEnabled) _ = OpenFinancials(); return true;
+                case "options": if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
+                case "screener": _ = OpenScreener(); return true;
+                case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); return true;
+                case "saveLayout": SaveLayoutShortcut(); return true;
+                case "newWindow": OpenNewWindow(); return true;
+                case "newTab": OpenNewTab(); return true;
             }
             return false;
         }
+        if (typing) return false;
         // A letter or digit with no modifier, nothing open over the window: the symbol search, starting with it.
         var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         var letter = key >= VirtualKey.A && key <= VirtualKey.Z;

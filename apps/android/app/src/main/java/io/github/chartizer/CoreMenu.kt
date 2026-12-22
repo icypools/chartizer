@@ -47,7 +47,7 @@ fun CoreMenuItems(items: JSONArray, close: () -> Unit, run: (String) -> Unit, st
     }
     title?.let { t ->
         DropdownMenuItem(text = { Text(t, style = MaterialTheme.typography.titleSmall) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back") }, onClick = { path = path.dropLast(1) })
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("back")) }, onClick = { path = path.dropLast(1) })
         HorizontalDivider()
     }
     // A titled group (a section): a dividing line, its title, then its items.

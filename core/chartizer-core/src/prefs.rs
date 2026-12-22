@@ -603,15 +603,23 @@ impl Prefs {
     /// Each group also says whether it is folded (`collapsed`) and each timeframe whether the person added it
     /// (`custom`); `custom` lists those, and `units` what "Add timeframe" offers.
     pub fn timeframes_json(&self, current: &str) -> Value {
+        use crate::model::Unit;
+        let units = [("m", "Minutes", Unit::Minute), ("h", "Hours", Unit::Hour), ("D", "Days", Unit::Day), ("W", "Weeks", Unit::Week), ("M", "Months", Unit::Month)]
+            .map(|(suffix, name, u)| json!({"suffix": suffix, "name": name, "max": u.max()}));
         let fav = &self.favorite_intervals;
         let custom = crate::Interval::ordered(&self.custom_intervals);
         json!({
             "groups": crate::Interval::GROUPS.iter().map(|(title, ivs)| {
                 let mut all: Vec<crate::Interval> = ivs.iter().copied().chain(custom.iter().copied().filter(|c| c.group() == *title)).collect();
                 all.sort_by_key(|i| i.sort_key());
+                let folded = self.collapsed_tf_groups.iter().any(|t| t == title);
+                // Folded, the heading names the current timeframe when that is inside.
+                let inside = folded && all.iter().any(|i| i.name() == current);
                 json!({
                     "title": title,
-                    "collapsed": self.collapsed_tf_groups.iter().any(|t| t == title),
+                    "heading": if inside { format!("{title} · {current}") } else { title.to_string() },
+                    "tip": crate::words::named(if folded { "showNamed" } else { "hideNamed" }, title),
+                    "collapsed": folded,
                     "intervals": all.iter().map(|i| json!({"name": i.name(), "long": i.long_name(), "starred": fav.iter().any(|f| f == i.name()),
                                                             "custom": i.is_custom()})).collect::<Vec<_>>(),
                 })
@@ -623,9 +631,7 @@ impl Prefs {
                 .collect::<Vec<_>>(),
             "custom": self.custom_intervals,
             "collapsed": self.collapsed_tf_groups,
-            "units": [{"suffix": "m", "name": "Minutes", "max": 1439}, {"suffix": "h", "name": "Hours", "max": 23},
-                      {"suffix": "D", "name": "Days", "max": 365}, {"suffix": "W", "name": "Weeks", "max": 52},
-                      {"suffix": "M", "name": "Months", "max": 12}],
+            "units": units,
             "current": current,
         })
     }

@@ -83,7 +83,7 @@ pub fn set_app(state: &Shared, ui: &Rc<Ui>) {
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
     let first = APP.with(|a| a.borrow().is_none());
     set_app(state, ui);
-    for (name, redo, keys) in [("undo", false, ["<Control>z"].as_slice()), ("redo", true, ["<Control><Shift>z", "<Control>y"].as_slice())] {
+    for (name, redo) in [("undo", false), ("redo", true)] {
         let act = gio::SimpleAction::new(name, None);
         let ui2 = ui.clone();
         act.connect_activate(move |_, _| {
@@ -94,7 +94,7 @@ pub fn install(state: &Shared, ui: &Rc<Ui>) {
             step(redo);
         });
         ui.actions.add_action(&act);
-        ui.accel(&format!("win.{name}"), keys);
+        ui.accel(&format!("win.{name}"), name);
     }
     let state = state.clone();
     crate::ci::after(std::time::Duration::from_millis(1500), move || {

@@ -70,10 +70,6 @@ struct TimeZonePicker: View {
     var onDone: () -> Void = {}
     @StateVar private var query = ""
 
-    private var matches: [String] {
-        RustCore.zoneSearch(query)
-    }
-
     private func row(_ setting: String, _ title: String) -> some View {
         Button {
             store.chartTimeZone = setting
@@ -98,26 +94,18 @@ struct TimeZonePicker: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 #endif
             List {
-                if query.isEmpty {
+                let sections = (RustCore.call("tzPicker", ["query": query, "recents": ChartTimeZone.recents, "symbol": symbol]) ?? [:]).list("sections")
+                ForEach(Array(sections.enumerated()), id: \.offset) { _, part in
                     Section {
-                        row(ChartTimeZone.exchange, ChartTimeZone.title(ChartTimeZone.exchange, symbol: symbol))
-                        row(ChartTimeZone.utc, "UTC")
-                        row(ChartTimeZone.local, ChartTimeZone.title(ChartTimeZone.local, symbol: symbol))
-                    }
-                    let rec = ChartTimeZone.recents.filter { TimeZone(identifier: $0) != nil }
-                    if !rec.isEmpty {
-                        Section(W("recentZones")) { ForEach(rec, id: \.self) { row($0, ChartTimeZone.title($0, symbol: symbol)) } }
-                    }
-                }
-                Section(query.isEmpty ? W("allZones") : W("matches")) {
-                    ForEach(matches, id: \.self) { id in row(id, "\(id.replacingOccurrences(of: "_", with: " ")) (\(ChartTimeZone.offset(TimeZone(identifier: id)!)))") }
+                        ForEach(part.list("rows"), id: \.panelID) { row($0.panelID, $0.text("title")) }
+                    } header: { if part["title"] is String { Text(part.text("title")) } }
                 }
             }
             #if os(macOS)
             .listStyle(.inset)
             #endif
-            Toggle("Also Show My Time Zone (\(ChartTimeZone.abbr(.current)))", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
-            Text("Times on the axis and crosshair, for intraday charts. With your own zone on, a second row shows the same times where you are. Daily and longer bars keep their session's date; extended-hours shading follows the exchange.")
+            Toggle("\(W("alsoMyZone")) (\(ChartTimeZone.abbr(.current)))", isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
+            Text(W("zonesNote"))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(Platform.isMac ? 12 : 0)
@@ -145,8 +133,8 @@ struct TimeZoneCornerButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Time zone: \(ChartTimeZone.title(store.chartTimeZone, symbol: symbol))")
-        .accessibilityLabel("Time zone, \(ChartTimeZone.title(store.chartTimeZone, symbol: symbol))")
+        .help(W("zoneTip", ChartTimeZone.title(store.chartTimeZone, symbol: symbol)))
+        .accessibilityLabel(W("zoneTip", ChartTimeZone.title(store.chartTimeZone, symbol: symbol)))
         .popover(isPresented: $show) {
             #if os(iOS)
             NavigationStack {

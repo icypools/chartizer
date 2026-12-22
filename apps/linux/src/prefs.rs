@@ -356,20 +356,25 @@ fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
                 let mut st = state.borrow_mut();
                 (st.s.command(&json!({"cmd":"choices","query": q})), st.s.prefs.time_zone.clone())
             };
-            for z in choices["timeZones"].as_array().into_iter().flatten().take(400) {
-                let id = z["id"].as_str().unwrap_or("").to_string();
-                let row = adw::ActionRow::builder().use_markup(false).title(z["title"].as_str().unwrap_or("")).activatable(true).build();
-                if id == current {
-                    row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
+            for part in choices["timeZones"].as_array().into_iter().flatten() {
+                if let Some(t) = part["title"].as_str() {
+                    list.append(&gtk::Label::builder().label(t).xalign(0.0).margin_start(12).margin_top(12).margin_bottom(6).css_classes(["heading", "dim-label"]).build());
                 }
-                let (state, ui, dialog) = (state.clone(), ui.clone(), dialog.clone());
-                row.connect_activated(move |_| {
-                    set(&state, &ui, json!({"chart.timeZone": id}));
-                    dialog.pop_subpage();
-                    let (d2, state, ui) = (dialog.clone(), state.clone(), ui.clone());
-                    glib::idle_add_local_once(move || fill(&d2, &state, &ui));
-                });
-                list.append(&row);
+                for z in part["rows"].as_array().into_iter().flatten() {
+                    let id = z["id"].as_str().unwrap_or("").to_string();
+                    let row = adw::ActionRow::builder().use_markup(false).title(z["title"].as_str().unwrap_or("")).activatable(true).build();
+                    if id == current {
+                        row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
+                    }
+                    let (state, ui, dialog) = (state.clone(), ui.clone(), dialog.clone());
+                    row.connect_activated(move |_| {
+                        set(&state, &ui, json!({"chart.timeZone": id}));
+                        dialog.pop_subpage();
+                        let (d2, state, ui) = (dialog.clone(), state.clone(), ui.clone());
+                        glib::idle_add_local_once(move || fill(&d2, &state, &ui));
+                    });
+                    list.append(&row);
+                }
             }
         })
     };

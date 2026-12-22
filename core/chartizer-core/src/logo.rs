@@ -177,12 +177,17 @@ pub fn kind(raw: &str, now: Now) -> LogoKind {
     LogoKind::Remote { key: y, urls }
 }
 
+/// The letter shown in place of a fetched logo until it is there.
+pub fn placeholder(key: &str) -> String {
+    key.trim_start_matches("coin-").chars().take(1).flat_map(char::to_uppercase).collect()
+}
+
 impl LogoKind {
-    /// `{"kind": "remote", "key", "urls"}`, `{"kind": "flag", "text"}`, `{"kind": "symbol", "icon", "sf", "color"}`,
+    /// `{"kind": "remote", "key", "urls", "text": the letter until it has loaded}`, `{"kind": "flag", "text"}`, `{"kind": "symbol", "icon", "sf", "color"}`,
     /// `{"kind": "metal", "text", "color"}`, `{"kind": "letter", "text"}`, `{"kind": "pair", "a", "b"}`.
     pub fn to_json(&self) -> Value {
         match self {
-            LogoKind::Remote { key, urls } => json!({"kind": "remote", "key": key, "urls": urls}),
+            LogoKind::Remote { key, urls } => json!({"kind": "remote", "key": key, "urls": urls, "text": placeholder(key)}),
             LogoKind::Flag(t) => json!({"kind": "flag", "text": t}),
             LogoKind::Symbol(icon, sf, color) => json!({"kind": "symbol", "icon": icon, "sf": sf, "color": color}),
             LogoKind::Metal(t, color) => json!({"kind": "metal", "text": t, "color": color}),
@@ -261,7 +266,7 @@ mod tests {
 
 /// How a fetched logo reads against the disc behind it: dark or light marks on transparency, something in between, or
 /// an opaque image (its own background). QQQ's logo, white marks on transparency, vanished on the light themes' white
-/// disc. The rule of Logos.swift's `LogoInk` and Android's LogoInk.kt; Linux uses this one.
+/// disc.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogoInk {
     Dark,
@@ -306,5 +311,45 @@ pub fn logo_disc(dark: bool, ink: LogoInk) -> (f64, f64, f64, f64) {
         (false, _) => (1.0, 1.0, 1.0, 1.0),
         (true, LogoInk::Dark | LogoInk::Opaque) => (1.0, 1.0, 1.0, 0.85),
         (true, _) => (1.0, 1.0, 1.0, 0.08),
+    }
+}
+
+/// The discs of a logo from its pixels, for the shells that aren't in Rust: `{"light", "dark"}`, each [r, g, b, a] in
+/// 0–255. `premultiplied`: the colors already carry their alpha.
+pub fn discs(rgba: &[u8], premultiplied: bool) -> Value {
+    let straight: Vec<u8> = rgba
+        .chunks_exact(4)
+        .flat_map(|p| match p[3] {
+            a if premultiplied && a > 0 => [p[0], p[1], p[2]].map(|c| (c as u32 * 255 / a as u32).min(255) as u8).into_iter().chain([a]).collect::<Vec<_>>(),
+            _ => p.to_vec(),
+        })
+        .collect();
+    let ink = if rgba.is_empty() { LogoInk::Opaque } else { logo_ink(&straight) };
+    let disc = |dark| {
+        let (r, g, b, a) = logo_disc(dark, ink);
+        [r, g, b, a].map(|x| (x * 255.0).round() as u8)
+    };
+    json!({"light": disc(false), "dark": disc(true)})
+}
+
+#[cfg(test)]
+mod disc_tests {
+    use super::*;
+
+    /// 24 × 24 pixels, `ink` of them in this grey, the rest clear.
+    fn logo(grey: u8, ink: usize) -> Vec<u8> {
+        (0..576).flat_map(|i| if i < ink { [grey, grey, grey, 255] } else { [0; 4] }).collect()
+    }
+
+    #[test]
+    fn a_disc_the_ink_shows_on() {
+        // QQQ's white marks on transparency vanished on a white disc.
+        assert_eq!(discs(&logo(255, 244), true), json!({"light": [66, 66, 66, 255], "dark": [255, 255, 255, 20]}));
+        assert_eq!(discs(&logo(10, 300), true), json!({"light": [255, 255, 255, 255], "dark": [255, 255, 255, 217]}));
+        // Half see-through white, premultiplied, is still light ink.
+        let half: Vec<u8> = (0..576).flat_map(|i| if i < 244 { [128, 128, 128, 128] } else { [0; 4] }).collect();
+        assert_eq!(discs(&half, true)["light"], json!([66, 66, 66, 255]));
+        assert_eq!(discs(&[], false)["dark"], json!([255, 255, 255, 217]));
+        assert_eq!(placeholder("coin-btc"), "B");
     }
 }

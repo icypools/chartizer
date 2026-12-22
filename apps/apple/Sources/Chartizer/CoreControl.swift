@@ -198,7 +198,7 @@ enum CoreControl {
         if let v = m["extended_hours_opacity"] as? Double { s.extHoursOpacity = v }
         if let v = m["overnight_opacity"] as? Double { s.overnightOpacity = v }
         if let v = m["favorite_timeframes"] as? [String] {
-            s.favoriteIntervals = Interval.ordered(v.compactMap(Interval.init(rawValue:)))
+            s.favoriteIntervals = v.compactMap(Interval.init(rawValue:))
         }
         if let v = (m["mode"] as? String).flatMap(AppearanceMode.init(rawValue:)) { s.appearance = v }
         if let v = m["light_theme"] as? String { s.lightTheme = v }

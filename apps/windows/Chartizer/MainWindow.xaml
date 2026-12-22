@@ -64,7 +64,7 @@
                 <Button x:Name="GridButton" AutomationProperties.Name="{local:Word Key=chartsInWindow}" Click="GridButton_Click" ToolTipService.ToolTip="{local:Word Key=chartsInWindow}">
                     <FontIcon Glyph="&#xF0E2;" FontSize="14" />
                 </Button>
-                <ToggleButton x:Name="WatchlistToggle" IsChecked="True" Click="WatchlistToggle_Click" ToolTipService.ToolTip="{local:Word Key=showHideWatchlist}" AutomationProperties.Name="Watchlist panel">
+                <ToggleButton x:Name="WatchlistToggle" IsChecked="True" Click="WatchlistToggle_Click" ToolTipService.ToolTip="{local:Word Key=showHideWatchlist}" AutomationProperties.Name="{local:Word Key=showHideWatchlist}">
                     <FontIcon Glyph="&#xE90D;" FontSize="14" />
                 </ToggleButton>
                 <DropDownButton x:Name="StudiesButton" AutomationProperties.Name="{local:Word Key=indicators}" Content="{local:Word Key=indicators}" ToolTipService.ToolTip="{local:Word Key=indicatorsHelp}">
@@ -81,16 +81,16 @@
                 <Button x:Name="OptionsButton" AutomationProperties.Name="{local:Word Key=options}" Click="Options_Click" ToolTipService.ToolTip="{local:Word Key=optionsHelp}">
                     <FontIcon Glyph="&#xE8FD;" FontSize="14" />
                 </Button>
-                <Button x:Name="PortfoliosButton" AutomationProperties.Name="{local:Word Key=portfolios}" Click="Portfolios_Click" ToolTipService.ToolTip="{local:Word Key=portfolios}">
+                <Button x:Name="PortfoliosButton" AutomationProperties.Name="{local:Word Key=portfolios}" Click="Portfolios_Click" ToolTipService.ToolTip="{local:Word Key=portfoliosHelp}">
                     <FontIcon Glyph="&#xE821;" FontSize="14" />
                 </Button>
-                <Button x:Name="ScreenerButton" AutomationProperties.Name="{local:Word Key=screener}" Click="Screener_Click" ToolTipService.ToolTip="{local:Word Key=screener}">
+                <Button x:Name="ScreenerButton" AutomationProperties.Name="{local:Word Key=screener}" Click="Screener_Click" ToolTipService.ToolTip="{local:Word Key=screenerHelp}">
                     <FontIcon Glyph="&#xE71C;" FontSize="14" />
                 </Button>
-                <Button x:Name="CurveButton" AutomationProperties.Name="{local:Word Key=futuresCurve}" Click="Curve_Click" ToolTipService.ToolTip="{local:Word Key=futuresCurve}">
+                <Button x:Name="CurveButton" AutomationProperties.Name="{local:Word Key=futuresCurve}" Click="Curve_Click" ToolTipService.ToolTip="{local:Word Key=curveHelp}">
                     <FontIcon Glyph="&#xE9D9;" FontSize="14" />
                 </Button>
-                <Button x:Name="PrefsButton" AutomationProperties.Name="{local:Word Key=settings}" Click="MoreSettings_Click" ToolTipService.ToolTip="Settings (Ctrl+,)">
+                <Button x:Name="PrefsButton" AutomationProperties.Name="{local:Word Key=settings}" Click="MoreSettings_Click" ToolTipService.ToolTip="{local:Word Key=settingsHelp}">
                     <FontIcon Glyph="&#xE713;" FontSize="14" />
                 </Button>
                 <!-- Narrow windows: the buttons that don't fit move into this menu (FitHeader). -->
@@ -228,13 +228,7 @@
                 <!-- % log invert ETH auto in a capsule (ScaleControls.swift); drag the price axis to stretch it, double-click it to fit again. -->
                 <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,82,30" Padding="2" CornerRadius="12" BorderThickness="1"
                         Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                        <ToggleButton x:Name="PercentButton" Content="%" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scalePercent}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="LogButton" Content="log" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scaleLog}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="InvertButton" Content="invert" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scaleInvert}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="EthButton" Content="ETH" Click="Scale_Click" Visibility="Collapsed" ToolTipService.ToolTip="{local:Word Key=scaleExtended}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                        <ToggleButton x:Name="AutoButton" Content="auto" Click="Scale_Click" ToolTipService.ToolTip="{local:Word Key=scaleAuto}" Padding="8,1" MinHeight="0" MinWidth="0" FontSize="12" CornerRadius="10" />
-                    </StackPanel>
+                    <StackPanel x:Name="ScaleChips" Orientation="Horizontal" Spacing="2" />
                 </Border>
                 <InfoBar x:Name="Error" Title="{local:Word Key=couldntLoad}" Severity="Warning" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" />
             </Grid>

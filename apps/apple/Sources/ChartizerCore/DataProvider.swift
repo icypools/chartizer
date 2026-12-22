@@ -71,10 +71,10 @@ enum RustRoute {
         var a = args(brokers: brokers)
         a["symbol"] = symbol
         a["interval"] = interval.rawValue
-        guard let r = await RustData.reply("routeBars", a) else { throw DataError.badResponse("Unexpected response") }
+        guard let r = await RustData.reply("routeBars", a) else { throw DataError.badResponse(W("badAnswer")) }
         apply(r, brokers: brokers)
         if let e = (r["failed"] ?? r["error"]) as? String { throw DataError.badResponse(e) }
-        guard let b = RustCore.bars(r["bars"]) else { throw DataError.badResponse("Unexpected response") }
+        guard let b = RustCore.bars(r["bars"]) else { throw DataError.badResponse(W("badAnswer")) }
         return b
     }
 

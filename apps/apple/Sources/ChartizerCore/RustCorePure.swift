@@ -53,7 +53,6 @@ extension RustCore {
 
     static func offsetLabel(seconds: Int) -> String? { string("tzOffset", ["secs": seconds]) }
     static func zoneAbbr(_ id: String, at d: Date) -> String? { string("tzAbbr", ["id": id, "t": hex(d.timeIntervalSince1970)]) }
-    static func zoneSearch(_ query: String) -> [String] { r("tzSearch", ["query": query]) as? [String] ?? [] }
     static func zoneTitle(_ setting: String, zone: String, seconds: Int) -> String? {
         string("tzTitle", ["setting": setting, "zone": zone, "secs": seconds])
     }

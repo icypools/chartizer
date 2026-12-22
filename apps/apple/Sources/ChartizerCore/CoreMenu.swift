@@ -86,3 +86,18 @@ extension View {
         } message: { p in Text(p.message) }
     }
 }
+
+#if os(macOS)
+/// The core's keyboard shortcuts (shortcuts.rs) by id.
+enum Shortcut {
+    private static let keys: [String: String] = {
+        let items = (RustCore.call("shortcuts", [:]) ?? [:]).list("groups").flatMap { $0.list("items") }
+        return Dictionary(items.map { ($0.text("id"), ($0["keys"] as? [String])?.first ?? "") }, uniquingKeysWith: { a, _ in a })
+    }()
+    static func key(_ id: String) -> KeyboardShortcut? {
+        let parts = (keys[id] ?? "").split(separator: "+")
+        guard parts.contains("mod"), let c = parts.last?.first else { return nil }
+        return KeyboardShortcut(KeyEquivalent(c), modifiers: parts.contains("shift") ? [.command, .shift] : .command)
+    }
+}
+#endif

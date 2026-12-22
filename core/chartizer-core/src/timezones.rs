@@ -224,6 +224,26 @@ pub fn search(query: &str) -> Vec<String> {
         .collect()
 }
 
+/// The picker's sections for what was typed: Exchange, UTC and Local, the recent zones, then every zone; or the matches.
+/// `[{"title": or null, "rows": [{"id", "title"}]}]`.
+pub fn picker(query: &str, recents: &[String], symbol: &str) -> serde_json::Value {
+    use crate::words::w;
+    use serde_json::json;
+    let row = |id: &str| json!({"id": id, "title": title(id, symbol)});
+    let all: Vec<_> = search(query).iter().map(|id| json!({"id": id, "title": format!("{} ({})", id.replace('_', " "), offset(zone(id, symbol), now()))})).collect();
+    if !query.trim().is_empty() {
+        return json!([{"title": w("matches"), "rows": all}]);
+    }
+    let main = [EXCHANGE, UTC, LOCAL].map(row);
+    let mut out = vec![json!({"title": null, "rows": main})];
+    let recents: Vec<_> = recents.iter().filter(|r| is_valid(r)).map(|r| row(r)).collect();
+    if !recents.is_empty() {
+        out.push(json!({"title": w("recentZones"), "rows": recents}));
+    }
+    out.push(json!({"title": w("allZones"), "rows": all}));
+    json!(out)
+}
+
 /// Recently picked zones, newest first, at most 6 (prefs "chart.timeZoneRecents").
 pub fn note_recent(recents: &[String], id: &str) -> Vec<String> {
     if [EXCHANGE, UTC, LOCAL].contains(&id) {

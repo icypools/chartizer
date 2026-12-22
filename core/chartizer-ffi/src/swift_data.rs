@@ -37,6 +37,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // The Options window, as the other apps' (options_call.rs).
         "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => Ok(crate::options_call::dispatch(f, v).unwrap_or_default()),
         "panelsFor" => Ok(crate::panels_for(v)),
+        "shortcuts" => Ok(chartizer_core::shortcuts::all()),
         // The financials last loaded, from the disk copy (the window shows them at once while finLoad refreshes).
         "finCached" => Ok(match chartizer_data::financials_cached(st(&v["symbol"])) {
             Some((f, age)) => json!({ "r": crate::swift_fin::fin_json(&f), "age": age }),
@@ -54,6 +55,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // Logos (logos.rs): what the disk holds, a fetch or background check, keeping the downsampled image.
         // Which logo a symbol gets (chartizer_core::logo): `{"symbol"}` → `{"kind", …}`.
         "logoKind" => Ok(chartizer_core::logo::kind(st(&v["symbol"]), chartizer_core::names::now()).to_json()),
+        // The discs behind a logo by its pixels (RGBA, base64; 24 × 24 is plenty).
+        "logoDiscs" => Ok(chartizer_core::logo::discs(&B64.decode(st(&v["px"])).unwrap_or_default(), v["premultiplied"] == true)),
         "logoLookup" => {
             let l = chartizer_data::logos::lookup(st(&v["key"]), net::now());
             Ok(json!({ "png": l.png.map(|p| p.display().to_string()), "miss": l.miss, "due": l.due }))

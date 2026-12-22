@@ -227,6 +227,22 @@ pub fn chart_type_button(v: &Value) -> Value {
     })
 }
 
+/// The panels a chart opens, in the toolbars' order: `applies` (panelsFor's answers for its symbol) greys out Financials
+/// and Options and hides the futures curve ("shown") where they don't apply. "label" is short, for a button; "title" is
+/// the window's name, for a menu.
+pub fn panels(applies: &Value) -> Value {
+    use crate::words::w;
+    json!([("financials", "financials", "financials", "financialsHelp"), ("options", "options", "options", "optionsHelp"),
+           ("portfolios", "portfolio", "portfolios", "portfoliosHelp"), ("screener", "screener", "screener", "screenerHelp"),
+           ("curve", "curve", "futuresCurve", "curveHelp")]
+        .iter()
+        .map(|(id, label, title, tip)| {
+            let on = applies[id] != false;
+            json!({"id": id, "label": w(label), "title": w(title), "tip": tip, "icon": if *id == "portfolios" { "portfolio" } else { id }, "enabled": on, "shown": *id != "curve" || on})
+        })
+        .collect::<Vec<_>>())
+}
+
 /// The phone chart grid presets: name, groups (charts per row), and whether only a wide screen (a tablet) offers it.
 const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
     ("1 Chart", &[1], false),

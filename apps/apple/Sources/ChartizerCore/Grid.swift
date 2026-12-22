@@ -486,9 +486,9 @@ struct GridCellView: View {
                             HStack(spacing: 2) { Image(systemName: "pin.fill").imageScale(.small); Text(iv.rawValue) }
                         }
                         .buttonStyle(.plain).foregroundStyle(Color.accentColor)
-                        .help("This chart has its own timeframe. Click to use the shared timeframe (\(st?.shared.rawValue ?? "")).")
+                        .help(W("ownTimeframe", st?.shared.rawValue ?? ""))
                         .contextMenu {
-                            Button("Use Shared Timeframe (\(st?.shared.rawValue ?? ""))") { store.editWindow(["op": "interval", "cell": index], in: windowID) }
+                            Button(W("useSharedTimeframe", st?.shared.rawValue ?? "")) { store.editWindow(["op": "interval", "cell": index], in: windowID) }
                         }
                     } else {
                         Text(iv.rawValue).foregroundStyle(.secondary)
@@ -582,7 +582,7 @@ struct GridMenuButton: View {
             }
         }
         .buttonStyle(.borderless).fixedSize()
-        .help("Chart grid: several charts in this window")
+        .help(W("chartsInWindow"))
         .popover(isPresented: $show, arrowEdge: .bottom) { GridPanel(windowID: windowID).environment(store) }
     }
 }
@@ -822,20 +822,17 @@ struct WindowTracker: NSViewRepresentable {
     }
 }
 
-#endif
-
 struct NewWindowButton: View {
     let store: Store
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         Button(W("newWindow")) { openWindow(value: store.newWindowState()) }
-            .keyboardShortcut("n")
-        #if os(macOS)
+            .keyboardShortcut(Shortcut.key("newWindow"))
         Button(W("newTab")) { openWindow(value: store.newTabState()) }
-            .keyboardShortcut("t")
-        #endif
+            .keyboardShortcut(Shortcut.key("newTab"))
     }
 }
+#endif
 
 /// A grid chart's source label in its capsule, shown once the core has a label for the symbol (it has one after the
 /// first routed request that served it). The live chart's crypto symbol or index name keeps SourceLabel's Feed menu;

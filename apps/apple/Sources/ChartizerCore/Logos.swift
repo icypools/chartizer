@@ -114,7 +114,7 @@ actor LogoStore {
         defer { release() }
         guard case .new(let img) = await fetch(key: key, urls: urls, check: true) else { return }
         memory.setObject(img, forKey: key as NSString)
-        LogoInk.forget(key)
+        LogoDisc.forget(key)
         await MainActor.run {
             LogoMemory.shared.setObject(img, forKey: key as NSString)
             NotificationCenter.default.post(name: .logoChanged, object: nil, userInfo: ["key": key])
@@ -224,11 +224,8 @@ private struct RemoteLogo: View {
         Group {
             if let img = LogoMemory.shared.object(forKey: key as NSString) ?? (loaded?.key == key ? loaded?.image : nil) {
                 ZStack {
-                    // Dark themes: no white disc, unless the logo itself is dark ink on transparency (Apple, Uber…),
-                    // which would vanish; that keeps a softer light disc.
-                    // Light themes: white, unless the logo is light ink on transparency (QQQ's white marks vanished
-                    // on it): a dark grey disc then.
-                    Circle().fill(LogoInk.disc(dark: scheme == .dark, ink: LogoInk.ink(img, key: key)))
+                    // A disc the logo's ink shows on.
+                    Circle().fill(LogoDisc.color(img, key: key, dark: scheme == .dark))
                     Image(platformImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                 }
             } else {
@@ -249,64 +246,37 @@ private struct RemoteLogo: View {
     }
 }
 
-/// How a ticker logo reads against the disc behind it: dark or light marks on transparency, something in between, or
-/// an opaque image (its own background). The same rule as Android's LogoInk.kt and Windows' LogoInk.cs.
-enum LogoInk: Equatable {
-    case dark, light, mixed, opaque
-
-    nonisolated(unsafe) private static var cache: [String: LogoInk] = [:]
+/// The disc behind a logo, light and dark, from its pixels (the core's logo.rs `discs`), kept per logo.
+enum LogoDisc {
+    nonisolated(unsafe) private static var cache: [String: [Bool: Color]] = [:]
     private static let lock = NSLock()
 
     /// A replaced logo is measured again.
     static func forget(_ key: String) { _ = lock.withLock { cache.removeValue(forKey: key) } }
 
-    static func ink(_ img: PlatformImage, key: String) -> LogoInk {
-        if let v = lock.withLock({ cache[key] }) { return v }
-        let v = measure(img)
-        lock.withLock { cache[key] = v }
-        return v
-    }
-
-    /// Whether a logo needs a light disc behind it on dark themes (dark ink, or an opaque image).
-    static func isDark(_ img: PlatformImage, key: String) -> Bool {
-        let i = ink(img, key: key)
-        return i == .dark || i == .opaque
-    }
-
-    /// The disc behind a logo. Light themes: white, unless the ink is light (dark grey, #424242). Dark themes: no white
-    /// disc, unless the logo is dark ink (or opaque), which would vanish; that keeps a softer light disc.
-    static func disc(dark: Bool, ink: LogoInk) -> Color {
-        if !dark { return ink == .light ? Color(red: 66 / 255, green: 66 / 255, blue: 66 / 255) : .white }
-        return ink == .dark || ink == .opaque ? Color.white.opacity(0.85) : Color.white.opacity(0.08)
-    }
-
-    /// Classifies premultiplied RGBA pixels (24 × 24 is plenty).
-    static func classify(rgba px: [UInt8]) -> LogoInk {
-        var lum = 0.0, weight = 0.0, transparent = 0
-        let count = px.count / 4
-        for i in stride(from: 0, to: count * 4, by: 4) {
-            let a = Double(px[i + 3]) / 255
-            if a < 0.1 { transparent += 1; continue }
-            let r = Double(px[i]) / 255 / a, g = Double(px[i + 1]) / 255 / a, b = Double(px[i + 2]) / 255 / a
-            lum += (0.2126 * r + 0.7152 * g + 0.0722 * b) * a; weight += a
+    static func color(_ img: PlatformImage, key: String, dark: Bool) -> Color {
+        if let v = lock.withLock({ cache[key] }) { return v[dark] ?? .white }
+        let r = RustCore.call("logoDiscs", ["px": Data(pixels(img)).base64EncodedString(), "premultiplied": true]) ?? [:]
+        let v = [true: "dark", false: "light"].mapValues { k in
+            let c = (r[k] as? [Double] ?? []).map { $0 / 255 }
+            return c.count == 4 ? Color(red: c[0], green: c[1], blue: c[2]).opacity(c[3]) : .white
         }
-        if transparent < count / 10 { return .opaque }
-        guard weight > 0 else { return .mixed }
-        let l = lum / weight
-        return l < 0.4 ? .dark : l > 0.8 ? .light : .mixed
+        lock.withLock { cache[key] = v }
+        return v[dark] ?? .white
     }
 
-    private static func measure(_ img: PlatformImage) -> LogoInk {
+    /// The logo at 24 × 24, premultiplied RGBA; nothing when it can't be read.
+    private static func pixels(_ img: PlatformImage) -> [UInt8] {
         #if os(macOS)
-        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return .opaque }
+        guard let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
         #else
-        guard let cg = img.cgImage else { return .opaque }
+        guard let cg = img.cgImage else { return [] }
         #endif
         let n = 24
         var px = [UInt8](repeating: 0, count: n * n * 4)
         guard let ctx = CGContext(data: &px, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return .opaque }
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
-        return classify(rgba: px)
+        return px
     }
 }

@@ -72,7 +72,7 @@ private class PickedPlace(private val ctx: Context, private val picked: Uri, pri
         if (fileOnly) {
             val at = ctx.contentResolver.query(picked, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
-            } ?: throw IOException("Can't read the sync file")
+            } ?: throw IOException(w("cantRead", w("theFile")))
             return mapOf(bundle to (picked to at))
         }
         val tree = picked
@@ -84,7 +84,7 @@ private class PickedPlace(private val ctx: Context, private val picked: Uri, pri
                 val name = c.getString(1) ?: continue
                 out[name] = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)) to (if (c.isNull(2)) 0L else c.getLong(2))
             }
-        } ?: throw IOException("Can't read the sync folder")
+        } ?: throw IOException(w("cantRead", w("syncFolder")))
         return out
     }
 
@@ -98,8 +98,8 @@ private class PickedPlace(private val ctx: Context, private val picked: Uri, pri
     }
 
     private fun put(doc: Uri?, name: String, text: String, mime: String) {
-        val target = doc ?: DocumentsContract.createDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(picked, DocumentsContract.getTreeDocumentId(picked)), mime, name) ?: throw IOException("Can't create $name")
-        ctx.contentResolver.openOutputStream(target, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException("Can't write $name")
+        val target = doc ?: DocumentsContract.createDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(picked, DocumentsContract.getTreeDocumentId(picked)), mime, name) ?: throw IOException(w("cantWrite", name))
+        ctx.contentResolver.openOutputStream(target, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", name))
     }
 }
 
@@ -295,13 +295,13 @@ fun SyncSection(model: ChartModel) {
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) fileStatus = runCatching {
                 val text = model.syncCall(JSONObject().put("fn", "syncExport")).optString("text")
-                ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException("Can't write the file")
+                ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", w("theFile")))
                 syncWord("exported")
             }.getOrElse { it.message ?: it.toString() }
         }
         val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) fileStatus = runCatching {
-                val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException("Can't read the file")
+                val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException(w("cantRead", w("theFile")))
                 val r = model.syncCall(JSONObject().put("fn", "syncImport").put("text", text))
                 if (r.has("error")) r.optString("error") else {
                     val reload = r.optJSONArray("reload")

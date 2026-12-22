@@ -15,7 +15,7 @@ impl Session {
         json!({
             "zone": crate::timezones::abbr(self.chart.tz, now),
             "zone2": self.own_second_zone().map(|z| crate::timezones::abbr(z, now)),
-            "zoneTip": format!("Time zone: {title}"), "zoneTitle": title,
+            "zoneTip": crate::words::named("zoneTip", &title), "zoneTitle": title,
         })
     }
 

@@ -549,7 +549,7 @@ struct ChartView: View {
                     if let id = studyNamed(p) {
                         content = AnyView(StudySettings(id: id))
                     } else {
-                        content = AnyView(Text("No \(p)"))
+                        content = AnyView(Text(p))
                     }
                 }
                 let w = NSWindow(contentViewController: NSHostingController(rootView: content.environment(store)))

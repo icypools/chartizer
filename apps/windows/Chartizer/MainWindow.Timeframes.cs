@@ -67,7 +67,7 @@ public sealed partial class MainWindow
     /// the menu's text and what they open.</summary>
     private (Button Button, string Text, string Glyph, Action Open)[] OverflowItems() => new (Button, string, string, Action)[]
     {
-        (ChartSettingsButton, "Indicator Settings", "\uE9E9", () => OpenChartSettings(0)),
+        (ChartSettingsButton, W("indicatorSettingsHelp"), "\uE9E9", () => OpenChartSettings(0)),
         (FinancialsButton, W("financials"), "\uE9D2", () => _ = OpenFinancials()),
         (OptionsButton, W("options"), "\uE8FD", () => _ = OpenOptions()),
         (PortfoliosButton, W("portfolios"), "\uE821", () => _ = OpenPortfolios()),
@@ -205,20 +205,19 @@ public sealed partial class MainWindow
             var col = new StackPanel { Spacing = 2, MinWidth = 140 };
             var title = (string?)g?["title"] ?? "";
             var folded = (bool?)g?["collapsed"] == true;
-            var inside = (g?["intervals"]?.AsArray() ?? new JsonArray()).Any(x => (string?)x?["name"] == current);
-            // The heading folds its group; folded, it names the current timeframe when that is inside.
+            // The heading folds its group.
             var head = new Button
             {
                 Content = new TextBlock
                 {
-                    Text = (folded ? "\u25B8  " : "\u25BE  ") + title + (folded && inside ? " \u00B7 " + current : ""),
+                    Text = (folded ? "\u25B8  " : "\u25BE  ") + (string?)g?["heading"],
                     Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
                     Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                 },
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = transparent, BorderThickness = new Thickness(0), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 0, 2),
             };
-            ToolTipService.SetToolTip(head, W(folded ? "showNamed" : "hideNamed", title));
+            ToolTipService.SetToolTip(head, (string?)g?["tip"]);
             head.Click += (_, _) =>
             {
                 var r = Cmd(new { cmd = "toggleTimeframeGroup", title });
@@ -279,7 +278,7 @@ public sealed partial class MainWindow
         }
         // Add timeframe: a count and a unit.
         var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => ((string?)u?["suffix"] ?? "", (string?)u?["name"] ?? "")).ToList();
-        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = 1439, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
+        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = (double?)tf?["units"]?[0]?["max"] ?? 1, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
         ToolTipService.SetToolTip(count, W("timeframeCountHelp"));
         var unit = new ComboBox { ItemsSource = units.Select(u => u.Item2).ToList(), SelectedIndex = 0, MinWidth = 110 };
         ToolTipService.SetToolTip(unit, W("timeframeUnit"));

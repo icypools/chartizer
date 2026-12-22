@@ -488,7 +488,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
                     if (!beside) tab = 0
                     else { model.editWindow(JSONObject().put("op", "watchlist").put("shown", tab != 1 || !model.listShown), note = false); tab = 1 }
                 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text(w("watchlist")) })
-                NavigationBarItem(selected = tab == 1, onClick = { zoneAsked = false; tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text("Chart") })
+                NavigationBarItem(selected = tab == 1, onClick = { zoneAsked = false; tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text(w("chart")) })
                 NavigationBarItem(selected = tab == 2, onClick = { zoneAsked = false; tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(w("settings")) })
             }
         },

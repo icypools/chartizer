@@ -178,7 +178,7 @@ import SwiftUI
         }
         let fail = { (t: String) in NSError(domain: "Chartizer", code: 2, userInfo: [NSLocalizedDescriptionKey: t]) }
         guard let p = RustCore.call("syncPass", ["local": localDir.path, "base": baseDir.path, "place": at.path, "remote": remote, "fileOnly": one]) else {
-            throw fail("The files can't be merged")
+            throw fail(W("cantMerge"))
         }
         for (n, t) in p["writeRemote"] as? [String: String] ?? [:] { try coordinatedWrite(Data(t.utf8), to: url(n), alone: one) }
         if let e = RustCore.call("syncPassDone", ["base": baseDir.path])?["failed"] as? String ?? p["failed"] as? String { throw fail(e) }
@@ -277,8 +277,8 @@ extension Store {
         func put<T: Equatable>(_ k: ReferenceWritableKeyPath<Store, T>, _ v: T) { if self[keyPath: k] != v { self[keyPath: k] = v } }
         let p = LocalPrefs.shared
         let intervals = { (k: String) -> [Interval] in p.strings(k).compactMap(Interval.init(rawValue:)) }
-        put(\.favoriteIntervals, Interval.ordered(intervals("tf.favorites")))
-        put(\.customIntervals, Interval.ordered(intervals("tf.custom").filter(\.isCustom)))
+        put(\.favoriteIntervals, intervals("tf.favorites"))
+        put(\.customIntervals, intervals("tf.custom"))
         put(\.collapsedTimeframeGroups, Set(p.strings("tf.collapsed")))
         put(\.hiddenSeries, Set(p.strings("chart.hidden")))
         put(\.layerOrder, p.strings("chart.layers"))
