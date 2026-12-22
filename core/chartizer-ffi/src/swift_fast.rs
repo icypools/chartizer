@@ -588,36 +588,6 @@ pub extern "C" fn cz_payoff_readout(prices: *const f64, at_expiry: *const f64, a
 
 // MARK: - Net dollar volume
 
-/// One net volume line's values on `n` bars (net_volume::line_values) into `out`, and 1 in `neg` where a value is
-/// below zero. `source`: 0 the series (`keys` as times, `vals`, `m` of them, in any order), 1 the chart's own dollar
-/// volume, 2 that per bucketed time (the first bar's).
-#[no_mangle]
-#[allow(clippy::too_many_arguments)]
-pub extern "C" fn cz_nv_line(bars: *const f64, n: usize, off: f64, iv: *const c_char, tz: *const c_char, source: i32, keys: *const f64, vals: *const f64, m: usize, out: *mut f64, neg: *mut u8) -> i32 {
-    use chartizer_core::net_volume::{self as nv, Series, Source};
-    guarded(|| {
-        let (Ok(iv), Ok(tz)) = (interval(&json!(text(iv))), zone(&json!(text(tz)))) else { return -1 };
-        if n > 0 && (out.is_null() || neg.is_null()) {
-            return -1;
-        }
-        let b = bars_in(bars, n, off);
-        let series: Series = slice(keys, m).iter().zip(slice(vals, m)).map(|(t, v)| (t.to_bits(), *v)).collect();
-        let src = match source {
-            1 => Source::Own,
-            2 => Source::OwnFirst,
-            _ => Source::Net,
-        };
-        let v = nv::line_values(&b, iv, tz, src, Some(&series));
-        if n > 0 {
-            unsafe { std::slice::from_raw_parts_mut(out, n) }.copy_from_slice(&v);
-            for (d, x) in unsafe { std::slice::from_raw_parts_mut(neg, n) }.iter_mut().zip(&v) {
-                *d = u8::from(*x < 0.0);
-            }
-        }
-        1
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

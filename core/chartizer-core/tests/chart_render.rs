@@ -111,7 +111,7 @@ fn session_and_ops_json() {
     assert_eq!((s.chart.overlays.len(), s.chart.panes.len(), s.chart.averages.len()), (1, 2, 0));
     s.toggle_study(StudyKind::Rsi, false);
     assert_eq!(s.chart.panes.len(), 1);
-    assert!(s.legend().starts_with("SPY  ·  W    O "));
+    assert!(s.legend().starts_with("SPY · W    O "));
     let ops = s.render(900.0, 600.0);
     let v: serde_json::Value = serde_json::from_str(&ops_json(&ops)).unwrap();
     assert_eq!(v.as_array().unwrap().len(), ops.len());

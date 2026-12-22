@@ -72,19 +72,6 @@ final class PortfolioTests: XCTestCase {
         XCTAssertNil(Expr.parse(Portfolio(name: "My basket-1").symbol))
     }
 
-    func testNetVolumeSignsAndOutlierFilter() {
-        let t = d1
-        let (net, gross) = NetVolumeService.combine([[t: 100], [t: 50], [t: 30]], signs: [1, 1, -1])
-        XCTAssertEqual(net[t], 120); XCTAssertEqual(gross[t], 180)
-        // Four venues move the same; one reports 1000× the volume on the same range: dropped.
-        let data: [String: [Date: (dv: Double, range: Double)]] = [
-            "A": [t: (100, 0.02)], "B": [t: (120, 0.021)], "C": [t: (90, 0.019)], "D": [t: (110, 0.02)], "W": [t: (100_000, 0.02)],
-        ]
-        let (sum, dropped) = NetVolumeService.filtered(data, dropOutliers: true)
-        XCTAssertEqual(sum[t], 420); XCTAssertEqual(dropped["W"], 1)
-        XCTAssertEqual(NetVolumeService.filtered(data, dropOutliers: false).0[t], 100_420)
-    }
-
     func testIntradayContinuesTheDailySeries() {
         // Daily: three days as above. Intraday: two hourly bars on day 3 only; it starts from day 2's holdings.
         let daily = PortfolioEngine.build(portfolio(.never), input, interval: .d1)

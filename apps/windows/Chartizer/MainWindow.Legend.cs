@@ -42,15 +42,19 @@ public sealed partial class MainWindow
     private void ShowLegend()
     {
         string json;
-        lock (chartLock)
-        {
-            Legend.Text = Native.Legend(chart);
-            json = Native.Command(chart, "{\"cmd\":\"legendRows\"}");
-        }
+        lock (chartLock) json = Native.Command(chart, "{\"cmd\":\"legendRows\"}");
         // The crosshair moves this many times a second: the rows are rebuilt only when they read differently.
         if (json == shownLegendRows) return;
         shownLegendRows = json;
         var v = JsonNode.Parse(json);
+        Legend.Inlines.Clear();
+        foreach (var r in v?["head"]?["runs"] as JsonArray ?? new JsonArray())
+        {
+            var run = new Run { Text = (Legend.Inlines.Count > 0 ? "  " : "") + ((string?)r?[0] ?? "") };
+            if ((string?)r?[1] is { } c) run.Foreground = new SolidColorBrush(ParseColor(c));
+            else if ((bool?)r?[2] == true) run.Foreground = Secondary;
+            Legend.Inlines.Add(run);
+        }
         var rows = v?["rows"] as JsonArray ?? new JsonArray();
         var folded = LegendFolded && rows.Count > 0;
         var lines = folded ? new List<JsonNode?>() : rows.ToList();

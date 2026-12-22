@@ -1,12 +1,14 @@
 import Foundation
 import ChartizerFFI
+@testable import Chartizer
 
 /// The chart's E / D bubbles along the bottom of the price plot: their colors and rows (events.rs). Bubbles that
 /// would overlap (same bar, or bars a few pixels apart at this zoom) stack upwards, each still centered on its own bar.
 enum EventMarkers {
+    enum Kind: Equatable { case earnings, upcoming, dividend }
     struct Item {
         let x: Double
-        let kind: EventDetailView.Kind
+        let kind: EventMarkers.Kind
         let value: Double?
         let estimate: Double?
         let time: Date

@@ -26,15 +26,9 @@ pub struct MirrorView {
 }
 
 impl Session {
-    /// New bars for the chart (`compare`: a compare symbol's instead, or `fine:<interval>` finer bars for the volume
-    /// profiles). The view stays where the Swift chart has it.
+    /// New bars for the chart (`compare`: a compare symbol's instead). The view stays where the Swift chart has it.
     pub fn mirror_bars(&mut self, bars: Vec<Bar>, compare: Option<&str>) {
         match compare {
-            Some(name) if name.starts_with("fine:") => {
-                if let Some(iv) = Interval::from_name(&name[5..]) {
-                    self.fine_bars.insert(iv, bars);
-                }
-            }
             Some(sym) => {
                 self.compare_bars.insert(sym.to_string(), bars);
             }
@@ -49,7 +43,7 @@ impl Session {
     /// What the Swift chart shows, in the Mac's shapes (the keys present): `symbol`, `interval`, `prefs` (prefs.json),
     /// `settings` (settings.json's studies, movingAverages, drawings, compareSymbols, scale switches), `theme` (the
     /// ChartTheme drawn with), `style` (ChartStyle), `hidden` and `layers` (the Store's), `events` ([[kind, unix time, value, estimate]]), `nextEarnings`,
-/// `quarterly` ([[end, is estimate, eps, consensus]]), `fine` (the intervals of the finer bars it has),
+/// `quarterly` ([[end, is estimate, eps, consensus]]),
 /// `priceScale` (the saved stretch and shift of a fixed price range, or null), `selectedSeries` (its key, or null),
 /// `selectedDrawing` (its id, or null), `zone` / `secondZone` (zone ids the times are labelled in), `clock12`,
 /// `activeTool` / `pending` (placing a drawing), `magnetActive` (the setting or ⌘ held), `accent` ([r, g, b, a]) and
@@ -64,12 +58,6 @@ impl Session {
             self.chart.interval = i;
             self.compare_interval = Some(i);
         }
-        // The finer bars for the volume profiles are the Swift chart's (`fine:<interval>` bars): the ones it has.
-        if let Some(a) = v["fine"].as_array() {
-            let keep: Vec<Interval> = a.iter().filter_map(|x| x.as_str().and_then(Interval::from_name)).collect();
-            self.fine_bars.retain(|k, _| keep.contains(k));
-        }
-        self.extras_for = self.extras_key();
         if v["prefs"].is_object() {
             self.prefs.apply(&v["prefs"]);
             self.chart.tz = crate::timezones::zone(&self.prefs.time_zone, &self.symbol);

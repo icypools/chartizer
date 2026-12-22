@@ -190,14 +190,7 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
         paint::paint(cr, &ops);
         // The other charts' legends (the active one's is the label over the area).
         if i != active {
-            cr.select_font_face("Inter", cairo::FontSlant::Normal, cairo::FontWeight::Normal);
-            cr.set_font_size(12.0);
-            let c = if dark { 0.85 } else { 0.15 };
-            cr.set_source_rgba(c, c, c, 1.0);
-            // Within its own chart, left of the price axis (ellipsized), and clear of the drawing tools.
-            let x = chartizer_core::legend::inset(tools, f.0, 10.0, f.1 + 8.0, 16.0);
-            cr.move_to(x, 20.0);
-            let _ = cr.show_text(&fit_text(cr, &s.legend(), f.2 - x - chartizer_core::chart::AXIS_WIDTH));
+            crate::legend::paint_lines(cr, s, f, tools, dark);
             source_tag(cr, s, f, dark);
         }
         let _ = cr.restore();

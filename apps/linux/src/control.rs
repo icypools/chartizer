@@ -775,7 +775,8 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                     st.grid.frames.get(st.grid.active).filter(|_| st.grid.frames.len() > 1).map(|f| (f.0, f.1)).unwrap_or((0.0, 0.0))
                 };
                 let sp = &pick["spot"];
-                let pop = crate::events::card(ui, sp, fx + sp["x"].as_f64().unwrap_or(0.0), fy + sp["y"].as_f64().unwrap_or(0.0));
+                let symbol = state.borrow().s.symbol.clone();
+                let pop = crate::events::card(ui, &symbol, sp, fx + sp["x"].as_f64().unwrap_or(0.0), fy + sp["y"].as_f64().unwrap_or(0.0));
                 EVENT_CARD.with(|c| *c.borrow_mut() = Some(pop.downgrade()));
             }
             // None meant: the core says why and which bubbles are in view.

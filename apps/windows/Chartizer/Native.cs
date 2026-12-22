@@ -24,7 +24,6 @@ internal static partial class Native
     [LibraryImport(Lib)] internal static partial void cz_chart_zoom(IntPtr h, double factor);
     [LibraryImport(Lib)] internal static partial void cz_chart_reset_view(IntPtr h);
     [LibraryImport(Lib)] internal static partial void cz_chart_hover(IntPtr h, double x, double y);
-    [LibraryImport(Lib)] private static partial IntPtr cz_chart_legend(IntPtr h);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_chart_command(IntPtr h, string json);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_symbol(IntPtr h);
     [LibraryImport(Lib)] private static partial IntPtr cz_chart_interval(IntPtr h);
@@ -49,7 +48,6 @@ internal static partial class Native
     internal static bool EventsWait(IntPtr h) => cz_chart_events_wait(h) != 0;
     /// <summary>Shows them (under the chart's lock); true when the chart changed.</summary>
     internal static bool EventsApply(IntPtr h) => cz_chart_events_apply(h) != 0;
-    internal static string Legend(IntPtr h) => Take(cz_chart_legend(h)) ?? "";
     /// <summary>A JSON command for the chart (Session::command in the core); returns its JSON answer.</summary>
     internal static string Command(IntPtr h, string json) => Take(cz_chart_command(h, json)) ?? "null";
     internal static string Symbol(IntPtr h) => Take(cz_chart_symbol(h)) ?? "";

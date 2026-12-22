@@ -54,7 +54,7 @@ public sealed partial class MainWindow
             ?? new() { new(0, 0, w, h) };
     }
 
-    /// <summary>The other cells' legend line (made once): one line, cut with an ellipsis at its chart's price axis.</summary>
+    /// <summary>The other cells' legend lines (made once): each one line, cut with an ellipsis at its chart's price axis.</summary>
     private static readonly CanvasTextFormat CellLegendFormat = new()
     {
         FontFamily = "Segoe UI Variable Text", FontSize = 12, WordWrapping = CanvasWordWrapping.NoWrap,
@@ -72,10 +72,35 @@ public sealed partial class MainWindow
     /// (the core's rule).</summary>
     private double LegendLeft(Windows.Foundation.Rect f, double top, double height, double inset = 12)
     {
-        // The tools sit vertically centred at the area's left edge.
+        return (double?)Cmd(new { cmd = "legendInset", tools = ToolsBox(), x = f.X, @base = inset, top, height })?["left"] ?? inset;
+    }
+
+    /// <summary>The drawing tools' box in the chart area (vertically centred at its left edge), if they show.</summary>
+    private object? ToolsBox()
+    {
         var (w, h) = (toolRailHost?.ActualWidth ?? 0, toolRailHost?.ActualHeight ?? 0);
-        object? tools = w > 0 ? new { x = toolRailHost!.Margin.Left, y = (ChartGrid.ActualHeight - h) / 2, w, h } : null;
-        return (double?)Cmd(new { cmd = "legendInset", tools, x = f.X, @base = inset, top, height })?["left"] ?? inset;
+        return w > 0 ? new { x = toolRailHost!.Margin.Left, y = (ChartGrid.ActualHeight - h) / 2, w, h } : null;
+    }
+
+    /// <summary>Another chart's legend (the core's legendLines), each line cut with an ellipsis at the price axis.</summary>
+    private void DrawCellLegend(CanvasDrawingSession ds, IntPtr cell, Windows.Foundation.Rect f)
+    {
+        JsonNode? v;
+        lock (chartLock) v = CommandOn(cell, new { cmd = "legendLines", x = f.X, y = f.Y, tools = ToolsBox(), folded = LegendFolded });
+        var plain = IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray;
+        foreach (var l in v?["lines"] as JsonArray ?? new JsonArray())
+        {
+            var runs = (l?["runs"] as JsonArray ?? new JsonArray()).ToList();
+            var texts = runs.Select((r, k) => (k > 0 ? "  " : "") + ((string?)r?[0] ?? "")).ToList();
+            using var line = new CanvasTextLayout(ds, string.Concat(texts), CellLegendFormat, (float)(double)l!["width"]!, 20);
+            for (int k = 0, at = 0; k < runs.Count; at += texts[k++].Length)
+            {
+                var c = (string?)runs[k]?[1] is { } hex ? ParseColor(hex) : plain;
+                if ((bool?)runs[k]?[2] == true) c.A = (byte)((string?)runs[k]?[1] is null ? 160 : 90);
+                if (texts[k].Length > 0) line.SetColor(at, texts[k].Length, c);
+            }
+            ds.DrawTextLayout(line, (float)(double)l["x"]!, (float)((double)l["y"]! - 8), plain);
+        }
     }
 
     /// <summary>The active chart's place in the chart area.</summary>
@@ -115,12 +140,7 @@ public sealed partial class MainWindow
                 ChartPainter.Paint(ds, sender, cellOps.GetValueOrDefault(cells[i], "[]"));
                 if (i != active && cells.Count > 1)
                 {
-                    string legend;
-                    lock (chartLock) legend = Native.Legend(cells[i]);
-                    // Within its own chart: left of the price axis (ellipsized), clear of the drawing strip.
-                    var lx = LegendLeft(f, f.Y + 8, 20);
-                    var lw = Math.Max(0, f.Width - lx - AxisWidth);
-                    if (lw > 20) ds.DrawText(legend, (float)lx, 8, (float)lw, 20, IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray, CellLegendFormat);
+                    DrawCellLegend(ds, cells[i], f);
                     string sym;
                     lock (chartLock) sym = Native.Symbol(cells[i]);
                     DrawCellSource(ds, sym, f, cellSourceBottom.GetValueOrDefault(cells[i], 46));

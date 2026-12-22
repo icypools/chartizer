@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import ChartizerFFI
+@testable import Chartizer
 
 /// Compare lines and event markers on the chart's bars (ChartView): a compare series lined up with the main bars, a
 /// compare line's scaling in a frame (its percent-mode base, its last-value tag), and which bar each event marks. The

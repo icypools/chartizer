@@ -158,114 +158,41 @@ func utcDay(_ d: Date) -> String {
 }
 
 struct EventDetailView: View {
-    enum Kind: Equatable { case earnings, upcoming, dividend }
-    let kind: Kind
-    let date: Date
+    /// The bubble (events.rs Spot::to_json).
+    let spot: [String: Any]
     let symbol: String
-    var amount: Double?            // dividend per share
-    var accent: Color = .primary   // the title, in the color of the chart's bubble
-    @StateVar private var fin: Financials?
-    @StateVar private var loading = true
-
-    private let green = Color(hex: "#089981"), red = Color(hex: "#F23645")
+    /// The card's words and numbers (fin_view.rs event_card): what is known at once, then with the financials loaded.
+    @StateVar private var card: [String: Any] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            switch kind {
-            case .dividend: dividend
-            case .earnings: earnings
-            case .upcoming: upcoming
+            HStack(alignment: .firstTextBaseline) {
+                Text(card["title"] as? String ?? "").font(.headline).foregroundStyle(Color(hex: spot["color"] as? String ?? "#787B86"))
+                if let side = card["side"] as? String { Text(side).font(.headline).foregroundStyle(.secondary) }
             }
+            if let sub = card["subtitle"] as? String { Text(sub).font(.caption).foregroundStyle(.secondary) }
+            ForEach(Array(ChartView.rows(card["sections"]).enumerated()), id: \.offset) { _, s in
+                Divider()
+                if let h = s["heading"] as? String { Text(h).font(.subheadline.weight(.semibold)) }
+                ForEach(Array((s["rows"] as? [[Any]] ?? []).enumerated()), id: \.offset) { _, r in
+                    HStack {
+                        Text(r.first as? String ?? "").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(r.count > 1 ? r[1] as? String ?? "" : "").monospacedDigit()
+                            .foregroundStyle((r.last as? String).flatMap { r.count > 2 ? Color(hex: $0) : nil } ?? .primary)
+                    }
+                }
+            }
+            if card["loading"] as? Bool == true { ProgressView().controlSize(.small) }
+            ForEach(card["notes"] as? [String] ?? [], id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
         }
         .font(.system(size: 12))
         .padding(12)
         .frame(width: 270, alignment: .leading)
+        .onAppear { card = RustCore.call("eventDetail", ["spot": spot, "symbol": symbol]) ?? [:] }
         .task {
-            fin = try? await FinancialsProvider.shared.load(symbol)
-            loading = false
+            if let c = await RustData.reply("eventDetail", ["spot": spot, "symbol": symbol, "load": true]) { card = c }
         }
-    }
-
-    private func day(_ d: Date) -> String { d.formatted(date: .abbreviated, time: .omitted) }
-    private func money(_ v: Double?) -> String { v.map { String(format: "%.2f", $0) } ?? "n/a" }
-    private func big(_ v: Double?) -> String { v.map { compact($0) } ?? "n/a" }
-
-    private func row(_ title: String, _ value: String, color: Color = .primary) -> some View {
-        HStack { Text(title).foregroundStyle(.secondary); Spacer(); Text(value).monospacedDigit().foregroundStyle(color) }
-    }
-
-    private func surprise(_ a: Double?, _ e: Double?, money: Bool) -> some View {
-        Group {
-            if let a, let e, e != 0 {
-                let d = a - e, pctv = d / abs(e) * 100
-                row("Surprise", (money ? String(format: "%+.2f", d) : (d >= 0 ? "+" : "−") + compact(abs(d)))
-                    + String(format: " (%+.1f%%)", pctv), color: d >= 0 ? green : red)
-            }
-        }
-    }
-
-    @ViewBuilder private var earnings: some View {
-        let p = fin?.quarter(reportedOn: date)
-        HStack(alignment: .firstTextBaseline) {
-            Text("Earnings").font(.headline).foregroundStyle(accent)
-            if let p { Text(quarterLabel(p.end)).font(.headline).foregroundStyle(.secondary) }
-        }
-        Text("Reported \(day(date))" + (p.map { " · period ending \(utcDay($0.end))" } ?? "")).font(.caption).foregroundStyle(.secondary)
-        if loading { ProgressView().controlSize(.small) }
-        else if let p {
-            Divider()
-            Text("EPS").font(.subheadline.weight(.semibold))
-            row("Reported", money(p.eps))
-            row("Estimate", money(p.epsEst?.avg))
-            surprise(p.eps, p.epsEst?.avg, money: true)
-            Divider()
-            Text("Revenue").font(.subheadline.weight(.semibold))
-            row("Reported", big(p.revenue))
-            row("Estimate", big(p.revEst?.avg))
-            surprise(p.revenue, p.revEst?.avg, money: false)
-            if p.revenueFromRelease {
-                Text("Revenue from the earnings release; the quarterly filing isn't out yet.").font(.caption2).foregroundStyle(.secondary)
-            }
-            if p.epsEst == nil || p.revEst == nil {
-                Text("Free sources only keep estimates for recent quarters.").font(.caption2).foregroundStyle(.secondary)
-            }
-        } else {
-            Text("No reported figures for this quarter in Yahoo's free data.").foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder private var upcoming: some View {
-        Text("Next earnings").font(.headline).foregroundStyle(accent)
-        Text(day(fin?.nextEarnings ?? date) + ((fin?.nextEarningsIsEstimate ?? false) ? " (estimated date)" : ""))
-            .foregroundStyle(.secondary)
-        if loading { ProgressView().controlSize(.small) }
-        else if let p = fin?.upcomingQuarter() {
-            Text(quarterLabel(p.end)).font(.caption).foregroundStyle(.secondary)
-            Divider()
-            Text("EPS Estimate").font(.subheadline.weight(.semibold))
-            estimate(p.epsEst, fmt: money)
-            Divider()
-            Text("Revenue estimate").font(.subheadline.weight(.semibold))
-            estimate(p.revEst, fmt: big)
-        }
-    }
-
-    @ViewBuilder private func estimate(_ e: Estimate?, fmt: (Double?) -> String) -> some View {
-        row("Average", fmt(e?.avg))
-        row("Low – High", e?.low != nil || e?.high != nil ? "\(fmt(e?.low)) – \(fmt(e?.high))" : "n/a")
-        row("Analysts", e?.count.map(String.init) ?? "n/a")
-    }
-
-    @ViewBuilder private var dividend: some View {
-        Text(date > Date() ? "Upcoming dividend" : "Dividend").font(.headline).foregroundStyle(accent)
-        Divider()
-        row("Ex-Dividend Date", day(date))
-        row("Amount per Share", amount.map { String(format: "%.4g", $0) } ?? "n/a")
-        if let ex = fin?.exDividendDate, abs(ex.timeIntervalSince(date)) < 4 * 86400, let pay = fin?.dividendPayDate {
-            row("Payment Date", utcDay(pay))
-        }
-        if let y = fin?.dividendYield { row("Current Yield", String(format: "%.2f%%", y * 100)) }
-        if let r = fin?.dividendRate { row("Annual Rate", String(format: "%.2f", r)) }
     }
 }
 

@@ -442,39 +442,16 @@ final class GoldenExportTests: XCTestCase {
                       "start_value": Self.f(p.startValue), "problems": p.problems, "cash_weight": Self.f(p.cashWeight)] }
         let majors = ["GBp", "GBX", "ZAc", "ZAX", "ILA", "usd", "EUR", "gbp"].map { r -> [String: Any] in let (c, k) = Currencies.major(r); return ["raw": r, "cur": c, "scale": Self.f(k)] }
 
-        // Net volume.
-        func m(_ d: [Date: Double]) -> [[String]] { d.sorted { $0.key < $1.key }.map { [Self.f($0.key.timeIntervalSince1970), Self.f($0.value)] } }
-        let legA = Dictionary(inputs["a"]!.map { (ExpressionProvider.bucket($0.time, .d1), NetVolumeService.dollars($0)) }, uniquingKeysWith: { _, x in x })
-        let legC = Dictionary(inputs["c"]!.map { (ExpressionProvider.bucket($0.time, .d1), NetVolumeService.dollars($0)) }, uniquingKeysWith: { _, x in x })
-        let (net, gross) = NetVolumeService.combine([legA, legC], signs: [1, -1])
-        let converted = NetVolumeService.convert(legC, fx: Array(inputs["fx"]!.dropFirst(30)), interval: .d1)
-        var rs: UInt64 = 99
-        func r() -> Double { rs = rs &* 6364136223846793005 &+ 1442695040888963407; return Double(rs >> 11) / Double(1 << 53) }
-        var venues: [String: [Date: (dv: Double, range: Double)]] = [:]
-        for (vi, v) in ["Coinbase", "Kraken", "Binance", "OKX", "Hyperliquid", "Bitstamp"].enumerated() {
-            var mm: [Date: (dv: Double, range: Double)] = [:]
-            for i in 0..<200 where (i + vi) % 11 != 0 {
-                let t = Date(timeIntervalSince1970: 1_710_000_000 + Double(i) * 3600)
-                var dv = 1e6 * (0.5 + r()) * Double(vi + 1)
-                if v == "Binance" && i % 5 == 0 { dv *= 400 }
-                if v == "OKX" && i % 17 == 0 { dv = 0 }
-                mm[t] = (dv, 0.002 + r() * 0.01 + (i % 23 == 0 ? -0.05 : 0))
-            }
-            venues[v] = mm
-        }
-        func venueSum(_ drop: Bool) -> [String: Any] {
-            let (sum, dropped) = NetVolumeService.filtered(venues, dropOutliers: drop)
-            return ["sum": m(sum), "dropped": dropped]
-        }
-        let medians = [[], [3.0], [1, 2], [5, 1, 3], [4, 1, 3, 2], [2, 2, 2, 9]].map { ["x": Self.j($0), "m": Self.f(NetVolumeService.median($0))] as [String: Any] }
+        // Net volume is the core's alone now: its goldens stay as recorded.
+        let kept = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../core/chartizer-core/tests/golden/portfolio.json"))) as? [String: Any]
         try write("portfolio.json", [
             "inputs": inputs.mapValues { Self.j($0) },
             "dividends": divs.map { ["t": Self.f($0.time.timeIntervalSince1970), "kind": $0.kind == .dividend ? "dividend" : "earnings", "value": Self.o($0.value)] as [String: Any] },
             "cases": cases, "hourly": ["daily": Self.j(daily), "h1": Self.j(hourly)], "names": names, "problems": problemCases, "majors": majors,
             "periods": [1_704_067_199.0, 1_704_067_200, 1_711_929_600, 1_719_791_999, 1_735_707_600].map { t in
                 ["t": Self.f(t), "p": Rebalance.allCases.map { Self.period(Date(timeIntervalSince1970: t), $0) }] as [String: Any] },
-            "net_volume": ["net": m(net), "gross": m(gross), "converted": m(converted), "venues": venues.mapValues { mm in mm.sorted { $0.key < $1.key }.map { [Self.f($0.key.timeIntervalSince1970), Self.f($0.value.dv), Self.f($0.value.range)] } },
-                           "filtered": venueSum(true), "unfiltered": venueSum(false), "medians": medians],
+            "net_volume": kept?["net_volume"] ?? NSNull(),
         ])
     }
 

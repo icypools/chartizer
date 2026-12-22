@@ -409,7 +409,7 @@ fn edits_from_the_window() {
     let d = ov::Desk::of(&c, NOW);
     let atm = c.atm_strike().unwrap();
     let mut s = d.base.clone();
-    let mut go = |s: &mut chartizer_core::options::OptionStrategy, e: serde_json::Value| ov::edit(s, &e, &d);
+    let go = |s: &mut chartizer_core::options::OptionStrategy, e: serde_json::Value| ov::edit(s, &e, &d);
     go(&mut s, json!({"op": "quote", "kind": "C", "strike": atm, "quantity": 1}));
     assert_eq!((s.legs[0].quantity, s.legs[0].price), (1, c.call(atm).unwrap().ask.unwrap()));
     // The bid of the same contract takes it away again.

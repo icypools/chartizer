@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import ChartizerFFI
+@testable import Chartizer
 
 /// The chart's frame mapping and the legend's numbers (ChartView). The axes and crosshair are the core's draw list
 /// (core/chartizer-core/src/axis.rs); the tests call them through `cz_chart_axes` (ChartWrappers.swift).

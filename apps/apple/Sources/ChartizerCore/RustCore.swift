@@ -195,7 +195,7 @@ enum RustCore {
         return all
     }
 
-    /// The outputs in a `cz_studies` handle (`cz_studies`, `cz_mirror_studies`): nil for a study it has none for; nil
+    /// The outputs in a `cz_studies` handle (`cz_studies`): nil for a study it has none for; nil
     /// in all when the handle doesn't hold `count` of them or can't be read.
     static func studyOutputs(_ h: OpaquePointer, count: Int) -> [StudyOutput?]? {
         guard let m = cz_studies_meta(h),

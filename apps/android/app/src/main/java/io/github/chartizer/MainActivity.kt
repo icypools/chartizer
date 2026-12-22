@@ -76,7 +76,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var lastFrames: List<FloatArray> = emptyList()
     val lock = Mutex()
     var version by mutableIntStateOf(0)
-    var legend by mutableStateOf("")
     var error by mutableStateOf<String?>(null)
     var loading by mutableStateOf(false)
     /** Follows the system; applied on every draw so a change during a load isn't lost. */
@@ -190,7 +189,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     fun refresh() {
         if (!lock.tryLock()) return
         try {
-            legend = Core.take(Core.lib.cz_chart_legend(handle)) ?: ""
             Core.take(Core.lib.cz_chart_command(handle, """{"cmd":"scale"}"""))?.let { s -> if (s != scale.toString()) runCatching { JSONObject(s) }.getOrNull()?.let { scale = it } }
         } finally { lock.unlock() }
         version++
@@ -553,8 +551,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
     var compareDialog by remember { mutableStateOf(popup == "compare") }
     var eventCard by remember { mutableStateOf<JSONObject?>(null) }
     // Debug hooks: demo (or the events extra) generated events; events=card the latest earnings card.
-    LaunchedEffect(model.legend.isNotEmpty()) {
-        if (model.legend.isEmpty() || (!demo && eventsHook == null)) return@LaunchedEffect
+    LaunchedEffect(model.version > 0) {
+        if (model.version <= 0 || (!demo && eventsHook == null)) return@LaunchedEffect
         Ci.delay(500)
         model.cmd("demoEvents")
         model.refresh()
@@ -685,12 +683,10 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             // % log invert ETH auto (ScaleControls).
             ScaleChips(model, demo)
         }
-        Text(model.legend, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
         // In a grid each chart draws its source (drawCellSource): the active one's, with its menu, under the legend.
         if (model.cells.size > 1) SourceLabel(model, demo, Modifier.padding(horizontal = 12.dp))
         if (compareDialog) CompareDialog(model, demo) { compareDialog = false }
-        eventCard?.let { EventCard(it) { eventCard = null } }
+        eventCard?.let { EventCard(it, remember(it) { Core.take(Core.lib.cz_chart_symbol(model.handle)) ?: "" }, demo) { eventCard = null } }
         val cellSources = rememberCellSources(model)
         Box(Modifier.fillMaxSize().padding(horizontal = 8.dp).padding(bottom = 8.dp)) {
             Surface(shape = MaterialTheme.shapes.large, tonalElevation = 1.dp, modifier = Modifier.fillMaxSize()) {
@@ -753,13 +749,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                                 nc.translate(f[0] * density, f[1] * density)
                                 nc.clipRect(0f, 0f, f[2] * density, f[3] * density)
                                 ChartPainter.paint(nc, json, density)
-                                if (i != model.active) {
-                                    val legend = Core.take(Core.lib.cz_chart_legend(hd)) ?: ""
-                                    nc.drawText(legend.substringBefore("    "), 8 * density, 16 * density, android.graphics.Paint().apply {
-                                        textSize = 11 * density; isAntiAlias = true
-                                        color = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
-                                    })
-                                }
+                                if (i != model.active) drawCellLegend(nc, model, hd, f, density)
                                 // A grid: every chart its own source label (a single chart has SourceLabel below).
                                 if (model.cells.size > 1) {
                                     val sym = Core.take(Core.lib.cz_chart_symbol(hd)) ?: ""

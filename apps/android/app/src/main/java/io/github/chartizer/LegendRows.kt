@@ -49,6 +49,30 @@ private fun ChartModel.setLegendFolded(on: Boolean) {
 
 private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
+/** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
+ * ellipsis at the price axis. */
+fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.sun.jna.Pointer, f: FloatArray, density: Float) {
+    val folded = model.prefsFileMap().optBoolean(FOLDED)
+    val v = commandOn(chart, JSONObject().put("cmd", "legendLines").put("x", f[0].toDouble()).put("y", f[1].toDouble()).put("folded", folded)) ?: return
+    val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
+    val plain = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
+    for (l in v.optJSONArray("lines").objects()) {
+        var x = l.optDouble("x").toFloat() * density
+        val end = x + l.optDouble("width").toFloat() * density
+        val runs = l.getJSONArray("runs")
+        for (i in 0 until runs.length()) {
+            val r = runs.getJSONArray(i)
+            val text = r.optString(0)
+            paint.color = if (r.isNull(1)) plain else android.graphics.Color.parseColor(r.optString(1))
+            if (r.optBoolean(2)) paint.alpha = if (r.isNull(1)) 160 else 90
+            val cut = android.text.TextUtils.ellipsize(text, paint, end - x, android.text.TextUtils.TruncateAt.END).toString()
+            nc.drawText(cut, x, (l.optDouble("y").toFloat() + 4) * density, paint)
+            if (cut != text) break
+            x += paint.measureText(text) + 6 * density
+        }
+    }
+}
+
 /** The rows over the chart area; `onSettings` opens a row's settings by its key ("st:<id>", "ma"). */
 @Composable
 fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
@@ -67,7 +91,16 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     val most = Modifier.widthIn(max = ((f?.get(2) ?: 400f) - 90f).coerceAtLeast(60f).dp)
     val rows = v.optJSONArray("rows").objects()
     val folded = foldedSetting && rows.isNotEmpty()
-    Column(Modifier.padding(start = (x + 4).dp, top = (y + plotTop.toFloat() + (if (f != null) 20f else 2f)).dp)) {
+    Column(Modifier.padding(start = (x + 4).dp, top = (y + plotTop.toFloat() + 2f).dp)) {
+        // The first line: the prices of the bar (the symbol and timeframe too where there is room).
+        val head = v.optJSONObject("head")?.optJSONArray("runs") ?: JSONArray()
+        Text(buildAnnotatedString {
+            for (i in 0 until head.length()) {
+                val r = head.getJSONArray(i)
+                val c = if (!r.isNull(1)) hexColor(r.optString(1)) else if (r.optBoolean(2)) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
+                withStyle(SpanStyle(color = c)) { append((if (i > 0) "  " else "") + r.optString(0)) }
+            }
+        }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = most.padding(horizontal = 4.dp, vertical = 2.dp))
         if (!folded) for (r in rows) LegendRow(model, r, most, onSettings)
         if (rows.isNotEmpty()) {
             val fold = v.optJSONObject("fold") ?: JSONObject()

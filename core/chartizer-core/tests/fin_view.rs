@@ -186,3 +186,24 @@ fn axis_labels_never_run_into_each_other() {
     assert_eq!(chartizer_core::fin_view::label_step(labels.into_iter(), 31.0), 2);
     assert_eq!(chartizer_core::fin_view::label_step(labels.into_iter(), 12.0), 3);
 }
+
+/// The D / E cards: what the bubble knows while the financials load, then the quarter's numbers.
+#[test]
+fn event_cards() {
+    use chartizer_core::fin_view::{demo, event_card};
+    let f = demo(1.797e9);
+    let q = f.quarterly.iter().rev().find(|p| !p.is_estimate).unwrap();
+    let spot = serde_json::json!({"kind": "earnings", "time": q.end + 30.0 * 86_400.0, "value": 1.2, "estimate": 1.0, "color": "#089981"});
+    let c = event_card(&spot, None, true);
+    assert_eq!((c["title"].as_str(), c["loading"].as_bool()), (Some("Earnings"), Some(true)));
+    assert_eq!(c["sections"][0]["rows"][2], serde_json::json!(["Surprise", "+0.20 (+20.0%)", "#089981"]));
+    let c = event_card(&spot, Some(&f), false);
+    assert_eq!(c["sections"][1]["heading"], "Revenue");
+    assert!(c["side"].as_str().unwrap().starts_with('Q'));
+    let c = event_card(&serde_json::json!({"kind": "upcoming", "time": 1.8e9}), Some(&f), false);
+    assert_eq!((c["title"].as_str(), c["sections"][0]["heading"].as_str()), (Some("Next Earnings"), Some("EPS Estimate")));
+    let c = event_card(&serde_json::json!({"kind": "dividend", "time": 1.79e9, "value": 0.25}), None, false);
+    assert_eq!(c["sections"][0]["rows"][1][1], "0.25");
+    let c = event_card(&serde_json::json!({"kind": "earnings", "time": 1.0}), None, false);
+    assert_eq!(c["notes"].as_array().unwrap().len(), 1);
+}

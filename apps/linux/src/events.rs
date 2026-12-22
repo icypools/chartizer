@@ -3,7 +3,6 @@
 
 use crate::{env, grid, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::format::fmt;
 use gtk::{gdk, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -46,86 +45,28 @@ pub fn click(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64) -> bool {
     if spot.is_null() {
         return false;
     }
-    card(ui, &spot, x + spot["x"].as_f64().unwrap_or(lx) - lx, y + spot["y"].as_f64().unwrap_or(ly) - ly);
+    let symbol = state.borrow().s.symbol.clone();
+    card(ui, &symbol, &spot, x + spot["x"].as_f64().unwrap_or(lx) - lx, y + spot["y"].as_f64().unwrap_or(ly) - ly);
     true
 }
 
-/// The event's card, pointing at its bubble: what it is, when, and its numbers.
-pub fn card(ui: &Rc<Ui>, spot: &Value, x: f64, y: f64) -> gtk::Popover {
+/// The event's card, pointing at its bubble: the core's words and numbers (fin_view.rs event_card), what is known at
+/// once, then with the company's financials loaded.
+pub fn card(ui: &Rc<Ui>, symbol: &str, spot: &Value, x: f64, y: f64) -> gtk::Popover {
     let pop = gtk::Popover::new();
     pop.set_parent(&ui.area);
     pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32 - 8, y as i32 - 8, 16, 16)));
     pop.set_position(gtk::PositionType::Top);
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    b.set_margin_top(8);
-    b.set_margin_bottom(8);
-    b.set_margin_start(10);
-    b.set_margin_end(10);
-    b.set_width_request(240);
-    let color = spot["color"].as_str().unwrap_or("#787B86");
-    let kind = spot["kind"].as_str().unwrap_or("");
-    let date = spot["date"].as_str().unwrap_or("");
-    let title = match kind {
-        "dividend" if spot["ahead"].as_bool() == Some(true) => "Upcoming dividend",
-        "dividend" => "Dividend",
-        "upcoming" => "Next earnings",
-        _ => "Earnings",
-    };
-    let t = gtk::Label::new(None);
-    t.set_markup(&format!("<span size='large' weight='bold' foreground='{color}'>{title}</span>"));
-    t.set_halign(gtk::Align::Start);
-    b.append(&t);
-    let sub = gtk::Label::new(Some(&match kind {
-        "dividend" => format!("Ex-dividend {date}"),
-        "upcoming" => format!("Expected {date}"),
-        _ => format!("Reported {date}"),
-    }));
-    sub.add_css_class("dim-label");
-    sub.add_css_class("caption");
-    sub.set_halign(gtk::Align::Start);
-    b.append(&sub);
-    let rows = gtk::Grid::new();
-    rows.set_column_spacing(16);
-    rows.set_row_spacing(4);
-    let mut n = 0;
-    let mut row = |name: &str, value: String, markup_color: Option<&str>| {
-        let l = gtk::Label::new(Some(name));
-        l.add_css_class("dim-label");
-        l.set_halign(gtk::Align::Start);
-        l.set_hexpand(true);
-        let v = gtk::Label::new(None);
-        match markup_color {
-            Some(c) => v.set_markup(&format!("<span foreground='{c}'>{}</span>", glib::markup_escape_text(&value))),
-            None => v.set_text(&value),
+    let ask = json!({"fn": "eventDetail", "symbol": symbol, "spot": spot, "demo": env("CHARTIZER_DEMO").is_some()});
+    pop.set_child(Some(&card_body(&chartizer_ffi::call(&ask))));
+    let weak = pop.downgrade();
+    glib::spawn_future_local(async move {
+        let mut ask = ask;
+        ask["load"] = json!(true);
+        if let (Ok(v), Some(pop)) = (crate::ci::blocking(move || chartizer_ffi::call(&ask)).await, weak.upgrade()) {
+            pop.set_child(Some(&card_body(&v)));
         }
-        v.add_css_class("numeric");
-        v.set_halign(gtk::Align::End);
-        rows.attach(&l, 0, n, 1, 1);
-        rows.attach(&v, 1, n, 1, 1);
-        n += 1;
-    };
-    let value = spot["value"].as_f64();
-    let est = spot["estimate"].as_f64();
-    match kind {
-        "dividend" => row("Amount per Share", value.map(|v| format!("{v:.4}").trim_end_matches('0').trim_end_matches('.').to_string()).unwrap_or("n/a".into()), None),
-        "upcoming" => {}
-        _ => {
-            row("EPS Reported", value.map(fmt).unwrap_or("n/a".into()), None);
-            row("EPS Estimate", est.map(fmt).unwrap_or("n/a".into()), None);
-            if let (Some(a), Some(e)) = (value, est) {
-                if e != 0.0 {
-                    let d = a - e;
-                    let c = if d >= 0.0 { "#089981" } else { "#F23645" };
-                    row("Surprise", format!("{d:+.2} ({:+.1}%)", d / e.abs() * 100.0), Some(c));
-                }
-            }
-        }
-    }
-    if n > 0 {
-        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        b.append(&rows);
-    }
-    pop.set_child(Some(&b));
+    });
     pop.connect_closed(|p| {
         let p = p.clone();
         glib::idle_add_local_once(move || p.unparent());
@@ -136,6 +77,43 @@ pub fn card(ui: &Rc<Ui>, spot: &Value, x: f64, y: f64) -> gtk::Popover {
     pop
 }
 
+fn card_body(v: &Value) -> gtk::Box {
+    let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(8).margin_bottom(8).margin_start(10).margin_end(10).width_request(260).build();
+    let text = |t: &str, css: &[&str]| gtk::Label::builder().label(t).css_classes(css.to_vec()).halign(gtk::Align::Start).xalign(0.0).wrap(true).max_width_chars(38).build();
+    let esc = |t: &str| glib::markup_escape_text(t).to_string();
+    let title = text("", &[]);
+    let side = v["side"].as_str().map(|s| format!("  <span size='large' weight='bold' alpha='60%'>{}</span>", esc(s))).unwrap_or_default();
+    title.set_markup(&format!("<span size='large' weight='bold' foreground='{}'>{}</span>{side}", v["color"].as_str().unwrap_or("#787B86"), esc(v["title"].as_str().unwrap_or(""))));
+    b.append(&title);
+    if let Some(s) = v["subtitle"].as_str() {
+        b.append(&text(s, &["dim-label", "caption"]));
+    }
+    for s in v["sections"].as_array().into_iter().flatten() {
+        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        if let Some(h) = s["heading"].as_str() {
+            b.append(&text(h, &["heading"]));
+        }
+        let rows = gtk::Grid::builder().column_spacing(16).row_spacing(4).build();
+        for (n, r) in s["rows"].as_array().into_iter().flatten().enumerate() {
+            let l = text(r[0].as_str().unwrap_or(""), &["dim-label"]);
+            l.set_hexpand(true);
+            let value = gtk::Label::builder().css_classes(["numeric"]).halign(gtk::Align::End).build();
+            let t = esc(r[1].as_str().unwrap_or(""));
+            value.set_markup(&r[2].as_str().map(|c| format!("<span foreground='{c}'>{t}</span>")).unwrap_or(t));
+            rows.attach(&l, 0, n as i32, 1, 1);
+            rows.attach(&value, 1, n as i32, 1, 1);
+        }
+        b.append(&rows);
+    }
+    if v["loading"] == true {
+        b.append(&gtk::Spinner::builder().spinning(true).halign(gtk::Align::Start).build());
+    }
+    for n in v["notes"].as_array().into_iter().flatten() {
+        b.append(&text(n.as_str().unwrap_or(""), &["dim-label", "caption"]));
+    }
+    b
+}
+
 /// Debug hook CHARTIZER_EVENTS=card: the card of the latest earnings bubble on screen.
 pub fn debug_card(state: &Shared, ui: &Rc<Ui>) {
     if env("CHARTIZER_EVENTS").as_deref() != Some("card") {
@@ -143,6 +121,7 @@ pub fn debug_card(state: &Shared, ui: &Rc<Ui>) {
     }
     let spots = state.borrow_mut().s.command(&json!({"cmd":"eventSpots"}));
     if let Some(s) = spots.as_array().and_then(|a| a.iter().rev().find(|s| s["kind"] == "earnings")) {
-        card(ui, s, s["x"].as_f64().unwrap_or(0.0), s["y"].as_f64().unwrap_or(0.0));
+        let symbol = state.borrow().s.symbol.clone();
+        card(ui, &symbol, s, s["x"].as_f64().unwrap_or(0.0), s["y"].as_f64().unwrap_or(0.0));
     }
 }

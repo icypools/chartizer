@@ -452,9 +452,8 @@ struct NetVolumeSettings: View {
                 }))
             }
         }
-        if let sym = store.barsSymbol,
-           let s = NetVolumeService.shared.series(.init(symbol: sym, interval: store.interval, options: o)), !s.venues.isEmpty {
-            let detail = NetVolumeService.output(store.studies[id: id], symbol: sym, interval: store.interval, bars: []).noteDetail ?? ""
+        // Which venues were counted and filtered, once they are in.
+        if let detail = CoreChart.live?.command(["cmd": "netVolume", "id": id.uuidString])["detail"] as? String {
             Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         Text("Dollar volume = volume × typical price. A venue's bar is filtered when its volume per unit of price range is far above the other venues' (3 robust standard deviations).")

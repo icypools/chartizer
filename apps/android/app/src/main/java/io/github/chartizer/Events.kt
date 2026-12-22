@@ -1,8 +1,10 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -18,44 +20,40 @@ private fun hex(h: String?): Color = runCatching { Color(android.graphics.Color.
 fun ChartModel.eventAt(x: Double, y: Double): JSONObject? =
     cmd("eventAt", "x" to x, "y" to y, "touch" to true)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
+/** The bubble's card: the core's words and numbers (fin_view.rs event_card), what is known at once, then with the
+ * company's financials loaded. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EventCard(spot: JSONObject, onDismiss: () -> Unit) {
-    val kind = spot.optString("kind")
-    val date = spot.optString("date")
-    val value = if (spot.isNull("value")) null else spot.optDouble("value")
-    val est = if (spot.isNull("estimate")) null else spot.optDouble("estimate")
+fun EventCard(spot: JSONObject, symbol: String, demo: Boolean, onDismiss: () -> Unit) {
+    fun ask(load: Boolean): JSONObject? =
+        call(JSONObject().put("fn", "eventDetail").put("symbol", symbol).put("spot", spot).put("demo", demo).put("load", load))?.let { runCatching { JSONObject(it) }.getOrNull() }
+    var card by remember(spot) { mutableStateOf(ask(false) ?: JSONObject()) }
+    LaunchedEffect(spot) { Ci.io { ask(true) }?.let { card = it } }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                when { kind == "dividend" && spot.optBoolean("ahead") -> "Upcoming dividend"; kind == "dividend" -> "Dividend"; kind == "upcoming" -> "Next earnings"; else -> "Earnings" },
-                style = MaterialTheme.typography.titleLarge, color = hex(spot.optString("color")), fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                when (kind) { "dividend" -> "Ex-dividend $date"; "upcoming" -> "Expected $date"; else -> "Reported $date" },
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val rows = mutableListOf<Triple<String, String, Color?>>()
-            fun money(v: Double?) = v?.let { String.format("%.2f", it) } ?: "n/a"
-            when (kind) {
-                "dividend" -> rows += Triple("Amount per Share", value?.let { "%.4f".format(it).trimEnd('0').trimEnd('.') } ?: "n/a", null)
-                "upcoming" -> {}
-                else -> {
-                    rows += Triple("EPS Reported", money(value), null)
-                    rows += Triple("EPS Estimate", money(est), null)
-                    if (value != null && est != null && est != 0.0) {
-                        val d = value - est
-                        rows += Triple("Surprise", "%+.2f (%+.1f%%)".format(d, d / kotlin.math.abs(est) * 100), hex(if (d >= 0) "#089981" else "#F23645"))
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(card.optString("title"), style = MaterialTheme.typography.titleLarge, color = hex(spot.optString("color")), fontWeight = FontWeight.SemiBold)
+                if (!card.isNull("side")) Text(card.optString("side"), style = MaterialTheme.typography.titleLarge, color = quiet)
+            }
+            if (!card.isNull("subtitle")) Text(card.optString("subtitle"), style = MaterialTheme.typography.bodyMedium, color = quiet)
+            val sections = card.optJSONArray("sections")
+            for (i in 0 until (sections?.length() ?: 0)) {
+                val s = sections!!.getJSONObject(i)
+                HorizontalDivider()
+                if (!s.isNull("heading")) Text(s.optString("heading"), style = MaterialTheme.typography.titleSmall)
+                val rows = s.getJSONArray("rows")
+                for (k in 0 until rows.length()) {
+                    val r = rows.getJSONArray(k)
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(r.optString(0), Modifier.weight(1f), color = quiet)
+                        Text(r.optString(1), color = if (r.isNull(2)) MaterialTheme.colorScheme.onSurface else hex(r.optString(2)))
                     }
                 }
             }
-            if (rows.isNotEmpty()) HorizontalDivider()
-            for ((name, v, c) in rows) {
-                Row(Modifier.fillMaxWidth()) {
-                    Text(name, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(v, color = c ?: MaterialTheme.colorScheme.onSurface)
-                }
-            }
+            if (card.optBoolean("loading")) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            val notes = card.optJSONArray("notes")
+            for (i in 0 until (notes?.length() ?: 0)) Text(notes!!.optString(i), style = MaterialTheme.typography.bodySmall, color = quiet)
         }
     }
 }

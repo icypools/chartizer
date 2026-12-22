@@ -31,7 +31,6 @@ mod swift_crypto;
 mod swift_feeds;
 mod swift_options;
 mod swift_curve;
-mod swift_nv;
 mod sync_call;
 
 fn s(p: *const c_char) -> String {
@@ -264,11 +263,6 @@ pub extern "C" fn cz_chart_hover(h: *mut Session, x: f64, y: f64) {
     with(h, |c| c.chart.hover = if x < 0.0 { None } else { Some((x, y)) });
 }
 
-#[no_mangle]
-pub extern "C" fn cz_chart_legend(h: *mut Session) -> *mut c_char {
-    out(with(h, |c| c.legend()).unwrap_or_default())
-}
-
 /// A JSON command for the chart (`Session::command`: indicators, their settings, moving averages, saved settings);
 /// returns the JSON answer.
 #[no_mangle]
@@ -288,6 +282,13 @@ pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut
             let loaded = load_extras(c, v["demo"].as_bool().unwrap_or(false));
             return serde_json::json!({"loaded": loaded}).to_string();
         }
+        // What "fetchExtras" fetched off the UI thread.
+        if v["cmd"] == "takeExtras" {
+            let e = v["ticket"].as_u64().and_then(|t| HELD_EXTRAS.lock().ok()?.remove(&t));
+            let ok = e.is_some();
+            e.into_iter().for_each(|e| c.set_extras(e));
+            return serde_json::json!({"ok": ok}).to_string();
+        }
         c.command(&v).to_string()
     })
     .unwrap_or_else(|| r#"{"error":"busy"}"#.into()))
@@ -303,6 +304,21 @@ pub extern "C" fn cz_control(h: *mut Session, json: *const c_char) -> *mut c_cha
 }
 
 /// Fetches the compare symbols not loaded for this timeframe yet, in parallel (generated bars for demos).
+static HELD_EXTRAS: std::sync::Mutex<std::collections::BTreeMap<u64, chartizer_core::session::Extras>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Keeps fetched extras for the chart that asked, by ticket (the last 16: a chart that closed never takes its own).
+pub(crate) fn hold_extras(e: chartizer_core::session::Extras) -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let t = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut m) = HELD_EXTRAS.lock() {
+        m.insert(t, e);
+        while m.len() > 16 {
+            m.pop_first();
+        }
+    }
+    t
+}
+
 /// Fetches what the chart's studies need beside the bars (`Session::extras_request`); false when nothing was needed.
 pub fn load_extras(c: &mut Session, demo: bool) -> bool {
     match c.extras_request() {
@@ -543,6 +559,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // content (see `fin_view_call`).
         "finWords" => chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str()),
         "finView" => fin_view_call(&v),
+        "eventDetail" => event_detail_call(&v),
         // The Options window: see `options_view_call`. Blocks (network) unless "demo".
         "optionsView" => options_view_call(&v),
         // Portfolios: see `portfolio_call`.
@@ -1012,6 +1029,23 @@ pub extern "C" fn cz_uuid(seed: *const c_char) -> *mut c_char {
     out(watchlist::uuid_from(b))
 }
 
+/// A bubble's card (fin_view::event_card): `{"fn":"eventDetail","spot","symbol","load","demo"}`. Without "load" what is
+/// known at once (the bubble's own numbers, else the financials kept from last time); with it the financials are
+/// fetched first (blocks).
+pub(crate) fn event_detail_call(v: &serde_json::Value) -> serde_json::Value {
+    let sym = v["symbol"].as_str().unwrap_or("").trim();
+    let load = v["load"].as_bool() == Some(true);
+    let fin = if v["demo"].as_bool() == Some(true) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        Some(chartizer_core::fin_view::demo(now))
+    } else if load {
+        chartizer_data::financials(sym).ok()
+    } else {
+        chartizer_data::financials_cached(sym).map(|(f, _)| f)
+    };
+    chartizer_core::fin_view::event_card(&v["spot"], fin.as_ref(), !load && fin.is_none())
+}
+
 /// The Financials window's content: `{"fn":"finView","symbol","demo","cached", …}` with fin_view::page's query. "cached":
 /// the copy kept from the last time, at once and without the network (`{"uncached": true}` without one), which the
 /// window shows while the same call without "cached" refreshes it. A failure is `{"error", "heading"}`. Blocks (network).
@@ -1070,9 +1104,6 @@ mod tests {
         let json = unsafe { CStr::from_ptr(r) }.to_str().unwrap().to_string();
         cz_free(r);
         assert!(json.starts_with("[{\"k\":\"f\""));
-        let l = cz_chart_legend(h);
-        assert!(unsafe { CStr::from_ptr(l) }.to_str().unwrap().starts_with("SPY  ·  D"));
-        cz_free(l);
         let w = cz_watchlists(std::ptr::null(), std::ptr::null());
         assert!(unsafe { CStr::from_ptr(w) }.to_str().unwrap().contains("###INDICES"));
         let op = CString::new(r#"{"op":"add","symbol":"intc"}"#).unwrap();

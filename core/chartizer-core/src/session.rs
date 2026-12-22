@@ -2,7 +2,6 @@
 //! user's indicators, and the OHLC legend. Shared by the Linux, Windows and Android shells so they behave alike.
 
 use crate::chart::{moving_average, Chart, Pane, SeriesLine};
-use crate::format::{fmt, fmt_change};
 use crate::indicators::{MaKind, PriceSource, StudyKind};
 use crate::records::{MovingAverage, StudyRecord};
 use crate::drawings::{ChartPoint, Drawing, DrawingTool};
@@ -85,12 +84,32 @@ pub struct ExtrasRequest {
     pub net_volume: Vec<NetVolumeOptions>,
 }
 
+impl ExtrasRequest {
+    pub fn to_json(&self) -> Value {
+        json!({"symbol": self.symbol, "interval": self.interval.name(), "extended": self.extended,
+               "fine": self.fine.iter().map(|i| i.name()).collect::<Vec<_>>(), "netVolume": self.net_volume.iter().map(|o| o.to_json()).collect::<Vec<_>>()})
+    }
+
+    pub fn from_json(v: &Value) -> Option<ExtrasRequest> {
+        let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
+        Some(ExtrasRequest {
+            symbol: v["symbol"].as_str()?.to_string(),
+            interval: Interval::from_name(v["interval"].as_str()?)?,
+            extended: v["extended"].as_bool().unwrap_or(false),
+            fine: list("fine").iter().filter_map(|i| Interval::from_name(i.as_str()?)).collect(),
+            net_volume: list("netVolume").iter().map(NetVolumeOptions::from_json).collect(),
+        })
+    }
+}
+
 /// What came back for an `ExtrasRequest` (`Session::set_extras`).
 #[derive(Clone, Debug)]
 pub struct Extras {
     pub symbol: String,
     pub interval: Interval,
     pub fine: Vec<(Interval, Vec<Bar>)>,
+    /// The finer timeframes asked for, answered or not.
+    pub asked: Vec<Interval>,
     /// By `NetVolumeOptions::data_key`.
     pub net_volume: Vec<(String, NetVolumeData)>,
 }
@@ -160,6 +179,11 @@ pub struct Session {
     /// Finer bars for the volume profiles, loaded for `extras_for` ("SYMBOL|interval").
     pub fine_bars: HashMap<Interval, Vec<Bar>>,
     pub(crate) extras_for: String,
+    /// When each finer timeframe and each venue sum was last asked for (also when nothing came back).
+    pub(crate) fine_at: HashMap<Interval, f64>,
+    pub(crate) net_volume_at: HashMap<String, f64>,
+    /// The first bar in view the visible-range VWAPs were last computed from.
+    pub(crate) vwap_from: Option<usize>,
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
     pub net_volume: HashMap<String, NetVolumeData>,
     /// The price range when a drag on the price axis began (it stretches around the middle).
@@ -232,6 +256,9 @@ impl Session {
             system_dark: dark,
             fine_bars: HashMap::new(),
             extras_for: String::new(),
+            fine_at: HashMap::new(),
+            net_volume_at: HashMap::new(),
+            vwap_from: None,
             net_volume: HashMap::new(),
             scale_drag: None,
             bars_for: String::new(),
@@ -1346,7 +1373,11 @@ impl Session {
             // Timeframes: picker groups, stars (prefs.json "tf.favorites": save prefs after a change).
             "timeframes" => self.timeframes_json(),
             // The legend's indicator rows at the crosshair (legend_rows.rs).
-            "legendRows" => self.legend_rows(),
+            "legendRows" => self.legend_command(v),
+            // The rows as text lines for a chart that isn't the live one (a grid's others).
+            "legendLines" => self.legend_lines(v),
+            // What to fetch beside the bars ("fetchExtras", then "takeExtras"), or {} when nothing is needed.
+            "extrasRequest" => self.extras_request().map(|r| r.to_json()).unwrap_or(json!({})),
             // How far in a legend line starts, clear of the drawing tools (legend::inset): {"tools": {x, y, w, h} | null,
             // "x", "base", "top", "height"} → {"left"}.
             "legendInset" => {
@@ -1932,6 +1963,7 @@ impl Session {
         self.chart.pane_keys = above_keys;
         self.chart.overlays = overlays;
         self.chart.overlay_keys = overlay_keys;
+        self.vwap_from = None;
         self.chart.panes = panes;
         self.study_outputs = study_outputs;
         self.hidden_outputs = hidden_outputs;
@@ -2005,10 +2037,13 @@ impl Session {
     /// everything the studies need is loaded.
     pub fn extras_request(&self) -> Option<ExtrasRequest> {
         let same = self.extras_for == self.extras_key();
+        // Asked for again once they are old: finer bars after 2 minutes (an hour from daily up), venue sums after 1 (15).
+        let now = crate::names::now().t;
+        let fresh = |at: Option<&f64>, secs: f64| at.is_some_and(|t| now - t < secs);
         let mut fine: Vec<Interval> = vec![];
         for r in &self.studies {
             if let Some(iv) = self.profile_source(r) {
-                if !fine.contains(&iv) && !(same && self.fine_bars.contains_key(&iv)) {
+                if !fine.contains(&iv) && !(same && fresh(self.fine_at.get(&iv), if iv.is_intraday() { 120.0 } else { 3600.0 })) {
                     fine.push(iv);
                 }
             }
@@ -2016,7 +2051,8 @@ impl Session {
         let mut nv: Vec<NetVolumeOptions> = vec![];
         for r in self.studies.iter().filter(|r| r.study.kind == StudyKind::NetVolume) {
             let o = r.net_volume_options();
-            if !self.net_volume.contains_key(&o.data_key(&self.symbol, self.interval)) && !nv.contains(&o) {
+            let at = self.net_volume_at.get(&o.data_key(&self.symbol, self.interval));
+            if !fresh(at, if self.interval.is_intraday() { 60.0 } else { 900.0 }) && !nv.contains(&o) {
                 nv.push(o);
             }
         }
@@ -2034,17 +2070,24 @@ impl Session {
         let key = self.extras_key();
         if self.extras_for != key {
             self.fine_bars.clear();
+            self.fine_at.clear();
             self.extras_for = key;
+        }
+        let now = crate::names::now().t;
+        for iv in e.asked {
+            self.fine_at.insert(iv, now);
         }
         for (iv, b) in e.fine {
             self.fine_bars.insert(iv, b);
         }
         for (k, d) in e.net_volume {
+            self.net_volume_at.insert(k.clone(), now);
             self.net_volume.insert(k, d);
         }
         if self.net_volume.len() > 16 {
             let p = format!("{}|", self.symbol);
             self.net_volume.retain(|k, _| k.starts_with(&p));
+            self.net_volume_at.retain(|k, _| k.starts_with(&p));
         }
         self.recompute();
     }
@@ -2054,6 +2097,8 @@ impl Session {
         self.fine_bars.clear();
         self.extras_for.clear();
         self.net_volume.clear();
+        self.fine_at.clear();
+        self.net_volume_at.clear();
     }
 
     /// Net dollar volume of a study (or the first one): its options, the venue sums' note and detail, and the values
@@ -2199,31 +2244,6 @@ impl Session {
         self.prefs.timeframes_json(self.interval.name())
     }
 
-    /// "SPY · W   O … H … L … C …  +1.23 (+0.45%)" for the bar under the pointer, else the latest.
-    pub fn legend(&self) -> String {
-        let b = &self.chart.bars;
-        // "SPY  ·  SPDR S&P 500 ETF Trust · NYSEArca  ·  W", futures as "Corn Futures, Dec 2026 · CBOT" (ChartView legend).
-        let head = match crate::names::legend_label(&self.symbol, crate::names::now()) {
-            Some(l) => format!("{}  ·  {l}  ·  {}", display(&self.symbol), self.interval.name()),
-            None => format!("{}  ·  {}", display(&self.symbol), self.interval.name()),
-        };
-        if b.is_empty() {
-            return head;
-        }
-        let i = self.chart.legend_index(self.size.0, self.size.1).unwrap_or(b.len() - 1);
-        let x = b[i];
-        let (ch, pc) = crate::legend::change(b, i);
-        format!(
-            "{head}    O {}  H {}  L {}  C {}   {} ({:+.2}%)",
-            fmt(x.open),
-            fmt(x.high),
-            fmt(x.low),
-            fmt(x.close),
-            fmt_change(ch, x.close),
-            pc
-        )
-    }
-
     /// The live quote of `symbol` (None: none known). A pinned debug quote stays.
     pub fn set_live_quote(&mut self, symbol: &str, q: Option<crate::symbols::LiveQuote>) {
         if !self.quote_pinned {
@@ -2280,7 +2300,30 @@ impl Session {
             self.pending_width = None;
             self.set_candle_width(cw);
         }
+        self.fit_visible_vwap();
         self.chart.render(w, h)
+    }
+
+    /// A visible-range VWAP starts at the first bar in view: computed again when that moved (`recompute` asks anew).
+    pub(crate) fn fit_visible_vwap(&mut self) {
+        let visible = |r: &StudyRecord| r.study.kind == StudyKind::Vwap && r.study.vwap_options().anchor.as_deref() == Some("visible");
+        if !self.studies.iter().any(visible) {
+            return;
+        }
+        let Some(from) = self.frame().map(|f| f.start.min(self.chart.bars.len().saturating_sub(1))) else { return };
+        if self.vwap_from == Some(from) {
+            return;
+        }
+        self.vwap_from = Some(from);
+        for r in self.studies.iter().filter(|r| visible(r)) {
+            let out = r.study.styled(crate::vwap::output(crate::vwap::compute(&self.chart.bars, crate::vwap::Anchor::Visible, false, from), &r.study)).0;
+            let key = format!("st:{}", r.id);
+            if let Some(o) = self.chart.overlay_keys.iter().position(|k| *k == key).and_then(|k| self.chart.overlays.get_mut(k)) {
+                *o = out;
+            } else if let Some((_, o)) = self.hidden_outputs.iter_mut().find(|(k, _)| *k == key) {
+                *o = out;
+            }
+        }
     }
 
     /// The zoom as the width of a bar in points (the plot's width over the bars across), which the Mac saves per chart

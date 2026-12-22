@@ -20,7 +20,6 @@ interface CoreLib : Library {
     fun cz_chart_zoom(h: Pointer, factor: Double)
     fun cz_chart_reset_view(h: Pointer)
     fun cz_chart_hover(h: Pointer, x: Double, y: Double)
-    fun cz_chart_legend(h: Pointer): Pointer?
     fun cz_chart_symbol(h: Pointer): Pointer?
     fun cz_chart_render(h: Pointer, width: Double, height: Double): Pointer?
     fun cz_catalog(): Pointer?

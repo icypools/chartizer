@@ -1,6 +1,4 @@
-//! The legend's rows under the symbol and OHLC line, for the shells that build theirs from the session (Linux,
-//! Windows, Android; the Mac and iPhone build the same rows in ChartView's `legend`): the moving-average set with each
-//! average's value in its color, each overlay indicator with its lines' values, and the volume, all read at the bar
+//! The chart's legend: the symbol and OHLC line, then the moving-average set with each average's value in its color, each overlay indicator with its lines' values, and the volume, all read at the bar
 //! under the crosshair (else the latest); then the earnings and dividends of that bar, and the time zone's short name
 //! for the axis corner. An indicator in a pane of its own has its row at the top of that pane. Every row carries the
 //! buttons it shows under the pointer (hide, move, settings, remove).
@@ -27,7 +25,113 @@ impl Session {
         }
     }
 
-    /// `{"rows":[{"key","title","hidden","values":[{"text","color","dim"}],"buttons"}], "panes":[the same with "y",
+    /// "legendRows": `legend_rows` for a chart about to be drawn at `size` [w, h] with the pointer at `hover` ([x, y] or
+    /// null; both absent: as last drawn). `editable` false (a grid's other charts): no buttons that change the chart.
+    pub fn legend_command(&mut self, v: &Value) -> Value {
+        let two = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?));
+        if let Some(size) = two(&v["size"]) {
+            self.size = size;
+            self.chart.hover = two(&v["hover"]);
+        }
+        self.fit_visible_vwap();
+        self.rows_for(v["editable"].as_bool() != Some(false))
+    }
+
+    /// The first line: `{"runs":[[text, color | null, dim]], "narrow"}`. A narrow chart has the prices only (its symbol
+    /// is in the header), a grid's (`cell`) the symbol and timeframe too.
+    fn legend_head(&self, i: Option<usize>, cell: bool) -> Value {
+        let narrow = self.chart.plot_rect(self.size.0, self.size.1).w < NARROW;
+        let symbol = crate::symbols::display(&self.symbol);
+        let name = crate::names::legend_label(&self.symbol, crate::names::now()).filter(|_| !narrow);
+        let mut runs = vec![];
+        if !narrow || cell || i.is_none() {
+            let title: Vec<String> = [Some(symbol), name, Some(self.interval.name().to_string())].into_iter().flatten().collect();
+            runs.push(json!([title.join(" · "), null, true]));
+        }
+        if let Some(b) = i.and_then(|i| self.chart.bars.get(i)) {
+            for (k, x) in [("O", b.open), ("H", b.high), ("L", b.low), ("C", b.close)] {
+                runs.push(json!([k, null, true]));
+                runs.push(json!([fmt(x), null, false]));
+            }
+            if !narrow {
+                let (c, pc) = crate::legend::change(&self.chart.bars, i.unwrap_or(0));
+                let color = if c >= 0.0 { &self.chart.theme.up } else { &self.chart.theme.down };
+                runs.push(json!([format!("{} ({pc:+.2}%)", crate::format::fmt_change(c, b.close)), color, false]));
+                if self.chart.close_only {
+                    runs.push(json!(["Close Only", null, true]));
+                }
+            }
+        }
+        json!({"runs": runs, "narrow": narrow})
+    }
+
+    /// The first line as plain text ("SPY · W    O 1.00  H …").
+    pub fn legend(&self) -> String {
+        let i = self.chart.bars.len().checked_sub(1).map(|n| self.chart.legend_index(self.size.0, self.size.1).unwrap_or(n));
+        let head = self.legend_head(i, true);
+        let mut out = String::new();
+        for (k, r) in head["runs"].as_array().into_iter().flatten().enumerate() {
+            let sep = match (k, r[0].as_str().unwrap_or("").len()) { (0, _) => "", (1, _) => "    ", (k, _) if k % 2 == 0 && k < 9 => " ", _ => "  " };
+            out.push_str(sep);
+            out.push_str(r[0].as_str().unwrap_or(""));
+        }
+        out
+    }
+
+    /// "legendLines": the whole legend as lines of text, for a chart that isn't the live one (a grid's others; a click
+    /// makes it live, with the rows' buttons): `x`, `y` the chart's place, `tools` the floating drawing tools' box there
+    /// (or null), `folded` the rows folded → {"lines":[{"x","y" (the line's middle, in the chart),"width","runs"}]}.
+    pub fn legend_lines(&mut self, v: &Value) -> Value {
+        let n = |v: &Value| v.as_f64().unwrap_or(0.0);
+        let t = &v["tools"];
+        let tools = t.is_object().then(|| crate::chart::Rect { x: n(&t["x"]), y: n(&t["y"]), w: n(&t["w"]), h: n(&t["h"]) });
+        let (ox, oy) = (n(&v["x"]), n(&v["y"]));
+        self.fit_visible_vwap();
+        let l = self.rows_for(false);
+        let i = self.chart.bars.len().checked_sub(1).map(|n| self.chart.legend_index(self.size.0, self.size.1).unwrap_or(n));
+        let plot = self.chart.plot_rect(self.size.0, self.size.1);
+        const H: f64 = 18.0;
+        let runs = |r: &Value| -> Vec<Value> {
+            let hidden = r["hidden"] == true;
+            let mut out = vec![];
+            if let Some(c) = r["dot"].as_str() {
+                out.push(json!(["●", c, hidden]));
+            }
+            out.push(json!([r["title"], null, true]));
+            out.extend(r["values"].as_array().into_iter().flatten().map(|x| json!([x["text"], x["color"], hidden || x["dim"] == true])));
+            if r["note"].is_string() {
+                out.push(json!([r["note"], null, true]));
+            }
+            out
+        };
+        let mut main: Vec<Vec<Value>> = vec![self.legend_head(i, true)["runs"].as_array().cloned().unwrap_or_default()];
+        let rows = l["rows"].as_array().cloned().unwrap_or_default();
+        if v["folded"] == true && !rows.is_empty() {
+            main.push(vec![json!([l["fold"]["count"], null, true])]);
+        } else {
+            main.extend(rows.iter().map(runs));
+        }
+        main.extend(l["compares"].as_array().into_iter().flatten().map(runs));
+        main.extend(l["events"].as_array().into_iter().flatten().map(|e| vec![json!([e, null, false])]));
+        let mut lines = vec![];
+        let mut put = |top: f64, left: f64, runs: Vec<Value>| {
+            let width = plot.max_x() - left - 4.0;
+            if width > 20.0 {
+                lines.push(json!({"x": left, "y": top + H / 2.0, "width": width, "runs": runs}));
+            }
+        };
+        let left = crate::legend::inset(tools, ox, 8.0, oy + plot.y + 4.0, main.len() as f64 * H);
+        for (k, r) in main.into_iter().enumerate() {
+            put(plot.y + 4.0 + k as f64 * H, left, r);
+        }
+        for p in l["panes"].as_array().into_iter().flatten() {
+            let top = n(&p["y"]) + 1.0;
+            put(top, crate::legend::inset(tools, ox, 8.0, oy + top, H), runs(p));
+        }
+        json!({"lines": lines})
+    }
+
+    /// `{"head": `legend_head`, "rows":[{"key","title","hidden","values":[{"text","color","dim"}],"buttons"}], "panes":[the same with "y",
     /// "note","noteDetail"], "compares":[the same with "dot", its line's color], "events":[text], "fold":{"count","show","hide"}}`: `key` is the row's
     /// series ("ma", "st:<id>", "volume": what `prefs.hidden` and the visual order call it), `hidden` whether it is
     /// hidden from the chart (the row stays, greyed), `color` a value's "#RRGGBB" in the chart's theme (absent: the
@@ -39,9 +143,13 @@ impl Session {
     /// `zone2` your own zone's when the time axis shows it too, `zoneTitle` the setting spelled out,
     /// `zoneTip` the same as the corner's tooltip.
     pub fn legend_rows(&self) -> Value {
+        self.rows_for(true)
+    }
+
+    fn rows_for(&self, editable: bool) -> Value {
         let bars = &self.chart.bars;
         if bars.is_empty() {
-            let mut out = json!({"rows": [], "compares": self.compare_rows(None), "panes": [], "events": [], "fold": fold_words(0)});
+            let mut out = json!({"head": self.legend_head(None, false), "rows": [], "compares": self.compare_rows(None), "panes": [], "events": [], "fold": fold_words(0)});
             self.put_zone(&mut out);
             return out;
         }
@@ -50,10 +158,14 @@ impl Session {
         let text = |v: Option<f64>| v.map(fmt).unwrap_or_else(|| "–".into());
         let themed = |hex: &str| self.chart.theme.resolve(hex);
         let mut rows = vec![];
+        let plot_w = self.chart.plot_rect(self.size.0, self.size.1).w;
+        let narrow = plot_w < NARROW;
         if !self.averages.is_empty() {
             let values: Vec<Value> = self
                 .averages
                 .iter()
+                // A narrow chart: as many values as fit (about 55 points each).
+                .take(if narrow { ((plot_w - 110.0) / 55.0).max(0.0) as usize } else { usize::MAX })
                 .map(|m| {
                     let key = format!("ma:{}", m.id);
                     let shown = self.chart.average_keys.iter().position(|k| *k == key).and_then(|k| self.chart.averages.get(k)).map(|l| l.values.as_slice());
@@ -61,7 +173,7 @@ impl Session {
                     json!({"text": text(shown.or(hidden).and_then(at)), "color": themed(&m.color), "dim": self.prefs.is_hidden(&key), "name": m.label()})
                 })
                 .collect();
-            let title = crate::indicators::ma_set_title(&self.averages.iter().map(|m| m.kind).collect::<Vec<_>>(), false);
+            let title = crate::indicators::ma_set_title(&self.averages.iter().map(|m| m.kind).collect::<Vec<_>>(), narrow);
             rows.push(json!({"key": "ma", "title": title, "hidden": self.prefs.is_hidden("ma"), "values": values}));
         }
         // The lines as drawn (the person's colors, hidden lines out); a VWAP's row shows the VWAP only, not each band.
@@ -81,7 +193,11 @@ impl Session {
             let key = format!("st:{}", r.id);
             let out = self.chart.overlay_keys.iter().position(|k| *k == key).and_then(|k| self.chart.overlays.get(k)).or_else(|| self.hidden_output(&key));
             let precision = r.study.style.as_ref().and_then(|s| s.precision);
-            rows.push(json!({"key": key, "title": r.title(), "hidden": self.prefs.is_hidden(&key), "values": study_values(r, out, precision)}));
+            let values = match self.chart.profiles.iter().find(|l| l.key == key && !l.visible) {
+                Some(l) => self.period_levels(l, bars[i].time),
+                None => study_values(r, out, precision),
+            };
+            rows.push(json!({"key": key, "title": r.title(), "hidden": self.prefs.is_hidden(&key), "values": values}));
         }
         let mut panes = vec![];
         for (k, (key, top)) in self.pane_tops().into_iter().enumerate() {
@@ -120,9 +236,9 @@ impl Session {
             let key = row["key"].as_str().unwrap_or("").to_string();
             let picked = self.chart.selected_series.as_deref();
             row["selected"] = json!(picked == Some(key.as_str()) || (key == "ma" && picked.is_some_and(|p| p.starts_with("ma:"))));
-            row["buttons"] = crate::menus::legend_buttons(&json!({"key": key, "hidden": row["hidden"], "pane": self.pane_moves(&key)}));
+            row["buttons"] = crate::menus::legend_buttons(&json!({"key": key, "hidden": row["hidden"], "editable": editable, "pane": self.pane_moves(&key)}));
         }
-        let mut out = json!({"fold": fold_words(rows.len()), "rows": rows, "compares": compares, "panes": panes, "events": events});
+        let mut out = json!({"head": self.legend_head(Some(i), false), "fold": fold_words(rows.len()), "rows": rows, "compares": compares, "panes": panes, "events": events});
         self.put_zone(&mut out);
         out
     }
@@ -132,6 +248,16 @@ impl Session {
     /// A hidden indicator's lines: its row keeps its values, greyed (as the averages' do).
     fn hidden_output(&self, key: &str) -> Option<&crate::indicators::StudyOutput> {
         self.hidden_outputs.iter().find(|(k, _)| k == key).map(|(_, o)| o)
+    }
+
+    /// A fixed-period volume profile's point of control and value area for the period of the bar at `t`.
+    fn period_levels(&self, l: &crate::chart::ProfileLayer, t: f64) -> Vec<Value> {
+        let p = l.fixed.iter().find(|p| p.start <= t && t < p.end);
+        let theme = &self.chart.theme;
+        [("POC", p.map(|p| p.poc_price()), &theme.poc), ("VAH", p.map(|p| p.vah()), &theme.value_area), ("VAL", p.map(|p| p.val()), &theme.value_area)]
+            .into_iter()
+            .map(|(name, x, c)| json!({"text": x.map(fmt).unwrap_or_else(|| "–".into()), "color": theme.resolve(c), "name": name}))
+            .collect()
     }
 
     /// A row for each compared symbol: its value at bar `i` (its change since the first bar in view on a % scale), or
@@ -158,6 +284,9 @@ impl Session {
         }).collect()
     }
 }
+
+/// A plot narrower than this has the short legend.
+const NARROW: f64 = 520.0;
 
 /// The chevron's words: the rows' count while folded, and its tooltip each way.
 fn fold_words(n: usize) -> Value {
@@ -198,6 +327,52 @@ mod tests {
         s.volume = false;
         s.recompute();
         assert!(s.legend_rows()["rows"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_first_line_and_the_other_charts_lines() {
+        let mut s = Session::new(false);
+        s.set_bars(demo_bars(300, 7, Interval::D1));
+        s.render(900.0, 600.0);
+        let texts = |v: &serde_json::Value| -> Vec<String> { v["runs"].as_array().unwrap().iter().map(|r| r[0].as_str().unwrap().to_string()).collect() };
+        let head = &s.legend_rows()["head"];
+        assert_eq!(head["narrow"], false);
+        assert_eq!(texts(head).len(), 10, "title, four prices with their letters, the change");
+        let up = s.chart.bars[299].close >= s.chart.bars[298].close;
+        assert_eq!(head["runs"][9][1].as_str().unwrap(), if up { &s.chart.theme.up } else { &s.chart.theme.down });
+        // The pointer and the size come with the command; a narrow chart has the prices only.
+        let v = s.command(&serde_json::json!({"cmd": "legendRows", "size": [400, 600], "hover": [100, 50]}));
+        assert_eq!(texts(&v["head"])[0], "O");
+        assert_eq!(texts(&v["head"]).len(), 8);
+        // Another chart of a grid: its symbol too, the rows without buttons, clear of the drawing tools.
+        s.add_study(crate::indicators::StudyKind::from_name("RSI").unwrap());
+        s.render(400.0, 600.0);
+        let v = s.command(&serde_json::json!({"cmd": "legendLines", "x": 0, "y": 0, "tools": {"x": 6, "y": 0, "w": 40, "h": 80}}));
+        let l = v["lines"].as_array().unwrap();
+        assert_eq!(l.len(), 3, "the prices, the volume and the pane");
+        assert_eq!(texts(&l[0])[1], "O");
+        assert_eq!((l[0]["x"].as_f64(), l[2]["x"].as_f64()), (Some(52.0), Some(8.0)));
+        let folded = s.command(&serde_json::json!({"cmd": "legendLines", "folded": true}));
+        assert_eq!(texts(&folded["lines"][1]), ["1 indicator"]);
+    }
+
+    #[test]
+    fn a_visible_vwap_starts_at_the_first_bar_in_view() {
+        let mut s = Session::new(false);
+        s.set_bars(demo_bars(300, 7, Interval::D1));
+        s.add_study(crate::indicators::StudyKind::Vwap);
+        s.studies[0].extra.insert("vwap".into(), serde_json::json!({"anchor": "visible"}));
+        s.studies[0].study.vwap = Some(crate::vwap::VwapOptions { anchor: Some("visible".into()), ..Default::default() });
+        s.recompute();
+        s.render(900.0, 600.0);
+        let start = s.frame().unwrap().start;
+        assert!(start > 0);
+        let v = &s.chart.overlays[0].lines[0].values;
+        assert!(v[start - 1].is_nan() && !v[start].is_nan());
+        s.view_set(50.0, 0.0);
+        s.render(900.0, 600.0);
+        let start = s.frame().unwrap().start;
+        assert!(s.chart.overlays[0].lines[0].values[start - 1].is_nan());
     }
 
     #[test]

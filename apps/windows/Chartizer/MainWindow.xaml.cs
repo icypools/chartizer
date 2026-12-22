@@ -331,6 +331,7 @@ public sealed partial class MainWindow : Window
     private async void Load(string? symbol, string? interval)
     {
         var token = ++loadToken;
+        shownLegendRows = null;
         Legend.Text = $"{Native.Display(symbol ?? Native.Symbol(chart))}  ·  {interval ?? Native.Interval(chart)}   loading…";
         var err = await Ci.Run(() =>
         {

@@ -43,22 +43,6 @@ pub extern "C" fn cz_mirror_state(h: *mut Session, json: *const c_char) -> i32 {
     })
 }
 
-/// The studies the session computed in its last recompute, for these ids (a JSON array of study ids), in the
-/// `cz_studies` handle's shape (read with `cz_studies_meta` / `_values` / `_colors`, freed with `cz_studies_free`); an
-/// id it has no output for (a hidden study, net volume) is `null` in the meta. NULL when the ids can't be read.
-#[no_mangle]
-pub extern "C" fn cz_mirror_studies(h: *mut Session, ids: *const c_char) -> *mut crate::swift_fast::CzStudies {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let s = session(h)?;
-        let ids: Vec<String> = serde_json::from_str(text(ids)).ok()?;
-        let outs = ids.iter().map(|id| s.study_outputs.iter().find(|e| e.0 == *id).map(|e| e.1.clone())).collect();
-        crate::swift_fast::pack(outs)
-    }))
-    .ok()
-    .flatten()
-    .unwrap_or(std::ptr::null_mut())
-}
-
 /// Moves the session's view and gives it back (`out`: bars across, bars scrolled off the right). `op` 0 sets them
 /// (`a`, `b`; NaN keeps one), 1 a scroll (`a` dx, `b` dy, `c` precise, `d` plot width), 2 a pinch (`a`
 /// magnification, `d` plot width), 3 a drag (`a` points sideways, `b` points a bar), 4 ends the pinch (`a` 0) or the drag (1), 5 a zoom
@@ -144,40 +128,6 @@ pub extern "C" fn cz_pane(h: *mut Session, op: i32, k: usize, a: f64, b: f64) ->
     .unwrap_or(-1.0)
 }
 
-/// What the session computed in its last recompute for a shell's legend and hit tests (`*len` numbers, owned by the
-/// session until its next recompute): `kind` 0 an average's values (`key`: its id), 1 a compare line lined up with the
-/// bars (`key`: its symbol), 2 the event markers as (bar, place in the mirrored events) pairs. NULL when there is none.
-#[no_mangle]
-pub extern "C" fn cz_mirror_series(h: *mut Session, kind: i32, key: *const c_char, len: *mut usize) -> *const f64 {
-    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let s = session(h)?;
-        let k = text(key);
-        let v: &[f64] = match kind {
-            0 => match s.chart.average_keys.iter().position(|a| *a == format!("ma:{k}")) {
-                Some(i) => &s.chart.averages.get(i)?.values,
-                None => &s.ma_values.iter().find(|e| e.0 == k)?.1,
-            },
-            1 => match s.chart.compares.iter().position(|c| c.name == k) {
-                Some(i) => &s.chart.compares[i].values,
-                None => &s.compare_values.iter().find(|e| e.0 == k)?.1,
-            },
-            2 => {
-                s.event_flat = s.event_slots.iter().flat_map(|&(b, j)| [b as f64, j as f64]).collect();
-                &s.event_flat
-            }
-            _ => return None,
-        };
-        Some((v.as_ptr(), v.len()))
-    }))
-    .ok()
-    .flatten();
-    let Some((p, n)) = out else { return std::ptr::null() };
-    if !len.is_null() {
-        unsafe { *len = n };
-    }
-    p
-}
-
 /// The view (`v`, `n` ≥ 9 numbers): width, height, right offset, bars across, manual range low and high, crosshair x
 /// and y, another chart's crosshair time (unix seconds); NaN for none. Then (n ≥ 13) the pane being resized and its
 /// height, the pane being stretched and its stretch (NaN for none), then x, y, w, h of each box drawing labels keep
@@ -206,6 +156,24 @@ pub extern "C" fn cz_mirror_view(h: *mut Session, v: *const f64, n: usize) -> i3
             pane_drag,
             pane_stretch,
         });
+        1
+    })
+}
+
+/// The price chart's mapping at (`w`, `ht`) as the session would draw it now: `out` 9 numbers: first bar in view, one
+/// past the last, the fractional bar at the right edge, points a bar, low and high in scale units, percent mode's
+/// reference price, then the auto-fitted low and high. 0 without bars, -1 on a bad call.
+#[no_mangle]
+pub extern "C" fn cz_mirror_frame(h: *mut Session, w: f64, ht: f64, out: *mut f64) -> i32 {
+    guarded(|| {
+        let Some(s) = session(h) else { return -1 };
+        if out.is_null() {
+            return -1;
+        }
+        let Some(f) = s.chart.fit(s.chart.plot_rect(w, ht)) else { return 0 };
+        let o = unsafe { std::slice::from_raw_parts_mut(out, 9) };
+        let g = &f.frame;
+        o.copy_from_slice(&[g.start as f64, g.end as f64, g.last_index, g.per_bar, g.lo, g.hi, g.base, f.auto.0, f.auto.1]);
         1
     })
 }

@@ -56,6 +56,38 @@ pub fn set_folded(on: bool) {
     }
 }
 
+/// The core's texts beside each other: (text, color, dimmed).
+fn runs(v: &Value) -> Vec<(String, Option<String>, bool)> {
+    v.as_array().into_iter().flatten().map(|r| (r[0].as_str().unwrap_or("").to_string(), r[1].as_str().map(str::to_string), r[2] == true)).collect()
+}
+
+/// Another chart's legend in a grid (the core's "legendLines"), painted in the chart at `f`: each line cut with an
+/// ellipsis at the price axis.
+pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64, f64), tools: Option<chartizer_core::chart::Rect>, dark: bool) {
+    let tools = tools.map(|t| json!({"x": t.x, "y": t.y, "w": t.w, "h": t.h}));
+    let v = s.command(&json!({"cmd": "legendLines", "x": f.0, "y": f.1, "tools": tools, "folded": folded()}));
+    cr.select_font_face("Inter", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+    cr.set_font_size(12.0);
+    let c = if dark { 0.85 } else { 0.15 };
+    for l in v["lines"].as_array().into_iter().flatten() {
+        let n = |k: &str| l[k].as_f64().unwrap_or(0.0);
+        let (mut x, end) = (n("x"), n("x") + n("width"));
+        for (text, color, dim) in runs(&l["runs"]) {
+            let cut = crate::grid::fit_text(cr, &text, end - x);
+            match color.as_deref().and_then(|c| gtk::gdk::RGBA::parse(c).ok()) {
+                Some(c) => cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, if dim { 0.35 } else { 1.0 }),
+                None => cr.set_source_rgba(c, c, c, if dim { 0.6 } else { 1.0 }),
+            }
+            cr.move_to(x, n("y") + 4.0);
+            let _ = cr.show_text(&cut);
+            if cut != text {
+                break;
+            }
+            x += cr.text_extents(&text).map(|e| e.x_advance()).unwrap_or(0.0) + 7.0;
+        }
+    }
+}
+
 /// The rows' box and the fold button under it, for the legend box.
 pub fn widgets() -> (gtk::Box, gtk::Button) {
     let rows = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_start(6).halign(gtk::Align::Start).build();
@@ -212,8 +244,14 @@ fn fill_all(ui: &Ui, target: &gtk::Box, rows: &[Value]) {
 /// Puts the chart's legend on screen: the first line, the rows (or their count when folded), the bar's events, and
 /// each indicator pane's line.
 pub fn show(ui: &Ui, s: &Session) {
-    ui.legend.set_text(&s.legend());
     let v = s.legend_rows();
+    let head = runs(&v["head"]["runs"]).into_iter().map(|(t, c, dim)| match c {
+        Some(c) => format!("<span foreground='{c}'>{}</span>", esc(&t)),
+        None => format!("<span alpha='{}%'>{}</span>", if dim { 60 } else { 100 }, esc(&t)),
+    }).collect::<Vec<_>>().join("  ");
+    if ui.legend.label() != head.as_str() {
+        ui.legend.set_markup(&head);
+    }
     let rows = v["rows"].as_array().cloned().unwrap_or_default();
     let fold = folded() && !rows.is_empty();
     fill_all(ui, &ui.legend_rows, if fold { &[] } else { &rows });

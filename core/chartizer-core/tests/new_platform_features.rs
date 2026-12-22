@@ -134,7 +134,7 @@ fn futures_names() {
     let mut s = Session::new(false);
     s.symbol = "ZZTEST".into();
     s.set_bars(demo_bars(50, 1, Interval::D1));
-    assert!(s.legend().starts_with("ZZTEST  ·  Test Corp · NasdaqGS  ·  W"));
+    assert!(s.legend().starts_with("ZZTEST · Test Corp · NasdaqGS · W"));
     // Search shows a watchlist future by its contract.
     let hits = chartizer_core::search::search_local("ZCZ", &["ZCZ26".into()], n);
     assert_eq!(hits[0].name, "Corn · Dec 2026");
@@ -171,7 +171,7 @@ fn volume_profiles_draw_and_report() {
     assert!(p["val"].as_f64().unwrap() <= p["poc"].as_f64().unwrap() && p["poc"].as_f64().unwrap() <= p["vah"].as_f64().unwrap());
     // Finer bars arrive and are used.
     let fine = demo_bars(4000, 3, req.fine[0]);
-    s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![(req.fine[0], fine)], net_volume: vec![] });
+    s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![(req.fine[0], fine)], asked: req.fine.clone(), net_volume: vec![] });
     assert!(s.extras_request().is_none());
     // Options in the Swift shape; outline only draws no filled rows.
     s.command(&json!({"cmd": "updateStudy", "id": id, "vp": {"style": "outline", "outline": true}}));
@@ -242,7 +242,7 @@ fn net_dollar_volume_from_venue_sums() {
     let req = s.extras_request().expect("venue sums wanted");
     assert_eq!(req.net_volume.len(), 1);
     let key = req.net_volume[0].data_key(&s.symbol, s.interval);
-    s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![], net_volume: vec![(key, d.clone())] });
+    s.set_extras(Extras { symbol: s.symbol.clone(), interval: s.interval, fine: vec![], asked: vec![], net_volume: vec![(key, d.clone())] });
     assert_eq!(s.chart.panes[0].out.lines[0].values[0], 7.0);
     let j = s.command(&json!({"cmd": "netVolume", "id": id}));
     assert_eq!(j["loaded"], true);

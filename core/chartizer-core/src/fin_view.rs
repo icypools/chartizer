@@ -911,3 +911,86 @@ pub fn demo_dividends(now: f64) -> (Vec<ChartEvent>, Vec<Split>) {
     let splits = vec![Split { date: last - 12.5 * q, factor: 4.0, ratio: "4:1".into() }];
     (divs, splits)
 }
+/// The card of a D / E bubble (`spot`: Spot::to_json): `{"title","color","side","subtitle","loading","sections":
+/// [{"heading","rows":[[name, value, color | null]]}],"notes":[text]}`. `fin`: the company's financials once in; until
+/// then (`loading`) the card has what the bubble itself knows.
+pub fn event_card(spot: &Value, fin: Option<&Financials>, loading: bool) -> Value {
+    use crate::events::day_label;
+    let n = |k: &str| spot[k].as_f64();
+    let (t, value, estimate) = (n("time").unwrap_or(0.0), n("value"), n("estimate"));
+    let money = |v: Option<f64>| v.map(|x| format!("{x:.2}")).unwrap_or_else(|| "n/a".into());
+    let big = |v: Option<f64>| v.map(compact).unwrap_or_else(|| "n/a".into());
+    let row = |name: &str, v: String| json!([name, v, null]);
+    let surprise = |a: Option<f64>, e: Option<f64>, dollars: bool| -> Option<Value> {
+        let (a, e) = (a?, e.filter(|e| *e != 0.0)?);
+        let d = a - e;
+        let by = if dollars { format!("{d:+.2}") } else { format!("{}{}", if d >= 0.0 { "+" } else { "−" }, compact(d.abs())) };
+        Some(json!([SURPRISE, format!("{by} ({:+.1}%)", d / e.abs() * 100.0), if d >= 0.0 { GREEN } else { RED }]))
+    };
+    let section = |heading: Option<&str>, rows: Vec<Value>| json!({"heading": heading, "rows": rows});
+    let (mut sections, mut notes, mut side) = (vec![], vec![], None);
+    let (title, subtitle) = match spot["kind"].as_str().unwrap_or("") {
+        "dividend" => {
+            let mut rows = vec![
+                row("Ex-Dividend Date", day_label(t)),
+                row("Amount per Share", value.map(crate::vwap::fmt_g).unwrap_or_else(|| "n/a".into())),
+            ];
+            if let Some(f) = fin {
+                if let (Some(ex), Some(pay)) = (f.ex_dividend_date, f.dividend_pay_date) {
+                    if (ex - t).abs() < 4.0 * 86_400.0 {
+                        rows.push(row("Payment Date", day_label(pay + 43_200.0)));
+                    }
+                }
+                rows.extend(f.dividend_yield.map(|y| row("Current Yield", format!("{:.2}%", y * 100.0))));
+                rows.extend(f.dividend_rate.map(|r| row("Annual Rate", format!("{r:.2}"))));
+            }
+            sections.push(section(None, rows));
+            (if spot["ahead"] == true { "Upcoming Dividend" } else { "Dividend" }, None)
+        }
+        "upcoming" => {
+            let when = day_label(fin.and_then(|f| f.next_earnings).unwrap_or(t));
+            if let Some(p) = fin.and_then(|f| f.upcoming_quarter()) {
+                side = Some(quarter_label(p.end));
+                for (heading, e, dollars) in [("EPS Estimate", &p.eps_est, true), ("Revenue Estimate", &p.rev_est, false)] {
+                    let say = |v: Option<f64>| if dollars { money(v) } else { big(v) };
+                    let (lo, hi) = (e.as_ref().and_then(|e| e.low), e.as_ref().and_then(|e| e.high));
+                    sections.push(section(Some(heading), vec![
+                        row("Average", say(e.as_ref().and_then(|e| e.avg))),
+                        row("Low – High", if lo.is_some() || hi.is_some() { format!("{} – {}", say(lo), say(hi)) } else { "n/a".into() }),
+                        row("Analysts", e.as_ref().and_then(|e| e.count).map(|c| c.to_string()).unwrap_or_else(|| "n/a".into())),
+                    ]));
+                }
+            }
+            let guess = if fin.is_some_and(|f| f.next_earnings_is_estimate) { " (estimated date)" } else { "" };
+            ("Next Earnings", Some(format!("Expected {when}{guess}")))
+        }
+        _ => {
+            let p = fin.and_then(|f| f.quarter_reported_on(t));
+            let (eps, est) = (p.and_then(|p| p.eps()).or(value), p.and_then(|p| p.eps_est.as_ref()?.avg).or(estimate));
+            if eps.is_some() || est.is_some() {
+                let mut rows = vec![row(REPORTED, money(eps)), row(ESTIMATE, money(est))];
+                rows.extend(surprise(eps, est, true));
+                sections.push(section(Some("EPS"), rows));
+            }
+            if let Some(p) = p {
+                side = Some(quarter_label(p.end));
+                let rev = p.rev_est.as_ref().and_then(|e| e.avg);
+                let mut rows = vec![row(REPORTED, big(p.revenue)), row(ESTIMATE, big(rev))];
+                rows.extend(surprise(p.revenue, rev, false));
+                sections.push(section(Some("Revenue"), rows));
+                if p.revenue_from_release {
+                    notes.push("Revenue from the earnings release; the quarterly filing isn't out yet.");
+                }
+                if est.is_none() || rev.is_none() {
+                    notes.push("Free sources only keep estimates for recent quarters.");
+                }
+            } else if !loading && sections.is_empty() {
+                notes.push("No reported figures for this quarter in Yahoo's free data.");
+            }
+            let ending = p.map(|p| format!(" · period ending {}", day_label(p.end + 43_200.0))).unwrap_or_default();
+            ("Earnings", Some(format!("Reported {}{ending}", day_label(t))))
+        }
+    };
+    json!({"title": title, "color": spot["color"], "side": side, "subtitle": subtitle, "loading": loading, "sections": sections, "notes": notes})
+}
+

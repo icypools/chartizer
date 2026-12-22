@@ -89,7 +89,7 @@ fn dispatch(f: &str, v: &Value) -> R {
         }
         "finKey" => Ok(json!({ "r": financials::key(num(&v["t"])?) })),
         "quarterLabel" => Ok(json!({ "r": financials::quarter_label(num(&v["t"])?) })),
-        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_search::dispatch(other, v)).or_else(|| crate::swift_fin::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_options::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).or_else(|| crate::swift_nv::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
+        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_search::dispatch(other, v)).or_else(|| crate::swift_fin::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).or_else(|| crate::swift_options::dispatch(other, v)).or_else(|| crate::swift_curve::dispatch(other, v)).unwrap_or_else(|| Err(format!("unknown fn swift.{other}"))),
     }
 }
 

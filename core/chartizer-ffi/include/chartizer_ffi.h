@@ -34,7 +34,6 @@ void cz_chart_pan(CzChart *h, double dx);
 void cz_chart_zoom(CzChart *h, double factor);
 void cz_chart_reset_view(CzChart *h);
 void cz_chart_hover(CzChart *h, double x, double y);
-char *cz_chart_legend(CzChart *h);
 char *cz_chart_command(CzChart *h, const char *json);
 char *cz_chart_render(CzChart *h, double width, double height);
 
@@ -98,12 +97,11 @@ typedef struct CzDrawList CzDrawList; /* opaque: swift_chart.rs DrawList */
 int32_t cz_mirror_bars(CzChart *h, const double *bars, size_t n, const char *compare);
 int32_t cz_mirror_state(CzChart *h, const char *json);
 int32_t cz_mirror_view(CzChart *h, const double *v, size_t n);
+int32_t cz_mirror_frame(CzChart *h, double w, double ht, double *out);
 /* The studies the session computed last, for a JSON array of study ids, as a cz_studies handle (null meta entries:
    none for that id). */
-CzStudies *cz_mirror_studies(CzChart *h, const char *ids);
 /* An average's values (kind 0, key: its id), a compare line (1, key: its symbol) or the event markers' (bar, event)
    pairs (2) from the session's last recompute; *len numbers, owned by the session. */
-const double *cz_mirror_series(CzChart *h, int32_t kind, const char *key, size_t *len);
 /* Moves the session's view and writes it to out[2] (bars across, bars off the right): op 0 set (a, b; NaN keeps),
    1 scroll (a dx, b dy, c precise, d plot width), 2 pinch (a magnification, d plot width), 3 drag (a points, b points
    a bar), 4 end of the pinch (a 0) or drag (a 1), 5 zoom from outside (a bars, d plot width; 0 when nothing moves). */
@@ -141,7 +139,6 @@ char *cz_payoff_ticks(double lo, double hi, double x0, double x1);
 char *cz_payoff_readout(const double *prices, const double *at_expiry, const double *at_date, size_t n, double fraction);
 /* One net volume line's values on n bars into out[n], neg[i] = 1 where below zero. source: 0 the series (keys as
  * 1970 times, vals, m of them, any order), 1 the chart's own dollar volume, 2 that per bucketed time (first bar's). */
-int32_t cz_nv_line(const double *bars, size_t n, double off, const char *iv, const char *tz, int32_t source, const double *keys, const double *vals, size_t m, double *out, uint8_t *neg);
 /* A Yahoo chart response: 1 bars in *out and the currency (or NULL) in *msg, 0 Yahoo's error in *msg, -1 failed. */
 int32_t cz_yahoo_bars(const uint8_t *body, size_t len, const char *symbol, int32_t fx_fix, double off, CzF64s *out, char **msg);
 /* cz_call's "swift.*" functions alone (the apps link only these, not the rest of cz_call). */

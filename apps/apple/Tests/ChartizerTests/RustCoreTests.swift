@@ -1417,7 +1417,7 @@ final class RustCoreTests: XCTestCase {
             p.epsActual = 1
             p.epsEst = Estimate(avg: 0.9)
             quarters.append(p)
-            let kind: EventDetailView.Kind = k % 2 == 0 ? .earnings : .dividend
+            let kind: EventMarkers.Kind = k % 2 == 0 ? .earnings : .dividend
             let t: Double = 1.2e9 + Double(k) * 91 * 86400 + 20 * 86400
             markers.append(EventMarkers.Item(x: Double(k * 12), kind: kind, value: nil, estimate: nil, time: Date(timeIntervalSince1970: t)))
         }

@@ -163,7 +163,7 @@ extension RustCoreTests {
             }
         }
         // Marker rows and colors, and the bubble under a point.
-        let kinds: [EventDetailView.Kind] = [.earnings, .dividend, .upcoming]
+        let kinds: [EventMarkers.Kind] = [.earnings, .dividend, .upcoming]
         for i in 0..<1500 {
             let qs = Self.finViewPeriods(&g, g.int(16))
             var items: [EventMarkers.Item] = []

@@ -28,6 +28,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // The Financials window: its words and a tab's content, as the other apps' (lib.rs `fin_view_call`); a failure
         // comes back as "none" with its heading.
         "finWords" => Ok(chartizer_core::fin_view::words(v["phone"].as_bool() == Some(true), v["tab"].as_str())),
+        "eventDetail" => Ok(crate::event_detail_call(v)),
         "finView" => Ok({
             let mut r = crate::fin_view_call(v);
             if let Some(e) = r.as_object_mut().and_then(|o| o.remove("error")) {
@@ -87,6 +88,29 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
                 Err(e) => json!({ "failed": e.to_string() }),
             };
             Ok(route_reply(out, notes, r))
+        }
+        // What a chart needs beside its bars (`"request"`: its "extrasRequest" answer), through the same routing; the
+        // chart takes it with "takeExtras" {"ticket"}.
+        "fetchExtras" => {
+            let req = chartizer_core::session::ExtrasRequest::from_json(&v["request"])?;
+            let (r, notes) = route_setup(&v);
+            let notes = std::sync::Mutex::new(notes);
+            let tz = route_tz(&v);
+            let bars = |s: &str, iv: chartizer_core::Interval| {
+                let mut n = Default::default();
+                let b = chartizer_data::router::bars(s, iv, r, tz, &mut n);
+                if let Ok(mut m) = notes.lock() {
+                    m.currencies.extend(n.currencies);
+                    m.names.extend(n.names);
+                    m.crypto.extend(n.crypto);
+                }
+                b
+            };
+            let got = chartizer_data::extras::fetch_with(&req, &bars, &|o| {
+                chartizer_data::extras::net_volume_with(&req.symbol, req.interval, o, &bars, chrono_tz::America::New_York)
+            });
+            let ticket = crate::hold_extras(got);
+            Ok(route_reply(json!({ "ticket": ticket }), notes.into_inner().unwrap_or_default(), r))
         }
         // `{"symbols", "brokers", "prefs"}` → `{"quotes": {symbol: {price, prev, ext, extLabel, time, extTime, session}}}`.
         "routeQuotes" => {

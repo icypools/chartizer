@@ -60,16 +60,14 @@ private final class ChartRef {
     var lastRange: (lo: Double, hi: Double)?   // most recent auto-fitted price range
     var autoRange: (lo: Double, hi: Double)?   // the auto-fitted range, whether or not auto is on
     var paneHs: [CGFloat] = []
-    /// Visible-range volume profiles, rebuilt only when the bars in view or the settings change.
-    var visibleProfiles: [UUID: (key: String, profile: VPProfile?)] = [:]
-    /// Visible-range VWAPs, from the first bar in view.
-    var visibleVWAP: [UUID: (key: String, out: StudyOutput)] = [:]
     /// A context menu is open: the chart keeps what it showed when it opened, so the menu isn't rebuilt under the
     /// pointer (live ticks and pointer moves used to change its items and close the submenu).
     var menuOpen = false
     var menuObservers: [NSObjectProtocol] = []
     /// The chart mirrored into a core session, whose draw list it paints (ChartDrawList.swift).
     var core: CoreChart?
+    /// The finer bars and venue sums being loaded for the session's indicators.
+    var extras: Task<Void, Never>?
 }
 
 private struct CaptureSize: Equatable { var size: CGSize; var plot: CGRect; var panes: [CGFloat] }
@@ -137,10 +135,8 @@ struct ChartView: View {
     @StateVar private var paneStretch: (id: UUID, k: Double)?
     @StateVar private var paneDragStart: (id: UUID, k: Double)?
     @StateVar private var pricePinchStart: (lo: Double, hi: Double)?
-    @StateVar private var studyOut: [UUID: StudyOutput] = [:]
-    /// Volume profiles: finer bars than the chart's (by timeframe), and each fixed-period study's profiles.
-    @StateVar private var fineBars: [Interval: [Bar]] = [:]
-    @StateVar private var fixedProfiles: [UUID: [VPProfile]] = [:]
+    /// Bumped when the session took newly loaded finer bars or venue sums: the chart draws again.
+    @StateVar private var extrasTaken = 0
     @StateVar private var studySettings: UUID?
     @Environment(Store.self) private var store
 
@@ -173,9 +169,6 @@ struct ChartView: View {
     @StateVar private var dragHandle: (id: UUID, which: Int, original: Drawing, startPoint: ChartPoint)?
     @StateVar private var zoomStart: Double?
     @StateVar private var scrollMonitor: Any?
-    @StateVar private var maLines: [[Double]] = []
-    @StateVar private var compareLines: [[Double]] = []
-    @StateVar private var eventIdx: [Int: [ChartEvent]] = [:]
     @StateVar private var pending: [ChartPoint] = []
     @StateVar private var selected: UUID?
     /// A selected indicator, moving average or compare (legend key: "st:<id>", "ma:<id>", "cmp:<symbol>"):
@@ -194,12 +187,14 @@ struct ChartView: View {
     @StateVar private var eventPopover: EventPop?
     @StateVar private var pointer = false
 
+    /// An E / D bubble on screen, as the core placed it (events.rs Spot::to_json).
     struct EventPop: Equatable {
-        let kind: EventDetailView.Kind
-        let date: Date
-        let amount: Double?
-        let anchor: CGPoint
-        var color: Color = .gray
+        let spot: [String: Any]
+        var kind: String { spot["kind"] as? String ?? "" }
+        var date: Date { Date(timeIntervalSince1970: (spot["time"] as? NSNumber)?.doubleValue ?? 0) }
+        var anchor: CGPoint { CGPoint(x: (spot["x"] as? NSNumber)?.doubleValue ?? 0, y: (spot["y"] as? NSNumber)?.doubleValue ?? 0) }
+        var color: Color { Color(hex: spot["color"] as? String ?? "#787B86") }
+        static func == (a: EventPop, b: EventPop) -> Bool { a.kind == b.kind && a.date == b.date && a.anchor == b.anchor }
     }
     @StateVar private var cardSize = CGSize(width: 294, height: 160)
 
@@ -246,13 +241,15 @@ struct ChartView: View {
             let paneHs = layout.heights, plot = layout.plot
             let _ = { ref.plotWidth = plot.width; ref.plot = plot; ref.locked = options.locked; ref.paneHs = paneHs }()
             let _ = registerCapture(CaptureSize(size: geo.size, plot: plot, panes: paneHs))
+            let _ = extrasTaken
+            let shown = legendData(plot)
             ZStack(alignment: .topLeading) {
                 chartCanvas(plot: plot, panes: paneHs)
-                legend(plot: plot)
+                legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mainLegendWidth = $0 }
                     .padding(8).padding(.leading, legendInset(top: plot.minY + 8, height: mainLegendHeight)).offset(y: plot.minY)
-                paneLegends(plot: plot, panes: paneHs)
+                paneLegends(shown)
                 paneDividers(plot: plot, panes: paneHs, width: geo.size.width)
                 if let p = eventPopover { eventCard(p, plot: plot) }
                 #if os(iOS)
@@ -291,7 +288,7 @@ struct ChartView: View {
                     report(hover.flatMap { h in frame(plot).map { f in bars[min(max(f.index(atX: h.x), 0), bars.count - 1)].time } })
                 }
                 // Pointing-hand cursor over E / D markers.
-                let over = hover.flatMap { h in frame(plot).flatMap { marker(at: h, $0, plot) } } != nil
+                let over = hover.flatMap { marker(at: $0) } != nil
                 if over != pointer {
                     pointer = over
                     #if os(macOS)
@@ -374,16 +371,12 @@ struct ChartView: View {
         .onChange(of: store.eventCardRequest) { _, r in
             guard paneEditable, let r else { return }
             if r.hide { eventPopover = nil; return }
-            guard let f = frame(ref.plot) else { store.eventCardReply = ["missing": "The chart isn't drawn yet: try again"]; return }
+            guard frame(ref.plot) != nil else { store.eventCardReply = ["missing": "The chart isn't drawn yet: try again"]; return }
             // The core picks the bubble (control::event_card, as on Linux and Windows): of the type asked, the nearest
             // to the date within 4 days; next_earnings without a date: that bubble wherever it is in view.
-            let spots = markerSpots(f, ref.plot)
-            let items: [[String: Any]] = spots.enumerated().map { k, p in
-                ["kind": p.kind == .dividend ? "dividend" : p.kind == .upcoming ? "upcoming" : "earnings", "time": p.date.timeIntervalSince1970, "i": k]
-            }
-            let pick = RustCore.call("eventCard", ["spots": items, "args": r.args])
-            if let k = (pick?["spot"] as? [String: Any])?["i"] as? Int, spots.indices.contains(k) {
-                eventPopover = spots[k]
+            let pick = RustCore.call("eventCard", ["spots": markerSpots().map(\.spot), "args": r.args])
+            if let spot = pick?["spot"] as? [String: Any] {
+                eventPopover = EventPop(spot: spot)
                 store.eventCardReply = ["shown": pick?["shown"] as? String ?? ""]
             } else {
                 store.eventCardReply = ["missing": pick?["missing"] as? String ?? "No earnings or dividend bubble in view"]
@@ -392,7 +385,7 @@ struct ChartView: View {
         // The card open now (get_state's event_card): closed by a click or Esc too.
         .onChange(of: eventPopover) { _, p in
             guard paneEditable else { return }
-            store.eventCardShown = p.map { "\($0.kind == .dividend ? "dividend" : $0.kind == .upcoming ? "next earnings" : "earnings") \($0.date.formatted(.iso8601.year().month().day()))" }
+            store.eventCardShown = p.map { "\($0.kind == "upcoming" ? "next earnings" : $0.kind) \($0.date.formatted(.iso8601.year().month().day()))" }
         }
     }
 
@@ -400,13 +393,11 @@ struct ChartView: View {
         v
         .onDisappear { tearDown() }
         .task(id: symbol) { await loadFinancials() }
-        .task(id: profileSourceKey) { await loadProfileSources() }
         .onChange(of: events.count) { _, _ in Task { await loadFinancials() } }
         .onChange(of: bars.count) { _, _ in recompute() }
         .onChange(of: bars.last?.close) { _, _ in recompute() }
         .onChange(of: averages) { _, _ in recompute() }
         .onChange(of: studies) { _, _ in recompute() }
-        .onReceive(NotificationCenter.default.publisher(for: NetVolumeService.ready)) { _ in netVolumeReady() }
     }
 
     private func observersD<V: View>(_ v: V) -> some View {
@@ -616,7 +607,7 @@ struct ChartView: View {
             return
         }
         guard plot.contains(loc), let f = frame(plot) else { return }
-        if activeTool == nil, let m = marker(at: loc, f, plot) {
+        if activeTool == nil, let m = marker(at: loc) {
             // A second click on the same bubble closes its card.
             eventPopover = eventPopover.map { $0.date == m.date && $0.kind == m.kind } == true ? nil : m
             return
@@ -638,48 +629,12 @@ struct ChartView: View {
             return
         }
         selected = drawings.first { hitTest($0, loc, f) }?.id
-        selectedSeries = selected == nil && paneEditable ? seriesHit(loc, f) : nil
+        selectedSeries = selected == nil && paneEditable ? seriesHit(loc) : nil
     }
 
-    /// The front-most line (moving average, overlay indicator, compare) within a few points of a click.
-    private func seriesHit(_ loc: CGPoint, _ f: Frame) -> String? {
-        let i = f.index(atX: loc.x)
-        guard i >= 0, i < bars.count else { return nil }
-        let tol: CGFloat = 6
-        // Distance from the click to a line's segment around bar i.
-        func near(_ v: [Double], base: Double? = nil, y: ((Double) -> CGFloat)? = nil) -> Bool {
-            let yf = y ?? { f.y($0, base: base) }
-            for j in max(i - 1, 0)...min(i + 1, v.count - 1) where j < v.count && !v[j].isNaN {
-                if abs(yf(v[j]) - loc.y) <= tol, abs(f.x(j) - loc.x) <= max(f.perBar, tol) { return true }
-                if j + 1 < v.count, !v[j + 1].isNaN, loc.x >= f.x(j), loc.x <= f.x(j + 1) {
-                    let t = (loc.x - f.x(j)) / max(f.x(j + 1) - f.x(j), 0.001)
-                    let yy = yf(v[j]) + (yf(v[j + 1]) - yf(v[j])) * t
-                    if abs(yy - loc.y) <= tol { return true }
-                }
-            }
-            return false
-        }
-        for key in layerKeys.reversed() {
-            if key == "volume", showVolume {
-                // A volume bar (bottom 18% of the plot), or just above its top.
-                var maxVol = 0.0
-                for j in f.start..<f.end { maxVol = max(maxVol, bars[j].volume) }
-                let vh = ref.plot.height * 0.18
-                if maxVol > 0, loc.y >= ref.plot.maxY - vh, loc.y >= ref.plot.maxY - CGFloat(bars[i].volume / maxVol) * vh - 4 { return key }
-            } else if key == "ma" {
-                for (k, ma) in averages.enumerated().reversed() where k < maLines.count && maVisible(ma) && near(maLines[k]) { return "ma:\(ma.id)" }
-            } else if key.hasPrefix("cmp:"), let k = compares.firstIndex(where: { "cmp:\($0.symbol)" == key }), k < compareLines.count,
-                      compareVisible(compares[k].symbol) {
-                let line = compareLines[k]
-                let cb = ChartSeries.scaling(line, view: f.axesView).base
-                if near(line, base: options.percent ? cb : nil) { return key }
-            } else if let st = studies.first(where: { "st:\($0.id)" == key }), studyVisible(st), st.kind == .vpFixed || st.kind == .vpVisible {
-                if onProfile(st, loc, f, ref.plot) { return key }
-            } else if let st = studies.first(where: { "st:\($0.id)" == key }), studyVisible(st), let out = overlayOutput(st, f) {
-                if out.lines.contains(where: { !$0.hidden && $0.style != .histogram && near($0.values, y: { f.y($0) }) }) { return key }
-            }
-        }
-        return nil
+    /// The front-most line (moving average, overlay indicator, compare, volume or profile) within a few points of a click.
+    private func seriesHit(_ loc: CGPoint) -> String? {
+        core.command(["cmd": "seriesAt", "x": Double(loc.x), "y": Double(loc.y)])["key"] as? String
     }
 
     /// Delete / Backspace: the selected drawing, or the selected indicator, moving average or compare.
@@ -711,34 +666,26 @@ struct ChartView: View {
         else if k == "volume" || k == "ma" { if k == "ma" { showMASettings = false }; removeAfterEditing { store.removeBuiltin(k) } }
     }
 
-    /// What the legend, hit tests and menus read (the core session recomputes what is drawn); timed into the frame bench.
-    private func recompute() { ChartCaptures.shared.timedData { recomputeData() } }
+    /// Hands the session what changed (it recomputes what is drawn, hit and named); timed into the frame bench.
+    private func recompute() {
+        ChartCaptures.shared.timedData { core.mirror(coreInput) }
+        loadExtras()
+    }
 
-    private func recomputeData() {
-        var so: [UUID: StudyOutput] = [:]
-        // The studies as the core session computed them for its draw list (once a tick); those it didn't (hidden ones)
-        // here. Volume profiles have no lines (ChartView builds them: recomputeProfiles).
-        let computed: [Study] = studies.filter { $0.kind != .netVolume && $0.kind != .vpVisible && $0.kind != .vpFixed }
-        for s in studies where s.kind == .vpVisible || s.kind == .vpFixed { so[s.id] = s.styled(StudyOutput()) }
-        let c: CoreChart = core
-        c.mirror(coreInput)
-        // The averages' values as the session computed them (each still computed here if it has none).
-        maLines = averages.map { (m: MovingAverage) -> [Double] in c.maValues(m.id) ?? m.values(bars) }
-        let fromCore: [StudyOutput?] = c.studies(ids: computed.map(\.id)) ?? Array(repeating: nil, count: computed.count)
-        let missing: [Study] = zip(computed, fromCore).filter { $0.1 == nil }.map(\.0)
-        let own: [StudyOutput] = missing.isEmpty ? [] : Study.computeAll(missing, bars, intraday: interval.isIntraday, utcSessions: utcSessions)
-        for (s, o) in zip(missing, own) { so[s.id] = s.styled(o) }
-        for (s, o) in zip(computed, fromCore) { if let o { so[s.id] = s.styled(o) } }
-        for s in studies where s.kind == .netVolume {
-            so[s.id] = s.styled(NetVolumeService.output(s, symbol: symbol, interval: interval, bars: bars))
+    /// Loads what the session's volume profiles and net dollar volume need beside the bars, when it lacks it or has it
+    /// from a while ago (`Session::extras_request`), then draws with it.
+    private func loadExtras() {
+        guard ref.extras == nil else { return }
+        let request = core.command(["cmd": "extrasRequest"])
+        guard let sym = request["symbol"] as? String else { return }
+        ref.extras = Task { @MainActor in
+            let ticket = await RustRoute.extras(request, symbol: sym)
+            ref.extras = nil
+            guard let ticket, !Task.isCancelled else { return }
+            if core.command(["cmd": "takeExtras", "ticket": ticket])["ok"] as? Bool == true { extrasTaken += 1 }
+            // The chart may have moved on to another symbol or timeframe meanwhile.
+            loadExtras()
         }
-        studyOut = so
-        recomputeProfiles()
-        // Each compare series lined up with the main bars, and the bar each event marks (the core's rules).
-        let intraday = interval.isIntraday
-        let cc: CoreChart = core
-        compareLines = compares.map { (c: CompareSeries) -> [Double] in cc.compareValues(c.symbol) ?? ChartSeries.align(c.bars, to: bars, intraday: intraday) }
-        eventIdx = cc.eventIndex(events)
     }
 
     // MARK: Time <-> index
@@ -785,10 +732,6 @@ struct ChartView: View {
             return opts.inverted ? plot.minY + t * plot.height : plot.maxY - t * plot.height
         }
         func y(_ p: Double, base b: Double? = nil) -> CGFloat { yV(v(p, base: b)) }
-        var axesView: ChartAxes.View {
-            ChartAxes.View(start: start, end: end, lastIndexF: lastIndexF, perBar: perBar, lo: lo, hi: hi, plot: plot, base: base,
-                           log: opts.log, percent: opts.percent, inverted: opts.inverted)
-        }
         func price(atY y: CGFloat) -> Double {
             var t = Double((plot.maxY - y) / plot.height)
             if opts.inverted { t = 1 - t }
@@ -797,17 +740,17 @@ struct ChartView: View {
     }
 
     private func frame(_ plot: CGRect) -> Frame? {
-        // The compare lines shown (hidden ones don't widen the range).
-        var lines: [[Double]] = []
-        for (k, line) in compareLines.enumerated() where line.count == bars.count && (k >= compares.count || compareVisible(compares[k].symbol)) {
-            lines.append(line)
-        }
-        guard let fit = ChartViewport.fit(bars: bars, compares: lines, offset: rightOffset, count: viewCount, plot: plot, options: options,
-                                          showVolume: showVolume, manual: manualRange, scale: savedPriceScale) else { return nil }
+        core.mirror(coreInput)
+        guard let fit = core.frame(size: chartSize(plot)) else { return nil }
         ref.autoRange = fit.auto
         if options.autoScale { ref.lastRange = fit.auto }
         return Frame(start: fit.start, end: fit.end, lastIndexF: fit.lastIndexF, perBar: fit.perBar,
                      lo: fit.lo, hi: fit.hi, plot: plot, opts: options, base: fit.base)
+    }
+
+    /// The whole chart's size around its price plot.
+    private func chartSize(_ plot: CGRect) -> CGSize {
+        CGSize(width: plot.maxX + axisWidth, height: plot.height + ref.paneHs.reduce(0, +) + timeAxisHeight)
     }
 
     // MARK: Drawing
@@ -832,7 +775,7 @@ struct ChartView: View {
     private var coreInput: CoreChart.Input {
         CoreChart.Input(symbol: symbol, interval: interval, bars: bars, compares: compares, averages: averages, studies: studies,
                         drawings: drawings, options: options, style: style, theme: T, layers: layers, hidden: hidden, volume: volume,
-                        events: events, nextEarnings: nextEarnings, quarterly: fin?.quarterly ?? [], fine: fineBars,
+                        events: events, nextEarnings: nextEarnings, quarterly: fin?.quarterly ?? [],
                         priceScale: savedPriceScale, selectedSeries: selectedSeries, selectedDrawing: selected,
                         zone: chartCalendar.timeZone, secondZone: secondZone, activeTool: activeTool, pending: pending,
                         magnetActive: MagnetState.shared.active, utcSessions: utcSessions, quote: liveQuote)
@@ -866,47 +809,21 @@ struct ChartView: View {
         ChartPanes.top(k, plot: plot, heights: panes, above: panesAbove)
     }
 
-    /// The price chart's layers back to front.
-    private var layerKeys: [String] {
-        Layers.resolve(layers, present: Layers.present(studies: studies, hasAverages: !averages.isEmpty, hasVolume: volume, compares: compares.map(\.symbol)),
-                       studies: studies)
-    }
-
-
-    private func paneLabel(_ v: Double, _ precision: Int? = nil) -> String {
-        if let p = precision { return String(format: "%.\(p)f", v) }
-        let a = abs(v)
-        if a == 0 { return "0" }
-        if a >= 1e5 { return (v < 0 ? "-" : "") + compact(a) }
-        if a >= 100 { return String(format: "%.0f", v) }
-        if a >= 1 { return String(format: "%.2f", v) }
-        return String(format: "%.4f", v)
-    }
-
-    /// Legend rows for overlays (inside the main legend) and one per pane.
-    private func studyLegendRow(_ st: Study, index i: Int, onUp: (() -> Void)? = nil, onDown: (() -> Void)? = nil) -> some View {
-        legendRow("st:\(st.id)", hidden: !studyVisible(st), onGear: { studySettings = st.id }, onRemove: { removeStudySafely(st.id) },
-                  onUp: onUp, onDown: onDown) {
-            Text(st.title).foregroundStyle(.secondary)
-            if let out = ref.visibleVWAP[st.id]?.out ?? studyOut[st.id] {
-                // A VWAP's legend shows the VWAP only, not each band.
-                ForEach(Array((st.kind == .vwap ? Array(out.lines.prefix(1)) : out.lines.filter { !$0.hidden }).enumerated()), id: \.offset) { _, l in
-                    let v = i < l.values.count ? l.values[i] : .nan
-                    Text(v.isNaN ? "–" : out.precision.map { String(format: "%.\($0)f", v) } ?? (st.kind.overlay ? fmt(v) : paneLabel(v))).foregroundColor(tc(l.colorHex))
+    /// An indicator's legend row (inside the main legend, or at the top of its pane), with its settings popover.
+    @ViewBuilder private func studyLegendRow(_ row: [String: Any]) -> some View {
+        if let st = studies.first(where: { "st:\($0.id)" == row["key"] as? String }) {
+            legendRow(row)
+                .popover(isPresented: Binding(get: { studySettings == st.id }, set: { if !$0 { studySettings = nil } }), arrowEdge: .bottom) {
+                    #if os(iOS)
+                    NavigationStack {
+                        StudySettings(id: st.id).environment(store)
+                            .navigationTitle(st.kind.rawValue).navigationBarTitleDisplayMode(.inline)
+                            .toolbar { Button("Done") { studySettings = nil } }
+                    }
+                    #else
+                    StudySettings(id: st.id).environment(store)
+                    #endif
                 }
-                if let note = out.note { Text(note).foregroundStyle(.secondary).help(out.noteDetail ?? "") }
-            }
-        }
-        .popover(isPresented: Binding(get: { studySettings == st.id }, set: { if !$0 { studySettings = nil } }), arrowEdge: .bottom) {
-            #if os(iOS)
-            NavigationStack {
-                StudySettings(id: st.id).environment(store)
-                    .navigationTitle(st.kind.rawValue).navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Done") { studySettings = nil } }
-            }
-            #else
-            StudySettings(id: st.id).environment(store)
-            #endif
         }
     }
 
@@ -935,20 +852,14 @@ struct ChartView: View {
         }
     }
 
-    @ViewBuilder private func paneLegends(plot: CGRect, panes: [CGFloat]) -> some View {
-        if !panes.isEmpty, let f = frame(plot), let lg = ChartAxes.legend(bars: bars, view: f.axesView, hover: hover, needY: false, compares: []) {
-            let i = lg.index
-            // Positions in the whole stack, the price chart included: any pane can move past it.
-            let n = paneStudies.count + 1
-            ForEach(Array(paneStudies.enumerated()), id: \.element.id) { k, st in
-                let pos = k < panesAbove ? k : k + 1
-                studyLegendRow(st, index: i,
-                               onUp: pos > 0 && paneEditable ? { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: -1) } } : nil,
-                               onDown: pos < n - 1 && paneEditable ? { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: 1) } } : nil)
-                    .font(.system(size: 11).monospacedDigit())
-                    .padding(.leading, 8 + legendInset(top: paneTop(plot, panes, k) + 3, height: 18))
-                    .offset(y: paneTop(plot, panes, k) + 3)
-            }
+    /// Each indicator pane's row, at the top of its pane.
+    private func paneLegends(_ v: [String: Any]) -> some View {
+        ForEach(Array(Self.rows(v["panes"]).enumerated()), id: \.offset) { _, r in
+            let top = CGFloat((r["y"] as? NSNumber)?.doubleValue ?? 0)
+            studyLegendRow(r)
+                .font(.system(size: 11).monospacedDigit())
+                .padding(.leading, 8 + legendInset(top: top + 3, height: 18))
+                .offset(y: top + 3)
         }
     }
 
@@ -1012,23 +923,19 @@ struct ChartView: View {
         let env = ProcessInfo.processInfo.environment
         guard paneEditable, env["CHARTIZER_SELECT"] != nil || env["CHARTIZER_CARD"] != nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-            guard let f = frame(ref.plot), !bars.isEmpty else { return }
             let plot = ref.plot
+            guard let f = frame(plot), !bars.isEmpty else { return }
             if let what = env["CHARTIZER_SELECT"] {
                 let x = f.x(max(f.end - 6, f.start))
                 let ys = stride(from: plot.minY + 4, to: plot.maxY - 2, by: 2)
-                let hit = what == "volume" ? seriesHit(CGPoint(x: x, y: plot.maxY - 2), f)
-                    : ys.lazy.compactMap { seriesHit(CGPoint(x: x, y: $0), f) }.first { $0 != "volume" }
+                let hit = what == "volume" ? seriesHit(CGPoint(x: x, y: plot.maxY - 2))
+                    : ys.lazy.compactMap { seriesHit(CGPoint(x: x, y: $0)) }.first { $0 != "volume" }
                 if let hit { selected = nil; selectedSeries = hit; chartFocused = true }
             }
             if let kind = env["CHARTIZER_CARD"] {
-                eventPopover = markerSpots(f, plot).filter { "\($0.kind)" == kind }.max { $0.date < $1.date }
+                eventPopover = markerSpots().filter { $0.kind == kind }.max { $0.date < $1.date }
             }
         }
-    }
-
-    private func netVolumeReady() {
-        if studies.contains(where: { $0.kind == .netVolume }) { recompute() }
     }
 
     private func autoScaleChanged(_ auto: Bool) {
@@ -1082,45 +989,17 @@ struct ChartView: View {
     /// The next earnings date: the financials' once loaded, else the one the chart opened with.
     private var nextEarnings: Date? { store.showEvents ? fin.map(\.nextEarnings) ?? openingEarnings : nil }
 
-    /// Screen positions of every E / D marker (past events stacked above the time axis, plus the next earnings date).
-    /// E / D bubbles along the bottom of the plot. Bubbles that would overlap (same bar, or bars a few pixels apart
-    /// at this zoom) stack upwards, each still centered on its own bar, so every one stays fully visible and clickable.
-    private func markerSpots(_ f: Frame, _ plot: CGRect) -> [EventPop] {
-        var items: [EventMarkers.Item] = []
-        for (i, evs) in eventIdx where i >= f.start && i < f.end {
-            for e in evs {
-                let kind: EventDetailView.Kind = e.kind == .dividend ? .dividend : .earnings
-                items.append(EventMarkers.Item(x: Double(f.x(i)), kind: kind, value: e.value, estimate: e.estimate, time: e.time))
-            }
-        }
-        if let next = nextEarnings, let last = bars.last, next > last.time {
-            let x = f.x(index(of: next))
-            if x > plot.minX, x < plot.maxX {
-                items.append(EventMarkers.Item(x: Double(x), kind: .upcoming, value: nil, estimate: nil, time: next))
-            }
-        }
-        let spots = EventMarkers.layout(items, quarterly: fin?.quarterly ?? [], plotMaxY: Double(plot.maxY), r: Double(Self.markerR))
-        return spots.map { (s: EventMarkers.Spot) -> EventPop in
-            let e = items[s.index]
-            return EventPop(kind: e.kind, date: e.time, amount: e.value, anchor: CGPoint(x: e.x, y: s.y), color: markerColor(s.tone))
-        }
-    }
-
-    private func markerColor(_ t: EventMarkers.Tone) -> Color {
-        switch t {
-        case .blue: return toolBlue
-        case .up: return tc(Palette.up)
-        case .down: return tc(Palette.down)
-        case .gray: return tc(Palette.gray)
-        case .guide: return Color(hex: T.guide)
-        }
+    /// Every E / D bubble on screen, as the core draws them.
+    private func markerSpots() -> [EventPop] {
+        core.mirror(coreInput)
+        return (core.command(any: ["cmd": "eventSpots"]) as? [[String: Any]] ?? []).map(EventPop.init(spot:))
     }
 
     /// The event's card: above its bubble, outlined in the bubble's color, with a tail pointing at it. It stays
     /// inside the price plot; near an edge the card shifts and the tail stays on the bubble.
     @ViewBuilder private func eventCard(_ open: EventPop, plot: CGRect) -> some View {
         // Where the bubble is now: the card follows it as the chart pans or zooms, and hides while it is out of view.
-        if let p = frame(plot).flatMap({ markerSpots($0, plot).first { $0.kind == open.kind && $0.date == open.date } }) {
+        if let p = markerSpots().first(where: { $0.kind == open.kind && $0.date == open.date }) {
             eventCardBody(p, plot: plot)
         }
     }
@@ -1130,7 +1009,7 @@ struct ChartView: View {
         let x = min(max(p.anchor.x - w / 2, plot.minX + 4), max(plot.maxX - w - 4, plot.minX + 4))
         let y = max(p.anchor.y - Self.markerR - 4 - tail - h, plot.minY + 4)
         let tailX = min(max(p.anchor.x - x, 14), w - 14)
-        EventDetailView(kind: p.kind, date: p.date, symbol: symbol, amount: p.amount, accent: p.color)
+        EventDetailView(spot: p.spot, symbol: symbol)
             .fixedSize()
             .background(EventCardShape(tailX: tailX, tail: tail).fill(paper).shadow(color: .black.opacity(0.18), radius: 6, y: 2))
             .overlay(EventCardShape(tailX: tailX, tail: tail).stroke(p.color, lineWidth: 1.5))
@@ -1141,12 +1020,10 @@ struct ChartView: View {
             .transition(.opacity)
     }
 
-    /// The bubble nearest the point (not the one drawn on top), within reach: the bubble, or a finger's width on a phone.
-    private func marker(at p: CGPoint, _ f: Frame, _ plot: CGRect) -> EventPop? {
-        let reach: CGFloat = Platform.isPhone ? 22 : Self.markerR + 2
-        let spots = markerSpots(f, plot)
-        let pts = spots.map { (m: EventPop) -> (x: Double, y: Double) in (Double(m.anchor.x), Double(m.anchor.y)) }
-        return EventMarkers.hit(pts, (Double(p.x), Double(p.y)), reach: Double(reach)).map { spots[$0] }
+    /// The bubble nearest the point, within reach: the bubble, or a finger's width on a phone.
+    private func marker(at p: CGPoint) -> EventPop? {
+        let spot = core.command(["cmd": "eventAt", "x": Double(p.x), "y": Double(p.y), "touch": Platform.isPhone])
+        return spot.isEmpty ? nil : EventPop(spot: spot)
     }
 
     // MARK: User drawings
@@ -1164,79 +1041,55 @@ struct ChartView: View {
                           width: Platform.isMac ? 10 : 28)
     }
 
+    private var utcSessions: Bool { SymbolMap.cryptoProduct(symbol) != nil || CapSeries.of(symbol) != nil || IndexCFD.perpBacked(symbol) }
+
     // MARK: Legend
 
-    @ViewBuilder private func legend(plot: CGRect) -> some View {
-        if let f = frame(plot), let lg = ChartAxes.legend(bars: bars, view: f.axesView, hover: hover, needY: true,
-                                                          compares: compares.indices.map { (k: Int) -> [Double] in k < compareLines.count ? compareLines[k] : [] }) {
-            let i = lg.index
-            let b = bars[i]
-            let vc = b.close >= b.open ? upColor : downColor
-            let chg = lg.change, chgPct = lg.changePct
-            let narrow = plot.width < 520
+    static func rows(_ v: Any?) -> [[String: Any]] { v as? [[String: Any]] ?? [] }
+
+    /// The legend as the core words it (legend_rows.rs): the first line, the rows with their values and buttons, the
+    /// panes', the compared symbols and the events of the bar under the pointer.
+    private func legendData(_ plot: CGRect) -> [String: Any] {
+        guard !bars.isEmpty else { return [:] }
+        core.mirror(coreInput)
+        let size = chartSize(plot)
+        var req: [String: Any] = ["cmd": "legendRows", "size": [Double(size.width), Double(size.height)], "editable": paneEditable]
+        if let h = hover { req["hover"] = [Double(h.x), Double(h.y)] }
+        return core.command(req)
+    }
+
+    /// Texts beside each other: [text, color or null, dimmed].
+    private func runs(_ v: Any?) -> some View {
+        ForEach(Array((v as? [[Any]] ?? []).enumerated()), id: \.offset) { _, r in
+            Text(r.first as? String ?? "")
+                .foregroundStyle((r.count > 1 ? r[1] as? String : nil).map { AnyShapeStyle(tc($0)) }
+                    ?? (r.last as? Bool == true ? AnyShapeStyle(.secondary) : AnyShapeStyle(T.textColor)))
+        }
+    }
+
+    @ViewBuilder private func legend(_ v: [String: Any]) -> some View {
+        if let head = v["head"] as? [String: Any] {
+            let rows = Self.rows(v["rows"]), fold = v["fold"] as? [String: String] ?? [:]
+            // The indicator rows fold to a count (the chevron under them), as one setting for every chart.
+            let folded = store.legendFolded && !rows.isEmpty
             VStack(alignment: .leading, spacing: 3) {
-                if narrow {
-                    HStack(spacing: 6) {
-                        Text("O").foregroundStyle(.secondary) + Text(fmt(b.open))
-                        Text("H").foregroundStyle(.secondary) + Text(fmt(b.high))
-                        Text("L").foregroundStyle(.secondary) + Text(fmt(b.low))
-                        Text("C").foregroundStyle(.secondary) + Text(fmt(b.close))
-                    }
-                    .lineLimit(1).allowsHitTesting(false)
-                } else {
-                HStack(spacing: 8) {
-                    // "ZC1! · Corn Futures · CBOT · W": what the chart is, shortened first when the chart is narrow.
-                    Text(([SymbolMap.display(symbol), SymbolNames.shared.legendLabel(symbol)].compactMap { $0 } + [interval.rawValue]).joined(separator: " · "))
-                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
-                    Text("O").foregroundStyle(.secondary) + Text(fmt(b.open))
-                    Text("H").foregroundStyle(.secondary) + Text(fmt(b.high))
-                    Text("L").foregroundStyle(.secondary) + Text(fmt(b.low))
-                    Text("C").foregroundStyle(.secondary) + Text(fmt(b.close))
-                    Text(fmtChange(chg, price: b.close) + String(format: " (%+.2f%%)", chgPct)).foregroundColor(chg >= 0 ? upColor : downColor)
-                    if closeOnly { Text("Close Only").font(.system(size: 10)).foregroundStyle(.secondary) }
-                }
-                .allowsHitTesting(false)
-                }
-                // The indicator rows fold to a count (the chevron under them), as one setting for every chart.
-                let showsVolume = volume && bars.contains(where: { $0.volume > 0 })
-                let rowCount = (averages.isEmpty ? 0 : 1) + studies.filter(\.kind.overlay).count + (showsVolume ? 1 : 0)
-                let folded = store.legendFolded && rowCount > 0
-                if !averages.isEmpty, !folded {
-                    legendRow("ma", hidden: hidden.contains("ma"), onGear: { showMASettings = true },
-                              onRemove: paneEditable ? { removeSeries("ma") } : nil) {
-                        Text(MovingAverage.title(averages, narrow: narrow)).foregroundStyle(.secondary)
-                        // Narrow charts: as many values as fit (about 55 points each).
-                        ForEach(Array(averages.enumerated().prefix(narrow ? max(Int((plot.width - 110) / 55), 0) : averages.count)), id: \.element.id) { k, ma in
-                            let v = k < maLines.count && i < maLines[k].count ? maLines[k][i] : .nan
-                            Text(v.isNaN ? "–" : fmt(v)).foregroundColor(tc(ma.colorHex))
-                                .opacity(maVisible(ma) ? 1 : 0.35)
-                                .help(ma.label)
+                // What the chart is is shortened first when the chart is narrow.
+                HStack(spacing: 6) { runs(head["runs"]) }.lineLimit(1).truncationMode(.middle).allowsHitTesting(false)
+                if !folded {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                        switch r["key"] as? String ?? "" {
+                        case "ma": averagesLegendRow(r)
+                        case "volume": legendRow(r)
+                        default: studyLegendRow(r)
                         }
                     }
-                    .popover(isPresented: $showMASettings, arrowEdge: .bottom) {
-                        let editor = MovingAverageEditor(isHidden: { hidden.contains("ma:\($0)") }, toggleHidden: { onToggleHidden("ma:\($0)") })
-                            .environment(store)
-                        #if os(iOS)
-                        NavigationStack {
-                            editor.navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
-                                .toolbar { Button("Done") { showMASettings = false } }
-                        }
-                        #else
-                        ScrollView { editor }.frame(maxHeight: 620)
-                        #endif
-                    }
                 }
-                if !folded { ForEach(studies.filter(\.kind.overlay)) { st in studyLegendRow(st, index: i) } }
-                if showsVolume, !folded {
-                    legendRow("volume", hidden: hidden.contains("volume"), onRemove: paneEditable ? { removeSeries("volume") } : nil) {
-                        Text(SymbolMap.yahoo(symbol).hasSuffix("=F") ? "Vol (front-month futures) " : "Vol ").foregroundStyle(.secondary) + Text(b.volume > 0 ? compact(b.volume) : "—").foregroundColor(vc)
-                    }
-                }
-                if rowCount > 0 {
+                if !rows.isEmpty {
+                    let tip = fold[folded ? "show" : "hide"] ?? ""
                     Button { withAnimation(.snappy(duration: 0.15)) { store.legendFolded.toggle() } } label: {
                         HStack(spacing: 4) {
                             Image(systemName: folded ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold))
-                            if folded { Text(rowCount == 1 ? "1 indicator" : "\(rowCount) indicators").font(.system(size: 11)) }
+                            if folded { Text(fold["count"] ?? "").font(.system(size: 11)) }
                         }
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6).padding(.vertical, 3)
@@ -1244,46 +1097,58 @@ struct ChartView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .tip(folded ? "Show the indicator rows" : "Hide the indicator rows")
-                    .accessibilityLabel(folded ? "Show the indicator rows" : "Hide the indicator rows")
+                    .tip(tip)
+                    .accessibilityLabel(tip)
                 }
-                ForEach(Array(compares.enumerated()), id: \.element.symbol) { k, c in
-                    let v = k < lg.compares.count ? lg.compares[k] : .nan
-                    legendRow("cmp:\(c.symbol)", hidden: !compareVisible(c.symbol), onRemove: { onRemoveCompare(c.symbol) }) {
-                        Circle().fill(tc(c.colorHex)).frame(width: 8, height: 8)
-                        Text(SymbolMap.display(c.symbol)).fontWeight(.medium)
-                        Text(v.isNaN ? "–" : (options.percent ? pct(v) : fmt(v)))
-                            .foregroundColor(tc(c.colorHex))
-                    }
-                }
-                ForEach(Array((eventIdx[i] ?? []).enumerated()), id: \.offset) { _, e in
-                    switch e.kind {
-                    case .dividend:
-                        Text("Dividend \(e.time.formatted(date: .abbreviated, time: .omitted))  \(e.value.map { String(format: "%.4g", $0) } ?? "")")
-                    case .earnings:
-                        Text("Earnings report \(e.time.formatted(date: .abbreviated, time: .omitted))")
-                    }
-                }
+                ForEach(Array(Self.rows(v["compares"]).enumerated()), id: \.offset) { _, r in legendRow(r) }
+                ForEach(v["events"] as? [String] ?? [], id: \.self) { Text($0) }
             }
             .font(.system(size: 12).monospacedDigit())
             .foregroundColor(T.textColor)
         }
     }
 
-    /// A legend line that shows eye / gear / × buttons on hover. Hidden items stay, greyed out.
-    private func legendRow<Content: View>(_ key: String, hidden isHidden: Bool, onGear: (() -> Void)? = nil,
-                                          onRemove: (() -> Void)? = nil, onUp: (() -> Void)? = nil, onDown: (() -> Void)? = nil,
-                                          @ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 6) { content() }.opacity(isHidden ? 0.4 : 1)
+    private func averagesLegendRow(_ r: [String: Any]) -> some View {
+        legendRow(r)
+            .popover(isPresented: $showMASettings, arrowEdge: .bottom) {
+                let editor = MovingAverageEditor(isHidden: { hidden.contains("ma:\($0)") }, toggleHidden: { onToggleHidden("ma:\($0)") })
+                    .environment(store)
+                #if os(iOS)
+                NavigationStack {
+                    editor.navigationTitle("Moving Averages").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("Done") { showMASettings = false } }
+                }
+                #else
+                ScrollView { editor }.frame(maxHeight: 620)
+                #endif
+            }
+    }
+
+    /// A legend line: its title and values, and its buttons (hide, move, settings, remove) on hover. Hidden items stay,
+    /// greyed out.
+    private func legendRow(_ r: [String: Any]) -> some View {
+        let key = r["key"] as? String ?? "", isHidden = r["hidden"] as? Bool == true
+        let buttons = Self.rows(r["buttons"]), dot = r["dot"] as? String
+        return HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(tc(dot)).frame(width: 8, height: 8) }
+                Text(r["title"] as? String ?? "").fontWeight(dot == nil ? .regular : .medium)
+                    .foregroundStyle(dot == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(T.textColor))
+                ForEach(Array(Self.rows(r["values"]).enumerated()), id: \.offset) { _, x in
+                    Text(x["text"] as? String ?? "").foregroundColor((x["color"] as? String).map { tc($0) } ?? T.textColor)
+                        .opacity(x["dim"] as? Bool == true ? 0.35 : 1)
+                        .help(x["name"] as? String ?? "")
+                }
+                if let note = r["note"] as? String { Text(note).foregroundStyle(.secondary).help(r["noteDetail"] as? String ?? "") }
+            }
+            .opacity(isHidden ? 0.4 : 1)
             if legendHover == key || isHidden {
                 HStack(spacing: 4) {
-                    Button { onToggleHidden(key) } label: { Image(systemName: isHidden ? "eye.slash" : "eye") }
-                        .help(isHidden ? "Show" : "Hide")
-                    if let onUp { Button(action: onUp) { Image(systemName: "chevron.up") }.help("Move pane up") }
-                    if let onDown { Button(action: onDown) { Image(systemName: "chevron.down") }.help("Move pane down") }
-                    if let onGear { Button(action: onGear) { Image(systemName: "gearshape") }.help("Settings") }
-                    if let onRemove { Button(action: onRemove) { Image(systemName: "xmark") }.help("Remove") }
+                    ForEach(Array(buttons.enumerated()), id: \.offset) { _, b in
+                        let tip = b["tip"] as? String ?? ""
+                        Button { runLegendMenu(key, b["id"] as? String ?? "") } label: { Image(systemName: Self.legendIcon(b["icon"] as? String)) }
+                            .help(tip).accessibilityLabel(tip)
+                    }
                 }
                 .buttonStyle(.borderless).foregroundStyle(T.textColor)
                 .padding(.horizontal, 6).padding(.vertical, 2)
@@ -1292,7 +1157,7 @@ struct ChartView: View {
         }
         .padding(.vertical, 1).padding(.trailing, 4)
         .background(RoundedRectangle(cornerRadius: 4).fill(legendHover == key ? Color(hex: T.hover) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(legendSelected(key) ? 0.8 : 0), lineWidth: 1.5))
+        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor.opacity(r["selected"] as? Bool == true ? 0.8 : 0), lineWidth: 1.5))
         .contentShape(Rectangle())
         .onHover { legendHover = $0 ? key : (legendHover == key ? nil : legendHover) }
         .stableContextMenu { legendMenu(key) }
@@ -1305,14 +1170,21 @@ struct ChartView: View {
         #endif
         #if os(iOS)
         // No hover on the phone: a tap on a legend line opens its settings.
-        .highPriorityGesture(TapGesture().onEnded { onGear?() }, including: onGear == nil ? .subviews : .all)
+        .highPriorityGesture(TapGesture().onEnded { runLegendMenu(key, "settings") },
+                             including: buttons.contains { $0["id"] as? String == "settings" } ? .all : .subviews)
         #endif
     }
 
-    /// The legend line of the selection ("ma" for one of the averages).
-    private func legendSelected(_ key: String) -> Bool {
-        guard let s = selectedSeries else { return false }
-        return s == key || (key == "ma" && s.hasPrefix("ma:"))
+    /// This system's symbol for one of the core's row buttons (menus.rs `legend_buttons`).
+    private static func legendIcon(_ name: String?) -> String {
+        switch name {
+        case "eye": "eye"
+        case "eye.slash": "eye.slash"
+        case "up": "chevron.up"
+        case "down": "chevron.down"
+        case "gear": "gearshape"
+        default: "xmark"
+        }
     }
 
     /// A menu's items from the core, told first what the chart shows now: the iPhone builds a row's menu with the row,
@@ -1324,15 +1196,18 @@ struct ChartView: View {
 
     /// A legend line's right-click (long-press) menu (menus.rs `legend`).
     private func legendMenu(_ key: String) -> [MenuEntry] {
-        return CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key, "editable": paneEditable])) { id in
-            let st = studies.first { "st:\($0.id)" == key }
-            switch id {
-            case "paneUp", "paneDown":
-                if let st { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: id == "paneUp" ? -1 : 1) } }
-            case "settings": if let st { studySettings = st.id } else { showMASettings = true }
-            case "toggleHidden": onToggleHidden(key.hasPrefix("ma:") ? "ma" : key)
-            default: runChartMenu(id)
-            }
+        CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key, "editable": paneEditable])) { runLegendMenu(key, $0) }
+    }
+
+    /// Runs a legend menu's item, or a row's button, by its id.
+    private func runLegendMenu(_ key: String, _ id: String) {
+        let st = studies.first { "st:\($0.id)" == key }
+        switch id {
+        case "paneUp", "paneDown":
+            if let st { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: id == "paneUp" ? -1 : 1) } }
+        case "settings": if let st { studySettings = st.id } else { showMASettings = true }
+        case "toggleHidden": onToggleHidden(key.hasPrefix("ma:") ? "ma" : key)
+        default: runChartMenu(id)
         }
     }
 
@@ -1433,132 +1308,6 @@ struct EventCardShape: Shape {
         p.addPath(t)
         return p.normalized()
     }
-}
-
-// MARK: - Volume profiles
-
-extension ChartView {
-    private var profileStudies: [Study] { studies.filter { $0.kind == .vpVisible || $0.kind == .vpFixed } }
-    private var utcSessions: Bool { SymbolMap.cryptoProduct(symbol) != nil || CapSeries.of(symbol) != nil || IndexCFD.perpBacked(symbol) }
-
-    /// The finer timeframe each profile study wants (nil: the chart's own bars).
-    private func profileSource(_ st: Study) -> Interval? {
-        if st.kind == .vpFixed { return VolumeProfile.source(period: st.profilePeriod(chart: interval), chart: interval) }
-        // Visible range: about what's in view at the default zoom.
-        let mins = VolumeProfile.span(interval) * 150
-        let p = VolumeProfile.periods.last { VolumeProfile.span($0) <= mins } ?? .d1
-        return VolumeProfile.source(period: p, chart: interval)
-    }
-
-    private var profileSourceKey: String {
-        "\(symbol)|\(interval.rawValue)|" + Set(profileStudies.compactMap { profileSource($0)?.rawValue }).sorted().joined(separator: ",")
-    }
-
-    /// Loads the finer bars the profiles need (shared cache, so other charts and timeframes reuse them).
-    private func loadProfileSources() async {
-        let need = Set(profileStudies.compactMap(profileSource))
-        guard !need.isEmpty, !symbol.isEmpty else { if !fineBars.isEmpty { fineBars = [:] }; return }
-        var got: [Interval: [Bar]] = [:]
-        for iv in need {
-            if let b = try? await BarCache.shared.bars(symbol, iv, maxAge: iv.isIntraday ? 120 : 3600, provider: store.dataProvider), !b.isEmpty {
-                got[iv] = b
-            }
-        }
-        guard !Task.isCancelled else { return }
-        fineBars = got
-        ref.visibleProfiles = [:]
-        recomputeProfiles()
-    }
-
-    /// Fixed-period profiles, and their POC / VAH / VAL per bar for the legend.
-    private func recomputeProfiles() {
-        var fx: [UUID: [VPProfile]] = [:]
-        for st in profileStudies where st.kind == .vpFixed {
-            let fine = profileSource(st).flatMap { fineBars[$0] }
-            let ps = VolumeProfile.fixed(chart: bars, fine: fine, chartInterval: interval, period: st.profilePeriod(chart: interval),
-                                         rows: st.n(0), valueArea: st.p(1), utc: utcSessions)
-            fx[st.id] = ps
-            var poc = [Double](repeating: .nan, count: bars.count), vah = poc, val = poc
-            var k = 0
-            for i in bars.indices {
-                while k < ps.count && ps[k].end <= bars[i].time { k += 1 }
-                if k < ps.count, ps[k].start <= bars[i].time { poc[i] = ps[k].pocPrice; vah[i] = ps[k].vah; val[i] = ps[k].val }
-            }
-            studyOut[st.id] = StudyOutput(lines: [StudyLine(name: "POC", values: poc, colorHex: T.poc),
-                                                  StudyLine(name: "VAH", values: vah, colorHex: T.valueArea),
-                                                  StudyLine(name: "VAL", values: val, colorHex: T.valueArea)])
-        }
-        fixedProfiles = fx
-        ref.visibleProfiles = ref.visibleProfiles.filter { id, _ in profileStudies.contains { $0.id == id } }
-    }
-
-    /// An overlay's lines; a visible-range VWAP is computed again from the first bar in view.
-    private func overlayOutput(_ st: Study, _ f: Frame) -> StudyOutput? {
-        guard st.kind == .vwap, VWAPAnchor(st.vwapOptions.anchor, intraday: interval.isIntraday) == .visible, !bars.isEmpty else {
-            return studyOut[st.id]
-        }
-        let a = max(0, min(f.start, bars.count - 1))
-        let key = "\(a)-\(bars.count)-\(bars[bars.count - 1].close)-\(st.params)-\(st.vwapOptions.bands)-\(st.vwapOptions.fill)-\(st.colorHex)-\(st.style.map { "\($0)" } ?? "")"
-        if let c = ref.visibleVWAP[st.id], c.key == key { return c.out }
-        let out = st.styled(RustCore.visibleVWAP(st, bars, from: a, utc: false) ?? StudyOutput())
-        ref.visibleVWAP[st.id] = (key, out)
-        return out
-    }
-
-    private func barIndex(atOrAfter t: Date) -> Int {
-        var lo = 0, hi = bars.count
-        while lo < hi { let m = (lo + hi) / 2; if bars[m].time < t { lo = m + 1 } else { hi = m } }
-        return lo
-    }
-
-    private func visibleProfile(_ st: Study, _ f: Frame) -> VPProfile? {
-        let a = max(0, f.start), z = min(bars.count, f.end)
-        guard a < z else { return nil }
-        let fine = profileSource(st).flatMap { fineBars[$0] }
-        let key = "\(a)-\(z)-\(bars.count)-\(bars[z - 1].close)-\(st.params)-\(fine?.count ?? 0)"
-        if let c = ref.visibleProfiles[st.id], c.key == key { return c.profile }
-        var p: VPProfile?
-        if let fb = fine, let first = fb.first, first.time <= bars[a].time {
-            let s = ArraySlice(fb)
-            p = VolumeProfile.build(s[VolumeProfile.lowerBound(s, bars[a].time)...], rows: st.n(0), valueArea: st.p(1))
-        }
-        if p == nil { p = VolumeProfile.build(bars[a..<z], rows: st.n(0), valueArea: st.p(1)) }
-        ref.visibleProfiles[st.id] = (key, p)
-        return p
-    }
-
-    /// Each profile on screen: profile, left and right x, and the longest row's length.
-    private func profileItems(_ st: Study, _ f: Frame, _ plot: CGRect) -> [(VPProfile, CGFloat, CGFloat, CGFloat)] {
-        let widthPct = CGFloat(min(max(st.p(2), 2), 100)) / 100
-        var items: [(VPProfile, CGFloat, CGFloat, CGFloat)] = []      // profile, x0, x1, max length
-        if st.kind == .vpVisible {
-            if let p = visibleProfile(st, f) { items.append((p, plot.minX, plot.maxX, plot.width * widthPct)) }
-        } else {
-            for p in fixedProfiles[st.id] ?? [] {
-                let i0 = barIndex(atOrAfter: p.start), i1 = barIndex(atOrAfter: p.end) - 1
-                guard i0 <= i1, i1 >= f.start - 1, i0 <= f.end else { continue }
-                let x0 = f.x(i0) - f.perBar / 2, x1 = f.x(i1) + f.perBar / 2
-                items.append((p, x0, x1, (x1 - x0) * widthPct))
-            }
-        }
-        return items
-    }
-
-    /// Whether a point is on one of a volume profile's rows.
-    private func onProfile(_ st: Study, _ loc: CGPoint, _ f: Frame, _ plot: CGRect) -> Bool {
-        let o = st.vpOptions
-        for (p, x0, x1, W) in profileItems(st, f, plot) where p.maxRow > 0 {
-            for (k, r) in p.rows.enumerated() where r.total > 0 {
-                let top = f.y(p.price(row: Double(k + 1))), bot = f.y(p.price(row: Double(k)))
-                guard loc.y >= min(top, bot) - 1, loc.y <= max(top, bot) + 1 else { continue }
-                let len = CGFloat(r.total / p.maxRow) * W
-                let inX = o.left ? (loc.x >= x0 && loc.x <= x0 + len + 3) : (loc.x <= x1 && loc.x >= x1 - len - 3)
-                if inX { return true }
-            }
-        }
-        return false
-    }
-
 }
 
 /// How far above a chart's bottom edge the floating source label's bottom sits: the price chart's bottom (above any

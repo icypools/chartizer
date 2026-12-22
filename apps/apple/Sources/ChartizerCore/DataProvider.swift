@@ -136,6 +136,16 @@ enum RustRoute {
         return b
     }
 
+    /// Fetches what a chart asked for beside its bars (its "extrasRequest" answer); the ticket it takes them with.
+    static func extras(_ request: [String: Any], symbol: String) async -> Int? {
+        var a = args(brokers: true)
+        a["request"] = request
+        a["currencies"] = currencies([symbol])
+        guard let r = await RustData.reply("fetchExtras", a) else { return nil }
+        apply(r, brokers: true)
+        return (r["ticket"] as? NSNumber)?.intValue
+    }
+
     static func quotes(_ symbols: [String], brokers: Bool) async -> [String: Quote] {
         guard !symbols.isEmpty else { return [:] }
         var a = args(brokers: brokers)

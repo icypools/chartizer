@@ -11,25 +11,29 @@ use chartizer_core::{symbols, Bar, Interval};
 
 /// Fetches what `req` asks for. `demo`: no network (the chart's own bars stand in, so nothing is fetched).
 pub fn fetch(req: &ExtrasRequest, demo: bool) -> Extras {
-    let mut out = Extras { symbol: req.symbol.clone(), interval: req.interval, fine: vec![], net_volume: vec![] };
     if demo {
-        return out;
+        return Extras { symbol: req.symbol.clone(), interval: req.interval, fine: vec![], asked: req.fine.clone(), net_volume: vec![] };
     }
+    fetch_with(req, &|s, iv| crate::bars(s, iv, req.extended), &|o| net_volume(&req.symbol, req.interval, o))
+}
+
+/// `fetch` with a shell's own routing: `bars` for the finer bars, `sums` for a study's venue sums.
+pub fn fetch_with(req: &ExtrasRequest, bars: BarsFn, sums: &(dyn Fn(&NetVolumeOptions) -> NetVolumeData + Sync)) -> Extras {
+    let mut out = Extras { symbol: req.symbol.clone(), interval: req.interval, fine: vec![], asked: req.fine.clone(), net_volume: vec![] };
     std::thread::scope(|s| {
         let fine: Vec<_> = req
             .fine
             .iter()
             .map(|iv| {
-                let (sym, iv, eth) = (req.symbol.clone(), *iv, req.extended);
-                s.spawn(move || (iv, crate::bars(&sym, iv, eth).unwrap_or_default()))
+                let iv = *iv;
+                s.spawn(move || (iv, bars(&req.symbol, iv).unwrap_or_default()))
             })
             .collect();
         let vols: Vec<_> = req
             .net_volume
             .iter()
             .map(|o| {
-                let (sym, iv) = (req.symbol.clone(), req.interval);
-                s.spawn(move || (o.data_key(&sym, iv), net_volume(&sym, iv, o)))
+                s.spawn(move || (o.data_key(&req.symbol, req.interval), sums(o)))
             })
             .collect();
         for h in fine {
