@@ -36,14 +36,9 @@ struct AppCommand {
 enum AppCommands {
     static func find(_ name: String) -> AppCommand? { all.first { $0.name == name } }
 
-    private static func window(_ s: Store, _ a: CommandArgs) throws -> UUID {
-        guard let n = a.int("window") else { return s.liveWindow }
-        guard s.chartWindows.indices.contains(n - 1) else { throw ControlError(counted("noWindowN", n, s.chartWindows.count)) }
-        return s.chartWindows[n - 1].id
-    }
-
-    private static func counted(_ key: String, _ n: Int, _ m: Int) -> String {
-        W(key).replacingOccurrences(of: "{n}", with: "\(n)").replacingOccurrences(of: "{m}", with: "\(m)")
+    private static func window(_ s: Store, _ a: CommandArgs) -> UUID {
+        // The core checked that it is open (`check`).
+        a.int("window").map { s.chartWindows[$0 - 1].id } ?? s.liveWindow
     }
 
     static let all: [AppCommand] = {
@@ -51,7 +46,7 @@ enum AppCommands {
         // Grid and windows
         for name in ["set_grid", "select_chart", "set_chart_sync", "set_pane_symbol", "set_pane_interval", "clear_pane_interval", "set_shared_timeframe", "show_watchlist"] {
             c.append(AppCommand(name: name) { (s: Store, a: CommandArgs) async throws -> Any in
-                let id = try window(s, a)
+                let id = window(s, a)
                 let r = s.editWindow(["op": "command", "name": name, "args": a.raw], in: id)
                 if let e = r["refused"] as? String { throw ControlError(e) }
                 // A chart selected in another window: that window is the live one.
@@ -105,7 +100,7 @@ enum AppCommands {
         })
         c.append(AppCommand(name: "new_tab") { (s: Store, a: CommandArgs) async throws -> Any in
             guard let open = s.openWindowAction else { throw ControlError(W("noWindowToOpenFrom")) }
-            let parent = try window(s, a)
+            let parent = window(s, a)
             let id = s.newTabState(parent: parent)
             if let sym = a.optString("symbol"), let i = s.windowIndex(id) {
                 for k in s.chartWindows[i].cells.indices { s.chartWindows[i].cells[k].symbol = sym }
@@ -116,7 +111,7 @@ enum AppCommands {
             return ["window": (s.windowIndex(id) ?? 0) + 1]
         })
         c.append(AppCommand(name: "select_tab") { (s: Store, a: CommandArgs) async throws -> Any in
-            let id = try window(s, a)
+            let id = window(s, a)
             guard let ns = WindowTracker.nsWindow(id) else { throw ControlError(W("windowNotOpen")) }
             ns.tabGroup?.selectedWindow = ns
             ns.makeKeyAndOrderFront(nil)
@@ -124,13 +119,13 @@ enum AppCommands {
             return ["window": a.int("window") ?? 0]
         })
         c.append(AppCommand(name: "close_tab") { (s: Store, a: CommandArgs) async throws -> Any in
-            let id = try window(s, a)
+            let id = window(s, a)
             WindowTracker.nsWindow(id)?.close()
             s.windowClosed(id)
             return ["windows": s.chartWindows.count]
         })
         c.append(AppCommand(name: "close_window") { (s: Store, a: CommandArgs) async throws -> Any in
-            let id = try window(s, a)
+            let id = window(s, a)
             (WindowTracker.nsWindow(id) ?? NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains(id.uuidString) == true })?.close()
             s.windowClosed(id)
             return ["windows": s.chartWindows.count]
@@ -144,8 +139,8 @@ enum AppCommands {
         // Panels and settings
         c.append(AppCommand(name: "open_panel") { (s: Store, a: CommandArgs) async throws -> Any in
             let p = try a.string("panel")
-            if let sym = a.optString("symbol")?.uppercased(), !sym.isEmpty, s.selectedSymbol != sym { s.selectedSymbol = sym }
-            if p == "search", let q = a.optString("query") { s.searchText = q.uppercased() }
+            if let sym = a.optString("symbol"), s.selectedSymbol != sym { s.selectedSymbol = sym }
+            if p == "search", let q = a.optString("query") { s.searchText = q }
             if let t = a.optString("tab") { LocalPrefs.shared.set(t, forKey: "fin.tab") }
             if p == "search" { s.showSearch = true } else if p == "settings" { s.settingsOpenRequest += 1 }
             if p == "screener" { s.screenerRequest = a.optString("query") }
@@ -190,7 +185,7 @@ enum AppCommands {
     /// Runs a command for an agent: the core checks the arguments and says who runs it; a change leaves an undo
     /// snapshot and shows a toast.
     static func run(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
-        let c = try CoreControl.check(name, args)
+        let c = try CoreControl.check(name, args, windows: store.chartWindows.count)
         if c.kind == "history" { return try CoreControl.runHistory(name, c.args, store: store) }
         let before: [String: Any]? = c.mutates ? store.snapshotForAgent() : nil
         let r: Any

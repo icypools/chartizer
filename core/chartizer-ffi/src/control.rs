@@ -44,7 +44,7 @@ mod screens;
 mod shared;
 mod window_steps;
 pub use window_steps::{note_cell, note_windows, steps_left, take_windows};
-pub use more::{clear_history, event_card, run_with_shell, shell_supports, unavailable, validate, ShellHost, SECTIONS, SHELL_SUPPORT};
+pub use more::{clear_history, event_card, validate, SECTIONS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -240,12 +240,25 @@ pub fn tools() -> Value {
     Value::Array(registry().iter().map(|c| json!({"name": c.name, "description": c.summary, "inputSchema": c.schema(), "mutates": c.mutates})).collect())
 }
 
-/// `{"known","kind","mutates"}` for a command name (shells route by kind).
+/// `{"known","kind","mutates","windowStep","capture"}` for a command name (shells route by kind). `windowStep`: what it
+/// changed in the windows is undone as a window step (window_steps.rs); `capture`: it takes the window's layout
+/// (`state.layoutCapture`).
 pub fn info(name: &str) -> Value {
     match registry().into_iter().find(|c| c.name == name) {
-        Some(c) => json!({"known": true, "kind": c.kind.name(), "mutates": c.mutates}),
+        Some(c) => json!({"known": true, "kind": c.kind.name(), "mutates": c.mutates, "windowStep": c.mutates && (c.kind == Kind::Shell || name == "load_layout"),
+                            "capture": matches!(name, "save_layout" | "get_state")}),
         None => json!({"known": name == "list", "kind": if name == "list" { "data" } else { "" }, "mutates": false}),
     }
+}
+
+/// The chart (0-based) a zoom or price-scale command names with `chart`, when it is one of the window's `count` and not
+/// the `active` one: the shell runs it on that chart's own session (a number outside the grid is the core's error).
+pub fn other_chart(name: &str, args: &Value, active: usize, count: usize) -> Option<usize> {
+    if !matches!(name, "get_zoom" | "set_zoom" | "get_price_scale" | "set_price_scale") {
+        return None;
+    }
+    let k = (args["chart"].as_f64()? as usize).checked_sub(1)?;
+    (k != active && k < count).then_some(k)
 }
 
 /// Where the Linux app listens and the bridge connects (Unix): `$CHARTIZER_SOCKET`, else
@@ -542,15 +555,15 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
     };
     if req["check"].as_bool() == Some(true) {
         // Only the parameter check and who runs the command, for a shell that keeps its own undo snapshots (the Mac).
-        let checked = if c.kind == Kind::Shell { validate(&name, args) } else { more::unknown_args(&c, args).map(|_| args.clone()) };
+        let checked = if c.kind == Kind::Shell { validate(&name, args, state["windows"].as_i64()) } else { more::unknown_args(&c, args).map(|_| args.clone()) };
         return match checked {
             Ok(a) => json!({"ok": true, "args": a, "kind": if HISTORY.contains(&name.as_str()) { "history" } else { c.kind.name() }, "mutates": c.mutates}),
             Err(e) => json!({"ok": false, "error": e, "kind": c.kind.name(), "mutates": false, "changes": {}}),
         };
     }
     if c.kind == Kind::Shell {
-        // The shell runs it (`run_with_shell`, or itself over the C ABI) with the arguments checked here.
-        return match validate(&name, args) {
+        // The shell runs it with the arguments checked here.
+        return match validate(&name, args, state["windows"].as_i64()) {
             Ok(a) => json!({"ok": false, "error": format!("{name} is run by the app"), "shell": true, "args": a}),
             Err(e) => json!({"ok": false, "error": e, "mutates": false, "changes": {}}),
         };

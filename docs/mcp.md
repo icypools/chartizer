@@ -104,7 +104,7 @@ Every tool (147); a parameter a tool doesn't take is an error that lists the one
 
 The tool list, every argument check and most commands are the core's, shared by the three desktop apps
 (`core/chartizer-ffi/src/control.rs`, also reachable as `cz_control` over the C ABI); each shell answers the window
-commands itself (`control::SHELL_SUPPORT`). Each change shows a notice with Undo, and `undo` reverts the last one.
+commands itself. Each change shows a notice with Undo, and `undo` reverts the last one.
 On Linux and Windows the window commands cover several windows and window tabs (`new_window`, `new_tab`, numbered
 together in the order they opened), and `undo` reverts a window or grid command too.
 The core lists every tool the Mac has, with the same names, parameters and descriptions

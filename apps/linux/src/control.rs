@@ -260,9 +260,8 @@ fn handle(state: &Shared, ui: &Rc<Ui>, req: &Value) -> Step {
         return Step::Done(agent_undo(state, ui, req.clone()));
     }
     let info = control::info(name);
-    // What a window command or a layout changed in the windows is undone as a window step.
-    let shell = info["kind"] == "shell";
-    if info["mutates"] == true && (shell || name == "load_layout") {
+    if info["windowStep"] == true {
+        let shell = info["kind"] == "shell";
         let (before, mark, left) = (grids(), control::undo_mark(), control::steps_left());
         let step = handle_one(state, ui, req, name, &info);
         let target = req["args"]["window"].as_i64().and_then(|n| crate::windows::get(n.max(0) as usize)).map_or_else(|| crate::windows::key(state), |(s, _)| crate::windows::key(&s));
@@ -283,12 +282,14 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
             Step::Offload(q)
         }
         // The core checks the arguments (the Mac's rules); the shell answers.
-        "shell" => Step::Done(match control::validate(name, &req["args"]) {
+        "shell" => Step::Done(match control::validate(name, &req["args"], Some(crate::windows::all().len() as i64)) {
             Ok(args) => shell(state, ui, name, &args),
             Err(e) => json!({"ok": false, "error": e}),
         }),
-        "session" if cell_command(state, name, &req["args"]).is_some() => Step::Done(run_on_cell(state, ui, q, name)),
-        "session" => Step::Done(run_session(state, ui, q, true)),
+        "session" => Step::Done(match cell_command(state, name, &req["args"]) {
+            Some(k) => run_on_cell(state, ui, q, name, k),
+            None => run_session(state, ui, q, true),
+        }),
         _ => Step::Done(control::run(None, req)),
     }
 }
@@ -307,7 +308,7 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
         let card = EVENT_CARD.with(|c| c.borrow().as_ref().filter(|(w, _)| w.upgrade().is_some_and(|p| p.is_visible())).map(|(_, shown)| shown.clone()));
         q["state"]["shell"] = json!({"grid": window_info(state), "event_card": card, "windows": crate::windows::all().len()});
     }
-    if q["command"] == "save_layout" || q["command"] == "get_state" {
+    if control::info(q["command"].as_str().unwrap_or(""))["capture"] == true {
         q["state"]["layoutCapture"] = crate::grid::with_window(&mut state.borrow_mut(), |w, cells| w.capture(cells, "", true));
     }
     let r = {
@@ -323,21 +324,15 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
     r
 }
 
-/// The chart (0-based) a zoom or price-scale command names with `chart`, when it is in the grid and isn't the active
-/// one (the active one is the window's session: `run_session`; a number outside the grid is the core's error).
+/// The chart (0-based) other than the active one the command is for, if any.
 fn cell_command(state: &Shared, name: &str, args: &Value) -> Option<usize> {
-    if !matches!(name, "get_zoom" | "set_zoom" | "get_price_scale" | "set_price_scale") {
-        return None;
-    }
-    let k = (args["chart"].as_f64()? as usize).checked_sub(1)?;
     let st = state.borrow();
-    (k != st.grid.active && k < st.grid.cells.len().min(st.grid.preset.count())).then_some(k)
+    control::other_chart(name, args, st.grid.active, st.grid.cells.len().min(st.grid.preset.count()))
 }
 
 /// A zoom or price-scale command on a chart of the grid other than the active one: it runs on that chart's own
 /// session, and its change is a step of the agent's undo here (the core's undo stack is the active chart's).
-fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
-    let Some(k) = cell_command(state, name, &q["args"]) else { return json!({"ok": false, "error": crate::w("noSuchChart")}) };
+fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str, k: usize) -> Value {
     q["state"] = state_json(state);
     q["state"]["grid"]["active"] = json!(k);
     q["state"]["shellUndo"] = json!(true);
@@ -456,20 +451,10 @@ fn err(e: impl Into<String>) -> Value {
 
 /// Commands the shell runs itself (the core checked their arguments: `control::validate`). Several windows
 /// (crate::windows), numbered in the order they opened, and no window tabs: list_tabs shows each window as its own
-/// group, select_tab brings one to the front, new_tab isn't available (`control::SHELL_SUPPORT`). Without `window`,
-/// a command acts on the window in front.
+/// group, select_tab brings one to the front. Without `window`, a command acts on the window in front.
 fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
-    if !control::shell_supports(name, "linux") {
-        return err(control::unavailable(name, "Linux"));
-    }
     let all = crate::windows::all();
-    let (state, ui) = match args["window"].as_i64() {
-        None => (front.clone(), front_ui.clone()),
-        Some(n) => match crate::windows::get(n.max(0) as usize) {
-            Some(w) => w,
-            None => return err(chartizer_core::words::counted("noWindowN", n, all.len())),
-        },
-    };
+    let (state, ui) = args["window"].as_i64().and_then(|n| crate::windows::get(n as usize)).unwrap_or_else(|| (front.clone(), front_ui.clone()));
     let (state, ui) = (&state, &ui);
     match name {
         "list_windows" => return ok(json!(all.iter().map(|(s, _)| window_info(s)).collect::<Vec<_>>())),
@@ -500,7 +485,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
         "new_tab" => {
             let (s2, u2) = crate::windows::open_tab(state, ui);
             if let Some(sym) = args["symbol"].as_str().filter(|s| !s.is_empty()) {
-                s2.borrow_mut().s.symbol = sym.to_uppercase();
+                s2.borrow_mut().s.symbol = sym.into();
                 crate::load(&s2, &u2);
             }
             crate::windows::focus_now(&s2, &u2);
@@ -514,7 +499,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
         // close_window / close_tab: window 1 is refused by the core ("The main window stays open").
         "close_window" | "close_tab" => {
             crate::windows::close(ui);
-            return ok(json!({"closed": args["window"], "windows": crate::windows::all().len()}));
+            return ok(json!({"windows": crate::windows::all().len()}));
         }
         _ => {}
     }
@@ -563,7 +548,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 if let Some(d) = open {
                     d.close();
                 }
-                return ok(json!({"closed": true}));
+                return ok(json!("closed"));
             }
             let d = open.unwrap_or_else(|| {
                 let d = crate::prefs::open_dialog(state, ui);
@@ -571,11 +556,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 d
             });
             let section = args["section"].as_str();
-            if let Some(page) = section.map(|s| match s {
-                "data" => "data-sources",
-                "appearance" | "chart" | "sync" | "ai" => s,
-                _ => "general",
-            }) {
+            if let Some(page) = section {
                 d.set_visible_page_name(page);
             }
             ok(json!({"section": section.unwrap_or("general")}))
@@ -587,7 +568,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
         "open_panel" => {
             let panel = args["panel"].as_str().unwrap_or("");
             // A symbol: the chart shows it first (the panel opens for it).
-            if let Some(sym) = args["symbol"].as_str().map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty() && panel != "none") {
+            if let Some(sym) = args["symbol"].as_str().filter(|_| panel != "none") {
                 if state.borrow().s.symbol != sym {
                     let a = state.borrow().grid.active;
                     let _ = crate::grid::run(state, ui, json!({"op": "symbol", "cell": a, "symbol": sym}));
@@ -606,7 +587,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 "search" => {
                     crate::toolbar::search(ui, None);
                     if let Some(q) = args["query"].as_str() {
-                        ui.search.set_text(&q.to_uppercase());
+                        ui.search.set_text(q);
                         ui.search.set_position(-1);
                     }
                 }
@@ -619,11 +600,11 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                         closed.push(d);
                     }
                 }
-                p => return err(chartizer_core::words::named("noPanel", p)),
+                _ => {}
             }
-            ok(json!({"opened": panel}))
+            ok(json!(panel))
         }
-        _ => err(control::unavailable(name, "Linux")),
+        _ => err(crate::w("badRequest")),
     }
 }
 

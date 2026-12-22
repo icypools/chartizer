@@ -262,7 +262,7 @@ fn w(k: &str) -> String {
 
 /// The Data sources page of the Settings window.
 pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().title(w("title")).name("data-sources").icon_name("network-server-symbolic").build();
+    let page = adw::PreferencesPage::builder().title(w("title")).name("data").icon_name("network-server-symbolic").build();
     let list = run_quick(json!({"fn": "brokerList"}));
     let group = adw::PreferencesGroup::builder().title(w("brokers")).description(crate::esc(&w("footer"))).build();
     let reset_btn = gtk::Button::builder().label(w("resetOrder")).valign(gtk::Align::Center).css_classes(["flat"]).build();

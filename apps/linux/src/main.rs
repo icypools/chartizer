@@ -645,7 +645,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
         let (state, weak) = (state.clone(), Rc::downgrade(&ui));
         let open: Rc<dyn Fn()> = Rc::new(move || {
             if let Some(ui) = weak.upgrade() {
-                prefs::open_dialog(&state, &ui).set_visible_page_name("data-sources");
+                prefs::open_dialog(&state, &ui).set_visible_page_name("data");
             }
         });
         content.add_top_bar(&sources::reconnect_bar(open, &broker_warning));
@@ -1094,7 +1094,7 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             "sync" => prefs::open_dialog(&state, &ui).set_visible_page_name("sync"),
             "prefs-appearance" => prefs::open_dialog(&state, &ui).set_visible_page_name("appearance"),
             "prefs-chart" => prefs::open_dialog(&state, &ui).set_visible_page_name("chart"),
-            "data-sources" => prefs::open_dialog(&state, &ui).set_visible_page_name("data-sources"),
+            "data-sources" => prefs::open_dialog(&state, &ui).set_visible_page_name("data"),
             "theme-edit" => themes::open_editor_hook(&state, &ui),
             "financials" => financials::open(&state, &ui),
             "curve" => curve::open(&state, &ui),

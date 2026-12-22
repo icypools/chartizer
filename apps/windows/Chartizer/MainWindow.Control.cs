@@ -148,11 +148,11 @@ public sealed partial class MainWindow
         if (req?["command"] is not JsonValue cv || !cv.TryGetValue<string>(out var name)) return ControlError(W("badRequest"));
         var args = req["args"] as JsonObject ?? new JsonObject();
         if (name == "list") return JsonNode.Parse(Native.Control(IntPtr.Zero, """{"command":"list"}"""))!;
-        var kind = (string?)Call(new { fn = "controlInfo", command = name })?["kind"] ?? "";
+        var info = Call(new { fn = "controlInfo", command = name });
+        var kind = (string?)info?["kind"] ?? "";
         // The agent's undo: its latest window or grid change first, else the core's chart step.
         if (name == "undo") return await OnUi(() => AgentUndo(args));
-        // What a window command or a layout changed in the windows is a step of the agent's undo.
-        if (kind == "shell" || name == "load_layout")
+        if ((bool?)info?["windowStep"] == true)
         {
             var (before, mark, target) = await OnUi(() => (GridsNow(), WindowSteps(new JsonObject()), TargetWindow(args)));
             var r = await RunWindowCommand(req, name, kind, args);
@@ -195,7 +195,7 @@ public sealed partial class MainWindow
             case "shell":
             {
                 // The core checks the arguments (the Mac's rules) and hands them back; the shell answers.
-                var check = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = name, ["args"] = args.DeepClone() }.ToJsonString()));
+                var check = JsonNode.Parse(Native.Control(IntPtr.Zero, new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = new JsonObject { ["windows"] = OpenWindows.Count } }.ToJsonString()));
                 if ((bool?)check?["shell"] != true) return check ?? ControlError(W("noAnswer"));
                 var checkedArgs = check["args"] as JsonObject ?? new JsonObject();
                 return await OnUiAsync(() => TargetWindow(checkedArgs).RunShellCommand(name, checkedArgs));
@@ -239,7 +239,7 @@ public sealed partial class MainWindow
         }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
         if (name == "get_state") q["state"]!["shell"] = new JsonObject { ["grid"] = WindowInfo(), ["event_card"] = eventShown, ["windows"] = OpenWindows.Count };
-        if (name is "save_layout" or "get_state") q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
+        if ((bool?)Call(new { fn = "controlInfo", command = name })?["capture"] == true) q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
         var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
@@ -253,15 +253,9 @@ public sealed partial class MainWindow
         return r;
     }
 
-    /// <summary>The chart (0-based) a zoom or price-scale command names with `chart`, when it is in the grid and isn't
-    /// the active one (the active one is RunSession's; a number outside the grid is the core's error).</summary>
-    private int? CellCommand(string name, JsonObject args)
-    {
-        if (name is not ("get_zoom" or "set_zoom" or "get_price_scale" or "set_price_scale")) return null;
-        if (args["chart"] is not JsonValue v || !v.TryGetValue<double>(out var n)) return null;
-        var k = (int)n - 1;
-        return k >= 0 && k < cells.Count && k != active ? k : null;
-    }
+    /// <summary>The chart (0-based) other than the active one the command is for, if any.</summary>
+    private int? CellCommand(string name, JsonObject args) =>
+        (int?)Call(new JsonObject { ["fn"] = "controlOtherChart", ["command"] = name, ["args"] = args.DeepClone(), ["active"] = active, ["count"] = cells.Count })?["chart"];
 
     /// <summary>A zoom or price-scale command on a chart of the grid other than the active one: it runs on that chart's
     /// own session, and its change is a step of the agent's undo here (the core's undo stack is the active chart's).</summary>

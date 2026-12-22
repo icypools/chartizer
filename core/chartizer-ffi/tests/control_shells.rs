@@ -4,7 +4,7 @@
 
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;
-use chartizer_ffi::control::{self, event_card, registry, run, shell_supports, SHELL_SUPPORT};
+use chartizer_ffi::control::{self, event_card, registry, run};
 use serde_json::{json, Value};
 
 /// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
@@ -12,33 +12,6 @@ use serde_json::{json, Value};
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-#[test]
-fn every_shell_command_has_an_answer_on_each_desktop_port() {
-    let _serial = serial();
-    // Every shell command is either answered on Linux and Windows or listed as not available there; Android has no
-    // AI-control transport and answers none.
-    let shell: Vec<&str> = registry().iter().filter(|c| c.kind == control::Kind::Shell).map(|c| c.name).collect();
-    assert_eq!(shell.len(), SHELL_SUPPORT.len());
-    let missing: Vec<&str> = shell.iter().copied().filter(|n| !shell_supports(n, "linux")).collect();
-    assert!(missing.is_empty(), "several windows and window tabs on Linux: {missing:?}");
-    for n in &shell {
-        {
-            assert_eq!(shell_supports(n, "linux"), shell_supports(n, "windows"), "{n}: Linux and Windows answer the same");
-        }
-        assert!(shell_supports(n, "mac"), "{n}");
-        assert!(!shell_supports(n, "android"), "{n}");
-    }
-    // new_window / new_tab: both desktops open one (several windows and window tabs on each).
-    for n in ["new_window", "new_tab"] {
-        assert!(shell_supports(n, "linux") && shell_supports(n, "windows"), "{n}");
-    }
-    // What the Windows app asks over cz_call.
-    let call = |v: Value| chartizer_ffi::call(&v);
-    assert_eq!(call(json!({"fn": "controlShellSupports", "command": "set_pane_symbol", "platform": "windows"}))["supported"], true);
-    assert_eq!(call(json!({"fn": "controlShellSupports", "command": "new_window", "platform": "windows"}))["supported"], true);
-    assert_eq!(call(json!({"fn": "controlShellSupports", "command": "new_tab", "platform": "windows"}))["supported"], true);
 }
 
 /// An agent's window changes undo in the order they were made, among the chart's own steps.

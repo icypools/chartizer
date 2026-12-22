@@ -10,8 +10,8 @@
 //! - The options builder's strategy: the Options window's own desk (options_call.rs; `state.desk` names the window's).
 //!   `changes.options` says it, the chain's settings or the saved list changed, `changes.panel` that it should be open.
 //!
-//! Window and tab commands are the shell's (`Kind::Shell`): the core defines and validates them (`validate`) and a shell
-//! answers through `ShellHost`; `SHELL_SUPPORT` says which shell implements which today.
+//! Window and tab commands are the shell's (`Kind::Shell`): the core defines and validates them (`validate`), each
+//! desktop shell answers them.
 
 use super::*;
 use chartizer_core::layers as lay;
@@ -89,42 +89,6 @@ fn option_column_ids() -> Vec<String> {
 
 // MARK: - Shell commands
 
-/// What each shell implements of the `Kind::Shell` commands (the Mac runs them all in Control.swift), per shell: Linux
-/// opens several windows (no window tabs yet: `new_tab` is "not available" there, `unavailable`), Windows several
-/// windows and window tabs. Android
-/// has no AI-control transport (no `chartizer-mcp` connection; docs/parity.md), so it is in no list.
-pub const SHELL_SUPPORT: &[(&str, &[&str])] = &[
-    ("screenshot", &["mac", "linux", "windows"]),
-    ("open_panel", &["mac", "linux", "windows"]),
-    ("open_settings", &["mac", "linux", "windows"]),
-    ("list_windows", &["mac", "linux", "windows"]),
-    ("new_window", &["mac", "linux", "windows"]),
-    ("close_window", &["mac", "linux", "windows"]),
-    ("list_tabs", &["mac", "linux", "windows"]),
-    ("new_tab", &["mac", "linux", "windows"]),
-    ("select_tab", &["mac", "linux", "windows"]),
-    ("close_tab", &["mac", "linux", "windows"]),
-    ("show_watchlist", &["mac", "linux", "windows"]),
-    ("show_event_card", &["mac", "linux", "windows"]),
-    ("set_grid", &["mac", "linux", "windows"]),
-    ("select_chart", &["mac", "linux", "windows"]),
-    ("set_chart_sync", &["mac", "linux", "windows"]),
-    ("set_pane_symbol", &["mac", "linux", "windows"]),
-    ("set_pane_interval", &["mac", "linux", "windows"]),
-    ("clear_pane_interval", &["mac", "linux", "windows"]),
-    ("set_shared_timeframe", &["mac", "linux", "windows"]),
-];
-
-/// The answer of a shell command a platform doesn't have (`platform`: "Linux", "Windows"…).
-pub fn unavailable(name: &str, platform: &str) -> String {
-    format!("{name} isn't available on {platform}")
-}
-
-/// Whether `platform` ("mac", "linux", "windows", "android") implements shell command `name`.
-pub fn shell_supports(name: &str, platform: &str) -> bool {
-    SHELL_SUPPORT.iter().any(|(n, p)| *n == name && p.contains(&platform))
-}
-
 /// show_event_card on a shell: the bubble meant among the active chart's `eventSpots` (the session's; the Mac passes
 /// its own chart's bubbles the same way), of the type asked, the nearest to the date, within 4 days; next_earnings
 /// without a date: the next-earnings bubble wherever it is in view. `args` are the checked ones (`validate`). Answers
@@ -173,15 +137,10 @@ pub fn event_card(spots: &Value, args: &Value, now: f64) -> Value {
     }
 }
 
-/// A shell's side of the window / tab commands: it gets the arguments the core checked (`validate`) and answers.
-pub trait ShellHost {
-    fn run(&mut self, name: &str, args: &Value) -> Result<Value, String>;
-}
-
 /// Checks a command's arguments against its parameters as the Mac does (unknown names, required ones, types, choices)
 /// plus each shell command's own rules; returns them normalized (integers as integers, a timeframe by its name, a
-/// symbol trimmed and upper-cased).
-pub fn validate(name: &str, args: &Value) -> Result<Value, String> {
+/// symbol and a search trimmed and upper-cased, an empty one left out where it is optional). `windows`: how many are open.
+pub fn validate(name: &str, args: &Value, windows: Option<i64>) -> Result<Value, String> {
     let c = registry().into_iter().find(|c| c.name == name).ok_or_else(|| format!("Unknown command {name}"))?;
     unknown_args(&c, args)?;
     let a = Args(args);
@@ -217,7 +176,22 @@ pub fn validate(name: &str, args: &Value) -> Result<Value, String> {
             }
         }
     }
+    if let (Some(n), Some(m)) = (out.get("window").and_then(Value::as_i64), windows) {
+        if n > m {
+            return Err(chartizer_core::words::counted("noWindowN", n, m));
+        }
+    }
     match name {
+        "open_panel" => {
+            let upper = |v: &Value| v.as_str().unwrap_or("").trim().to_uppercase();
+            if let Some(s) = out.remove("symbol").map(|s| upper(&s)).filter(|s| !s.is_empty()) {
+                out.insert("symbol".into(), json!(s));
+            }
+            if out["panel"] == "search" && out.contains_key("query") {
+                let q = upper(&out["query"]);
+                out.insert("query".into(), json!(q));
+            }
+        }
         "close_window" | "close_tab" if out.get("window").and_then(Value::as_i64) == Some(1) => return Err("The main window stays open".into()),
         "set_pane_interval" | "set_shared_timeframe" => {
             let t = out["timeframe"].as_str().unwrap_or("").to_string();
@@ -288,20 +262,6 @@ pub(super) fn unknown_args(c: &Command, args: &Value) -> Result<(), String> {
         return Err(format!("{} doesn't take {}; {}", c.name, unknown.join(", "), if takes.is_empty() { "it takes no parameters".to_string() } else { format!("it takes: {}", takes.join(", ")) }));
     }
     Ok(())
-}
-
-/// `run` with a shell that answers the window / tab commands (the Linux app passes itself; shells over the C ABI get
-/// `{"ok":false,"shell":true,"args"}` from `run` and answer themselves).
-pub fn run_with_shell(s: Option<&mut Session>, req: &Value, host: &mut dyn ShellHost) -> Value {
-    let name = req["command"].as_str().unwrap_or("");
-    if info(name)["kind"] != "shell" {
-        return run(s, req);
-    }
-    let mutates = registry().iter().any(|c| c.name == name && c.mutates);
-    match validate(name, &req["args"]).and_then(|a| host.run(name, &a)) {
-        Ok(v) => json!({"ok": true, "result": v, "mutates": mutates, "changes": {}}),
-        Err(e) => json!({"ok": false, "error": e, "mutates": false, "changes": {}}),
-    }
 }
 
 // MARK: - prefs.json and strategies.json

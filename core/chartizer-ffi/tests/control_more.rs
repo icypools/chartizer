@@ -4,7 +4,7 @@
 
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;
-use chartizer_ffi::control::{self, registry, run, run_with_shell, tools, validate, ShellHost, SHELL_SUPPORT};
+use chartizer_ffi::control::{self, run, tools, validate};
 use serde_json::{json, Map, Value};
 
 fn swift_tools() -> Vec<Value> {
@@ -68,55 +68,34 @@ fn swift_parity() {
         });
     }
     assert!(differ.is_empty(), "differences from the Swift tools: {differ:?}");
-    // Kinds: window / tab commands are the shell's, and each has a support row.
-    for (n, _) in SHELL_SUPPORT {
-        assert_eq!(control::info(n)["kind"], "shell", "{n}");
-    }
-    for c in registry().iter().filter(|c| c.kind == control::Kind::Shell) {
-        assert!(SHELL_SUPPORT.iter().any(|(n, p)| *n == c.name && p.contains(&"mac")), "{} has no SHELL_SUPPORT row", c.name);
-    }
 }
 
 #[test]
 fn validation() {
     let _serial = serial();
-    assert_eq!(validate("close_window", &json!({"window": 1})).unwrap_err(), "The main window stays open");
-    assert!(validate("close_tab", &json!({})).unwrap_err().contains("Missing parameter window"));
-    assert_eq!(validate("close_window", &json!({"window": "3"})).unwrap(), json!({"window": 3}));
-    assert_eq!(validate("set_pane_interval", &json!({"chart": 2, "timeframe": "daily"})).unwrap(), json!({"chart": 2, "timeframe": "D"}));
-    assert_eq!(validate("set_pane_symbol", &json!({"chart": 1, "symbol": " aapl "})).unwrap()["symbol"], "AAPL");
-    assert!(validate("set_pane_symbol", &json!({"chart": 0, "symbol": "X"})).is_err());
-    assert!(validate("open_settings", &json!({"section": "keys"})).unwrap_err().contains("one of general"));
-    assert!(validate("new_window", &json!({"foo": 1})).unwrap_err().contains("takes no parameters"));
-    assert!(validate("show_event_card", &json!({})).unwrap_err().contains("Give a date"));
-    assert!(validate("show_event_card", &json!({"type": "next_earnings"})).is_ok());
-    assert!(validate("show_event_card", &json!({"date": "13/12/2026"})).is_err());
+    assert_eq!(validate("close_window", &json!({"window": 1}), None).unwrap_err(), "The main window stays open");
+    assert!(validate("close_tab", &json!({}), None).unwrap_err().contains("Missing parameter window"));
+    assert_eq!(validate("close_window", &json!({"window": "3"}), None).unwrap(), json!({"window": 3}));
+    assert_eq!(validate("set_pane_interval", &json!({"chart": 2, "timeframe": "daily"}), None).unwrap(), json!({"chart": 2, "timeframe": "D"}));
+    assert_eq!(validate("set_pane_symbol", &json!({"chart": 1, "symbol": " aapl "}), None).unwrap()["symbol"], "AAPL");
+    assert!(validate("set_pane_symbol", &json!({"chart": 0, "symbol": "X"}), None).is_err());
+    assert!(validate("open_settings", &json!({"section": "keys"}), None).unwrap_err().contains("one of general"));
+    assert!(validate("new_window", &json!({"foo": 1}), None).unwrap_err().contains("takes no parameters"));
+    assert!(validate("show_event_card", &json!({}), None).unwrap_err().contains("Give a date"));
+    assert!(validate("show_event_card", &json!({"type": "next_earnings"}), None).is_ok());
+    assert!(validate("show_event_card", &json!({"date": "13/12/2026"}), None).is_err());
 
     // Without a shell: the core says who runs it and hands back the checked arguments.
     let r = run(None, &json!({"command": "set_shared_timeframe", "args": {"timeframe": "1w"}}));
     assert_eq!(r["shell"], true, "{r}");
     assert_eq!(r["args"]["timeframe"], "W");
 
-    struct Fake(Vec<(String, Value)>);
-    impl ShellHost for Fake {
-        fn run(&mut self, name: &str, args: &Value) -> Result<Value, String> {
-            self.0.push((name.into(), args.clone()));
-            match name {
-                "list_windows" => Ok(json!([{"window": 1, "grid": "1x1"}])),
-                _ => Err(format!("{name} isn't available on Fake")),
-            }
-        }
-    }
-    let mut f = Fake(vec![]);
-    let r = run_with_shell(None, &json!({"command": "list_windows"}), &mut f);
-    assert_eq!(r["result"][0]["window"], 1, "{r}");
-    assert_eq!(r["mutates"], false);
-    let r = run_with_shell(None, &json!({"command": "new_tab", "args": {"symbol": "msft"}}), &mut f);
-    assert_eq!(r["ok"], false);
-    assert_eq!(f.0.last().unwrap().1["symbol"], "MSFT");
-    let r = run_with_shell(None, &json!({"command": "close_window", "args": {"window": 1}}), &mut f);
-    assert_eq!(r["error"], "The main window stays open");
-    assert_eq!(f.0.len(), 2, "a refused call never reaches the shell");
+    // The number of windows open comes with the request; a panel's symbol and search are upper-cased, an empty one dropped.
+    let r = run(None, &json!({"command": "select_tab", "args": {"window": 3}, "state": {"windows": 2}}));
+    assert_eq!(r["error"], "No window 3; there are 2");
+    assert_eq!(validate("open_panel", &json!({"panel": "search", "query": "aap", "symbol": " "}), None).unwrap(), json!({"panel": "search", "query": "AAP"}));
+    assert_eq!(control::other_chart("set_zoom", &json!({"chart": 2}), 0, 4), Some(1));
+    assert_eq!(control::other_chart("set_zoom", &json!({"chart": 1}), 0, 4), None);
 }
 
 fn go(s: &mut Session, state: &Value, cmd: &str, args: Value) -> Value {

@@ -483,7 +483,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             }
             json!({"mark": control::undo_mark(), "left": control::steps_left()})
         }
-        "controlShellSupports" => serde_json::json!({"supported": control::shell_supports(v["command"].as_str().unwrap_or(""), v["platform"].as_str().unwrap_or(""))}),
+        "controlOtherChart" => json!({"chart": control::other_chart(v["command"].as_str().unwrap_or(""), &v["args"], v["active"].as_u64().unwrap_or(0) as usize, v["count"].as_u64().unwrap_or(0) as usize)}),
         "controlEventCard" => control::event_card(&v["spots"], &v["args"], std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)),
         // Settings sync through a picked folder: see `sync_call`.
         f if f.starts_with("sync") => sync_call::call(v),

@@ -18,8 +18,6 @@ public sealed partial class MainWindow
 
     private static JsonNode ShellOk(JsonNode? result) => new JsonObject { ["ok"] = true, ["result"] = result };
 
-    private static string Unavailable(string name) => $"{name} isn't available on Windows";
-
     /// <summary>The window as AI control reads it.</summary>
     private JsonNode? WindowInfo() => WindowCall(new JsonObject { ["op"] = "info" })["result"]?.DeepClone();
 
@@ -71,9 +69,6 @@ public sealed partial class MainWindow
     /// <summary>Commands the shell runs itself, with the arguments the core checked.</summary>
     private async Task<JsonNode> RunShellCommand(string name, JsonObject args)
     {
-        var supported = (bool?)Call(new JsonObject { ["fn"] = "controlShellSupports", ["command"] = name, ["platform"] = "windows" })?["supported"] ?? false;
-        if (!supported) return ControlError(Unavailable(name));
-        if (args["window"] is JsonNode wn && (int?)wn is int w && (w < 1 || w > OpenWindows.Count)) return ControlError(W("noWindowN").Replace("{n}", $"{w}").Replace("{m}", $"{OpenWindows.Count}"));
         switch (name)
         {
             case "list_windows":
@@ -132,7 +127,7 @@ public sealed partial class MainWindow
                 if ((bool?)args["close"] == true)
                 {
                     foreach (var d in OpenDialogs().Where(d => d == prefsDialog || (d.Title as string) == "Data Sources")) d.Hide();
-                    return ShellOk(new JsonObject { ["closed"] = true });
+                    return ShellOk("closed");
                 }
                 var section = (string?)args["section"];
                 if (OpenDialogs().Count > 0) return ControlError(W("dialogOpen"));
@@ -151,16 +146,16 @@ public sealed partial class MainWindow
                 {
                     foreach (var d in OpenDialogs()) d.Hide();
                     eventFly?.Hide();
-                    return ShellOk(new JsonObject { ["opened"] = panel });
+                    return ShellOk(panel);
                 }
                 // A symbol: the chart shows it first (the panel opens for it).
-                if ((string?)args["symbol"] is { Length: > 0 } s && s.Trim().ToUpperInvariant() is var sym && sym != Native.Symbol(chart))
+                if ((string?)args["symbol"] is { } sym && sym != Native.Symbol(chart))
                     EditWindow(new JsonObject { ["op"] = "symbol", ["cell"] = active, ["symbol"] = sym });
                 if (panel == "search")
                 {
                     SymbolBox.Focus(FocusState.Programmatic);
-                    if ((string?)args["query"] is string q) SymbolBox.Text = q.ToUpperInvariant();
-                    return ShellOk(new JsonObject { ["opened"] = panel });
+                    if ((string?)args["query"] is string q) SymbolBox.Text = q;
+                    return ShellOk(panel);
                 }
                 if (OpenDialogs().Count > 0) return ControlError(W("dialogOpen"));
                 var tab = ((string?)args["tab"])?.ToLowerInvariant();
@@ -174,13 +169,13 @@ public sealed partial class MainWindow
                     "settings" => OpenPrefs(),
                     _ => null,
                 };
-                if (open == null) return ControlError(W("noPanel", panel));
+                if (open == null) return ControlError(W("badRequest"));
                 // The dialog stays open; its task ends when the person closes it.
                 _ = open.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
-                return ShellOk(new JsonObject { ["opened"] = panel });
+                return ShellOk(panel);
             }
             default:
-                return ControlError(Unavailable(name));
+                return ControlError(W("badRequest"));
         }
     }
 }

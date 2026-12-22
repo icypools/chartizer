@@ -100,8 +100,8 @@ enum CoreControl {
 
     /// A command's arguments checked by the core (parameters it doesn't take; for the window and tab commands also
     /// required ones, types, choices and their own rules, normalized), who runs it and whether it changes something.
-    static func check(_ name: String, _ args: [String: Any]) throws -> (args: [String: Any], kind: String, mutates: Bool) {
-        let r = call(["command": name, "args": args, "check": true])
+    static func check(_ name: String, _ args: [String: Any], windows: Int = 1) throws -> (args: [String: Any], kind: String, mutates: Bool) {
+        let r = call(["command": name, "args": args, "check": true, "state": ["windows": windows]])
         guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("badRequest")) }
         return (r["args"] as? [String: Any] ?? args, r["kind"] as? String ?? "", r["mutates"] as? Bool ?? false)
     }
