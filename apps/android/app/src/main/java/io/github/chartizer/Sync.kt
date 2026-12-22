@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -102,9 +103,9 @@ fun ChartModel.pickedTimes(ctx: Context): Map<String, Long> {
     return runCatching { PickedPlace(ctx, Uri.parse(folder), st.optString("bundle")).list().mapValues { it.value.second } }.getOrDefault(emptyMap())
 }
 
-/** One pass (off the main thread), then the changed files read back in. */
-suspend fun ChartModel.runSync(ctx: Context) {
-    if (!folderSyncMutex.tryLock()) return
+/** One pass (off the main thread), then the changed files read back in: to the end also when the screen that asked has gone. */
+suspend fun ChartModel.runSync(ctx: Context) = withContext(NonCancellable) {
+    if (!folderSyncMutex.tryLock()) return@withContext
     try {
         val r = Ci.io {
             val st = syncCall(JSONObject().put("fn", "syncStatus"))
@@ -161,8 +162,12 @@ fun ChartModel.reloadSynced(names: Set<String>) {
     if ("prefs.json" in names) rereadPrefs()
     if ("strategies.json" in names || "prefs.json" in names) optionsRevision++
     if ("chart.json" in names) loadSettings(null)
+    if ("chart.json" in names) loadExtrasLater()
     // layouts.json is read when the layouts menu opens.
     refresh()
+    // What came in is no edit of the person's, and older steps keep it.
+    callJson(JSONObject().put("fn", "syncShown"))
+    rebaseEdits()
 }
 
 /** Starts the passes: now, and whenever the core says one is due ("syncWait": after a save, and every two minutes, those
@@ -321,7 +326,7 @@ fun SyncSection(model: ChartModel) {
         ListItem(
             headlineContent = { Text(syncWord("status")) },
             supportingContent = { Text(describeFolderSync(s)) },
-            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = on && !s.isNull("folder")) { Text(syncWord("now")) } },
+            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = s.optBoolean("canSync")) { Text(syncWord("now")) } },
         )
     }
 }

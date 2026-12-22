@@ -51,6 +51,7 @@ pub fn suggest(state: &Shared, entry: &gtk::SearchEntry, current: Option<&str>, 
                 let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_top(3).margin_bottom(3).build();
                 row.append(&crate::logos::widget(text("symbol"), 18));
                 row.append(&gtk::Label::builder().label(text("display")).css_classes(["heading"]).build());
+                row.append(&crate::lists::badge(&h["delay"]));
                 row.append(&gtk::Label::builder().label(text("name")).css_classes(["dim-label"]).ellipsize(gtk::pango::EllipsizeMode::End).hexpand(true).xalign(0.0).build());
                 if text("symbol") == current {
                     row.append(&gtk::Image::from_icon_name("object-select-symbolic"));

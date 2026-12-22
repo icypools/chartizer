@@ -27,15 +27,6 @@ extension RustCore {
         if let b = bars(r["add"])?.first { return .add(b) }
         return .none
     }
-
-    // MARK: JSON helpers
-
-    static func r(_ fn: String, _ args: [String: Any] = [:]) -> Any? {
-        guard let reply = call(fn, args) else { return nil }
-        return reply["r"]
-    }
-
-    static func string(_ fn: String, _ args: [String: Any]) -> String? { r(fn, args) as? String }
 }
 
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.

@@ -40,6 +40,14 @@ public sealed partial class MainWindow
         viewSave.Start();
     }
 
+    /// <summary>Saves a view still waiting now: before another chart becomes the active one.</summary>
+    private void FlushView()
+    {
+        if (viewSave?.IsEnabled != true) return;
+        viewSave.Stop();
+        SaveView();
+    }
+
     private void SaveView()
     {
         if (Cmd(new { cmd = "candleWidth", chart = ChartId(active), zoom = FileZoom(ReadUser(ChartSettingsPath) ?? "") })?["zoom"] is JsonObject z)

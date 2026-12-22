@@ -1146,8 +1146,8 @@ pub fn ranked() -> Vec<BrokerId> {
 
 // Order and on / off live in prefs.json ("data.sources", "data.sources.off"), as on the Mac, so they sync with the
 // other preferences. Only these two keys are touched; the rest of the file is kept.
-const ORDER_KEY: &str = "data.sources";
-const OFF_KEY: &str = "data.sources.off";
+pub const ORDER_KEY: &str = "data.sources";
+pub const OFF_KEY: &str = "data.sources.off";
 
 /// Reads the order and on / off from prefs.json in `dir`.
 pub fn load_order(dir: &Path) {

@@ -3,6 +3,9 @@
 use chartizer_core::{sync, userfile};
 use serde_json::{json, Value};
 
+/// What the app has shown is one list for the whole process: one of these tests at a time.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn lists(symbols: &[&str]) -> String {
     json!({"version": 1, "watchlists": [{"id": "A", "name": "Tech", "symbols": symbols}], "selectedListID": "A"}).to_string()
 }
@@ -14,6 +17,8 @@ fn symbols(text: &str) -> Vec<String> {
 
 #[test]
 fn a_save_from_older_memory_keeps_what_a_sync_brought() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    userfile::shown();
     let dir = std::env::temp_dir().join(format!("chartizer-unread-{}", std::process::id()));
     let (here, folder) = (dir.join("here"), dir.join("folder"));
     std::fs::create_dir_all(&here).unwrap();
@@ -35,13 +40,38 @@ fn a_save_from_older_memory_keeps_what_a_sync_brought() {
     // The next pass takes it there too, and once the app has read the file, what it removes is removed.
     sync::sync_folder(&dev, &folder);
     assert_eq!(symbols(&std::fs::read_to_string(folder.join("watchlists.json")).unwrap()).len(), 3);
-    assert!(userfile::read_for_shell(&file).is_some());
+    assert_eq!(userfile::shown().len(), 1);
     userfile::save(&file, &lists(&["AAPL"])).unwrap();
     sync::sync_folder(&dev, &folder);
     assert_eq!(symbols(&std::fs::read_to_string(folder.join("watchlists.json")).unwrap()), ["AAPL"]);
 
     // A pass doesn't write over a save made since it read the file.
     assert!(!userfile::replace(&file, Some("older"), "{}").unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The apps read prefs.json just before they save it and write the charts' own values over it.
+#[test]
+fn a_settings_save_from_older_values_keeps_what_a_sync_brought() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    userfile::shown();
+    let dir = std::env::temp_dir().join(format!("chartizer-unread-prefs-{}", std::process::id()));
+    let (here, folder) = (dir.join("here"), dir.join("folder"));
+    std::fs::create_dir_all(&here).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = here.join("prefs.json");
+    let read = || serde_json::from_str::<Value>(&userfile::read(&file).unwrap()).unwrap();
+    let dev = sync::Device::new(&here);
+    userfile::save(&file, r#"{"chart.eth":false,"chart.magnet":false}"#).unwrap();
+    sync::sync_folder(&dev, &folder);
+    std::fs::write(folder.join("prefs.json"), r#"{"chart.eth":true,"chart.magnet":false}"#).unwrap();
+    sync::sync_folder(&dev, &folder);
+    let mut v = read();
+    assert_eq!(v["chart.eth"], true);
+    v["chart.eth"] = json!(false);
+    v["chart.magnet"] = json!(true);
+    userfile::save(&file, &v.to_string()).unwrap();
+    assert_eq!((&read()["chart.eth"], &read()["chart.magnet"]), (&json!(true), &json!(true)));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

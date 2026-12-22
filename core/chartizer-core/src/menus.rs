@@ -588,7 +588,7 @@ pub fn legend_buttons(v: &Value) -> Value {
 /// Price Chart" and "Below the Chart" (each adds one more: "study:<name>", "added" once one is on). `v`: query,
 /// studies (the kind names on the chart), builtins (the keys on: ma, volume, events), maCount, phone (the iPhone lists
 /// what's on the chart in its first section, "On the Chart", from onChart [{id, title, overlay}]: "edit:<id>" opens an
-/// indicator's settings, "edit:ma" the averages, "remove:<key>" a built-in to swipe away; a built-in shows below
+/// indicator's settings, "edit:ma" the averages, "remove:<key>" a built-in; "remove": the item a swipe runs; a built-in shows below
 /// only to add back), touch (a touch screen: "Tap to Remove").
 /// The line under the Mac's picker naming what's on the chart, or None.
 pub fn indicator_picker_footer(v: &Value) -> Option<String> {
@@ -606,16 +606,16 @@ pub fn indicator_picker(v: &Value) -> Value {
     if q.is_empty() && phone {
         let mut items: Vec<Value> = v["onChart"].as_array().into_iter().flatten()
             .map(|s| json!({"id": format!("edit:{}", s["id"].as_str().unwrap_or("")), "label": s["title"],
-                            "detail": if s["overlay"] == true { "Price Chart" } else { "Pane" }}))
+                            "detail": if s["overlay"] == true { "Price Chart" } else { "Pane" }, "remove": format!("remove:st:{}", s["id"].as_str().unwrap_or(""))}))
             .collect();
         if on("ma") {
-            items.push(json!({"id": "edit:ma", "label": "Moving Averages", "detail": v["maCount"].as_i64().unwrap_or(0).to_string()}));
+            items.push(json!({"id": "edit:ma", "label": "Moving Averages", "detail": v["maCount"].as_i64().unwrap_or(0).to_string(), "remove": "remove:ma"}));
         }
         if on("volume") {
-            items.push(json!({"id": "remove:volume", "label": "Volume", "detail": "Price Chart"}));
+            items.push(json!({"id": "remove:volume", "label": "Volume", "detail": "Price Chart", "remove": "remove:volume"}));
         }
         if on("events") {
-            items.push(json!({"id": "remove:events", "label": "Earnings & Dividends", "detail": "Bubbles"}));
+            items.push(json!({"id": "remove:events", "label": "Earnings & Dividends", "detail": "Bubbles", "remove": "remove:events"}));
         }
         if !items.is_empty() {
             out.push(json!({"section": "On the Chart", "items": items}));

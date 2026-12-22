@@ -34,14 +34,6 @@ enum RustCore {
         return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
     }
 
-    static func hex(_ x: Double) -> String {
-        let v = x.bitPattern
-        let digits = Array("0123456789abcdef".utf8)
-        var out = [UInt8](repeating: 0, count: 16)
-        for i in 0..<16 { out[i] = digits[Int((v >> UInt64(60 - i * 4)) & 0xf)] }
-        return String(decoding: out, as: UTF8.self)
-    }
-
     static func num(_ v: Any?) -> Double? {
         if let s = v as? String, s.count == 16, let b = UInt64(s, radix: 16) { return Double(bitPattern: b) }
         return (v as? NSNumber)?.doubleValue

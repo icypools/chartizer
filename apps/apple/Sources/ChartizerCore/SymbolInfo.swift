@@ -96,6 +96,7 @@ extension Store {
         let r = RustCore.call("feedPick", ["prefs": LocalPrefs.shared.fileText(), "symbol": symbol, "id": id]) ?? [:]
         if let e = r["listEdit"] as? [String: Any] { applyListEdit(e) }
         guard let p = r["prefs"] as? [String: Any] else { return }
+        noteUserChange()
         for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
         feedsChanged()
     }

@@ -127,11 +127,11 @@ class ChartModel(dark: Boolean, val filesDir: File) {
 
     /** Symbol flags as the core reads prefs.json: {"colors", "flags": {SYM: {color, hex, name}}, "count"} (Flags.kt). */
     var flagView by mutableStateOf(JSONObject())
-    /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     /** The active chart's legend (dp, in the charts' area): the core keeps drawing labels clear of it. */
     var legendBox by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     /** Bumped when a sync or an undo changed what an open options sheet shows: its strategies or settings. */
     var optionsRevision by mutableIntStateOf(0)
+    /** The drawing tools strip folded to one button (prefs.json "draw.railCollapsed"). */
     var railFolded by mutableStateOf(false)
     var legendFolded by mutableStateOf(false)
     /** Bumped when a crypto or index feed is picked: the source label, its menu and the funding line follow. */
@@ -199,9 +199,12 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         val h = handle
         val r = Ci.io { loadChart(h, symbol ?: "", iv ?: "", demo) }
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
-        if (r.stale) return
+        if (r.stale) { if (h !in cells) loading = false; return }
         took(h, r)
-        restoreZoom(cells.indexOf(h), h)
+        val at = cells.indexOf(h)
+        restoreZoom(at, h)
+        // Linked charts follow the one that changed, which may no longer be the active one.
+        if (at >= 0 && (symbol != null || iv != null)) editWindow(JSONObject().put("op", "follow").put("cell", at))
         // Another chart was made the active one: this one is done, the header is the other's.
         if (h != handle) {
             loading = false
@@ -212,7 +215,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         loading = false
         cmd("compares")?.let { compares = JSONObject(it) }
         refresh()
-        if (symbol != null || iv != null) editWindow(JSONObject().put("op", "follow"))
         loadRest(h, r.more)
     }
 

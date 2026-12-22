@@ -521,6 +521,116 @@ pub(super) fn edit_noted(ctx: &Ctx, step: bool) -> Value {
     edit_state()
 }
 
+/// A sync changed files (`userfile::shown`): the steps already kept take those changes too, so an undo puts back what
+/// was done here and leaves what another device did.
+pub(crate) fn synced(files: &[(&'static str, Option<String>, String)]) {
+    if files.is_empty() {
+        return;
+    }
+    for f in files {
+        if let Ok(mut h) = HISTORY.lock() {
+            let h = &mut *h;
+            h.undo.iter_mut().chain(&mut h.redo).for_each(|s| snap_takes(s, f));
+        }
+        if let Ok(mut u) = super::UNDO.lock() {
+            u.iter_mut().for_each(|s| snap_takes(s, f));
+        }
+        if let Ok(mut t) = TOKENS.lock() {
+            t.snaps.values_mut().for_each(|s| shell_takes(s, f));
+        }
+    }
+}
+
+fn text_takes(v: &mut Value, (name, from, now): &(&'static str, Option<String>, String)) {
+    if let Some(t) = v.as_str().filter(|t| !t.is_empty()).and_then(|t| chartizer_core::sync::rebased(name, from.as_deref(), now, t)) {
+        *v = json!(t);
+    }
+}
+
+/// The keys of `o` (its names → the file's) that hold values of prefs.json or settings.json.
+fn keys_take(o: &mut Value, keys: &[(&str, &str)], (name, from, now): &(&'static str, Option<String>, String)) {
+    let read = |t: &str| serde_json::from_str::<Value>(t).unwrap_or(Value::Null);
+    let (from, now) = (read(from.as_deref().unwrap_or("")), read(now));
+    for (mine, key) in keys {
+        let Some(v) = o.get_mut(*mine) else { continue };
+        // A key the file doesn't have is at its default.
+        let whole = |f: &Value| match &f[*key] {
+            Value::Null => match chartizer_core::prefs::default_of(key) {
+                Value::Null if v.is_object() => json!({}),
+                Value::Null if v.is_array() => json!([]),
+                d => d,
+            },
+            x => x.clone(),
+        };
+        let doc = |x: &Value| json!({*key: x}).to_string();
+        if let Some(t) = chartizer_core::sync::rebased(name, Some(&doc(&whole(&from))), &doc(&whole(&now)), &doc(v)) {
+            let took = read(&t)[*key].take();
+            if !took.is_null() {
+                *v = took;
+            }
+        }
+    }
+}
+
+fn snap_takes(s: &mut Snap, f: &(&'static str, Option<String>, String)) {
+    let file = |k: &str| match k {
+        "watchlists.json" => Some("watchlists"),
+        "layouts.json" => Some("layouts"),
+        "portfolios.json" => Some("portfolios"),
+        "strategies.json" => Some("strategies"),
+        "prefs.json" => Some("prefsFile"),
+        _ => None,
+    };
+    if let Some(k) = file(f.0) {
+        text_takes(&mut s.files[k], f);
+    }
+    match f.0 {
+        "themes.json" if s.chart.is_object() => text_takes(&mut s.chart["themes"], f),
+        "settings.json" if s.chart["settings"].is_object() => keys_take(&mut s.chart["settings"], &[("drawings", "drawings")], f),
+        "prefs.json" => {
+            let keys: Vec<String> = s.chart["prefs"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+            keys_take(&mut s.chart["prefs"], &keys.iter().map(|k| (k.as_str(), k.as_str())).collect::<Vec<_>>(), f);
+        }
+        _ => {}
+    }
+}
+
+/// A snapshot of the Mac's or the iPhone's Store (AgentState.swift `undoSnapshot`): the chart's state as text, whose
+/// "prefs" is the whole file, and the Store's own copies.
+fn shell_takes(s: &mut Value, f: &(&'static str, Option<String>, String)) {
+    if f.0 == "prefs.json" {
+        if let Some(mut c) = s["chart"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+            let mut t = json!(c["prefs"].to_string());
+            text_takes(&mut t, f);
+            c["prefs"] = serde_json::from_str(t.as_str().unwrap_or("")).unwrap_or(Value::Null);
+            s["chart"] = json!(c.to_string());
+        }
+    }
+    let shell = &mut s["shell"];
+    if !shell.is_object() {
+        return;
+    }
+    match f.0 {
+        "layouts.json" => text_takes(&mut shell["layouts"], f),
+        "portfolios.json" => text_takes(&mut shell["portfolios"], f),
+        "strategies.json" => text_takes(&mut shell["strategies"], f),
+        "themes.json" => text_takes(&mut shell["customThemes"], f),
+        "watchlists.json" => keys_take(shell, &[("watchlists", "watchlists")], f),
+        "settings.json" => keys_take(shell, &[("drawings", "drawings")], f),
+        "prefs.json" => {
+            keys_take(shell, &[("cryptoFeeds", "crypto.feeds"), ("indexFeeds", "index.feeds"), ("flags", "watchlist.flags"),
+                ("flagColors", "watchlist.flagColors"), ("screens", "screener.screens"), ("layers", "chart.layers"),
+                ("brokerOrder", chartizer_data::broker::ORDER_KEY), ("brokersOff", chartizer_data::broker::OFF_KEY)], f);
+            if let Some(mut o) = shell["optionPrefs"].as_str().and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+                let keys: Vec<String> = o.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+                keys_take(&mut o, &keys.iter().map(|k| (k.as_str(), k.as_str())).collect::<Vec<_>>(), f);
+                shell["optionPrefs"] = json!(o.to_string());
+            }
+        }
+        _ => {}
+    }
+}
+
 /// `edit_peek` {redo?}: the window and the grid chart the next undo or redo is for, so the shell shows it before the step.
 pub(super) fn edit_peek(ctx: &Ctx, redo: bool) -> Value {
     if ctx.s.is_some() {
@@ -1704,4 +1814,28 @@ fn builder(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         _ => return Err(format!("Unknown command {name}")),
     }
     Ok(with_desk(id, |b| analysis_info(b, 25)))
+}
+
+#[cfg(test)]
+mod synced_tests {
+    use super::*;
+
+    #[test]
+    fn an_older_step_takes_what_a_sync_brought() {
+        let lists = |s: Value| json!({"watchlists": [{"id": "A", "name": "Tech", "symbols": s}]}).to_string();
+        let f = ("watchlists.json", Some(lists(json!(["AAPL", "AMD"]))), lists(json!(["AAPL", "AMD", "NVDA"])));
+        // The step before AMD was added here.
+        let mut s = Snap { cell: Value::Null, desk: Value::Null, chart: json!({"prefs": {"chart.eth": false}}), files: json!({"watchlists": lists(json!(["AAPL"]))}), builder: Value::Null };
+        snap_takes(&mut s, &f);
+        let v: Value = serde_json::from_str(s.files["watchlists"].as_str().unwrap()).unwrap();
+        assert_eq!(v["watchlists"][0]["symbols"], json!(["AAPL", "NVDA"]));
+        snap_takes(&mut s, &("prefs.json", Some("{}".into()), json!({"chart.eth": !chartizer_core::prefs::default_of("chart.eth").as_bool().unwrap()}).to_string()));
+        assert_eq!(s.chart["prefs"]["chart.eth"], !chartizer_core::prefs::default_of("chart.eth").as_bool().unwrap());
+
+        let mut m = json!({"chart": "{\"prefs\":{}}", "shell": {"watchlists": [{"id": "A", "name": "Tech", "symbols": ["AAPL"]}], "flags": {"AAPL": "red"}}});
+        shell_takes(&mut m, &f);
+        shell_takes(&mut m, &("prefs.json", Some(r#"{"watchlist.flags":{"AAPL":"red","AMD":"red"}}"#.into()), r#"{"watchlist.flags":{"AAPL":"red","AMD":"red","NVDA":"blue"}}"#.into()));
+        assert_eq!(m["shell"]["watchlists"][0]["symbols"], json!(["AAPL", "NVDA"]));
+        assert_eq!(m["shell"]["flags"], json!({"AAPL": "red", "NVDA": "blue"}));
+    }
 }

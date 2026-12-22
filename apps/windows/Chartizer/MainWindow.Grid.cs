@@ -71,6 +71,7 @@ public sealed partial class MainWindow
     /// asks for ("ask") or an AI-control command's "result".</summary>
     private JsonObject EditWindow(JsonObject op)
     {
+        FlushView();
         var (was, shown) = (cells.ToList(), watchlistShown);
         var r = WindowCall(op);
         if (r["grid"] is not JsonObject g) return r;

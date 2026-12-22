@@ -47,7 +47,7 @@ struct IndicatorPicker: View {
                 Group { if arg == "ma" { MovingAverageEditor() } else { StudySettings(id: arg).frame(maxWidth: .infinity) } }
                     .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
             } label: { LabeledContent(label, value: detail) }
-            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.runMenu(arg == "ma" ? "remove:ma" : "remove:st:\(arg)") } } }
+            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.runMenu(it["remove"] as? String ?? "") } } }
         } else if id.hasPrefix("remove:") {
             LabeledContent(label, value: detail)
                 .swipeActions { Button(W("remove"), role: .destructive) { store.runMenu(id) } }

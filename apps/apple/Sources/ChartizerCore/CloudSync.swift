@@ -249,6 +249,9 @@ import SwiftUI
 extension Store {
     /// Reads synced files back in after a merge brought in changes from another device.
     func reloadSynced(_ names: Set<String>) {
+        // What came in is no edit of the person's, and older steps keep it.
+        takingSync = true
+        defer { takingSync = false; _ = RustCore.call("syncShown", [:]) }
         if names.contains("watchlists.json"), let w = LocalWatchlists.load() {
             if watchlists != w.lists { watchlists = w.lists }
             if let id = selectedListID, !w.lists.contains(where: { $0.id == id }) { selectedListID = w.lists.first?.id }
@@ -271,8 +274,8 @@ extension Store {
         if feeds() != was { feedsChanged() }
     }
     /// Takes a prefs.json text the core made and shows it.
-    func takePrefs(_ text: String, only: [String]? = nil) {
-        LocalPrefs.shared.take(text, only: only)
+    func takePrefs(_ text: String) {
+        LocalPrefs.shared.take(text)
         showPrefs()
     }
 

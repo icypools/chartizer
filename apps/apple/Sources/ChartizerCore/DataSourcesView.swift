@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings → Data Sources: brokerage accounts in order, each with its own sign-in. Form sections, shared by the
 /// Mac and the iPhone, drawn from the core's list (broker_call.rs).
 struct DataSourcesSettings: View {
+    @Environment(Store.self) private var store
     @StateVar private var version = 0
     @StateVar private var open: String?
 
@@ -29,7 +30,7 @@ struct DataSourcesSettings: View {
                     Text(s.heading)
                     Spacer()
                     if i == 0 {
-                        Button(CoreSettings.data("resetOrder")) { BrokerHub.shared.ask("brokerResetOrder") }
+                        Button(CoreSettings.data("resetOrder")) { store.noteUserChange(); BrokerHub.shared.ask("brokerResetOrder") }
                             .buttonStyle(.borderless).font(.caption).textCase(nil)
                     }
                 }
@@ -48,6 +49,7 @@ private extension Dictionary where Key == String, Value == Any {
 }
 
 private struct BrokerRow: View {
+    @Environment(Store.self) private var store
     let row: [String: Any]
     let issues: String
     @Binding var expanded: Bool
@@ -68,7 +70,7 @@ private struct BrokerRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Off and disabled until the broker is connected (the gear's Connect or Sign in switches it on).
-                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in refused = BrokerHub.shared.ask("brokerSetEnabled", ["broker": row.id, "enabled": on])["problem"] as? String })).labelsHidden()
+                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in store.noteUserChange(); refused = BrokerHub.shared.ask("brokerSetEnabled", ["broker": row.id, "enabled": on])["problem"] as? String })).labelsHidden()
                     .disabled(!row.on("switchable"))
                     .tip(words(row.on("switchable") ? "use" : "connectFirst"))
                 VStack(alignment: .leading, spacing: 1) {
@@ -114,7 +116,7 @@ private struct BrokerRow: View {
     }
 
     private func arrow(_ icon: String, _ word: String, _ delta: Int, _ enabled: Bool) -> some View {
-        Button { BrokerHub.shared.ask("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
+        Button { store.noteUserChange(); BrokerHub.shared.ask("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
             .disabled(!enabled).tip(CoreSettings.data(word)).accessibilityLabel(CoreSettings.data(word))
     }
 

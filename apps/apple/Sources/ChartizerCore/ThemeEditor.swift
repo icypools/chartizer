@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct ThemeEditor: View {
     @Environment(Store.self) private var store
     let id: String
+    /// Opens another theme in its place (a duplicate).
+    var open: (String) -> Void
     var done: () -> Void
     @StateVar private var variant = 0          // 0 light, 1 dark
     @StateVar private var exporting = false
@@ -30,7 +32,7 @@ struct ThemeEditor: View {
                         .buttonStyle(.borderless)
                     Spacer()
                     Menu {
-                        Button(CustomTheme.word("duplicate")) { edit("themeDuplicate") }
+                        Button(CustomTheme.word("duplicate")) { if let copy = try? store.editTheme("themeDuplicate", ["id": id]) { open(copy) } }
                         Button(CustomTheme.word("export")) { exportDoc = SettingsDocument(data: CustomThemes.shared.export(t.id)); exporting = true }
                         Button(CustomTheme.word("reset")) { confirmReset = true }
                         Divider()

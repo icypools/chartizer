@@ -36,6 +36,7 @@ extension Store {
     @discardableResult func editFlags(_ op: [String: Any]) -> String? {
         let r: [String: Any] = RustCore.call("flagEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
         guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("flagFailed") }
+        noteUserChange()
         takePrefs(t)
         return nil
     }

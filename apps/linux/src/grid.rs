@@ -418,6 +418,7 @@ pub fn activate(state: &Shared, ui: &Rc<Ui>, i: usize) {
 /// Runs an edit of the window in the core (`Window::run`), then loads, saves and shows what came of it. Answers a name
 /// the edit asks for.
 pub fn run(state: &Shared, ui: &Rc<Ui>, op: Value) -> Result<Option<Value>, String> {
+    crate::zoom::flush();
     let watchlist = state.borrow().grid.show_watchlist;
     let done = with_window(&mut state.borrow_mut(), |w, cells| w.run(cells, &op))?;
     let shown = state.borrow().grid.show_watchlist;

@@ -146,10 +146,8 @@ extension Store {
         defer { applyingCell = false }
         chartStyle = c.chartStyle; studies = c.studies; movingAverages = c.movingAverages
         hiddenSeries = Set(c.hidden); layerOrder = c.layers ?? []; volumeOn = c.volume ?? true
-        let loads = c.symbol.map { $0 != selectedSymbol } ?? false || c.interval != interval
         if let cs = c.compares, cs != compareSymbols {
             compareSymbols = cs; compareBars = [:]
-            if !loads { Task { await loadCompares() } }
         }
         logScale = c.logScale; percentScale = c.percentScale; percentFromCompare = c.percentFromCompare == true; inverted = c.inverted; autoScale = c.autoScale
         if let s = c.symbol, s != selectedSymbol {

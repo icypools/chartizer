@@ -60,7 +60,6 @@ final class Store {
     var settingsOpenRequest = 0
     /// Options chain and strategy builder (Options.swift).
     @ObservationIgnored let options = OptionsDesk()
-    /// Drawing tools folded to a single button (Mac).
     var extHoursColor = LocalPrefs.shared.string("chart.extHoursColor") {
         didSet { LocalPrefs.shared.set(extHoursColor, forKey: "chart.extHoursColor") }
     }
@@ -280,6 +279,8 @@ final class Store {
     var percentScale = false { didSet { scheduleUISave() } }
     /// True while % scale is on only because a compare turned it on.
     @ObservationIgnored var percentFromCompare = false
+    /// Synced files are being read back in.
+    @ObservationIgnored var takingSync = false
     var inverted = false { didSet { scheduleUISave() } }
     var autoScale = true { willSet { if newValue != autoScale { noteUserChange() } } didSet { scheduleUISave() } }
     /// Extended trading hours (pre/post-market) on intraday stock charts.
@@ -287,6 +288,8 @@ final class Store {
         didSet {
             guard oldValue != extendedHours else { return }
             LocalPrefs.shared.set(extendedHours, forKey: "chart.eth")
+            for f in cellFeeds.values where f.interval?.isIntraday == true { f.forget() }
+            refreshFeeds()
             if interval.isIntraday { Task { await loadBars() } }
         }
     }
@@ -356,6 +359,7 @@ final class Store {
     }
     /// One of the core's edits of the custom themes; a theme it makes is picked at once: its id.
     @discardableResult func editTheme(_ fn: String, _ args: [String: Any]) throws -> String? {
+        noteUserChange()
         let r = try CustomThemes.shared.edit(fn, args)
         takeThemes(r.prefs)
         dropMissingCustomThemes()

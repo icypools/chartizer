@@ -316,7 +316,10 @@ public sealed partial class MainWindow : Window
         var part = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
         if (part.Stale) return;
-        RestoreZoom(cells.IndexOf(h));
+        var at = cells.IndexOf(h);
+        RestoreZoom(at);
+        // Linked charts follow the one that changed, which may no longer be the active one.
+        if (at >= 0 && (symbol != null || interval != null)) EditWindow(new JsonObject { ["op"] = "follow", ["cell"] = at });
         // Another chart of the grid was made the active one: this one is done, the header and panels are the other's.
         if (h != chart)
         {
@@ -347,7 +350,6 @@ public sealed partial class MainWindow : Window
         RefreshCompares();
         SyncFeedButton();
         BuildIntervalChips();
-        if (symbol != null || interval != null) EditWindow(new JsonObject { ["op"] = "follow" });
         if (!drawDemoDone && !IsMainWindow) { drawDemoDone = true; SaveGrid(); ResetUndoBase(); }
         if (!drawDemoDone) { drawDemoDone = true; SaveGrid(); await Ci.Delay(300); DrawDemoIfAsked(); EventsDebug(); ScaleDebug(); FlashDebug(); SettingsBundleDebug(); ZoomDebug(); SeriesDebug(); ResetUndoBase(); UndoDebug(); KeysDebug(); }
         if (IsMainWindow) Ci.MarkLoaded();

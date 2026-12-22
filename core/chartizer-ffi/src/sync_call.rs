@@ -59,9 +59,17 @@ fn arrived(place: &Path) -> bool {
 /// The last pass: how many saves and notices there had been when it ended (`userfile::events`), and when that was.
 static LAST_PASS: Mutex<(u64, Option<Instant>)> = Mutex::new((0, None));
 
-fn pass_ended() {
+/// The saves there had been when the pass under way started: one made during it is due after it.
+static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn pass_started() {
+    STARTED.store(userfile::events(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `saves`: how many the pass has synced.
+fn pass_ended(saves: u64) {
     if let Ok(mut l) = LAST_PASS.lock() {
-        *l = (userfile::events(), Some(Instant::now()));
+        *l = (saves, Some(Instant::now()));
     }
     if let Ok(mut s) = SEEN.lock() {
         *s = None;
@@ -80,7 +88,7 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>)
         if seen > done {
             let n = userfile::wait(seen, settle);
             if n == seen {
-                pass_ended();
+                pass_ended(userfile::events());
                 return json!({"due": "saved"});
             }
             seen = n;
@@ -88,7 +96,7 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>)
         }
         let left = every.saturating_sub(at.elapsed());
         if left.is_zero() {
-            pass_ended();
+            pass_ended(userfile::events());
             return json!({"due": "timed"});
         }
         let Some(place) = place else {
@@ -97,7 +105,7 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>)
         };
         let front = chartizer_data::stream::front();
         if front && arrived(place) {
-            pass_ended();
+            pass_ended(userfile::events());
             return json!({"due": "changed"});
         }
         let n = userfile::wait(seen, left.min(if front { look } else { look * 6 }));
@@ -138,9 +146,10 @@ fn apple(f: &str, v: &Value) -> Value {
     if f == "syncPassDone" {
         let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == base);
         let e = pending.filter(|_| !v["failed"].is_string()).and_then(|(_, p)| sync::save_bases(&p.bases).err());
-        pass_ended();
+        pass_ended(STARTED.load(std::sync::atomic::Ordering::Relaxed));
         return e.map(|e| json!({"failed": e.to_string()})).unwrap_or(json!({}));
     }
+    pass_started();
     let local = PathBuf::from(v["local"].as_str().unwrap_or(""));
     let dev = sync::Device { local: &local, base: base.clone(), own_names: true };
     let p = sync::sync_shared(&dev, v["place"].as_str().unwrap_or(""), &shared(&v["remote"]).unwrap_or_default(), v["fileOnly"] == true);
@@ -202,6 +211,11 @@ pub fn call(v: &Value) -> Value {
         };
         let place = v["place"].as_str().map(String::from).or_else(picked).filter(|p| p.starts_with('/') || Path::new(p).is_absolute());
         return wait(SETTLE, EVERY, LOOK, place.as_deref().map(Path::new));
+    }
+    // The app has read what a pass (or an import) changed: later saves are its own again, and older undo steps keep it.
+    if f == "syncShown" {
+        crate::control::synced(&userfile::shown());
+        return json!({});
     }
     if f == "syncOverlay" {
         return json!({"text": sync::overlay(v["file"].as_str().unwrap_or(""), &v["value"])});
@@ -265,6 +279,7 @@ pub fn call(v: &Value) -> Value {
                 s["reload"] = json!([]);
                 return s;
             }
+            pass_started();
             let dev = sync::Device::new(&dir);
             let (rep, out_writes) = match &remote {
                 Some(r) => {
@@ -290,7 +305,7 @@ pub fn call(v: &Value) -> Value {
             s["changes"] = json!(rep.changes);
             feeds_follow(&dir, &rep.reload);
             s["reload"] = json!(rep.reload);
-            pass_ended();
+            pass_ended(STARTED.load(std::sync::atomic::Ordering::Relaxed));
             if let Some(w) = out_writes {
                 s["writeRemote"] = w;
             }
@@ -308,7 +323,7 @@ pub fn call(v: &Value) -> Value {
             }
             st.finish(&rep, sync::now_secs());
             let _ = keep(&st).save(&dir);
-            pass_ended();
+            pass_ended(STARTED.load(std::sync::atomic::Ordering::Relaxed));
             status(&dir, &st)
         }
         other => json!({"error": format!("unknown fn {other}")}),
@@ -323,7 +338,7 @@ mod tests {
     fn a_save_is_due_once_still_and_a_pass_own_saves_are_not() {
         let file = std::env::temp_dir().join(format!("chartizer-syncwait-{}.json", std::process::id()));
         let (still, soon) = (Duration::from_millis(60), Duration::from_millis(400));
-        pass_ended();
+        pass_ended(userfile::events());
         userfile::save(&file, "{}").unwrap();
         // (A test beside this one may leave a notice or save too.)
         let due = |settle, every| loop {
@@ -334,7 +349,7 @@ mod tests {
         };
         assert_eq!(due(still, soon), "saved");
         userfile::save(&file, "[]").unwrap();
-        pass_ended();
+        pass_ended(userfile::events());
         let t = Instant::now();
         due(still, soon);
         assert!(t.elapsed() > still, "the pass's own save starts none");

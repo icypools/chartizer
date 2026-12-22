@@ -272,7 +272,9 @@ struct ContentView: View {
                 store.searchText += ch.uppercased()
                 return nil
             }
-            if SearchKeys.window?.firstResponder is NSTextView { return e }
+            // Only over a chart: not with a panel or Settings in front.
+            guard let key = SearchKeys.window, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
+                  key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
             let mods = e.modifierFlags.intersection([.command, .control, .option])
             guard mods.isEmpty, let ch = e.charactersIgnoringModifiers, ch.count == 1,
                   let scalar = ch.unicodeScalars.first,

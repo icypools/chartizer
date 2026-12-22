@@ -130,6 +130,7 @@ public sealed partial class MainWindow
                 Directory.CreateDirectory(ConfigDir);
                 WriteUser(StrategiesPath, text);
             }
+            if (r["was"] != null) NoteEdit();
             syncing = true;
             Show(r);
             syncing = false;

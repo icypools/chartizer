@@ -211,7 +211,7 @@ struct ThemePicker: View {
 
     var body: some View {
         if let e = editing {
-            ThemeEditor(id: e) { editing = nil }
+            ThemeEditor(id: e) { editing = $0 } done: { editing = nil }.id(e)
         } else {
             grid
         }

@@ -125,6 +125,9 @@ public sealed partial class MainWindow
         return row;
     }
 
+    /// <summary>The search box's text was set by a letter typed over the window (TypeToSearch): it is searched as if typed there.</summary>
+    private bool typedSearch;
+
     /// <summary>Makes a box a field for a symbol or formula: the matches under it as the person types, those known here at
     /// once and the online ones after a pause, then what the core says of them (searching, none, how a formula charts).
     /// <paramref name="pick"/> gets the match clicked or Enter's symbol; <paramref name="keys"/> the shortcuts for the match picked
@@ -165,7 +168,9 @@ public sealed partial class MainWindow
         box.TextChanged += async (_, e) =>
         {
             var t = ++token;
-            if (e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            var typed = typedSearch && box == SymbolBox;
+            if (typed) typedSearch = false;
+            if (!typed && e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
             var q = box.Text.Trim();
             moved = null;
             if (q.Length == 0) { box.ItemsSource = null; return; }

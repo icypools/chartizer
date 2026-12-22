@@ -114,6 +114,7 @@ public sealed partial class MainWindow
         if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox || !char.IsLetterOrDigit(e.Character)) return;
         if (Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
         e.Handled = true;
+        typedSearch = true;
         SymbolBox.Text = char.ToUpperInvariant(e.Character).ToString();
         // Programmatic focus: keyboard focus selects the box's text, and the next letter would replace the first.
         SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);

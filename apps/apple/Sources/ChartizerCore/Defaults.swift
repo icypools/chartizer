@@ -115,22 +115,10 @@ final class LocalPrefs: @unchecked Sendable {
         if resolve() { write() }
     }
 
-    /// Takes a prefs.json text the core made (an edit's answer, AI control, a reset) and saves it; `only`: these keys of
-    /// it. The Store shows it (`Store.takePrefs`).
-    func take(_ t: String, only: [String]? = nil) {
-        lock.lock(); let was = dict, old = text; lock.unlock()
-        guard t != old else { return }
-        guard load(t) else { return }
-        if let only {
-            lock.lock()
-            let new = dict
-            dict = was
-            for k in only { dict[k] = new[k] }
-            let now = dict
-            lock.unlock()
-            _ = resolve()
-            Feeds.push(now)
-        }
+    /// Takes a prefs.json text the core made (an edit's answer, AI control, a reset) and saves it. The Store shows it (`Store.takePrefs`).
+    func take(_ t: String) {
+        lock.lock(); let old = text; lock.unlock()
+        guard t != old, load(t) else { return }
         write()
     }
 

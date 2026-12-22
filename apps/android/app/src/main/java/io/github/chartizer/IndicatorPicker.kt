@@ -73,12 +73,7 @@ private fun PickerRow(it: JSONObject, run: (String) -> Unit) {
     val detail = it.optString("detail")
     val id = it.optString("id")
     // One on the chart: what a swipe removes. Volume and the bubbles have no settings to open.
-    val remove = when {
-        id.startsWith("remove:") -> id
-        id == "edit:ma" -> "remove:ma"
-        id.startsWith("edit:") -> "remove:st:" + id.removePrefix("edit:")
-        else -> null
-    }
+    val remove = it.optString("remove").ifEmpty { null }
     val row = @Composable {
         ListItem(
             headlineContent = { Text(it.optString("label")) },

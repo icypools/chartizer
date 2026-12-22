@@ -140,7 +140,7 @@ pub(crate) fn config_dir() -> PathBuf {
 /// Reads one of the user's files (chartizer_core::userfile): one that doesn't read is moved aside next to itself and
 /// the user told (`show_file_notices`), never written over; None when it is missing or was moved aside.
 pub(crate) fn user_read(p: impl AsRef<std::path::Path>) -> Option<String> {
-    chartizer_core::userfile::read_for_shell(p.as_ref())
+    chartizer_core::userfile::read(p.as_ref())
 }
 
 /// Saves one of the user's files whole (temporary file + rename); a failure is told through the same notices.

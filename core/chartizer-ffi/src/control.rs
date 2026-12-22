@@ -44,6 +44,7 @@ mod screens;
 mod shared;
 mod window_steps;
 pub use window_steps::{note_cell, note_windows, steps_left, take_windows};
+pub(crate) use more::synced;
 pub use more::{clear_history, event_card, validate, SECTIONS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

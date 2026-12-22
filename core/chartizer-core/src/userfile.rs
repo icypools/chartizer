@@ -178,20 +178,13 @@ fn clean_once(dir: &Path) {
 
 /// Reads a user file. See the module notes for what happens to one that doesn't read.
 pub fn load(path: &Path) -> Loaded {
-    look(path, false).0
+    load_for_shell(path, false).0
 }
 
-/// `load` into the app's own memory (`replace`), for one that can read its sync folder itself (`shell_restore`): when a synced file didn't read and the
+/// `load`, for an app that can read its sync folder itself (`shell_restore`): when a synced file didn't read and the
 /// core couldn't restore it, the answer also names the folder's file (`settings.json` for chart.json) for the app to
 /// read and hand to `restore`, which gives the notice. Without `shell_restore` the notice is given here.
 pub fn load_for_shell(path: &Path, shell_restore: bool) -> (Loaded, Option<&'static str>) {
-    if let Some(u) = UNREAD.lock().unwrap().as_mut() {
-        u.remove(path);
-    }
-    look(path, shell_restore)
-}
-
-fn look(path: &Path, shell_restore: bool) -> (Loaded, Option<&'static str>) {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         clean_once(d);
@@ -267,14 +260,16 @@ pub fn read(path: &Path) -> Option<String> {
     load(path).text()
 }
 
-/// `read` for the app's own copy in memory: from here on that copy has what a sync brought (`replace`).
-pub fn read_for_shell(path: &Path) -> Option<String> {
-    load_for_shell(path, false).0.text()
-}
-
-/// Files a sync wrote that the app hasn't read again yet, by path: what the app's memory comes from, and what the
+/// Files a sync wrote that the app doesn't show yet (`shown`), by path: what the app's memory comes from, and what the
 /// sync wrote. A save meanwhile is merged with it, or the app's older copy would delete what the sync brought.
 static UNREAD: Mutex<Option<std::collections::HashMap<PathBuf, (Option<String>, String)>>> = Mutex::new(None);
+
+/// The app has what the last sync brought in memory now: each such file's sync name, what the app had before and what
+/// the sync wrote.
+pub fn shown() -> Vec<(&'static str, Option<String>, String)> {
+    let all = UNREAD.lock().unwrap().take().unwrap_or_default();
+    all.into_iter().filter_map(|(p, (from, synced))| Some((sync_name(p.file_name()?.to_str()?)?, from, synced))).collect()
+}
 
 /// A sync's write of a local file: `text` in the place of `was`, the text it was made from. False, and nothing
 /// written, when the file has changed since.
@@ -302,13 +297,11 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
         }
         let mut unread = UNREAD.lock().unwrap();
         if let Some((from, synced)) = unread.as_mut().and_then(|u| u.get_mut(path)) {
-            let v = crate::sync::Versions { local: Some(text.into()), remote: Some(synced.clone()), base: from.clone(), local_newer: true };
             let name = path.file_name().and_then(|n| n.to_str()).and_then(sync_name).unwrap_or("");
-            if let Some(both) = crate::sync::plan(name, &v).ok().and_then(|p| p.local) {
-                crate::sync::write_atomic(path, &both)?;
-                (*from, *synced) = (Some(text.into()), both);
-                return Ok(());
-            }
+            let both = crate::sync::rebased(name, from.as_deref(), synced, text).unwrap_or_else(|| text.into());
+            crate::sync::write_atomic(path, &both)?;
+            (*from, *synced) = (Some(text.into()), both);
+            return Ok(());
         }
         crate::sync::write_atomic(path, text)
     })();

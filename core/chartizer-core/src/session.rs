@@ -112,6 +112,9 @@ pub struct Extras {
     pub net_volume: Vec<(String, NetVolumeData)>,
 }
 
+/// Called when a chart's extended-hours setting changes: every chart's bars may be due (load.rs sets it).
+pub static HOURS_CHANGED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
 pub struct Session {
     pub chart: Chart,
     /// Each study's output as computed in the last recompute (before styling), by study id: what a shell's legend reads
@@ -181,6 +184,8 @@ pub struct Session {
     pub load_error: Option<String>,
     /// When its bars were last asked for (seconds since 1970).
     pub asked_at: f64,
+    /// Whether they were asked for with extended hours (load.rs: other bars are due when the setting changes).
+    pub asked_extended: bool,
     /// The first bar in view the visible-range VWAPs were last computed from.
     pub(crate) vwap_from: Option<usize>,
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
@@ -259,6 +264,7 @@ impl Session {
             wants: None,
             load_error: None,
             asked_at: 0.0,
+            asked_extended: false,
             vwap_from: None,
             net_volume: HashMap::new(),
             bars_for: String::new(),
@@ -315,7 +321,11 @@ impl Session {
         let shading = self.chart.ext_session;
         let bubbles = self.prefs.events;
         let hidden = self.prefs.hidden.clone();
+        let extended = self.prefs.extended_hours;
         self.prefs.apply(v);
+        if let Some(due) = HOURS_CHANGED.get().filter(|_| extended != self.prefs.extended_hours) {
+            due();
+        }
         // What's drawn follows the event bubbles and what's hidden (worked out in recompute).
         if bubbles != self.prefs.events || hidden != self.prefs.hidden {
             self.recompute();

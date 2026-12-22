@@ -600,6 +600,15 @@ pub fn refresh() {
     }
 }
 
+/// Every chart is told as if its price had changed: the shell looks whether its bars are due.
+pub fn tick_charts() {
+    if let Ok(mut s) = shared().lock() {
+        let charts = s.charts.clone();
+        s.chart_ticks.extend(charts);
+        s.bump();
+    }
+}
+
 /// Debug hook: a flash on `symbol` now (CI screenshots of the flash).
 pub fn force_flash(symbol: &str, up: bool) {
     if let Ok(mut s) = shared().lock() {

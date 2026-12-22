@@ -348,6 +348,12 @@ pub(crate) fn keep_local_only(remote: &str, local: Option<&str>, keys: &[&str]) 
     Ok(crate::swift_json::serialization(&Value::Object(r)))
 }
 
+/// `text`, made from `base`, with what a sync has changed since (`synced`) merged in; None when that changes nothing.
+pub fn rebased(name: &str, base: Option<&str>, synced: &str, text: &str) -> Option<String> {
+    let v = Versions { local: Some(text.into()), remote: Some(synced.into()), base: base.map(String::from), local_newer: true };
+    plan(name, &v).ok()?.local
+}
+
 /// The three-way sync of one file, as CloudSync.syncNow: unchanged on both sides (base refreshed); changed in the
 /// folder only (taken, this device's keys kept); changed here only or new to the folder (written there); changed on
 /// both (merged, the newer file winning where both changed the same item).

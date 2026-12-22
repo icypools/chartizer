@@ -84,6 +84,7 @@ private class OptionsDesk(val model: ChartModel, val demo: Boolean, val scope: C
         val r = callJson(args) ?: return
         r.optJSONObject("prefs")?.let { model.writeKeys(it) }
         if (r.has("strategies")) writeUser(file, r.getString("strategies"))
+        if (r.has("was")) model.noteEdit()
         if (r.isNull("table")) chain = null else r.optJSONObject("chain")?.let { chain = it }
         failed = r.optString("failed")
         page = r

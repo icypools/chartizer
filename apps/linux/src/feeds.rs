@@ -62,7 +62,9 @@ fn refresh_perp(key: usize, label: gtk::Label, perp: Option<String>) {
         if PERP.with(|p| p.borrow().get(&key).map(|(_, s)| s == &perp)) != Some(true) {
             return;
         }
-        if let Some(line) = r["line"].as_str().filter(|l| !l.is_empty()) {
+        if r["perp"] == false {
+            label.set_visible(false);
+        } else if let Some(line) = r["line"].as_str().filter(|l| !l.is_empty()) {
             label.set_label(line);
             label.set_visible(true);
         }
@@ -327,6 +329,12 @@ fn run_source(state: &Shared, ui: &Rc<Ui>, symbol: &str, id: &str) {
     if r["prefs"].is_object() {
         crate::prefs::write_keys(&r["prefs"]);
         for (s, u) in crate::windows::all() {
+            // Another source of the same symbol may be a perpetual, or no longer be one.
+            PERP.with(|p| {
+                if let Some((_, cur)) = p.borrow_mut().get_mut(&crate::windows::key(&s)) {
+                    cur.clear();
+                }
+            });
             sync(&s);
             let charts: Vec<usize> = {
                 let st = s.borrow();

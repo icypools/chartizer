@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         {
             var lists = Native.Watchlists((ReadUser(WatchlistPath) ?? ""), Convert.ToHexString(Guid.NewGuid().ToByteArray()));
             // Every window has its own copy of the lists: one left behind would write the old ones back at its next edit.
-            foreach (var w in OpenWindows) { w.watchlistJson = lists; w.ShowWatchlist(); w.ResetUndoBase(); }
+            foreach (var w in OpenWindows) { w.watchlistJson = lists; w.ShowWatchlist(); }
         }
         if (names.Contains("layouts.json")) ShareLayouts(ReadUser(LayoutsPath) ?? "");
         if (names.Contains("portfolios.json")) InitPortfolios();
@@ -81,11 +81,17 @@ public sealed partial class MainWindow
             // The first window's chart, whichever window the sync was asked from.
             lock (main.chartLock) main.LoadChartSettings();
             main.LoadZoomWidths();
-            main.SyncStudiesMenu();
+            main.SyncHeader();
             main.SyncScaleButtons();
+            main.FetchCompares();
             main.LoadExtras();
+            // Every chart of a grid is in grid.json too, which a restart shows.
+            if (main.cells.Count > 1) main.SaveGrid();
         }
         if (names.Contains("prefs.json") || names.Contains("strategies.json")) foreach (var w in OpenWindows) w.refreshOptions?.Invoke();
+        // What came in is no edit of the person's, and older steps keep it.
+        Call(new { fn = "syncShown" });
+        foreach (var w in OpenWindows) w.ResetUndoBase();
         main.Canvas.Invalidate();
     }
 

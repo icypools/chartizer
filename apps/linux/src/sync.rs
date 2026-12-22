@@ -121,14 +121,19 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
         let first = crate::windows::all().into_iter().next();
         if let (Some(v), Some((s, u))) = (read("chart.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()), first) {
             s.borrow_mut().s.apply_settings(&v);
-            if let Some(f) = u.refresh_studies.borrow().clone() {
-                f();
-            }
-            u.area.queue_draw();
+            crate::grid::sync_ui(&s, &u);
+            crate::load::active(&s, &u, "compares");
+            crate::load::active(&s, &u, "extras");
+            crate::grid::save_windows();
         }
     }
     if has("prefs.json") || has("strategies.json") {
         crate::options::refresh();
+    }
+    // What came in is no edit of the person's, and older steps keep it.
+    chartizer_ffi::call(&json!({"fn": "syncShown"}));
+    for (s, _) in crate::windows::all() {
+        crate::undo::rebase(&s);
     }
     ui.area.queue_draw();
 }

@@ -249,7 +249,7 @@ public sealed partial class MainWindow
     /// <summary>What this window last asked the stream for.</summary>
     private string streamKey = "";
     private static string? flashHold;
-    private static int namedQuotes = -1;
+    private static string? namedQuotes;
     /// <summary>prefs.json "flashTicks" and "watchlist.futuresNames", read when prefs change (not on each poll, which
     /// mustn't wait for the chart lock while bars load).</summary>
     private bool flashPref = true, futuresNamesPref = true;
@@ -342,7 +342,8 @@ public sealed partial class MainWindow
             var json = q.ToJsonString();
             if (json != lastQuotes) foreach (var w in OpenWindows) w.FillQuotes(json);
             // Stock names come with their first quote (the core caches them): refresh the subtitles then.
-            if (q.Count != namedQuotes) { namedQuotes = q.Count; foreach (var w in OpenWindows) w.RefreshNames(); }
+            var named = string.Join('\n', q.Select(x => x.Key).Order(StringComparer.Ordinal));
+            if (named != namedQuotes) { namedQuotes = named; foreach (var w in OpenWindows) w.RefreshNames(); }
         }
         // Rows that have no quote and the core's reason ("FRED key needed"): shown in their place.
         var missing = (r["missing"] as JsonObject)?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => (string?)kv.Value ?? "") ?? new();

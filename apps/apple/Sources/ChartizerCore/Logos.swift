@@ -53,8 +53,6 @@ actor LogoStore {
     private var running = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    nonisolated func cached(_ key: String) -> PlatformImage? { LogoMemory.shared.object(forKey: key as NSString) }
-
     func image(key: String, urls: [URL]) async -> PlatformImage? {
         if let m = memory.object(forKey: key as NSString) { return m }
         if misses.contains(key) { return nil }

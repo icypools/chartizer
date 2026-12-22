@@ -105,6 +105,9 @@ impl Desk {
             crate::user_write(strategies_path(), text);
             crate::undo::changed();
         }
+        if r.get("was").is_some() {
+            crate::undo::changed();
+        }
         self.syncing.set(true);
         self.show(&r);
         self.syncing.set(false);

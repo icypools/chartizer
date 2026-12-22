@@ -11,7 +11,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 thread_local! {
-    static PENDING: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
+    /// The chart window whose zoom waits to be saved.
+    static PENDING: RefCell<Option<(glib::SourceId, Shared)>> = const { RefCell::new(None) };
 }
 
 fn path() -> std::path::PathBuf {
@@ -62,17 +63,37 @@ pub fn after(state: &Shared, ui: &Rc<Ui>, r: &Value) {
 /// The empty bars a scroll left past the newest candle are the right margin of every chart (the core's `keepMargin`),
 /// saved in prefs.json. A scroll is no edit: it makes no undo step.
 fn remember(state: &Shared) {
-    let state = state.clone();
+    match PENDING.with(|p| p.borrow_mut().take()) {
+        Some((id, s)) if Rc::ptr_eq(&s, state) => id.remove(),
+        Some(other) => save(other),
+        None => {}
+    }
     let id = glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
-        PENDING.with(|p| p.borrow_mut().take());
-        save_now(&state);
-        let r = state.borrow_mut().s.command(&json!({"cmd": "keepMargin"}));
-        if r["prefs"].is_object() {
-            crate::prefs::set_file_prefs(&state, &r["prefs"]);
-            crate::undo::rebase(&state);
+        // Its timer is over: nothing left to remove.
+        if let Some((_, s)) = PENDING.with(|p| p.borrow_mut().take()) {
+            save_view(&s);
         }
     });
-    if let Some(was) = PENDING.with(|p| p.borrow_mut().replace(id)) {
-        was.remove();
+    PENDING.with(|p| p.replace(Some((id, state.clone()))));
+}
+
+/// Saves a view still waiting now: before another chart becomes the active one.
+pub fn flush() {
+    if let Some(p) = PENDING.with(|p| p.borrow_mut().take()) {
+        save(p);
+    }
+}
+
+fn save((timer, state): (glib::SourceId, Shared)) {
+    timer.remove();
+    save_view(&state);
+}
+
+fn save_view(state: &Shared) {
+    save_now(state);
+    let r = state.borrow_mut().s.command(&json!({"cmd": "keepMargin"}));
+    if r["prefs"].is_object() {
+        crate::prefs::set_file_prefs(state, &r["prefs"]);
+        crate::undo::rebase(state);
     }
 }

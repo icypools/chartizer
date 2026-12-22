@@ -61,6 +61,7 @@ final class OptionsDesk {
         a["op"] = op
         if chain != nil, let t = page.string("table") { a["have"] = t }
         guard var r = RustCore.call("optionsDo", a) else { return }
+        if r["was"] != nil || r["prefs"] is [String: Any] || r["strategies"] is String { store?.noteUserChange(strategy: r["was"]) }
         if let p = r["prefs"] as? [String: Any] {
             for (k, v) in p { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
             strategyWidth = LocalPrefs.shared.double("options.strategyWidth")
@@ -70,7 +71,7 @@ final class OptionsDesk {
         let p = r["payoff"] as? [String: Any]
         if !same(p, payoff?.v) { payoff = p.map(FinPage.init) }
         let symbol = r["chartSymbol"] as? String
-        for k in ["prefs", "strategies", "chain", "payoff", "chartSymbol"] { r[k] = nil }
+        for k in ["was", "prefs", "strategies", "chain", "payoff", "chartSymbol"] { r[k] = nil }
         if !same(r, page.v) { page = FinPage(r) }
         if page.bool("load"), shown { load() }
         if let symbol, let store, store.selectedSymbol != symbol { store.selectedSymbol = symbol }
@@ -103,6 +104,9 @@ final class OptionsDesk {
             _ = RustCore.call("optionsState", ["desk": id, "set": v ?? NSNull()])
         }
     }
+
+    /// The core's snapshot of a strategy as `state` has it.
+    static func text(_ v: Any) -> String { (v as? [String: Any]).flatMap(json) ?? "null" }
 
     /// The chain's settings, as JSON text.
     static var prefs: String {

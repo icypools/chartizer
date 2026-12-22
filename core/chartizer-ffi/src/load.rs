@@ -72,6 +72,7 @@ fn hold<T>(m: &Mutex<BTreeMap<u64, T>>, x: T) -> u64 {
 /// timeframe picked while a new symbol loads is for the new symbol). `only`: "compares" or "extras", for the ones not
 /// loaded yet; "due": the bars again when their time has come (`pace::bars_due`); `"empty"` when there is nothing to do.
 pub fn plan(c: &mut Session, v: &Value) -> Value {
+    let _ = chartizer_core::session::HOURS_CHANGED.set(chartizer_data::stream::tick_charts);
     let demo = v["demo"].as_bool() == Some(true);
     let extended = c.prefs.extended_hours;
     let only = v["only"].as_str().unwrap_or("");
@@ -79,7 +80,10 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
     let now = chartizer_data::net::now();
     if only == "due" {
         let loading = c.wanted() != (c.symbol.clone(), c.interval);
-        if demo || loading || c.symbol.is_empty() || chartizer_data::pace::bars_due(&c.symbol, c.interval, now - c.asked_at, now) != Some(0.0) {
+        // (Never asked for: its first load is still to come.)
+        let other_hours = c.asked_at > 0.0 && c.interval.is_intraday() && c.asked_extended != extended;
+        let due = other_hours || chartizer_data::pace::bars_due(&c.symbol, c.interval, now - c.asked_at, now) == Some(0.0);
+        if demo || loading || c.symbol.is_empty() || !due {
             return json!({"empty": true});
         }
     } else if !only.is_empty() {
@@ -96,7 +100,7 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
     let interval = v["interval"].as_str().and_then(Interval::from_name).unwrap_or(base_iv);
     let new = !c.shows(&symbol, interval);
     c.want(&symbol, interval);
-    c.asked_at = now;
+    (c.asked_at, c.asked_extended) = (now, extended);
     c.load_error = None;
     let mut p = head(&symbol, interval);
     p["bars"] = json!(true);

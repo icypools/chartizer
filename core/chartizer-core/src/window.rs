@@ -315,8 +315,7 @@ impl Window {
 
     /// The active chart's symbol or timeframe changed: the charts that follow it change too. One chart, or "same
     /// timeframe", makes its timeframe the shared one; else it has its own unless it matches.
-    fn follow<C: ChartCell>(&mut self, cells: &mut [C]) -> Vec<usize> {
-        let a = self.active;
+    fn follow<C: ChartCell>(&mut self, cells: &mut [C], a: usize) -> Vec<usize> {
         let (symbol, i) = (cells[a].symbol(), cells[a].interval());
         let mut load = if cells.len() <= 1 || self.sync.interval { self.keep(cells, i, vec![], |_| None) } else { self.set_interval(cells, a, Some(i)) };
         for (k, c) in cells.iter_mut().enumerate() {
@@ -490,14 +489,18 @@ impl Window {
                     v[k] = on.clone();
                 }
                 self.sync = GridSync::from_json(&v);
-                self.follow(cells)
+                self.follow(cells, self.active)
             }
-            "follow" => self.follow(cells),
+            "follow" => {
+                // The chart that changed: the active one unless another is named.
+                let a = op["cell"].as_u64().map(|i| i as usize).filter(|i| *i < cells.len()).unwrap_or(self.active);
+                self.follow(cells, a)
+            }
             "symbol" => {
                 let k = cell()?;
                 let s = op["symbol"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("symbol is required")?;
                 cells[k].set_symbol(s);
-                let mut load = if k == self.active { self.follow(cells) } else { vec![] };
+                let mut load = if k == self.active { self.follow(cells, self.active) } else { vec![] };
                 if !load.contains(&k) {
                     load.push(k);
                 }

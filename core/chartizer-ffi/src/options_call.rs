@@ -71,8 +71,12 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
     let id = v["desk"].as_str().unwrap_or("");
     Some(match f {
         "optionsDo" => {
-            let extra = with_desk(id, |d| d.act(v, now(), chartizer_core::watchlist::new_id));
+            let (was, extra, is) = with_desk(id, |d| (d.snapshot(), d.act(v, now(), chartizer_core::watchlist::new_id), d.snapshot()));
             let mut out = with_desk(id, |d| d.view(v["have"].as_str(), now()));
+            // The strategy as it was, when this changed it: a step to undo.
+            if was != is && !matches!(v["op"].as_str(), Some("open" | "close") | None) {
+                out["was"] = was;
+            }
             for (k, x) in extra {
                 out[k] = x;
             }

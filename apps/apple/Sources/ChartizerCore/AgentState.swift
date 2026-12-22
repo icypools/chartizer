@@ -39,8 +39,6 @@ struct ShellSnapshot: Codable {
     var portfolios: String
     /// layouts.json.
     var layouts: String
-    /// Settings → Sync: on or off.
-    var sync: Bool
     /// Symbol flags and the added flag colors.
     var flags: [String: String] = [:]
     var flagColors: [String] = []
@@ -174,7 +172,6 @@ extension Store {
                                   brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.off,
                                   portfolios: portfolios,
                                   layouts: layoutsFile,
-                                  sync: CloudSync.shared.enabled,
                                   flags: flags, flagColors: flagColors,
                                   screens: screens, layers: layerOrder)
         let obj: Any = (try? JSONEncoder().encode(shell)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
@@ -210,13 +207,19 @@ extension Store {
     // MARK: Undo / redo of the person's own changes (watchlists, indicators, drawings, compares, style)
 
     /// Before a change: keep the state as it was, once per burst (a drag or a typed value is one step).
-    func noteUserChange() {
+    /// `strategy`: the Options window's before the change, when the core has made it already.
+    func noteUserChange(strategy: Any? = nil) {
         // (Another chart of the grid coming to the front is no edit: its setup only replaces the live one.)
-        guard loadedForUndo, !restoringUndo, !applyingCell else { return }
+        guard loadedForUndo, !restoringUndo, !applyingCell, !takingSync else { return }
         let r = EditHistory.call(["op": "note"])
         // The snapshot is taken only when the core starts a new step.
         if r["pushed"] as? Bool == true {
-            EditHistory.call(["op": "keep", "snap": undoSnapshot()])
+            var snap = undoSnapshot()
+            if let strategy, var shell = snap["shell"] as? [String: Any] {
+                shell["strategy"] = OptionsDesk.text(strategy)
+                snap["shell"] = shell
+            }
+            EditHistory.call(["op": "keep", "snap": snap])
             undoVersion += 1
         }
         noteHistory(r)
@@ -282,7 +285,6 @@ extension Store {
         if flags != s.flags { flags = s.flags }
         if screens != s.screens { screens = s.screens }
         if layerOrder != s.layers { layerOrder = s.layers }
-        if CloudSync.shared.enabled != s.sync { CloudSync.shared.setEnabled(s.sync) }
         if portfolios != s.portfolios { portfolios = s.portfolios }
         if layoutsFile != s.layouts { setLayouts(s.layouts) }
         OptionsDesk.prefs = s.optionPrefs

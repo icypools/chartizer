@@ -186,7 +186,7 @@ public sealed partial class MainWindow
         if ((bool?)r?["changed"] != true) return;
         ApplyPrefsAll(new JsonObject { ["tf.favorites"] = r?["favorites"]?.DeepClone() ?? new JsonArray() });
         SavePrefs();
-        BuildIntervalChips();
+        foreach (var w in OpenWindows) w.BuildIntervalChips();
     }
 
     /// <summary>A picker edit's answer: every chart takes the new lists, saved to prefs.json.</summary>
@@ -199,7 +199,7 @@ public sealed partial class MainWindow
             ["tf.collapsed"] = r?["collapsed"]?.DeepClone() ?? new JsonArray(),
         });
         SavePrefs();
-        BuildIntervalChips();
+        foreach (var w in OpenWindows) w.BuildIntervalChips();
     }
 
     /// <summary>Every timeframe in its group: a click picks it, the star adds or removes its chip.</summary>

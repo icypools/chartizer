@@ -225,7 +225,9 @@ fn took(state: &Shared, ui: &Rc<Ui>, r: &Value) {
     crate::prefs::save(state);
     let (state, ui) = (state.clone(), ui.clone());
     glib::idle_add_local_once(move || {
-        refresh(&state, &ui);
+        for (s, u) in crate::windows::all() {
+            refresh(&s, &u);
+        }
         fill_list(&state, &ui);
     });
 }
