@@ -27,13 +27,14 @@ pub struct Grid {
     /// The drawing tools' box over the area, and the legend's height, at the last paint: legends start clear of the tools.
     pub tools: Option<chartizer_core::chart::Rect>,
     pub legend_h: f64,
+    pub legend_w: f64,
     /// The divider being dragged, and how far the drag had gone at the last update.
     pub dragging: Option<(GridDivider, f64)>,
 }
 
 impl Default for Grid {
     fn default() -> Self {
-        Grid { win: Window::default(), cells: vec![Session::new(false)], frames: vec![], layouts: load_layouts(), pointer: None, size: (0.0, 0.0), tools: None, legend_h: 30.0, dragging: None }
+        Grid { win: Window::default(), cells: vec![Session::new(false)], frames: vec![], layouts: load_layouts(), pointer: None, size: (0.0, 0.0), tools: None, legend_h: 30.0, legend_w: 0.0, dragging: None }
     }
 }
 
@@ -73,6 +74,64 @@ fn save_layouts(f: &LayoutFile) {
     crate::undo::changed();
 }
 
+/// The marks on the charts with a timeframe of their own: the core's, as shown, and a button for each on its chart.
+pub type Pins = Rc<std::cell::RefCell<(Value, Vec<(usize, gtk::Button)>)>>;
+
+/// "win.shared-timeframe" with a chart's place: back to the timeframe the window's charts share.
+pub fn install_pins(state: &Shared, ui: &Rc<Ui>) {
+    let a = gio::SimpleAction::new("shared-timeframe", Some(glib::VariantTy::STRING));
+    let (state, ui2) = (state.clone(), ui.clone());
+    a.connect_activate(move |_, v| {
+        let Some(k) = v.and_then(|v| v.get::<String>()).and_then(|k| k.parse::<usize>().ok()) else { return };
+        // After the click: the button goes with it.
+        let (state, ui) = (state.clone(), ui2.clone());
+        glib::idle_add_local_once(move || {
+            let _ = run(&state, &ui, json!({"op": "interval", "cell": k}));
+        });
+    });
+    ui.actions.add_action(&a);
+}
+
+/// The marks as the core has them now.
+fn fill_pins(state: &Shared, ui: &Rc<Ui>) {
+    let marks = with_window(&mut state.borrow_mut(), |w, cells| if w.preset.count() > 1 { w.marks(cells) } else { json!([]) });
+    let mut pins = ui.pins.borrow_mut();
+    let Some(over) = ui.area.parent().and_downcast::<gtk::Overlay>().filter(|_| pins.0 != marks) else { return };
+    for (_, b) in pins.1.drain(..) {
+        over.remove_overlay(&b);
+    }
+    for (k, m) in marks.as_array().into_iter().flatten().enumerate().filter(|(_, m)| m.is_object()) {
+        let face = gtk::Box::builder().spacing(2).build();
+        face.append(&gtk::Image::builder().icon_name("view-pin-symbolic").pixel_size(10).build());
+        face.append(&gtk::Label::new(m["label"].as_str()));
+        let b = gtk::Button::builder().child(&face).tooltip_text(m["tooltip"].as_str().unwrap_or("")).css_classes(["grid-pin", "accent"]).halign(gtk::Align::Start).valign(gtk::Align::End).build();
+        b.set_action_name(Some("win.shared-timeframe"));
+        b.set_action_target_value(Some(&k.to_string().to_variant()));
+        let menu = crate::lists::core_menu(&json!([{"label": m["item"]}]), &|_| Some(("win.shared-timeframe".into(), k.to_string())));
+        crate::lists::menu_on(&b, move |b, x, y| crate::lists::popup_menu(b, &menu, x, y));
+        over.add_overlay(&b);
+        pins.1.push((k, b));
+    }
+    pins.0 = marks;
+    ui.area.queue_draw();
+}
+
+/// Keeps each mark at its chart's bottom left; from the draw, on the next idle and only when it moved.
+pub fn place_pins(st: &crate::State, pins: &Pins) {
+    for (k, b) in &pins.borrow().1 {
+        let Some(f) = st.grid.frames.get(*k) else { continue };
+        let m = (f.0 as i32 + 6, (st.grid.size.1 - f.1 - f.3) as i32 + 4);
+        if (b.margin_start(), b.margin_bottom()) == m {
+            continue;
+        }
+        let b = b.clone();
+        glib::idle_add_local_once(move || {
+            b.set_margin_start(m.0);
+            b.set_margin_bottom(m.1);
+        });
+    }
+}
+
 /// Which chart a point of the area is in, and the point in that chart's own coordinates.
 pub fn cell_at(st: &crate::State, x: f64, y: f64) -> Option<(usize, f64, f64)> {
     if st.grid.frames.len() <= 1 {
@@ -90,6 +149,15 @@ pub fn local(st: &crate::State, x: f64, y: f64) -> (f64, f64) {
         Some(f) if st.grid.frames.len() > 1 => (x - f.0, y - f.1),
         _ => (x, y),
     }
+}
+
+/// Makes the chart under a point of the area the active one; the point in its coordinates.
+pub fn activate_at(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64) -> (f64, f64) {
+    let cell = cell_at(&state.borrow(), x, y);
+    if let Some((i, _, _)) = cell {
+        activate(state, ui, i);
+    }
+    local(&state.borrow(), x, y)
 }
 
 /// Shows the crosshair in the chart under the pointer (`None`: in none).
@@ -165,7 +233,7 @@ pub fn divider_even(state: &Shared, ui: &Rc<Ui>, x: f64, y: f64) -> bool {
 
 /// Draws every chart at its frame; the active one is outlined when there are several. With crosshair sync on, the
 /// other charts show a line at the time under the pointer (ChartView.syncTime).
-pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
+pub fn paint(st: &mut crate::State, area: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64) {
     let n = st.grid.preset.count();
     st.grid.size = (w, h);
     st.grid.shares = st.grid.shares.fit(&st.grid.preset);
@@ -183,6 +251,8 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
         }
         chartizer_core::session::sync_grid(&mut charts, active, crosshair, time);
     }
+    let (left, _, top) = legend_margins(st);
+    let legend = chartizer_core::chart::Rect { x: left as f64, y: top as f64, w: st.grid.legend_w, h: st.grid.legend_h };
     for i in 0..n {
         let f = st.grid.frames[i];
         let s = if i == active { &mut st.s } else { &mut st.grid.cells[i] };
@@ -192,6 +262,9 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
         cr.clip();
         // The symbol's live quote from the stream (the extended-hours price line on daily and longer charts).
         chartizer_ffi::live_quote(s);
+        if i == active {
+            s.chart.label_keepouts = Some(std::iter::once(legend).chain(tools).map(|r| crate::legend::in_chart(r, f)).collect());
+        }
         let ops = s.render(f.2, f.3);
         paint::paint(cr, &ops);
         // The other charts' legends (the active one's is the label over the area).
@@ -222,8 +295,10 @@ pub fn paint(st: &mut crate::State, cr: &cairo::Context, w: f64, h: f64) {
         }
         let _ = cr.stroke();
         let f = st.grid.frames[active];
-        // Adwaita's blue accent.
-        cr.set_source_rgba(0.208, 0.518, 0.894, 0.9);
+        // The desktop's accent color.
+        #[allow(deprecated)]
+        let c = area.style_context().lookup_color("accent_color").unwrap_or(area.color());
+        cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, 0.9);
         cr.set_line_width(2.0);
         cr.rectangle(f.0 + 1.0, f.1 + 1.0, f.2 - 2.0, f.3 - 2.0);
         let _ = cr.stroke();
@@ -309,6 +384,8 @@ pub fn place_legend(st: &crate::State, legend_box: &gtk::Box) {
 
 /// Puts the legend and compare chips over the active chart, and the header controls in step with it.
 pub fn sync_ui(state: &Shared, ui: &Rc<Ui>) {
+    fill_pins(state, ui);
+    crate::legend::speak(state, ui);
     place_legend(&state.borrow(), &ui.legend_box);
     crate::legend::refresh(state, ui);
     crate::toolbar::refresh(state, ui);
@@ -342,7 +419,6 @@ pub fn activate(state: &Shared, ui: &Rc<Ui>, i: usize) {
 pub fn run(state: &Shared, ui: &Rc<Ui>, op: Value) -> Result<Option<Value>, String> {
     let watchlist = state.borrow().grid.show_watchlist;
     let done = with_window(&mut state.borrow_mut(), |w, cells| w.run(cells, &op))?;
-    // Only a change of it: a narrow window folds the list away by itself.
     let shown = state.borrow().grid.show_watchlist;
     if shown != watchlist {
         ui.split.set_show_sidebar(shown);
@@ -381,6 +457,7 @@ pub fn follow(state: &Shared, ui: &Rc<Ui>) {
         show(state, ui, &done);
         save_windows();
     }
+    fill_pins(state, ui);
 }
 
 /// The window with every chart's setup, as it is saved.
@@ -488,9 +565,12 @@ pub fn restore(state: &Shared, ui: &Rc<Ui>) {
 pub fn grid_button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     let pop = gtk::Popover::builder().child(&body).build();
+    let face = gtk::Box::builder().spacing(4).build();
+    face.append(&gtk::Image::from_icon_name("view-grid-symbolic"));
+    face.append(&ui.bar.charts);
     let (state, ui) = (state.clone(), ui.clone());
     pop.connect_show(move |pop| fill_panel(&state, &ui, &body, pop));
-    gtk::MenuButton::builder().icon_name("view-grid-symbolic").popover(&pop).tooltip_text(crate::w("chartsInWindow")).build()
+    gtk::MenuButton::builder().child(&face).popover(&pop).tooltip_text(crate::w("chartsInWindow")).build()
 }
 
 fn fill_panel(state: &Shared, ui: &Rc<Ui>, body: &gtk::Box, pop: &gtk::Popover) {

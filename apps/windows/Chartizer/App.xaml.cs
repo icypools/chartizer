@@ -4,8 +4,6 @@ namespace Chartizer;
 
 public partial class App : Application
 {
-    private Window? window;
-
     public App()
     {
         // Crashes go next to the screenshot (debug hook) or into %TEMP%, so a CI run or a user can report them.
@@ -27,13 +25,28 @@ public partial class App : Application
         try { File.WriteAllText(path, e?.ToString() ?? "unknown error"); } catch { }
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint process);
+
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         try
         {
-            window = new MainWindow();
-            window.Activate();
-            MainWindow.RestoreSavedWindows();
+            // Two copies would write over each other's files: a second start brings the first one forward and ends. A copy
+            // with a CHARTIZER_ variable (its own data folder, a check) starts beside it.
+            if (!Environment.GetEnvironmentVariables().Keys.Cast<string>().Any(k => k.StartsWith("CHARTIZER_")))
+            {
+                var first = Microsoft.Windows.AppLifecycle.AppInstance.FindOrRegisterForKey("main");
+                if (!first.IsCurrent)
+                {
+                    AllowSetForegroundWindow(first.ProcessId);
+                    await first.RedirectActivationToAsync(Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs());
+                    Exit();
+                    return;
+                }
+                first.Activated += (_, _) => MainWindow.ComeForward();
+            }
+            Native.SetTextMeasure();
+            MainWindow.OpenSaved();
         }
         catch (Exception e)
         {

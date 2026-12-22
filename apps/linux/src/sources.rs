@@ -183,19 +183,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
         r["nextPoll"].as_u64().unwrap_or(3) as u32
     };
     let poll = move || draw(&run_quick(json!({"fn": "brokerPrompt"})));
-    let every = poll();
-    {
-        // Until the bar's tab closes (each tab has its own bar); nothing asked while its window is minimised.
-        let (poll, w) = (poll.clone(), rev.downgrade());
-        glib::timeout_add_seconds_local(every, move || {
-            let Some(rev) = w.upgrade() else { return glib::ControlFlow::Break };
-            let Some(win) = rev.root().and_downcast::<gtk::Window>() else { return glib::ControlFlow::Break };
-            if !win.is_suspended() {
-                poll();
-            }
-            glib::ControlFlow::Continue
-        });
-    }
+    poll_again(poll(), rev.downgrade(), Rc::new(poll.clone()));
     {
         let (broker, poll) = (broker.clone(), poll.clone());
         close.connect_clicked(move |_| {
@@ -227,6 +215,16 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
     }
     finish.connect_clicked(move |b| steps.run("finish", &broker.borrow(), json!({"code": code.text().to_string()}), b));
     rev
+}
+
+/// The bar's next look at the brokers in `secs`, then as often as each answer says, until its tab closes; nothing is
+/// asked while its window is minimised.
+fn poll_again(secs: u32, rev: glib::WeakRef<gtk::Revealer>, poll: Rc<dyn Fn() -> u32>) {
+    glib::timeout_add_seconds_local_once(secs, move || {
+        let Some(win) = rev.upgrade().and_then(|r| r.root()).and_downcast::<gtk::Window>() else { return };
+        let next = if win.is_suspended() { secs } else { poll() };
+        poll_again(next, rev, poll);
+    });
 }
 
 fn open_url(ui: &Ui, url: &str) {
@@ -401,6 +399,16 @@ fn status_class(tone: &Value) -> &'static str {
     }
 }
 
+/// The broker list `l` with why the change to `id` didn't go through (`problem`) in its row, which opens to show it.
+fn said(mut l: Value, id: &str, open: &RefCell<Option<String>>) -> Value {
+    let problem = l["problem"].take();
+    if let Some(r) = l["sources"].as_array_mut().into_iter().flatten().find(|r| problem.is_string() && r["id"] == id) {
+        r["message"] = problem;
+        *open.borrow_mut() = Some(id.to_string());
+    }
+    l
+}
+
 /// One broker: on / off, "2. Schwab", its status, help, order arrows, and (expanded) its setup.
 fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String>>>, refill: Option<Rc<dyn Fn(&Value)>>) -> adw::ExpanderRow {
     let id = r["id"].as_str().unwrap_or("").to_string();
@@ -437,9 +445,9 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     let tip = text(if switchable { "use" } else { "connectFirst" });
     let on = gtk::Switch::builder().active(r["enabled"] == true).sensitive(switchable).valign(gtk::Align::Center).tooltip_text(tip).build();
     {
-        let (id, reload) = (id.clone(), reload.clone());
+        let (id, reload, open) = (id.clone(), reload.clone(), open.clone());
         on.connect_state_set(move |_, v| {
-            reload(&run_quick(json!({"fn": "brokerSetEnabled", "broker": id, "enabled": v})));
+            reload(&said(run_quick(json!({"fn": "brokerSetEnabled", "broker": id, "enabled": v})), &id, &open));
             glib::Propagation::Proceed
         });
     }
@@ -454,8 +462,8 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
             break;
         }
         let b = gtk::Button::builder().icon_name(icon).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tip).sensitive(enabled).build();
-        let (id, reload) = (id.clone(), reload.clone());
-        b.connect_clicked(move |_| reload(&run_quick(json!({"fn": "brokerMove", "broker": id, "delta": delta}))));
+        let (id, reload, open) = (id.clone(), reload.clone(), open.clone());
+        b.connect_clicked(move |_| reload(&said(run_quick(json!({"fn": "brokerMove", "broker": id, "delta": delta})), &id, &open)));
         row.add_suffix(&b);
     }
 

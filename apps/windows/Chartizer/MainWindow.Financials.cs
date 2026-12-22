@@ -71,7 +71,14 @@ public sealed partial class MainWindow
             return;
         }
         Show(ov, false);
+        async void Themed(FrameworkElement s, object e)
+        {
+            dark = IsDark;
+            if (await View(Base("overview", 400)) is { } now && now["error"] == null) Show(now, false);
+        }
+        Root.ActualThemeChanged += Themed;
         await shown;
+        Root.ActualThemeChanged -= Themed;
 
         // The tabs for these financials (again after a refresh, on the tab in view); answers that tab's index.
         int Show(JsonObject data, bool refreshing)
@@ -158,14 +165,14 @@ public sealed partial class MainWindow
             if ((string?)(await view(o))?["charts"]?[index]?["ops"] is not string drawn) return;
             canvas.Show(drawn);
         }
-        HoverTips(canvas, () => first["groups"] as JsonArray, (double)first["axisWidth"]!, i => { hover = i; return Refresh(); });
+        HoverTips(canvas, () => first["groups"] as JsonArray, () => (double)first["axisWidth"]!, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
         return canvas;
     }
 
     /// <summary>Tells `changed` which of the chart's columns is under the pointer, and shows that column's "tip" (the
     /// core's lines) as a tooltip.</summary>
-    private static void HoverTips(OpsChart canvas, Func<JsonArray?> items, double axisWidth, Func<int?, Task> changed)
+    private static void HoverTips(OpsChart canvas, Func<JsonArray?> items, Func<double> axisWidth, Func<int?, Task> changed)
     {
         int? hover = null;
         canvas.PointerMoved += async (_, e) =>
@@ -173,7 +180,7 @@ public sealed partial class MainWindow
             var list = items();
             var n = list?.Count ?? 0;
             var x = e.GetCurrentPoint(canvas).Position.X;
-            var w = canvas.ActualWidth - axisWidth;
+            var w = canvas.ActualWidth - axisWidth();
             int? i = x >= 0 && x < w && n > 0 ? Math.Min(n - 1, (int)(x / (w / n))) : null;
             if (i == hover) return;
             hover = i;
@@ -314,7 +321,7 @@ public sealed partial class MainWindow
         Put(earlier, 3);
         Put(later, 4);
         var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        var canvas = new OpsChart(210);
+        var canvas = new OpsChart(0);
         var table = new Grid { RowSpacing = 4 };
         var note = new TextBlock { FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
         bool basisSync = false;
@@ -327,6 +334,7 @@ public sealed partial class MainWindow
             if (hover is int h) o["hover"] = h;
             v = await view(o);
             if (v == null || v["error"] != null) return;
+            canvas.Height = (double)v["height"]!;
             canvas.Show((string?)v["ops"] ?? "[]");
             title.Text = (string)v["title"]!;
             earlier.IsEnabled = v["earlier"] != null;
@@ -334,7 +342,8 @@ public sealed partial class MainWindow
             FillLegend(legend, v["legend"]!.AsArray(), false);
             note.Text = (string?)v["note"] ?? "";
             note.Visibility = v["note"] == null ? Visibility.Collapsed : Visibility.Visible;
-            basis = (int)v["basis"]!;
+            // Annual EPS is GAAP only: the choice stands for when it is quarterly again.
+            var drawn = (int)v["basis"]!;
             var bases = v["bases"]!.AsArray();
             basisSync = true;
             if (basisBar.Items.Count != bases.Count)
@@ -342,7 +351,7 @@ public sealed partial class MainWindow
                 basisBar.Items.Clear();
                 if (bases.Count > 1) foreach (var b in bases) basisBar.Items.Add(new SelectorBarItem { Text = (string)b! });
             }
-            if (bases.Count > 1) basisBar.SelectedItem = basisBar.Items[basis];
+            if (bases.Count > 1) basisBar.SelectedItem = basisBar.Items[drawn];
             basisSync = false;
             FillRows(table, v);
         }
@@ -355,7 +364,7 @@ public sealed partial class MainWindow
             if (basisSync || basisBar.SelectedItem == null) return;
             basis = basisBar.Items.IndexOf(basisBar.SelectedItem); shift = 0; await Refresh();
         };
-        HoverTips(canvas, () => v?["groups"] as JsonArray, 58, i => { hover = i; return Refresh(); });
+        HoverTips(canvas, () => v?["groups"] as JsonArray, () => (double)v!["axisWidth"]!, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
         Put(PeriodBar(annual, a => { annual = a; shift = 0; return Refresh(); }), 5);
         _ = Refresh();
@@ -380,7 +389,7 @@ public sealed partial class MainWindow
         metric.SelectedItem = epsItem;
         Put(metric, 1);
         var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        var canvas = new OpsChart(260);
+        var canvas = new OpsChart(0);
         var table = new Grid { RowSpacing = 4 };
         var note = new TextBlock { FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
         var empty = new TextBlock { Foreground = Secondary, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48, 0, 48), Visibility = Visibility.Collapsed };
@@ -397,13 +406,14 @@ public sealed partial class MainWindow
             empty.Text = (string?)v["empty"] ?? "";
             FillLegend(legend, v["legend"]!.AsArray(), true);
             foreach (var e in new FrameworkElement[] { legend, canvas, table, note }) e.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
+            canvas.Height = (double)v["height"]!;
             canvas.Show((string?)v["ops"] ?? "[]");
             note.Text = (string?)v["footnote"] ?? "";
             FillRows(table, v);
         }
 
         metric.SelectionChanged += async (_, _) => { revenue = metric.SelectedItem == revItem; await Refresh(); };
-        HoverTips(canvas, () => v?["points"] as JsonArray, 58, i => { hover = i; return Refresh(); });
+        HoverTips(canvas, () => v?["points"] as JsonArray, () => (double)v!["axisWidth"]!, i => { hover = i; return Refresh(); });
         canvas.SizeChanged += async (_, _) => await Refresh();
         Put(PeriodBar(annual, a => { annual = a; return Refresh(); }), 3);
         _ = Refresh();

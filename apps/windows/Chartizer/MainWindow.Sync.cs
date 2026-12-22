@@ -12,10 +12,14 @@ namespace Chartizer;
 /// folder), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync (Settings scrolled to Sync).</summary>
 public sealed partial class MainWindow
 {
-    private bool syncRunning;
+    private static bool syncRunning;
     /// <summary>Updates the Sync section of the open Settings dialog.</summary>
     private Action<JsonNode?>? syncShow;
-    private bool syncScrollIntoView;
+
+    private static void ShowSync(JsonNode? status)
+    {
+        foreach (var w in OpenWindows) w.syncShow?.Invoke(status);
+    }
 
     private static JsonNode? SyncCall(JsonObject req)
     {
@@ -23,7 +27,7 @@ public sealed partial class MainWindow
         return JsonNode.Parse(Native.Call(req.ToJsonString()));
     }
 
-    private void InitSync()
+    private static void InitSync()
     {
         _ = WatchSync();
         RunSync();
@@ -31,44 +35,42 @@ public sealed partial class MainWindow
 
     /// <summary>Runs a pass whenever the core says one is due (`syncWait`: after a save, and every two minutes), and shows
     /// the notices of the user's files the same wait brings.</summary>
-    private async Task WatchSync()
+    private static async Task WatchSync()
     {
         while (true)
         {
             var r = JsonNode.Parse(await Task.Run(() => Native.Call("{\"fn\":\"syncWait\"}")));
-            if (r?["notices"] is JsonArray notices) ShowFileNotices(notices.Select(n => (string?)n ?? "").ToList());
+            if (r?["notices"] is JsonArray notices) Front?.ShowFileNotices(notices.Select(n => (string?)n ?? "").ToList());
             if (r?["due"] != null) RunSync();
         }
     }
 
     /// <summary>One pass off the UI thread (the folder may be on a network drive), then the changed files read back in.</summary>
-    private void RunSync()
+    private static void RunSync()
     {
         if (syncRunning) return;
         syncRunning = true;
         var req = new JsonObject { ["fn"] = "syncNow", ["localDir"] = ConfigDir }.ToJsonString();
-        _ = Ci.Run(() => Native.Call(req)).ContinueWith(t => DispatcherQueue.TryEnqueue(() =>
+        _ = Ci.Run(() => Native.Call(req)).ContinueWith(t => UiQueue.TryEnqueue(() =>
         {
             syncRunning = false;
             JsonNode? r = null;
             try { r = JsonNode.Parse(t.Result); } catch (Exception) { }
             var names = r?["reload"]?.AsArray().Select(n => (string?)n ?? "").ToHashSet() ?? new HashSet<string>();
             ReloadSynced(names);
-            syncShow?.Invoke(r);
+            ShowSync(r);
         }));
     }
 
     /// <summary>Reads synced files back in after a pass brought changes from another device (Store.reloadSynced).</summary>
-    private void ReloadSynced(HashSet<string> names)
+    private static void ReloadSynced(HashSet<string> names)
     {
-        if (names.Count == 0) return;
+        if (names.Count == 0 || Main is not { } main) return;
         if (names.Contains("watchlists.json") && File.Exists(WatchlistPath))
         {
-            watchlistJson = Native.Watchlists((ReadUser(WatchlistPath) ?? ""), Convert.ToHexString(Guid.NewGuid().ToByteArray()));
+            var lists = Native.Watchlists((ReadUser(WatchlistPath) ?? ""), Convert.ToHexString(Guid.NewGuid().ToByteArray()));
             // Every window has its own copy of the lists: one left behind would write the old ones back at its next edit.
-            foreach (var w in OpenWindows) { w.watchlistJson = watchlistJson; w.ShowWatchlist(); w.ResetUndoBase(); }
-            ShowWatchlist();
-            RefreshQuotes();
+            foreach (var w in OpenWindows) { w.watchlistJson = lists; w.ShowWatchlist(); w.ResetUndoBase(); }
         }
         if (names.Contains("layouts.json")) ShareLayouts(ReadUser(LayoutsPath) ?? "");
         if (names.Contains("portfolios.json")) InitPortfolios();
@@ -76,13 +78,15 @@ public sealed partial class MainWindow
         if (names.Contains("prefs.json")) RereadPrefs();
         if (names.Contains("chart.json"))
         {
-            lock (chartLock) LoadChartSettings();
-            SyncStudiesMenu();
-            SyncScaleButtons();
-            LoadExtras();
+            // The first window's chart, whichever window the sync was asked from.
+            lock (main.chartLock) main.LoadChartSettings();
+            main.LoadZoomWidths();
+            main.SyncStudiesMenu();
+            main.SyncScaleButtons();
+            main.LoadExtras();
         }
         if (names.Contains("prefs.json") || names.Contains("strategies.json")) foreach (var w in OpenWindows) w.refreshOptions?.Invoke();
-        Canvas.Invalidate();
+        main.Canvas.Invalidate();
     }
 
     private static string SyncWord(string key) => SettingsWord("sync", key);
@@ -184,11 +188,6 @@ public sealed partial class MainWindow
         };
         now.Click += (_, _) => RunSync();
         AddExportImport(panel);
-        if (syncScrollIntoView)
-        {
-            syncScrollIntoView = false;
-            header.Loaded += (_, _) => header.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.0 });
-        }
     }
 
     /// <summary>"Export Settings…" / "Import…" (SyncSettingsSection on the Mac): one JSON file with the watchlists,

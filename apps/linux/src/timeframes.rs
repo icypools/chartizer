@@ -181,23 +181,17 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
     // Add timeframe: a count and a unit.
     list.append(&gtk::Separator::builder().margin_top(6).margin_bottom(6).build());
     let add_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).margin_start(8).margin_end(8).build();
-    let count = gtk::SpinButton::with_range(1.0, tf["units"][0]["max"].as_f64().unwrap_or(1.0), 1.0);
+    let count = gtk::Entry::builder().text("1").width_chars(4).max_width_chars(4).input_purpose(gtk::InputPurpose::Digits).build();
     count.set_tooltip_text(Some(crate::w("timeframeCountHelp")));
     let units = tf["units"].as_array().cloned().unwrap_or_default();
     let unit = gtk::DropDown::from_strings(&units.iter().filter_map(|u| u["name"].as_str()).collect::<Vec<_>>());
-    {
-        let (count, units) = (count.clone(), units.clone());
-        unit.connect_selected_notify(move |u| count.set_range(1.0, units.get(u.selected() as usize).and_then(|u| u["max"].as_f64()).unwrap_or(1.0)));
-    }
     unit.set_tooltip_text(Some(crate::w("timeframeUnit")));
     let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addTimeframeHelp")).build();
     let error = gtk::Label::builder().xalign(0.0).wrap(true).max_width_chars(30).css_classes(["caption", "error"]).margin_start(10).margin_end(10).visible(false).build();
     {
         let (state, ui, count, unit, error) = (state.clone(), ui.clone(), count.clone(), unit.clone(), error.clone());
         add.connect_clicked(move |_| {
-            let suffix = units.get(unit.selected() as usize).and_then(|u| u["suffix"].as_str()).unwrap_or("");
-            let name = format!("{}{suffix}", count.value_as_int());
-            let r = state.borrow_mut().s.command(&json!({"cmd": "addTimeframe", "interval": name}));
+            let r = state.borrow_mut().s.command(&json!({"cmd": "addTimeframe", "count": count.text().as_str(), "unit": units[unit.selected() as usize]["suffix"]}));
             match r["error"].as_str() {
                 Some(e) => {
                     error.set_text(e);
@@ -207,6 +201,8 @@ fn fill_list(state: &Shared, ui: &Rc<Ui>) {
             }
         });
     }
+    let a = add.clone();
+    count.connect_activate(move |_| a.emit_clicked());
     add_row.append(&gtk::Label::builder().label(crate::w("addTimeframe")).css_classes(["caption-heading", "dim-label"]).build());
     add_row.append(&count);
     add_row.append(&unit);

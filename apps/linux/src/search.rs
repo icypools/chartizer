@@ -65,7 +65,9 @@ fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
     let name = gtk::Label::builder().label(text("name")).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).width_chars(26).max_width_chars(34).build();
     let exch = gtk::Label::builder().label(text("where")).css_classes(["dim-label", "caption"]).build();
     let b = gtk::Box::builder().spacing(10).margin_top(4).margin_bottom(4).margin_start(6).margin_end(4).build();
+    b.append(&crate::logos::widget(&symbol, 18));
     b.append(&sym);
+    b.append(&lists::badge(&h["delay"]));
     if !text("lists").is_empty() {
         b.append(&gtk::Image::builder().icon_name("view-list-symbolic").pixel_size(12).tooltip_text(text("lists")).css_classes(["dim-label"]).build());
     }
@@ -84,7 +86,7 @@ fn row(state: &Shared, ui: &Rc<Ui>, h: &Value) -> gtk::ListBoxRow {
     {
         let (state, ui, s) = (state.clone(), ui.clone(), symbol.clone());
         cmp.connect_clicked(move |_| {
-            compare::add(&state, &ui, &s);
+            compare::add_or_say(&state, &ui, &s);
             close(&ui);
         });
     }
@@ -191,15 +193,42 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, entry: &gtk::SearchEntry) {
         let open = open.clone();
         results.connect_row_activated(move |_, r| open(r.widget_name().to_string()));
     }
-    {
-        let (state, open, results) = (state.clone(), open.clone(), results.clone());
-        entry.connect_activate(move |e| {
-            let q = e.text().trim().to_string();
+    // The symbol Enter means now.
+    let chosen: Rc<dyn Fn() -> Option<String>> = {
+        let (state, results, entry) = (state.clone(), results.clone(), entry.downgrade());
+        Rc::new(move || {
+            let q = entry.upgrade()?.text().trim().to_string();
             let picked = results.selected_row().filter(|_| *shown.borrow() == q).map(|r| r.widget_name().to_string());
-            if let Some(s) = choice(&state, &q, picked).filter(|_| !q.is_empty()) {
-                open(s);
+            choice(&state, &q, picked).filter(|_| !q.is_empty())
+        })
+    };
+    {
+        let (open, chosen) = (open.clone(), chosen.clone());
+        entry.connect_activate(move |_| if let Some(s) = chosen() { open(s) });
+    }
+    // Enter with a modifier (the core's shortcuts): compare with it, or add it to the shown list.
+    {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (state, ui, pop) = (state.clone(), ui.clone(), pop.clone());
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            let compare = crate::shortcuts::pressed("searchCompare", key, mods);
+            if !compare && !crate::shortcuts::pressed("searchAdd", key, mods) {
+                return glib::Propagation::Proceed;
             }
+            if let Some(s) = chosen() {
+                let id = if compare { "compare".to_string() } else { format!("add:{}|", state.borrow().lists.current().id) };
+                lists::run_item(&state, &ui, json!({"id": id, "symbol": s}));
+                if compare {
+                    close(&ui);
+                }
+                if ui.search.text().is_empty() {
+                    pop.popdown();
+                }
+            }
+            glib::Propagation::Stop
         });
+        entry.add_controller(keys);
     }
     arrow_keys(entry, &results, &moved);
     {

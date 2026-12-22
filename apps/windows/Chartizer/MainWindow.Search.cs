@@ -10,13 +10,9 @@ namespace Chartizer;
 
 /// <summary>Symbol search in the header's box (Store.searchSymbols): built-in instruments and the watchlists at
 /// once, then Yahoo's search of every instrument type. A hit opens the chart; its buttons add it to the watchlist
-/// or compare it.</summary>
+/// or compare it. The other fields for a symbol (compare, add to the watchlist, a holding) suggest the same matches.</summary>
 public sealed partial class MainWindow
 {
-    private int searchToken;
-    /// <summary>The text the shown results are for.</summary>
-    private string hitsQuery = "";
-
     public sealed class Hit
     {
         public string Symbol { get; init; } = "";
@@ -25,6 +21,8 @@ public sealed partial class MainWindow
         public string Where { get; init; } = "";
         /// <summary>"In your watchlists: Tech", empty when in none.</summary>
         public string Lists { get; init; } = "";
+        /// <summary>The delayed mark (DelayMark), null when the prices are live.</summary>
+        public JsonNode? Delay { get; init; }
         public override string ToString() => Display;
     }
 
@@ -39,31 +37,44 @@ public sealed partial class MainWindow
         (view?["hits"] as JsonArray ?? new()).Select(h => new Hit
         {
             Symbol = (string?)h!["symbol"] ?? "", Display = (string?)h["display"] ?? "", Name = (string?)h["name"] ?? "",
-            Where = (string?)h["where"] ?? "", Lists = (string?)h["lists"] ?? "",
+            Where = (string?)h["where"] ?? "", Lists = (string?)h["lists"] ?? "", Delay = h["delay"],
         }).ToList();
 
     /// <summary>The symbol Enter opens for <paramref name="q"/>; <paramref name="picked"/> counts when it is a match of that very text.</summary>
     private string? SearchChoice(string q, Hit? picked, string pickedFor) =>
         (string?)ListCall("searchChoice", new JsonObject { ["q"] = q, ["picked"] = pickedFor == q.Trim() ? picked?.Symbol : null })?["symbol"];
 
+    /// <summary>The mark of delayed prices ("D", "EOD") beside a symbol; null when they are live.</summary>
+    private TextBlock? DelayMark(JsonNode? d)
+    {
+        if ((string?)d?["badge"] is not { Length: > 0 } badge) return null;
+        var mark = new TextBlock
+        {
+            Text = badge, FontSize = 8, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 2, 0, 0),
+            Foreground = (string?)d["color"] is { } late ? new SolidColorBrush(ParseColor(late)) : Secondary,
+        };
+        ToolTipService.SetToolTip(mark, (string?)d["tooltip"]);
+        return mark;
+    }
+
     /// <summary>A result row (built in code: the list shows the elements themselves, each tagged with its hit).</summary>
     private Grid HitRow(Hit h)
     {
         var g = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 4, 0, 4), MinWidth = 480, Tag = h };
-        foreach (var w in new[] { 90.0, -1, 0, 0, 0 })
+        foreach (var w in new[] { 130.0, -1, 0, 0, 0 })
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = w > 0 ? new GridLength(w) : w < 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
         void Put(FrameworkElement e, int col) { Grid.SetColumn(e, col); g.Children.Add(e); }
-        var name = new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold };
+        var name = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        name.Children.Add(Logo(h.Symbol, 18));
+        name.Children.Add(new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        if (DelayMark(h.Delay) is { } late) name.Children.Add(late);
         if (h.Lists.Length > 0)
         {
-            var listed = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            var mark = new FontIcon { Glyph = "\uE8FD", FontSize = 10, Foreground = Secondary };
-            ToolTipService.SetToolTip(mark, h.Lists);
-            listed.Children.Add(name);
-            listed.Children.Add(mark);
-            Put(listed, 0);
+            var listed = new FontIcon { Glyph = "\uE8FD", FontSize = 10, Foreground = Secondary };
+            ToolTipService.SetToolTip(listed, h.Lists);
+            name.Children.Add(listed);
         }
-        else Put(name, 0);
+        Put(name, 0);
         Put(new TextBlock { Text = h.Name, TextTrimming = TextTrimming.CharacterEllipsis }, 1);
         // "🇯🇵 Tokyo · stock": the flag as its image (Windows draws flag emoji as letters), then the text.
         var where = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
@@ -87,29 +98,110 @@ public sealed partial class MainWindow
         var inList = (bool?)menu?["inList"] == true;
         var add = Small(inList ? "\uE73E" : "\uE710", (string?)menu?["tip"] ?? "");
         add.IsEnabled = !inList;
-        if (!inList) add.Flyout = CoreMenu(menu?["items"], id => RunWatchItem(id, new JsonObject { ["symbol"] = h.Symbol }));
+        if (!inList) add.Flyout = CoreMenu(menu?["items"], id => AddFound(id, h.Symbol));
         Put(add, 3);
         var compare = Small("\uE8A9", W("compareWithChart"));
-        compare.Click += (_, _) => { AddCompare(h.Symbol); LeaveSearch(); };
+        compare.Click += (_, _) => { Notice(AddCompare(h.Symbol)); LeaveSearch(); };
         Put(compare, 4);
         return g;
+    }
+
+    /// <summary>Adds a result to a watchlist (an item of the + menu); the search closes once it is in.</summary>
+    private async void AddFound(string item, string symbol)
+    {
+        if ((bool?)(await RunWatchItem(item, new JsonObject { ["symbol"] = symbol }))?["done"] == true) LeaveSearch();
+    }
+
+    /// <summary>A match as a line: the logo, the symbol and the name.</summary>
+    private StackPanel SymbolRow(Hit h)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Tag = h };
+        var logo = Logo(h.Symbol, 20);
+        logo.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(logo);
+        row.Children.Add(new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        if (DelayMark(h.Delay) is { } late) row.Children.Add(late);
+        row.Children.Add(new TextBlock { Text = h.Name, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
+        return row;
+    }
+
+    /// <summary>Makes a box a field for a symbol or formula: the matches under it as the person types, those known here at
+    /// once and the online ones after a pause, then what the core says of them (searching, none, how a formula charts).
+    /// <paramref name="pick"/> gets the match clicked or Enter's symbol; <paramref name="keys"/> the shortcuts for the match picked
+    /// (or the first), true when it took one. Answers what fills the list (the text, its view).</summary>
+    private Action<string, JsonNode?> Suggest(AutoSuggestBox box, Func<Hit, FrameworkElement> row, double width, Action<string> pick, bool compare = false, Func<string, string, bool>? keys = null)
+    {
+        var (token, shownFor) = (0, "");
+        var hits = new List<Hit>();
+        string? moved = null;
+        var placing = false;
+        box.UpdateTextOnSelect = false;
+        ListView? Matches() => FindChild<Microsoft.UI.Xaml.Controls.Primitives.Popup>(box)?.Child is { } c ? FindChild<ListView>(c) : null;
+        box.Loaded += (_, _) =>
+        {
+            // Tickers read best in capitals: what is typed shows in uppercase at once.
+            if (FindChild<TextBox>(box) is { } field) field.CharacterCasing = CharacterCasing.Upper;
+            // The list is as wide as the box by default: wide enough for the names.
+            if (FindChild<Microsoft.UI.Xaml.Controls.Primitives.Popup>(box) is { Child: FrameworkElement c })
+            {
+                c.MinWidth = width;
+                if (c is Border { Child: FrameworkElement list }) list.MinWidth = width;
+            }
+        };
+        void Show(string q, JsonNode? view)
+        {
+            (hits, shownFor) = (Hits(view), q);
+            var items = hits.Select(row).ToList();
+            if (((string?)view?["formula"]?["hint"] ?? (string?)view?["status"]) is { Length: > 0 } note)
+                items.Add(new TextBlock { Text = note, FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
+            box.ItemsSource = items;
+            // The row the arrow keys moved to stays picked when the online matches come.
+            if (moved == null || hits.Count == 0 || Matches() is not { } list) return;
+            placing = true;
+            list.SelectedIndex = Math.Max(0, hits.FindIndex(h => h.Symbol == moved));
+            placing = false;
+        }
+        box.SuggestionChosen += (_, e) => { if (!placing) moved = ((e.SelectedItem as FrameworkElement)?.Tag as Hit)?.Symbol; };
+        box.TextChanged += async (_, e) =>
+        {
+            var t = ++token;
+            if (e.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            var q = box.Text.Trim();
+            moved = null;
+            if (q.Length == 0) { box.ItemsSource = null; return; }
+            var local = await SearchView(new JsonObject { ["q"] = q, ["compare"] = compare });
+            Show(q, local);
+            await Ci.Delay((int?)local?["pauseMs"] ?? 0);
+            if (t != token) return;
+            var online = await SearchView(new JsonObject { ["q"] = q, ["compare"] = compare, ["online"] = true });
+            if (t == token) Show(q, online);
+        };
+        if (keys != null)
+            box.PreviewKeyDown += (_, e) =>
+            {
+                if (shownFor == box.Text.Trim() && (hits.FirstOrDefault(x => x.Symbol == moved) ?? hits.FirstOrDefault()) is { } h && keys(Combo(e), h.Symbol)) e.Handled = true;
+            };
+        box.QuerySubmitted += (_, e) =>
+        {
+            if (e.QueryText.Trim().Length == 0) return;
+            // A chosen match, else the core's rule: a formula as typed, the first row, the text's own first match, the text.
+            if (e.ChosenSuggestion is FrameworkElement { Tag: Hit h }) pick(h.Symbol);
+            else if (SearchChoice(e.QueryText, hits.FirstOrDefault(), shownFor) is { } s) pick(s);
+        };
+        return Show;
     }
 
     private void BuildSearch()
     {
         SymbolBox.PlaceholderText = W("searchPrompt");
-        SymbolBox.UpdateTextOnSelect = false;
-        // The results list is as wide as the box by default: let it be wide enough for names and exchanges.
-        SymbolBox.Loaded += (_, _) =>
+        var show = Suggest(SymbolBox, HitRow, 560, s => { LeaveSearch(); Load(s, null); }, keys: (combo, s) =>
         {
-            // Tickers read best in capitals: what is typed shows in uppercase at once.
-            if (FindTextBox(SymbolBox) is { } field) field.CharacterCasing = CharacterCasing.Upper;
-            if (FindPopup(SymbolBox) is { Child: FrameworkElement c })
-            {
-                c.MinWidth = 560;
-                if (c is Border { Child: FrameworkElement list }) list.MinWidth = 560;
-            }
-        };
+            if (Has("searchCompare", combo)) { Notice(AddCompare(s)); LeaveSearch(); }
+            else if (Has("searchAdd", combo)) AddFound($"add:{CurrentListId}|", s);
+            else return false;
+            return true;
+        });
+        Suggest(AddBox, SymbolRow, 300, AddFromFlyout);
         // The box under the chip doesn't show through it.
         SymbolChip.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => SymbolBox.Opacity = SymbolChip.Visibility == Visibility.Visible ? 0 : 1);
         SymbolBox.Opacity = 0;
@@ -129,19 +221,6 @@ public sealed partial class MainWindow
             e.Handled = true;
             LeaveSearch();
         };
-        SymbolBox.TextChanged += async (box, args) =>
-        {
-            if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            var q = box.Text.Trim();
-            var token = ++searchToken;
-            if (q.Length == 0) { box.ItemsSource = null; return; }
-            var local = await SearchView(new JsonObject { ["q"] = q });
-            (box.ItemsSource, hitsQuery) = (Hits(local).Select(HitRow).ToList(), q);
-            await Ci.Delay((int?)local?["pauseMs"] ?? 0);
-            if (token != searchToken) return;
-            var online = await SearchView(new JsonObject { ["q"] = q, ["online"] = true });
-            if (token == searchToken) box.ItemsSource = Hits(online).Select(HitRow).ToList();
-        };
         // Debug hook: CHARTIZER_SEARCH=text shows the results for it (CI screenshots).
         if (Environment.GetEnvironmentVariable("CHARTIZER_SEARCH") is { Length: > 0 } q)
         {
@@ -150,34 +229,10 @@ public sealed partial class MainWindow
                 await Ci.Delay(1500);
                 SymbolBox.Text = q;
                 SymbolBox.Focus(FocusState.Programmatic);
-                var online = await SearchView(new JsonObject { ["q"] = q, ["online"] = true });
-                (SymbolBox.ItemsSource, hitsQuery) = (Hits(online).Select(HitRow).ToList(), q);
+                show(q, await SearchView(new JsonObject { ["q"] = q, ["online"] = true }));
                 SymbolBox.IsSuggestionListOpen = true;
             };
         }
-    }
-
-
-    private static TextBox? FindTextBox(DependencyObject d)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
-        {
-            var c = VisualTreeHelper.GetChild(d, i);
-            if (c is TextBox t) return t;
-            if (FindTextBox(c) is { } found) return found;
-        }
-        return null;
-    }
-
-    private static Microsoft.UI.Xaml.Controls.Primitives.Popup? FindPopup(DependencyObject d)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
-        {
-            var c = VisualTreeHelper.GetChild(d, i);
-            if (c is Microsoft.UI.Xaml.Controls.Primitives.Popup p) return p;
-            if (FindPopup(c) is { } found) return found;
-        }
-        return null;
     }
 
     /// <summary>The symbol chip: the chart's logo, its symbol and the delayed mark ("D", "EOD"), as the Mac's symbol
@@ -189,12 +244,7 @@ public sealed partial class MainWindow
         row.Children.Add(Logo(sym, 16));
         row.Children.Add(new TextBlock { Text = Native.Display(sym), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140, VerticalAlignment = VerticalAlignment.Center });
         var d = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "symbolNames", ["symbols"] = new JsonArray(sym), ["futuresNames"] = futuresNamesPref }.ToJsonString()))?[sym]?["delay"];
-        if ((string?)d?["badge"] is { Length: > 0 } badge)
-        {
-            var mark = new TextBlock { Text = badge, FontSize = 8, FontWeight = Microsoft.UI.Text.FontWeights.Bold, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-4, 2, 0, 0) };
-            mark.Foreground = (string?)d["color"] is { } late ? new SolidColorBrush(ParseColor(late)) : Secondary;
-            row.Children.Add(mark);
-        }
+        if (DelayMark(d) is { } mark) row.Children.Add(mark);
         SymbolChip.Content = row;
         ShowContractButton(sym);
         // As wide as the symbol needs (never narrower than the search box).
@@ -214,7 +264,6 @@ public sealed partial class MainWindow
     /// <summary>Back from the search box to the symbol chip (the chip takes the focus).</summary>
     private void LeaveSearch()
     {
-        searchToken++;
         SymbolBox.Text = "";
         SymbolBox.ItemsSource = null;
         SymbolChip.Visibility = Visibility.Visible;

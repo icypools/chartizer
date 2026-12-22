@@ -8,6 +8,7 @@
 
 use crate::{esc, Ui};
 use adw::prelude::*;
+use chartizer_core::chart::Rect;
 use chartizer_core::session::Session;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -50,8 +51,9 @@ fn runs(v: &Value) -> Vec<(String, Option<String>, bool)> {
 }
 
 /// Another chart's legend in a grid (the core's "legendLines"), painted in the chart at `f`: each line cut with an
-/// ellipsis at the price axis.
-pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64, f64), tools: Option<chartizer_core::chart::Rect>, dark: bool) {
+/// ellipsis at the price axis. The next paint keeps drawing labels clear of them and of the tools.
+pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64, f64), tools: Option<Rect>, dark: bool) {
+    let mut covered: Vec<Rect> = tools.map(|t| in_chart(t, f)).into_iter().collect();
     let tools = tools.map(|t| json!({"x": t.x, "y": t.y, "w": t.w, "h": t.h}));
     let v = s.command(&json!({"cmd": "legendLines", "x": f.0, "y": f.1, "tools": tools, "folded": folded()}));
     cr.select_font_face("Inter", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
@@ -69,11 +71,19 @@ pub fn paint_lines(cr: &gtk::cairo::Context, s: &mut Session, f: (f64, f64, f64,
             cr.move_to(x, n("y") + 4.0);
             let _ = cr.show_text(&cut);
             if cut != text {
+                x = end;
                 break;
             }
             x += cr.text_extents(&text).map(|e| e.x_advance()).unwrap_or(0.0) + 7.0;
         }
+        covered.push(Rect { x: n("x"), y: n("y") - 9.0, w: x - n("x"), h: 18.0 });
     }
+    s.chart.label_keepouts = Some(covered);
+}
+
+/// A box of the area in the coordinates of the chart at `f`.
+pub fn in_chart(r: Rect, f: (f64, f64, f64, f64)) -> Rect {
+    Rect { x: r.x - f.0, y: r.y - f.1, w: r.w, h: r.h }
 }
 
 /// The rows' box and the fold button under it, for the legend box.
@@ -183,8 +193,12 @@ fn fill(row: &gtk::Box, v: &Value) {
         if key.is_empty() { row.remove_css_class("live") } else { row.add_css_class("live") }
     }
     if v["selected"] == true { row.add_css_class("picked") } else { row.remove_css_class("picked") }
-    if label.tooltip_text().as_deref() != v["noteDetail"].as_str() {
-        label.set_tooltip_text(v["noteDetail"].as_str());
+    // What each number is, in their order (a period's high and low), and why there are none.
+    let names: Vec<&str> = v["values"].as_array().into_iter().flatten().filter_map(|x| x["name"].as_str()).collect();
+    let tip: Vec<String> = [names.join(" · "), v["noteDetail"].as_str().unwrap_or("").into()].into_iter().filter(|t| !t.is_empty()).collect();
+    let tip = (!tip.is_empty()).then(|| tip.join("\n"));
+    if label.tooltip_text().as_deref() != tip.as_deref() {
+        label.set_tooltip_text(tip.as_deref());
     }
     let list = v["buttons"].as_array().cloned().unwrap_or_default();
     let mark = list.iter().map(|b| format!("{}/{}", b["id"].as_str().unwrap_or(""), b["icon"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" ");
@@ -285,8 +299,8 @@ pub fn measure(st: &mut crate::State, legend_box: &gtk::Box) {
     let Some(over) = legend_box.parent() else { return };
     let tools = std::iter::successors(over.first_child(), |w| w.next_sibling()).find(|w| w.widget_name() == "drawing-tools" && w.is_visible());
     st.grid.tools = tools.and_then(|t| t.compute_bounds(&over)).filter(|b| b.width() > 0.0)
-        .map(|b| chartizer_core::chart::Rect { x: b.x() as f64, y: b.y() as f64, w: b.width() as f64, h: b.height() as f64 });
-    st.grid.legend_h = legend_box.height() as f64;
+        .map(|b| Rect { x: b.x() as f64, y: b.y() as f64, w: b.width() as f64, h: b.height() as f64 });
+    (st.grid.legend_w, st.grid.legend_h) = (legend_box.width() as f64, legend_box.height() as f64);
 }
 
 /// Puts each pane's line at the top of its pane in the active chart; from the draw, on the next idle and only when
@@ -349,6 +363,18 @@ pub fn install(state: &crate::Shared, ui: &Rc<Ui>) {
             }
         });
     }
+}
+
+/// The chart in words as its accessible label, a second after the first of the changes (new bars, the crosshair).
+pub fn speak(state: &crate::Shared, ui: &Rc<Ui>) {
+    if ui.speaking.replace(true) {
+        return;
+    }
+    let (state, ui) = (state.clone(), ui.clone());
+    gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(1), move || {
+        ui.speaking.set(false);
+        ui.area.update_property(&[gtk::accessible::Property::Label(&state.borrow().s.spoken())]);
+    });
 }
 
 /// For a handler that holds the window's state: the legend after a change.

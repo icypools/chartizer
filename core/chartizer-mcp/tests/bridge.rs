@@ -162,7 +162,7 @@ fn core_commands_through_bridge() {
     assert!(text(1).contains("\"price\""), "{}", text(1));
     assert!(text(2).contains("\"legs\""), "{}", text(2));
     assert_eq!(out[3]["result"]["isError"], true);
-    assert_eq!(text(3), "The main window stays open");
+    assert_eq!(text(3), "close_window is run by the app");
     assert!(text(4).contains("\"settable\":false"), "{}", text(4));
     let _ = std::fs::remove_dir_all(&dir);
 }

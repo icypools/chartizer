@@ -24,6 +24,7 @@ pub struct Capsule {
 const CSS: &str = "
 .scale-capsule { border-radius: 999px; padding: 2px; background-color: alpha(@window_bg_color, 0.94); box-shadow: 0 1px 3px alpha(black, 0.18); }
 .zone-corner { padding: 0; min-height: 0; min-width: 0; font-size: 0.72em; font-weight: 500; border-radius: 4px; }
+.grid-pin { padding: 1px 7px; min-height: 0; border-radius: 999px; font-size: 0.75em; background-color: alpha(@window_bg_color, 0.94); }
 .source-label { padding: 3px 10px; color: alpha(@window_fg_color, 0.65); }
 .scale-capsule button { min-height: 20px; min-width: 22px; padding: 0 7px; border-radius: 999px; font-size: 0.82em; }
 ";
@@ -136,7 +137,7 @@ fn chip(state: &Shared, ui: &Rc<Ui>, x: &Value) -> gtk::ToggleButton {
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let (r, right, bottom, zone, zone_tip) = {
         let mut st = state.borrow_mut();
-        let r = st.s.command(&json!({"cmd":"scale"}));
+        let r = st.s.command(&json!({"cmd":"scale","platform":"linux"}));
         let z = st.s.zone_corner();
         let mut zone = z["zone"].as_str().unwrap_or("").to_string();
         if let Some(second) = z["zone2"].as_str() {

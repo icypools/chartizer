@@ -6,8 +6,7 @@ using Microsoft.UI.Xaml.Media;
 namespace Chartizer;
 
 /// <summary>AI control's window commands (the core's "shell" kind: it checks their arguments, the app answers), as the
-/// Mac answers them. The app has one window and no window tabs: list_tabs shows that one, select_tab / close_tab /
-/// close_window answer for it. The commands on a window's charts are the core's (window.rs `COMMANDS`).</summary>
+/// Mac answers them. The commands on a window's charts are the core's (window.rs `COMMANDS`).</summary>
 public sealed partial class MainWindow
 {
     private Flyout? eventFly;
@@ -42,10 +41,19 @@ public sealed partial class MainWindow
     private void WatchlistToggle_Click(object sender, RoutedEventArgs e) => EditWindow(new JsonObject { ["op"] = "watchlist", ["shown"] = WatchlistToggle.IsChecked == true });
 
     /// <summary>The toolbar's reload (Ctrl+R): the chart's bars and what goes with them, fetched again.</summary>
-    private void Reload_Click(object sender, RoutedEventArgs e) => Load(null, null);
+    private void Reload_Click(object sender, RoutedEventArgs e) => Reload();
 
-    /// <summary>The active symbol's last price and its day's change at the toolbar's right (the Mac's TopQuote), from
-    /// the watchlist's quotes; hidden for a symbol they don't cover.</summary>
+    /// <summary>Every chart of the window and the quotes, asked for again now.</summary>
+    private void Reload()
+    {
+        Call(new { fn = "streamRefresh" });
+        for (var i = 0; i < cells.Count; i++) LoadCell(i);
+    }
+
+    private bool quoteHasExt;
+
+    /// <summary>The active symbol's last price and its day's change at the toolbar's right (the Mac's TopQuote), with the
+    /// pre / post-market price, from the watchlist's quotes; hidden for a symbol they don't cover.</summary>
     private void ShowTopQuote()
     {
         var sym = Native.Symbol(chart);
@@ -55,16 +63,35 @@ public sealed partial class MainWindow
             QuotePrice.Text = Str(t, "price");
             QuoteChange.Text = Root.ActualWidth < 1300 ? Str(t, "change") : Str(t, "move");
             QuoteChange.Foreground = MoveBrush(Dir(t, "dir"), IsDark);
+            QuoteExt.Text = Str(t, "ext");
+            QuoteExtChange.Text = Str(t, "extChange");
+            QuoteExtChange.Foreground = MoveBrush(Dir(t, "extDir"), IsDark);
             shown = true;
         }
-        var was = QuotePanel.Visibility == Visibility.Visible;
+        else QuoteExt.Text = "";
+        var was = (QuotePanel.Visibility == Visibility.Visible, quoteHasExt);
         QuotePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-        if (was != shown) FitHeader(Root.ActualWidth);
+        quoteHasExt = QuoteExt.Text.Length > 0;
+        if (was != (shown, quoteHasExt)) FitHeader(Root.ActualWidth);
     }
 
     /// <summary>The dialogs open over the window (settings, panels: ContentDialogs).</summary>
     private List<ContentDialog> OpenDialogs() =>
         Root.XamlRoot == null ? new() : VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Select(p => p.Child).OfType<ContentDialog>().ToList();
+
+    /// <summary>Closes the open dialog, for another one or for none; its Tag says it didn't close by hand (the theme
+    /// editor goes back to Settings then).</summary>
+    private async Task CloseDialogs()
+    {
+        foreach (var d in OpenDialogs())
+        {
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            d.Closed += (_, _) => closed.TrySetResult();
+            d.Tag = "replaced";
+            d.Hide();
+            await closed.Task;
+        }
+    }
 
     /// <summary>Commands the shell runs itself, with the arguments the core checked.</summary>
     private async Task<JsonNode> RunShellCommand(string name, JsonObject args)
@@ -94,7 +121,7 @@ public sealed partial class MainWindow
             }
             case "close_window":
             case "close_tab":
-                // Window 1 is refused by the core ("The main window stays open").
+                if (OpenWindows.Count < 2) return ControlError(W("lastWindow"));
                 Close();
                 return ShellOk(new JsonObject { ["windows"] = OpenWindows.Count });
             case "set_grid" or "select_chart" or "set_chart_sync" or "set_pane_symbol" or "set_pane_interval" or "clear_pane_interval" or "set_shared_timeframe" or "show_watchlist":
@@ -126,13 +153,14 @@ public sealed partial class MainWindow
             {
                 if ((bool?)args["close"] == true)
                 {
-                    foreach (var d in OpenDialogs().Where(d => d == prefsDialog || (d.Title as string) == "Data Sources")) d.Hide();
+                    prefsDialog?.Hide();
+                    dataSourcesDialog?.Hide();
                     return ShellOk("closed");
                 }
                 var section = (string?)args["section"];
-                if (OpenDialogs().Count > 0) return ControlError(W("dialogOpen"));
+                await CloseDialogs();
                 // Data sources have their own dialog here; the other sections are in the Settings dialog.
-                var open = section == "data" ? OpenDataSources() : OpenPrefs();
+                var open = section == "data" ? OpenDataSources() : OpenPrefs(section);
                 _ = open.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
                 return ShellOk(new JsonObject { ["section"] = section ?? "general" });
             }
@@ -144,7 +172,7 @@ public sealed partial class MainWindow
                 var panel = (string?)args["panel"] ?? "";
                 if (panel == "none")
                 {
-                    foreach (var d in OpenDialogs()) d.Hide();
+                    await CloseDialogs();
                     eventFly?.Hide();
                     return ShellOk(panel);
                 }
@@ -157,7 +185,7 @@ public sealed partial class MainWindow
                     if ((string?)args["query"] is string q) SymbolBox.Text = q;
                     return ShellOk(panel);
                 }
-                if (OpenDialogs().Count > 0) return ControlError(W("dialogOpen"));
+                await CloseDialogs();
                 var tab = ((string?)args["tab"])?.ToLowerInvariant();
                 Task? open = panel switch
                 {

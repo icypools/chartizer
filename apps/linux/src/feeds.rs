@@ -5,7 +5,7 @@
 //! row ("index.feeds"). Saved in prefs.json, as on the Mac. A perpetual's funding and open interest show under the
 //! legend, refreshed every 30 seconds. The button shows only for crypto symbols and index names.
 
-use crate::{load, Shared, Ui};
+use crate::{Shared, Ui};
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::{json, Value};
@@ -317,7 +317,8 @@ fn render(body: &gtk::Box, pop: &gtk::Popover, items: &Value, run: Rc<dyn Fn(&st
     }
 }
 
-/// Runs a source menu item (the core's `feedPick`): saves the pick and loads the chart again, or adds the row.
+/// Runs a source menu item (the core's `feedPick`): saves the pick and loads the symbol's charts again, in every
+/// window, or adds the row.
 fn run_source(state: &Shared, ui: &Rc<Ui>, symbol: &str, id: &str) {
     let r = chartizer_ffi::call(&json!({"fn": "swift.feedPick", "prefs": crate::prefs::text(), "symbol": symbol, "id": id}));
     if r["listEdit"].is_object() {
@@ -325,8 +326,16 @@ fn run_source(state: &Shared, ui: &Rc<Ui>, symbol: &str, id: &str) {
     }
     if r["prefs"].is_object() {
         crate::prefs::write_keys(&r["prefs"]);
-        sync(state);
-        load(state, ui);
+        for (s, u) in crate::windows::all() {
+            sync(&s);
+            let charts: Vec<usize> = {
+                let st = s.borrow();
+                (0..st.grid.cells.len()).filter(|&i| if i == st.grid.active { st.s.symbol == symbol } else { st.grid.cells[i].symbol == symbol }).collect()
+            };
+            for i in charts {
+                crate::load::chart(&s, &u, i, "");
+            }
+        }
     }
 }
 

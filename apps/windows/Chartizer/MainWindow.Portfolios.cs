@@ -74,6 +74,8 @@ public sealed partial class MainWindow
         var dupBtn = Icon("\uE8C8", W("duplicate"));
         var delBtn = Icon("\uE74D", W("delete"));
         var revertBtn = new Button { Content = W("revert") };
+        // A sector basket's members or the prices are on their way.
+        var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
         var host = new Grid { Width = Math.Min(900, Root.ActualWidth - 120), Height = Math.Min(620, Root.ActualHeight - 200), ColumnSpacing = 16 };
         host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         host.ColumnDefinitions.Add(new ColumnDefinition());
@@ -81,7 +83,7 @@ public sealed partial class MainWindow
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.RowDefinitions.Add(new RowDefinition());
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newBtn, fromBtn, dupBtn, delBtn, revertBtn } });
+        left.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { newBtn, fromBtn, dupBtn, delBtn, revertBtn, busy } });
         Grid.SetRow(list, 1);
         left.Children.Add(list);
         var about = new TextBlock { Text = W("portfoliosNote"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
@@ -134,6 +136,7 @@ public sealed partial class MainWindow
             dlg.Title = Text(r, "title") + (Text(r, "badge") is { Length: > 0 } badge ? $"  ·  {badge}" : "");
             if (!(JsonNode.DeepEquals(old["portfolios"], r["portfolios"]) && JsonNode.DeepEquals(old["draftName"], r["draftName"]))) RenderSide();
             if (!JsonNode.DeepEquals(old["from"], r["from"])) RenderFrom();
+            busy.IsActive = On(r, "running");
             dupBtn.IsEnabled = delBtn.IsEnabled = On(r, "saved");
             revertBtn.Visibility = On(r, "saved") && On(r, "dirty") ? Visibility.Visible : Visibility.Collapsed;
             dlg.SecondaryButtonText = On(r, "dirty") ? Text(r, "saveLabel") : "";
@@ -142,6 +145,8 @@ public sealed partial class MainWindow
             if (!JsonNode.DeepEquals(old["form"], r["form"])) RenderForm();
             if (r["editor"] is JsonNode e) refresh?.Invoke(e);
         }
+
+        void AskDelete(FrameworkElement at) => AskAt(at, Text(last, "deleteTitle") + "\n" + Text(last, "deleteText"), W("delete"), () => Act("delete"));
 
         void RenderSide()
         {
@@ -167,6 +172,12 @@ public sealed partial class MainWindow
                 Grid.SetColumn(edit, 2);
                 row.Children.Add(edit);
                 ToolTipService.SetToolTip(row, Text(p, "chartHelp"));
+                MenuOn(row, () => CoreMenu(p["menu"], act =>
+                {
+                    // The question names the portfolio in the form: that one first.
+                    if (act == "delete") { Act("edit", new JsonObject { ["id"] = id }); AskDelete(list); }
+                    else Act(act, new JsonObject { ["id"] = id });
+                }));
                 list.Items.Add(new ListViewItem { Content = row, Tag = id, HorizontalContentAlignment = HorizontalAlignment.Stretch });
                 if (On(p, "selected")) list.SelectedIndex = list.Items.Count - 1;
             }
@@ -225,13 +236,12 @@ public sealed partial class MainWindow
             }
             editor.Children.Add(Field(W("name"), "name", Text(e, "name")));
             var rules = new Grid { ColumnSpacing = 12, RowSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }, RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } } };
-            // The start is a calendar day (the core's startDay), shown at this machine's midnight.
-            var start = new CalendarDatePicker { Header = W("startDate"), HorizontalAlignment = HorizontalAlignment.Stretch };
-            if (DateTime.TryParseExact(Text(e, "startDay"), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day)) start.Date = new DateTimeOffset(day);
-            start.DateChanged += (_, c) => { if (c.NewDate is DateTimeOffset d && d.ToString("yyyy-MM-dd") != Text(last["editor"], "startDay")) Set("start", d.ToString("yyyy-MM-dd")); };
+            // The start is a calendar day (the core's startDay).
+            var invariant = System.Globalization.CultureInfo.InvariantCulture;
+            DateTime? day = DateTime.TryParseExact(Text(e, "startDay"), "yyyy-MM-dd", invariant, System.Globalization.DateTimeStyles.None, out var parsed) ? parsed : null;
             var fields = new FrameworkElement[]
             {
-                WithDatePresets(start), Field(W("startingValue"), "startValue", Text(e, "startText")),
+                DateField(W("startDate"), day, false, d => Set("start", d.ToString("yyyy-MM-dd", invariant))), Field(W("startingValue"), "startValue", Text(e, "startText")),
                 Choice(W("rebalance"), "rebalanceOptions", "value", "title", "rebalance"), Choice(W("baseCurrency"), "currencies", "id", "label", "base"),
             };
             for (int k = 0; k < 4; k++) { Grid.SetRow(fields[k], k / 2); Grid.SetColumn(fields[k], k % 2); rules.Children.Add(fields[k]); }
@@ -255,7 +265,8 @@ public sealed partial class MainWindow
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
                 void Holding(string key, JsonNode? v) => Act("holding", new JsonObject { ["i"] = i, [key] = v });
                 JsonNode? Now() => last["editor"]?["holdings"]?[i];
-                var s = new TextBox { Text = Text(h, "symbol"), PlaceholderText = W("symbol") };
+                var s = new AutoSuggestBox { Text = Text(h, "symbol"), PlaceholderText = W("symbol") };
+                Suggest(s, SymbolRow, 300, picked => s.Text = picked);
                 s.TextChanged += (_, _) => { if (s.Text != Text(Now(), "symbol")) Holding("symbol", s.Text); };
                 var weight = new TextBox { Text = Text(h, "weightText"), PlaceholderText = "%", TextAlignment = TextAlignment.Right };
                 ToolTipService.SetToolTip(weight, W("weight"));
@@ -293,6 +304,7 @@ public sealed partial class MainWindow
                 title.Text = Text(v, "title");
                 chartsAs.Text = Text(v, "chartsAs");
                 weights.Text = Text(v, "weightSummary");
+                weights.Foreground = On(v, "overLong") ? Of("warn") : Secondary;
                 var lines = Arr(v["problems"]).Select(p => (string?)p ?? "").ToList();
                 problems.Text = string.Join("\n", lines);
                 problems.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -302,7 +314,9 @@ public sealed partial class MainWindow
                     int i = k;
                     var h = rows[i]!;
                     names[i].Text = Text(h, "display");
-                    currencies[i].Content = (string?)h["shown"] ?? "…";
+                    var shown = new TextBlock { Text = (string?)h["shown"] ?? "…" };
+                    // A pin: set by hand.
+                    currencies[i].Content = On(h, "pinned") ? new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { new FontIcon { Glyph = "\uE718", FontSize = 9 }, shown } } : shown;
                     ToolTipService.SetToolTip(currencies[i], Text(h, "currencyHelp"));
                     var menu = new MenuFlyout();
                     void Pick(string? id, string label)
@@ -358,14 +372,7 @@ public sealed partial class MainWindow
         newBtn.Click += (_, _) => Act("new");
         dupBtn.Click += (_, _) => Act("duplicate");
         revertBtn.Click += (_, _) => Act("revert");
-        delBtn.Click += (_, _) =>
-        {
-            var fly = new Flyout();
-            var yes = new Button { Content = W("delete"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-            yes.Click += (_, _) => { fly.Hide(); Act("delete"); };
-            fly.Content = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = Text(last, "deleteTitle") + "\n" + Text(last, "deleteText"), TextWrapping = TextWrapping.Wrap, MaxWidth = 260 }, yes } };
-            fly.ShowAt(delBtn);
-        };
+        delBtn.Click += (_, _) => AskDelete(delBtn);
         // Both stay open until the core says so: a name that is taken is told in the form.
         dlg.PrimaryButtonClick += (_, a) => { a.Cancel = true; Act("chart"); };
         dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Act("save"); };

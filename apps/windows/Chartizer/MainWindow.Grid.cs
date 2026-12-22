@@ -53,6 +53,7 @@ public sealed partial class MainWindow
         cells.Add(chart);
         grid = Detached(WindowCall(new JsonObject { ["op"] = "activate", ["cell"] = 0 })["grid"]);
         layoutsFile = ReadUser(LayoutsPath) ?? "";
+        LegendPanel.SizeChanged += (_, _) => Canvas.Invalidate();
     }
 
     private static JsonObject Detached(JsonNode? o) => o?.DeepClone() as JsonObject ?? new JsonObject();
@@ -74,7 +75,9 @@ public sealed partial class MainWindow
         var r = WindowCall(op);
         if (r["grid"] is not JsonObject g) return r;
         grid = Detached(g);
-        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); }
+        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); cellLegends.Remove(h); keptClear.Remove(h); }
+        // The message under another chart was about that one.
+        if (chart != cells[active]) Error.IsOpen = false;
         chart = cells[active];
         if (watchlistShown != shown) ShowWatchlistPanel();
         if ((string?)r["file"] is { } file)
@@ -93,7 +96,7 @@ public sealed partial class MainWindow
             if (!load.Contains(active)) LoadExtras();
         }
         foreach (var i in load) LoadCell(i);
-        if (load.Contains(active)) SaveChartSettings();
+        if (load.Contains(active) && restored) SaveChartSettings();
         SaveGrid();
         Canvas.Invalidate();
         DispatcherQueue.TryEnqueue(SyncHeader);
@@ -115,8 +118,8 @@ public sealed partial class MainWindow
         TrimmingGranularity = CanvasTextTrimmingGranularity.Character, TrimmingSign = CanvasTrimmingSign.Ellipsis,
     };
 
-    /// <summary>The price axis' width (core chart.rs AXIS_WIDTH): a legend stops before it.</summary>
-    private const double AxisWidth = 76;
+    /// <summary>The price axis' width (the core's, known once the chart is drawn): a legend stops before it.</summary>
+    private double axisWidth;
 
     /// <summary>Where the source label's bottom sits above each chart's bottom edge (core sourceLabelBottom), by chart.</summary>
     private readonly Dictionary<IntPtr, double> cellSourceBottom = new();
@@ -142,6 +145,7 @@ public sealed partial class MainWindow
         JsonNode? v;
         lock (chartLock) v = CommandOn(cell, new { cmd = "legendLines", x = f.X, y = f.Y, tools = ToolsBox(), folded = LegendFolded });
         var plain = IsDark ? Microsoft.UI.Colors.Gainsboro : Microsoft.UI.Colors.DimGray;
+        var box = Windows.Foundation.Rect.Empty;
         foreach (var l in v?["lines"] as JsonArray ?? new JsonArray())
         {
             var runs = (l?["runs"] as JsonArray ?? new JsonArray()).ToList();
@@ -154,7 +158,77 @@ public sealed partial class MainWindow
                 if (texts[k].Length > 0) line.SetColor(at, texts[k].Length, c);
             }
             ds.DrawTextLayout(line, (float)(double)l["x"]!, (float)((double)l["y"]! - 8), plain);
+            box.Union(new Windows.Foundation.Rect((double)l["x"]!, (double)l["y"]! - 8, line.LayoutBounds.Width, 16));
         }
+        cellLegends[cell] = box.IsEmpty ? default : box;
+    }
+
+    /// <summary>Where each other chart's legend was last drawn, in its own coordinates.</summary>
+    private readonly Dictionary<IntPtr, Windows.Foundation.Rect> cellLegends = new();
+    /// <summary>What the core last heard covers each chart.</summary>
+    private readonly Dictionary<IntPtr, string> keptClear = new();
+
+    /// <summary>Tells the core what covers chart <paramref name="i"/> at <paramref name="f"/> (its legend, the drawing tools):
+    /// labels keep clear of it.</summary>
+    private void KeepClear(int i, Windows.Foundation.Rect f)
+    {
+        var legend = i == active
+            ? new Windows.Foundation.Rect(LegendPanel.Margin.Left - f.X, LegendPanel.Margin.Top - f.Y, LegendPanel.ActualWidth, LegendPanel.ActualHeight)
+            : cellLegends.GetValueOrDefault(cells[i]);
+        var boxes = new List<double[]> { new[] { Math.Round(legend.X), Math.Round(legend.Y), Math.Ceiling(legend.Width), Math.Ceiling(legend.Height) } };
+        if (toolRailHost is { ActualWidth: > 0 } rail)
+            boxes.Add(new[] { Math.Round(rail.Margin.Left - f.X), Math.Round((ChartGrid.ActualHeight - rail.ActualHeight) / 2 - f.Y), Math.Ceiling(rail.ActualWidth), Math.Ceiling(rail.ActualHeight) });
+        var text = JsonSerializer.Serialize(new { cmd = "keepouts", boxes });
+        if (keptClear.GetValueOrDefault(cells[i]) == text) return;
+        keptClear[cells[i]] = text;
+        Native.Command(cells[i], text);
+    }
+
+    // MARK: Charts with a timeframe of their own
+
+    private readonly List<(int Cell, Button Button)> pins = new();
+
+    /// <summary>The mark in the corner of each chart with a timeframe of its own (window.rs `marks`); a click goes back to the
+    /// shared one.</summary>
+    private void ShowPins()
+    {
+        foreach (var (_, b) in pins) ChartGrid.Children.Remove(b);
+        pins.Clear();
+        if (cells.Count < 2) return;
+        var marks = WindowCall(new JsonObject { ["op"] = "marks" })["result"] as JsonArray ?? new JsonArray();
+        for (var i = 0; i < marks.Count; i++)
+        {
+            if (marks[i] is not JsonObject m) continue;
+            var cell = i;
+            void Back() => EditWindow(new JsonObject { ["op"] = "interval", ["cell"] = cell });
+            var accent = (Brush)Application.Current.Resources["AccentTextFillColorPrimaryBrush"];
+            var b = new Button
+            {
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 3,
+                    Children = { new FontIcon { Glyph = "\uE718", FontSize = 9, Foreground = accent }, new TextBlock { Text = (string?)m["label"], FontSize = 11, Foreground = accent } },
+                },
+                Padding = new Thickness(7, 1, 7, 2), MinWidth = 0, MinHeight = 0, CornerRadius = new CornerRadius(10),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+                Background = (Brush)Application.Current.Resources["AcrylicInAppFillColorDefaultBrush"],
+            };
+            ToolTipService.SetToolTip(b, (string?)m["tooltip"]);
+            AutomationNameOf(b, (string?)m["item"] ?? "");
+            b.Click += (_, _) => Back();
+            var back = new MenuFlyoutItem { Text = (string?)m["item"] };
+            back.Click += (_, _) => Back();
+            b.ContextFlyout = new MenuFlyout { Items = { back } };
+            pins.Add((cell, b));
+            ChartGrid.Children.Add(b);
+        }
+        PlacePins();
+    }
+
+    private void PlacePins()
+    {
+        foreach (var (i, b) in pins)
+            if (i < frames.Count) b.Margin = new Thickness(frames[i].X + 6, 0, 0, Math.Max(0, ChartGrid.ActualHeight - frames[i].Bottom) + 3);
     }
 
     /// <summary>The active chart's place in the chart area.</summary>
@@ -176,13 +250,16 @@ public sealed partial class MainWindow
             {
                 try
                 {
+                    KeepClear(i, f);
                     cellOps[cells[i]] = Native.Render(cells[i], f.Width, f.Height);
+                    var parts = CommandOn(cells[i], new { cmd = "parts", w = f.Width, h = f.Height });
+                    axisWidth = (double?)parts?["axis"] ?? 0;
                     // Where the source label sits: on the price chart, above indicator panes and the time axis (core
                     // Chart::source_label_bottom at this size).
-                    var sb = (double?)CommandOn(cells[i], new { cmd = "sourceLabelBottom" })?["bottom"] ?? 46;
+                    var sb = (double?)parts?["sourceLabelBottom"] ?? 46;
                     cellSourceBottom[cells[i]] = sb;
                     // The price chart's top (the legend's place) moves when a pane goes above or below it.
-                    var pt = (double?)CommandOn(cells[i], new { cmd = "plotRect" })?["y"] ?? 0;
+                    var pt = (double?)parts?["plot"]?[1] ?? 0;
                     if (i == active && (Math.Abs(sb - sourceBottom) > 0.5 || Math.Abs(pt - plotTop) > 0.5)) { sourceBottom = sb; plotTop = pt; DispatcherQueue.TryEnqueue(() => PlaceLegend()); }
                 }
                 finally { Monitor.Exit(chartLock); }
@@ -351,6 +428,7 @@ public sealed partial class MainWindow
         RefreshCompares();
         RefreshDrawTools();
         SyncFeedButton();
+        ShowPins();
         PlaceLegend();
         Canvas.Invalidate();
     }
@@ -364,9 +442,10 @@ public sealed partial class MainWindow
         // The panes moved with the frame or the price chart.
         ShowLegend();
         PlacePaneLines();
+        PlacePins();
         // At the price chart's top, below any indicator pane moved above it (as on the Mac).
         LegendPanel.Margin = new Thickness(left, 8 + f.Y + Math.Max(0, plotTop), 0, 0);
-        LegendPanel.MaxWidth = f.Width > 0 ? Math.Max(0, f.Width - (left - f.X) - AxisWidth) : double.PositiveInfinity;
+        LegendPanel.MaxWidth = f.Width > 0 ? Math.Max(0, f.Width - (left - f.X) - axisWidth) : double.PositiveInfinity;
         // The source label: bottom left of the active chart's price chart, above indicator panes, the time axis and
         // the lowest row of event bubbles (a grid's other charts draw theirs, DrawCellSource).
         if (sourceBadge != null)
@@ -421,6 +500,7 @@ public sealed partial class MainWindow
         var part = await Ci.Run(() => Native.Load(chartLock, h, "", "", demo));
         RestoreZoom(cells.IndexOf(h));
         Canvas.Invalidate();
+        RefreshQuotes();
         if (demo) { lock (chartLock) CommandOn(h, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
         else await LoadRest(h, part.More);
     }
@@ -434,7 +514,8 @@ public sealed partial class MainWindow
             var ask = more;
             var part = await Ci.Run(() => Native.More(chartLock, h, ask));
             if (part.Stale) return;
-            if (h == chart) RefreshCompares();
+            ShowLoadError(h, part);
+            if (h == chart) { RefreshCompares(); extrasLoaded?.Invoke(); }
             Canvas.Invalidate();
             more = part.More;
         }
@@ -452,21 +533,30 @@ public sealed partial class MainWindow
 
     private void SaveGrid()
     {
-        WriteWindow(Snapshot());
+        if (restored) WriteWindow(Snapshot());
     }
 
-    /// <summary>The grid saved last time, or CHARTIZER_GRID=RxC (a debug hook: each chart a different watchlist symbol;
-    /// CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7" moves the dividers: the rows' shares, then each row's cells').</summary>
-    private void RestoreGrid()
+    /// <summary>The window as it was left (or a new one's start), its charts loaded: before anything is saved, which would
+    /// be saved over it. Debug hooks: CHARTIZER_SYMBOL and CHARTIZER_INTERVAL start with that one chart; CHARTIZER_GRID=RxC
+    /// a grid (each chart a different watchlist symbol; CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7" moves the dividers: the
+    /// rows' shares, then each row's cells').</summary>
+    private void StartGrid()
     {
-        if (Environment.GetEnvironmentVariable("CHARTIZER_GRID") is { Length: > 0 } g)
+        var (symbol, interval) = IsMainWindow ? (Env("CHARTIZER_SYMBOL", ""), Env("CHARTIZER_INTERVAL", "")) : ("", "");
+        var from = symbol.Length + interval.Length == 0 ? startGrid?.DeepClone()
+            : new JsonObject { ["cells"] = new JsonArray(new JsonObject { ["symbol"] = symbol, ["interval"] = interval }) };
+        EditWindow(new JsonObject { ["op"] = "start", ["snapshot"] = from });
+        if (IsMainWindow && Env("CHARTIZER_GRID", "") is { Length: > 0 } g)
             EditWindow(new JsonObject
             {
                 ["op"] = "demo", ["grid"] = g, ["sizes"] = Environment.GetEnvironmentVariable("CHARTIZER_GRID_SIZES"),
                 ["symbols"] = new JsonArray(rows.Where(r => !r.IsSection).Select(r => (JsonNode)r.Symbol).ToArray()),
             });
-        else if (SavedWindow() is { } saved) EditWindow(new JsonObject { ["op"] = "start", ["snapshot"] = saved });
+        restored = true;
     }
+
+    /// <summary>A chart's id, what its zoom is saved under.</summary>
+    private string ChartId(int i) => (string?)grid["cellIDs"]?[i] ?? "";
 
     // MARK: Menus
 
@@ -578,10 +668,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>layouts.json as another window or a sync left it, for every window (they share the one file).</summary>
-    private void ShareLayouts(string text)
+    private static void ShareLayouts(string text)
     {
         foreach (var w in OpenWindows) w.layoutsFile = text;
-        layoutsFile = text;
     }
 
     private void LayoutButton_Click(object sender, RoutedEventArgs e) => LayoutMenu().ShowAt(LayoutButton);
@@ -599,6 +688,10 @@ public sealed partial class MainWindow
         var nt = new MenuFlyoutItem { Text = W("newTab"), KeyboardAcceleratorTextOverride = KeyText("newTab") };
         nt.Click += (_, _) => OpenNewTab();
         m.Items.Add(nt);
+        m.Items.Add(new MenuFlyoutSeparator());
+        var keys = new MenuFlyoutItem { Text = W("keyboardShortcuts"), KeyboardAcceleratorTextOverride = KeyText("shortcuts") };
+        keys.Click += (_, _) => _ = OpenShortcuts();
+        m.Items.Add(keys);
         return m;
     }
 

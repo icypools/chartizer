@@ -132,16 +132,8 @@ pub(crate) fn set(state: &Shared, ui: &Rc<Ui>, v: Value) {
 /// The appearance, and every window drawn again with the prefs its charts hold.
 fn show(state: &Shared, ui: &Rc<Ui>) {
     apply_appearance(state);
-    let dark = adw::StyleManager::default().is_dark();
     for (s, u) in crate::windows::all() {
-        {
-            let mut st = s.borrow_mut();
-            let st = &mut *st;
-            st.s.set_dark(dark);
-            for c in &mut st.grid.cells {
-                c.set_dark(dark);
-            }
-        }
+        crate::apply_theme(&mut s.borrow_mut());
         u.area.queue_draw();
         if !Rc::ptr_eq(&s, state) {
             refresh_dependents(&s, &u);
@@ -179,12 +171,44 @@ pub fn open_zone(state: &Shared, ui: &Rc<Ui>) {
     zone_page(&dialog, state, ui);
 }
 
+thread_local! {
+    /// The Settings window while it is open: there is one, whichever chart it was opened from.
+    static OPEN: std::cell::RefCell<Option<adw::PreferencesDialog>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn opened() -> Option<adw::PreferencesDialog> {
+    OPEN.with_borrow(Clone::clone)
+}
+
+/// The Settings window, brought to the front when it is open already.
 pub(crate) fn open_dialog(state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesDialog {
+    if let Some(d) = opened() {
+        if let Some(w) = d.root().and_downcast::<gtk::Window>() {
+            w.present();
+        }
+        return d;
+    }
     let dialog = adw::PreferencesDialog::new();
     dialog.set_title(crate::w("settings"));
     fill(&dialog, state, ui);
+    OPEN.set(Some(dialog.clone()));
+    dialog.connect_closed(|_| {
+        OPEN.take();
+    });
     dialog.present(Some(&ui.window));
     dialog
+}
+
+/// The pages read again, once the control that asked is done, on the page shown.
+fn refill(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
+    let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
+    glib::idle_add_local_once(move || {
+        let page = d.visible_page_name();
+        fill(&d, &state, &ui);
+        if let Some(n) = page {
+            d.set_visible_page_name(&n);
+        }
+    });
 }
 
 pub(crate) fn fill(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
@@ -252,6 +276,7 @@ fn reset_all(d: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
     crate::control::set_enabled(false);
     let _ = crate::grid::run(state, ui, json!({"op": "defaults"}));
     crate::zoom::forget();
+    crate::lists::save_width(None);
     let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
     glib::idle_add_local_once(move || fill(&d, &state, &ui));
 }
@@ -283,12 +308,7 @@ fn core_row(r: &Value, p: &Value, dialog: &adw::PreferencesDialog, state: &Share
                     set(&state, &ui, json!({ key.as_str(): id }));
                     // The appearance rules out one theme row or the other: the rows read again.
                     if refills {
-                        let (d, state, ui) = (d.clone(), state.clone(), ui.clone());
-                        glib::idle_add_local_once(move || {
-                            let page = d.visible_page_name();
-                            fill(&d, &state, &ui);
-                            if let Some(n) = page { d.set_visible_page_name(&n); }
-                        });
+                        refill(&d, &state, &ui);
                     }
                 }
             });
@@ -322,7 +342,7 @@ fn p_str(state: &Shared, key: &str) -> String {
     state.borrow_mut().s.command(&json!({"cmd":"prefs"}))[key].as_str().unwrap_or("").to_string()
 }
 
-/// Exchange, UTC, Local, recent zones, and every zone with a search field.
+/// The switch for this device's times too, then exchange, UTC, Local, recent zones, and every zone with a search field.
 fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
     let page = adw::NavigationPage::builder().title(crate::w("timeZone")).build();
     let tb = adw::ToolbarView::new();
@@ -334,11 +354,20 @@ fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
     let entry = gtk::SearchEntry::builder().placeholder_text(crate::w("searchZones")).build();
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    let mine = adw::SwitchRow::builder().use_markup(false).title(chartizer_core::timezones::also_mine()).active(state.borrow().s.prefs.show_local_time).build();
+    {
+        let (state, ui) = (state.clone(), ui.clone());
+        mine.connect_active_notify(move |r| set(&state, &ui, json!({"chart.showLocalTime": r.is_active()})));
+    }
+    let own = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    own.append(&mine);
+    b.append(&own);
+    b.append(&gtk::Label::builder().label(crate::w("zonesNote")).wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build());
     b.append(&entry);
     b.append(&scroll);
     tb.set_content(Some(&b));
     page.set_child(Some(&tb));
-    let refill: Rc<dyn Fn(&str)> = {
+    let show: Rc<dyn Fn(&str)> = {
         let (state, ui, list, dialog) = (state.clone(), ui.clone(), list.clone(), dialog.clone());
         Rc::new(move |q: &str| {
             while let Some(c) = list.first_child() {
@@ -362,15 +391,17 @@ fn zone_page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) {
                     row.connect_activated(move |_| {
                         set(&state, &ui, json!({"chart.timeZone": id}));
                         dialog.pop_subpage();
-                        let (d2, state, ui) = (dialog.clone(), state.clone(), ui.clone());
-                        glib::idle_add_local_once(move || fill(&d2, &state, &ui));
                     });
                     list.append(&row);
                 }
             }
         })
     };
-    refill("");
-    entry.connect_search_changed(move |e| refill(&e.text()));
+    show("");
+    entry.connect_search_changed(move |e| show(&e.text()));
+    {
+        let (d, state, ui) = (dialog.clone(), state.clone(), ui.clone());
+        page.connect_hidden(move |_| refill(&d, &state, &ui));
+    }
     dialog.push_subpage(&page);
 }

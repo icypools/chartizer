@@ -141,7 +141,10 @@ public sealed partial class MainWindow
         stack.Children.Add(table);
         stack.Children.Add(new TextBlock { Text = (string?)v["source"] ?? "", FontSize = 12, Foreground = Secondary, TextWrapping = TextWrapping.Wrap });
         host.Children.Add(new ScrollViewer { Content = stack });
+        void Themed(FrameworkElement s, object e) { dark = IsDark; Redraw(); }
+        Root.ActualThemeChanged += Themed;
         await shown;
+        Root.ActualThemeChanged -= Themed;
     }
 
     /// <summary>An 8 px colored dot (legend keys).</summary>

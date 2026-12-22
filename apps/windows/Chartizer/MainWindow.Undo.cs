@@ -41,7 +41,7 @@ public sealed partial class MainWindow
         var of = (string?)EditCall("edit_peek", new JsonObject { ["redo"] = op == "redo" })?["desk"];
         var w = OpenWindows.FirstOrDefault(x => x.windowId == of) ?? this;
         if (w != this) w.Activate();
-        w.RunSession(op + "_edit", new JsonObject(), false);
+        if ((bool?)w.RunSession(op + "_edit", new JsonObject(), false)["ok"] != true) w.Notice(W(op == "redo" ? "nothingToRedo" : "nothingToUndo"));
         ResetUndoBase();
     }
 

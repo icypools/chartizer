@@ -18,7 +18,7 @@ namespace Chartizer;
 /// Debug hook: CHARTIZER_MCP=1 turns the server on without saving the setting; CHARTIZER_SOCKET overrides the pipe.</summary>
 public sealed partial class MainWindow
 {
-    private CancellationTokenSource? controlCts;
+    private static CancellationTokenSource? controlCts;
     private InfoBar? agentBar;
     private int agentBarToken;
 
@@ -35,13 +35,13 @@ public sealed partial class MainWindow
     private static bool AIControlSaved() => (bool?)FilePref("aiControl") == true;
 
     /// <summary>At start: the server runs when the setting (or CHARTIZER_MCP) is on.</summary>
-    private void InitControl()
+    private static void InitControl()
     {
         if (AIControlSaved() || Environment.GetEnvironmentVariable("CHARTIZER_MCP") is { Length: > 0 }) StartControl();
     }
 
     /// <summary>The Settings switch: saved in prefs.json, then the server starts or stops.</summary>
-    private void SetAIControl(bool on)
+    private static void SetAIControl(bool on)
     {
         SetFilePref("aiControl", on);
         if (on) StartControl(); else StopControl();
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         });
     }
 
-    private void StartControl()
+    private static void StartControl()
     {
         if (controlCts != null) return;
         var cts = new CancellationTokenSource();
@@ -70,13 +70,16 @@ public sealed partial class MainWindow
         _ = Task.Run(() => AcceptLoop(cts.Token));
     }
 
-    private void StopControl()
+    private static void StopControl()
     {
-        controlCts?.Cancel();
+        if (controlCts == null) return;
+        controlCts.Cancel();
         controlCts = null;
+        // An agent's undo steps go with it.
+        Call(new { fn = "controlStopped" });
     }
 
-    private async Task AcceptLoop(CancellationToken ct)
+    private static async Task AcceptLoop(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -98,7 +101,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>One connection: a JSON line in, a JSON line out, until it closes.</summary>
-    private async Task Serve(NamedPipeServerStream pipe, CancellationToken ct)
+    private static async Task Serve(NamedPipeServerStream pipe, CancellationToken ct)
     {
         using (pipe)
         {
@@ -125,25 +128,25 @@ public sealed partial class MainWindow
         }
     }
 
-    private Task<T> OnUi<T>(Func<T> f)
+    private static Task<T> OnUi<T>(Func<T> f)
     {
         var tcs = new TaskCompletionSource<T>();
-        if (!DispatcherQueue.TryEnqueue(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } }))
+        if (!UiQueue.TryEnqueue(() => { try { tcs.SetResult(f()); } catch (Exception ex) { tcs.SetException(ex); } }))
             tcs.SetException(new InvalidOperationException(W("appNotReady")));
         return tcs.Task;
     }
 
-    private Task<T> OnUiAsync<T>(Func<Task<T>> f)
+    private static Task<T> OnUiAsync<T>(Func<Task<T>> f)
     {
         var tcs = new TaskCompletionSource<T>();
-        if (!DispatcherQueue.TryEnqueue(async () => { try { tcs.SetResult(await f()); } catch (Exception ex) { tcs.SetException(ex); } }))
+        if (!UiQueue.TryEnqueue(async () => { try { tcs.SetResult(await f()); } catch (Exception ex) { tcs.SetException(ex); } }))
             tcs.SetException(new InvalidOperationException(W("appNotReady")));
         return tcs.Task;
     }
 
     private static JsonNode ControlError(string message) => new JsonObject { ["ok"] = false, ["error"] = message };
 
-    private async Task<JsonNode> Dispatch(JsonObject? req)
+    private static async Task<JsonNode> Dispatch(JsonObject? req)
     {
         if (req?["command"] is not JsonValue cv || !cv.TryGetValue<string>(out var name)) return ControlError(W("badRequest"));
         var args = req["args"] as JsonObject ?? new JsonObject();
@@ -167,7 +170,7 @@ public sealed partial class MainWindow
         return await RunWindowCommand(req, name, kind, args);
     }
 
-    private async Task<JsonNode> RunWindowCommand(JsonObject req, string name, string kind, JsonObject args)
+    private static async Task<JsonNode> RunWindowCommand(JsonObject req, string name, string kind, JsonObject args)
     {
         switch (kind)
         {
@@ -175,7 +178,7 @@ public sealed partial class MainWindow
             {
                 // Network reads: the chart's defaults from the UI thread, the call itself here; what it changed
                 // (saved strategies, the options panel, a forgotten sign-in) back on the UI thread.
-                var state = await OnUi(() => ControlState());
+                var state = await OnUi(() => TargetWindow(args).ControlState());
                 var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
                 var r = JsonNode.Parse(await Task.Run(() => Native.Control(IntPtr.Zero, q.ToJsonString())))!;
                 if (r["changes"] is JsonObject ch && (ch.Count > 0 || (bool?)r["mutates"] == true))
@@ -185,8 +188,9 @@ public sealed partial class MainWindow
                     await OnUi(() =>
                     {
                         try { StoreSecrets(changes["hub"]?["saves"]); } catch (Exception) { }
-                        ApplyControlChanges(changes);
-                        if (mutates) ShowAgentNotice(name);
+                        var w = TargetWindow(args);
+                        w.ApplyControlChanges(changes);
+                        if (mutates) w.ShowAgentNotice(name);
                         return true;
                     });
                 }
@@ -288,7 +292,6 @@ public sealed partial class MainWindow
             watchlistJson = wl;
             SaveWatchlist();
             ShowWatchlist();
-            RefreshQuotes();
         }
         if (ch["layouts"] is JsonValue l && l.TryGetValue<string>(out var lf))
         {
@@ -337,7 +340,7 @@ public sealed partial class MainWindow
         {
             if (sync["reload"] is JsonArray files)
                 ReloadSynced(files.Select(f => (string?)f ?? "").Where(f => f.Length > 0).ToHashSet());
-            syncShow?.Invoke(SyncCall(new JsonObject { ["fn"] = "syncStatus" }));
+            ShowSync(SyncCall(new JsonObject { ["fn"] = "syncStatus" }));
         }
     }
 
@@ -372,15 +375,17 @@ public sealed partial class MainWindow
         bar.Message = (string?)note?["text"] ?? "";
         bar.IsOpen = true;
         var token = ++agentBarToken;
-        _ = Task.Delay(TimeSpan.FromSeconds((double?)note?["seconds"] ?? 0)).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
+        _ = Task.Delay(TimeSpan.FromSeconds((double?)note?["seconds"] ?? 0)).ContinueWith(_ => UiQueue.TryEnqueue(() => { if (token == agentBarToken) bar.IsOpen = false; }));
     }
 
+    /// <summary>What the window shows as a PNG: the dialog open over it (a panel, Settings), which isn't in the window's own
+    /// tree, else the window.</summary>
     private async Task<byte[]?> WindowPng()
     {
         try
         {
             var rtb = new RenderTargetBitmap();
-            await rtb.RenderAsync(Root);
+            await rtb.RenderAsync(OpenDialogs().LastOrDefault() as UIElement ?? Root);
             var pixels = await rtb.GetPixelsAsync();
             using var stream = new InMemoryRandomAccessStream();
             var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);

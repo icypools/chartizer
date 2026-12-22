@@ -4,7 +4,7 @@
 
 use crate::{config_dir, load, Shared, Ui};
 use adw::prelude::*;
-use gtk::{glib, pango};
+use gtk::{gio, glib, pango};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -73,6 +73,7 @@ struct Desk {
     id: String,
     win: adw::Dialog,
     title: adw::WindowTitle,
+    running: gtk::Spinner,
     from: gtk::MenuButton,
     side: gtk::ListBox,
     body: gtk::Box,
@@ -151,6 +152,7 @@ impl Desk {
         let old = self.last.replace(r.clone());
         self.title.set_title(text(r, "title"));
         self.title.set_subtitle(text(r, "badge"));
+        self.running.set_spinning(r["running"] == true);
         if old["portfolios"] != r["portfolios"] || old["draftName"] != r["draftName"] {
             self.fill_side(r);
         }
@@ -172,6 +174,13 @@ impl Desk {
         self.refresh(r);
     }
 
+    /// Deletes the open portfolio, once confirmed.
+    fn ask_delete(self: &Rc<Self>) {
+        let ask = json!({"title": self.last.borrow()["deleteTitle"], "message": self.last.borrow()["deleteText"], "button": crate::w("delete")});
+        let d = self.clone();
+        crate::lists::ask_confirm(&self.ui, &ask, move || d.act("delete", json!({})));
+    }
+
     fn fill_side(self: &Rc<Self>, r: &Value) {
         self.side.remove_all();
         for p in list(r, "portfolios") {
@@ -186,6 +195,8 @@ impl Desk {
             edit.connect_clicked(move |_| d.act("edit", json!({"id": id})));
             row.add_suffix(&edit);
             row.set_widget_name(text(p, "id"));
+            let menu = crate::lists::core_menu(&p["menu"], &|it| Some(("pf.row".into(), format!("{}|{}", it["id"].as_str()?, text(p, "id")))));
+            crate::lists::menu_on(&row, move |row, x, y| crate::lists::popup_menu(row, &menu, x, y));
             self.side.append(&row);
             if p["selected"] == true {
                 self.side.select_row(Some(&row));
@@ -248,7 +259,7 @@ impl Desk {
             _ => 0,
         };
         let d = self.clone();
-        about.add(&crate::dates::row(crate::w("startDate"), at, false, move |t| d.act("set", json!({"start": crate::dates::format(t, false)}))));
+        about.add(&crate::dates::row(crate::w("startDate"), at, false, i64::MIN..=i64::MAX, move |t| d.act("set", json!({"start": crate::dates::format(t, false)}))));
         about.add(&entry(crate::w("startingValue"), text(e, "startText"), "startValue"));
         let combo = |title: &str, all: &str, id: &'static str, label: &str, key: &'static str| {
             let items: Vec<(Value, &str)> = list(e, all).map(|o| (o[id].clone(), text(o, label))).collect();
@@ -281,14 +292,10 @@ impl Desk {
         let (mut currencies, mut names) = (vec![], vec![]);
         for (i, h) in list(e, "holdings").enumerate() {
             let row = adw::ActionRow::builder().use_markup(false).title_lines(1).build();
-            let field = |value: &str, chars: i32, hint: &str, key: &'static str| {
-                let f = gtk::Entry::builder().text(value).placeholder_text(hint).width_chars(chars).max_width_chars(chars).valign(gtk::Align::Center).build();
-                let d = self.clone();
-                f.connect_changed(move |f| d.act("holding", json!({"i": i, key: f.text().as_str()})));
-                f
-            };
-            row.add_prefix(&field(text(h, "symbol"), 12, crate::w("symbol"), "symbol"));
-            let weight = field(text(h, "weightText"), 7, "%", "weight");
+            row.add_prefix(&self.symbol_field(i, text(h, "symbol")));
+            let weight = gtk::Entry::builder().text(text(h, "weightText")).placeholder_text("%").width_chars(7).max_width_chars(7).valign(gtk::Align::Center).build();
+            let d = self.clone();
+            weight.connect_changed(move |f| d.act("holding", json!({"i": i, "weight": f.text().as_str()})));
             gtk::prelude::EntryExt::set_alignment(&weight, 1.0);
             weight.set_tooltip_text(Some(crate::w("weight")));
             row.add_suffix(&weight);
@@ -339,20 +346,77 @@ impl Desk {
         }
     }
 
+    /// Holding `i`'s symbol, with its matches in a popover under the field while it is typed.
+    fn symbol_field(self: &Rc<Self>, i: usize, value: &str) -> gtk::SearchEntry {
+        let f = crate::panel_symbol::entry(crate::w("symbol"));
+        f.set_text(value);
+        f.set_width_chars(12);
+        f.set_max_width_chars(12);
+        f.set_valign(gtk::Align::Center);
+        let d = self.clone();
+        f.connect_changed(move |f| d.act("holding", json!({"i": i, "symbol": f.text().as_str()})));
+        // Not autohide: typing stays in the field while the matches show.
+        let pop = gtk::Popover::builder().autohide(false).build();
+        pop.set_parent(&f);
+        let picked: Rc<RefCell<String>> = Rc::default();
+        let pick = {
+            let (f, pop, picked) = (f.downgrade(), pop.downgrade(), picked.clone());
+            move |s: String| {
+                let (Some(f), Some(pop)) = (f.upgrade(), pop.upgrade()) else { return };
+                pop.popdown();
+                *picked.borrow_mut() = s.clone();
+                f.set_text(&s);
+                f.set_position(-1);
+            }
+        };
+        let shown = {
+            let (f, pop) = (f.downgrade(), pop.downgrade());
+            move |any: bool| {
+                let (Some(f), Some(pop)) = (f.upgrade(), pop.upgrade()) else { return };
+                if !any || f.text().as_str() == picked.borrow().as_str() || !f.state_flags().contains(gtk::StateFlags::FOCUS_WITHIN) {
+                    pop.popdown();
+                } else if pop.is_visible() {
+                    pop.present(); // re-size to the new rows
+                } else {
+                    pop.popup();
+                }
+            }
+        };
+        let (matches, _) = crate::panel_symbol::suggest(&self.state, &f, None, pick, shown);
+        pop.set_child(Some(&matches));
+        let focus = gtk::EventControllerFocus::new();
+        let p = pop.downgrade();
+        focus.connect_leave(move |_| if let Some(p) = p.upgrade() { p.popdown() });
+        f.add_controller(focus);
+        let p = pop.downgrade();
+        f.connect_stop_search(move |_| if let Some(p) = p.upgrade() { p.popdown() });
+        f.connect_destroy(move |_| pop.unparent());
+        f
+    }
+
     fn refresh(self: &Rc<Self>, r: &Value) {
         let e = &r["editor"];
         let live = self.live.borrow();
         let Some(l) = live.as_ref() else { return };
         l.about.set_title(&crate::esc(text(e, "title")));
         l.about.set_description(Some(&crate::esc(text(e, "chartsAs"))));
-        l.holdings.set_description(Some(&crate::esc(&format!("{}\n{}", text(e, "weightSummary"), crate::w("holdingsNote")))));
+        // The weights' total, colored when they add up to more than there is.
+        let weights = crate::esc(text(e, "weightSummary"));
+        let weights = if e["overLong"] == true { format!("<span foreground='{}'>{weights}</span>", text(&chartizer_core::format::move_colors(), "warn")) } else { weights };
+        l.holdings.set_description(Some(&format!("{weights}\n{}", crate::esc(crate::w("holdingsNote")))));
         let lines: Vec<&str> = list(e, "problems").filter_map(Value::as_str).collect();
         l.problems.set_label(&lines.join("\n"));
         l.problems.set_visible(!lines.is_empty());
         for (i, h) in list(e, "holdings").enumerate() {
             let (Some(row), Some(cur)) = (l.names.get(i), l.currencies.get(i)) else { continue };
             row.set_title(text(h, "display"));
-            cur.set_label(h["shown"].as_str().unwrap_or("…"));
+            // A pin when the currency was set here, not taken from the quotes.
+            let face = gtk::Box::builder().spacing(3).build();
+            face.append(&gtk::Label::new(Some(h["shown"].as_str().unwrap_or("…"))));
+            if h["pinned"] == true {
+                face.append(&gtk::Image::builder().icon_name("view-pin-symbolic").pixel_size(10).build());
+            }
+            cur.set_child(Some(&face));
             cur.set_tooltip_text(Some(text(h, "currencyHelp")));
             if h["foreign"] == true { cur.add_css_class("accent") } else { cur.remove_css_class("accent") }
             let pop = gtk::Popover::new();
@@ -445,6 +509,8 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     header.pack_end(&buttons.chart);
     header.pack_end(&buttons.save);
     header.pack_end(&buttons.revert);
+    let running = gtk::Spinner::new();
+    header.pack_end(&running);
     tb.add_top_bar(&header);
     let side = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::Single).css_classes(["navigation-sidebar"]).build();
     let left = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -461,6 +527,7 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
         id: crate::windows::key(state).to_string(),
         win: win.clone(),
         title,
+        running,
         from,
         side: side.clone(),
         body,
@@ -480,11 +547,28 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     }
     {
         let d = desk.clone();
-        b.delete.connect_clicked(move |_| {
-            let ask = json!({"title": d.last.borrow()["deleteTitle"], "message": d.last.borrow()["deleteText"], "button": crate::w("delete")});
-            let d2 = d.clone();
-            crate::lists::ask_confirm(&d.ui, &ask, move || d2.act("delete", json!({})));
+        b.delete.connect_clicked(move |_| d.ask_delete());
+    }
+    // A row's own menu ("<action>|<id>"): what works on the open portfolio opens it first.
+    {
+        let a = gio::SimpleAction::new("row", Some(glib::VariantTy::STRING));
+        let d = desk.clone();
+        a.connect_activate(move |_, v| {
+            let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
+            let Some((act, id)) = t.split_once('|') else { return };
+            if act == "chart" {
+                return d.act("chart", json!({"id": id}));
+            }
+            d.act("edit", json!({"id": id}));
+            match act {
+                "duplicate" => d.act("duplicate", json!({})),
+                "delete" => d.ask_delete(),
+                _ => {}
+            }
         });
+        let group = gio::SimpleActionGroup::new();
+        group.add_action(&a);
+        win.insert_action_group("pf", Some(&group));
     }
     {
         let id = desk.id.clone();

@@ -12,35 +12,28 @@ namespace Chartizer;
 public sealed partial class MainWindow
 {
     private readonly StackPanel compareList = new() { Spacing = 2 };
+    private readonly HyperlinkButton compareClear = new() { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
 
     private void BuildCompare()
     {
-        var box = new TextBox { PlaceholderText = W("comparePrompt"), Width = 300 };
+        var box = new AutoSuggestBox { PlaceholderText = W("comparePrompt"), QueryIcon = new SymbolIcon(Symbol.Add) };
         var hint = new TextBlock
         {
             Text = W("compareAbout"), TextWrapping = TextWrapping.Wrap, MaxWidth = 360,
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         };
-        box.KeyDown += (_, e) =>
+        Suggest(box, SymbolRow, 380, s =>
         {
-            if (e.Key != Windows.System.VirtualKey.Enter) return;
-            Add();
-            e.Handled = true;
-        };
-        var add = new Button { Content = W("add"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        add.Click += (_, _) => Add();
-        var clear = new HyperlinkButton { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
-        clear.Click += (_, _) => RunMenu("clearCompares");
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, add } };
-        void Add()
-        {
-            if (AddCompare(box.Text) is { } why) hint.Text = why; else box.Text = "";
-        }
-        box.TextChanged += (_, _) => hint.Text = W("compareAbout");
+            var why = AddCompare(s);
+            if (why == null) box.Text = "";
+            hint.Text = why ?? W("compareAbout");
+        }, compare: true);
+        box.TextChanged += (_, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) hint.Text = W("compareAbout"); };
+        compareClear.Click += (_, _) => RunMenu("clearCompares");
         CompareButton.Flyout = new Flyout
         {
             Placement = FlyoutPlacementMode.Bottom,
-            Content = new StackPanel { Spacing = 8, Width = 380, Children = { row, hint, compareList, clear } },
+            Content = new StackPanel { Spacing = 8, Width = 380, Children = { box, hint, compareList, compareClear } },
         };
         // Debug hook: CHARTIZER_COMPARE=QQQ,AAPL/MSFT adds compares (CI screenshots); the first load fetches them.
         if (Environment.GetEnvironmentVariable("CHARTIZER_COMPARE") is { Length: > 0 } list)
@@ -97,6 +90,6 @@ public sealed partial class MainWindow
             panel.Children.Add(remove);
             compareList.Children.Add(panel);
         }
-        compareList.Visibility = compareList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        compareList.Visibility = compareClear.Visibility = compareList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }

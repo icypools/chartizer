@@ -13,7 +13,7 @@ namespace Chartizer;
 /// commands (Session::command); the result is saved to chart.json in the Swift app's Study / MovingAverage shapes.</summary>
 public sealed partial class MainWindow
 {
-    private string ChartSettingsPath => Path.Combine(ConfigDir, "chart.json");
+    private static string ChartSettingsPath => Path.Combine(ConfigDir, "chart.json");
 
     private JsonNode? Cmd(object o)
     {
@@ -29,14 +29,13 @@ public sealed partial class MainWindow
         {
             var saved = JsonNode.Parse(ReadUser(ChartSettingsPath) ?? "null");
             Native.Command(chart, new JsonObject { ["cmd"] = "applySettings", ["settings"] = saved?.DeepClone() }.ToJsonString());
-            LoadZoomWidths(saved?["zoom"] as JsonObject);
         }
         catch (JsonException) { }
     }
 
     private void SaveChartSettings()
     {
-        // Another window's charts are kept with its grid (chart.json is the main window's chart).
+        // Another window's charts are kept with its grid (chart.json is the first window's chart).
         if (!IsMainWindow) { SaveGrid(); NoteEdit(); return; }
         Directory.CreateDirectory(ConfigDir);
         // Written over the old file: keys another device synced (the Mac's settings.json) are kept.
@@ -269,8 +268,8 @@ public sealed partial class MainWindow
                 foreach (var r in sec?["rows"]?.AsArray() ?? new JsonArray())
                     if (r != null) PageRow(card, id, r, rebuild, ref firstLine);
             }
-            // Net volume says which venues were counted once they are in: drawn again when they come.
-            if ((string?)st["kind"] == "Net Dollar Volume")
+            // Something it tells is still loading (net volume's venues): drawn again when that is in.
+            if ((bool?)pg["waits"] == true)
             {
                 extrasLoaded += rebuild;
                 card.Unloaded += (_, _) => extrasLoaded -= rebuild;
@@ -287,12 +286,13 @@ public sealed partial class MainWindow
     {
         var row = (string?)r["id"] ?? "";
         var label = (string?)r["label"] ?? "";
-        void Send(JsonNode? value, string? field = null, string? item = null)
+        JsonNode? Send(JsonNode? value, string? field = null, string? item = null)
         {
-            Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = item ?? row, ["value"] = value, ["field"] = field });
+            var page = Cmd(new JsonObject { ["cmd"] = "studyEdit", ["id"] = id, ["row"] = item ?? row, ["value"] = value, ["field"] = field });
             Changed();
             if ((bool?)r["loads"] == true) LoadExtras();
             if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild());
+            return page;
         }
         double N(string k, double d = 0) => (double?)r[k] ?? d;
         switch ((string?)r["kind"])
@@ -303,15 +303,15 @@ public sealed partial class MainWindow
             {
                 var nb = new NumberBox { Value = N("value"), Minimum = N("min"), Maximum = N("max"), SmallChange = N("step", 1), SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 150 };
                 AutomationProperties.SetName(nb, label);
-                nb.ValueChanged += (_, e) => { if (!double.IsNaN(e.NewValue)) Send(e.NewValue); };
-                if ((string?)r["hint"] is string hint)
+                // "Default 14", while it is another number.
+                var hint = new TextBlock { Text = (string?)r["hint"] ?? "", FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
+                nb.ValueChanged += (_, e) =>
                 {
-                    var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                    sp.Children.Add(new TextBlock { Text = hint, FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
-                    sp.Children.Add(nb);
-                    card.Children.Add(LabeledRow(label, sp));
-                }
-                else card.Children.Add(LabeledRow(label, nb));
+                    if (double.IsNaN(e.NewValue)) return;
+                    var now = Send(e.NewValue)?["sections"]?.AsArray().SelectMany(s => s!["rows"]!.AsArray()).FirstOrDefault(x => (string?)x!["id"] == row);
+                    hint.Text = (string?)now?["hint"] ?? "";
+                };
+                card.Children.Add(LabeledRow(label, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { hint, nb } }));
                 break;
             }
             case "choice":
@@ -360,7 +360,20 @@ public sealed partial class MainWindow
                 show.Click += (_, _) => Send(show.IsChecked == true);
                 var text = new TextBox { Text = (string?)r["text"] ?? "", Width = 150 };
                 ToolTipService.SetToolTip(text, (string?)r["help"]);
-                text.LostFocus += (_, _) => Send(text.Text);
+                var sent = text.Text;
+                void SendLevels()
+                {
+                    if (text.Text == sent) return;
+                    sent = text.Text;
+                    Send(sent);
+                }
+                text.LostFocus += (_, _) => SendLevels();
+                text.KeyDown += (_, e) =>
+                {
+                    if (e.Key != Windows.System.VirtualKey.Enter) return;
+                    SendLevels();
+                    e.Handled = true;
+                };
                 sp.Children.Add(show);
                 sp.Children.Add(text);
                 card.Children.Add(LabeledRow(label, sp));
@@ -402,21 +415,12 @@ public sealed partial class MainWindow
             case "date":
             {
                 // The day (and time, on intraday charts) on this device's clock.
-                var at = DateTimeOffset.FromUnixTimeSeconds((long)N("value")).ToLocalTime();
-                var picker = new CalendarDatePicker { Date = at, Width = 150 };
-                var clock = new TimePicker { Time = at.TimeOfDay, Visibility = (bool?)r["time"] == true ? Visibility.Visible : Visibility.Collapsed };
-                void SendDate()
-                {
-                    if (picker.Date is not { } d) return;
-                    var time = (bool?)r["time"] == true ? clock.Time : TimeSpan.Zero;
-                    Send(new DateTimeOffset(DateTime.SpecifyKind(d.LocalDateTime.Date + time, DateTimeKind.Local)).ToUnixTimeSeconds());
-                }
-                picker.DateChanged += (_, _) => SendDate();
-                clock.TimeChanged += (_, _) => SendDate();
-                var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                sp.Children.Add(WithDatePresets(picker));
-                sp.Children.Add(clock);
-                card.Children.Add(LabeledRow(label, sp));
+                DateTime Local(string k) => DateTimeOffset.FromUnixTimeSeconds((long)N(k)).LocalDateTime;
+                var field = DateField(null, Local("value"), (bool?)r["time"] == true,
+                    d => Send(new DateTimeOffset(DateTime.SpecifyKind(d, DateTimeKind.Local)).ToUnixTimeSeconds()), Local("min"), Local("max"));
+                field.Width = 250;
+                AutomationProperties.SetName(field, label);
+                card.Children.Add(LabeledRow(label, field));
                 break;
             }
             case "heading":
@@ -449,7 +453,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The moving averages' editor from the core (averages_ui.rs): the Mac's rows, words and rules. Each change
-    /// goes back as a command; the page is drawn again when the list or a name changed.</summary>
+    /// goes back as a command; the page is drawn again when the list or a name changed, with the same cards open.</summary>
     private StackPanel AveragesPanel(Action rebuild)
     {
         var panel = new StackPanel { Spacing = 8 };
@@ -542,12 +546,17 @@ public sealed partial class MainWindow
             var dashed = new CheckBox { Content = Word("dashed"), IsChecked = (bool?)ma["dashed"] == true };
             dashed.Click += (_, _) => Set("dashed", dashed.IsChecked == true);
             body.Children.Add(dashed);
-            panel.Children.Add(new Expander
+            var card = new Expander
             {
                 Header = header, Content = body, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                IsExpanded = i == 0 && Environment.GetEnvironmentVariable("CHARTIZER_POPUP") is { Length: > 0 },
-            });
+                IsExpanded = openAverages.Contains(id) || i == 0 && Environment.GetEnvironmentVariable("CHARTIZER_POPUP") is { Length: > 0 },
+            };
+            card.Expanding += (_, _) => openAverages.Add(id);
+            card.Collapsed += (_, _) => openAverages.Remove(id);
+            panel.Children.Add(card);
         }
         return panel;
     }
+
+    private readonly HashSet<string> openAverages = new();
 }

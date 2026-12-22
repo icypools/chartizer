@@ -6,7 +6,7 @@ using Windows.System;
 
 namespace Chartizer;
 
-/// <summary>The core's keyboard shortcuts (shortcuts.rs), with Ctrl; typing a letter or digit over the chart starts a
+/// <summary>The core's keyboard shortcuts (shortcuts.rs); typing a letter or digit over the chart starts a
 /// symbol search with it. Text fields keep their own keys.</summary>
 public sealed partial class MainWindow
 {
@@ -16,46 +16,105 @@ public sealed partial class MainWindow
     /// <summary>A shortcut as a menu shows it ("Ctrl+N").</summary>
     private static string KeyText(string id) => (string?)ShortcutItems.Value.FirstOrDefault(i => (string?)i["id"] == id)?["text"] ?? "";
 
-    /// <summary>The core's shortcut for each combination with Ctrl ("mod+shift+k").</summary>
-    private static readonly Lazy<Dictionary<string, string>> Shortcuts = new(() =>
-        ShortcutItems.Value
-            .SelectMany(i => i!["keys"]!.AsArray().Select(k => ((string)k!, (string)i["id"]!)))
-            .ToDictionary(x => x.Item1, x => x.Item2));
-
-    private bool HandleShortcut(KeyRoutedEventArgs e, bool ctrl, bool shift)
+    /// <summary>The keys pressed as the core's table writes them ("mod+shift+k", "alt+return").</summary>
+    private static string Combo(KeyRoutedEventArgs e)
     {
-        var typing = e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox;
-        var key = e.Key;
-        if (ctrl)
+        static bool Down(VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var shift = Down(VirtualKey.Shift);
+        // The comma and slash keys have no VirtualKey name; a question mark is typed with Shift.
+        var name = (int)e.Key switch
         {
-            // The comma and slash keys have no VirtualKey name.
-            var name = (int)key switch { 188 => ",", 191 => "/", _ => key.ToString().ToLowerInvariant() };
-            if (!Shortcuts.Value.TryGetValue("mod+" + (shift ? "shift+" : "") + name, out var id)) return false;
-            if (typing && id != "settings") return false;
-            switch (id)
-            {
-                case "settings": _ = OpenPrefs(); return true;
-                case "undo" or "redo": UndoRedo(id); return true;
-                case "compare": CompareButton.Flyout?.ShowAt(CompareButton); return true;
-                case "search": SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
-                case "reload": Load(null, null); return true;
-                case "financials": if (FinancialsButton.IsEnabled) _ = OpenFinancials(); return true;
-                case "options": if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
-                case "screener": _ = OpenScreener(); return true;
-                case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); return true;
-                case "saveLayout": SaveLayoutShortcut(); return true;
-                case "newWindow": OpenNewWindow(); return true;
-                case "newTab": OpenNewTab(); return true;
-            }
-            return false;
+            188 => ",", 191 => shift ? "?" : "/", (int)VirtualKey.Enter => "return", (int)VirtualKey.Back => "backspace", _ => e.Key.ToString().ToLowerInvariant(),
+        };
+        return (Down(VirtualKey.Control) ? "mod+" : "") + (shift && name != "?" ? "shift+" : "") + (Down(VirtualKey.Menu) ? "alt+" : "") + name;
+    }
+
+    private static bool Has(string id, string combo) =>
+        ShortcutItems.Value.FirstOrDefault(i => (string?)i["id"] == id)?["keys"]!.AsArray().Any(k => (string?)k == combo) == true;
+
+    /// <summary>The shortcut the keys pressed are for (the search's own ones aside: MainWindow.Search.cs).</summary>
+    private static string? Shortcut(KeyRoutedEventArgs e)
+    {
+        var combo = Combo(e);
+        return ShortcutItems.Value.Select(i => (string)i["id"]!).FirstOrDefault(id => id is not ("searchCompare" or "searchAdd") && Has(id, combo));
+    }
+
+    /// <summary>Every shortcut with what it does (Ctrl+?), the core's groups.</summary>
+    private async Task OpenShortcuts()
+    {
+        var panel = new StackPanel { Spacing = 6, MinWidth = 380 };
+        foreach (var g in Call(new { fn = "shortcuts" })?["groups"]?.AsArray() ?? new JsonArray())
+        {
+            panel.Children.Add(new TextBlock { Text = (string?)g?["title"], Style = (Microsoft.UI.Xaml.Style)Microsoft.UI.Xaml.Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Microsoft.UI.Xaml.Thickness(0, 8, 0, 0) });
+            foreach (var i in g?["items"]?.AsArray() ?? new JsonArray())
+                panel.Children.Add(new Grid
+                {
+                    Children =
+                    {
+                        new TextBlock { Text = (string?)i?["label"] },
+                        new TextBlock { Text = (string?)i?["text"], Foreground = Secondary, HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Right },
+                    },
+                });
         }
-        if (typing) return false;
-        // A letter or digit with no modifier, nothing open over the window: the symbol search, starting with it.
-        var alt = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-        var letter = key >= VirtualKey.A && key <= VirtualKey.Z;
-        var digit = key >= VirtualKey.Number0 && key <= VirtualKey.Number9;
-        if (alt || !(letter || digit) || Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return false;
-        SymbolBox.Text = ((char)key).ToString();
+        await new ContentDialog
+        {
+            Title = W("keyboardShortcuts"), Content = new ScrollViewer { Content = panel, MaxHeight = 560, Padding = new Microsoft.UI.Xaml.Thickness(0, 0, 16, 0) },
+            PrimaryButtonText = W("done"), DefaultButton = ContentDialogButton.Primary, XamlRoot = Root.XamlRoot,
+        }.ShowAsync();
+    }
+
+    private bool HandleShortcut(KeyRoutedEventArgs e)
+    {
+        if (Shortcut(e) is not { } id) return false;
+        if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox && id != "settings") return false;
+        switch (id)
+        {
+            case "settings": _ = OpenPrefs(); return true;
+            case "shortcuts": _ = OpenShortcuts(); return true;
+            case "undo" or "redo": UndoRedo(id); return true;
+            case "compare": CompareButton.Flyout?.ShowAt(CompareButton); return true;
+            case "search": SymbolBox.Text = ""; SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Keyboard); return true;
+            case "reload": Reload(); return true;
+            case "financials": if (FinancialsButton.IsEnabled) _ = OpenFinancials(); return true;
+            case "options": if (OptionsButton.IsEnabled) _ = OpenOptions(); return true;
+            case "screener": _ = OpenScreener(); return true;
+            case "indicators": StudiesButton.Flyout?.ShowAt(StudiesButton); return true;
+            case "saveLayout": SaveLayoutShortcut(); return true;
+            case "newWindow": OpenNewWindow(); return true;
+            case "newTab": OpenNewTab(); return true;
+        }
+        // The rest are the watchlist's, while the keys go to it.
+        if (e.OriginalSource is not Microsoft.UI.Xaml.DependencyObject at || !IsInside(at, Watchlist)) return false;
+        var picked = Watchlist.SelectedItem is Row { IsSection: false } row ? row.Symbol : null;
+        var fixedList = (bool?)listView?["readOnly"] == true;
+        switch (id)
+        {
+            case "previousSymbol" or "nextSymbol": StepSymbol(picked, id == "previousSymbol"); return true;
+            case "flag" when picked != null: FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = picked }); return true;
+            case "removeRow" when picked != null && !fixedList: _ = RunWatchItem("remove", new JsonObject { ["symbol"] = picked }); return true;
+        }
+        return false;
+    }
+
+    /// <summary>The arrow keys on the watchlist: the next or previous symbol on the chart (list_ui.rs `step`).</summary>
+    private void StepSymbol(string? from, bool back)
+    {
+        var to = (string?)ListCall("listStep", new JsonObject { ["collapsed"] = CollapsedSections().DeepClone(), ["symbol"] = from ?? Native.Symbol(chart), ["back"] = back })?["symbol"];
+        if (to == null || to == from || rows.FirstOrDefault(r => !r.IsSection && r.Symbol == to) is not { } row) return;
+        Watchlist.SelectedItem = row;
+        Watchlist.ScrollIntoView(row);
+        Watchlist.UpdateLayout();
+        (Watchlist.ContainerFromItem(row) as Control)?.Focus(Microsoft.UI.Xaml.FocusState.Keyboard);
+        Load(to, null);
+    }
+
+    /// <summary>A letter or digit, of any script, typed with nothing open over the window: the symbol search, starting with it.</summary>
+    private void TypeToSearch(Microsoft.UI.Xaml.UIElement sender, CharacterReceivedRoutedEventArgs e)
+    {
+        if (e.OriginalSource is TextBox or AutoSuggestBox or NumberBox or PasswordBox || !char.IsLetterOrDigit(e.Character)) return;
+        if (Root.XamlRoot == null || VisualTreeHelper.GetOpenPopupsForXamlRoot(Root.XamlRoot).Count > 0) return;
+        e.Handled = true;
+        SymbolBox.Text = char.ToUpperInvariant(e.Character).ToString();
         // Programmatic focus: keyboard focus selects the box's text, and the next letter would replace the first.
         SymbolBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         // The caret after the typed letter (the box's inner TextBox), now and again on the next key: focus events
@@ -72,7 +131,6 @@ public sealed partial class MainWindow
             typedCaret = CaretToEnd;
             tb.PreviewKeyDown += CaretToEnd;
         }
-        return true;
     }
 
     /// <summary>The one-shot handler that puts the caret after a typed-to-open letter (replaced on each such letter).</summary>

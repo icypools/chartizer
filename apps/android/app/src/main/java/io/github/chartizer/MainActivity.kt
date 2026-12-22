@@ -282,7 +282,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     var zoom = JSONObject()
     /** The indicators on the chart as the core describes them (Session::command "studies"). */
     var studyInfo by mutableStateOf(org.json.JSONArray())
-    var averages by mutableStateOf(org.json.JSONArray())
+    var averages by mutableIntStateOf(0)
     /** The moving averages and the volume: on the chart or not, hidden, their titles (Session::command "builtins"). */
     var builtins by mutableStateOf(org.json.JSONArray())
     /** Drawing tool, magnet and selection (Session::command "drawState"). */
@@ -310,7 +310,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         // chart.json is the active chart: the others, and what this one looks like among them, are the grid's.
         if (cells.size > 1) saveGrid()
         cmd("studies")?.let { studyInfo = org.json.JSONArray(it) }
-        cmd("averages")?.let { averages = org.json.JSONArray(it) }
+        averages++
         cmd("builtins")?.let { builtins = org.json.JSONArray(it) }
         cmd("drawState")?.let { drawState = JSONObject(it) }
         cmd("compares")?.let { compares = JSONObject(it) }

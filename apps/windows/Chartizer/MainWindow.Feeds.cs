@@ -46,7 +46,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(feedButton, W("feedAbout"));
         feedButton.Click += async (_, _) => await ShowFeedMenu();
         // Bottom left of the chart, above the time axis and right of the drawing strip (the scale capsule is bottom right).
-        // The red mark once a broker's reconnect prompt was closed (InitDataSources' poll shows it): to Data sources.
+        // The red mark once a broker's reconnect prompt was closed (InitReconnectBar's poll shows it): to Data sources.
         sourceWarning.Click += (_, _) => _ = OpenDataSources();
         ToolTipService.SetToolTip(sourceWarning, W("reconnectHelp"));
         var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -116,10 +116,17 @@ public sealed partial class MainWindow
         sourceText.Text = label ?? "";
         sourceText.Visibility = menu ? Visibility.Collapsed : Visibility.Visible;
         if (menu) SetFeedText(label ?? W("dataSource"));
+        ShowSourceBadge();
+    }
+
+    /// <summary>The source pill shows with something in it; clicks go through it to the chart unless the warning or the
+    /// menu is there to take one.</summary>
+    private void ShowSourceBadge()
+    {
         if (sourceBadge == null) return;
-        sourceBadge.Visibility = string.IsNullOrEmpty(label) && !menu ? Visibility.Collapsed : Visibility.Visible;
-        // Clicks go through to the chart unless the warning or the menu is there to take one.
-        sourceBadge.IsHitTestVisible = menu || sourceWarning.Visibility == Visibility.Visible;
+        var takesClicks = feedButton.Visibility == Visibility.Visible || sourceWarning.Visibility == Visibility.Visible;
+        sourceBadge.Visibility = sourceText.Text.Length > 0 || takesClicks ? Visibility.Visible : Visibility.Collapsed;
+        sourceBadge.IsHitTestVisible = takesClicks;
     }
 
     /// <summary>New quotes from the stream: the source label again (the quote's source and session), at most once a
@@ -142,13 +149,16 @@ public sealed partial class MainWindow
         fly.ShowAt(feedButton);
     }
 
-    /// <summary>Runs an item of the source menu (the core's feedPick): saves the pick and loads the chart again, or adds the row.</summary>
+    /// <summary>Runs an item of the source menu (the core's feedPick): saves the pick and loads
+    /// every chart of the symbol again, or adds the row.</summary>
     private void PickSource(string symbol, string id)
     {
         var r = Call(new { fn = "swift.feedPick", prefs = PrefsText(), symbol, id });
         if (r?["listEdit"] is JsonObject edit) Edit((JsonObject)edit.DeepClone());
         if (r?["prefs"] is not JsonObject prefs) return;
         WriteKeys(prefs);
-        Load(null, null);
+        foreach (var w in OpenWindows)
+            for (var i = 0; i < w.cells.Count; i++)
+                if (Native.Symbol(w.cells[i]) == symbol) w.LoadCell(i);
     }
 }

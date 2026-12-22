@@ -307,6 +307,7 @@ const TABLE: &[(&str, &str)] = &[
     ("badAnswer", "Unexpected response"),
     ("syncIsOff", "Sync is off (set_sync_enabled)"),
     ("noWindowToOpenFrom", "No window to open from"),
+    ("lastWindow", "The last window stays open"),
     ("windowNotOpen", "That window isn't open"),
     ("noChartForCard", "No chart to show the card on: open a chart with earnings or dividends"),
     ("dialogOpen", "Another dialog is open: open_panel none closes it"),

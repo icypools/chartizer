@@ -26,6 +26,15 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlists(string json, string seed);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_watchlist_apply(string json, string op);
 
+    [LibraryImport(Lib)] private static unsafe partial void cz_set_text_measure(delegate* unmanaged[Cdecl]<byte*, nuint, double, int, int, double*, void> measure);
+
+    /// <summary>The core places labels by the size their text has here (ChartPainter.Measure), from any thread. Once, at start.</summary>
+    internal static unsafe void SetTextMeasure() => cz_set_text_measure(&Measure);
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(System.Runtime.CompilerServices.CallConvCdecl) })]
+    private static unsafe void Measure(byte* text, nuint length, double size, int weight, int face, double* into) =>
+        (into[0], into[1]) = ChartPainter.Measure(System.Text.Encoding.UTF8.GetString(text, (int)length), (float)size, weight >= 2, face == 2);
+
     private static string? Take(IntPtr p)
     {
         if (p == IntPtr.Zero) return null;
@@ -35,8 +44,8 @@ internal static partial class Native
     }
 
     /// <summary>What one step of a load did. Stale: the chart moved on meanwhile (or there was nothing to do) and nothing
-    /// changed. More: a later part to run <see cref="More"/> for.</summary>
-    internal record struct Loaded(bool Stale, string? Error, JsonNode? More);
+    /// changed. More: a later part to run <see cref="More"/> for. Bars: it brought bars, or in Error why not.</summary>
+    internal record struct Loaded(bool Stale, string? Error, JsonNode? More, bool Bars = false);
 
     /// <summary>Loads a chart in the core's three steps (load.rs): its lock <paramref name="gate"/> is held only to ask what
     /// to fetch and to take it, never while the network answers. <paramref name="only"/>: "compares" or "extras", the ones
@@ -57,7 +66,7 @@ internal static partial class Native
         var got = JsonNode.Parse(Call(new JsonObject { ["fn"] = "loadFetch", [key] = what.DeepClone() }.ToJsonString()));
         JsonNode? taken;
         lock (gate) taken = JsonNode.Parse(Command(h, new JsonObject { ["cmd"] = "loadTake", ["ticket"] = got?["ticket"]?.DeepClone() }.ToJsonString()));
-        return new((bool?)taken?["stale"] == true, (string?)taken?["error"], taken?["more"]);
+        return new((bool?)taken?["stale"] == true, (string?)taken?["error"], taken?["more"], taken is JsonObject o && o.ContainsKey("error"));
     }
 
     /// <summary>A JSON command for the chart (Session::command in the core); returns its JSON answer.</summary>

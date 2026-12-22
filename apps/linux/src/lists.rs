@@ -6,6 +6,7 @@
 //! symbols live (venue websockets for crypto, polling for the rest, faster while the window is in front); a 250 ms
 //! timer reads it, updates each row's price and change in place, and flashes the price that ticked (a rounded patch behind it,
 //! tinted green or red, then half as much, then fading out: the Mac's tickFlash) unless Settings > "Flash Price Changes" is off.
+//! The header's price does the same.
 //! Debug hooks: CHARTIZER_FLASH=SYMBOL (keeps that row lit for screenshots), CHARTIZER_LIST_SYMBOLS=A,B,C (the current
 //! list shows these symbols, not saved).
 
@@ -32,11 +33,87 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) {
     }
 }
 
+/// Every tab's list again: a change they all show (a flag, a collapsed section).
+pub fn fill_all() {
+    for (s, u) in crate::windows::all() {
+        fill_list(&s, &u);
+    }
+}
+
+// MARK: - Width
+
+thread_local! {
+    /// The width the list was dragged to (chart.json `watchlistWidth`, on this device only), or None as shipped.
+    static WIDTH: Cell<Option<f64>> = {
+        let file = crate::user_read(crate::config_dir().join("chart.json")).and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        Cell::new(chartizer_core::ui_state::saved_width(file.and_then(|v| v["watchlistWidth"].as_f64())))
+    };
+}
+
+/// The list as wide as saved, within what the window leaves the chart; a share of the window as shipped.
+pub fn fit_width(split: &adw::OverlaySplitView) {
+    let (min, max, share) = match WIDTH.get() {
+        Some(w) if split.width() > 0 => (MIN_WIDTH, w.clamp(MIN_WIDTH, widest(split)), 1.0),
+        Some(w) => (MIN_WIDTH, w, 1.0),
+        None => (280.0, 380.0, 0.26),
+    };
+    split.set_min_sidebar_width(min);
+    split.set_max_sidebar_width(max);
+    split.set_sidebar_width_fraction(share);
+}
+
+const MIN_WIDTH: f64 = 210.0;
+
+fn widest(split: &adw::OverlaySplitView) -> f64 {
+    (split.width() as f64 - 500.0).clamp(MIN_WIDTH, 700.0)
+}
+
+/// Saves the width (None: as shipped again) and gives it to every tab.
+pub fn save_width(w: Option<f64>) {
+    WIDTH.set(w);
+    let path = crate::config_dir().join("chart.json");
+    let old = crate::user_read(&path).unwrap_or_default();
+    crate::user_write(&path, chartizer_core::sync::overlay(&old, &json!({"watchlistWidth": w})));
+    for (_, u) in crate::windows::all() {
+        fit_width(&u.split);
+    }
+}
+
+/// The sidebar with a strip along its left edge to drag it wider or narrower.
+pub fn resizable(side: &impl IsA<gtk::Widget>) -> gtk::Overlay {
+    let strip = gtk::Box::builder().width_request(6).halign(gtk::Align::Start).build();
+    strip.set_cursor_from_name(Some("col-resize"));
+    let drag = gtk::GestureDrag::new();
+    // The width with the pointer `dx` from where the drag began (the strip moves along with the sidebar).
+    let width = |g: &gtk::GestureDrag, dx: f64| {
+        let strip = g.widget()?;
+        let split = strip.ancestor(adw::OverlaySplitView::static_type()).and_downcast::<adw::OverlaySplitView>()?;
+        let edge = strip.compute_point(&split, &gtk::graphene::Point::new(dx as f32, 0.0))?.x() as f64;
+        Some(((split.width() as f64 - edge).clamp(MIN_WIDTH, widest(&split)), split))
+    };
+    drag.connect_drag_update(move |g, dx, _| {
+        if let Some((w, split)) = width(g, dx) {
+            WIDTH.set(Some(w));
+            fit_width(&split);
+        }
+    });
+    drag.connect_drag_end(|_, dx, _| {
+        if dx != 0.0 {
+            save_width(WIDTH.get());
+        }
+    });
+    strip.add_controller(drag);
+    let over = gtk::Overlay::builder().child(side).build();
+    over.add_overlay(&strip);
+    over
+}
+
 /// The sidebar title: the current list's name, opening the list menu.
 pub fn rebuild_menu(state: &Shared, ui: &Rc<Ui>) {
     let st = state.borrow();
     let cur = st.lists.current();
     ui.list_button.set_label(&cur.name);
+    ui.add_button.set_tooltip_text(list_ui::view(&st.lists, &[], "linux")["add"]["label"].as_str());
     // The core's watchlists menu (list_ui.rs), the same items on every platform.
     let items = list_ui::menu(&st.lists, &json!({"menu": "lists", "choices": true}))["items"].clone();
     ui.list_button.set_menu_model(Some(&list_menu(ui, "list-pick", &items, &json!({}))));
@@ -64,7 +141,7 @@ pub fn list_menu(ui: &Rc<Ui>, pick: &str, items: &Value, about: &Value) -> gio::
 }
 
 /// Runs a watchlist menu's item: `{"id", "symbol"?, "section"?, "list"?, "confirm"?}` (list_ui.rs `run`).
-fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
+pub fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
     if v["confirm"].is_object() {
         let mut then = v.clone();
         then["confirm"] = Value::Null;
@@ -89,23 +166,46 @@ fn run_item(state: &Shared, ui: &Rc<Ui>, v: Value) {
         edit(state, ui, r["edit"].clone());
     }
     if r["flag"].is_object() {
-        crate::flags::edit(state, ui, r["flag"].clone());
+        crate::flags::edit(r["flag"].clone());
     }
     if let Some(s) = r["toggle"].as_str() {
-        toggle_collapsed(state, ui, s);
+        toggle_collapsed(state, s);
     }
     if let Some(s) = r["compare"].as_str() {
-        crate::compare::add(state, ui, s);
+        crate::compare::add_or_say(state, ui, s);
+    }
+    if let Some(why) = r["problem"].as_str() {
+        ui.toast.add_toast(crate::toast(why));
+    }
+    if r["done"] == true || r["open"].is_string() {
+        crate::search::close(ui);
     }
     if let Some(s) = r["show"].as_str().or(r["open"].as_str()) {
-        crate::search::close(ui);
         show_symbol(state, ui, s);
+    }
+    // "Open" goes to the chart: the panel over it closes.
+    if let Some(d) = ui.window.visible_dialog().filter(|_| r["open"].is_string()) {
+        d.close();
     }
     match r["panel"].as_str() {
         Some("search") => crate::toolbar::search(ui, Some("")),
         Some("portfolio") => crate::portfolios::open(state, ui),
-        Some("flagColors") => crate::flags::colors_dialog(state, ui),
+        Some("flagColors") => crate::flags::colors_dialog(ui),
         _ => {}
+    }
+}
+
+/// The row above or below the chart's symbol on the chart.
+pub fn step(state: &Shared, ui: &Rc<Ui>, back: bool) {
+    let to = {
+        let st = state.borrow();
+        list_ui::step(&st.lists, &collapsed(), &st.s.symbol, back)
+    };
+    if let Some(s) = to {
+        show_symbol(state, ui, &s);
+        if let Some(r) = ui.list.selected_row() {
+            r.grab_focus();
+        }
     }
 }
 
@@ -166,22 +266,15 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
         }
         b.add_controller(right);
         // Drag sideways onto another tab: the list moves to its place.
-        let drag = gtk::DragSource::builder().actions(gtk::gdk::DragAction::MOVE).build();
-        drag.connect_prepare(move |_, _, _| Some(gtk::gdk::ContentProvider::for_value(&(k as u32).to_value())));
-        b.add_controller(drag);
-        let drop = gtk::DropTarget::new(u32::static_type(), gtk::gdk::DragAction::MOVE);
         {
             let (state, ui) = (state.clone(), ui.clone());
-            drop.connect_drop(move |_, v, _, _| {
-                let Ok(from) = v.get::<u32>() else { return false };
-                let id = state.borrow().lists.watchlists.get(from as usize).map(|w| w.id.clone());
-                if let Some(id) = id.filter(|_| from as usize != k) {
+            movable(&b, "list", k, move |from, _| {
+                let id = state.borrow().lists.watchlists.get(from).map(|w| w.id.clone());
+                if let Some(id) = id {
                     edit(&state, &ui, json!({"op":"moveList","id":id,"by": k as i64 - from as i64}));
                 }
-                true
             });
         }
-        b.add_controller(drop);
         strip.append(&b);
         if on {
             // The shown list's tab scrolled into view.
@@ -195,8 +288,25 @@ pub fn rebuild_tabs(state: &Shared, ui: &Rc<Ui>) {
     }
 }
 
+/// Drags item `index` onto others of its `kind` ("list", "row"): `moved` gets the one dropped here and the drop's y.
+fn movable(on: &impl IsA<gtk::Widget>, kind: &'static str, index: usize, moved: impl Fn(usize, f64) + 'static) {
+    let drag = gtk::DragSource::builder().actions(gtk::gdk::DragAction::MOVE).build();
+    drag.connect_prepare(move |_, _, _| Some(gtk::gdk::ContentProvider::for_value(&format!("{kind}:{index}").to_value())));
+    on.add_controller(drag);
+    let drop = gtk::DropTarget::new(String::static_type(), gtk::gdk::DragAction::MOVE);
+    drop.connect_drop(move |_, v, _, y| {
+        let from: Option<usize> = v.get::<String>().ok().and_then(|t| t.strip_prefix(kind)?.strip_prefix(':')?.parse().ok());
+        let Some(from) = from else { return false };
+        if from != index {
+            moved(from, y);
+        }
+        true
+    });
+    on.add_controller(drop);
+}
+
 /// A menu at (x, y) of `on`, let go when it closes.
-fn popup_menu(on: &impl IsA<gtk::Widget>, menu: &gio::Menu, x: f64, y: f64) {
+pub fn popup_menu(on: &impl IsA<gtk::Widget>, menu: &gio::Menu, x: f64, y: f64) {
     let pop = gtk::PopoverMenu::from_model(Some(menu));
     pop.set_parent(on);
     pop.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -206,6 +316,17 @@ fn popup_menu(on: &impl IsA<gtk::Widget>, menu: &gio::Menu, x: f64, y: f64) {
         glib::idle_add_local_once(move || p.unparent());
     });
     pop.popup();
+}
+
+/// Runs `open` with the widget and the point of a right click on it, or of a long press.
+pub fn menu_on(on: &impl IsA<gtk::Widget>, open: impl Fn(&gtk::Widget, f64, f64) + Clone + 'static) {
+    let right = gtk::GestureClick::builder().button(3).build();
+    let o = open.clone();
+    right.connect_pressed(move |g, _, x, y| if let Some(w) = g.widget() { o(&w, x, y) });
+    on.add_controller(right);
+    let long = gtk::GestureLongPress::new();
+    long.connect_pressed(move |g, x, y| if let Some(w) = g.widget() { open(&w, x, y) });
+    on.add_controller(long);
 }
 
 // MARK: - Collapsed sections
@@ -235,18 +356,18 @@ pub fn collapse_key(state: &Shared, section: &str) -> String {
 }
 
 /// Collapses or expands a section of the shown list (saved in prefs.json).
-pub fn toggle_collapsed(state: &Shared, ui: &Rc<Ui>, section: &str) {
+pub fn toggle_collapsed(state: &Shared, section: &str) {
     let k = collapse_key(state, section);
     if HOOK_COLLAPSED.with(|h| h.borrow_mut().remove(&k)) {
-        fill_list(state, ui);
-        stream_set(state, ui);
+        fill_all();
+        stream_all();
         return;
     }
     let cur = watchlist::set_collapsed(&state.borrow().lists.current().id, section, None, &saved_collapsed());
     crate::prefs::write_keys(&json!({COLLAPSED_KEY: cur}));
-    fill_list(state, ui);
+    fill_all();
     // An expanded section's rows are asked for now; a collapsed one's stop.
-    stream_set(state, ui);
+    stream_all();
 }
 
 /// Debug hook: CHARTIZER_COLLAPSE=SEMIS,… collapses those sections of the shown list for this run.
@@ -314,7 +435,7 @@ fn row_menu(state: &Shared, ui: &Rc<Ui>, index: usize) -> gio::Menu {
 /// Asks a core menu item's "confirm" question ({title, message, button}); `then` runs on the destructive answer.
 pub fn ask_confirm(ui: &Rc<Ui>, confirm: &Value, then: impl Fn() + 'static) {
     let d = adw::AlertDialog::builder().heading(confirm["title"].as_str().unwrap_or("")).body(confirm["message"].as_str().unwrap_or("")).build();
-    d.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or("OK"))]);
+    d.add_responses(&[("cancel", crate::w("cancel")), ("ok", confirm["button"].as_str().unwrap_or(crate::w("ok")))]);
     d.set_response_appearance("ok", adw::ResponseAppearance::Destructive);
     d.set_close_response("cancel");
     d.connect_response(None, move |_, r| if r == "ok" { then() });
@@ -373,93 +494,80 @@ pub fn contract_menu(state: &Shared, ui: &Rc<Ui>, symbol: &str) -> Option<gio::M
     Some(core_menu(&items, &|it| Some(("win.chart-contract".into(), to(it)))))
 }
 
-pub fn open_row_menu(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: usize, x: f64, y: f64) {
+pub fn open_row_menu(state: &Shared, ui: &Rc<Ui>, row: &impl IsA<gtk::Widget>, index: usize, x: f64, y: f64) {
     popup_menu(row, &row_menu(state, ui, index), x, y);
 }
 
 /// Right-click / long-press menu and drag-to-reorder for one row.
 pub fn decorate_row(state: &Shared, ui: &Rc<Ui>, row: &gtk::ListBoxRow, index: usize) {
-    let open = {
-        let (state, ui, row2) = (state.clone(), ui.clone(), row.clone());
-        move |x: f64, y: f64| open_row_menu(&state, &ui, &row2, index, x, y)
-    };
-    let right = gtk::GestureClick::builder().button(3).build();
     {
-        let open = open.clone();
-        right.connect_pressed(move |_, _, x, y| open(x, y));
+        let (state, ui) = (state.clone(), ui.clone());
+        menu_on(row, move |row, x, y| open_row_menu(&state, &ui, row, index, x, y));
     }
-    row.add_controller(right);
-    let long = gtk::GestureLongPress::new();
-    long.connect_pressed(move |_, x, y| open(x, y));
-    row.add_controller(long);
     // The Portfolios list follows the saved portfolios: its rows have a menu (Edit Portfolio…) but don't move.
     if state.borrow().lists.current().is_portfolios() {
         return;
     }
+    let (state, ui, row2) = (state.clone(), ui.clone(), row.clone());
+    movable(row, "row", index, move |from, y| {
+        let below = y > row2.height() as f64 / 2.0;
+        edit(&state, &ui, json!({"op":"move","from":from,"to":index + below as usize}));
+    });
+}
 
-    let drag = gtk::DragSource::builder().actions(gtk::gdk::DragAction::MOVE).build();
-    drag.connect_prepare(move |_, _, _| Some(gtk::gdk::ContentProvider::for_value(&(index as u32).to_value())));
-    row.add_controller(drag);
-    let drop = gtk::DropTarget::new(u32::static_type(), gtk::gdk::DragAction::MOVE);
-    {
-        let (state, ui, row2) = (state.clone(), ui.clone(), row.clone());
-        drop.connect_drop(move |_, v, _, y| {
-            let Ok(from) = v.get::<u32>() else { return false };
-            let below = y > row2.height() as f64 / 2.0;
-            let to = index + below as usize;
-            if from as usize != index {
-                edit(&state, &ui, json!({"op":"move","from":from,"to":to}));
-            }
-            true
-        });
-    }
-    row.add_controller(drop);
+/// The + button: what the core gives it for the shown list, a symbol to add (the popover) or a new portfolio.
+pub fn install_add(state: &Shared, ui: &Rc<Ui>) {
+    let pop = add_popover(state, ui);
+    pop.set_parent(&ui.add_button);
+    let (state, ui2) = (state.clone(), ui.clone());
+    ui.add_button.connect_clicked(move |_| {
+        let id = list_ui::view(&state.borrow().lists, &[], "linux")["add"]["id"].take();
+        if id == "addSymbol" {
+            pop.popup();
+        } else {
+            run_item(&state, &ui2, json!({"id": id}));
+        }
+    });
 }
 
 /// The + button's popover: a symbol field and, when the list has sections, where to put it.
-pub fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
+fn add_popover(state: &Shared, ui: &Rc<Ui>) -> gtk::Popover {
     let pop = gtk::Popover::new();
     let vb = gtk::Box::new(gtk::Orientation::Vertical, 8);
     vb.set_margin_top(10);
     vb.set_margin_bottom(10);
     vb.set_margin_start(10);
     vb.set_margin_end(10);
-    let entry = gtk::Entry::builder().placeholder_text(crate::w("symbolOrFormula")).width_chars(20).build();
+    let field = crate::panel_symbol::entry(crate::w("symbolOrFormula"));
     let sections = gtk::DropDown::from_strings(&[]);
     let add = gtk::Button::builder().label(crate::w("add")).css_classes(["suggested-action"]).build();
     vb.append(&gtk::Label::builder().label(crate::w("addToWatchlist")).xalign(0.0).css_classes(["heading"]).build());
-    vb.append(&entry);
+    vb.append(&field);
     vb.append(&sections);
     vb.append(&add);
     pop.set_child(Some(&vb));
     {
         let (state, sections) = (state.clone(), sections.clone());
         pop.connect_show(move |_| {
-            let v = list_ui::view(&state.borrow().lists, &[], false);
+            let v = list_ui::view(&state.borrow().lists, &[], "linux");
             let labels: Vec<&str> = v["places"].as_array().into_iter().flatten().filter_map(|p| p["label"].as_str()).collect();
             sections.set_model(Some(&gtk::StringList::new(&labels)));
             sections.set_selected(0);
             sections.set_visible(labels.len() > 1);
         });
     }
-    let go = {
-        let (state, ui, entry, sections, pop) = (state.clone(), ui.clone(), entry.clone(), sections.clone(), pop.clone());
-        move || {
-            let sym = entry.text().to_string();
-            if sym.trim().is_empty() {
-                return;
-            }
-            let sec = list_ui::view(&state.borrow().lists, &[], false)["places"][sections.selected() as usize]["section"].clone();
-            edit(&state, &ui, json!({"op":"add","symbol":sym,"section":sec}));
+    let (matches, _) = {
+        let (state2, ui, entry, sections, pop) = (state.clone(), ui.clone(), field.clone(), sections.clone(), pop.clone());
+        let pick = move |sym: String| {
+            let sec = list_ui::view(&state2.borrow().lists, &[], "linux")["places"][sections.selected() as usize]["section"].clone();
+            edit(&state2, &ui, json!({"op":"add","symbol":sym,"section":sec}));
             entry.set_text("");
             pop.popdown();
-        }
+        };
+        crate::panel_symbol::suggest(state, &field, None, pick, |_| ())
     };
-    {
-        let go = go.clone();
-        entry.connect_activate(move |_| go());
-    }
-    add.connect_clicked(move |_| go());
+    vb.insert_child_after(&matches, Some(&field));
+    add.connect_clicked(move |_| field.emit_by_name::<()>("activate", &[]));
     pop
 }
 
@@ -511,18 +619,26 @@ pub fn show_missing(sym: &str, price: &gtk::Label, ext: &gtk::Label) {
     ext.set_visible(true);
 }
 
-/// The "D" (delayed, orange) / "EOD" (end of day, dim) badge after each ticker, with its tooltip (FeedDelay.swift's
-/// DelayBadge; the core's feed delays in symbolNames).
-pub fn delay_badges(symbols: &[String]) -> HashMap<String, (String, Option<String>, String)> {
-    let r = chartizer_ffi::call(&json!({"fn":"symbolNames","symbols":symbols,"futuresNames":true}));
-    let mut out = HashMap::new();
-    for (sym, e) in r.as_object().into_iter().flatten() {
-        let d = &e["delay"];
-        if let Some(b) = d["badge"].as_str() {
-            out.insert(sym.clone(), (b.to_string(), d["color"].as_str().map(String::from), d["tooltip"].as_str().unwrap_or("").to_string()));
-        }
-    }
-    out
+/// What the core says of each symbol's feed: `[symbol]["delay"]` is a badge for `set_badge`.
+pub fn feed_delays(symbols: &[String]) -> Value {
+    chartizer_ffi::call(&json!({"fn":"symbolNames","symbols":symbols,"futuresNames":true}))
+}
+
+/// Shows a feed's delay after a ticker: "D" (delayed, orange) or "EOD" (end of day, dim) with its tooltip; null hides it.
+pub fn set_badge(l: &gtk::Label, delay: &Value) {
+    let text = delay["badge"].as_str();
+    l.set_visible(text.is_some());
+    let color = delay["color"].as_str();
+    l.set_markup(&format!("<span size='x-small' weight='bold'{}>{}</span>", color.map(|c| format!(" foreground='{c}'")).unwrap_or_default(), text.unwrap_or("")));
+    l.set_tooltip_text(delay["tooltip"].as_str());
+    if color.is_none() { l.add_css_class("dim-label") } else { l.remove_css_class("dim-label") }
+}
+
+/// A new label for a ticker's badge.
+pub fn badge(delay: &Value) -> gtk::Label {
+    let l = gtk::Label::builder().valign(gtk::Align::Start).build();
+    set_badge(&l, delay);
+    l
 }
 
 thread_local! {
@@ -628,10 +744,10 @@ fn install_css(style: &Value) {
     let ms = style["stepMs"].as_u64().unwrap_or(180);
     let css = format!(
         ".tick-price {{ padding: 1px 6px; margin: 0 -6px; border-radius: 7px; transition: background-color {ms}ms ease-out; }}
-row.flash-up-1 .tick-price {{ background-color: alpha({up}, {strength}); transition: none; }}
-row.flash-up-2 .tick-price {{ background-color: alpha({up}, {half}); }}
-row.flash-down-1 .tick-price {{ background-color: alpha({down}, {strength}); transition: none; }}
-row.flash-down-2 .tick-price {{ background-color: alpha({down}, {half}); }}"
+.tick-price.flash-up-1 {{ background-color: alpha({up}, {strength}); transition: none; }}
+.tick-price.flash-up-2 {{ background-color: alpha({up}, {half}); }}
+.tick-price.flash-down-1 {{ background-color: alpha({down}, {strength}); transition: none; }}
+.tick-price.flash-down-2 {{ background-color: alpha({down}, {half}); }}"
     );
     let provider = gtk::CssProvider::new();
     provider.load_from_string(&css);
@@ -654,8 +770,9 @@ pub fn stream_set(state: &Shared, ui: &Rc<Ui>) {
         let st = state.borrow();
         let id = st.lists.current().id.clone();
         let collapsed: Vec<String> = collapsed().into_iter().filter_map(|k| k.strip_prefix(&format!("{id}|")).map(str::to_string)).collect();
+        // (The active chart's place in the grid holds a stand-in.)
         let mut charts = vec![st.s.symbol.clone()];
-        for c in &st.grid.cells {
+        for (_, c) in st.grid.cells.iter().enumerate().filter(|(i, _)| *i != st.grid.active) {
             if !charts.contains(&c.symbol) {
                 charts.push(c.symbol.clone());
             }
@@ -665,11 +782,18 @@ pub fn stream_set(state: &Shared, ui: &Rc<Ui>) {
     let demo = env("CHARTIZER_DEMO").is_some();
     let flash = state.borrow().s.prefs.flash_ticks;
     LAST_FLASH.with(|f| f.set(Some(flash)));
-    // A minimised (suspended) or hidden window asks for nothing and streams nothing until it shows again.
-    let visible = !ui.window.is_suspended();
-    chartizer_ffi::call(&json!({"fn":"streamSet","symbols":syms,"collapsed":collapsed,"charts":charts,"active":ui.window.is_active(),"visible":visible,"demo":demo,"flash":flash}));
+    // A minimised (suspended) window or a tab behind another asks for nothing until it shows again.
+    let visible = !ui.window.is_suspended() && crate::windows::is_shown(ui);
+    chartizer_ffi::call(&json!({"fn":"streamSet","window":crate::windows::key(state).to_string(),"symbols":syms,"collapsed":collapsed,"charts":charts,"active":ui.window.is_active(),"visible":visible,"demo":demo,"flash":flash}));
     if demo {
         seed_demo(&list_symbols(state));
+    }
+}
+
+/// `stream_set` for every tab: a change they all show.
+fn stream_all() {
+    for (s, u) in crate::windows::all() {
+        stream_set(&s, &u);
     }
 }
 
@@ -707,12 +831,12 @@ fn seed_demo(syms: &[String]) {
 pub fn start_stream(state: &Shared, ui: &Rc<Ui>) {
     stream_set(state, ui);
     {
-        let (state, ui) = (state.clone(), ui.clone());
+        let state = state.clone();
         glib::spawn_future_local(async move {
             loop {
                 // Not counted by ci::blocking: it waits for as long as nothing changes.
                 let Ok(r) = gio::spawn_blocking(|| chartizer_ffi::call(&json!({"fn":"streamWait","ms":60_000}))).await else { break };
-                apply(&state, &ui, &r);
+                apply(&state, &r);
             }
         });
     }
@@ -728,7 +852,7 @@ pub fn start_stream(state: &Shared, ui: &Rc<Ui>) {
 }
 
 /// One answer of the stream: new quotes into the rows, then the flashes.
-fn apply(state: &Shared, ui: &Rc<Ui>, r: &Value) {
+fn apply(state: &Shared, r: &Value) {
     let quoted: Vec<String> = r["quotes"].as_object().map(|q| q.keys().cloned().collect()).unwrap_or_default();
     crate::feeds::source_label_quoted(&quoted);
     let mut changed = vec![];
@@ -760,11 +884,14 @@ fn apply(state: &Shared, ui: &Rc<Ui>, r: &Value) {
         }
     }
     if !changed.is_empty() {
-        update_rows(state, ui, &changed);
+        update_rows(state, &changed);
         // The other windows keep the same quotes (the rows themselves are shared by symbol).
         let qs: Vec<(String, Quote)> = { let st = state.borrow(); changed.iter().filter_map(|s| st.quotes.get(s).map(|q| (s.clone(), q.clone()))).collect() };
         for (o, _) in crate::windows::others(state) {
             o.borrow_mut().quotes.extend(qs.iter().cloned());
+        }
+        for (s, u) in crate::windows::all() {
+            crate::toolbar::quote(&s, &u);
         }
     }
     // Rows the core says will have no quote, and why: shown in their place until a quote comes.
@@ -792,7 +919,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, r: &Value) {
 }
 
 /// Puts the latest quote (and name, which the quote may have brought) into each row of these symbols.
-fn update_rows(state: &Shared, _ui: &Rc<Ui>, syms: &[String]) {
+fn update_rows(state: &Shared, syms: &[String]) {
     let dark = state.borrow().s.chart.theme.dark;
     for sym in syms {
         let Some(q) = state.borrow().quotes.get(sym).cloned() else { continue };
@@ -807,7 +934,6 @@ fn update_rows(state: &Shared, _ui: &Rc<Ui>, syms: &[String]) {
             }
         });
     }
-    crate::toolbar::quote(state, _ui);
 }
 
 /// The flash: full tint for a step, half for a step, then a fade back (the CSS transition).
@@ -838,17 +964,18 @@ fn flash(sym: &str, up: bool, step_ms: u64) {
     });
 }
 
+/// The step's tint behind the symbol's prices: its rows' and the header's.
 fn set_level(sym: &str, class: Option<String>) {
-    ROWS.with(|r| {
-        for w in r.borrow().get(sym).into_iter().flatten() {
-            for c in FLASH_CLASSES {
-                w.row.remove_css_class(c);
-            }
-            if let Some(c) = &class {
-                w.row.add_css_class(c);
-            }
+    let mut prices: Vec<gtk::Label> = ROWS.with(|r| r.borrow().get(sym).into_iter().flatten().map(|w| w.price.clone()).collect());
+    prices.extend(crate::windows::all().into_iter().filter(|(s, _)| s.borrow().s.symbol == sym).map(|(_, u)| u.bar.price.clone()));
+    for p in prices {
+        for c in FLASH_CLASSES {
+            p.remove_css_class(c);
         }
-    });
+        if let Some(c) = &class {
+            p.add_css_class(c);
+        }
+    }
 }
 
 /// Debug hook CHARTIZER_LIST_SYMBOLS=A,B,C: the current list shows these (in memory only).

@@ -1,12 +1,12 @@
 //! The header bar's pieces that follow the Mac's toolbar (DetailView in App.swift): the chart's symbol with its logo
 //! (a click turns it into the search field), the panel buttons (Financials, Options, Portfolio, Screener, and Curve
 //! for a future), the watchlist toggle, and the quote with reload at the right. A narrow window gives up room in
-//! steps (`fit`, the Mac's `fit` levels): the panels' labels become icons, then Indicators' and Layout's, and the quote
+//! steps (`fit`, the Mac's `fit` levels): the quote's extended hours go, the panels' labels become icons, then Indicators' and Layout's, and the quote
 //! shortens, then the starred timeframes fold into their picker, then the panel buttons leave one by one from the end
 //! (Curve first), as GNOME apps move what doesn't fit into the main menu, which lists every panel, and last the chart
 //! type picker (Style has it too). What still doesn't fit scrolls sideways.
 
-use crate::{lists, load, logos, Shared, Ui};
+use crate::{lists, logos, Shared, Ui};
 use adw::prelude::*;
 use chartizer_core::symbols::display;
 use gtk::glib;
@@ -40,7 +40,15 @@ pub struct Toolbar {
     badge: gtk::Label,
     /// A future's other contracts (front, next, third month and the dated ones); hidden for anything else.
     pub contract: gtk::MenuButton,
-    pub quote: gtk::Label,
+    /// The last price (it alone flashes on a tick), then its change and the extended hours'.
+    pub quote: gtk::Box,
+    pub price: gtk::Label,
+    change: gtk::Label,
+    /// Whether the extended hours' price has room, and whether the quote has one.
+    ext_fits: Cell<bool>,
+    has_ext: Cell<bool>,
+    /// How many charts the window has, on the grid button (from two).
+    pub charts: gtk::Label,
     pub reload: gtk::Button,
     pub watch: gtk::ToggleButton,
     pub panels: gtk::Box,
@@ -206,10 +214,14 @@ impl Toolbar {
             panels.append(&b);
             panel_buttons.push(b);
         }
-        let quote = gtk::Label::builder().use_markup(true).css_classes(["numeric", "bar-quote"]).build();
+        let quote = gtk::Box::builder().spacing(8).css_classes(["numeric", "bar-quote"]).visible(false).build();
+        let price = gtk::Label::builder().css_classes(["heading", "tick-price"]).valign(gtk::Align::Center).build();
+        let change = gtk::Label::builder().use_markup(true).build();
+        quote.append(&price);
+        quote.append(&change);
         let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(crate::w("reloadHelp")).build();
         let watch = gtk::ToggleButton::builder().icon_name("sidebar-show-right-symbolic").tooltip_text(crate::w("showHideWatchlist")).active(true).build();
-        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
+        Toolbar { start: gtk::Box::new(gtk::Orientation::Horizontal, 4), stack, logo, name, badge, contract, quote, price, change, ext_fits: Cell::new(true), has_ext: Cell::new(false), charts: gtk::Label::builder().visible(false).build(), reload, watch, panels, panel_buttons, has_curve: Cell::new(false), labels, level: Cell::new(0), width: Cell::new(0), queued: Cell::new(false), shown: RefCell::default() }
     }
 
     /// A button's label that goes at `level` (Indicators, Layout).
@@ -244,20 +256,16 @@ pub fn search_done(ui: &Ui) {
 pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     let symbol = state.borrow().s.symbol.clone();
     let bar = &ui.bar;
+    let charts = state.borrow().grid.preset.count();
+    bar.charts.set_label(&charts.to_string());
+    bar.charts.set_visible(charts > 1);
     if *bar.shown.borrow() != symbol {
         while let Some(c) = bar.logo.first_child() {
             bar.logo.remove(&c);
         }
         bar.logo.append(&logos::widget(&symbol, 18));
         bar.name.set_label(&display(&symbol));
-        match lists::delay_badges(std::slice::from_ref(&symbol)).get(&symbol) {
-            Some((b, color, tip)) => {
-                bar.badge.set_markup(&format!("<span size='x-small' weight='bold'{}>{b}</span>", color.as_ref().map(|c| format!(" foreground='{c}'")).unwrap_or_default()));
-                bar.badge.set_tooltip_text(Some(tip));
-                bar.badge.set_visible(true);
-            }
-            None => bar.badge.set_visible(false),
-        }
+        lists::set_badge(&bar.badge, &lists::feed_delays(std::slice::from_ref(&symbol))[symbol.as_str()]["delay"]);
         // A future: its contract menu beside the symbol, the chart's own contract marked.
         let contracts = lists::contract_menu(state, ui, &symbol);
         bar.contract.set_visible(contracts.is_some());
@@ -282,29 +290,28 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
     quote(state, ui);
 }
 
-/// The quote at the bar's right: the last price, the day's change and percent in the up / down color.
+/// The quote at the bar's right: the last price, the day's change and percent in the up / down color, and the pre /
+/// post-market or overnight price with its own change where there is room.
 pub fn quote(state: &Shared, ui: &Rc<Ui>) {
-    let st = state.borrow();
-    let text = match st.quotes.get(&st.s.symbol) {
-        Some(q) => {
-            let t = crate::lists::quote_text(&st.s.symbol, q);
-            let c = crate::lists::move_color(t["dir"].as_i64().unwrap_or(0), st.s.chart.theme.dark);
-            let s = |k: &str| t[k].as_str().unwrap_or("").to_string();
-            let change = match ui.bar.level.get() {
-                0..=1 => s("move"),
-                _ => s("change"),
-            };
-            format!("<b>{}</b>  <span foreground=\"{c}\">{change}</span>", s("price"))
-        }
-        None => String::new(),
+    let bar = &ui.bar;
+    let shown = {
+        let st = state.borrow();
+        st.quotes.get(&st.s.symbol).map(|q| (lists::quote_text(&st.s.symbol, q), st.s.chart.theme.dark))
     };
-    drop(st);
-    let had = ui.bar.quote.is_visible();
-    ui.bar.quote.set_visible(!text.is_empty());
-    if ui.bar.quote.label() != text {
-        ui.bar.quote.set_markup(&text);
+    let had = (bar.quote.is_visible(), bar.has_ext.get());
+    bar.quote.set_visible(shown.is_some());
+    if let Some((t, dark)) = shown {
+        let s = |k: &str| t[k].as_str().unwrap_or("");
+        let colored = |text: &str, dir: &str| format!("<span foreground=\"{}\">{text}</span>", lists::move_color(t[dir].as_i64().unwrap_or(0), dark));
+        let mut change = colored(s(if bar.level.get() <= 1 { "move" } else { "change" }), "dir");
+        bar.has_ext.set(t["ext"].is_string());
+        if bar.has_ext.get() && bar.ext_fits.get() {
+            change += &format!("  <small>{} {}</small>", s("ext"), colored(s("extChange"), "extDir"));
+        }
+        bar.price.set_label(s("price"));
+        bar.change.set_markup(&change);
     }
-    if had != ui.bar.quote.is_visible() {
+    if had != (bar.quote.is_visible(), bar.has_ext.get()) {
         refit(ui);
     }
 }
@@ -313,7 +320,7 @@ pub fn quote(state: &Shared, ui: &Rc<Ui>) {
 pub fn install(state: &Shared, ui: &Rc<Ui>, ruler: &gtk::DrawingArea) {
     {
         let (state, ui) = (state.clone(), ui.clone());
-        ui.clone().bar.reload.connect_clicked(move |_| load(&state, &ui));
+        ui.clone().bar.reload.connect_clicked(move |_| crate::reload(&state, &ui));
     }
     {
         let (state, ui2) = (state.clone(), ui.clone());
@@ -352,6 +359,7 @@ pub fn refit(ui: &Rc<Ui>) {
     let ui = ui.clone();
     glib::idle_add_local_once(move || {
         ui.bar.queued.set(false);
+        lists::fit_width(&ui.split);
         fit(&ui);
     });
 }
@@ -376,6 +384,7 @@ fn fit(ui: &Rc<Ui>) {
         nat(ui.bar.start.upcast_ref()) + end <= width
     };
     let mut level = 0;
+    ui.bar.ext_fits.set(true);
     loop {
         apply(ui, level);
         if let Some(state) = &state {
@@ -384,7 +393,10 @@ fn fit(ui: &Rc<Ui>) {
         if level == MAX_LEVEL || fits() {
             break;
         }
-        level += 1;
+        // The extended hours' price goes before any label.
+        if !ui.bar.ext_fits.replace(false) {
+            level += 1;
+        }
     }
     // Folded timeframes: as many starred ones back as the room left takes (never in place of a panel button).
     if (3..=FOLDED).contains(&level) && fits() {

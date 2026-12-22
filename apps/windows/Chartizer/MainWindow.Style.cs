@@ -14,16 +14,21 @@ public sealed partial class MainWindow
 
     private void StyleButton_Click(object sender, RoutedEventArgs e) => _ = OpenChartStyle();
 
-    /// <summary>The type picker shows the active chart's type; dimmed, with why, while the chart is a line anyway.</summary>
+    /// <summary>The type picker shows the active chart's type; dimmed, with why beside it where there is room, while the
+    /// chart is a line anyway.</summary>
     private void SyncTypeBox()
     {
         var b = Cmd(new { cmd = "chartType" });
         var was = syncingHeader;
         syncingHeader = true;
-        TypeBox.SelectedIndex = Math.Max(0, typeIds.IndexOf("type:" + (string?)b?["type"]));
+        TypeBox.SelectedIndex = Math.Max(0, typeIds.IndexOf((string?)b?["type"] ?? ""));
         syncingHeader = was;
         ToolTipService.SetToolTip(TypeBox, (string?)b?["tip"]);
         TypeBox.Opacity = b?["note"] != null ? 0.45 : 1;
+        var note = (string?)b?["note"] ?? "";
+        if (note == TypeNote.Text) return;
+        TypeNote.Text = note;
+        QueueFit();
     }
 
     private async Task OpenChartStyle()
@@ -48,10 +53,12 @@ public sealed partial class MainWindow
         };
         await styleDialog.ShowAsync();
         styleDialog = null;
+        await RunPendingThemeEdit(OpenChartStyle);
     }
 
-    /// <summary>A row's change: the core (style_ui.rs `edit`) says what goes into the chart's style and what into the prefs.</summary>
-    private void EditStyle(string row, JsonNode? value)
+    /// <summary>A row's change: the core (style_ui.rs `edit`) says what goes into the chart's style and what into
+    /// the prefs. Answers the new value as its row shows it ("55%").</summary>
+    private string? EditStyle(string row, JsonNode? value)
     {
         var e = JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = "styleEdit", ["row"] = row, ["value"] = value }.ToJsonString()));
         if ((bool?)e?["reset"] == true || e?["style"] is JsonObject)
@@ -62,6 +69,7 @@ public sealed partial class MainWindow
             Canvas.Invalidate();
         }
         if (e?["prefs"] is JsonObject p) SetPref((JsonObject)p.DeepClone());
+        return (string?)e?["text"];
     }
 
     private StackPanel StylePanel(Action rebuild)
@@ -82,7 +90,12 @@ public sealed partial class MainWindow
     {
         var id = (string?)r["id"] ?? "";
         var label = (string?)r["label"] ?? "";
-        void Send(string row, JsonNode? v) { EditStyle(row, v); if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild()); }
+        string? Send(string row, JsonNode? v)
+        {
+            var text = EditStyle(row, v);
+            if ((bool?)r["redraw"] == true) DispatcherQueue.TryEnqueue(() => rebuild());
+            return text;
+        }
         TextBlock Text(string? t) => new() { Text = t ?? "", VerticalAlignment = VerticalAlignment.Center };
         TextBlock Caption(string? t) => new() { Text = t ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center };
         Button Swatch(JsonNode? c, bool enabled = true)
@@ -154,7 +167,7 @@ public sealed partial class MainWindow
                 percent.HorizontalAlignment = HorizontalAlignment.Right;
                 var s = new Slider { Minimum = (double?)r["min"] ?? 0, Maximum = (double?)r["max"] ?? 100, StepFrequency = 1, Value = (double?)r["value"] ?? 0, VerticalAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetName(s, label);
-                s.ValueChanged += (_, a) => { percent.Text = $"{a.NewValue:0}%"; Send(id, a.NewValue); };
+                s.ValueChanged += (_, a) => { percent.Text = Send(id, a.NewValue) ?? ""; };
                 Grid.SetColumn(s, 1); Grid.SetColumn(percent, 2);
                 g.Children.Add(Text(label)); g.Children.Add(s); g.Children.Add(percent);
                 panel.Children.Add(g);

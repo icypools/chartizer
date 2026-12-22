@@ -23,7 +23,10 @@ fn w(key: &str) -> String {
 
 struct Parts {
     title: adw::WindowTitle,
+    busy: gtk::Spinner,
     expiry: gtk::DropDown,
+    /// The columns' titles over the chain (they stay as it scrolls down, and move with it sideways).
+    head: gtk::ScrolledWindow,
     chain: gtk::ScrolledWindow,
     /// The strikes stepper, All Strikes and Columns above the chain.
     chain_bar: gtk::Box,
@@ -35,7 +38,10 @@ struct Parts {
     name: gtk::Label,
     add_leg: gtk::MenuButton,
     legs: gtk::ListBox,
+    /// The payoff chart and what goes with it (hidden without a price to work it out from).
+    results: gtk::Box,
     payoff: gtk::DrawingArea,
+    zoomed: gtk::Label,
     stats: gtk::Grid,
     days: gtk::Scale,
     days_label: gtk::Label,
@@ -104,6 +110,12 @@ impl Desk {
         if let Some(s) = r["chartSymbol"].as_str() {
             (self.on_symbol)(s);
         }
+        // Why it wasn't saved.
+        if let Some(why) = r["failed"].as_str() {
+            let d = adw::AlertDialog::builder().body(why).build();
+            d.add_responses(&[("ok", crate::w("ok"))]);
+            d.present(Some(&self.parts.stack));
+        }
     }
 
     /// `act` with the saved strategies as they are now.
@@ -130,6 +142,7 @@ impl Desk {
         let old = self.last.replace(r.clone());
         p.title.set_title(r["title"].as_str().unwrap_or(""));
         p.title.set_subtitle(r["subtitle"].as_str().unwrap_or(""));
+        p.busy.set_spinning(r["load"] == true || self.loading.get());
         let set = &r["settings"];
         p.strikes_label.set_text(set["strikesText"].as_str().unwrap_or(""));
         p.strikes_label.set_sensitive(set["allStrikes"] != true);
@@ -142,6 +155,7 @@ impl Desk {
             apply_chain(self, &r["chain"]);
         }
         p.chain_bar.set_visible(!r["table"].is_null());
+        p.head.set_visible(!r["table"].is_null());
         p.expiry.set_visible(!r["table"].is_null());
         if r["table"].is_null() && (old["note"] != r["note"] || !old["table"].is_null()) {
             p.chain.set_child(r["note"].as_str().map(|why| adw::StatusPage::builder().icon_name("dialog-information-symbolic").description(crate::esc(why)).css_classes(["compact"]).build()).as_ref());
@@ -150,7 +164,8 @@ impl Desk {
             apply_legs(self, r);
         }
         let pay = &r["payoff"];
-        p.stack.set_visible_child_name(if pay.is_null() { "empty" } else { "strategy" });
+        p.stack.set_visible_child_name(if r["empty"] == true { "empty" } else { "strategy" });
+        p.results.set_visible(!pay.is_null());
         if pay.is_null() {
             return;
         }
@@ -177,6 +192,7 @@ impl Desk {
                 p.stats.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
             }
         }
+        p.zoomed.set_visible(pay["zoomed"] == true);
         p.note.set_text(pay["note"].as_str().unwrap_or(""));
         p.payoff.queue_draw();
     }
@@ -300,6 +316,29 @@ fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
     dialog.present(Some(parent));
 }
 
+/// The strategy's width beside the chain (prefs.json), and its limits, as on the Mac.
+const STRATEGY_WIDTH: &str = "options.strategyWidth";
+const MIN_STRATEGY: f64 = 320.0;
+const MAX_STRATEGY: f64 = 760.0;
+
+/// Saves the strategy's width once the divider has been dragged.
+fn keep_strategy_width(paned: &gtk::Paned) {
+    let queued = Rc::new(Cell::new(false));
+    paned.connect_position_notify(move |p| {
+        // Not when a layout moves it.
+        let held = p.display().default_seat().and_then(|s| s.pointer()).is_some_and(|d| d.modifier_state().contains(gtk::gdk::ModifierType::BUTTON1_MASK));
+        if !held || queued.replace(true) {
+            return;
+        }
+        let (p, queued) = (p.clone(), queued.clone());
+        glib::timeout_add_local_once(std::time::Duration::from_millis(500), move || {
+            queued.set(false);
+            let width = ((p.width() - p.position()) as f64).clamp(MIN_STRATEGY, MAX_STRATEGY);
+            crate::prefs::write_keys(&json!({STRATEGY_WIDTH: width}));
+        });
+    });
+}
+
 pub fn open(state: &Shared, ui: &Rc<Ui>) {
     open_on(state, ui, false);
 }
@@ -322,6 +361,8 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     header.pack_start(&expiry);
     let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(w("reload")).build();
     header.pack_start(&reload);
+    let busy = gtk::Spinner::new();
+    header.pack_start(&busy);
     let add_leg = gtk::MenuButton::builder().label(w("addLeg")).tooltip_text(w("addLegHint")).build();
     header.pack_end(&add_leg);
     let presets = gtk::MenuButton::builder().label(w("strategies")).tooltip_text(w("strategiesHint")).build();
@@ -331,15 +372,16 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     let chain = gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).build();
     let chain_bar = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_top(8).margin_bottom(4).margin_start(8).margin_end(8).build();
     let strikes_label = gtk::Label::builder().css_classes(["caption", "numeric"]).build();
+    let head = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::External).vscrollbar_policy(gtk::PolicyType::Never).hadjustment(&chain.hadjustment()).build();
     let chain_side = gtk::Box::new(gtk::Orientation::Vertical, 0);
     chain_side.append(&chain_bar);
+    chain_side.append(&head);
     chain_side.append(&chain);
     let side = gtk::Box::new(gtk::Orientation::Vertical, 10);
     side.set_margin_top(12);
     side.set_margin_bottom(12);
     side.set_margin_start(12);
     side.set_margin_end(12);
-    side.set_width_request(460);
     let empty = adw::StatusPage::builder().icon_name("view-list-bullet-symbolic").title(w("strategy")).description(w("empty")).build();
     empty.add_css_class("compact");
     let strategy_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -358,13 +400,12 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     legs_head.append(&clear);
     strategy_box.append(&legs_head);
     strategy_box.append(&legs);
-    strategy_box.append(&payoff);
-    strategy_box.append(&days_label);
-    strategy_box.append(&days);
-    strategy_box.append(&iv_label);
-    strategy_box.append(&iv);
-    strategy_box.append(&stats);
-    strategy_box.append(&note);
+    let zoomed = gtk::Label::builder().label(w("zoomedHint")).xalign(0.0).css_classes(["caption", "dim-label"]).visible(false).build();
+    let results = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    for x in [payoff.upcast_ref::<gtk::Widget>(), zoomed.upcast_ref(), days_label.upcast_ref(), days.upcast_ref(), iv_label.upcast_ref(), iv.upcast_ref(), stats.upcast_ref(), note.upcast_ref()] {
+        results.append(x);
+    }
+    strategy_box.append(&results);
     let stack = gtk::Stack::new();
     stack.add_named(&empty, Some("empty"));
     stack.add_named(&strategy_box, Some("strategy"));
@@ -374,15 +415,21 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     // window), the strategy goes under the chain.
     let wide = win.content_width() >= 1100;
     let paned = if wide {
-        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - 470)
+        chain_side.set_width_request(420);
+        let width = crate::prefs::value(STRATEGY_WIDTH).as_f64().unwrap_or_default().clamp(MIN_STRATEGY, MAX_STRATEGY);
+        gtk::Paned::builder().orientation(gtk::Orientation::Horizontal).position(win.content_width() - width as i32)
     } else {
         gtk::Paned::builder().orientation(gtk::Orientation::Vertical).position(win.content_height() * 11 / 20)
     }
     .start_child(&chain_side)
     .end_child(&side_scroll)
     .resize_end_child(!wide)
+    .shrink_start_child(!wide)
     .shrink_end_child(!wide)
     .build();
+    if wide {
+        keep_strategy_width(&paned);
+    }
     tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
     win.set_child(Some(&tb));
     win.present(Some(&ui.window));
@@ -410,8 +457,8 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
     let d = Rc::new(Desk {
         id: id.clone(),
         parts: Parts {
-            title, expiry: expiry.clone(), chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), fewer: fewer.clone(), more: more.clone(), all: all.clone(),
-            name, add_leg, legs, payoff: payoff.clone(), stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, stack,
+            title, busy, expiry: expiry.clone(), head, chain, chain_bar: chain_bar.clone(), strikes_label: strikes_label.clone(), fewer: fewer.clone(), more: more.clone(), all: all.clone(),
+            name, add_leg, legs, results, payoff: payoff.clone(), zoomed, stats, days: days.clone(), days_label, iv: iv.clone(), iv_label, note, stack,
         },
         last: Default::default(),
         syncing: Default::default(),
@@ -504,6 +551,10 @@ fn open_on(state: &Shared, ui: &Rc<Ui>, builder: bool) {
         scale.connect_value_changed(move |s| d.act(op, json!({"v": s.value()})));
     }
     install_payoff(&d, &payoff);
+    {
+        let d = d.clone();
+        crate::on_dark_change(&win, move |dark| d.act("", json!({"dark": dark})));
+    }
     // Debug hooks: CHARTIZER_OPTIONS_PRESET=<name> builds that strategy; for CI's screenshots, once loaded,
     // CHARTIZER_OPTIONS_SAVE=<name> saves it and opens the Saved menu, CHARTIZER_OPTIONS_COLUMNS opens the columns and
     // CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
@@ -655,7 +706,8 @@ fn apply_chain(d: &Rc<Desk>, c: &Value) {
     if let Some(i) = c["expiries"].as_array().and_then(|a| a.iter().position(|e| e["selected"] == true)) {
         p.expiry.set_selected(i as u32);
     }
-    let (grid, money) = chain_grid(d, c);
+    let (head, grid, money) = chain_grid(d, c);
+    p.head.set_child(Some(&head));
     p.chain.set_child(Some(&grid));
     // Another expiry (or all strikes) opens at the money.
     let key = c["center"].to_string();
@@ -776,21 +828,30 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
     }
 }
 
-/// Calls | strike | puts, and the row at the money. A click on a bid sells one, on an ask buys one.
-fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
+/// Calls | strike | puts: the columns' titles, the rows (each column as wide in both), and the row at the money. A click
+/// on a bid sells one, on an ask buys one.
+fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Widget>) {
     let cols: Vec<&Value> = c["columns"].as_array().into_iter().flatten().collect();
     let n = cols.len() as i32;
-    let grid = gtk::Grid::builder().column_spacing(0).row_spacing(0).margin_start(8).margin_end(8).margin_top(4).margin_bottom(8).build();
+    let new_grid = || gtk::Grid::builder().halign(gtk::Align::Center).margin_start(8).margin_end(8).margin_top(4).margin_bottom(8).build();
+    let (top, grid) = (new_grid(), new_grid());
+    let widths: Vec<gtk::SizeGroup> = (0..2 * n + 1).map(|_| gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal)).collect();
     let (tint, accent) = (c["itmTint"].as_str().unwrap_or(""), c["accent"].as_str().unwrap_or(""));
-    let head = |t: &str| gtk::Label::builder().label(t).css_classes(["caption-heading", "dim-label"]).xalign(1.0).margin_start(10).margin_end(4).build();
-    grid.attach(&gtk::Label::builder().label(w("calls")).css_classes(["heading"]).build(), 0, 0, n, 1);
-    grid.attach(&gtk::Label::builder().label(w("puts")).css_classes(["heading"]).build(), n + 1, 0, n, 1);
+    let head = |t: &str, at: i32| {
+        let l = gtk::Label::builder().label(t).css_classes(["caption-heading", "dim-label"]).xalign(1.0).margin_start(10).margin_end(4).build();
+        widths[at as usize].add_widget(&l);
+        top.attach(&l, at, 1, 1, 1);
+    };
+    top.attach(&gtk::Label::builder().label(w("calls")).css_classes(["heading"]).build(), 0, 0, n, 1);
+    top.attach(&gtk::Label::builder().label(w("puts")).css_classes(["heading"]).build(), n + 1, 0, n, 1);
     for (i, x) in cols.iter().enumerate() {
         let t = x["title"].as_str().unwrap_or("");
-        grid.attach(&head(t), i as i32, 1, 1, 1);
-        grid.attach(&head(t), n + 1 + (n - 1 - i as i32), 1, 1, 1);
+        head(t, i as i32);
+        head(t, 2 * n - i as i32);
     }
-    grid.attach(&gtk::Label::builder().label(w("strike")).css_classes(["caption-heading"]).margin_start(14).margin_end(14).build(), n, 1, 1, 1);
+    let strikes = gtk::Label::builder().label(w("strike")).css_classes(["caption-heading"]).margin_start(14).margin_end(14).build();
+    widths[n as usize].add_widget(&strikes);
+    top.attach(&strikes, n, 1, 1, 1);
     let spot = c["spotIndex"].as_u64().unwrap_or(0) as usize;
     let rows = c["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
     let spot_line = |r: i32| {
@@ -801,7 +862,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
         grid.attach(&sep, 0, r, 2 * n + 1, 1);
     };
     let mut money = None;
-    let mut r = 2;
+    let mut r = 0;
     for (k, row) in rows.iter().enumerate() {
         if k == spot {
             spot_line(r);
@@ -833,12 +894,14 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
                     click.connect_pressed(move |_, _, _, _| d.act("quote", e.clone()));
                     l.add_controller(click);
                 }
+                widths[if side == "put" { 2 * n as usize - i } else { i }].add_widget(&l);
                 bx.append(&l);
             }
             grid.attach(&bx, at, r, n, 1);
         }
         let atm = row["atm"] == true;
         let strike = gtk::Label::builder().label(row["strikeText"].as_str().unwrap_or("")).css_classes(if atm { vec!["heading", "numeric", "accent"] } else { vec!["heading", "numeric"] }).margin_start(14).margin_end(14).build();
+        widths[n as usize].add_widget(&strike);
         grid.attach(&strike, n, r, 1, 1);
         if atm {
             money = Some(strike.upcast());
@@ -848,7 +911,7 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, Option<gtk::Widget>) {
     if spot >= rows.len() {
         spot_line(r);
     }
-    (grid, money)
+    (top, grid, money)
 }
 
 fn css(widget: &impl IsA<gtk::Widget>, text: &str) {

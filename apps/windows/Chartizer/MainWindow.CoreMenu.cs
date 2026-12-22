@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -16,6 +17,35 @@ public sealed partial class MainWindow
         AddCoreItems(m.Items, items, run);
         return m;
     }
+
+    /// <summary>Asks for a name beside <paramref name="at"/>, in an open dialog (another can't open over it).</summary>
+    private static void AskNameAt(FrameworkElement at, string name, Action<string> then)
+    {
+        var box = new TextBox { Text = name, Width = 240 };
+        var ok = new Button { Content = W("save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var fly = new Flyout { Content = new StackPanel { Spacing = 8, Children = { box, ok } } };
+        void Take() { fly.Hide(); if (box.Text.Trim().Length > 0) then(box.Text.Trim()); }
+        ok.Click += (_, _) => Take();
+        box.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Take(); } };
+        fly.Opened += (_, _) => { box.Focus(FocusState.Programmatic); box.SelectAll(); };
+        fly.ShowAt(at);
+    }
+
+    /// <summary>Asks before a deletion, beside <paramref name="at"/>.</summary>
+    private static void AskAt(FrameworkElement at, string question, string yes, Action then)
+    {
+        var go = new Button { Content = yes, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var fly = new Flyout { Content = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 }, go } } };
+        go.Click += (_, _) => { fly.Hide(); then(); };
+        fly.ShowAt(at);
+    }
+
+    /// <summary>A row's menu, built when asked for (a right-click, a long press or the menu key).</summary>
+    private static void MenuOn(FrameworkElement row, Func<MenuFlyout> menu) => row.ContextRequested += (_, e) =>
+    {
+        if (e.TryGetPosition(row, out var at)) menu().ShowAt(row, at); else menu().ShowAt(row);
+        e.Handled = true;
+    };
 
     private void AddCoreItems(System.Collections.Generic.IList<MenuFlyoutItemBase> to, JsonNode? items, Action<string> run)
     {

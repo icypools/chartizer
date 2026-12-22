@@ -73,7 +73,6 @@ fn swift_parity() {
 #[test]
 fn validation() {
     let _serial = serial();
-    assert_eq!(validate("close_window", &json!({"window": 1}), None).unwrap_err(), "The main window stays open");
     assert!(validate("close_tab", &json!({}), None).unwrap_err().contains("Missing parameter window"));
     assert_eq!(validate("close_window", &json!({"window": "3"}), None).unwrap(), json!({"window": 3}));
     assert_eq!(validate("set_pane_interval", &json!({"chart": 2, "timeframe": "daily"}), None).unwrap(), json!({"chart": 2, "timeframe": "D"}));

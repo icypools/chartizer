@@ -24,8 +24,6 @@ use std::sync::{Arc, Mutex};
 thread_local! {
     /// The window's state, for requests handed to the main thread.
     static CTX: RefCell<Option<(Shared, Rc<Ui>)>> = const { RefCell::new(None) };
-    /// The Settings dialog while it is open (open_settings closes it).
-    static SETTINGS: RefCell<Option<glib::WeakRef<adw::PreferencesDialog>>> = const { RefCell::new(None) };
 }
 
 struct Server {
@@ -496,8 +494,10 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
             crate::windows::focus(state, ui);
             return ok(json!({"window": crate::windows::number(state)}));
         }
-        // close_window / close_tab: window 1 is refused by the core ("The main window stays open").
         "close_window" | "close_tab" => {
+            if crate::windows::all().len() < 2 {
+                return err(crate::w("lastWindow").to_string());
+            }
             crate::windows::close(ui);
             return ok(json!({"windows": crate::windows::all().len()}));
         }
@@ -543,18 +543,13 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
             }
         }
         "open_settings" => {
-            let open = SETTINGS.with(|s| s.borrow().as_ref().and_then(|w| w.upgrade()));
             if args["close"] == true {
-                if let Some(d) = open {
+                if let Some(d) = crate::prefs::opened() {
                     d.close();
                 }
                 return ok(json!("closed"));
             }
-            let d = open.unwrap_or_else(|| {
-                let d = crate::prefs::open_dialog(state, ui);
-                SETTINGS.with(|s| *s.borrow_mut() = Some(d.downgrade()));
-                d
-            });
+            let d = crate::prefs::open_dialog(state, ui);
             let section = args["section"].as_str();
             if let Some(page) = section {
                 d.set_visible_page_name(page);

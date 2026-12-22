@@ -29,7 +29,6 @@ public sealed partial class MainWindow
         watchlistJson = next;
         SaveWatchlist();
         ShowWatchlist();
-        RefreshQuotes();
     }
 
     private static JsonObject Op(string op, params (string Key, JsonNode? Value)[] args)
@@ -59,7 +58,7 @@ public sealed partial class MainWindow
 
     /// <summary>A watchlist menu, the core's (list_ui.rs `menu`): the same items on every platform. <paramref name="about"/>:
     /// the row's symbol, the section or the list it is for.</summary>
-    private MenuFlyout WatchMenu(JsonObject ask, JsonObject about) => CoreMenu(ListCall("listMenu", ask)?["items"], id => RunWatchItem(id, about));
+    private MenuFlyout WatchMenu(JsonObject ask, JsonObject about) => CoreMenu(ListCall("listMenu", ask)?["items"], id => _ = RunWatchItem(id, about));
 
     private JsonNode? ListCall(string fn, JsonObject about)
     {
@@ -68,25 +67,29 @@ public sealed partial class MainWindow
         return Call(q);
     }
 
-    /// <summary>Runs a watchlist menu's item: what it does is the core's answer (list_ui.rs `run`).</summary>
-    private async void RunWatchItem(string id, JsonObject about)
+    /// <summary>Runs a watchlist menu's item: what it does is the core's answer (list_ui.rs `run`), which comes back; null when
+    /// a name it asked for wasn't given. <paramref name="say"/> gets why it couldn't.</summary>
+    private async Task<JsonNode?> RunWatchItem(string id, JsonObject about, Action<string>? say = null)
     {
+        say ??= Notice;
         var q = (JsonObject)about.DeepClone();
         (q["id"], q["charted"]) = (id, Native.Symbol(chart));
-        if (ListCall("listRun", q) is not { } r) return;
+        if (ListCall("listRun", q) is not { } r) return null;
+        // Why it wasn't done: said where it was asked.
+        if ((string?)r["problem"] is { } problem) { say(problem); return r; }
         if (r["edit"] is JsonObject edit)
         {
             var op = (JsonObject)edit.DeepClone();
             if (r["ask"] is { } ask)
             {
-                if (await AskName((string?)ask["title"] ?? "", (string?)ask["name"] ?? "") is not { } name) return;
+                if (await AskName((string?)ask["title"] ?? "", (string?)ask["name"] ?? "") is not { } name) return null;
                 op["name"] = name;
             }
             Edit(op);
         }
         if (r["flag"] is JsonObject flag) FlagEdit((JsonObject)flag.DeepClone());
         if ((string?)r["toggle"] is { } section) ToggleCollapsed(section);
-        if ((string?)r["compare"] is { } other) AddCompare(other);
+        if ((string?)r["compare"] is { } other && AddCompare(other) is { } why) say(why);
         if (((string?)r["show"] ?? (string?)r["open"]) is { } symbol)
         {
             if (SymbolChip.Visibility != Visibility.Visible) LeaveSearch();
@@ -98,6 +101,7 @@ public sealed partial class MainWindow
             case "portfolio": _ = OpenPortfolios(); break;
             case "flagColors": FlagColorsDialog(); break;
         }
+        return r;
     }
 
     // MARK: Collapsed sections and the tab strip
@@ -111,7 +115,6 @@ public sealed partial class MainWindow
         var next = Call(new JsonObject { ["fn"] = "toggleSection", ["list"] = CurrentListId, ["name"] = section, ["collapsed"] = CollapsedSections() })?["collapsed"] as JsonArray ?? new();
         SetFilePref("watchlist.collapsed", next.DeepClone());
         foreach (var w in OpenWindows) w.ShowWatchlist();
-        RefreshQuotes();
     }
 
     private static FontIcon Chevron(bool collapsed) => new()
@@ -119,54 +122,74 @@ public sealed partial class MainWindow
         Glyph = collapsed ? "\uE76C" : "\uE70D", FontSize = 9, Width = 18, Opacity = 0.6, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>The lists as tabs (the Mac's strip): the shown one filled; click to open, right-click to move,
-    /// rename or delete. Hidden while there is one list.</summary>
+    /// <summary>The lists as tabs (the Mac's strip): the shown one filled; click to open, drag to reorder, right-click to
+    /// move, rename or delete. Hidden while there is one list.</summary>
     private void BuildListStrip()
     {
-        ListStrip.Children.Clear();
-        ListStripScroll.Visibility = ListNames.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        for (var k = 0; k < ListNames.Count; k++)
+        ListStrip.Items.Clear();
+        ListStrip.Visibility = ListNames.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (id, name) in ListNames)
         {
-            var (id, name) = ListNames[k];
             var on = id == CurrentListId;
-            var tab = new ToggleButton
+            var tab = new TextBlock
             {
-                Content = name, IsChecked = on, CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 2, 10, 3), MinHeight = 0, MinWidth = 0,
-                FontSize = 12, FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                Text = name, Tag = id, Padding = new Thickness(10, 2, 10, 3), FontSize = 12,
+                FontWeight = on ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             };
             ToolTipService.SetToolTip(tab, W("rowHelp"));
-            tab.Click += (_, _) => { if (id != CurrentListId) Edit(Op("select", ("id", id))); else tab.IsChecked = true; };
             tab.ContextFlyout = WatchMenu(new JsonObject { ["menu"] = "tab", ["list"] = id }, new JsonObject { ["list"] = id });
-            ListStrip.Children.Add(tab);
-            if (on) tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { HorizontalAlignmentRatio = 0.5, AnimationDesired = false });
+            ListStrip.Items.Add(tab);
+            if (!on) continue;
+            ListStrip.SelectedItem = tab;
+            tab.Loaded += (_, _) => tab.StartBringIntoView(new BringIntoViewOptions { HorizontalAlignmentRatio = 0.5, AnimationDesired = false });
         }
+    }
+
+    private void ListStrip_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is TextBlock { Tag: string id } && id != CurrentListId) Edit(Op("select", ("id", id)));
+    }
+
+    private void ListStrip_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs e)
+    {
+        if (e.Items.FirstOrDefault() is not TextBlock { Tag: string id } tab) return;
+        var by = ListStrip.Items.IndexOf(tab) - ListNames.FindIndex(l => l.Id == id);
+        if (by != 0) Edit(Op("moveList", ("id", id), ("by", by)));
     }
 
     // MARK: Add flyout
 
     private List<JsonNode?> Places() => (listView?["places"] as JsonArray)?.ToList() ?? new();
 
+    /// <summary>The + above the list is the core's (listView's "add"): a symbol's field drops down from it, the rest runs as a
+    /// menu's item.</summary>
+    private void ShowAddButton()
+    {
+        var add = listView?["add"];
+        AddButton.Flyout = (string?)add?["id"] == "addSymbol" ? AddFlyout : null;
+        ToolTipService.SetToolTip(AddButton, (string?)add?["label"]);
+        AutomationNameOf(AddButton, (string?)add?["label"] ?? "");
+    }
+
+    private void AddButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (AddButton.Flyout == null) _ = RunWatchItem((string?)listView?["add"]?["id"] ?? "", new JsonObject());
+    }
+
     private void AddFlyout_Opening(object sender, object e)
     {
+        AddBox.Description = null;
         AddSection.Items.Clear();
         foreach (var p in Places()) AddSection.Items.Add((string?)p?["label"] ?? "");
         AddSection.SelectedIndex = 0;
         AddSection.Visibility = Places().Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void AddSymbol_Click(object sender, RoutedEventArgs e) => AddFromFlyout();
-
-    private void AddBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    private async void AddFromFlyout(string sym)
     {
-        if (e.Key == Windows.System.VirtualKey.Enter) AddFromFlyout();
-    }
-
-    private void AddFromFlyout()
-    {
-        var sym = AddBox.Text.Trim();
-        if (sym.Length == 0) return;
         var place = Places().ElementAtOrDefault(AddSection.SelectedIndex);
-        Edit(Op("add", ("symbol", sym), ("section", place?["section"]?.DeepClone())));
+        var r = await RunWatchItem($"add:{CurrentListId}|{(string?)place?["section"]}", new JsonObject { ["symbol"] = sym }, why => AddBox.Description = why);
+        if ((bool?)r?["done"] != true) return;
         AddBox.Text = "";
         AddFlyout.Hide();
     }
@@ -217,18 +240,16 @@ public sealed partial class MainWindow
 
     // MARK: Live quotes and the tick flash
 
-    private readonly DispatcherTimer flashTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
-    private readonly Stopwatch flashClock = Stopwatch.StartNew();
+    // One stream for the app: every window shows its quotes and flashes.
+    private static DispatcherTimer? flashTimer;
+    private static readonly Stopwatch flashClock = Stopwatch.StartNew();
     /// <summary>Symbol → (when its flash started, in flashClock ms; up).</summary>
-    private readonly Dictionary<string, (long Start, bool Up)> flashes = new();
-    private JsonNode? flashStyle;
-    private bool windowActive = true;
-    /// <summary>The window isn't minimised: a minimised window asks for nothing and streams nothing.</summary>
-    private bool windowShown = true;
-    private bool streamClosed;
+    private static readonly Dictionary<string, (long Start, bool Up)> flashes = new();
+    private static JsonNode? flashStyle;
+    /// <summary>What this window last asked the stream for.</summary>
     private string streamKey = "";
-    private string? flashHold;
-    private int namedQuotes = -1;
+    private static string? flashHold;
+    private static int namedQuotes = -1;
     /// <summary>prefs.json "flashTicks" and "watchlist.futuresNames", read when prefs change (not on each poll, which
     /// mustn't wait for the chart lock while bars load).</summary>
     private bool flashPref = true, futuresNamesPref = true;
@@ -243,41 +264,22 @@ public sealed partial class MainWindow
         RefreshNames();
     }
 
-    private void InitStream()
+    private static void InitStream()
     {
-        Activated += (_, e) =>
-        {
-            windowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            RefreshQuotes();
-        };
-        AppWindow.Changed += (_, e) =>
-        {
-            if (!e.DidPresenterChange && !e.DidVisibilityChange && !e.DidSizeChange) return;
-            var shown = AppWindow.IsVisible && !(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized });
-            if (shown == windowShown) return;
-            windowShown = shown;
-            RefreshQuotes();
-        };
-        Closed += (_, _) => streamClosed = true;
+        flashTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
         flashTimer.Tick += (_, _) => StepFlashes();
-        RefreshQuotes();
         StreamLoop();
     }
 
     /// <summary>Reads the stream when something changed: the core's streamWait blocks (on a pool thread) until a quote
     /// or a flash changes, so nothing runs while nothing changes.</summary>
-    private async void StreamLoop()
+    private static async void StreamLoop()
     {
-        while (!streamClosed)
-        {
-            var text = await Task.Run(() => Native.Call("""{"fn":"streamWait","ms":60000}"""));
-            if (streamClosed) return;
-            ApplyStream(text);
-        }
+        while (Main != null) ApplyStream(await Task.Run(() => Native.Call("""{"fn":"streamWait","ms":60000}""")));
     }
 
     /// <summary>Symbol → why its row has no quote (streamPoll's "missing"); shown under a dash in the price column.</summary>
-    private Dictionary<string, string> missingQuotes = new();
+    private static Dictionary<string, string> missingQuotes = new();
 
     private void ShowMissing()
     {
@@ -291,31 +293,22 @@ public sealed partial class MainWindow
             }
     }
 
-    /// <summary>(Re)subscribes the stream to the watchlist's symbols: on start, after list edits, when the window
-    /// gains or loses focus (5 s or 30 s polls) and when "Flash Price Changes" changes.</summary>
+    /// <summary>Tells the stream what this window shows: its rows and its charts' symbols (kept live at the chart's pace whether
+    /// or not a row shows them), after a list edit or a load, when the window gains or loses focus (the quotes' pace) or is
+    /// minimised (nothing asked), and when "Flash Price Changes" changes. The core joins the windows.</summary>
     private void RefreshQuotes()
     {
-        // One stream for the app: the main window's (the others show its quotes).
-        if (!IsMainWindow) { OpenWindows.FirstOrDefault(w => w.IsMainWindow)?.RefreshQuotes(); return; }
         var syms = new JsonArray(rows.Where(r => !r.IsSection).Select(r => (JsonNode?)JsonValue.Create(r.Symbol)).ToArray());
-        var flash = flashPref;
-        // The symbols every window's charts show: kept live at the chart's pace whether or not a row shows them. (A
-        // window whose chart is loading holds its lock: its symbols come with the call at the end of that load.)
         var charts = new JsonArray();
-        foreach (var w in OpenWindows)
-        {
-            if (!Monitor.TryEnter(w.chartLock)) continue;
-            try { foreach (var h in w.cells) { var c = Native.Symbol(h); if (c.Length > 0 && !charts.Any(x => (string?)x == c)) charts.Add(c); } }
-            finally { Monitor.Exit(w.chartLock); }
-        }
-        var req = new JsonObject { ["fn"] = "streamSet", ["symbols"] = syms, ["charts"] = charts, ["active"] = windowActive, ["visible"] = windowShown, ["demo"] = demo, ["flash"] = flash };
+        lock (chartLock) foreach (var h in cells) if (Native.Symbol(h) is { Length: > 0 } c) charts.Add(c);
+        var flash = flashPref;
+        var req = new JsonObject { ["fn"] = "streamSet", ["window"] = windowId, ["symbols"] = syms, ["charts"] = charts, ["active"] = windowActive, ["visible"] = windowShown, ["demo"] = demo, ["flash"] = flash };
         var key = req.ToJsonString();
         if (key == streamKey) return;
         streamKey = key;
         Native.Call(key);
         if (!flash) ClearFlashes();
     }
-
 
     private bool reloadAsked;
 
@@ -329,13 +322,14 @@ public sealed partial class MainWindow
         {
             var part = await Task.Run(() => Native.Load(chartLock, h, "", "", false, "due"));
             if (part.Stale) continue;
+            ShowLoadError(h, part);
             Canvas.Invalidate();
             await LoadRest(h, part.More);
         }
         reloadAsked = false;
     }
 
-    private void ApplyStream(string text)
+    private static void ApplyStream(string text)
     {
         if (JsonNode.Parse(text) is not JsonObject r) return;
         if (r["style"] is JsonObject st) flashStyle = st;
@@ -346,30 +340,28 @@ public sealed partial class MainWindow
         if (r["quotes"] is JsonObject q && q.Count > 0)
         {
             var json = q.ToJsonString();
-            if (json != lastQuotes)
-            {
-                FillQuotes(json);
-                // The other windows' watchlists show the same quotes (one stream, the main window's).
-                foreach (var w in OpenWindows.Where(w => w != this)) w.FillQuotes(json);
-            }
+            if (json != lastQuotes) foreach (var w in OpenWindows) w.FillQuotes(json);
             // Stock names come with their first quote (the core caches them): refresh the subtitles then.
-            if (q.Count != namedQuotes) { namedQuotes = q.Count; RefreshNames(); }
+            if (q.Count != namedQuotes) { namedQuotes = q.Count; foreach (var w in OpenWindows) w.RefreshNames(); }
         }
         // Rows that have no quote and the core's reason ("FRED key needed"): shown in their place.
         var missing = (r["missing"] as JsonObject)?.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => (string?)kv.Value ?? "") ?? new();
         if (!missing.OrderBy(kv => kv.Key).SequenceEqual(missingQuotes.OrderBy(kv => kv.Key)))
-            foreach (var w in OpenWindows) { w.missingQuotes = missing; w.ShowMissing(); }
+        {
+            missingQuotes = missing;
+            foreach (var w in OpenWindows) w.ShowMissing();
+        }
         if (r["flash"] is JsonObject f && f.Count > 0)
         {
             foreach (var (sym, dir) in f) flashes[sym] = (flashClock.ElapsedMilliseconds, (string?)dir == "up");
             StepFlashes();
-            flashTimer.Start();
+            flashTimer?.Start();
         }
     }
 
     /// <summary>The flash (Mac): the patch behind the price tinted at strength × level, level 1 for a step, then half for a step, then
     /// fading out over a step.</summary>
-    private void StepFlashes()
+    private static void StepFlashes()
     {
         var now = flashClock.ElapsedMilliseconds;
         var step = Math.Max(30.0, (double?)flashStyle?["stepMs"] ?? 180);
@@ -388,21 +380,27 @@ public sealed partial class MainWindow
                 var c = up ? upColor : downColor;
                 brush = new SolidColorBrush(Windows.UI.Color.FromArgb((byte)Math.Round(255 * Math.Clamp(strength * level, 0, 1)), c.R, c.G, c.B));
             }
-            foreach (var row in rows)
-                if (!row.IsSection && row.Symbol == sym) row.FlashBrush = brush;
-            if (sym == Native.Symbol(chart)) QuoteFlash.Background = brush;
+            foreach (var w in OpenWindows)
+            {
+                foreach (var row in w.rows)
+                    if (!row.IsSection && row.Symbol == sym) row.FlashBrush = brush;
+                if (sym == Native.Symbol(w.chart)) w.QuoteFlash.Background = brush;
+            }
             if (level <= 0) flashes.Remove(sym);
         }
-        if (flashes.Count == 0) flashTimer.Stop();
+        if (flashes.Count == 0) flashTimer?.Stop();
     }
 
-    private void ClearFlashes()
+    private static void ClearFlashes()
     {
         flashes.Clear();
         flashHold = null;
-        flashTimer.Stop();
-        foreach (var row in rows) if (row.FlashBrush != null) row.FlashBrush = null;
-        QuoteFlash.Background = null;
+        flashTimer?.Stop();
+        foreach (var w in OpenWindows)
+        {
+            foreach (var row in w.rows) if (row.FlashBrush != null) row.FlashBrush = null;
+            w.QuoteFlash.Background = null;
+        }
     }
 
     /// <summary>The second line of each row: "Corn · Dec 2026" for futures (the legend label with "Show Futures Names"
@@ -457,7 +455,7 @@ public sealed partial class MainWindow
         // Shown at once (the next poll delivers the core's flash too).
         flashes[sym] = (flashClock.ElapsedMilliseconds, true);
         StepFlashes();
-        flashTimer.Start();
+        flashTimer?.Start();
     }
 
     private void ApplyDebugWatchlistOps()
@@ -482,7 +480,7 @@ public sealed partial class MainWindow
             case "grid": GridFlyout().ShowAt(GridButton); break;
             case "prefs": _ = OpenPrefs(); break;
             case "style": _ = OpenChartStyle(); break;
-            case "sync": syncScrollIntoView = true; _ = OpenPrefs(); break;
+            case "sync": _ = OpenPrefs("sync"); break;
             case "data-sources": _ = OpenDataSources(); break;
             case "theme-edit": _ = OpenThemeEditorHook(); break;
             case "curve": _ = OpenCurve(); break;

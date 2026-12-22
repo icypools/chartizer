@@ -117,11 +117,14 @@ pub(crate) fn reload(state: &Shared, ui: &Rc<Ui>, names: &[String]) {
         crate::prefs::reread(state, ui);
     }
     if has("chart.json") {
-        if let Some(v) = read("chart.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-            state.borrow_mut().s.apply_settings(&v);
-            if let Some(f) = ui.refresh_studies.borrow().clone() {
+        // The first window's chart, whichever asked (settings::save).
+        let first = crate::windows::all().into_iter().next();
+        if let (Some(v), Some((s, u))) = (read("chart.json").and_then(|t| serde_json::from_str::<Value>(&t).ok()), first) {
+            s.borrow_mut().s.apply_settings(&v);
+            if let Some(f) = u.refresh_studies.borrow().clone() {
                 f();
             }
+            u.area.queue_draw();
         }
     }
     if has("prefs.json") || has("strategies.json") {
@@ -136,9 +139,16 @@ fn w(k: &str) -> String {
     WORDS.with(|v| v[k].as_str().unwrap_or(k).to_string())
 }
 
+/// The desktop's clock, 12 or 24 hours.
+fn clock() -> &'static str {
+    const DESKTOP: &str = "org.gnome.desktop.interface";
+    let known = gio::SettingsSchemaSource::default().and_then(|s| s.lookup(DESKTOP, true)).is_some();
+    if known && gio::Settings::new(DESKTOP).string("clock-format") == "12h" { "%-I:%M %p" } else { "%H:%M" }
+}
+
 /// The core's status line with the time as this device writes it.
 fn describe(s: &Value) -> String {
-    let t = s["lastSync"].as_f64().and_then(|t| glib::DateTime::from_unix_local(t as i64).ok()).and_then(|t| t.format("%H:%M").ok());
+    let t = s["lastSync"].as_f64().and_then(|t| glib::DateTime::from_unix_local(t as i64).ok()).and_then(|t| t.format(clock()).ok());
     s["text"].as_str().unwrap_or("").replace("{time}", t.as_deref().unwrap_or(""))
 }
 

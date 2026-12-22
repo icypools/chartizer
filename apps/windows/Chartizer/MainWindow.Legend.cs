@@ -113,7 +113,7 @@ public sealed partial class MainWindow
             var top = f.Y + line.PaneTop + 3;
             var left = LegendLeft(f, top, 20, 8);
             line.Margin = new Thickness(f.X + left, top, 0, 0);
-            line.MaxWidth = Math.Max(0, f.Width - left - AxisWidth);
+            line.MaxWidth = Math.Max(0, f.Width - left - axisWidth);
         }
     }
 
@@ -213,7 +213,10 @@ public sealed partial class MainWindow
                 text.Inlines.Add(run);
             }
             if ((string?)r?["note"] is { Length: > 0 } note) text.Inlines.Add(new Run { Text = "  " + note, Foreground = window.Secondary });
-            ToolTipService.SetToolTip(text, (string?)r?["noteDetail"]);
+            // The values' names, then why the row says "unavailable".
+            var tips = (r?["values"] as JsonArray ?? new JsonArray()).Where(x => (string?)x?["name"] is { Length: > 0 }).Select(x => (string?)x!["name"] + "  " + (string?)x["text"]).ToList();
+            if ((string?)r?["noteDetail"] is { Length: > 0 } why) tips.Add(why);
+            ToolTipService.SetToolTip(text, tips.Count > 0 ? string.Join("\n", tips) : null);
             var list = r?["buttons"] as JsonArray ?? new JsonArray();
             var mark = list.ToJsonString();
             if (mark != shownButtons)
@@ -264,7 +267,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 2, 1),
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
-            zoneCorner.Click += (_, _) => _ = OpenPrefs();
+            zoneCorner.Click += (_, _) => _ = OpenPrefs("chart");
             ChartGrid.Children.Add(zoneCorner);
         }
         var zone = (string?)v?["zone"] ?? "";

@@ -1,23 +1,17 @@
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.System;
-using Windows.UI.Core;
 
 namespace Chartizer;
 
 /// <summary>Symbol flags: a colored marker at the left edge of a symbol's row in every watchlist, set from the row's
-/// menu or with Alt+Enter (the core's flags.rs). Kept in prefs.json ("watchlist.flags", "watchlist.flagColors": the
+/// menu or with its key on the list (the core's flags.rs). Kept in prefs.json ("watchlist.flags", "watchlist.flagColors": the
 /// Mac's keys), which AI control's flag tools write too.</summary>
 public sealed partial class MainWindow
 {
-    private bool flagKeysHooked;
-
     /// <summary>{"colors", "flags": {SYM: {color, hex, name}}, "count"}.</summary>
     private JsonNode? FlagsView() => Call(new JsonObject { ["fn"] = "flags", ["prefs"] = PrefsText() });
 
@@ -34,18 +28,6 @@ public sealed partial class MainWindow
     /// <summary>Each shown row's marker from prefs.json (after the list is built, an edit, a sync or AI control).</summary>
     private void ApplyFlags()
     {
-        if (!flagKeysHooked)
-        {
-            flagKeysHooked = true;
-            // Alt+Enter on the watchlist: flag the selected symbol (the color used last), or remove its flag.
-            Watchlist.KeyDown += (_, e) =>
-            {
-                var alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu).HasFlag(CoreVirtualKeyStates.Down);
-                if (e.Key != VirtualKey.Enter || !alt || Watchlist.SelectedItem is not Row r || r.IsSection) return;
-                FlagEdit(new JsonObject { ["op"] = "toggle", ["symbol"] = r.Symbol });
-                e.Handled = true;
-            };
-        }
         var flags = FlagsView()?["flags"] as JsonObject;
         foreach (var r in rows.Where(r => !r.IsSection))
         {

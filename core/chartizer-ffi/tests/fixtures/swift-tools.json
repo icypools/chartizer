@@ -419,7 +419,7 @@
     "name" : "clear_pane_interval"
   },
   {
-    "description" : "Close a tab (by window number); the main window's first tab stays.",
+    "description" : "Close a tab (by window number); the last one stays.",
     "inputSchema" : {
       "properties" : {
         "window" : {
@@ -436,7 +436,7 @@
     "name" : "close_tab"
   },
   {
-    "description" : "Close a window (not the main one, window 1).",
+    "description" : "Close a window; the last one stays.",
     "inputSchema" : {
       "properties" : {
         "window" : {

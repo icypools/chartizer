@@ -20,6 +20,8 @@ public sealed partial class MainWindow
 {
     private bool pendingDataSources;
     private string? openBroker;
+    /// <summary>Why the switch just flipped went back, for the row drawn next.</summary>
+    private (string? Broker, string? Why) brokerProblem;
 
     /// <summary>A core call whose changed secrets go to the Credential Manager. A failed save becomes the answer.</summary>
     private static JsonNode? BrokerCall(JsonObject req)
@@ -67,7 +69,7 @@ public sealed partial class MainWindow
         if ((bool?)v?["tick"] == true) TickNow();
         if ((bool?)v?["done"] == true) done(v?["list"]);
         // Already open: the form is on it.
-        if ((bool?)v?["form"] == true && !dataSourcesShown) await OpenDataSources();
+        if ((bool?)v?["form"] == true && dataSourcesDialog == null) await OpenDataSources();
     }
 
     private static JsonNode? settingsWords;
@@ -119,9 +121,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>At start: the order from prefs.json and the secrets from the Credential Manager.</summary>
-    private void InitDataSources()
+    private static void InitDataSources()
     {
-        InitReconnectBar();
         if (demo)
         {
             BrokerCall(new JsonObject { ["fn"] = "brokerLoad", ["fakeEnded"] = Environment.GetEnvironmentVariable("CHARTIZER_FAKE_ENDED") });
@@ -161,6 +162,7 @@ public sealed partial class MainWindow
     }
 
     private string reconnectBroker = "";
+    private DispatcherTimer? reconnectPoll;
 
     /// <summary>The "Reconnect &lt;broker&gt;" bar: shown while the core has a prompt (a broker ended a sign-in and
     /// the person hasn't closed it for that end). Reconnect opens the broker's page in the browser, then one paste field,
@@ -175,18 +177,15 @@ public sealed partial class MainWindow
         var bar = new InfoBar
         {
             Severity = InfoBarSeverity.Warning, IsClosable = true, ActionButton = go, Content = row,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 56, 0, 0),
         };
-        Grid.SetRowSpan(bar, Root.RowDefinitions.Count);
-        Grid.SetColumnSpan(bar, 2);
-        Root.Children.Add(bar);
+        notices.Children.Add(bar);
         JsonNode? Poll()
         {
             var r = BrokerCall(new JsonObject { ["fn"] = "brokerPrompt" });
             var warning = (string?)r?["warning"];
             sourceWarning.Content = "\u26A0 " + warning;
             sourceWarning.Visibility = warning is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-            if (sourceBadge != null) sourceBadge.IsHitTestVisible = sourceWarning.Visibility == Visibility.Visible;
+            ShowSourceBadge();
             var p = r?["prompt"];
             var id = (string?)p?["broker"] ?? "";
             if (id.Length == 0) { bar.IsOpen = false; reconnectBroker = ""; return r; }
@@ -215,12 +214,13 @@ public sealed partial class MainWindow
         }, _ => { code.Text = ""; Poll(); });
         go.Click += (_, _) => Step("reconnect", go);
         finish.Click += (_, _) => Step("finish", finish);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds((double?)Poll()?["nextPoll"] ?? 3) };
-        timer.Tick += (_, _) => Poll();
-        timer.Start();
+        reconnectPoll = new DispatcherTimer();
+        void Next() => reconnectPoll!.Interval = TimeSpan.FromSeconds((double?)Poll()?["nextPoll"] ?? 3);
+        Next();
+        reconnectPoll.Tick += (_, _) => Next();
+        reconnectPoll.Start();
     }
 
-    /// <summary>Reset to defaults: the shipped order, every broker off (connections are kept).</summary>
     /// <summary>The Settings dialog's way in: closes it, then opens Data sources (one dialog at a time).</summary>
     private void AddDataSourcesEntry(StackPanel panel)
     {
@@ -239,7 +239,14 @@ public sealed partial class MainWindow
         Show();
         var clear = new Button { Content = DataWord("clearCache") };
         ToolTipService.SetToolTip(clear, DataWord("clearCacheTip"));
-        clear.Click += (_, _) => { Native.Call(new JsonObject { ["fn"] = "cacheClear" }.ToJsonString()); Show(); };
+        clear.Click += (_, _) =>
+        {
+            Native.Call(new JsonObject { ["fn"] = "cacheClear" }.ToJsonString());
+            // The logos kept here too: one that failed is asked for again.
+            logoBytes.Clear();
+            logoLoads.Clear();
+            Show();
+        };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
         row.Children.Add(new TextBlock { Text = DataWord("cache"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(size);
@@ -251,7 +258,7 @@ public sealed partial class MainWindow
 
     /// <summary>Damaged copies of the user's files kept aside in the settings folder (chartizer_core::userfile: only the
     /// newest per file, gone after 30 days): a line while any is left, and Remove after a confirmation (a flyout: the
-    /// Settings dialog is already a ContentDialog). "Clear Cache" doesn't touch them; AI control can't remove them.</summary>
+    /// page is already a ContentDialog). "Clear Cache" doesn't touch them; AI control can't remove them.</summary>
     private static void AddDamagedFilesRow(StackPanel panel)
     {
         string Ask(string fn) => (string?)JsonNode.Parse(Native.Call(new JsonObject { ["fn"] = fn, ["dir"] = ConfigDir }.ToJsonString()))?["text"] ?? "";
@@ -295,7 +302,7 @@ public sealed partial class MainWindow
 
     private static Brush Res(string key) => (Brush)Application.Current.Resources[key];
 
-    private bool dataSourcesShown;
+    private ContentDialog? dataSourcesDialog;
 
     private async Task OpenDataSources()
     {
@@ -330,12 +337,13 @@ public sealed partial class MainWindow
             panel.Children.Add(new TextBlock { Text = DataWord("freeTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 16, 0, 0) });
             panel.Children.Add(SettingsCaption(DataWord("free")));
             panel.Children.Add(FredPanel());
+            AddCachePanel(panel);
         }
         Fill(BrokerCall(new JsonObject { ["fn"] = "brokerList" }));
         dlg.SecondaryButtonClick += (_, a) => { a.Cancel = true; Fill(BrokerCall(new JsonObject { ["fn"] = "brokerResetOrder" })); };
-        dataSourcesShown = true;
+        dataSourcesDialog = dlg;
         try { await dlg.ShowAsync(); }
-        finally { dataSourcesShown = false; }
+        finally { if (dataSourcesDialog == dlg) dataSourcesDialog = null; }
     }
 
     private static Brush StatusBrush(string? tone) => tone switch
@@ -359,7 +367,14 @@ public sealed partial class MainWindow
         var switchable = (bool?)r["switchable"] == true;
         var on = new ToggleSwitch { IsOn = (bool?)r["enabled"] == true, IsEnabled = switchable, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         ToolTipService.SetToolTip(on, Text(switchable ? "use" : "connectFirst"));
-        on.Toggled += (_, _) => fill(BrokerCall(new JsonObject { ["fn"] = "brokerSetEnabled", ["broker"] = id, ["enabled"] = on.IsOn }));
+        on.Toggled += (_, _) =>
+        {
+            var next = BrokerCall(new JsonObject { ["fn"] = "brokerSetEnabled", ["broker"] = id, ["enabled"] = on.IsOn });
+            // Refused or not saved: the row again, open on why.
+            brokerProblem = (string?)next?["problem"] is { } why ? (id, why) : default;
+            if (brokerProblem.Why != null) openBroker = id;
+            fill(next);
+        };
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(new TextBlock { Text = (string?)r["name"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var statusText = new TextBlock { Text = (string?)st?["label"] ?? "", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = StatusBrush((string?)st?["tone"]) };
@@ -384,7 +399,7 @@ public sealed partial class MainWindow
         if ((bool?)r["testedLive"] != true)
         {
             var warn = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            warn.Children.Add(new TextBlock { Text = DataWord("untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Orange) });
+            warn.Children.Add(new TextBlock { Text = DataWord("untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = Of("warn") });
             warn.Children.Add(new HyperlinkButton { Content = DataWord("reportIssues"), NavigateUri = new Uri((string)list["issuesUrl"]!) });
             body.Children.Add(warn);
         }
@@ -421,7 +436,8 @@ public sealed partial class MainWindow
 
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
         void Say(string s) { message.Text = s; message.Visibility = s.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
-        Say((string?)r["message"] ?? "");
+        Say(brokerProblem.Broker == id ? brokerProblem.Why ?? "" : (string?)r["message"] ?? "");
+        if (brokerProblem.Broker == id) brokerProblem = default;
         static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
         var code = new TextBox { Header = (string?)r["codeLabel"] ?? "", Visibility = Shown((bool?)r["signingIn"] == true) };

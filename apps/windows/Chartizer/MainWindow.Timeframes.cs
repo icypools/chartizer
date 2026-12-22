@@ -115,16 +115,25 @@ public sealed partial class MainWindow
         var chips = IntervalChips.Children.OfType<ToggleButton>().ToList();
         foreach (var c in chips) c.Visibility = Visibility.Visible;
         TypeBox.Visibility = Visibility.Visible;
-        HeaderEnd.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var room = width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
+        double Room()
+        {
+            HeaderEnd.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return width - TitleBar.Padding.Right - HeaderEnd.DesiredSize.Width - HeaderEnd.Margin.Left - HeaderEnd.Margin.Right - Controls.Margin.Left - 8;
+        }
         double Needed()
         {
             Controls.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             return Controls.DesiredSize.Width;
         }
-        // First the text buttons go compact (their tooltips keep the names).
+        // The text buttons go compact (their tooltips keep the names).
         StudiesButton.Content = W("indicators");
         LayoutButton.Content = W("layout");
+        // Before all of it, what only adds a detail goes: the pre / post-market price, then why the chart is a line.
+        QuoteExtra.Visibility = QuoteExt.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        TypeNote.Visibility = TypeNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (Needed() > Room()) QuoteExtra.Visibility = Visibility.Collapsed;
+        var room = Room();
+        if (Needed() > room) TypeNote.Visibility = Visibility.Collapsed;
         if (Needed() > room)
         {
             StudiesButton.Content = "ƒx";
@@ -277,11 +286,10 @@ public sealed partial class MainWindow
             columns.Children.Add(col);
         }
         // Add timeframe: a count and a unit.
-        var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => (Suffix: (string?)u?["suffix"] ?? "", Name: (string?)u?["name"] ?? "", Max: (double?)u?["max"] ?? 1)).ToList();
-        var count = new NumberBox { Value = 1, Minimum = 1, Maximum = units.Count > 0 ? units[0].Max : 1, SmallChange = 1, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, MinWidth = 96 };
+        var units = (tf?["units"]?.AsArray() ?? new JsonArray()).Select(u => (Suffix: (string?)u?["suffix"] ?? "", Name: (string?)u?["name"] ?? "")).ToList();
+        var count = new TextBox { Text = "1", Width = 72 };
         ToolTipService.SetToolTip(count, W("timeframeCountHelp"));
         var unit = new ComboBox { ItemsSource = units.Select(u => u.Name).ToList(), SelectedIndex = 0, MinWidth = 110 };
-        unit.SelectionChanged += (_, _) => { if (unit.SelectedIndex >= 0) count.Maximum = units[unit.SelectedIndex].Max; };
         ToolTipService.SetToolTip(unit, W("timeframeUnit"));
         var add = new Button { Content = W("add") };
         ToolTipService.SetToolTip(add, W("addTimeframeHelp"));
@@ -290,15 +298,15 @@ public sealed partial class MainWindow
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap, MaxWidth = 520,
             Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"], Visibility = Visibility.Collapsed,
         };
-        add.Click += (_, _) =>
+        void Add()
         {
-            var n = double.IsNaN(count.Value) ? 0 : (int)Math.Round(count.Value);
-            var suffix = unit.SelectedIndex >= 0 && unit.SelectedIndex < units.Count ? units[unit.SelectedIndex].Suffix : "m";
-            var r = Cmd(new { cmd = "addTimeframe", interval = n + suffix });
+            var r = Cmd(new { cmd = "addTimeframe", count = count.Text, unit = units[unit.SelectedIndex].Suffix });
             if ((string?)r?["error"] is { } e) { error.Text = e; error.Visibility = Visibility.Visible; return; }
             TookTimeframes(r);
             fly.Content = TimeframePanel(fly);
-        };
+        }
+        add.Click += (_, _) => Add();
+        count.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Add(); } };
         var addRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(10, 10, 0, 0) };
         addRow.Children.Add(new TextBlock
         {

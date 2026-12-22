@@ -7,7 +7,7 @@ namespace Chartizer;
 
 /// <summary>A click on the dimmed window around a dialog closes it, as a click outside the Mac's popovers and sheets
 /// does (Esc already closes every ContentDialog). Set on every ContentDialog by the implicit style in App.xaml; a
-/// question or a name prompt (its close button is "Cancel") stays until it is answered, as the Mac's alerts do.</summary>
+/// question or a name prompt (its close button is Cancel) stays until it is answered, as the Mac's alerts do.</summary>
 public static class LightDismiss
 {
     public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
@@ -21,7 +21,7 @@ public static class LightDismiss
 
     private static void Hook(ContentDialog dlg, ContentDialogOpenedEventArgs _)
     {
-        if (dlg.CloseButtonText == "Cancel") return;
+        if (dlg.CloseButtonText == MainWindow.W("cancel")) return;
         var smoke = Find(dlg, "SmokeLayerBackground") as UIElement;
         if (smoke == null && dlg.XamlRoot != null)
             // The dimmed background is a popup of its own, next to the dialog's (only one dialog shows at a time).

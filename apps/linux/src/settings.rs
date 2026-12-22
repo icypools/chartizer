@@ -27,10 +27,16 @@ pub fn save(state: &Shared) {
 }
 
 fn cmd(state: &Shared, ui: &Rc<Ui>, v: Value) -> Value {
+    cmd_then(state, ui, v, || ())
+}
+
+/// A command; `loaded` runs once the chart has the data the change needs.
+fn cmd_then(state: &Shared, ui: &Rc<Ui>, v: Value, loaded: impl Fn() + 'static) -> Value {
     let out = state.borrow_mut().s.command(&v);
     save(state);
     // A profile's period or net volume's venues may need data the chart doesn't have yet.
-    crate::load::active(state, ui, "extras");
+    let active = state.borrow().grid.active;
+    crate::load::chart_then(state, ui, active, "extras", loaded);
     ui.area.queue_draw();
     out
 }
@@ -131,6 +137,12 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
             let id = st["id"].as_str().unwrap_or_default().to_string();
             // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
             let pg = state.borrow_mut().s.command(&json!({"cmd": "studyPage", "id": id}));
+            if pg["waits"] == true {
+                again_when_loaded(state, &page, &id, {
+                    let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page.clone(), groups.clone(), only.clone());
+                    move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref())
+                });
+            }
             let g = adw::PreferencesGroup::builder().title(crate::esc(pg["title"].as_str().unwrap_or_default()))
                 .description(pg["footer"].as_str().unwrap_or_default()).build();
             let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -203,16 +215,34 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
         }
 }
 
+/// Runs `refill` once the data the indicator's page waits for has come, while the page is open.
+fn again_when_loaded(state: &Shared, page: &adw::PreferencesPage, id: &str, refill: impl Fn() + 'static) {
+    let (state, page, id) = (state.clone(), page.downgrade(), id.to_string());
+    glib::timeout_add_seconds_local(1, move || {
+        if page.upgrade().is_none_or(|p| p.root().is_none()) {
+            return glib::ControlFlow::Break;
+        }
+        if state.borrow_mut().s.command(&json!({"cmd": "studyPage", "id": id}))["waits"] == true {
+            return glib::ControlFlow::Continue;
+        }
+        refill();
+        glib::ControlFlow::Break
+    });
+}
+
 /// One row of the core's page with GNOME's controls; an edit goes back as the core's `studyEdit`. `refill` draws the
-/// page again, for a row others come and go with.
+/// page again, for a row others come and go with, or whose notes follow the data it loads.
 fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::PreferencesGroup, refill: Rc<dyn Fn()>) {
     let send = {
-        let (state, ui, id, row, redraw) = (state.clone(), ui.clone(), id.to_string(), r["id"].as_str().unwrap_or_default().to_string(), r["redraw"] == true);
+        let (state, ui, id, row) = (state.clone(), ui.clone(), id.to_string(), r["id"].as_str().unwrap_or_default().to_string());
+        let (redraw, loads) = (r["redraw"] == true, r["loads"] == true);
         Rc::new(move |value: Value, field: Option<&str>| {
-            cmd(&state, &ui, json!({"cmd": "studyEdit", "id": id, "row": row, "value": value, "field": field}));
+            let refill2 = refill.clone();
+            let page = cmd_then(&state, &ui, json!({"cmd": "studyEdit", "id": id, "row": row, "value": value, "field": field}), move || if loads { refill2() });
             if redraw {
                 refill();
             }
+            page
         })
     };
     let label = r["label"].as_str().unwrap_or_default();
@@ -224,34 +254,50 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             if let Some(h) = r["hint"].as_str() {
                 row.set_subtitle(h);
             }
-            row.connect_value_notify(move |x| send(json!(x.value()), None));
+            // "Default 14" comes and goes with the number.
+            let id = r["id"].clone();
+            row.connect_value_notify(move |x| {
+                let page = send(json!(x.value()), None);
+                let mut rows = page["sections"].as_array().into_iter().flatten().flat_map(|s| s["rows"].as_array().into_iter().flatten());
+                x.set_subtitle(rows.find(|r| r["id"] == id).and_then(|r| r["hint"].as_str()).unwrap_or(""));
+            });
             g.add(&row);
         }
-        "choice" => g.add(&choice_row(label, &r["options"], &r["value"], move |v| send(v, None))),
+        "choice" => g.add(&choice_row(label, &r["options"], &r["value"], move |v| {
+            send(v, None);
+        })),
         "line" => {
             let debug = std::env::var("CHARTIZER_POPUP").is_ok();
             let row = adw::ExpanderRow::builder().use_markup(false).title(label).show_enable_switch(true).enable_expansion(r["shown"] != false).build();
             {
                 let send = send.clone();
-                row.connect_enable_expansion_notify(move |x| send(json!(x.enables_expansion()), Some("shown")));
+                row.connect_enable_expansion_notify(move |x| {
+                    send(json!(x.enables_expansion()), Some("shown"));
+                });
             }
             let color = adw::ActionRow::builder().use_markup(false).title(w("color")).build();
             {
                 let send = send.clone();
-                color.add_suffix(&color_button(r["color"].as_str().unwrap_or("#2962FF"), move |c| send(json!(c), Some("color"))));
+                color.add_suffix(&color_button(r["color"].as_str().unwrap_or("#2962FF"), move |c| {
+                    send(json!(c), Some("color"));
+                }));
             }
             row.add_row(&color);
             if r["sized"] != false {
                 let width = adw::SpinRow::builder().use_markup(false).title(w("width")).digits(1)
                     .adjustment(&gtk::Adjustment::new(f("width"), f("minWidth"), f("maxWidth"), f("widthStep"), 1.0, 0.0)).build();
                 let send = send.clone();
-                width.connect_value_notify(move |x| send(json!(x.value()), Some("width")));
+                width.connect_value_notify(move |x| {
+                    send(json!(x.value()), Some("width"));
+                });
                 row.add_row(&width);
             }
             if r["dashable"] == true {
                 let dashed = adw::SwitchRow::builder().use_markup(false).title(w("dashed")).active(r["dashed"] == true).build();
                 let send = send.clone();
-                dashed.connect_active_notify(move |x| send(json!(x.is_active()), Some("dashed")));
+                dashed.connect_active_notify(move |x| {
+                    send(json!(x.is_active()), Some("dashed"));
+                });
                 row.add_row(&dashed);
             }
             row.set_expanded(debug && g.first_child().is_none());
@@ -263,15 +309,21 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
             let shown = gtk::Switch::builder().active(r["shown"] != false).valign(gtk::Align::Center).build();
             {
                 let send = send.clone();
-                shown.connect_active_notify(move |x| send(json!(x.is_active()), None));
+                shown.connect_active_notify(move |x| {
+                    send(json!(x.is_active()), None);
+                });
             }
             row.add_suffix(&shown);
-            row.connect_apply(move |x| send(json!(x.text().to_string()), None));
+            row.connect_apply(move |x| {
+                send(json!(x.text().to_string()), None);
+            });
             g.add(&row);
         }
         "toggle" => {
             let row = adw::SwitchRow::builder().use_markup(false).title(label).subtitle(r["detail"].as_str().unwrap_or_default()).active(r["value"] == true).build();
-            row.connect_active_notify(move |x| send(json!(x.is_active()), None));
+            row.connect_active_notify(move |x| {
+                send(json!(x.is_active()), None);
+            });
             g.add(&row);
         }
         "toggles" => {
@@ -284,7 +336,12 @@ fn page_row(state: &Shared, ui: &Rc<Ui>, id: &str, r: &Value, g: &adw::Preferenc
                 g.add(&row);
             }
         }
-        "date" => g.add(&crate::dates::row(label, f("value") as i64, r["time"] == true, move |t| send(json!(t), None))),
+        "date" => {
+            let (min, max) = (r["min"].as_f64().map_or(i64::MIN, |t| t as i64), r["max"].as_f64().map_or(i64::MAX, |t| t as i64));
+            g.add(&crate::dates::row(label, f("value") as i64, r["time"] == true, min..=max, move |t| {
+                send(json!(t), None);
+            }));
+        }
         "heading" | "caption" => {
             let l = gtk::Label::builder().label(label).xalign(0.0).wrap(true).css_classes(["dim-label", "caption"]).margin_top(9).margin_bottom(6).build();
             if r["kind"] == "heading" {
@@ -315,7 +372,13 @@ fn choice_row(title: &str, options: &Value, current: &Value, changed: impl Fn(Va
     row
 }
 
+thread_local! {
+    /// The averages opened in the editor: they stay open when the page is drawn again.
+    static OPENED: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::default();
+}
+
 fn fill_averages(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage) {
+    OPENED.take();
     fill_averages_into(state, ui, page, &Rc::new(Default::default()));
 }
 
@@ -443,7 +506,10 @@ fn fill_averages_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, 
             dashed.connect_active_notify(move |x| set("dashed", json!(x.is_active())));
         }
         row.add_row(&dashed);
-        row.set_expanded(i == 0 && std::env::var("CHARTIZER_POPUP").is_ok());
+        row.set_expanded(OPENED.with_borrow(|o| o.contains(&id)) || i == 0 && std::env::var("CHARTIZER_POPUP").is_ok());
+        row.connect_expanded_notify(move |x| {
+            OPENED.with_borrow_mut(|o| if x.is_expanded() { o.insert(id.clone()) } else { o.remove(&id) });
+        });
         g.add(&row);
     }
     page.add(&g);

@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private static JsonObject GridsNow() => new(OpenWindows.Select(w => KeyValuePair.Create(w.windowId, (JsonNode?)w.Snapshot())));
 
     /// <summary>The undo tool and the notice's Undo: the latest window step, else the core's.</summary>
-    private JsonNode AgentUndo(JsonObject args)
+    private static JsonNode AgentUndo(JsonObject args)
     {
         var t = WindowSteps(new JsonObject { ["op"] = "take" });
         foreach (var step in t?["steps"] as JsonArray ?? new JsonArray()) if (step is JsonObject s) UndoWindowStep(s);
@@ -34,7 +34,7 @@ public sealed partial class MainWindow
         switch ((string?)step["kind"])
         {
             case "close":
-                if (open is { IsMainWindow: false }) open.Close();
+                if (OpenWindows.Count > 1) open?.Close();
                 break;
             case "reopen" when open == null && step["grid"] is JsonObject snap:
             {

@@ -16,6 +16,9 @@ fn accelerator(keys: &str) -> String {
             "?" => "question",
             "escape" => "Escape",
             "delete" => "Delete",
+            "backspace" => "BackSpace",
+            "up" => "Up",
+            "down" => "Down",
             k => k,
         });
     }
@@ -25,6 +28,13 @@ fn accelerator(keys: &str) -> String {
 /// Every accelerator of shortcut `id`.
 pub fn accels(id: &str) -> Vec<String> {
     chartizer_core::shortcuts::keys(id).iter().map(|k| accelerator(k)).collect()
+}
+
+/// Whether a key press is shortcut `id`, for the lists and fields that take their own keys.
+pub fn pressed(id: &str, key: gtk::gdk::Key, mods: gtk::gdk::ModifierType) -> bool {
+    let key = if key == gtk::gdk::Key::KP_Enter { gtk::gdk::Key::Return } else { key };
+    let held = mods & gtk::accelerator_get_default_mod_mask();
+    accels(id).iter().any(|a| gtk::accelerator_parse(a.as_str()) == Some((key, held)))
 }
 
 pub fn window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {

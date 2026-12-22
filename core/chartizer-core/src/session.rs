@@ -941,7 +941,6 @@ impl Session {
             }
             "saveStudyDefault" => self.save_study_default(id),
             "resetStudy" => self.reset_study(id, v["to"].as_str().unwrap_or("mine")),
-            "averages" => self.averages_json(),
             "averagesPage" | "averagesEdit" | "averageAdd" | "averageRemove" | "saveAveragesDefault" | "resetAverages" => self.averages_command(c, v),
             // Grid crosshair sync: the time under this chart's crosshair (at its last rendered size), and another
             // chart's time to show as a vertical line here (null clears it).
@@ -1483,6 +1482,10 @@ impl Session {
             }
             // The chart type button and its menu (menus.rs).
             "chartType" => crate::menus::chart_type_button(self.chart.style.kind, self.chart.close_only),
+            "stylePage" => {
+                let s = self.chart_style_json();
+                crate::style_ui::page(&s["style"], &s["applied"], &self.prefs.to_json(), self.chart.theme.session_tint())
+            }
             "resetColors" => {
                 self.reset_colors();
                 self.chart_style_json()

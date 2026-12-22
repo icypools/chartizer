@@ -83,6 +83,18 @@ internal static class ChartPainter
         }
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, float, bool, bool), (double, double)> sizes = new();
+
+    /// <summary>A text's width and height as Paint draws it.</summary>
+    public static (double Width, double Height) Measure(string text, float size, bool bold, bool mono)
+    {
+        if (sizes.TryGetValue((text, size, bold, mono), out var known)) return known;
+        using var layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, Format(mono, size, bold, false), 0, 0);
+        // Prices change all day: start again now and then.
+        if (sizes.Count > 4000) sizes.Clear();
+        return sizes[(text, size, bold, mono)] = (layout.LayoutBoundsIncludingTrailingWhitespace.Width, layout.LayoutBounds.Height);
+    }
+
     public static void Paint(CanvasDrawingSession ds, ICanvasResourceCreator rc, string json)
     {
         using var doc = JsonDocument.Parse(json);

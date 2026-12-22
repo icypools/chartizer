@@ -10,7 +10,35 @@ namespace Chartizer;
 /// are whole (a temporary file renamed over the old one). The same rule runs on the Mac, iPhone, Linux and Android.</summary>
 public sealed partial class MainWindow
 {
-    private InfoBar? fileBar;
+    private InfoBar? fileBar, notice;
+    private DispatcherTimer? noticeEnd;
+
+    /// <summary>The window's notices at its top, one under the other.</summary>
+    private readonly StackPanel notices = new() { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 56, 0, 0) };
+
+    private void InitNotices()
+    {
+        Grid.SetRowSpan(notices, Root.RowDefinitions.Count);
+        Grid.SetColumnSpan(notices, 2);
+        Root.Children.Add(notices);
+    }
+
+    /// <summary>A line that goes away by itself: why something wasn't done.</summary>
+    private void Notice(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (notice == null)
+        {
+            notice = new InfoBar { Severity = InfoBarSeverity.Informational, IsClosable = true };
+            notices.Children.Add(notice);
+            noticeEnd = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            noticeEnd.Tick += (_, _) => { noticeEnd.Stop(); notice.IsOpen = false; };
+        }
+        notice.Message = text;
+        notice.IsOpen = true;
+        noticeEnd!.Stop();
+        noticeEnd.Start();
+    }
 
     /// <summary>The file's text; null when it is missing, or didn't read and was moved aside.</summary>
     private static string? ReadUser(string path) =>
@@ -25,10 +53,10 @@ public sealed partial class MainWindow
 
     /// <summary>Shows the notices (a damaged file moved aside, a save that failed; syncWait brings them) in a bar that
     /// stays until closed.</summary>
-    private void ShowFileNotices(List<string> notices)
+    private void ShowFileNotices(List<string> texts)
     {
-        if (notices.Count == 0) return;
-        var text = string.Join("\n\n", notices);
+        if (texts.Count == 0) return;
+        var text = string.Join("\n\n", texts);
         var bar = fileBar;
         if (bar == null)
         {
@@ -37,14 +65,9 @@ public sealed partial class MainWindow
                 Title = W("yourFiles"),
                 Severity = InfoBarSeverity.Warning,
                 IsClosable = true,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 56, 0, 0),
             };
             bar.Closed += (_, _) => bar.Message = "";
-            Grid.SetRowSpan(bar, Root.RowDefinitions.Count);
-            Grid.SetColumnSpan(bar, 2);
-            Root.Children.Add(bar);
+            notices.Children.Add(bar);
             fileBar = bar;
         }
         bar.Message = string.IsNullOrEmpty(bar.Message) || !bar.IsOpen ? text : bar.Message + "\n\n" + text;

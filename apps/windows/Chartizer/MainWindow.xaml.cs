@@ -84,21 +84,21 @@ public sealed partial class MainWindow : Window
     private readonly List<string> typeIds = new();
     private int loadToken;
     private bool dragging;
-    private readonly bool demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
-    /// <summary>CHARTIZER_SCREENSHOT (the main window only): capture there once settled (Ci.cs), then quit.</summary>
+    private static readonly bool demo = Environment.GetEnvironmentVariable("CHARTIZER_DEMO") is { Length: > 0 };
+    /// <summary>CHARTIZER_SCREENSHOT (the first window only): capture there once settled (Ci.cs), then quit.</summary>
     private readonly string? screenshot;
 
     private static string Env(string k, string fallback) => Environment.GetEnvironmentVariable(k) is { Length: > 0 } v ? v : fallback;
     private static string ConfigDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Chartizer");
 
-    public MainWindow() : this(null, null) { }
-
-    /// <summary>A window: the main one (no id), or another with its saved id and grid (<paramref name="start"/>, a
-    /// grid snapshot; a new window's is a copy of the active chart). Debug hooks act on the main window only.</summary>
-    private MainWindow(string? id, JsonObject? start)
+    /// <summary>A window with its id and the snapshot it starts from (<paramref name="start"/>: a saved one, for a new
+    /// window a copy of the active chart; null on a first launch). Debug hooks act on the first window only.</summary>
+    private MainWindow(string id, JsonObject? start)
     {
-        if (id != null) windowId = id;
+        windowId = id;
         startGrid = start;
+        var atStart = Main == null;
+        OpenWindows.Add(this);
         screenshot = IsMainWindow ? Environment.GetEnvironmentVariable("CHARTIZER_SCREENSHOT") : null;
         // Debug hook CHARTIZER_DISMISS_LOG=<file>: a line per dialog that a click outside will close (LightDismiss.cs).
         if (Environment.GetEnvironmentVariable("CHARTIZER_DISMISS_LOG") is { Length: > 0 } dismissLog)
@@ -116,21 +116,22 @@ public sealed partial class MainWindow : Window
         PlaceWindow();
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "chartizer.ico"));
 
-        OpenWindows.Add(this);
         TrackActive();
         InitTabs();
+        InitNotices();
         chart = Native.cz_chart_new(IsDark ? 1 : 0);
         InitGrid();
         Root.ActualThemeChanged += (_, _) => { foreach (var h in cells) Native.cz_chart_set_dark(h, IsDark ? 1 : 0); Canvas.Invalidate(); FillQuotes(null); ApplyWindowTheme(); };
 
-        // The core's chart type menu (its last item, Style Settings…, is the button beside).
-        foreach (var t in (Cmd(new { cmd = "chartType" })?["items"]?.AsArray() ?? new JsonArray()).Where(t => ((string?)t?["id"])?.StartsWith("type:") == true))
+        // The style page's types.
+        foreach (var t in Cmd(new { cmd = "stylePage" })!["rows"]!.AsArray().First(r => (string?)r!["id"] == "type")!["options"]!.AsArray())
         {
-            typeIds.Add((string)t!["id"]!);
-            TypeBox.Items.Add((string?)t["label"]);
+            typeIds.Add((string)t!["value"]!);
+            TypeBox.Items.Add((string?)t["title"]);
         }
         if (IsMainWindow) LoadChartSettings();
         else ApplyStartChart();
+        LoadZoomWidths();
         LoadPrefs();
         var initialStudies = IsMainWindow ? Env("CHARTIZER_STUDIES", "") : "";
         if (initialStudies.Length > 0) Native.cz_chart_set_studies(chart, initialStudies);
@@ -138,6 +139,7 @@ public sealed partial class MainWindow : Window
             Native.Command(chart, new JsonObject { ["cmd"] = "applySettings", ["settings"] = JsonNode.Parse(set) }.ToJsonString());
         BuildIndicatorPicker();
         SyncStudiesMenu();
+        speakSoon.Tick += (_, _) => Speak();
         // The saved chart type (settings' chartStyle), without saving it again.
         SyncTypeBox();
 
@@ -165,26 +167,21 @@ public sealed partial class MainWindow : Window
             Root.Loaded += async (_, _) => { await Ci.Delay(1500); OpenDebugPopup(); popupHold.Dispose(); };
         }
         if (IsMainWindow) Ci.ReadyHook();
+        StartGrid();
 
         var hover = (IsMainWindow ? Env("CHARTIZER_HOVER", "") : "").Split(',');
         if (hover.Length == 2 && double.TryParse(hover[0], out var hx) && double.TryParse(hover[1], out var hy))
             Native.cz_chart_hover(chart, hx, hy);
 
-        if (IsMainWindow)
+        // The quote stream, AI control, sync and the data sources are the app's: started once, whichever windows are open.
+        if (atStart)
         {
-            var interval = Env("CHARTIZER_INTERVAL", "W");
-            Load(Env("CHARTIZER_SYMBOL", "SPY"), interval);
-            // The quote stream, AI control, sync and the data sources are the app's: the main window runs them.
             InitStream();
             InitControl();
             InitSync();
             InitDataSources();
         }
-        else
-        {
-            Load(null, null);
-            InitOtherWindow();
-        }
+        InitReconnectBar();
         // Freed under the chart lock: a background load or event apply holding it finishes first, and any that comes
         // later finds the handle gone (the core ignores calls on freed charts).
         Closed += (_, _) => { WindowClosed(); lock (chartLock) foreach (var h in cells) Native.cz_chart_free(h); };
@@ -196,7 +193,7 @@ public sealed partial class MainWindow : Window
     // MARK: Watchlist
 
     private string watchlistJson = "";
-    private string WatchlistPath => Path.Combine(ConfigDir, "watchlists.json");
+    private static string WatchlistPath => Path.Combine(ConfigDir, "watchlists.json");
 
     private void LoadWatchlist()
     {
@@ -216,7 +213,6 @@ public sealed partial class MainWindow : Window
         {
             w.watchlistJson = watchlistJson;
             w.ShowWatchlist();
-            if (w.IsMainWindow) w.RefreshQuotes();
         }
     }
 
@@ -225,7 +221,7 @@ public sealed partial class MainWindow : Window
     {
         // The core's view (list_ui.rs): every section header, and the tickers outside collapsed ones (Index stays the
         // position in the full list).
-        listView = ListCall("listView", new JsonObject { ["collapsed"] = CollapsedSections().DeepClone() });
+        listView = ListCall("listView", new JsonObject { ["collapsed"] = CollapsedSections().DeepClone(), ["platform"] = "windows" });
         CurrentListId = (string?)listView?["id"] ?? "";
         CurrentListName = (string?)listView?["name"] ?? "";
         ListNames = (listView?["lists"] as JsonArray ?? new()).Select(l => ((string?)l!["id"] ?? "", (string?)l["name"] ?? "")).ToList();
@@ -242,22 +238,25 @@ public sealed partial class MainWindow : Window
         EmptyList.Visibility = (int?)listView?["count"] == 0 ? Visibility.Visible : Visibility.Collapsed;
         (EmptyTitle.Text, EmptyText.Text) = ((string?)listView?["emptyTitle"] ?? "", (string?)listView?["emptyText"] ?? "");
         ListButton.Content = CurrentListName;
+        ShowAddButton();
         BuildListStrip();
         FillQuotes(null);
         RefreshNames();
         ApplyFlags();
         SelectChartRow();
+        RefreshQuotes();
     }
 
-    private string? lastQuotes;
+    /// <summary>The stream's last quotes, the same for every window.</summary>
+    private static string? lastQuotes;
     private static Brush? lightFlat, darkFlat;
 
     /// <summary>A move's brush by the core's direction (format.rs quote_text): up green, down red, flat grey.</summary>
     private static Brush MoveBrush(int dir, bool dark)
     {
         if (dir != 0) return MoveBrush(dir);
-        return dark ? darkFlat ??= new SolidColorBrush(ColorHelper.FromArgb(255, 0x95, 0x98, 0xA1))
-                    : lightFlat ??= new SolidColorBrush(ColorHelper.FromArgb(255, 0x78, 0x7B, 0x86));
+        return dark ? darkFlat ??= HexBrush((string?)moveColors.Value?["flat"]?["dark"] ?? "")
+                    : lightFlat ??= HexBrush((string?)moveColors.Value?["flat"]?["light"] ?? "");
     }
 
     /// <summary>The core's text for every quote in the last fetch (format.rs quote_text), by symbol.</summary>
@@ -314,25 +313,20 @@ public sealed partial class MainWindow : Window
         shownLegendRows = null;
         Legend.Text = (string?)Call(new { fn = "windowTitle", symbol = symbol ?? Native.Symbol(chart), interval = interval ?? Native.Interval(chart) })?["loading"] ?? "";
         var h = chart;
-        var (stale, err, more) = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
+        var part = await Ci.Run(() => Native.Load(chartLock, h, symbol ?? "", interval ?? "", demo));
         // Another symbol or timeframe was picked for this chart meanwhile: that load finishes it.
-        if (stale) return;
+        if (part.Stale) return;
         RestoreZoom(cells.IndexOf(h));
         // Another chart of the grid was made the active one: this one is done, the header and panels are the other's.
         if (h != chart)
         {
             Canvas.Invalidate();
-            if (!demo) _ = LoadRest(h, more);
+            if (!demo) _ = LoadRest(h, part.More);
             return;
         }
         if (token != loadToken) return;
-        if (err != null)
-        {
-            Error.Message = err;
-            Error.IsOpen = true;
-            if (screenshot != null) await Ci.Run(() => Native.Load(chartLock, h, "", "", true));
-        }
-        else Error.IsOpen = false;
+        ShowLoadError(h, part);
+        if (part.Error != null && screenshot != null) await Ci.Run(() => Native.Load(chartLock, h, "", "", true));
         ShowLegend();
         SyncTypeBox();
         // The window's title ("NVDA · D"), as the taskbar and list_tabs show it.
@@ -348,14 +342,14 @@ public sealed partial class MainWindow : Window
         RefreshQuotes();
         // Demo data has no fetched events: generated ones for the new bars, as at start (the same as Linux).
         if (demo) { lock (chartLock) CommandOn(chart, new { cmd = "demoEvents" }); Canvas.Invalidate(); }
-        else _ = LoadRest(chart, more);
+        else _ = LoadRest(chart, part.More);
         RefreshDrawTools();
         RefreshCompares();
         SyncFeedButton();
         BuildIntervalChips();
         if (symbol != null || interval != null) EditWindow(new JsonObject { ["op"] = "follow" });
-        if (!drawDemoDone && !IsMainWindow) { drawDemoDone = true; RestoreStartGrid(); ResetUndoBase(); }
-        if (!drawDemoDone) { drawDemoDone = true; RestoreGrid(); await Ci.Delay(300); DrawDemoIfAsked(); EventsDebug(); ScaleDebug(); FlashDebug(); SettingsBundleDebug(); ZoomDebug(); SeriesDebug(); ResetUndoBase(); UndoDebug(); KeysDebug(); }
+        if (!drawDemoDone && !IsMainWindow) { drawDemoDone = true; SaveGrid(); ResetUndoBase(); }
+        if (!drawDemoDone) { drawDemoDone = true; SaveGrid(); await Ci.Delay(300); DrawDemoIfAsked(); EventsDebug(); ScaleDebug(); FlashDebug(); SettingsBundleDebug(); ZoomDebug(); SeriesDebug(); ResetUndoBase(); UndoDebug(); KeysDebug(); }
         if (IsMainWindow) Ci.MarkLoaded();
         if (screenshot != null && !screenshotScheduled)
         {
@@ -367,9 +361,28 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>Why the active chart's bars didn't come, over the ones it still shows (a chart without any draws the message
+    /// itself); gone once they do.</summary>
+    private void ShowLoadError(IntPtr h, Native.Loaded part)
+    {
+        if (h != chart || !part.Bars) return;
+        Error.Message = part.Error ?? "";
+        Error.IsOpen = part.Error != null && Cmd(new { cmd = "viewTimes" })?["start"] != null;
+    }
+
     private void Canvas_Draw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         PaintGrid(sender, args.DrawingSession);
+        if (!speakSoon.IsEnabled) speakSoon.Start();
+    }
+
+    /// <summary>What a screen reader says of the chart (session.rs `spoken`), at most once a second as it changes.</summary>
+    private readonly DispatcherTimer speakSoon = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    private void Speak()
+    {
+        speakSoon.Stop();
+        AutomationNameOf(Canvas, (string?)Cmd(new { cmd = "spoken" })?["text"] ?? "");
     }
 
     private void Canvas_PointerMoved(object sender, PointerRoutedEventArgs e)
@@ -492,20 +505,10 @@ public sealed partial class MainWindow : Window
 
     // MARK: Controls
 
-    private void SymbolBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
-    {
-        // A chosen hit, else the core's rule: a formula as typed, the first row, the text's own first match, the text.
-        var s = args.ChosenSuggestion is Grid { Tag: Hit h } ? h.Symbol
-            : SearchChoice(args.QueryText, (sender.ItemsSource as List<Grid>)?.FirstOrDefault()?.Tag as Hit, hitsQuery);
-        if (s == null || args.QueryText.Trim().Length == 0) return;
-        LeaveSearch();
-        Load(s, null);
-    }
-
     private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (syncingHeader) return;
-        if (TypeBox.SelectedIndex >= 0) RunMenu(typeIds[TypeBox.SelectedIndex]);
+        if (TypeBox.SelectedIndex >= 0) EditStyle("type", typeIds[TypeBox.SelectedIndex]);
     }
 
     // MARK: Screenshots (debug hook CHARTIZER_SCREENSHOT)

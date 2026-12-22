@@ -59,12 +59,7 @@ public sealed partial class MainWindow
             list.Items.Clear();
             foreach (var h in results)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Tag = h.Symbol };
-                var logo = Logo(h.Symbol, 20);
-                logo.VerticalAlignment = VerticalAlignment.Center;
-                row.Children.Add(logo);
-                row.Children.Add(new TextBlock { Text = h.Display, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-                row.Children.Add(new TextBlock { Text = h.Name, Foreground = Secondary, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Center });
+                var row = SymbolRow(h);
                 if (h.Symbol.Equals(current, StringComparison.OrdinalIgnoreCase)) row.Children.Add(new FontIcon { Glyph = "\uE73E", FontSize = 12, Opacity = 0.6 });
                 list.Items.Add(row);
             }
@@ -93,7 +88,7 @@ public sealed partial class MainWindow
             moved = results[list.SelectedIndex].Symbol;
         }
         Look();
-        list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: string s }) pick(s); };
+        list.ItemClick += (_, e) => { if (e.ClickedItem is StackPanel { Tag: Hit h }) pick(h.Symbol); };
         box.TextChanged += (_, _) => Look();
         box.KeyDown += (_, e) =>
         {

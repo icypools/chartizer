@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private readonly List<(string Name, ToggleButton Button)> toolButtons = new();
     private ToggleButton? magnetButton, cursorButton;
     private ToggleButton? lockButton;
-    private Button? drawColorButton, deleteDrawingButton;
+    private Button? drawColorButton, deleteDrawingButton, clearDrawingsButton;
     private bool syncingTools;
     private Border? toolRailHost;
     private StackPanel? toolRail;
@@ -55,6 +55,7 @@ public sealed partial class MainWindow
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>Takes a tool in hand; the one already there is put down, and null puts down any.</summary>
     private void SetTool(string? name)
     {
         Cmd(new JsonObject { ["cmd"] = "setTool", ["tool"] = name });
@@ -92,7 +93,7 @@ public sealed partial class MainWindow
             var b = new ToggleButton { Content = Glyph((string?)t["icon"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
             ToolTipService.SetToolTip(b, (string?)t["title"]);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)t["title"] ?? name);
-            b.Click += (_, _) => { if (!syncingTools) SetTool(b.IsChecked == true ? name : null); };
+            b.Click += (_, _) => { if (!syncingTools) SetTool(name); };
             toolButtons.Add((name, b));
             bar.Children.Add(b);
         }
@@ -104,7 +105,7 @@ public sealed partial class MainWindow
             var name = (string?)t!["name"] ?? "";
             // The tool being placed is checked (MenuChoice on the Mac).
             var item = new ToggleMenuFlyoutItem { Text = (string?)t["title"] ?? name, Icon = Glyph((string?)t["icon"] ?? "") };
-            item.Click += (_, _) => SetTool(item.IsChecked ? name : null);
+            item.Click += (_, _) => SetTool(name);
             menu.Items.Add(item);
             moreItems.Add((name, item));
         }
@@ -119,7 +120,11 @@ public sealed partial class MainWindow
         bar.Children.Add(new MenuFlyoutSeparator());
         magnetButton = new ToggleButton { Content = Glyph((string?)icons?["magnet"] ?? ""), Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
         ToolTipService.SetToolTip(magnetButton, W("magnetHelp"));
-        magnetButton.Click += (_, _) => { Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true }); SaveChartSettings(); };
+        magnetButton.Click += (_, _) =>
+        {
+            if (Cmd(new { cmd = "magnet", on = magnetButton.IsChecked == true })?["prefs"] is JsonObject saved) SetFilePrefs(saved);
+            foreach (var w in OpenWindows) w.RefreshDrawTools();
+        };
         bar.Children.Add(magnetButton);
         // Lock chart in place: no moving, zooming or drawing by hand until unlocked (the core refuses the gestures).
         lockButton = new ToggleButton { Content = new FontIcon { Glyph = "\uE785", FontSize = 14 }, Width = 36, Height = 34, Padding = new Thickness(0), BorderThickness = new Thickness(0) };
@@ -130,9 +135,9 @@ public sealed partial class MainWindow
         deleteDrawingButton = Plain(new FontIcon { Glyph = "", FontSize = 14 }, W("deleteDrawingHelp"));
         deleteDrawingButton.Click += (_, _) => RunMenu("deleteDrawing");
         bar.Children.Add(deleteDrawingButton);
-        var clear = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
-        clear.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
-        bar.Children.Add(clear);
+        clearDrawingsButton = Plain(new FontIcon { Glyph = "\uE74D", FontSize = 14 }, W("removeDrawings"));
+        clearDrawingsButton.Click += (_, _) => { Cmd(new { cmd = "clearDrawings" }); SaveChartSettings(); RefreshDrawTools(); Canvas.Invalidate(); };
+        bar.Children.Add(clearDrawingsButton);
         var host = new Border
         {
             Child = bar, CornerRadius = new CornerRadius(8), Margin = new Thickness(8, 0, 0, 0),
@@ -141,17 +146,25 @@ public sealed partial class MainWindow
             BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"], BorderThickness = new Thickness(1),
         };
         ChartGrid.Children.Add(host);
+        // The chart's labels keep clear of it (PaintGrid).
+        host.SizeChanged += (_, _) => Canvas.Invalidate();
         (toolRailHost, toolRail) = (host, bar);
         ShowToolRail();
         Root.KeyDown += (_, e) =>
         {
             if (e.OriginalSource is TextBox or AutoSuggestBox) return;
-            if (e.Key == Windows.System.VirtualKey.Escape) { SetTool(null); SelectSeries(null); e.Handled = true; }
-            else if (e.Key is Windows.System.VirtualKey.Delete or Windows.System.VirtualKey.Back)
+            switch (Shortcut(e))
             {
-                RunMenu("deleteDrawing");
-                e.Handled = true;
+                case "stopDrawing":
+                    Cmd(new { cmd = "escape" });
+                    RefreshDrawTools();
+                    ShowLegend();
+                    Canvas.Invalidate();
+                    break;
+                case "delete": RunMenu("deleteDrawing"); break;
+                default: return;
             }
+            e.Handled = true;
         };
         RefreshDrawTools();
         InitSeriesMenu();
@@ -170,6 +183,7 @@ public sealed partial class MainWindow
         lockButton!.IsChecked = locked;
         ((FontIcon)lockButton.Content).Glyph = locked ? "\uE72E" : "\uE785";
         ToolTipService.SetToolTip(lockButton, locked ? W("unlockChartHelp") : W("lockChart"));
+        clearDrawingsButton!.IsEnabled = (int?)ds["count"] > 0;
         var selected = ds["selected"] != null;
         drawColorButton!.Visibility = deleteDrawingButton!.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
         if (selected)

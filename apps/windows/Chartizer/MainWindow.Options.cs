@@ -63,7 +63,12 @@ public sealed partial class MainWindow
         }
         var expiryBox = new ComboBox { MinWidth = 180 };
         var subtitle = new TextBlock { Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
-        var chainHost = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+        // The table: its titles stay above the rows, which scroll under them; both move sideways together.
+        var chainHost = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollMode = ScrollMode.Disabled };
+        var chainTitles = new Border();
+        var chainRows = new ScrollViewer();
+        Grid.SetRow(chainRows, 1);
+        var chainTable = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() }, Children = { chainTitles, chainRows } };
         var addLegMenu = new MenuFlyout();
         var addLeg = Drop("addLeg", "addLegHint", addLegMenu);
         var reloadButton = Glyph("\uE72C", W("reload"), 14, "reload");
@@ -76,7 +81,9 @@ public sealed partial class MainWindow
         allToggle.Click += (_, _) => step!("allStrikes", new JsonObject { ["on"] = allToggle.IsChecked == true });
         var chainBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 6) };
         var legs = new StackPanel { Spacing = 4 };
-        var payoff = new OpsChart(260);
+        // Its own fingers and drags: the panel around it doesn't scroll with them.
+        var payoff = new OpsChart(260) { ManipulationMode = ManipulationModes.None };
+        var zoomedNote = new TextBlock { Text = W("zoomedHint"), FontSize = 11, Foreground = Secondary };
         var daysSlider = new Slider { StepFrequency = 1 };
         var daysLabel = new TextBlock { FontSize = 12 };
         var ivSlider = new Slider { StepFrequency = 1 };
@@ -94,9 +101,13 @@ public sealed partial class MainWindow
         legsActions.Children.Add(saveButtonSlot);
         legsActions.Children.Add(clear);
         legsHead.Children.Add(legsActions);
-        foreach (var el in new UIElement[] { legsHead, legs, payoff, daysLabel, daysSlider, ivLabel, ivSlider, stats, note }) strategyPanel.Children.Add(el);
+        var payoffPanel = new StackPanel { Spacing = 8 };
+        foreach (var el in new UIElement[] { payoff, zoomedNote, daysLabel, daysSlider, ivLabel, ivSlider, stats, note }) payoffPanel.Children.Add(el);
+        foreach (var el in new UIElement[] { legsHead, legs, payoffPanel }) strategyPanel.Children.Add(el);
         var emptyPanel = new TextBlock { Text = W("empty"), TextWrapping = TextWrapping.Wrap, Foreground = Secondary, Margin = new Thickness(0, 24, 0, 0) };
-        var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = 340 };
+        var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = (double?)FilePref("options.strategyWidth") ?? 0 };
+        // The chain or a price is on its way.
+        var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
         step = Act;
 
         // A step (options_desk.rs `act`) and its answer drawn; what must be fetched follows in the background.
@@ -150,6 +161,7 @@ public sealed partial class MainWindow
             last = r;
             titleText.Text = (string?)r["title"] ?? "";
             subtitle.Text = (string?)r["subtitle"] ?? "";
+            busy.IsActive = (bool?)r["load"] == true;
             var set = r["settings"];
             strikesLabel.Text = (string?)set?["strikesText"] ?? "";
             fewer.IsEnabled = (bool?)set?["canFewer"] == true;
@@ -161,8 +173,11 @@ public sealed partial class MainWindow
                 chainHost.Content = new TextBlock { Text = (string?)r["note"] ?? "", Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
             if (r["strategy"] is JsonNode st && !JsonNode.DeepEquals(st, old["strategy"])) ApplyLegs(st);
             var pay = r["payoff"];
-            side.Content = pay == null ? emptyPanel : strategyPanel;
+            side.Content = (bool?)r["empty"] == true ? emptyPanel : strategyPanel;
+            // Legs without a price have no payoff.
+            payoffPanel.Visibility = pay == null ? Visibility.Collapsed : Visibility.Visible;
             if (pay == null) return;
+            zoomedNote.Visibility = (bool?)pay["zoomed"] == true ? Visibility.Visible : Visibility.Collapsed;
             payoff.Show((string?)pay["ops"] ?? "[]");
             daysSlider.Maximum = Math.Max(1, (double?)pay["maxDays"] ?? 1);
             daysSlider.Value = (double?)pay["days"] ?? 0;
@@ -199,7 +214,8 @@ public sealed partial class MainWindow
             expiryBox.Items.Clear();
             foreach (var e in exps) expiryBox.Items.Add((string)e!["text"]!);
             expiryBox.SelectedIndex = exps.Select((e, i) => (e, i)).FirstOrDefault(x => (bool?)x.e!["selected"] == true).i;
-            chainHost.Content = ChainGrid(c, W, Act, out var money);
+            (chainTitles.Child, chainRows.Content) = ChainGrid(c, W, Act, out var money);
+            chainHost.Content = chainTable;
             // Another expiry (or all strikes) opens at the money.
             var key = c["center"]?.ToJsonString() ?? "";
             if (key == centered || money == null) return;
@@ -207,8 +223,8 @@ public sealed partial class MainWindow
             void Center()
             {
                 if (money.XamlRoot == null) return;
-                var y = money.TransformToVisual((UIElement)chainHost.Content).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-                chainHost.ChangeView(null, Math.Max(0, y - chainHost.ViewportHeight / 2), null, true);
+                var y = money.TransformToVisual((UIElement)chainRows.Content).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                chainRows.ChangeView(null, Math.Max(0, y - chainRows.ViewportHeight / 2), null, true);
             }
             money.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Center);
         }
@@ -321,10 +337,37 @@ public sealed partial class MainWindow
         };
         var held = false;
         JsonObject At(PointerRoutedEventArgs e) { var p = e.GetCurrentPoint(payoff).Position; return new() { ["x"] = p.X, ["y"] = p.Y }; }
-        payoff.PointerPressed += (_, e) => { held = payoff.CapturePointer(e.Pointer); Act("payoffDown", At(e)); };
-        payoff.PointerMoved += (_, e) => Act(held ? "payoffDrag" : "hover", At(e));
-        payoff.PointerReleased += (_, e) => { held = false; payoff.ReleasePointerCapture(e.Pointer); Act("payoffUp"); };
-        payoff.PointerCaptureLost += (_, _) => { if (held) { held = false; Act("payoffUp"); } };
+        // Two fingers pinch it, around where they began.
+        var touches = new Dictionary<uint, Windows.Foundation.Point>();
+        (double X, double Spread)? pinched = null;
+        double Apart()
+        {
+            var f = touches.Values.ToArray();
+            return Math.Max(1, Math.Sqrt(Math.Pow(f[0].X - f[1].X, 2) + Math.Pow(f[0].Y - f[1].Y, 2)));
+        }
+        payoff.PointerPressed += (_, e) =>
+        {
+            held = payoff.CapturePointer(e.Pointer);
+            if (e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touch) touches[e.Pointer.PointerId] = e.GetCurrentPoint(payoff).Position;
+            if (touches.Count == 2) pinched = ((touches.Values.First().X + touches.Values.Last().X) / 2, Apart());
+            else if (touches.Count < 2) Act("payoffDown", At(e));
+        };
+        payoff.PointerMoved += (_, e) =>
+        {
+            if (touches.ContainsKey(e.Pointer.PointerId)) touches[e.Pointer.PointerId] = e.GetCurrentPoint(payoff).Position;
+            if (pinched is not { } p) Act(held ? "payoffDrag" : "hover", At(e));
+            else if (touches.Count > 1) Act("payoffPinch", new JsonObject { ["m"] = Apart() / p.Spread, ["x"] = p.X });
+        };
+        void Lifted(PointerRoutedEventArgs e)
+        {
+            touches.Remove(e.Pointer.PointerId);
+            if (!held || touches.Count > 0) return;
+            held = false;
+            Act(pinched != null ? "payoffPinchEnd" : "payoffUp");
+            pinched = null;
+        }
+        payoff.PointerReleased += (_, e) => { payoff.ReleasePointerCapture(e.Pointer); Lifted(e); };
+        payoff.PointerCaptureLost += (_, e) => Lifted(e);
         payoff.PointerExited += (_, _) => Act("hover", new JsonObject { ["x"] = null });
         payoff.DoubleTapped += (_, _) => Act("payoffReset");
 
@@ -370,8 +413,12 @@ public sealed partial class MainWindow
         {
             Content = new StackPanel { Spacing = 8, Children = { saveName, new TextBlock { Text = W("saveNote"), FontSize = 11, Foreground = Secondary }, saveOk } },
         };
-        saveFlyout.Opening += (_, _) => saveName.Text = (string?)last["strategy"]?["name"] ?? "";
-        saveOk.Click += (_, _) => { saveFlyout.Hide(); OnSaved("save", new JsonObject { ["name"] = saveName.Text }); };
+        saveFlyout.Opening += (_, _) => (saveName.Text, saveName.Description) = ((string?)last["strategy"]?["name"] ?? "", null);
+        saveOk.Click += (_, _) =>
+        {
+            OnSaved("save", new JsonObject { ["name"] = saveName.Text });
+            if ((string?)last["failed"] is { } why) saveName.Description = why; else saveFlyout.Hide();
+        };
         saveButtonSlot.Content = new Button { Content = W("save"), Flyout = saveFlyout };
 
         // Columns (each side), greeks included; empty volume / open interest columns are hidden by the core.
@@ -420,7 +467,14 @@ public sealed partial class MainWindow
         Act("open", open);
         if (builder && (string?)last["symbol"] is { Length: > 0 } built) ShowSymbol(built);
         refreshOptions = () => Act("", OptionFiles());
-        dlg.Closed += (_, _) => { Act("close", OptionFiles()); refreshOptions = null; };
+        void Themed(FrameworkElement s, object e) => Act("", new JsonObject { ["dark"] = IsDark });
+        Root.ActualThemeChanged += Themed;
+        dlg.Closed += (_, _) =>
+        {
+            Root.ActualThemeChanged -= Themed;
+            Act("close", OptionFiles());
+            refreshOptions = null;
+        };
 
         var shown = dlg.ShowAsync();
         while (loading) await Task.Delay(30);
@@ -432,12 +486,14 @@ public sealed partial class MainWindow
         top.Children.Add(savedButton);
         top.Children.Add(reloadButton);
         top.Children.Add(subtitle);
-        var body = new Grid { ColumnSpacing = 16, RowSpacing = 10 };
+        top.Children.Add(busy);
+        var body = new Grid { ColumnSpacing = 4, RowSpacing = 10 };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
         body.ColumnDefinitions.Add(new ColumnDefinition());
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumnSpan(top, 2);
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumnSpan(top, 3);
         body.Children.Add(top);
         var chainSide = new Grid();
         chainSide.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -448,8 +504,24 @@ public sealed partial class MainWindow
         Grid.SetRow(chainSide, 1);
         body.Children.Add(chainSide);
         var sideScroll = new ScrollViewer { Content = side };
-        Grid.SetRow(sideScroll, 1); Grid.SetColumn(sideScroll, 1);
+        Grid.SetRow(sideScroll, 1); Grid.SetColumn(sideScroll, 2);
         body.Children.Add(sideScroll);
+        // The line between them: drag it to give either more room. Saved as the Mac's.
+        var divider = new SideDivider();
+        ToolTipService.SetToolTip(divider, W("resizeHint"));
+        double? grabbed = null;
+        double Limit(string key, double none) => (double?)last["settings"]?[key] ?? none;
+        divider.PointerPressed += (_, e) => { if (divider.CapturePointer(e.Pointer)) grabbed = side.Width + e.GetCurrentPoint(body).Position.X; };
+        divider.PointerMoved += (_, e) =>
+        {
+            if (grabbed is not { } from) return;
+            var most = Math.Min(Limit("strategyWidthMax", body.ActualWidth), body.ActualWidth - divider.ActualWidth);
+            side.Width = Math.Clamp(from - e.GetCurrentPoint(body).Position.X, Math.Min(Limit("strategyWidthMin", 0), most), most);
+        };
+        divider.PointerReleased += (_, e) => divider.ReleasePointerCapture(e.Pointer);
+        divider.PointerCaptureLost += (_, _) => { if (grabbed != null) { grabbed = null; SetFilePref("options.strategyWidth", side.Width); } };
+        Grid.SetRow(divider, 1); Grid.SetColumn(divider, 1);
+        body.Children.Add(divider);
         host.Children.Add(body);
         // Debug hooks (CI): CHARTIZER_OPTIONS_COLUMNS=1 opens the Columns picker, CHARTIZER_OPTIONS_SAVED=1 the Saved
         // menu, CHARTIZER_PAYOFF_ZOOM=<factor> zooms the payoff chart around its middle.
@@ -460,14 +532,35 @@ public sealed partial class MainWindow
         await shown;
     }
 
-    /// <summary>Calls | strike | puts, and the strike at the money. A click on a bid sells one, on an ask buys one.</summary>
-    private UIElement ChainGrid(JsonNode c, Func<string, string> w, Action<string, JsonObject> act, out FrameworkElement? money)
+    /// <summary>The line between two sides of a dialog, dragged to resize them.</summary>
+    private sealed partial class SideDivider : Grid
+    {
+        public SideDivider()
+        {
+            Width = 9;
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            Children.Add(new Border { Width = 1, Background = (Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast);
+        }
+    }
+
+    /// <summary>Calls | strike | puts: the titles, the rows with the same columns, and the strike at the money. A click on a
+    /// bid sells one, on an ask buys one.</summary>
+    private (UIElement Titles, UIElement Rows) ChainGrid(JsonNode c, Func<string, string> w, Action<string, JsonObject> act, out FrameworkElement? money)
     {
         money = null;
         var cols = c["columns"]!.AsArray().Select(x => (Title: (string)x!["title"]!, Tap: (int?)x["tap"] ?? 0)).ToList();
         int n = cols.Count;
-        var grid = new Grid { ColumnSpacing = 0 };
-        for (int i = 0; i < 2 * n + 1; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        const double cellWidth = 58;
+        Grid Columns()
+        {
+            var g = new Grid();
+            // The strike's column has a margin on both sides.
+            for (int i = 0; i < 2 * n + 1; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(i == n ? (double)c["strikeWidth"]! + 14 : cellWidth) });
+            return g;
+        }
+        var titles = Columns();
+        var grid = titles;
         var tint = HexBrush((string)c["itmTint"]!);
         var held = Soft((SolidColorBrush)HexBrush((string)c["accent"]!), 56);
         int r = 0;
@@ -482,8 +575,9 @@ public sealed partial class MainWindow
             Add(Head(cols[i].Title), r, i);
             Add(Head(cols[i].Title), r, n + 1 + (n - 1 - i));
         }
-        Add(new TextBlock { Text = w("strike"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(14, 0, 14, 4), HorizontalAlignment = HorizontalAlignment.Center }, r, n);
-        r++;
+        Add(new TextBlock { Text = w("strike"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center }, r, n);
+        grid = Columns();
+        r = 0;
         var spot = (int?)c["spotIndex"] ?? 0;
         var rows = c["rows"]!.AsArray();
         void SpotLine()
@@ -504,7 +598,7 @@ public sealed partial class MainWindow
             {
                 var cell = row[side];
                 var panel = new Grid { Padding = new Thickness(0, 3, 0, 3) };
-                for (int i = 0; i < n; i++) panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+                for (int i = 0; i < n; i++) panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(cellWidth) });
                 if ((bool?)cell?["held"] == true) panel.Background = held;
                 else if ((bool?)cell?["itm"] == true) panel.Background = tint;
                 for (int i = 0; i < n; i++)
@@ -530,13 +624,13 @@ public sealed partial class MainWindow
                 Add(panel, r, side == "call" ? 0 : n + 1, n);
             }
             var atm = (bool)row["atm"]!;
-            var strikeText = new TextBlock { Text = (string)row["strikeText"]!, FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(14, 3, 14, 3), HorizontalAlignment = HorizontalAlignment.Center, Foreground = atm ? HexBrush((string)c["accent"]!) : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] };
+            var strikeText = new TextBlock { Text = (string)row["strikeText"]!, FontWeight = FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 3, 0, 3), HorizontalAlignment = HorizontalAlignment.Center, Foreground = atm ? HexBrush((string)c["accent"]!) : (Brush)Application.Current.Resources["TextFillColorPrimaryBrush"] };
             if (atm) money = strikeText;
             Add(strikeText, r, n);
             r++;
         }
         if (spot >= rows.Count) SpotLine();
-        return grid;
+        return (titles, grid);
 
         static SolidColorBrush Soft(SolidColorBrush b, byte a) => new(Microsoft.UI.ColorHelper.FromArgb(a, b.Color.R, b.Color.G, b.Color.B));
         TextBlock Head(string t) => new() { Text = t, FontSize = 11, Foreground = Secondary, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 6, 4) };

@@ -16,11 +16,8 @@ pub fn spec_of(symbol: &str) -> Option<CurveSpec> {
 
 pub fn open(state: &Shared, ui: &Rc<Ui>) {
     let symbol = state.borrow().s.symbol.clone();
-    let Some(spec) = spec_of(&symbol) else {
-        ui.toast.add_toast(crate::toast(crate::w("curveNone")));
-        return;
-    };
-    let (name, about) = curve_view::titles(&spec);
+    let spec = spec_of(&symbol);
+    let (name, about) = spec.as_ref().map(curve_view::titles).unwrap_or_else(|| (chartizer_core::symbols::display(&symbol), String::new()));
     let win = crate::panel_dialog(ui, &name, 900, 760);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
@@ -35,22 +32,25 @@ pub fn open(state: &Shared, ui: &Rc<Ui>) {
     };
     header.set_title_widget(Some(&switch));
     tb.add_top_bar(&header);
+    let nothing = |text: &str| adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(text).build();
     tb.set_content(Some(&gtk::Spinner::builder().spinning(true).width_request(32).height_request(32).halign(gtk::Align::Center).valign(gtk::Align::Center).build()));
     win.set_child(Some(&tb));
     win.present(Some(&ui.window));
+    // Switched to a symbol without one: the window says so, and switches back.
+    let Some(spec) = spec else {
+        return tb.set_content(Some(&nothing(crate::w("curveNone"))));
+    };
     let demo = env("CHARTIZER_DEMO").is_some();
-    let dark = adw::StyleManager::default().is_dark();
     glib::spawn_future_local(async move {
         let cs = crate::ci::blocking(move || if demo { curve_view::demo(&spec, now()) } else { chartizer_data::curve(&spec, false) }).await.unwrap_or_default();
         if curve_view::is_empty(&cs) {
-            tb.set_content(Some(&adw::StatusPage::builder().icon_name("view-continuous-symbolic").title(crate::w("curveEmpty")).build()));
-            return;
+            return tb.set_content(Some(&nothing(crate::w("curveEmpty"))));
         }
-        tb.set_content(Some(&content(Rc::new(cs), dark)));
+        tb.set_content(Some(&content(Rc::new(cs))));
     });
 }
 
-fn content(cs: Rc<Vec<CurveContract>>, dark: bool) -> gtk::ScrolledWindow {
+fn content(cs: Rc<Vec<CurveContract>>) -> gtk::ScrolledWindow {
     let t = now();
     let saved = env("CHARTIZER_CURVE_OVERLAYS").or_else(|| crate::prefs::value("curve.overlays").as_str().map(str::to_string)).unwrap_or_default();
     let overlays = Rc::new(RefCell::new(saved));
@@ -101,7 +101,7 @@ fn content(cs: Rc<Vec<CurveContract>>, dark: bool) -> gtk::ScrolledWindow {
     // The chart.
     {
         let (cs, overlays, hover) = (cs.clone(), overlays.clone(), hover.clone());
-        area.set_draw_func(move |_, cr, w, h| paint::paint(cr, &curve_view::chart(&cs, &curve_view::parse_overlays(&overlays.borrow()), t, w as f64, h as f64, dark, hover.get())));
+        area.set_draw_func(move |_, cr, w, h| paint::paint(cr, &curve_view::chart(&cs, &curve_view::parse_overlays(&overlays.borrow()), t, w as f64, h as f64, adw::StyleManager::default().is_dark(), hover.get())));
     }
     let motion = gtk::EventControllerMotion::new();
     {

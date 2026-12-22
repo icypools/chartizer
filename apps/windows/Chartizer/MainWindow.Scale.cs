@@ -14,7 +14,7 @@ public sealed partial class MainWindow
     /// core's chips, each named by its setScale key.</summary>
     private void SyncScaleButtons()
     {
-        var chips = Cmd(new { cmd = "scale" })?["chips"]?.AsArray().OfType<JsonObject>().ToList() ?? new();
+        var chips = Cmd(new { cmd = "scale", platform = "windows" })?["chips"]?.AsArray().OfType<JsonObject>().ToList() ?? new();
         if (!ScaleChips.Children.OfType<ToggleButton>().Select(b => (string)b.Tag).SequenceEqual(chips.Select(c => (string?)c["key"] ?? "")))
         {
             ScaleChips.Children.Clear();

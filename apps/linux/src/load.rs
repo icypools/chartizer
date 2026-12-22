@@ -18,10 +18,15 @@ fn on<T>(state: &Shared, i: usize, f: impl FnOnce(&mut Session) -> T) -> Option<
 /// Loads chart `i`. `only`: "compares" or "extras", the ones not loaded yet; "due", its bars when their time has come;
 /// "" everything.
 pub fn chart(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str) {
+    chart_then(state, ui, i, only, || ());
+}
+
+/// `chart`, then `done`, at once when there was nothing to load.
+pub fn chart_then(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str, done: impl Fn() + 'static) {
     let demo = env("CHARTIZER_DEMO").is_some();
     let Some(plan) = on(state, i, |s| core::plan(s, &json!({"only": only, "demo": demo}))) else { return };
     if plan["empty"] == true {
-        return;
+        return done();
     }
     let (state, ui) = (state.clone(), ui.clone());
     // (A chart keeps its place in the grid; one swapped in meanwhile finds these are not its own and leaves them.)
@@ -42,19 +47,24 @@ pub fn chart(state: &Shared, ui: &Rc<Ui>, i: usize, only: &'static str) {
             if took["stale"] == true {
                 return;
             }
-            if first {
-                on(&state, i, |s| crate::zoom::restore(s, i));
+            let id = state.borrow().grid.ids.get(i).cloned();
+            if let Some(id) = id.filter(|_| first) {
+                on(&state, i, |s| crate::zoom::restore(s, &id));
             }
             if i == state.borrow().grid.active {
                 if first {
-                    shown(&state, &ui, took["error"].as_str());
+                    shown(&state, &ui, took["error"].is_string());
                 }
+                if let Some(e) = took.get("error") {
+                    failed(&state, &ui, e.as_str());
+                }
+                crate::legend::speak(&state, &ui);
                 crate::compare::refresh(&state, &ui);
             }
             ui.area.queue_draw();
             first = false;
             if took["more"].is_null() {
-                return;
+                return done();
             }
             ask = json!({"more": took["more"]});
         }
@@ -76,31 +86,34 @@ pub fn due(state: &Shared, ui: &Rc<Ui>) {
     }
 }
 
-/// The active chart has its bars, or `error` in their place.
-fn shown(state: &Shared, ui: &Rc<Ui>, error: Option<&str>) {
-    if let Some(e) = error {
-        ui.toast.add_toast(toast(e));
-        // Offline or blocked: generated bars, so the chart is never blank in a screenshot.
-        if env("CHARTIZER_SCREENSHOT").is_some() {
-            let st = &mut *state.borrow_mut();
-            let iv = st.s.interval;
-            st.s.set_bars(demo_bars(600, 42, iv));
-        }
+/// The active chart has its bars, or the load failed.
+fn shown(state: &Shared, ui: &Rc<Ui>, failed: bool) {
+    // Offline or blocked: generated bars, so the chart is never blank in a screenshot.
+    if failed && env("CHARTIZER_SCREENSHOT").is_some() {
+        let st = &mut *state.borrow_mut();
+        let iv = st.s.interval;
+        st.s.set_bars(demo_bars(600, 42, iv));
     }
     legend::show(ui, &state.borrow().s);
-    show_empty(ui, state, error);
     crate::style::sync_type(state, ui);
     scale::refresh(state, ui);
     crate::debug_loaded(state, ui);
 }
 
-/// The empty chart's message (the Mac's): shown only while the single chart has no bars.
-fn show_empty(ui: &Ui, state: &Shared, failed: Option<&str>) {
-    let st = state.borrow();
-    let none = st.s.chart.bars.is_empty() && st.grid.preset.count() <= 1;
-    let (icon, title) = if failed.is_some() { ("network-offline-symbolic", "couldntLoad") } else { ("system-search-symbolic", "typeASymbol") };
-    ui.empty.set_icon_name(Some(icon));
-    ui.empty.set_title(crate::w(title));
-    ui.empty.set_description(failed.map(|e| glib::markup_escape_text(e).to_string()).as_deref());
-    ui.empty.set_visible(none && (failed.is_some() || st.s.symbol.is_empty()));
+/// Why a load failed, over the bars still drawn, until a later one works (a chart without bars says it itself).
+fn failed(state: &Shared, ui: &Ui, error: Option<&str>) {
+    let error = error.filter(|_| !state.borrow().s.chart.bars.is_empty());
+    let mut up = ui.failed.borrow_mut();
+    if up.as_ref().and_then(|t| t.title()).as_deref() == error {
+        return;
+    }
+    if let Some(old) = up.take() {
+        old.dismiss();
+    }
+    if let Some(e) = error {
+        let t = toast(e);
+        t.set_timeout(0);
+        ui.toast.add_toast(t.clone());
+        *up = Some(t);
+    }
 }

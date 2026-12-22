@@ -2,7 +2,7 @@
 //! with Alt+Return (chartizer_core::flags). Kept in prefs.json ("watchlist.flags", "watchlist.flagColors": the Mac's
 //! keys), which AI control's flag tools write too.
 
-use crate::{Shared, Ui};
+use crate::Ui;
 use adw::prelude::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -13,12 +13,12 @@ pub fn view() -> Value {
     chartizer_core::flags::view(&crate::prefs::text())
 }
 
-/// One edit (flags.rs `edit`), saved; the list redraws. The core's message when it is refused.
-pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
+/// One edit (flags.rs `edit`), saved; the lists redraw. The core's message when it is refused.
+pub fn edit(op: Value) -> Option<String> {
     match chartizer_core::flags::edit(&crate::prefs::text(), &op) {
         Ok(t) => {
             crate::prefs::take_text(Some(&t));
-            crate::fill_list(state, ui);
+            crate::lists::fill_all();
             None
         }
         Err(e) => Some(e),
@@ -26,8 +26,8 @@ pub fn edit(state: &Shared, ui: &Rc<Ui>, op: Value) -> Option<String> {
 }
 
 /// Alt+Return: flags with the color used last, or removes the flag.
-pub fn toggle(state: &Shared, ui: &Rc<Ui>, symbol: &str) {
-    edit(state, ui, json!({"op": "toggle", "symbol": symbol}));
+pub fn toggle(symbol: &str) {
+    edit(json!({"op": "toggle", "symbol": symbol}));
 }
 
 /// The marker a flagged row starts with: a 3 px bar in the flag's color.
@@ -43,7 +43,7 @@ pub fn marker(hex: &str) -> gtk::DrawingArea {
 }
 
 /// The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.
-pub fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
+pub fn colors_dialog(ui: &Rc<Ui>) {
     let dialog = adw::Dialog::builder().title(crate::w("flagColors")).content_width(320).build();
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
     let tv = adw::ToolbarView::new();
@@ -60,7 +60,7 @@ pub fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
         }
     };
     {
-        let (state, ui, body, run) = (state.clone(), ui.clone(), body.clone(), run.clone());
+        let (body, run) = (body.clone(), run.clone());
         *fill.borrow_mut() = Some(Box::new(move || {
             while let Some(c) = body.first_child() {
                 body.remove(&c);
@@ -73,9 +73,9 @@ pub fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
                 row.add_prefix(&marker(hex));
                 if c["custom"] == true {
                     let b = gtk::Button::builder().icon_name("list-remove-symbolic").valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(crate::w("flagRemoveHelp")).build();
-                    let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
+                    let run = run.clone();
                     b.connect_clicked(move |_| {
-                        edit(&state, &ui, json!({"op": "removeColor", "color": id}));
+                        edit(json!({"op": "removeColor", "color": id}));
                         run();
                     });
                     row.add_suffix(&b);
@@ -94,8 +94,8 @@ pub fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             let add = gtk::Button::builder().label(crate::w("add")).tooltip_text(crate::w("addColorHelp")).build();
             let err = gtk::Label::builder().xalign(0.0).visible(false).wrap(true).css_classes(["error", "caption"]).build();
             {
-                let (state, ui, run, err) = (state.clone(), ui.clone(), run.clone(), err.clone());
-                add.connect_clicked(move |_| match edit(&state, &ui, json!({"op": "addColor", "color": pick.borrow().clone()})) {
+                let (run, err) = (run.clone(), err.clone());
+                add.connect_clicked(move |_| match edit(json!({"op": "addColor", "color": pick.borrow().clone()})) {
                     Some(e) => {
                         err.set_label(&e);
                         err.set_visible(true);
@@ -108,9 +108,9 @@ pub fn colors_dialog(state: &Shared, ui: &Rc<Ui>) {
             body.append(&err);
             let reset = gtk::Button::builder().label(crate::w("resetToDefaults")).sensitive(v["canReset"] == true).halign(gtk::Align::Start).tooltip_text(crate::w("flagResetHelp")).build();
             {
-                let (state, ui, run) = (state.clone(), ui.clone(), run.clone());
+                let run = run.clone();
                 reset.connect_clicked(move |_| {
-                    edit(&state, &ui, json!({"op": "resetColors"}));
+                    edit(json!({"op": "resetColors"}));
                     run();
                 });
             }

@@ -31,8 +31,8 @@ pub(super) fn registry_more() -> Vec<Command> {
         cmd("apply_preset", Data, true, "Build a ready-made strategy (see list_strategy_presets) around the money of the chart's symbol, or symbol. Same as build_strategy with preset.", vec![req("preset", "string", "Preset name, e.g. 'Iron Condor', 'Jade Lizard'"), opt("symbol", "string", "Symbol"), opt("expiry", "string", "YYYY-MM-DD (default: nearest)"), opt("width", "integer", "Strike steps between legs; above 1 skips delta picking"), opt("open", "boolean", "Show the Options panel (default true)")]),
         cmd("build_strategy", Data, true, "Set the strategy in the options builder: a preset around the money (long call, bull call spread, iron condor, straddle, calendar…) or explicit legs. Returns the payoff analysis. Opens the Options panel unless open is false.", vec![opt("symbol", "string", "Symbol (default: the chart's)"), opt("preset", "string", "Preset").choices(preset_names()), opt("expiry", "string", "YYYY-MM-DD for the preset (default: nearest)"), opt("width", "integer", "Strike steps between preset legs (default 1)"), opt("legs", "array", "Legs: {type: call|put|shares, quantity (+ buy, − sell), strike, expiry YYYY-MM-DD, price?, iv?}").items("object"), opt("open", "boolean", "Show the Options panel (default true)")]),
         cmd("clear_pane_interval", Shell, true, "Put a chart back on the window's shared timeframe (without 'chart': every chart).", vec![opt("chart", "integer", "Chart number"), opt("window", "integer", "Window number")]),
-        cmd("close_tab", Shell, true, "Close a tab (by window number); the main window's first tab stays.", vec![req("window", "integer", "Window number (see list_tabs)")]),
-        cmd("close_window", Shell, true, "Close a window (not the main one, window 1).", vec![req("window", "integer", "Window number")]),
+        cmd("close_tab", Shell, true, "Close a tab (by window number); the last one stays.", vec![req("window", "integer", "Window number (see list_tabs)")]),
+        cmd("close_window", Shell, true, "Close a window; the last one stays.", vec![req("window", "integer", "Window number")]),
         cmd("collapse_section", Session, true, "Collapse or expand a section in the shown watchlist.", vec![req("name", "string", "Section"), req("collapsed", "boolean", "Collapsed")]),
         cmd("delete_strategy", Data, true, "Delete a saved strategy.", vec![req("name", "string", "Name")]),
         cmd("disconnect_broker", Data, false, "Forget a broker's keys and sign-in on this device (deleted from the Keychain; reconnecting needs the person's keys again). Not undoable.", vec![req("broker", "string", "ibkr, schwab, etrade, tastytrade, tradier, alpaca, public, webull, tradestation or moomoo")]),
@@ -192,7 +192,6 @@ pub fn validate(name: &str, args: &Value, windows: Option<i64>) -> Result<Value,
                 out.insert("query".into(), json!(q));
             }
         }
-        "close_window" | "close_tab" if out.get("window").and_then(Value::as_i64) == Some(1) => return Err("The main window stays open".into()),
         "set_pane_interval" | "set_shared_timeframe" => {
             let t = out["timeframe"].as_str().unwrap_or("").to_string();
             let i = Interval::typed(&t).ok_or("Unknown timeframe")?;

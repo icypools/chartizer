@@ -81,14 +81,17 @@ pub fn format(t: i64, time: bool) -> String {
     glib::DateTime::from_unix_local(t).ok().and_then(|d| d.format(if time { "%Y-%m-%d %H:%M" } else { "%Y-%m-%d" }).ok()).map(|s| s.to_string()).unwrap_or_default()
 }
 
-/// A row for a date (and a time with `time`) to type, with a calendar and the quick dates beside it; `changed` gets Unix seconds.
-pub fn row(title: &str, t: i64, time: bool, changed: impl Fn(i64) + 'static) -> adw::EntryRow {
+/// A row for a date (and a time with `time`) to type, with a calendar and the quick dates beside it; `changed` gets Unix
+/// seconds, kept within `range`.
+pub fn row(title: &str, t: i64, time: bool, range: std::ops::RangeInclusive<i64>, changed: impl Fn(i64) + 'static) -> adw::EntryRow {
+    let (min, max) = range.into_inner();
     let row = adw::EntryRow::builder().use_markup(false).title(title).text(format(t, time)).show_apply_button(true).build();
     let changed = std::rc::Rc::new(changed);
     {
         let changed = changed.clone();
         row.connect_apply(move |r| match parse(&r.text()) {
             Some(t) => {
+                let t = t.clamp(min, max);
                 r.remove_css_class("error");
                 r.set_tooltip_text(None);
                 r.set_text(&format(t, time));
@@ -102,7 +105,8 @@ pub fn row(title: &str, t: i64, time: bool, changed: impl Fn(i64) + 'static) -> 
     }
     let set = {
         let r = row.downgrade();
-        std::rc::Rc::new(move |t| {
+        std::rc::Rc::new(move |t: i64| {
+            let t = t.clamp(min, max);
             if let Some(r) = r.upgrade() {
                 r.set_text(&format(t, time));
             }

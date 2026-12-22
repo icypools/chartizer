@@ -111,7 +111,8 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     let set_tool = {
         let (state, ui, later) = (state.clone(), ui.clone(), lock_refresh.clone());
         Rc::new(move |tool: Option<String>| {
-            state.borrow_mut().s.command(&json!({"cmd":"setTool","tool":tool}));
+            // The tool already in hand is put down by the core.
+            state.borrow_mut().s.command(&json!({"cmd": if tool.is_some() { "setTool" } else { "escape" }, "tool": tool}));
             ui.area.queue_draw();
             ui.area.grab_focus();
             // The other tools and the cursor follow.
@@ -137,11 +138,10 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     bar.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     for (name, b) in buttons.iter() {
         let (set_tool, name, syncing) = (set_tool.clone(), name.clone(), syncing.clone());
-        b.connect_toggled(move |b| {
-            if syncing.get() {
-                return;
+        b.connect_toggled(move |_| {
+            if !syncing.get() {
+                set_tool(Some(name.clone()));
             }
-            set_tool(if b.is_active() { Some(name.clone()) } else { None });
         });
         bar.append(b);
     }
@@ -174,8 +174,8 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             if syncing.get() {
                 return;
             }
-            state.borrow_mut().s.command(&json!({"cmd":"magnet","on":b.is_active()}));
-            settings::save(&state);
+            let r = state.borrow_mut().s.command(&json!({"cmd":"magnet","on":b.is_active()}));
+            crate::prefs::set_file_prefs(&state, &r["prefs"]);
         });
     }
     bar.append(&magnet);
@@ -216,7 +216,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
     let clear = gtk::Button::builder().icon_name("edit-clear-all-symbolic").tooltip_text(crate::w("removeDrawings")).css_classes(["flat"]).build();
     bar.append(&clear);
     let refresh: Rc<dyn Fn()> = {
-        let (state, buttons, cursor, magnet, lock, color, delete, syncing, win) = (state.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), syncing.clone(), ui.actions.clone());
+        let (state, buttons, cursor, magnet, lock, color, delete, clear, syncing, win) = (state.clone(), buttons.clone(), cursor.clone(), magnet.clone(), lock.clone(), color.clone(), delete.clone(), clear.clone(), syncing.clone(), ui.actions.clone());
         Rc::new(move || {
             let ds: Value = state.borrow_mut().s.command(&json!({"cmd":"drawState"}));
             syncing.set(true);
@@ -235,6 +235,7 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
             let sel = ds["selected"].is_string();
             color.set_visible(sel);
             delete.set_visible(sel);
+            clear.set_sensitive(ds["count"] != 0);
             if let Some(c) = ds["color"].as_str().and_then(|c| gdk::RGBA::parse(&c[..7.min(c.len())]).ok()) {
                 color.set_rgba(&c);
             }

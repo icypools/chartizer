@@ -60,6 +60,19 @@ pub fn tabs_of(ui: &Ui) -> Vec<(Shared, Rc<Ui>)> {
     v
 }
 
+/// Forgets the tabs that are `gone`, and their live prices.
+fn forget(gone: impl Fn(&Rc<Ui>) -> bool) {
+    WINDOWS.with(|w| {
+        w.borrow_mut().retain(|(s, u)| {
+            let closed = gone(u);
+            if closed {
+                chartizer_ffi::call(&serde_json::json!({"fn": "streamClose", "window": key(s).to_string()}));
+            }
+            !closed
+        })
+    });
+}
+
 /// Whether this tab is the one its window shows.
 pub fn is_shown(ui: &Ui) -> bool {
     ui.tabs.selected_page().is_some_and(|p| p.child() == *ui.root.upcast_ref::<gtk::Widget>())
@@ -92,6 +105,10 @@ pub fn add(state: &Shared, ui: &Rc<Ui>) {
             if let Some((s, u)) = shown_in(t) {
                 focus(&s, &u);
             }
+            // Only the tab shown streams.
+            for (s, u) in all().into_iter().filter(|(_, u)| u.tabs == *t) {
+                crate::lists::stream_set(&s, &u);
+            }
         });
         ui.window.connect_is_active_notify(move |w| {
             if w.is_active() {
@@ -102,7 +119,7 @@ pub fn add(state: &Shared, ui: &Rc<Ui>) {
         });
         ui.tabs.connect_close_page(|t, page| {
             let child = page.child();
-            WINDOWS.with(|w| w.borrow_mut().retain(|(_, u)| u.root.upcast_ref::<gtk::Widget>() != &child));
+            forget(|u| u.root.upcast_ref::<gtk::Widget>() == &child);
             if t.n_pages() <= 1 {
                 if let Some(w) = t.root().and_downcast::<gtk::Window>() {
                     glib::idle_add_local_once(move || w.close());
@@ -114,7 +131,7 @@ pub fn add(state: &Shared, ui: &Rc<Ui>) {
         ui.tabs.connect_page_reordered(|_, _, _| crate::grid::save_windows());
         let tabs = ui.tabs.clone();
         ui.window.connect_close_request(move |_| {
-            WINDOWS.with(|w| w.borrow_mut().retain(|(_, u)| u.tabs != tabs));
+            forget(|u| u.tabs == tabs);
             refocus();
             glib::Propagation::Proceed
         });
@@ -160,7 +177,7 @@ pub fn select(ui: &Rc<Ui>) {
 /// Closes a tab (its window when it is the last one).
 pub fn close(ui: &Rc<Ui>) {
     // Gone from the list at once (the window itself may close a moment later).
-    WINDOWS.with(|w| w.borrow_mut().retain(|(_, u)| !Rc::ptr_eq(u, ui)));
+    forget(|u| Rc::ptr_eq(u, ui));
     refocus();
     if ui.tabs.n_pages() > 1 {
         ui.tabs.close_page(&ui.page());
@@ -187,6 +204,7 @@ pub fn lists_changed(from: &Shared) {
             crate::fill_list(&s, &u);
             crate::lists::rebuild_menu(&s, &u);
             crate::lists::rebuild_tabs(&s, &u);
+            crate::lists::stream_set(&s, &u);
         });
     }
 }

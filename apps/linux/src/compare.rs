@@ -22,6 +22,8 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         let change = c["changeText"].as_str().unwrap_or("").to_string();
         let name = c["display"].as_str().unwrap_or(&sym).to_string();
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        // Why it is unavailable, in full.
+        row.set_tooltip_text(c["error"].as_str());
         let dot = gtk::Label::new(None);
         dot.set_markup(&format!("<span foreground=\"{color}\">●</span>"));
         let label = gtk::Label::builder().label(format!("{name}  {change}")).css_classes(["numeric"]).hexpand(true).xalign(0.0).build();
@@ -37,7 +39,14 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         row.append(&remove);
         ui.compare_list.append(&row);
     }
-    ui.compare_list.set_visible(ui.compare_list.first_child().is_some());
+    let any = ui.compare_list.first_child().is_some();
+    if any {
+        let clear = gtk::Button::builder().label(crate::w("removeAll")).css_classes(["flat"]).halign(gtk::Align::End).build();
+        let (state, ui2) = (state.clone(), ui.clone());
+        clear.connect_clicked(move |_| crate::series::run(&state, &ui2, "clearCompares", ""));
+        ui.compare_list.append(&clear);
+    }
+    ui.compare_list.set_visible(any);
 }
 
 /// Adds a compare; the reason when the core refuses it.
@@ -52,39 +61,37 @@ pub fn add(state: &Shared, ui: &Rc<Ui>, sym: &str) -> Option<String> {
     r["problem"].as_str().map(String::from)
 }
 
+/// The same from a menu or a search result: the reason as a toast.
+pub fn add_or_say(state: &Shared, ui: &Rc<Ui>, sym: &str) {
+    if let Some(why) = add(state, ui, sym) {
+        ui.toast.add_toast(crate::toast(&why));
+    }
+}
+
 /// The header's Compare button: a field for a symbol or formula, and the compares with remove buttons.
 pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
-    let entry = gtk::Entry::builder().placeholder_text(crate::w("comparePrompt")).width_chars(30).build();
+    let entry = crate::panel_symbol::entry(crate::w("comparePrompt"));
     let hint = gtk::Label::builder().label(crate::w("compareAbout")).wrap(true).max_width_chars(36).xalign(0.0).css_classes(["dim-label", "caption"]).build();
-    let clear = gtk::Button::builder().label(crate::w("removeAll")).css_classes(["flat"]).halign(gtk::Align::End).build();
+    let (matches, _) = {
+        let (state2, ui, e, said) = (state.clone(), ui.clone(), entry.clone(), hint.clone());
+        let pick = move |s: String| match add(&state2, &ui, &s) {
+            Some(why) => {
+                e.add_css_class("error");
+                said.set_label(&why);
+            }
+            None => e.set_text(""),
+        };
+        crate::panel_symbol::suggest(state, &entry, None, pick, |_| ())
+    };
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
     body.append(&entry);
+    body.append(&matches);
     body.append(&hint);
     body.append(&ui.compare_list);
-    body.append(&clear);
     let pop = gtk::Popover::builder().child(&body).build();
-    {
-        let (state, ui, said) = (state.clone(), ui.clone(), hint.clone());
-        entry.connect_activate(move |e| {
-            let t = e.text().to_string();
-            match add(&state, &ui, &t) {
-                Some(why) => {
-                    e.add_css_class("error");
-                    said.set_label(&why);
-                }
-                None => e.set_text(""),
-            }
-        });
-    }
     entry.connect_changed(move |e| {
         e.remove_css_class("error");
         hint.set_label(crate::w("compareAbout"));
     });
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        clear.connect_clicked(move |_| {
-            crate::series::run(&state, &ui, "clearCompares", "");
-        });
-    }
     gtk::MenuButton::builder().icon_name("list-add-symbolic").popover(&pop).tooltip_text(crate::w("compareHelp")).build()
 }

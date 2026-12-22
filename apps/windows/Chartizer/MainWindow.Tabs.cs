@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             tabStrip.TabItems.Clear();
             foreach (var m in mates)
             {
-                var item = new TabViewItem { Header = m.AppWindow.Title, Tag = m, IsClosable = !m.IsMainWindow };
+                var item = new TabViewItem { Header = m.AppWindow.Title, Tag = m, };
                 tabStrip.TabItems.Add(item);
                 if (m == this) tabStrip.SelectedItem = item;
             }
@@ -97,17 +97,9 @@ public sealed partial class MainWindow
     private MainWindow OpenNewTab(string? symbol = null)
     {
         tabGroup ??= Guid.NewGuid().ToString();
-        var cell = CommandOn(chart, new { cmd = "layout", includeSymbol = true })?.DeepClone() as JsonObject ?? new JsonObject();
-        if (symbol is { Length: > 0 }) cell["symbol"] = symbol.Trim().ToUpperInvariant();
-        var start = new JsonObject
-        {
-            ["preset"] = JsonNode.Parse("""{"groups":[1],"columns":false}"""),
-            ["cells"] = new JsonArray(cell),
-            ["active"] = 0,
-            ["showWatchlist"] = watchlistShown,
-            ["frame"] = FrameJson(),
-            ["tabGroup"] = tabGroup,
-        };
+        var start = ChartCopy();
+        if (symbol is { Length: > 0 }) start["cells"]![0]!["symbol"] = symbol.Trim().ToUpperInvariant();
+        start["tabGroup"] = tabGroup;
         var w = new MainWindow(Guid.NewGuid().ToString(), start);
         w.Activate();
         hiddenAsTab = true;
@@ -122,8 +114,8 @@ public sealed partial class MainWindow
     {
         if (tabGroup == null) return;
         var rest = OpenWindows.Where(w => w.tabGroup == tabGroup && w != this).ToList();
-        if (rest.Count > 0 && !hiddenAsTab && !closingApp && rest.All(w => w.hiddenAsTab)) ShowTab(rest[0]);
-        if (rest.Count == 1) { rest[0].tabGroup = null; if (!closingApp) rest[0].SaveGrid(); }
+        if (rest.Count > 0 && !hiddenAsTab && rest.All(w => w.hiddenAsTab)) ShowTab(rest[0]);
+        if (rest.Count == 1) { rest[0].tabGroup = null; rest[0].SaveGrid(); }
         RefreshTabStrips();
     }
 
@@ -132,8 +124,7 @@ public sealed partial class MainWindow
     {
         foreach (var g in OpenWindows.Where(w => w.tabGroup != null).GroupBy(w => w.tabGroup))
         {
-            var shown = g.FirstOrDefault(w => (bool?)w.startGrid?["tabShown"] != false && w.startGrid != null) ?? g.First();
-            if (g.Any(w => w.IsMainWindow) && g.All(w => w.IsMainWindow || (bool?)w.startGrid?["tabShown"] == false)) shown = g.First(w => w.IsMainWindow);
+            var shown = g.FirstOrDefault(w => (bool?)w.startGrid?["tabShown"] != false) ?? g.First();
             foreach (var w in g)
             {
                 if (w == shown) continue;

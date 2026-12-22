@@ -1,5 +1,5 @@
 //! The stock screener window: the saved and built-in screens on the left; a screen's universe, filters and sort, and the
-//! matches of its last run on the right. A click on a match charts it (the window stays open); the matches can go to a
+//! matches of its last run on the right. A click on a match charts it and closes the window; the matches can go to a
 //! watchlist. Its state and every rule are the core's (screener_desk.rs): the window sends what was done and draws the
 //! answer. Saved screens live in prefs.json ("screener.screens"), which AI control's screen tools write too.
 //! Debug hooks: CHARTIZER_POPUP=screener opens it; CHARTIZER_SCREENER=<screen name> opens it on that screen.
@@ -36,6 +36,7 @@ struct Desk {
     form: gtk::Box,
     status: gtk::Box,
     results: gtk::Box,
+    actions: glib::WeakRef<gio::SimpleActionGroup>,
     last: RefCell<Value>,
     syncing: Cell<bool>,
 }
@@ -79,10 +80,15 @@ impl Desk {
         self.title.set_title(text(r, "title"));
         self.title.set_subtitle(text(r, "badge"));
         if old["sections"] != r["sections"] {
-            fill_side(&self.side, r);
+            fill_side(self, r);
         }
         if !typing && old["editor"] != r["editor"] {
             fill_form(self, &r["editor"]);
+        }
+        for (name, on) in [("save", "canSave"), ("revert", "canRevert")] {
+            if let Some(a) = self.actions.upgrade().and_then(|g| g.lookup_action(name)).and_downcast::<gio::SimpleAction>() {
+                a.set_enabled(r[on] == true);
+            }
         }
         fill_status(self, r);
         if r["tableKey"].is_null() || r["table"].is_object() {
@@ -110,6 +116,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     let menu = gio::Menu::new();
     menu.append(Some(w("save")), Some("sc.save"));
     menu.append(Some(w("saveAs")), Some("sc.save-as"));
+    menu.append(Some(w("revert")), Some("sc.revert"));
     menu.append(Some(w("rename")), Some("sc.rename"));
     menu.append(Some(w("delete")), Some("sc.delete"));
     let reset = gio::Menu::new();
@@ -132,7 +139,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     tb.set_content(Some(&paned));
     win.set_child(Some(&tb));
 
-
+    let actions = gio::SimpleActionGroup::new();
     let desk = Rc::new(Desk {
         state: state.clone(),
         ui: ui.clone(),
@@ -142,6 +149,7 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         form,
         status,
         results,
+        actions: actions.downgrade(),
         last: RefCell::new(Value::Null),
         syncing: Cell::new(false),
     });
@@ -153,7 +161,6 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         let d = desk.clone();
         b.connect_clicked(move |_| d.act(op, json!({})));
     }
-    let actions = gio::SimpleActionGroup::new();
     let add = |name: &str, f: fn(&Rc<Desk>)| {
         let a = gio::SimpleAction::new(name, None);
         let d = desk.clone();
@@ -170,28 +177,50 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
         if saved { d.act("save", json!({})) } else { save_as(d) }
     });
     add("save-as", save_as);
+    add("revert", |d| d.act("revert", json!({})));
     // The core says why a built-in screen isn't renamed or deleted.
-    add("rename", |d| {
+    fn rename(d: &Rc<Desk>) {
         let (saved, name) = (d.last.borrow()["saved"] == true, text(&d.last.borrow(), "name").to_string());
         if !saved {
             return d.act("rename", json!({}));
         }
         let d2 = d.clone();
         crate::lists::ask_name(&d.ui, w("renameTitle"), &name, move |name| d2.act("rename", json!({"name": name})));
-    });
-    add("delete", |d| {
+    }
+    add("rename", rename);
+    fn delete(d: &Rc<Desk>) {
         let (saved, title) = (d.last.borrow()["saved"] == true, d.last.borrow()["deleteTitle"].clone());
         if !saved {
             return d.act("delete", json!({}));
         }
         let d2 = d.clone();
         crate::lists::ask_confirm(&d.ui, &json!({"title": title, "button": w("deleteButton")}), move || d2.act("delete", json!({})));
-    });
+    }
+    add("delete", delete);
     add("reset", |d| {
         let d2 = d.clone();
         crate::lists::ask_confirm(&d.ui, &json!({"title": w("resetTitle"), "message": w("resetBody"), "button": w("resetButton")}), move || d2.act("reset", json!({})));
     });
+    // A screen's own menu ("<action>|<id>"): it is picked first.
+    {
+        let a = gio::SimpleAction::new("screen", Some(glib::VariantTy::STRING));
+        let d = desk.clone();
+        a.connect_activate(move |_, v| {
+            let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
+            let Some((act, id)) = t.split_once('|') else { return };
+            d.act("pick", json!({"id": id, "run": act == "run"}));
+            match act {
+                "duplicate" => save_as(&d),
+                "rename" => rename(&d),
+                "delete" => delete(&d),
+                _ => {}
+            }
+        });
+        actions.add_action(&a);
+    }
     win.insert_action_group("sc", Some(&actions));
+    // The matches' menus are the watchlist's.
+    win.insert_action_group("win", Some(&ui.actions));
     {
         let id = desk.id.clone();
         win.connect_closed(move |_| {
@@ -202,7 +231,8 @@ pub fn open_on(state: &Shared, ui: &Rc<Ui>, screen: Option<String>) {
     desk.act("open", json!({"name": screen, "demo": env("CHARTIZER_DEMO").is_some()}));
 }
 
-fn fill_side(side: &gtk::ListBox, r: &Value) {
+fn fill_side(desk: &Rc<Desk>, r: &Value) {
+    let side = &desk.side;
     side.remove_all();
     for g in list(r, "sections") {
         let l = gtk::Label::builder().label(text(g, "title")).xalign(0.0).css_classes(["caption-heading", "dim-label"]).margin_top(8).margin_start(6).build();
@@ -213,6 +243,8 @@ fn fill_side(side: &gtk::ListBox, r: &Value) {
             b.append(&gtk::Label::builder().label(text(s, "summary")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build());
             let row = gtk::ListBoxRow::builder().child(&b).tooltip_text(text(s, "summary")).build();
             row.set_widget_name(text(s, "id"));
+            let menu = crate::lists::core_menu(&s["menu"], &|it| Some(("sc.screen".into(), format!("{}|{}", it["id"].as_str()?, text(s, "id")))));
+            crate::lists::menu_on(&row, move |row, x, y| crate::lists::popup_menu(row, &menu, x, y));
             side.append(&row);
             if s["selected"] == true {
                 side.select_row(Some(&row));
@@ -415,6 +447,7 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         let sym = row_v["symbol"].as_str().unwrap_or("").to_string();
         let row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).margin_start(14).margin_end(14).margin_top(3).margin_bottom(3).build();
         let who = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).width_request(SYMBOL_W).build();
+        who.append(&crate::logos::widget(&sym, 18));
         who.append(&gtk::Label::builder().label(&sym).xalign(0.0).css_classes(["heading"]).build());
         who.append(&gtk::Label::builder().label(text(row_v, "name")).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).css_classes(["caption", "dim-label"]).build());
         row.append(&who);
@@ -437,6 +470,13 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         row.append(&plus);
         let lr = gtk::ListBoxRow::builder().child(&row).tooltip_text(text(row_v, "chartHelp")).build();
         lr.set_widget_name(&sym);
+        {
+            let (state, ui) = (desk.state.clone(), desk.ui.clone());
+            crate::lists::menu_on(&lr, move |row, x, y| {
+                let items = chartizer_core::list_ui::menu(&state.borrow().lists, &json!({"menu": "match", "symbol": sym}))["items"].take();
+                crate::lists::popup_menu(row, &crate::lists::list_menu(&ui, "list-pick", &items, &json!({"symbol": sym})), x, y);
+            });
+        }
         rows.append(&lr);
     }
     {
@@ -444,6 +484,9 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         rows.connect_row_activated(move |_, row| {
             state.borrow_mut().s.symbol = row.widget_name().to_string();
             load(&state, &ui);
+            if let Some(d) = row.ancestor(adw::Dialog::static_type()).and_downcast::<adw::Dialog>() {
+                d.close();
+            }
         });
     }
     if r["canAdd"] != true {

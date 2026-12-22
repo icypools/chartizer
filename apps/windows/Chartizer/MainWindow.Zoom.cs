@@ -4,8 +4,8 @@ using Microsoft.UI.Xaml;
 
 namespace Chartizer;
 
-/// <summary>Each chart's zoom remembered as its candle width, with its hand-set price scale (ui_state.rs: "&lt;n&gt;|w",
-/// the chart's place in the grid, and "*|w" for any chart without its own): put back after new bars load (another symbol
+/// <summary>Each chart's zoom remembered as its candle width, with its hand-set price scale (ui_state.rs: "&lt;id&gt;|w",
+/// the chart's id in its window, and "*|w" for any chart without its own): put back after new bars load (another symbol
 /// or timeframe, a restart). Saved in chart.json "zoom" (the Mac's settings.json key; it stays on each device when
 /// syncing). Debug hook: CHARTIZER_ZOOM_IN=n zooms the chart in n wheel steps once it shows (CI).</summary>
 public sealed partial class MainWindow
@@ -15,7 +15,7 @@ public sealed partial class MainWindow
     private JsonObject? zoomNoted;
     private DispatcherTimer? viewSave;
 
-    private void LoadZoomWidths(JsonObject? z) => zoomWidths = z?.DeepClone().AsObject() ?? new();
+    private void LoadZoomWidths() => zoomWidths = FileZoom(ReadUser(ChartSettingsPath) ?? "");
 
     private static JsonObject FileZoom(string file)
     {
@@ -42,7 +42,7 @@ public sealed partial class MainWindow
 
     private void SaveView()
     {
-        if (Cmd(new { cmd = "candleWidth", chart = active, zoom = FileZoom(ReadUser(ChartSettingsPath) ?? "") })?["zoom"] is JsonObject z)
+        if (Cmd(new { cmd = "candleWidth", chart = ChartId(active), zoom = FileZoom(ReadUser(ChartSettingsPath) ?? "") })?["zoom"] is JsonObject z)
         {
             zoomWidths = z.DeepClone().AsObject();
             zoomNoted = zoomWidths;
@@ -58,7 +58,7 @@ public sealed partial class MainWindow
     private void RestoreZoom(int i)
     {
         if (i < 0 || i >= cells.Count) return;
-        lock (chartLock) CommandOn(cells[i], new { cmd = "setCandleWidth", chart = i, zoom = zoomWidths });
+        lock (chartLock) CommandOn(cells[i], new { cmd = "setCandleWidth", chart = ChartId(i), zoom = zoomWidths });
     }
 
     private void ZoomDebug()

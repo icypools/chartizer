@@ -46,11 +46,8 @@ public sealed partial class MainWindow
         ApplyAppearance();
         WatchlistPrefsChanged();
         InitPortfolios();
-        Root.PreviewKeyDown += (_, e) =>
-        {
-            static bool Down(Windows.System.VirtualKey k) => Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(k).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-            if (HandleShortcut(e, Down(Windows.System.VirtualKey.Control), Down(Windows.System.VirtualKey.Shift))) e.Handled = true;
-        };
+        Root.PreviewKeyDown += (_, e) => { if (HandleShortcut(e)) e.Handled = true; };
+        Root.CharacterReceived += TypeToSearch;
     }
 
     /// <summary>Saves the prefs the charts hold.</summary>
@@ -61,7 +58,7 @@ public sealed partial class MainWindow
     private void LoadStudyDefaults() => ApplyPrefsAll(Call(new { fn = "prefsValues", prefs = PrefsText(), keys = new[] { "indicator.defaults", "indicator.movingAverages" } })!);
 
     /// <summary>prefs.json was written by something else (a sync, a reset, AI control): every window takes it as it is now.</summary>
-    private void RereadPrefs()
+    private static void RereadPrefs()
     {
         var text = PrefsText();
         foreach (var w in OpenWindows)
@@ -69,19 +66,20 @@ public sealed partial class MainWindow
             w.EachChart(new JsonObject { ["cmd"] = "readPrefs", ["text"] = text });
             w.ShowWatchlist();
             w.ShowToolRail();
+            w.RefreshDrawTools();
         }
         ShowLegendFold();
         ShowPrefs();
     }
 
     /// <summary>Every window drawn again with the prefs its charts hold.</summary>
-    private void ShowPrefs()
+    private static void ShowPrefs()
     {
         foreach (var w in OpenWindows)
         {
             w.ApplyAppearance();
             lock (w.chartLock) foreach (var h in w.cells) Native.cz_chart_set_dark(h, w.IsDark ? 1 : 0);
-            if (w == this || w.IsMainWindow) w.WatchlistPrefsChanged();
+            w.WatchlistPrefsChanged();
             w.BuildIntervalChips();
             w.SyncScaleButtons();
             w.Canvas.Invalidate();
@@ -180,34 +178,46 @@ public sealed partial class MainWindow
 
     private void MoreSettings_Click(object sender, RoutedEventArgs e) => _ = OpenPrefs();
 
-    /// <summary>The chart's time zone: search every zone, pick one.</summary>
+    /// <summary>The chart's time zone: search every zone, pick one. The core's sections, the zone in use checked.</summary>
     private AutoSuggestBox ZoneBox(JsonNode r, JsonObject prefs)
     {
         var zone = new AutoSuggestBox { Header = (string?)r["label"], PlaceholderText = (string?)prefs["timeZoneTitle"], QueryIcon = new SymbolIcon(Symbol.Find) };
         ToolTipService.SetToolTip(zone, (string?)r["help"]);
-        List<(string id, string title)> Zones(string q) =>
-            Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray().SelectMany(p => p!["rows"]!.AsArray()).Select(z => ((string)z!["id"]!, (string)z["title"]!)).ToList();
-        var shown = Zones("");
-        zone.ItemsSource = shown.Select(z => z.title).ToList();
+        zone.UpdateTextOnSelect = false;
+        var key = (string)r["key"]!;
+        List<TextBlock> Zones(string q)
+        {
+            var current = (string?)Cmd(new { cmd = "prefs" })?[key];
+            var rows = new List<TextBlock>();
+            foreach (var part in Cmd(new { cmd = "choices", query = q })!["timeZones"]!.AsArray())
+            {
+                if ((string?)part!["title"] is { } title)
+                    rows.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = Secondary });
+                foreach (var z in part["rows"]!.AsArray())
+                    rows.Add(new TextBlock { Text = ((string?)z!["id"] == current ? "\u2713  " : "     ") + (string?)z["title"], Tag = (string?)z["id"] });
+            }
+            return rows;
+        }
+        zone.ItemsSource = Zones("");
         zone.GotFocus += (_, _) => zone.IsSuggestionListOpen = true;
         zone.TextChanged += (s, a) =>
         {
             if (a.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-            shown = Zones(s.Text);
-            s.ItemsSource = shown.Select(z => z.title).ToList();
+            s.ItemsSource = Zones(s.Text);
         };
-        zone.SuggestionChosen += (s, a) =>
+        zone.QuerySubmitted += (s, a) =>
         {
-            var i = shown.FindIndex(z => z.title == (string)a.SelectedItem);
-            if (i < 0) return;
-            SetPref(new JsonObject { [(string)r["key"]!] = shown[i].id });
+            if (a.ChosenSuggestion is not TextBlock { Tag: string id }) return;
+            SetPref(new JsonObject { [key] = id });
             s.Text = "";
+            s.ItemsSource = Zones("");
             s.PlaceholderText = (string?)Cmd(new { cmd = "prefs" })?["timeZoneTitle"];
         };
         return zone;
     }
 
-    private async Task OpenPrefs()
+    /// <summary>The Settings dialog, from its top or on a section (the core's id).</summary>
+    private async Task OpenPrefs(string? section = null)
     {
         var prefs = Cmd(new { cmd = "prefs" })!.AsObject();
         var panel = new StackPanel { Spacing = 14, MinWidth = 420 };
@@ -235,8 +245,10 @@ public sealed partial class MainWindow
             return c;
         }
         var combos = new Dictionary<string, ComboBox>();
+        var starts = new Dictionary<string, int>();
         foreach (var id in ui["sections"]!.AsArray().Select(s => (string)s!["id"]!))
         {
+            starts[id] = panel.Children.Count;
             if (id == "data") AddDataSourcesEntry(panel);
             if (id == "sync") AddSyncSection(panel);
             if (id == "ai") AddAIControlSection(panel);
@@ -283,7 +295,8 @@ public sealed partial class MainWindow
             if (id == "appearance") AddThemesSection(panel, Cmd(new { cmd = "choices" })!.AsObject());
         }
 
-        AddCachePanel(panel);
+        if (section != null && starts.TryGetValue(section, out var at) && panel.Children[at] is FrameworkElement top)
+            top.Loaded += (_, _) => top.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.0 });
 
         var dlg = new ContentDialog
         {
@@ -297,8 +310,8 @@ public sealed partial class MainWindow
         dlg.Resources["ContentDialogMaxWidth"] = 560.0;
         prefsDialog = dlg;
         var result = await dlg.ShowAsync();
-        prefsDialog = null;
-        if (await RunPendingThemeEdit()) return;
+        if (prefsDialog == dlg) prefsDialog = null;
+        if (await RunPendingThemeEdit(() => OpenPrefs())) return;
         if (await RunPendingDataSources()) return;
         if (result == ContentDialogResult.Secondary)
         {

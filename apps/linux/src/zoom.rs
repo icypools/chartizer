@@ -22,9 +22,9 @@ fn read() -> Value {
     crate::user_read(path()).and_then(|t| serde_json::from_str(&t).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
-/// Zooms a chart that just got bars to its saved candle width.
-pub fn restore(s: &mut Session, i: usize) {
-    s.command(&json!({"cmd": "setCandleWidth", "chart": i, "zoom": read()}));
+/// Zooms a chart that just got bars to its saved candle width; `id`: the chart's in its window.
+pub fn restore(s: &mut Session, id: &str) {
+    s.command(&json!({"cmd": "setCandleWidth", "chart": id, "zoom": read()}));
 }
 
 /// Every chart back to the shipped zoom (Reset to Defaults).
@@ -36,8 +36,8 @@ pub fn forget() {
 pub fn save_now(state: &Shared) {
     let v = {
         let mut st = state.borrow_mut();
-        let i = st.grid.active;
-        st.s.command(&json!({"cmd": "candleWidth", "chart": i, "zoom": read()}))["zoom"].take()
+        let id = st.grid.ids[st.grid.active].clone();
+        st.s.command(&json!({"cmd": "candleWidth", "chart": id, "zoom": read()}))["zoom"].take()
     };
     if v.is_null() {
         return;

@@ -5,9 +5,23 @@
 use crate::settings::color_button;
 use crate::{Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::theme::ChartType;
+use chartizer_core::session::Session;
 use serde_json::{json, Value};
 use std::rc::Rc;
+
+/// The core's page for a chart's style.
+fn page(s: &Session) -> Value {
+    let v = s.chart_style_json();
+    chartizer_core::style_ui::page(&v["style"], &v["applied"], &s.prefs.to_json(), s.chart.theme.session_tint())
+}
+
+/// The chart types, (id, name), as the page's "type" row lists them.
+pub fn types(s: &Session) -> Vec<(String, String)> {
+    let page = page(s);
+    let row = page["rows"].as_array().into_iter().flatten().find(|r| r["id"] == "type");
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    row.and_then(|r| r["options"].as_array()).into_iter().flatten().map(|o| (text(&o["value"]), text(&o["title"]))).collect()
+}
 
 /// The header's style button; the popover is filled from the current settings each time it opens.
 pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
@@ -41,7 +55,7 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
         body.append(&crate::themes::picker(state, ui, again));
         body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     }
-    let page = state.borrow_mut().s.command(&json!({"cmd": "stylePage"}));
+    let page = page(&state.borrow().s);
     let again: Rc<dyn Fn()> = {
         let (b, state, ui) = (body.clone(), state.clone(), ui.clone());
         Rc::new(move || {
@@ -68,7 +82,8 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
 }
 
 /// A row's change: the core (style_ui.rs `edit`) says what goes into the chart's style and what into the prefs.
-fn edit(state: &Shared, ui: &Rc<Ui>, row: &str, value: Value) {
+/// Answers the new value's text (a slider's).
+fn edit(state: &Shared, ui: &Rc<Ui>, row: &str, value: Value) -> String {
     let e = chartizer_core::style_ui::edit(row, &value);
     if e["reset"] == true || e["style"].is_object() {
         set_style(state, ui, json!({"style": e["style"], "reset": e["reset"] == true}));
@@ -76,6 +91,7 @@ fn edit(state: &Shared, ui: &Rc<Ui>, row: &str, value: Value) {
     if e["prefs"].is_object() {
         crate::prefs::set(state, ui, e["prefs"].clone());
     }
+    e["text"].as_str().unwrap_or_default().to_string()
 }
 
 /// One of the core's rows with GTK's controls, in `grid` (at `line`) or under it.
@@ -85,15 +101,18 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
     let send = |row: &str| {
         let (state, ui, row, again) = (state.clone(), ui.clone(), row.to_string(), again.clone());
         move |v: Value| {
-            edit(&state, &ui, &row, v);
+            let text = edit(&state, &ui, &row, v);
             if redraw {
                 again();
             }
+            text
         }
     };
     let swatch = |c: &Value| {
         let set = send(c["id"].as_str().unwrap_or_default());
-        color_button(c["color"].as_str().unwrap_or("#000000"), move |hex| set(json!(hex)))
+        color_button(c["color"].as_str().unwrap_or("#000000"), move |hex| {
+            set(json!(hex));
+        })
     };
     let caption = |t: &Value| gtk::Label::builder().label(t.as_str().unwrap_or_default()).css_classes(["caption", "dim-label"]).build();
     let name = || gtk::Label::builder().label(label).xalign(0.0).build();
@@ -107,7 +126,9 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
         "part" => {
             let cb = gtk::CheckButton::builder().label(label).active(r["shown"] == true).build();
             let set = send(&id);
-            cb.connect_toggled(move |b| set(json!(b.is_active())));
+            cb.connect_toggled(move |b| {
+                set(json!(b.is_active()));
+            });
             grid.attach(&cb, 0, *line, 1, 1);
             grid.attach(&swatch(&r["up"]), 1, *line, 1, 1);
             grid.attach(&swatch(&r["down"]), 2, *line, 1, 1);
@@ -125,7 +146,9 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
         "toggle" => {
             let cb = gtk::CheckButton::builder().label(label).active(r["value"] == true).build();
             let set = send(&id);
-            cb.connect_toggled(move |b| set(json!(b.is_active())));
+            cb.connect_toggled(move |b| {
+                set(json!(b.is_active()));
+            });
             grid.attach(&cb, 1, *line, 2, 1);
             *line += 1;
         }
@@ -137,7 +160,9 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
             width.set_value(n("value"));
             width.set_tooltip_text(r["help"].as_str());
             let set = send(w["id"].as_str().unwrap_or_default());
-            width.connect_value_changed(move |w| set(json!(w.value())));
+            width.connect_value_changed(move |w| {
+                set(json!(w.value()));
+            });
             grid.attach(&name(), 0, *line, 1, 1);
             grid.attach(&swatch(&json!({"id": id, "color": r["color"]})), 1, *line, 1, 1);
             grid.attach(&width, 2, *line, 1, 1);
@@ -151,7 +176,9 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
             drop.set_selected(opts.iter().position(|o| o["value"] == r["value"]).unwrap_or(0) as u32);
             let set = send(&id);
             let opts = opts.clone();
-            drop.connect_selected_notify(move |d| set(opts[d.selected() as usize]["value"].clone()));
+            drop.connect_selected_notify(move |d| {
+                set(opts[d.selected() as usize]["value"].clone());
+            });
             b.append(&drop);
             body.append(&b);
         }
@@ -163,10 +190,7 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
             scale.set_width_request(150);
             let pct = gtk::Label::builder().label(r["text"].as_str().unwrap_or_default()).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
             let (set, pct2) = (send(&id), pct.clone());
-            scale.connect_value_changed(move |s| {
-                pct2.set_label(&format!("{}%", s.value().round()));
-                set(json!(s.value()));
-            });
+            scale.connect_value_changed(move |s| pct2.set_label(&set(json!(s.value()))));
             b.append(&scale);
             b.append(&pct);
             body.append(&b);
@@ -176,7 +200,9 @@ fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, 
             if r["custom"] == true {
                 let theme = gtk::Button::builder().label(r["reset"].as_str().unwrap_or_default()).css_classes(["flat", "caption"]).valign(gtk::Align::Center).build();
                 let set = send(&id);
-                theme.connect_clicked(move |_| set(json!("")));
+                theme.connect_clicked(move |_| {
+                    set(json!(""));
+                });
                 b.append(&theme);
             }
             let c = swatch(r);
@@ -199,12 +225,18 @@ fn set_style(state: &Shared, ui: &Rc<Ui>, mut cmd: Value) {
     ui.area.queue_draw();
 }
 
-/// The header's type control shows the active chart's type; dimmed, with why, while the chart is a line anyway.
+/// The header's type control shows the active chart's type; dimmed, with why beside it, while the chart is a line anyway.
 pub fn sync_type(state: &Shared, ui: &Rc<Ui>) {
     let b = state.borrow_mut().s.command(&json!({"cmd": "chartType"}));
     ui.syncing.set(true);
-    ui.type_drop.set_selected(ChartType::ALL.iter().position(|t| b["type"] == t.name()).unwrap_or(0) as u32);
+    ui.type_drop.set_selected(ui.types.iter().position(|t| b["type"] == t.0.as_str()).unwrap_or(0) as u32);
     ui.syncing.set(false);
     ui.type_drop.set_tooltip_text(b["tip"].as_str());
-    ui.type_drop.set_opacity(if b["note"].is_string() { 0.45 } else { 1.0 });
+    let note = b["note"].as_str();
+    ui.type_drop.set_opacity(if note.is_some() { 0.45 } else { 1.0 });
+    if ui.type_note.get_visible() != note.is_some() {
+        ui.type_note.set_label(note.unwrap_or(""));
+        ui.type_note.set_visible(note.is_some());
+        crate::toolbar::refit(ui);
+    }
 }

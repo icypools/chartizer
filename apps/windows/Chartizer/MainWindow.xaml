@@ -33,6 +33,11 @@
                         <TextBlock x:Name="QuotePrice" FontWeight="SemiBold" />
                     </Border>
                     <TextBlock x:Name="QuoteChange" />
+                    <!-- The pre / post-market price and its move. -->
+                    <StackPanel x:Name="QuoteExtra" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="QuoteExt" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock x:Name="QuoteExtChange" FontSize="12" />
+                    </StackPanel>
                 </StackPanel>
                 <Button x:Name="ReloadButton" Click="Reload_Click" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{local:Word Key=reloadHelp}" AutomationProperties.Name="{local:Word Key=reload}">
                     <FontIcon Glyph="&#xE72C;" FontSize="14" />
@@ -42,7 +47,7 @@
                 <!-- The chart's symbol with its logo (the Mac's symbol button); a click, Ctrl+K or typing turns it into the
                      search box, which goes back to the symbol when it loses focus (MainWindow.Search.cs). -->
                 <Grid>
-                    <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="{local:Word Key=symbol}" Width="128" ToolTipService.ToolTip="{local:Word Key=symbolSearchHelp}" QueryIcon="Find" QuerySubmitted="SymbolBox_QuerySubmitted" />
+                    <AutoSuggestBox x:Name="SymbolBox" PlaceholderText="{local:Word Key=symbol}" Width="128" ToolTipService.ToolTip="{local:Word Key=symbolSearchHelp}" QueryIcon="Find" />
                     <Button x:Name="SymbolChip" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="8,0"
                             Click="SymbolChip_Click" ToolTipService.ToolTip="{local:Word Key=symbolSearchHelp}" AutomationProperties.Name="{local:Word Key=symbolSearch}" />
                 </Grid>
@@ -56,7 +61,8 @@
                 <!-- Starred timeframes as chips, then every timeframe in groups (stars there pick the chips). -->
                 <StackPanel x:Name="IntervalChips" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" />
                 <DropDownButton x:Name="IntervalMore" AutomationProperties.Name="{local:Word Key=allTimeframes}" ToolTipService.ToolTip="{local:Word Key=allTimeframes}" MinWidth="0" Padding="8,4" />
-                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" AutomationProperties.Name="{local:Word Key=chartType}" />
+                <ComboBox x:Name="TypeBox" Width="122" SelectionChanged="TypeBox_SelectionChanged" IsTextSearchEnabled="False" AutomationProperties.Name="{local:Word Key=chartType}" />
+                <TextBlock x:Name="TypeNote" FontSize="12" VerticalAlignment="Center" Visibility="Collapsed" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Button x:Name="StyleButton" AutomationProperties.Name="{local:Word Key=chartStyleSettings}" Click="StyleButton_Click" ToolTipService.ToolTip="{local:Word Key=chartStyleSettings}">
                     <FontIcon Glyph="&#xE790;" FontSize="14" />
                 </Button>
@@ -118,25 +124,47 @@
                 </Grid.ColumnDefinitions>
                 <Button x:Name="ListButton" Content="{local:Word Key=watchlist}" Click="ListButton_Click" Background="Transparent" BorderThickness="0"
                         FontWeight="SemiBold" HorizontalAlignment="Left" ToolTipService.ToolTip="{local:Word Key=watchlists}" />
-                <Button x:Name="AddButton" AutomationProperties.Name="{local:Word Key=addSymbol}" Grid.Column="1" Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="{local:Word Key=addSymbol}">
+                <Button x:Name="AddButton" Click="AddButton_Click" Grid.Column="1" Background="Transparent" BorderThickness="0">
                     <FontIcon Glyph="&#xE710;" FontSize="14" />
                     <Button.Flyout>
                         <Flyout x:Name="AddFlyout" Opening="AddFlyout_Opening" Placement="BottomEdgeAlignedRight">
                             <StackPanel Spacing="8" Width="240">
                                 <TextBlock Text="{local:Word Key=addToWatchlist}" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBox x:Name="AddBox" PlaceholderText="{local:Word Key=symbolOrFormula}" KeyDown="AddBox_KeyDown" />
                                 <ComboBox x:Name="AddSection" HorizontalAlignment="Stretch" />
-                                <Button Content="{local:Word Key=add}" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Click="AddSymbol_Click" />
+                                <!-- Its matches show as you type; one picked, Enter or the + adds it (MainWindow.Search.cs). -->
+                                <AutoSuggestBox x:Name="AddBox" PlaceholderText="{local:Word Key=symbolOrFormula}" QueryIcon="Add" />
                             </StackPanel>
                         </Flyout>
                     </Button.Flyout>
                 </Button>
             </Grid>
-        <!-- The lists side by side as tabs (click to open, right-click for more); hidden with one list. -->
-        <ScrollViewer x:Name="ListStripScroll" Grid.Row="1" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden"
-                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" Margin="10,0,8,6">
-            <StackPanel x:Name="ListStrip" Orientation="Horizontal" Spacing="6" />
-        </ScrollViewer>
+        <!-- The lists side by side as tabs (click to open, drag to reorder, right-click for more); hidden with one list. -->
+        <ListView x:Name="ListStrip" Grid.Row="1" Margin="10,0,8,6" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ListStrip_ItemClick"
+                  CanDragItems="True" CanReorderItems="True" AllowDrop="True" DragItemsCompleted="ListStrip_DragItemsCompleted"
+                  ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                  ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+            <ListView.Resources>
+                <x:Boolean x:Key="ListViewItemSelectionIndicatorVisualEnabled">False</x:Boolean>
+                <CornerRadius x:Key="ListViewItemCornerRadius">12</CornerRadius>
+                <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="AccentFillColorDefaultBrush" />
+                <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+                <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+                <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="TextOnAccentFillColorPrimaryBrush" />
+            </ListView.Resources>
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0,0,6,0" />
+                </Style>
+            </ListView.ItemContainerStyle>
+        </ListView>
         <!-- Column titles over the rows (the Mac's ColumnHeader). -->
         <Grid Grid.Row="2" Margin="24,0,20,2" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
