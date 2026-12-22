@@ -81,7 +81,7 @@ fn volume_profile(ctx: &mut Ctx, a: &Args) -> R {
     }
     let fixed_kind = kind == Some(StudyKind::VpFixed);
     let bars = crate::swift_call::dec_bars(&m["bars"])?;
-    let iv = m["interval"].as_str().and_then(parse_interval).unwrap_or(session::defaults::INTERVAL);
+    let iv = m["interval"].as_str().and_then(Interval::typed).unwrap_or(session::defaults::INTERVAL);
     let sym = m["symbol"].as_str().unwrap_or("").to_string();
     if bars.is_empty() {
         return Err("No bars on the chart yet".into());

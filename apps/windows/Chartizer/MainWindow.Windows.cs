@@ -124,12 +124,8 @@ public sealed partial class MainWindow
     /// <summary>Another window, after its first load: the rest of its grid, then saved.</summary>
     private void RestoreStartGrid()
     {
-        if (startGrid is { } g)
-        {
-            if ((g["cells"] as JsonArray)?.Count > 1) ApplySnapshot(g, false);
-            if ((bool?)g["showWatchlist"] == false) SetWatchlistShown(false);
-        }
-        SaveGrid();
+        if (startGrid is { } g) EditWindow(new JsonObject { ["op"] = "start", ["snapshot"] = g.DeepClone() });
+        else SaveGrid();
     }
 
     /// <summary>Another window's own setup: placed where it was (or beside the window it came from), tracked.</summary>

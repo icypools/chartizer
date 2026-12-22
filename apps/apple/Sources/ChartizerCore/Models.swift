@@ -216,10 +216,6 @@ struct Drawing: Codable, Identifiable, Hashable {
 
 /// Exchange-prefixed symbols ("NASDAQ:AAPL", "COINBASE:BTCUSD") -> what each data source expects.
 enum SymbolMap {
-    /// "BASE-QUOTE" (stablecoins shown as USD) if the symbol is crypto, else nil. Where it's fetched from is
-    /// CryptoDirectory.resolve's job.
-    static func cryptoProduct(_ raw: String) -> String? { RustCore.optString("cryptoProduct", raw) ?? nil }
-
     /// Yahoo ticker for a stock / ETF / index symbol.
     static func yahoo(_ raw: String) -> String { RustCore.string("yahoo", raw) ?? raw.uppercased() }
 

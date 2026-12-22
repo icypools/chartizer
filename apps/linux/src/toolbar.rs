@@ -324,10 +324,13 @@ pub fn install(state: &Shared, ui: &Rc<Ui>, ruler: &gtk::DrawingArea) {
         ui.clone().bar.reload.connect_clicked(move |_| load(&state, &ui));
     }
     {
-        let ui2 = ui.clone();
+        let (state, ui2) = (state.clone(), ui.clone());
         ui.bar.watch.connect_toggled(move |b| {
             if ui2.split.shows_sidebar() != b.is_active() {
                 ui2.split.set_show_sidebar(b.is_active());
+                // The person's choice: the window comes back with it.
+                state.borrow_mut().grid.show_watchlist = b.is_active();
+                crate::grid::save_window(&state);
             }
         });
         let ui2 = ui.clone();

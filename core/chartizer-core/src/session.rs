@@ -1679,7 +1679,7 @@ impl Session {
             "chartStyle": serde_json::to_value(&self.chart.style).unwrap_or(Value::Null),
             "studies": self.studies.iter().map(StudyRecord::to_json).collect::<Vec<_>>(),
             "movingAverages": self.averages_json(),
-            "hidden": [],
+            "hidden": self.prefs.hidden,
             "logScale": o.log,
             "percentScale": o.percent,
             "inverted": o.inverted,
@@ -1690,6 +1690,9 @@ impl Session {
         if !self.volume {
             l["volume"] = json!(false);
         }
+        if !self.prefs.layers.is_empty() {
+            l["layers"] = json!(self.prefs.layers);
+        }
         if include_symbol {
             l["symbol"] = json!(self.symbol);
             l["compares"] = json!(self.compare_symbols);
@@ -1698,7 +1701,7 @@ impl Session {
     }
 
     /// Applies a saved ChartLayout's setup (Store.applyLayout); the shell reloads bars when the symbol or timeframe
-    /// changed. The grid part is the shell's.
+    /// changed. The grid part and extended hours (every chart's) are `window::Window`'s.
     pub fn apply_layout(&mut self, l: &Value) {
         if let Some(i) = l["interval"].as_str().and_then(Interval::from_name) {
             self.interval = i;
@@ -1715,8 +1718,17 @@ impl Session {
         if let Some(c) = l["compares"].as_array() {
             settings["compareSymbols"] = json!(c);
         }
-        // A layout saved before the volume could be removed has it.
-        settings["volume"] = json!(l["volume"].as_bool().unwrap_or(true));
+        if l["volume"].is_boolean() {
+            settings["volume"] = l["volume"].clone();
+        }
+        let list = |k: &str| -> Vec<String> { l[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
+        if l["hidden"].is_array() {
+            self.prefs.hidden = list("hidden");
+        }
+        // As shipped when a whole setup leaves them out.
+        if l["layers"].is_array() || l["studies"].is_array() {
+            self.prefs.layers = list("layers");
+        }
         self.apply_settings(&settings);
         let b = |k: &str, d: bool| l[k].as_bool().unwrap_or(d);
         let o = &mut self.chart.options;

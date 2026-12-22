@@ -1154,9 +1154,11 @@ struct DetailView: View {
         }
     }
 
+    private func toggleWatchlist() { store.editWindow(["op": "watchlist", "shown": !showsWatchlist], in: windowID) }
+
     private var watchlistToggle: some View {
         Button {
-            if let i = store.windowIndex(windowID) { store.chartWindows[i].showWatchlist.toggle(); store.scheduleGridSave() }
+            toggleWatchlist()
         } label: { Image(systemName: "sidebar.right") }
             .buttonStyle(.borderless).fixedSize()
             .tip("Show or hide the watchlist in this window")
@@ -1180,14 +1182,12 @@ struct DetailView: View {
     private var overflowMenu: some View {
         Menu {
             Menu(W("chartsInWindow")) {
-                ForEach(GridPreset.presets.flatMap(\.1).prefix(14), id: \.self) { p in
-                    MenuChoice(p.count == 1 ? "1 chart" : "\(p.name)  (\(p.count) charts)",
-                               selected: store.chartWindows.first { $0.id == windowID }?.preset == p) { store.setPreset(p, window: windowID) }
+                let panel = store.readWindow("panel", in: windowID) as? [String: Any] ?? [:]
+                ForEach(Array(panel.list("presets").flatMap { $0.list("presets") }.prefix(14).enumerated()), id: \.offset) { _, p in
+                    MenuChoice(p.text("label"), selected: p["selected"] as? Bool == true) { store.editWindow(["op": "preset", "preset": p["preset"] ?? NSNull()], in: windowID) }
                 }
             }
-            Button(store.chartWindows.first { $0.id == windowID }?.showWatchlist ?? true ? "Hide watchlist" : "Show watchlist") {
-                if let i = store.windowIndex(windowID) { store.chartWindows[i].showWatchlist.toggle(); store.scheduleGridSave() }
-            }
+            Button(W("showHideWatchlist")) { toggleWatchlist() }
         } label: { Image(systemName: "chevron.right.2") }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
             .tip("More: charts in this window, watchlist")

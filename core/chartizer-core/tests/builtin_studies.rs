@@ -4,7 +4,7 @@
 //! a prefs.json with the volume hidden and a layouts.json, all in the shapes written before), the first-run check and
 //! the sync merge.
 
-use chartizer_core::layouts::{same_setup, swift_same_setup};
+use chartizer_core::layouts::same_setup;
 use chartizer_core::session::{demo_bars, Session, BUILTIN_STUDIES};
 use chartizer_core::{sync, ui_state, Interval};
 use serde_json::{json, Value};
@@ -215,13 +215,13 @@ fn removal_is_saved_per_layout() {
     // The Mac's "modified" check: a layout without the key matches a chart with the volume on.
     let mut mac = old.clone();
     mac["movingAverages"] = json!(s.averages_json());
-    assert!(swift_same_setup(&mac, &mac));
+    assert!(same_setup(&mac, &mac));
     let mut off = mac.clone();
     off["volume"] = json!(false);
-    assert!(!swift_same_setup(&mac, &off));
+    assert!(!same_setup(&mac, &off));
     let mut on = mac.clone();
     on["volume"] = json!(true);
-    assert!(swift_same_setup(&mac, &on));
+    assert!(same_setup(&mac, &on));
     // Captured with the volume and averages removed, applied elsewhere: removed there too.
     s.set_builtin("volume", false, None);
     s.set_builtin("ma", false, None);

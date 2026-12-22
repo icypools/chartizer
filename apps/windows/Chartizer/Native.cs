@@ -14,6 +14,7 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_control(IntPtr h, string json);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_search(string query, string watchlist, int online);
     [LibraryImport(Lib)] internal static partial void cz_chart_free(IntPtr h);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_window([In, Out] IntPtr[] charts, ref int n, string request);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_dark(IntPtr h, int dark);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_type(IntPtr h, uint index);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial void cz_chart_set_studies(IntPtr h, string shorts);
@@ -74,6 +75,18 @@ internal static partial class Native
     {
         var t = cz_grid_sync(charts, (nuint)charts.Length, (nuint)active, crosshair ? 1 : 0, time ? 1 : 0);
         return double.IsNaN(t) ? null : t;
+    }
+    /// <summary>A window's edit or read on its charts (cz_window): the core makes and frees the charts that come and go, and
+    /// <paramref name="charts"/> is the list as it left it.</summary>
+    internal static string Window(List<IntPtr> charts, string request)
+    {
+        var all = new IntPtr[32];
+        charts.CopyTo(all);
+        var n = charts.Count;
+        var r = Take(cz_window(all, ref n, request)) ?? "{}";
+        charts.Clear();
+        charts.AddRange(all.Take(n));
+        return r;
     }
     internal static string Symbol(IntPtr h) => Take(cz_chart_symbol(h)) ?? "";
     internal static string Interval(IntPtr h) => Take(cz_chart_interval(h)) ?? "";

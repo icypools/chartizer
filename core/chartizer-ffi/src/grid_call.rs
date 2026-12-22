@@ -2,9 +2,7 @@
 //! a GridSnapshot's `outer` and `inner`; a divider as `{"group": g, "index": k}` (group -1: between rows or columns).
 //!
 //! `{"fn":"gridDivider","preset","w","h","gap","outer","inner","x","y","slop"?}` → `{"divider","vertical"}` or null;
-//! `{"fn":"gridDrag",…,"divider","delta"}` and `{"fn":"gridEven","preset","outer","inner","divider"}` → `{"outer","inner"}`;
-//! `{"fn":"gridShares","preset","outer"?,"inner"?,"text"?}` → the shares a debug hook's text sets ("0.7,0.3;0.4,0.6"),
-//! else the given ones fitted to the preset (even when missing or mismatched).
+//! `{"fn":"gridDrag",…,"divider","delta"}` and `{"fn":"gridEven","preset","outer","inner","divider"}` → `{"outer","inner"}`.
 
 use chartizer_core::layouts::{GridDivider, GridPreset, GridShares};
 use serde_json::{json, Value};
@@ -53,7 +51,6 @@ pub fn call(v: &Value) -> Value {
             }
             out(&s)
         }
-        "gridShares" => out(&v["text"].as_str().and_then(|t| GridShares::parse(&p, t)).unwrap_or(s)),
         other => json!({"error": format!("unknown fn {other}")}),
     }
 }

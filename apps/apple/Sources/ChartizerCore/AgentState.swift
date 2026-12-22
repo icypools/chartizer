@@ -41,9 +41,8 @@ struct ShellSnapshot: Codable {
     /// The overnight shading (optional: snapshots from before it decode).
     var overnightOpacity: Double?
     var portfolios: [Portfolio]
-    /// Saved layouts and which one is current (save / rename / delete layout).
-    var layouts: [ChartLayout]
-    var currentLayout: UUID
+    /// layouts.json.
+    var layouts: String
     /// Settings → General and Sync: flash prices, futures names, iCloud sync.
     var flash: Bool
     var futuresNames: Bool
@@ -170,7 +169,7 @@ extension Store {
                                   brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.disabled.sorted { $0.rawValue < $1.rawValue },
                                   appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme,
                                   extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, overnightOpacity: overnightOpacity, portfolios: portfolios,
-                                  layouts: layouts, currentLayout: currentLayoutID,
+                                  layouts: layoutsFile,
                                   flash: LocalPrefs.shared.bool("flashTicks"), futuresNames: showFuturesNames, sync: CloudSync.shared.enabled,
                                   flags: flags, flagColors: flagColors,
                                   customIntervals: customIntervals.map(\.rawValue), foldedTimeframeGroups: Array(collapsedTimeframeGroups).sorted(),
@@ -296,9 +295,7 @@ extension Store {
         if collapsedTimeframeGroups != Set(s.foldedTimeframeGroups) { collapsedTimeframeGroups = Set(s.foldedTimeframeGroups) }
         if CloudSync.shared.enabled != s.sync { CloudSync.shared.setEnabled(s.sync) }
         if portfolios != s.portfolios { portfolios = s.portfolios }
-        if layouts != s.layouts || currentLayoutID != s.currentLayout {
-            layouts = s.layouts; currentLayoutID = s.currentLayout; saveLayouts()
-        }
+        if layoutsFile != s.layouts { setLayouts(s.layouts) }
         if lightTheme != s.lightTheme { lightTheme = s.lightTheme }
         if darkTheme != s.darkTheme { darkTheme = s.darkTheme }
         if appearance != s.appearance { appearance = s.appearance }

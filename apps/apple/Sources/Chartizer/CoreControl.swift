@@ -91,7 +91,8 @@ enum CoreControl {
         st["exchangeZone"] = exchange.identifier
         st["zone"] = zone.identifier
         st["cells"] = cells(store)
-        st["macLayouts"] = layouts(store)
+        st["layouts"] = store.layoutsFile
+        st["layoutCapture"] = store.readWindow("capture", ["includeSymbol": true]) ?? NSNull()
         st["macThemes"] = themes(store)
         st["macPortfolios"] = portfolios(store, args)
         st["macSettings"] = settings(store)
@@ -132,15 +133,8 @@ enum CoreControl {
             guard let v, let d = try? JSONSerialization.data(withJSONObject: v, options: .fragmentsAllowed) else { return nil }
             return try? JSONDecoder().decode(T.self, from: d)
         }
-        if let m = changes["macLayouts"] as? [String: Any], let l = decode(m["layouts"], as: [ChartLayout].self),
-           let cur = (m["current"] as? String).flatMap(UUID.init(uuidString:)) {
-            let inc: Bool = m["includeSymbol"] as? Bool ?? s.layoutIncludesSymbol
-            if l != s.layouts { s.layouts = l }
-            if cur != s.currentLayoutID { s.currentLayoutID = cur }
-            if inc != s.layoutIncludesSymbol { s.layoutIncludesSymbol = inc }
-            s.saveLayouts()
-        }
-        if let l = decode(changes["applyLayout"], as: ChartLayout.self) { s.applyLayout(l) }
+        if let t = changes["layouts"] as? String { s.setLayouts(t) }
+        if let l = changes["applyLayout"] as? [String: Any] { s.editWindow(["op": "layout", "layout": l]) }
         if let t = changes["macPortfolios"] as? String {
             let l: [Portfolio] = PortfoliosFile.decode(Data(t.utf8))
             if l != s.portfolios { s.portfolios = l }
@@ -180,16 +174,6 @@ enum CoreControl {
         return o
     }
 
-    /// The saved layouts as the Store keeps them, the built-in Default and the chart as a layout now
-    /// (control/mac_layouts.rs).
-    @MainActor static func layouts(_ s: Store) -> [String: Any] {
-        var capture: ChartLayout = s.captureLayout(name: "", includeSymbol: true)
-        capture.grid = s.multiGridSnapshot()
-        let saved: Any = object(s.layouts), builtIn: Any = object(ChartLayout.builtInDefault), now: Any = object(capture)
-        return ["layouts": saved, "current": s.currentLayoutID.uuidString, "includeSymbol": s.layoutIncludesSymbol,
-                "builtIn": builtIn, "capture": now]
-    }
-
     /// The custom themes and the theme picks (control/mac_themes.rs).
     @MainActor static func themes(_ s: Store) -> [String: Any] {
         let custom: Any = object(CustomThemes.shared.families)
@@ -217,7 +201,7 @@ enum CoreControl {
         let expiry: Any = o.chain.map { OptionDays.day($0.expiry) } ?? NSNull()
         let options: [String: Any] = ["symbol": o.strategy.symbol, "expiry": expiry, "strategy_legs": o.strategy.legs.count,
                                       "saved_strategies": o.saved.count, "payoff_range": OptionsCommands.payoffRange(s)]
-        return ["grid": AppCommands.gridInfo(s, s.liveWindow), "event_card": s.eventCardShown ?? NSNull(),
+        return ["grid": s.readWindow("info") ?? NSNull(), "event_card": s.eventCardShown ?? NSNull(),
                 "windows": s.chartWindows.count, "zoom_bars": zoom, "options": options]
     }
 

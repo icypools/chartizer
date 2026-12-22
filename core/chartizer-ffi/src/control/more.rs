@@ -105,6 +105,9 @@ pub const SHELL_SUPPORT: &[(&str, &[&str])] = &[
     ("close_tab", &["mac", "linux", "windows"]),
     ("show_watchlist", &["mac", "linux", "windows"]),
     ("show_event_card", &["mac", "linux", "windows"]),
+    ("set_grid", &["mac", "linux", "windows"]),
+    ("select_chart", &["mac", "linux", "windows"]),
+    ("set_chart_sync", &["mac", "linux", "windows"]),
     ("set_pane_symbol", &["mac", "linux", "windows"]),
     ("set_pane_interval", &["mac", "linux", "windows"]),
     ("clear_pane_interval", &["mac", "linux", "windows"]),
@@ -119,87 +122,6 @@ pub fn unavailable(name: &str, platform: &str) -> String {
 /// Whether `platform` ("mac", "linux", "windows", "android") implements shell command `name`.
 pub fn shell_supports(name: &str, platform: &str) -> bool {
     SHELL_SUPPORT.iter().any(|(n, p)| *n == name && p.contains(&platform))
-}
-
-/// The window number a one-window shell answers for: `window` (default 1) must be 1, else the Mac's "No window N;
-/// there are 1".
-pub fn single_window(args: &Value) -> Result<(), String> {
-    match args["window"].as_i64() {
-        None | Some(1) => Ok(()),
-        Some(w) => Err(chartizer_core::words::counted("noWindowN", w, 1)),
-    }
-}
-
-/// The window's shared timeframe and the charts with their own (Grid.swift's sharedInterval / ownInterval), for a
-/// shell's grid. `v`: {"intervals": [each chart's timeframe], "own": [0-based charts with their own], "shared":
-/// timeframe or null, "active", "sync" (the grid's "same timeframe"), "op", "cell", "interval"}. Ops:
-/// - "set": chart `cell` gets `interval` as its own (back to shared when it is the shared one; set_pane_interval);
-/// - "clear": chart `cell` (or, without it, every chart) back on the shared timeframe (clear_pane_interval);
-/// - "shared": the shared timeframe; every chart without its own follows (set_shared_timeframe);
-/// - "active": the active chart's timeframe changed to `interval` (the header): one chart or "same timeframe" sync
-///   make it the shared one for all, else the active chart has its own unless it matches (syncIntervalToGrid);
-/// - anything else: the state as is (a chart whose timeframe isn't the shared one counts as having its own).
-///
-/// Answers {"intervals", "own", "shared"}: the shell reloads the charts whose timeframe changed.
-pub fn pane_intervals(v: &Value) -> Result<Value, String> {
-    let mut iv: Vec<String> = v["intervals"].as_array().map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
-    let n = iv.len();
-    let tf = |k: &str| -> Result<String, String> {
-        let t = v[k].as_str().unwrap_or("");
-        parse_interval(t).map(|i| i.name().to_string()).ok_or_else(|| "Unknown timeframe".to_string())
-    };
-    let mut shared = v["shared"].as_str().and_then(parse_interval).map(|i| i.name().to_string()).or_else(|| iv.first().cloned()).unwrap_or_else(|| "D".into());
-    let mut own: Vec<bool> = (0..n).map(|k| iv[k] != shared).collect();
-    for k in v["own"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
-        if let Some(o) = own.get_mut(k as usize) {
-            *o = true;
-        }
-    }
-    let cell = v["cell"].as_u64().map(|c| c as usize);
-    if let Some(c) = cell.filter(|c| *c >= n) {
-        return Err(chartizer_core::words::counted("noChartN", c + 1, n));
-    }
-    match v["op"].as_str().unwrap_or("") {
-        "set" => {
-            let c = cell.ok_or("Missing parameter chart")?;
-            let i = tf("interval")?;
-            own[c] = i != shared;
-            iv[c] = i;
-        }
-        "clear" => match cell {
-            Some(c) => {
-                own[c] = false;
-                iv[c] = shared.clone();
-            }
-            None => {
-                own = vec![false; n];
-                iv = vec![shared.clone(); n];
-            }
-        },
-        "shared" => {
-            shared = tf("interval")?;
-            for k in 0..n {
-                if !own[k] {
-                    iv[k] = shared.clone();
-                }
-            }
-        }
-        "active" => {
-            let i = tf("interval")?;
-            let a = v["active"].as_u64().unwrap_or(0) as usize;
-            if n <= 1 || v["sync"].as_bool() == Some(true) {
-                shared = i.clone();
-                own = vec![false; n];
-                iv = vec![i; n];
-            } else if a < n {
-                own[a] = i != shared;
-                iv[a] = i;
-            }
-        }
-        _ => {}
-    }
-    let own: Vec<usize> = (0..n).filter(|k| own[*k]).collect();
-    Ok(json!({"intervals": iv, "own": own, "shared": shared}))
 }
 
 /// show_event_card on a shell: the bubble meant among the active chart's `eventSpots` (the session's; the Mac passes
@@ -298,7 +220,7 @@ pub fn validate(name: &str, args: &Value) -> Result<Value, String> {
         "close_window" | "close_tab" if out.get("window").and_then(Value::as_i64) == Some(1) => return Err("The main window stays open".into()),
         "set_pane_interval" | "set_shared_timeframe" => {
             let t = out["timeframe"].as_str().unwrap_or("").to_string();
-            let i = parse_interval(&t).ok_or("Unknown timeframe")?;
+            let i = Interval::typed(&t).ok_or("Unknown timeframe")?;
             out.insert("timeframe".into(), json!(i.name()));
         }
         "set_pane_symbol" | "new_tab" => {
@@ -336,16 +258,9 @@ pub(super) fn check_args(c: &Command, args: &Value, state: &Value) -> Result<(),
         return Ok(());
     }
     let a = Args(args);
-    // A shell with several windows says how many (`state.window_count`) and runs the command on that window's chart.
-    if let Some(w) = a.f64("window").map(|w| w as i64) {
-        let count = state["window_count"].as_i64().unwrap_or(1).max(1);
-        if w < 1 || w > count {
-            return Err(chartizer_core::words::counted("noWindowN", w, count));
-        }
-    }
     if let Some(n) = a.f64("chart").map(|n| n as i64) {
         // A shell that keeps each chart's zoom (control/cells.rs) checks the chart there.
-        if c.name != "select_chart" && !cells::keeps(c.name, state) {
+        if !cells::keeps(c.name, state) {
             let g = &state["grid"];
             let cells = g["cells"].as_i64().or_else(|| chartizer_core::layouts::GridPreset::from_json(&g["preset"]).map(|p| p.count() as i64)).unwrap_or(1);
             if n < 1 || n > cells {

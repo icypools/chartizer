@@ -160,12 +160,17 @@ public sealed partial class MainWindow
         var kind = (string?)Call(new { fn = "controlInfo", command = name })?["kind"] ?? "";
         // The agent's undo: its latest window or grid change first, else the core's chart step.
         if (name == "undo") return await OnUi(() => AgentUndo(args));
-        // Window and grid commands: what they changed in the windows is a step of the agent's undo.
-        if (kind is "session" or "shell")
+        // What a window command or a layout changed in the windows is a step of the agent's undo.
+        if (kind == "shell" || name == "load_layout")
         {
-            var (before, depth0) = await OnUi(() => (GridsNow(), CoreUndoDepth()));
+            var (before, mark, target) = await OnUi(() => (GridsNow(), WindowSteps(new JsonObject()), TargetWindow(args)));
             var r = await RunWindowCommand(req, name, kind, args);
-            await OnUi(() => { NoteWindowSteps(before, depth0); return true; });
+            await OnUi(() =>
+            {
+                var now = WindowSteps(new JsonObject { ["op"] = "note", ["before"] = before, ["after"] = GridsNow(), ["window"] = target.windowId, ["mark"] = mark?["mark"]?.DeepClone() });
+                if (kind == "shell" && (int?)now?["left"] > (int?)mark?["left"]) TargetWindow(new JsonObject()).ShowAgentNotice(name);
+                return true;
+            });
             return r;
         }
         return await RunWindowCommand(req, name, kind, args);
@@ -205,7 +210,6 @@ public sealed partial class MainWindow
                 return await OnUiAsync(() => TargetWindow(checkedArgs).RunShellCommand(name, checkedArgs));
             }
             case "session":
-                // Window N's active chart (the core checked N against window_count), else the window in front.
                 return await OnUi(() =>
                 {
                     var w = TargetWindow(args);
@@ -217,7 +221,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>What the core needs from the shell: the files it edits, the chart's defaults, the settings folder (sync
-    /// tools) and the window's grid (grid tools).</summary>
+    /// tools) and which chart of the window this is.</summary>
     private JsonObject ControlState() => new()
     {
         ["watchlists"] = watchlistJson,
@@ -229,9 +233,7 @@ public sealed partial class MainWindow
         ["localDir"] = ConfigDir,
         ["strategies"] = ReadUser(StrategiesPath) ?? "",
         // The active chart (0-based) and how many: the core answers `chart` for the active one only.
-        ["grid"] = new JsonObject { ["preset"] = gridPreset.DeepClone(), ["sync"] = gridSync.DeepClone(), ["active"] = active, ["cells"] = cells.Count },
-        // Several windows: a command's `window` N up to this.
-        ["window_count"] = OpenWindows.Count,
+        ["grid"] = new JsonObject { ["active"] = active, ["cells"] = cells.Count },
     };
 
     /// <summary>A chart command on the UI thread, then what it changed applied.</summary>
@@ -244,7 +246,7 @@ public sealed partial class MainWindow
             if ((int?)peek?["result"]?["cell"] is { } of && of < cells.Count) Activate(of);
         }
         var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = ControlState() };
-        if (name == "save_layout" && cells.Count > 1) q["state"]!["grid"]!["snapshot"] = Snapshot();
+        if (name == "save_layout") q["state"]!["layoutCapture"] = WindowCall(new JsonObject { ["op"] = "capture", ["includeSymbol"] = true })["result"]?.DeepClone();
         string raw;
         lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
         var r = JsonNode.Parse(raw) as JsonObject ?? new JsonObject { ["ok"] = false, ["error"] = W("noAnswer") };
@@ -288,7 +290,7 @@ public sealed partial class MainWindow
         r.Remove("snapshot");
         if ((bool?)r["mutates"] == true)
         {
-            WindowUndo.Add((CoreUndoDepth(), false, ++agentCommandNo, new WindowStep("cell", windowId, new JsonObject { ["cell"] = k, ["before"] = before })));
+            WindowSteps(new JsonObject { ["op"] = "cell", ["window"] = windowId, ["cell"] = k, ["before"] = before });
             Canvas.Invalidate();
             ShowAgentNotice(name);
         }
@@ -308,7 +310,7 @@ public sealed partial class MainWindow
         {
             ShareLayouts(lf);
             Directory.CreateDirectory(ConfigDir);
-            WriteUser(LayoutsPath, JsonNode.Parse(lf)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            WriteUser(LayoutsPath, lf);
         }
         if (ch["portfolios"] is JsonValue p && p.TryGetValue<string>(out var pf))
         {
@@ -345,7 +347,7 @@ public sealed partial class MainWindow
                 _ = OpenOptions(fromBuilder: true).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
         }
         var layout = ch["applyLayout"] as JsonObject;
-        if (layout != null) ApplyLayout((JsonObject)layout.DeepClone());
+        if (layout != null) EditWindow(new JsonObject { ["op"] = "layout", ["layout"] = layout.DeepClone() });
         if ((bool?)ch["chart"] == true)
         {
             // set_zoom (and undo of it): remembered like a zoom by hand, so the next timeframe keeps it.
@@ -372,22 +374,6 @@ public sealed partial class MainWindow
                 ShowFileNotices(notices);
             }
             syncShow?.Invoke(SyncCall(new JsonObject { ["fn"] = "syncStatus" }));
-        }
-        if (ch["grid"] is JsonObject grid)
-        {
-            if (grid["preset"] is JsonObject preset) SetPreset(preset);
-            if (grid["select"] is JsonValue sel && sel.TryGetValue<int>(out var index) && index >= 0 && index < cells.Count)
-            {
-                Activate(index);
-                PlaceLegend();
-            }
-            if (grid["sync"] is JsonObject gs)
-            {
-                gridSync = (JsonObject)gs.DeepClone();
-                FollowActive();
-                SaveGrid();
-                Canvas.Invalidate();
-            }
         }
     }
 

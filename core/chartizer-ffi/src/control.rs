@@ -34,7 +34,7 @@ use std::sync::Mutex;
 mod cells;
 mod lists;
 mod mac_data;
-mod mac_layouts;
+mod saved_layouts;
 mod mac_themes;
 mod mac_portfolios;
 mod mac_settings;
@@ -42,7 +42,9 @@ mod mac_state;
 mod more;
 mod screens;
 mod shared;
-pub use more::{clear_history, event_card, pane_intervals, run_with_shell, shell_supports, single_window, unavailable, validate, ShellHost, SECTIONS, SHELL_SUPPORT};
+mod window_steps;
+pub use window_steps::{note_cell, note_windows, steps_left, take_windows};
+pub use more::{clear_history, event_card, run_with_shell, shell_supports, unavailable, validate, ShellHost, SECTIONS, SHELL_SUPPORT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -157,7 +159,7 @@ fn profile_nv_update(kind: StudyKind, a: &Args) -> Value {
         }
         if kind == StudyKind::VpFixed {
             if let Some(p) = a.str("period") {
-                upd["period"] = if p == "auto" { Value::Null } else { json!(parse_interval(&p).map(|i| i.name()).unwrap_or("")) };
+                upd["period"] = if p == "auto" { Value::Null } else { json!(Interval::typed(&p).map(|i| i.name()).unwrap_or("")) };
             }
         }
     }
@@ -263,6 +265,8 @@ pub fn socket_path() -> std::path::PathBuf {
 
 static UNDO: Mutex<Vec<more::Snap>> = Mutex::new(Vec::new());
 const UNDO_DEPTH: usize = 50;
+/// Steps that fell off the bottom of the stack.
+static UNDO_DROPPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The chart's state an agent can change, as JSON (restored by `restore`).
 pub fn snapshot(s: &Session) -> Value {
@@ -343,6 +347,11 @@ pub fn undo_depth() -> usize {
     UNDO.lock().map(|u| u.len()).unwrap_or(0)
 }
 
+/// Where the undo stack stands, counting the steps it dropped: another number after every change and every undo.
+pub fn undo_mark() -> usize {
+    undo_depth() + UNDO_DROPPED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 // MARK: - Running commands
 
 struct Ctx<'a> {
@@ -383,7 +392,7 @@ impl<'a> Ctx<'a> {
         self.s
             .as_ref()
             .map(|s| s.interval)
-            .or_else(|| self.state["interval"].as_str().and_then(parse_interval))
+            .or_else(|| self.state["interval"].as_str().and_then(Interval::typed))
             .unwrap_or(session::defaults::INTERVAL)
     }
     fn lists(&self) -> WatchlistFile {
@@ -434,38 +443,6 @@ impl Args<'_> {
             _ => None,
         }
     }
-}
-
-/// Timeframe from what an agent is likely to write: "5m", "1h", "D", "1D", "daily", "W", "1W", "M" (month).
-pub fn parse_interval(s: &str) -> Option<Interval> {
-    let t = s.trim();
-    if let Some(i) = Interval::from_name(t) {
-        return Some(i);
-    }
-    let l = t.to_lowercase();
-    let alias = match l.as_str() {
-        "1d" | "d1" | "daily" | "day" | "d" => Some("D"),
-        "1w" | "weekly" | "week" | "w" => Some("W"),
-        "1mo" | "monthly" | "month" | "1month" => Some("M"),
-        "60m" | "60" => Some("1h"),
-        "240m" => Some("4h"),
-        "1min" => Some("1m"),
-        "5min" => Some("5m"),
-        "15min" => Some("15m"),
-        _ => None,
-    };
-    if let Some(i) = alias.and_then(Interval::from_name).or_else(|| Interval::ALL.iter().copied().find(|i| i.name().to_lowercase() == l)) {
-        return Some(i);
-    }
-    // A custom timeframe in the other case: "5H", "4d", "3w" ("m" and "M" stay as typed: minutes and months).
-    let (digits, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit())?);
-    let unit = match unit {
-        "H" => "h",
-        "d" => "D",
-        "w" => "W",
-        _ => return None,
-    };
-    Interval::from_name(&format!("{digits}{unit}"))
 }
 
 fn study_kind(s: &str) -> Option<StudyKind> {
@@ -605,7 +582,7 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
         out["changes"] = Value::Object(ctx.changes);
         return out;
     }
-    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !mac_layouts::handles(&name, state) && !mac_themes::handles(&name, state) && !mac_portfolios::handles(&name, state) && !mac_settings::handles(&name, state) && !mac_data::handles(&name, state) {
+    if c.kind == Kind::Session && s.is_none() && !lists::handles(&name) && !screens::handles(&name) && !saved_layouts::handles(&name) && !mac_themes::handles(&name, state) && !mac_portfolios::handles(&name, state) && !mac_settings::handles(&name, state) && !mac_data::handles(&name, state) {
         return json!({"ok": false, "error": format!("{name} needs the chart")});
     }
     if let (Kind::Data, Some(p)) = (c.kind, state["prefsFile"].as_str()) {
@@ -637,6 +614,7 @@ pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
                 let n = u.len();
                 if n > UNDO_DEPTH {
                     u.drain(..n - UNDO_DEPTH);
+                    UNDO_DROPPED.fetch_add(n - UNDO_DEPTH, std::sync::atomic::Ordering::Relaxed);
                 }
             }
         }
@@ -736,7 +714,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     if let Some(r) = screens::run(ctx, name, a) {
         return r;
     }
-    if let Some(r) = mac_layouts::run(ctx, name, a) {
+    if let Some(r) = saved_layouts::run(ctx, name, a) {
         return r;
     }
     if let Some(r) = mac_data::run(ctx, name, a) {
@@ -781,7 +759,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "set_timeframe" => {
             let t = a.need("timeframe")?;
-            let i = parse_interval(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;
+            let i = Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;
             ctx.s()?.interval = i;
             ctx.chart_changed();
             ctx.reload();
@@ -1319,7 +1297,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                 p["flashTicks"] = json!(v);
             }
             if let Some(f) = a.0["favorite_timeframes"].as_array() {
-                p["tf.favorites"] = json!(f.iter().filter_map(|x| x.as_str().and_then(parse_interval)).map(|i| i.name()).collect::<Vec<_>>());
+                p["tf.favorites"] = json!(f.iter().filter_map(|x| x.as_str().and_then(Interval::typed)).map(|i| i.name()).collect::<Vec<_>>());
             }
             // The drawing-tools strip is the shell's (settings.json's toolRailCollapsed).
             if let Some(v) = a.bool("drawing_tools_folded") {
@@ -1393,7 +1371,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             let iv = match a.str("timeframe") {
                 Some(t) if mac => Interval::from_name(&t).unwrap_or_else(|| ctx.interval()),
-                Some(t) => parse_interval(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?,
+                Some(t) => Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?,
                 None => ctx.interval(),
             };
             let mut o = chartizer_core::net_volume::NetVolumeOptions::default();
@@ -1447,77 +1425,6 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "get_theme" | "create_theme" | "update_theme" | "delete_theme" | "export_theme" | "import_theme" => theme_cmd(ctx, name, a),
         "sync_status" | "sync_now" | "set_sync_enabled" => sync_cmd(ctx, name, a),
-        "set_grid" | "select_chart" | "set_chart_sync" => grid_cmd(ctx, name, a),
-        "list_layouts" => Ok(ctx.layouts().menu()),
-        "load_layout" => {
-            let n = a.need("name")?;
-            let mut f = ctx.layouts();
-            let (id, l) = if n == DEFAULT_LAYOUT_ID || n.eq_ignore_ascii_case("default") {
-                let mut l = Session::new(false).capture_layout("Default", false);
-                l["id"] = json!(DEFAULT_LAYOUT_ID);
-                (DEFAULT_LAYOUT_ID.to_string(), l)
-            } else {
-                let l = find_layout(&f, &n)?.clone();
-                (l["id"].as_str().unwrap_or("").to_string(), l)
-            };
-            if f.apply(&json!({"op": "select", "id": id})) {
-                ctx.changes.insert("layouts".into(), json!(f.to_json().to_string()));
-            }
-            let name = l["name"].clone();
-            ctx.changes.insert("applyLayout".into(), l);
-            ctx.chart_changed();
-            Ok(json!({"loaded": name}))
-        }
-        "save_layout" => {
-            let mut f = ctx.layouts();
-            // Without a name: the current layout (never the built-in Default).
-            let n = match a.str("name").filter(|n| !n.trim().is_empty()) {
-                Some(n) => n.trim().to_string(),
-                None => {
-                    let cur = f.current_id();
-                    if cur == DEFAULT_LAYOUT_ID {
-                        return Err("The built-in Default can't be overwritten; pass a name".into());
-                    }
-                    f.layouts.iter().find(|l| l["id"] == cur.as_str()).and_then(|l| l["name"].as_str()).unwrap_or("").to_string()
-                }
-            };
-            let include = a.bool("include_symbol").unwrap_or(f.include_symbol);
-            let mut l = ctx.s()?.capture_layout(&n, include);
-            // Several charts: the window's grid, as the shell saves it with a layout of the person's.
-            if ctx.state["grid"]["snapshot"].is_object() {
-                l["grid"] = ctx.state["grid"]["snapshot"].clone();
-            }
-            let existing = f.layouts.iter().find(|x| x["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(&n))).and_then(|x| x["id"].as_str()).map(str::to_string);
-            match &existing {
-                Some(id) => {
-                    f.apply(&json!({"op": "save", "id": id, "layout": l}));
-                    f.apply(&json!({"op": "select", "id": id}));
-                }
-                None => {
-                    f.apply(&json!({"op": "saveAs", "layout": l}));
-                }
-            }
-            ctx.changes.insert("layouts".into(), json!(f.to_json().to_string()));
-            Ok(json!({"saved": n, "replaced": existing.is_some()}))
-        }
-        "rename_layout" => {
-            let mut f = ctx.layouts();
-            let id = find_layout(&f, &a.need("name")?)?["id"].as_str().unwrap_or("").to_string();
-            let nn = a.need("new_name")?;
-            if !f.apply(&json!({"op": "rename", "id": id, "name": nn})) {
-                return Err("Nothing renamed".into());
-            }
-            ctx.changes.insert("layouts".into(), json!(f.to_json().to_string()));
-            Ok(json!({"renamed": nn.trim()}))
-        }
-        "delete_layout" => {
-            let mut f = ctx.layouts();
-            let n = a.need("name")?;
-            let id = find_layout(&f, &n)?["id"].as_str().unwrap_or("").to_string();
-            f.apply(&json!({"op": "delete", "id": id}));
-            ctx.changes.insert("layouts".into(), json!(f.to_json().to_string()));
-            Ok(json!({"deleted": n}))
-        }
         "list_portfolios" | "create_portfolio" | "update_portfolio" | "delete_portfolio" => portfolio_cmd(ctx, name, a),
         other => more::exec_more(ctx, other, a).unwrap_or_else(|| Err(format!("{other} isn't available here"))),
     }
@@ -1622,13 +1529,6 @@ fn drawing_info(d: &Drawing) -> Value {
     }
     pts.truncate(d.tool.clicks().max(1).max(if d.c.is_some() { 3 } else { 0 }));
     json!({"id": d.id, "tool": d.tool.name(), "points": pts, "color": d.color})
-}
-
-fn find_layout<'f>(f: &'f LayoutFile, key: &str) -> Result<&'f Value, String> {
-    f.layouts
-        .iter()
-        .find(|l| l["id"] == key || l["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(key.trim())))
-        .ok_or_else(|| format!("No layout {key}"))
 }
 
 fn get_state(ctx: &mut Ctx) -> R {
@@ -1809,7 +1709,7 @@ fn data(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         }
         "get_bars" => {
             let iv = match a.str("timeframe") {
-                Some(t) => parse_interval(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?,
+                Some(t) => Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?,
                 None => ctx.interval(),
             };
             let n = a.f64("count").unwrap_or(200.0).clamp(1.0, 5000.0) as usize;
@@ -1980,10 +1880,10 @@ mod tests {
     #[test]
     fn helpers() {
         let _state = crate::test_state();
-        assert_eq!(parse_interval("daily"), Some(Interval::D1));
-        assert_eq!(parse_interval("1W"), Some(Interval::W1));
-        assert_eq!(parse_interval("15m"), Some(Interval::M15));
-        assert_eq!(parse_interval("4H"), Some(Interval::H4));
+        assert_eq!(Interval::typed("daily"), Some(Interval::D1));
+        assert_eq!(Interval::typed("1W"), Some(Interval::W1));
+        assert_eq!(Interval::typed("15m"), Some(Interval::M15));
+        assert_eq!(Interval::typed("4H"), Some(Interval::H4));
         assert_eq!(parse_time(&json!("2024-03-01")), Some(1_709_251_200.0));
         assert_eq!(parse_time(&json!("2024-03-01T12:30:00Z")), Some(1_709_251_200.0 + 45_000.0));
         assert_eq!(iso(1_709_251_200.0 + 45_000.0), "2024-03-01T12:30:00Z");
@@ -2082,7 +1982,8 @@ mod tests {
         let new_wl = r["changes"]["watchlists"].as_str().unwrap().to_string();
         assert!(new_wl.contains("\"INTC\""));
         state["watchlists"] = json!(new_wl);
-        state["grid"]["snapshot"] = json!({"cells": [{}, {}]});
+        state["layoutCapture"] = s.capture_layout("", true);
+        state["layoutCapture"]["grid"] = json!({"cells": [{}, {}]});
         let r = go(&mut s, &state, "save_layout", json!({"name": "Agent"}));
         assert_eq!(serde_json::from_str::<Value>(r["changes"]["layouts"].as_str().unwrap()).unwrap()["layouts"][0]["grid"]["cells"].as_array().map(Vec::len), Some(2), "every chart of the grid");
         // The first layout ever, undone: an empty file the shells can read, not empty text.
@@ -2095,7 +1996,7 @@ mod tests {
         let layouts = r["changes"]["layouts"].as_str().unwrap().to_string();
         state["layouts"] = json!(layouts);
         let r = go(&mut s, &state, "list_layouts", json!({}));
-        assert_eq!(r["result"]["layouts"][1]["name"], "Agent", "{r}");
+        assert_eq!((r["result"][1]["name"].clone(), r["result"][1]["current"].clone()), (json!("Agent"), json!(true)), "{r}");
         let r = go(&mut s, &state, "load_layout", json!({"name": "default"}));
         assert_eq!(r["changes"]["applyLayout"]["name"], "Default", "{r}");
         let r = go(&mut s, &state, "create_portfolio", json!({"name": "Agent Mix", "holdings": [{"symbol": "SPY", "weight": 60}, {"symbol": "TLT", "weight": 40}]}));
@@ -2440,53 +2341,6 @@ fn sync_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
         return Err(r["error"].as_str().unwrap_or("Sync failed").to_string());
     }
     Ok(r)
-}
-
-// MARK: - Chart grid (the shell applies it through its own grid path)
-
-fn grid_cmd(ctx: &mut Ctx, name: &str, a: &Args) -> R {
-    use chartizer_core::layouts::{GridPreset, MAX_CELLS};
-    let grid = &ctx.state["grid"];
-    let cur = GridPreset::from_json(&grid["preset"]).unwrap_or_else(GridPreset::single);
-    match name {
-        "set_grid" => {
-            let p = if let Some(g) = a.0["groups"].as_array().filter(|g| !g.is_empty()) {
-                let groups: Vec<usize> = g.iter().map(|x| x.as_f64().unwrap_or(1.0).max(1.0) as usize).collect();
-                GridPreset::new(&groups, a.bool("columns").unwrap_or(false))
-            } else {
-                let rows = a.f64("rows").unwrap_or(1.0).max(1.0) as usize;
-                let cols = a.f64("cols").unwrap_or(1.0).max(1.0) as usize;
-                GridPreset::custom(rows, cols)
-            };
-            if p.count() > MAX_CELLS {
-                return Err(format!("Up to {MAX_CELLS} charts"));
-            }
-            ctx.changes.insert("grid".into(), json!({"preset": p.to_json()}));
-            Ok(json!({"grid": p.name(), "charts": p.count(), "preset": p.to_json()}))
-        }
-        "select_chart" => {
-            let n = a.f64("chart").ok_or("Give chart (a number from 1)")? as usize;
-            if n < 1 || n > cur.count() {
-                return Err(chartizer_core::words::counted("noChartN", n, cur.count()));
-            }
-            ctx.changes.insert("grid".into(), json!({"select": n - 1}));
-            Ok(json!({"grid": cur.name(), "charts": cur.count(), "active": n}))
-        }
-        "set_chart_sync" => {
-            let mut y = grid["sync"].clone();
-            if !y.is_object() {
-                y = json!({"symbol": false, "interval": false, "crosshair": true, "time": false});
-            }
-            for (k, key) in [("symbol", "symbol"), ("timeframe", "interval"), ("crosshair", "crosshair"), ("time", "time")] {
-                if let Some(b) = a.bool(k) {
-                    y[key] = json!(b);
-                }
-            }
-            ctx.changes.insert("grid".into(), json!({"sync": y.clone()}));
-            Ok(json!({"grid": cur.name(), "sync": y}))
-        }
-        _ => Err(format!("Unknown command {name}")),
-    }
 }
 
 /// list_contracts' answer: a future's contract menu, or why the symbol has none.

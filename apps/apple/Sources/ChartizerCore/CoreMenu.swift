@@ -4,20 +4,16 @@ import SwiftUI
 /// platform; this draws them as SwiftUI menu items and runs an item by its id.
 struct CoreMenuItems: View {
     let items: [[String: Any]]
-    /// The shell's own view for an item id (a list only it has, such as the iPhone's crypto Data Source).
-    var custom: [String: AnyView] = [:]
     let run: (String) -> Void
 
     var body: some View {
         ForEach(Array(items.enumerated()), id: \.offset) { _, it in
             if it["separator"] as? Bool == true {
                 Divider()
-            } else if let v = custom[it["id"] as? String ?? ""] {
-                v
             } else if let title = it["section"] as? String {
-                Section(title) { CoreMenuItems(items: it["items"] as? [[String: Any]] ?? [], custom: custom, run: run) }
+                Section(title) { CoreMenuItems(items: it["items"] as? [[String: Any]] ?? [], run: run) }
             } else if let sub = it["items"] as? [[String: Any]] {
-                Menu { CoreMenuItems(items: sub, custom: custom, run: run) } label: { label(it) }
+                Menu { CoreMenuItems(items: sub, run: run) } label: { label(it) }
                     .disabled(it["enabled"] as? Bool == false)
             } else if let hex = it["swatch"] as? String {
                 Button { run(it["id"] as? String ?? "") } label: {
@@ -56,7 +52,7 @@ struct CoreMenuItems: View {
                 "expand": "chevron.right", "collapse": "chevron.down", "newList": "plus.rectangle.on.rectangle",
                 "trash": "trash", "layers": "square.3.layers.3d", "save": "square.and.arrow.down", "saveAs": "plus.square.on.square",
                 "revert": "arrow.uturn.backward", "indicators": "function", "charts": "square.grid.2x2", "layouts": "rectangle.3.group",
-                "dataSource": "antenna.radiowaves.left.and.right", "screener": "line.3.horizontal.decrease.circle",
+                "screener": "line.3.horizontal.decrease.circle",
                 "options": "list.bullet.rectangle", "curve": "chart.line.uptrend.xyaxis", "financials": "doc.text.magnifyingglass"][name]
     }
 
@@ -102,28 +98,6 @@ extension Store {
     func listTabMenu(_ id: UUID) -> [[String: Any]] {
         let lists = watchlists.map { ["id": $0.id.uuidString, "name": $0.name] }
         return RustCore.call("listTabMenu", ["lists": lists, "id": id.uuidString])?["items"] as? [[String: Any]] ?? []
-    }
-
-    /// The Layouts menu (menus.rs `layouts`).
-    func layoutMenuItems() -> [[String: Any]] {
-        let ls = allLayouts.map { ["id": $0.id.uuidString, "name": $0.name] }
-        return RustCore.call("layoutMenu", ["layouts": ls, "current": currentLayout.id.uuidString, "modified": layoutModified,
-                                            "includeSymbol": layoutIncludesSymbol])?["items"] as? [[String: Any]] ?? []
-    }
-
-    /// Runs a Layouts menu item; `ask(rename, name)` asks for a name (rename nil: Save As).
-    func runLayoutMenu(_ id: String, ask: (UUID?, String) -> Void) {
-        let cur = currentLayout
-        switch id {
-        case "save": saveCurrentLayout()
-        case "saveAs": ask(nil, layoutMenuItems().last { $0["id"] as? String == "saveAs" }?["name"] as? String ?? "")
-        case "rename": ask(cur.id, cur.name)
-        case "revert": applyLayout(cur)
-        case "delete": deleteLayout(cur.id)
-        case "includeSymbol": layoutIncludesSymbol.toggle(); saveLayouts()
-        default:
-            if id.hasPrefix("layout:"), let l = allLayouts.first(where: { $0.id.uuidString == id.dropFirst(7) }) { applyLayout(l) }
-        }
     }
 
     /// Runs a watchlists or tab menu's item on list `id`, except the ones that open the view's own prompts

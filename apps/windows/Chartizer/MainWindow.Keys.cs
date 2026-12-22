@@ -73,16 +73,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Ctrl+S: saves the current layout, or asks a name when it is the built-in one (Save layout on the Mac).</summary>
-    private async void SaveLayoutShortcut()
-    {
-        var menu = Call(new { fn = "layoutsMenu", file = layoutsFile });
-        var current = (string?)menu?["current"] ?? DefaultLayoutId;
-        var include = (bool?)menu?["includeSymbol"] == true;
-        if (current != DefaultLayoutId)
-            EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) });
-        else if (await AskName(W("saveLayoutAs")) is { } n)
-            EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) });
-    }
+    private void SaveLayoutShortcut() => LayoutAction("save");
 
     /// <summary>Debug hook: CHARTIZER_KEYS=search types "N" over the chart (the search starts with it); =indicators
     /// presses Ctrl+/; =newwindow opens a second window (Ctrl+N) (CI).</summary>

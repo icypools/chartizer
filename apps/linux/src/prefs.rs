@@ -48,9 +48,14 @@ pub fn load_study_defaults(state: &Shared) {
     apply_all(state, &v);
 }
 
-/// Writes the prefs.json keys a command's answer gives (`prefs`: key → value, null removes the key) and gives them to
-/// every chart: the saved moving-average set of `saveAveragesDefault` / `resetAverages`.
+/// `write_keys`, and every chart has them too: the saved moving-average set of `saveAveragesDefault` / `resetAverages`.
 pub fn set_file_prefs(state: &Shared, prefs: &Value) {
+    write_keys(prefs);
+    apply_all(state, prefs);
+}
+
+/// Writes the prefs.json keys a command's answer gives (key → value, null removes the key).
+pub fn write_keys(prefs: &Value) {
     let Some(p) = prefs.as_object() else { return };
     let mut m = crate::user_read(path()).and_then(|t| chartizer_core::prefs::parse_file(&t)).unwrap_or_default();
     for (k, v) in p {
@@ -62,7 +67,6 @@ pub fn set_file_prefs(state: &Shared, prefs: &Value) {
     }
     let _ = std::fs::create_dir_all(config_dir());
     crate::user_write(path(), chartizer_core::prefs::file_text(&m));
-    apply_all(state, prefs);
     crate::undo::changed();
 }
 

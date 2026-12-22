@@ -298,6 +298,17 @@ impl GridSync {
     }
 }
 
+/// The built-in "Default" layout: a new chart's setup.
+pub fn default_layout() -> Value {
+    static L: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    L.get_or_init(|| {
+        let mut l = crate::session::Session::new(false).capture_layout(crate::words::w("defaultLayout"), false);
+        l["id"] = json!(DEFAULT_LAYOUT_ID);
+        l
+    })
+    .clone()
+}
+
 /// The built-in "Default" layout's id (ChartLayout.defaultID).
 pub const DEFAULT_LAYOUT_ID: &str = "00000000-0000-0000-0000-000000000001";
 
@@ -325,6 +336,16 @@ impl LayoutFile {
             o["current"] = json!(c);
         }
         o
+    }
+
+    /// The file's text: sorted keys, the same bytes from every app.
+    pub fn text(&self) -> String {
+        crate::swift_json::encoder(&self.to_json(), true)
+    }
+
+    /// A layout by id; the built-in Default for its own id or one that's gone.
+    pub fn layout(&self, id: &str) -> Value {
+        self.get(id).cloned().unwrap_or_else(default_layout)
     }
 
     pub fn current_id(&self) -> String {
@@ -404,112 +425,14 @@ impl LayoutFile {
     }
 }
 
-/// The same chart setup, ignoring id and name and the ids inside (ChartLayout.sameSetup), for the "modified" dot.
-pub fn same_setup(a: &Value, b: &Value) -> bool {
-    fn strip(v: &Value) -> Value {
-        let mut v = v.clone();
-        if let Some(o) = v.as_object_mut() {
-            o.remove("id");
-            o.remove("name");
-            o.remove("grid");
-            for k in ["studies", "movingAverages"] {
-                if let Some(a) = o.get_mut(k).and_then(Value::as_array_mut) {
-                    for x in a {
-                        if let Some(x) = x.as_object_mut() {
-                            x.remove("id");
-                        }
-                    }
-                }
-            }
-            if o.get("layers").map(|l| l.as_array().map(|a| a.is_empty()).unwrap_or(true)).unwrap_or(false) {
-                o.remove("layers");
-            }
-            // The volume on: as saved without the key.
-            if o.get("volume").is_some_and(|v| v.as_bool() != Some(false)) {
-                o.remove("volume");
-            }
-        }
-        v
-    }
-    let (mut x, y) = (strip(a), strip(b));
-    // A layout without a symbol matches any symbol.
-    for k in ["symbol", "compares"] {
-        if y.get(k).is_none() {
-            if let Some(o) = x.as_object_mut() {
-                o.remove(k);
-            }
-        }
-    }
-    let mut y2 = y;
-    for k in ["symbol", "compares"] {
-        if x.get(k).is_none() {
-            if let Some(o) = y2.as_object_mut() {
-                o.remove(k);
-            }
-        }
-    }
-    x == y2
-}
-
-// MARK: - The Swift app's grid math and layouts.json, exactly (Grid.swift ChartGridView / ChartWindowState, Layouts.swift)
-
-/// ChartGridView.normalized: `v` scaled to sum to 1 when it has `n` shares all above 0, else even shares.
-pub fn swift_normalized(v: &[f64], n: usize) -> Vec<f64> {
-    if v.len() != n || !v.iter().all(|x| *x > 0.0) {
-        return vec![1.0 / n as f64; n];
-    }
-    let s = v.iter().fold(0.0, |a, x| a + x);
-    v.iter().map(|x| x / s).collect()
-}
-
-/// ChartGridView.moved: the divider before item `k` moved by `d`, both sides kept at 8% or more. Unchanged for a `k`
-/// that has no divider.
-pub fn swift_moved(v: &[f64], k: usize, d: f64) -> Vec<f64> {
-    let mut v = v.to_vec();
-    if k == 0 || k >= v.len() {
-        return v;
-    }
-    let dd = crate::ta::min2(crate::ta::max2(d, MIN_SHARE - v[k - 1]), v[k] - MIN_SHARE);
-    v[k - 1] += dd;
-    v[k] -= dd;
-    v
-}
-
-/// ChartWindowState.equalShares.
-pub fn swift_equal_shares(groups: &[usize]) -> (Vec<f64>, Vec<Vec<f64>>) {
-    (vec![1.0 / groups.len() as f64; groups.len()], groups.iter().map(|k| vec![1.0 / *k as f64; *k]).collect())
-}
-
 /// The name Save As starts with: the current layout's copy, nothing for the built-in Default.
 pub fn copy_name(id: &str, name: &str) -> String {
     if id == DEFAULT_LAYOUT_ID || name.is_empty() { String::new() } else { format!("{name} Copy") }
 }
 
-/// layouts.json's text (LayoutFile.save: `{"current", "includeSymbol", "layouts"}`, Swift's encoder, sorted keys).
-pub fn swift_layouts_text(contents: &Value) -> String {
-    crate::swift_json::encoder(contents, true)
-}
-
-/// Store's layout edits on its layouts and current id: `LayoutFile::apply`, `save` being of the current one. Returns
-/// whether the edit names something there is.
-pub fn swift_layouts_apply(layouts: &mut Vec<Value>, current: &mut String, op: &Value) -> bool {
-    let mut op = op.clone();
-    op["id"] = json!(if op["op"] == "save" { current.clone() } else { op["id"].as_str().unwrap_or("").to_ascii_uppercase() });
-    let mut f = LayoutFile { layouts: std::mem::take(layouts), current: Some(current.clone()), include_symbol: false };
-    let known = match op["op"].as_str().unwrap_or("") {
-        "save" | "rename" => f.get(op["id"].as_str().unwrap_or("")).is_some(),
-        "delete" | "select" => true,
-        _ => false,
-    };
-    let done = f.apply(&op) || known;
-    *layouts = f.layouts;
-    *current = f.current.unwrap_or(DEFAULT_LAYOUT_ID.into());
-    done
-}
-
 /// ChartLayout.sameSetup (`a` against `b`, both in Swift's shape): the same chart setup, ignoring ids, names and the
 /// grid; hidden series as a set; no layers equal to none; `a` without a symbol (or compares) matches any.
-pub fn swift_same_setup(a: &Value, b: &Value) -> bool {
+pub fn same_setup(a: &Value, b: &Value) -> bool {
     let sans_ids = |v: &Value| -> Value {
         Value::Array(
             v.as_array()

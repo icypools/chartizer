@@ -5,7 +5,6 @@
 //! Flags are ints (0 / 1), not C `bool`, so every caller's marshaling (P/Invoke, JNA) agrees on their size.
 //! JSON shapes: the draw list is `session::ops_json`; quotes are `{"SPY":[price, previousClose], …}`.
 
-use chartizer_core::indicators::StudyKind;
 use chartizer_core::session::{self, Session};
 use chartizer_core::theme::ChartType;
 use chartizer_core::watchlist::{self, WatchlistFile};
@@ -93,6 +92,74 @@ pub extern "C" fn cz_chart_free(h: *mut Session) {
     if was_live {
         drop(unsafe { Box::from_raw(h) });
     }
+}
+
+/// A window's chart as its handle.
+struct Handle(*mut Session);
+
+impl Handle {
+    fn s(&self) -> &mut Session {
+        // Only made of live handles (`cz_window`), used on the caller's thread.
+        unsafe { &mut *self.0 }
+    }
+}
+
+impl chartizer_core::window::ChartCell for Handle {
+    fn symbol(&self) -> String {
+        self.s().symbol.clone()
+    }
+    fn set_symbol(&mut self, symbol: &str) {
+        self.s().set_symbol(symbol);
+    }
+    fn interval(&self) -> chartizer_core::model::Interval {
+        self.s().interval
+    }
+    fn set_interval(&mut self, interval: chartizer_core::model::Interval) {
+        self.s().interval = interval;
+    }
+    fn setup(&self) -> serde_json::Value {
+        self.s().setup()
+    }
+    fn restore(&mut self, layout: &serde_json::Value) {
+        self.s().restore(layout);
+    }
+    fn set_extended_hours(&mut self, on: bool) {
+        self.s().set_extended_hours(on);
+    }
+    fn incomplete(&self) -> bool {
+        self.s().incomplete()
+    }
+    fn copy(&self) -> Handle {
+        let h = cz_chart_new(0);
+        let new = Handle(h);
+        *new.s() = self.s().copy();
+        new
+    }
+}
+
+/// A window's edit or read (window.rs `Window::call`) on its charts: `charts` holds their handles (room for 32) and `n`
+/// how many; both come back as the edit left them. The core makes and frees the charts that come and go: forget a
+/// handle that is no longer among them.
+///
+/// # Safety
+/// `charts` points to 32 handles, `n` to an int, `request` is a C string.
+#[no_mangle]
+pub unsafe extern "C" fn cz_window(charts: *mut *mut Session, n: *mut i32, request: *const c_char) -> *mut c_char {
+    use chartizer_core::layouts::MAX_CELLS;
+    if charts.is_null() || n.is_null() || request.is_null() {
+        return out(String::new());
+    }
+    let v: serde_json::Value = serde_json::from_str(&CStr::from_ptr(request).to_string_lossy()).unwrap_or_default();
+    let before: Vec<*mut Session> = (0..(*n).clamp(0, MAX_CELLS as i32) as usize).map(|k| *charts.add(k)).collect();
+    if !before.iter().all(|h| live(*h)) {
+        return out(serde_json::json!({"error": "a chart is gone"}).to_string());
+    }
+    let mut cells: Vec<Handle> = before.iter().map(|h| Handle(*h)).collect();
+    let r = chartizer_core::window::Window::call(&mut cells, &v);
+    before.iter().filter(|h| !cells.iter().any(|c| c.0 == **h)).for_each(|h| cz_chart_free(*h));
+    cells.iter().enumerate().for_each(|(k, c)| *charts.add(k) = c.0);
+    *n = cells.len() as i32;
+    out(r.to_string())
 }
 
 #[no_mangle]
@@ -224,11 +291,9 @@ pub(crate) fn hold_extras(e: chartizer_core::session::Extras) -> u64 {
     t
 }
 
-/// Stateless helpers as JSON in, JSON out, so new ones don't grow the ABI: `{"fn":"gridPresets"}`,
-/// `{"fn":"gridFrames","preset","w","h","gap","outer","inner"}`, `{"fn":"layoutsMenu","file"}`,
-/// `{"fn":"layoutsApply","file","op"}` (the new file text, or null when nothing changed), `{"fn":"layoutGet","file","id"}`,
-/// `{"fn":"sameSetup","a","b"}`, `{"fn":"financials","symbol","reportedOn"?}` (`Financials::to_json`, or
-/// `{"error"}`; blocks). `file` is layouts.json's text. Portfolios: `setPortfolios`, `portfolioView`, `portfolioEdit`
+/// Stateless helpers as JSON in, JSON out, so new ones don't grow the ABI:
+/// `{"fn":"gridFrames","preset","w","h","gap","outer","inner"}`, `{"fn":"financials","symbol","reportedOn"?}` (`Financials::to_json`, or
+/// `{"error"}`; blocks). Portfolios: `setPortfolios`, `portfolioView`, `portfolioEdit`
 /// (see `portfolio_call`).
 #[no_mangle]
 pub extern "C" fn cz_call(json: *const c_char) -> *mut c_char {
@@ -293,19 +358,12 @@ pub(crate) fn quote_text_of(symbol: &str, q: &serde_json::Value) -> serde_json::
 }
 
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
-    use chartizer_core::layouts::{same_setup, GridPreset, LayoutFile};
+    use chartizer_core::layouts::GridPreset;
     use serde_json::{json, Value};
-    let file = || LayoutFile::parse(v["file"].as_str().unwrap_or(""));
     let r = match v["fn"].as_str().unwrap_or("") {
         "loadFetch" => load::fetch(v),
         // The read-only list's id, for the pickers that leave it out.
         "portfoliosListId" => json!(chartizer_core::watchlist::PORTFOLIOS_ID),
-        "gridPresets" => Value::Array(
-            GridPreset::presets()
-                .into_iter()
-                .map(|(n, ps)| json!({"count": n, "presets": ps.iter().map(|p| json!({"preset": p.to_json(), "name": p.name()})).collect::<Vec<_>>()}))
-                .collect(),
-        ),
         // Menus defined once (menus.rs): a watchlist row's, a section header's, the watchlists menu, a list tab's; a
         // section's name as shown.
         "rowMenu" => chartizer_core::menus::row(v),
@@ -321,7 +379,6 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
                 .map(|m| m.iter().map(|(k, q)| (k.clone(), quote_text_of(k, q))).collect())
                 .unwrap_or_default(),
         ),
-        "gridParse" => GridPreset::parse(v["text"].as_str().unwrap_or("")).map(|p| p.to_json()).unwrap_or(Value::Null),
         "gridFrames" => {
             let p = GridPreset::from_json(&v["preset"]).unwrap_or_else(GridPreset::single);
             let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
@@ -330,7 +387,7 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
             json!(p.frames(f("w"), f("h"), f("gap"), &outer, &inner).iter().map(|r| [r.0, r.1, r.2, r.3]).collect::<Vec<_>>())
         }
         // Grid dividers and the crypto Feed menu: see `grid_call` and `crypto_call`.
-        "gridDivider" | "gridDrag" | "gridEven" | "gridShares" => grid_call::call(v),
+        "gridDivider" | "gridDrag" | "gridEven" => grid_call::call(v),
         f if f.starts_with("cryptoFeed") => crypto_call::call(v),
         "chartTypeMenu" => serde_json::json!({"items": chartizer_core::menus::chart_type(v)}),
         // A crypto symbol's or an index name's source menu (menus.rs `crypto_feed` / `index_feed`): `{"symbol",
@@ -349,31 +406,8 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "stepperText" => json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))}),
         "settingsUi" => chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"]),
         // What a window's charts follow (menus.rs `grid_sync`): the toggles and their title.
-        "gridSyncItems" => serde_json::json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])}),
         // What the phone's or tablet's window has room for (screen.rs).
         "screenLayout" => chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0)),
-        // The phones' chart menu (menus.rs `phone_chart`); "layouts" may be given as layouts.json's text in "file".
-        "phoneChartMenu" => {
-            let mut v = v.clone();
-            if v["layouts"].is_null() {
-                v["layouts"] = file().menu();
-                v["layouts"]["modified"] = v["layout"]["modified"].clone();
-            }
-            serde_json::json!({"items": chartizer_core::menus::phone_chart(&v)})
-        }
-        "layoutsMenu" => file().menu(),
-        // The Layouts menu's items (menus.rs `layouts`) for layouts.json and whether the chart differs from the layout.
-        "layoutMenuItems" => {
-            let mut m = file().menu();
-            m["modified"] = v["modified"].clone();
-            serde_json::json!({"items": chartizer_core::menus::layouts(&m)})
-        }
-        "layoutsApply" => {
-            let mut f = file();
-            if f.apply(&v["op"]) { Value::String(f.to_json().to_string()) } else { Value::Null }
-        }
-        "layoutGet" => file().get(v["id"].as_str().unwrap_or("")).cloned().unwrap_or(Value::Null),
-        "sameSetup" => json!(same_setup(&v["a"], &v["b"])),
         // Which of the toolbar's symbol panels apply to a symbol (the Mac's panelsGroup): Financials and Options are
         // greyed out where they don't, the futures curve's button shows only for a future with a curve.
         "panelsFor" => {
@@ -442,14 +476,20 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "setPortfolios" | "portfolioView" | "portfolioEdit" => portfolio_call(v),
         // AI control: the MCP tools, and how a shell routes a command (`control::info`).
         "controlInfo" => control::info(v["command"].as_str().unwrap_or("")),
-        // Shell commands' shared logic: a grid's shared / own timeframes, the bubble show_event_card means.
-        // How many agent steps the core can undo (a shell keeping its own window steps orders them by it).
-        "controlUndoDepth" => serde_json::json!({"depth": control::undo_depth()}),
+        // The agent's undo of window changes (control/window_steps.rs): `mark` before a command, "note" after it (or
+        // "cell" for another chart's zoom), "take" on undo; `left` is what undo has left.
+        "windowSteps" => {
+            let mark = |v: &Value| v["mark"].as_u64().unwrap_or(0) as usize;
+            let id = v["window"].as_str().unwrap_or("");
+            match v["op"].as_str().unwrap_or("") {
+                "note" => control::note_windows(&v["before"], &v["after"], id, mark(v)),
+                "cell" => control::note_cell(id, v["cell"].as_u64().unwrap_or(0) as usize, &v["before"]),
+                "take" => return control::take_windows(),
+                _ => {}
+            }
+            json!({"mark": control::undo_mark(), "left": control::steps_left()})
+        }
         "controlShellSupports" => serde_json::json!({"supported": control::shell_supports(v["command"].as_str().unwrap_or(""), v["platform"].as_str().unwrap_or(""))}),
-        // A grid's name ("2x1", "1+2"…) and its charts' indicators by short name, for a shell's list_windows.
-        "gridName" => serde_json::json!({"name": GridPreset::from_json(&v["preset"]).map(|p| p.name()).unwrap_or_default()}),
-        "studyShorts" => Value::Array(v["kinds"].as_array().into_iter().flatten().filter_map(|k| StudyKind::from_name(k.as_str().unwrap_or(""))).map(|k| serde_json::json!(k.short())).collect()),
-        "controlPaneIntervals" => control::pane_intervals(v).unwrap_or_else(|e| serde_json::json!({"error": e})),
         "controlEventCard" => control::event_card(&v["spots"], &v["args"], std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)),
         // Settings sync through a picked folder: see `sync_call`.
         f if f.starts_with("sync") => sync_call::call(v),

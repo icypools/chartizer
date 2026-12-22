@@ -4,7 +4,7 @@
 
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;
-use chartizer_ffi::control::{self, event_card, pane_intervals, registry, run, shell_supports, single_window, SHELL_SUPPORT};
+use chartizer_ffi::control::{self, event_card, registry, run, shell_supports, SHELL_SUPPORT};
 use serde_json::{json, Value};
 
 /// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
@@ -39,51 +39,48 @@ fn every_shell_command_has_an_answer_on_each_desktop_port() {
     assert_eq!(call(json!({"fn": "controlShellSupports", "command": "set_pane_symbol", "platform": "windows"}))["supported"], true);
     assert_eq!(call(json!({"fn": "controlShellSupports", "command": "new_window", "platform": "windows"}))["supported"], true);
     assert_eq!(call(json!({"fn": "controlShellSupports", "command": "new_tab", "platform": "windows"}))["supported"], true);
-    assert!(call(json!({"fn": "controlUndoDepth"}))["depth"].is_u64());
-    assert_eq!(call(json!({"fn": "gridName", "preset": {"groups": [2, 2], "columns": false}}))["name"], "2 × 2");
-    assert_eq!(call(json!({"fn": "studyShorts", "kinds": ["Stochastic RSI", "nope"]})), json!(["Stoch RSI"]));
-    assert!(single_window(&json!({})).is_ok());
-    assert!(single_window(&json!({"window": 1})).is_ok());
-    assert_eq!(single_window(&json!({"window": 2})).unwrap_err(), "No window 2; there are 1");
 }
 
-fn plan(v: Value) -> Value {
-    pane_intervals(&v).unwrap()
-}
-
+/// An agent's window changes undo in the order they were made, among the chart's own steps.
 #[test]
-fn shared_and_own_timeframes() {
+fn window_steps() {
     let _serial = serial();
-    // Two charts on the daily: chart 2 gets the hour as its own, the shared timeframe moves the others only.
-    let r = plan(json!({"intervals": ["D", "D"], "op": "set", "cell": 1, "interval": "60"}));
-    assert_eq!(r, json!({"intervals": ["D", "1h"], "own": [1], "shared": "D"}));
-    let r = plan(json!({"intervals": r["intervals"], "own": r["own"], "shared": r["shared"], "op": "shared", "interval": "W"}));
-    assert_eq!(r, json!({"intervals": ["W", "1h"], "own": [1], "shared": "W"}));
-    // Back to the shared one: by chart, then all.
-    let one = plan(json!({"intervals": ["W", "1h"], "own": [1], "shared": "W", "op": "clear", "cell": 1}));
-    assert_eq!(one, json!({"intervals": ["W", "W"], "own": [], "shared": "W"}));
-    let all = plan(json!({"intervals": ["5m", "1h", "W"], "own": [0, 1], "shared": "W", "op": "clear"}));
-    assert_eq!(all, json!({"intervals": ["W", "W", "W"], "own": [], "shared": "W"}));
-    // Setting the shared timeframe as a chart's own is no override.
-    let r = plan(json!({"intervals": ["D", "1h"], "own": [1], "shared": "D", "op": "set", "cell": 1, "interval": "1d"}));
-    assert_eq!(r["own"], json!([]));
-    // The header: several charts without "same timeframe" sync give the active one its own; with it, all follow.
-    let r = plan(json!({"intervals": ["D", "D"], "shared": "D", "active": 0, "op": "active", "interval": "15m"}));
-    assert_eq!(r, json!({"intervals": ["15m", "D"], "own": [0], "shared": "D"}));
-    let r = plan(json!({"intervals": ["15m", "D"], "own": [0], "shared": "D", "active": 0, "sync": true, "op": "active", "interval": "4h"}));
-    assert_eq!(r, json!({"intervals": ["4h", "4h"], "own": [], "shared": "4h"}));
-    let r = plan(json!({"intervals": ["M"], "active": 0, "op": "active", "interval": "M"}));
-    assert_eq!(r, json!({"intervals": ["M"], "own": [], "shared": "M"}));
-    // Without a saved shared timeframe: the first chart's; a chart on another counts as having its own.
-    assert_eq!(plan(json!({"intervals": ["D", "1h"]})), json!({"intervals": ["D", "1h"], "own": [1], "shared": "D"}));
-    // Errors.
-    assert_eq!(pane_intervals(&json!({"intervals": ["D"], "op": "set", "cell": 3, "interval": "D"})).unwrap_err(), "No chart 4; the window has 1");
-    assert_eq!(pane_intervals(&json!({"intervals": ["D"], "op": "shared", "interval": "fortnight"})).unwrap_err(), "Unknown timeframe");
-    // Through the C ABI's JSON call, as the Windows app asks.
-    let r = chartizer_ffi::call(&json!({"fn": "controlPaneIntervals", "intervals": ["D", "D"], "op": "set", "cell": 0, "interval": "W"}));
-    assert_eq!(r["own"], json!([0]));
-    let r = chartizer_ffi::call(&json!({"fn": "controlPaneIntervals", "intervals": ["D"], "op": "shared", "interval": "?"}));
-    assert_eq!(r["error"], "Unknown timeframe");
+    let grid = |sym: &str, active: usize| json!({"preset": {"groups": [1]}, "active": active, "cells": [{"symbol": sym, "interval": "D", "studies": []}]});
+    let steps = |v: Value| { let mut v = v; v["fn"] = json!("windowSteps"); chartizer_ffi::call(&v) };
+    let mark = steps(json!({}))["mark"].clone();
+    let note = |before: Value, after: Value| steps(json!({"op": "note", "window": "a", "mark": mark, "before": before, "after": after}));
+    let left = steps(json!({}))["left"].as_u64().unwrap();
+    // Nothing that counts changed: no step. A symbol, then a window opened (the other grid's move is not a step).
+    note(json!({"a": grid("SPY", 0)}), json!({"a": grid("SPY", 0)}));
+    note(json!({"a": grid("SPY", 0)}), json!({"a": grid("QQQ", 0)}));
+    assert_eq!(note(json!({"a": grid("QQQ", 0)}), json!({"a": grid("QQQ", 1), "b": grid("SPY", 0)}))["left"], left + 2);
+    assert_eq!(steps(json!({"op": "take"})), json!({"steps": [{"kind": "close", "id": "b"}], "core": false}));
+    let r = steps(json!({"op": "take"}));
+    assert_eq!((r["steps"][0]["kind"].clone(), r["steps"][0]["grid"]["cells"][0]["symbol"].clone()), (json!("grid"), json!("SPY")));
+    assert_eq!(steps(json!({"op": "take"})), json!({"steps": [], "core": true}), "then the chart's own undo");
+}
+
+/// The C call the Windows and Android apps make: the core makes and frees the charts.
+#[test]
+fn window_call_on_handles() {
+    let _serial = serial();
+    let mut charts = [std::ptr::null_mut(); 32];
+    charts[0] = chartizer_ffi::cz_chart_new(0);
+    let mut n = 1;
+    let mut go = |q: Value| -> (Value, i32) {
+        let q = std::ffi::CString::new(q.to_string()).unwrap();
+        let r = unsafe { chartizer_ffi::cz_window(charts.as_mut_ptr(), &mut n, q.as_ptr()) };
+        let v = serde_json::from_str(unsafe { std::ffi::CStr::from_ptr(r) }.to_str().unwrap()).unwrap();
+        chartizer_ffi::cz_free(r);
+        (v, n)
+    };
+    let (r, k) = go(json!({"op": "preset", "preset": {"groups": [2, 1]}}));
+    assert_eq!((r["load"].clone(), k), (json!([1, 2]), 3), "{r}");
+    let (r, _) = go(json!({"grid": r["grid"], "op": "command", "name": "set_pane_symbol", "args": {"chart": 2, "symbol": "QQQ"}, "window": 1}));
+    assert_eq!((r["load"].clone(), r["result"]["charts"][1]["symbol"].clone()), (json!([1]), json!("QQQ")), "{r}");
+    assert_eq!(go(json!({"grid": r["grid"], "op": "command", "name": "select_chart", "args": {"chart": 4}})).0["error"], "No chart 4; the window has 3");
+    assert_eq!(go(json!({"grid": r["grid"], "op": "reset"})).1, 1);
+    chartizer_ffi::cz_chart_free(charts[0]);
 }
 
 #[test]

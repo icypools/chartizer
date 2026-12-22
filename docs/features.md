@@ -28,7 +28,7 @@ Where each platform stands: [parity.md](parity.md).
   can sit above the chart; drag a divider to resize
 - The phones' chart menu (the iPhone's chart menu button, Android's overflow) is the core's (menus.rs `phone_chart`):
   Indicators, Chart Type, Charts (1, 2 or 3 stacked, 2 × 2, and on an iPad 2 side by side and 3 × 2; with several
-  charts what they follow), Layout, Data Source (crypto), Compare With…, Portfolios, Screener, Options, Futures Curve,
+  charts what they follow), Layout, Compare With…, Portfolios, Screener, Options, Futures Curve,
   Financials, Invert, Remove All Compares; each phone leaves out what its toolbar shows as buttons or chips
 - The chart type menu is the core's (menus.rs `chart_type`): the types by their Title Case names ("Hollow Candles",
   "Line with Markers"; `ChartType::label`, the saved names unchanged), then Style Settings…; Linux and Windows show
@@ -42,7 +42,7 @@ Where each platform stands: [parity.md](parity.md).
 - The chart's menu is the core's (menus.rs `chart`) on every platform: Delete Drawing, Visual Order, Arrange All
   (Front to Back), Remove <what's under the pointer>, then Reset Chart View, Anchor VWAP Here, Move Price Chart Up /
   Down and Remove All Compares, each only where it applies
-- Several charts per window (presets up to 16 and custom rows × columns; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
+- Several charts per window (presets up to 16, custom rows × columns up to 32; up to 4 on the iPhone, 6 on the iPad; draggable dividers) and several windows (⌘N) or tabs (⌘T), each tab its own charts, titled by its symbol and timeframe, reopened at launch.
   Charts share one timeframe by default; changing the timeframe of the active chart changes only that chart
   (marked with a pin, click it to go back). Sync Between Charts (the core's toggles, menus.rs `grid_sync`, on all five): Same Symbol, Same Timeframe, Crosshair, Time Range (scrolling or zooming the active chart shows the same dates on the others; viewport.rs `view_times` / `view_for_times`).
   The window grid is saved in windows.json and in saved layouts.
@@ -151,7 +151,7 @@ Where each platform stands: [parity.md](parity.md).
   the chart style settings under "Extended hours"; Reset to defaults puts all three back
 - Live crypto over exchange websockets: Coinbase, Kraken, Binance, OKX and Hyperliquid, spot and perpetuals (`.P`,
   e.g. `HYPERLIQUID:HYPEUSD.P`, with funding and open interest). Pick a coin's exchange, spot or perp in the source
-  menu under the chart (iPhone: the chart menu → Data Source too). The default joins older daily history from the
+  menu under the chart. The default joins older daily history from the
   exchange that goes back furthest, only where the two agree within 1%. Every source menu, a coin's or an index name's,
   also adds one source as its own watchlist row ("Add One Source as Its Own Watchlist Row", whenever the symbol has more
   than one source). The menus are the core's (menus.rs `crypto_feed`, `index_feed`) on all five.

@@ -14,20 +14,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.sun.jna.Pointer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-// Several charts on the chart tab (Grid.swift) and saved layouts (Layouts.swift). Every chart is a core session;
+// Several charts on the chart tab and saved layouts: the core's window (window.rs) drawn here. Every chart is a core session;
 // `ChartModel.handle` is the active one, which the top bar, the watchlist and the drawing tools act on. A touch on
 // another chart makes it active.
-
-const val DEFAULT_LAYOUT_ID = "00000000-0000-0000-0000-000000000001"
 
 fun call(o: JSONObject): String? = Core.take(Core.lib.cz_call(o.toString()))
 
@@ -41,21 +38,53 @@ fun w(key: String, name: String): String = w(key).replace("{name}", name)
 
 fun commandOn(h: Pointer, o: JSONObject): JSONObject? = Core.take(Core.lib.cz_chart_command(h, o.toString()))?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-/** Each row's and cell's share (the dividers' places), saved with the grid as outer / inner; and the area's size. */
-private class GridExtras(var shares: JSONObject = JSONObject().put("outer", JSONArray(listOf(1.0))).put("inner", JSONArray(listOf(JSONArray(listOf(1.0))))), var w: Float = 0f, var h: Float = 0f)
-
-private val gridExtrasByModel = java.util.WeakHashMap<ChartModel, GridExtras>()
-private val ChartModel.gridExtras: GridExtras get() = gridExtrasByModel.getOrPut(this) { GridExtras() }
-
-/** The shares for a preset: a debug hook's text ("0.7,0.3;0.4,0.6"), else `outer` / `inner` fitted (even when missing). */
-private fun gridSharesFor(preset: JSONObject, outer: Any?, inner: Any?, text: String? = null): JSONObject {
-    val o = JSONObject().put("fn", "gridShares").put("preset", preset).put("outer", outer ?: JSONObject.NULL).put("inner", inner ?: JSONObject.NULL).put("text", text ?: JSONObject.NULL)
-    return call(o)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject().put("outer", JSONArray(listOf(1.0))).put("inner", JSONArray(listOf(JSONArray(listOf(1.0)))))
+/** A read or edit of the window in the core (window.rs `Window::call`), on its charts; `cells` comes back as the edit
+ *  left it. */
+fun ChartModel.windowCall(q: JSONObject): JSONObject {
+    val charts = arrayOfNulls<Pointer>(32)
+    val r = runBlocking {
+        lock.withLock {
+            cells.forEachIndexed { i, h -> charts[i] = h }
+            val n = com.sun.jna.ptr.IntByReference(cells.size)
+            val r = Core.take(Core.lib.cz_window(charts, n, q.put("grid", grid).toString()))
+            cells.clear()
+            for (i in 0 until n.value) cells.add(charts[i]!!)
+            r
+        }
+    }
+    return r?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
 }
 
-private fun ChartModel.gridRequest(fn: String): JSONObject = JSONObject().put("fn", fn).put("preset", preset)
-    .put("w", gridExtras.w).put("h", gridExtras.h).put("gap", 4)
-    .put("outer", gridExtras.shares.opt("outer")).put("inner", gridExtras.shares.opt("inner"))
+/** Runs an edit of the window, then loads, saves and shows what came of it. `note` false: no change to undo. Answers
+ *  {"error"} or a name the edit asks for ("ask"). */
+fun ChartModel.editWindow(op: JSONObject, note: Boolean = true): JSONObject {
+    val r = windowCall(op)
+    grid = r.optJSONObject("grid") ?: return r
+    handle = cells[active]
+    interval = commandOn(handle, JSONObject().put("cmd", "layout"))?.optString("interval") ?: interval
+    r.optString("file").takeIf { it.isNotEmpty() }?.let { writeUser(layoutsFile, it) }
+    // A layout was applied: what it hides and its order are saved.
+    r.optJSONObject("prefs")?.let { p -> p.keys().forEach { k -> setRawPref(k, p.opt(k).takeUnless { it == JSONObject.NULL }) } }
+    val was = restoring
+    restoring = was || !note
+    try { afterSettingsChange() } finally { restoring = was }
+    if (!note) lastSnap = snapNow()
+    val load = r.optJSONArray("load") ?: JSONArray()
+    for (i in 0 until load.length()) MainScope().launch { loadCell(load.getInt(i)) }
+    if (r.has("prefs")) loadExtrasLater()
+    saveGrid()
+    return r
+}
+
+private fun ChartModel.gridRequest(fn: String): JSONObject = JSONObject().put("fn", fn).put("preset", grid.opt("preset"))
+    .put("w", gridW).put("h", gridH).put("gap", if (cells.size > 1) 4 else 0).put("outer", grid.opt("outer")).put("inner", grid.opt("inner"))
+
+/** The dividers' new places, from a grid call's answer. */
+private fun ChartModel.takeShares(answer: String?) {
+    val s = answer?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
+    grid.put("outer", s.opt("outer")).put("inner", s.opt("inner"))
+    refresh()
+}
 
 /** The divider under a point (dp), with a finger-sized margin. */
 fun ChartModel.dividerAt(x: Float, y: Float): JSONObject? {
@@ -66,9 +95,8 @@ fun ChartModel.dividerAt(x: Float, y: Float): JSONObject? {
 /** A double tap on a divider evens out its row (or the rows). */
 fun ChartModel.dividerEven(x: Float, y: Float): Boolean {
     val hit = dividerAt(x, y) ?: return false
-    call(gridRequest("gridEven").put("divider", hit.getJSONObject("divider")))?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { gridExtras.shares = it }
+    takeShares(call(gridRequest("gridEven").put("divider", hit.getJSONObject("divider"))))
     saveGrid()
-    refresh()
     return true
 }
 
@@ -80,8 +108,7 @@ suspend fun AwaitPointerEventScope.dividerDrag(model: ChartModel, down: PointerI
     down.consume()
     drag(down.id) { c ->
         val d = if (vertical) c.position.x - c.previousPosition.x else c.position.y - c.previousPosition.y
-        call(model.gridRequest("gridDrag").put("divider", divider).put("delta", (d / density).toDouble()))?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { model.gridExtras.shares = it }
-        model.refresh()
+        model.takeShares(call(model.gridRequest("gridDrag").put("divider", divider).put("delta", (d / density).toDouble())))
         c.consume()
     }
     model.saveGrid()
@@ -92,17 +119,16 @@ suspend fun AwaitPointerEventScope.dividerDrag(model: ChartModel, down: PointerI
  *  time-range sync, the dates the active chart shows. Call while drawing. */
 fun ChartModel.syncCharts() {
     if (cells.size <= 1) return
+    val sync = grid.optJSONObject("sync") ?: return
     val n = { x: Int -> com.sun.jna.NativeLong(x.toLong()) }
-    Core.lib.cz_grid_sync(cells.toTypedArray(), n(cells.size), n(active), if (gridSync.optBoolean("crosshair", true)) 1 else 0, if (gridSync.optBoolean("time")) 1 else 0)
+    Core.lib.cz_grid_sync(cells.toTypedArray(), n(cells.size), n(active), if (sync.optBoolean("crosshair")) 1 else 0, if (sync.optBoolean("time")) 1 else 0)
 }
 
 /** Each chart's frame (x, y, w, h in dp) in a `w` × `h` area. */
 fun ChartModel.frames(w: Float, h: Float): List<FloatArray> {
-    val n = cells.size
-    gridExtras.w = w
-    gridExtras.h = h
-    val a = call(JSONObject().put("fn", "gridFrames").put("preset", preset).put("w", w).put("h", h).put("gap", if (n > 1) 4 else 0)
-        .put("outer", gridExtras.shares.opt("outer")).put("inner", gridExtras.shares.opt("inner")))?.let { JSONArray(it) } ?: return listOf(floatArrayOf(0f, 0f, w, h))
+    gridW = w
+    gridH = h
+    val a = call(gridRequest("gridFrames"))?.let { JSONArray(it) } ?: return listOf(floatArrayOf(0f, 0f, w, h))
     return List(a.length()) { i -> a.getJSONArray(i).let { r -> FloatArray(4) { r.getDouble(it).toFloat() } } }
 }
 
@@ -117,183 +143,49 @@ fun ChartModel.cellAt(x: Float, y: Float): Triple<Int, Double, Double> {
 fun ChartModel.activate(i: Int) {
     if (i == active || i !in cells.indices) return
     edit { Core.lib.cz_chart_hover(it, -1.0, -1.0) }
-    active = i
-    handle = cells[i]
-    interval = commandOn(handle, JSONObject().put("cmd", "layout"))?.optString("interval") ?: interval
-    // Looking at another chart is no change to undo: the next one is measured from this chart as it is.
-    restoring = true
-    try { afterSettingsChange() } finally { restoring = false }
-    lastSnap = snapNow()
+    // Looking at another chart is no change to undo.
+    editWindow(JSONObject().put("op", "activate").put("cell", i), note = false)
 }
 
 /** Loads chart `i`'s bars (the active one goes through `load`). */
-suspend fun ChartModel.loadCell(i: Int, demo: Boolean) {
-    if (i == active) { load(null, null, demo); return }
+private suspend fun ChartModel.loadCell(i: Int) {
+    if (i == active) { load(null, null, demoMode); return }
     val h = cells.getOrNull(i) ?: return
-    val r = Ci.io { loadChart(h, "", "", demo) }
+    val r = Ci.io { loadChart(h, "", "", demoMode) }
     restoreZoom(cells.indexOf(h), h)
     refresh()
     loadRest(h, r.more)
 }
 
-/** Changes the grid: new charts copy the active one's setup and symbol (as setPreset). */
-fun ChartModel.setPreset(p: JSONObject, demo: Boolean, scope: CoroutineScope) {
-    val groups = p.getJSONArray("groups")
-    val n = (0 until groups.length()).sumOf { groups.getInt(it) }
-    if (n < 1 || n > 32) return
-    val model = commandOn(handle, JSONObject().put("cmd", "layout").put("includeSymbol", true))
-    val added = mutableListOf<Int>()
-    while (cells.size < n) {
-        val h = Core.lib.cz_chart_new(if (dark) 1 else 0)
-        commandOn(h, JSONObject().put("cmd", "applyPrefs").put("prefs", prefs))
-        commandOn(h, JSONObject().put("cmd", "applyLayout").put("layout", model))
-        cells.add(h)
-        added.add(cells.size - 1)
-    }
-    if (active >= n) { active = n - 1; handle = cells[active] }
-    while (cells.size > n) Core.lib.cz_chart_free(cells.removeAt(cells.size - 1))
-    preset = JSONObject(p.toString())
-    gridExtras.shares = gridSharesFor(preset, null, null)
-    added.forEach { i -> scope.launch { loadCell(i, demo) } }
-    saveGrid()
-    refresh()
-}
-
-/** Applies a symbol or timeframe change of the active chart to the others, when the grid follows it. */
-fun ChartModel.followActive(demo: Boolean, scope: CoroutineScope) {
-    if (cells.size <= 1) return
-    val me = commandOn(handle, JSONObject().put("cmd", "layout").put("includeSymbol", true)) ?: return
-    cells.forEachIndexed { i, h ->
-        if (i == active) return@forEachIndexed
-        val them = commandOn(h, JSONObject().put("cmd", "layout").put("includeSymbol", true)) ?: return@forEachIndexed
-        val l = JSONObject()
-        if (gridSync.optBoolean("symbol") && them.optString("symbol") != me.optString("symbol")) l.put("symbol", me.optString("symbol"))
-        if (gridSync.optBoolean("interval") && them.optString("interval") != me.optString("interval")) l.put("interval", me.optString("interval"))
-        if (l.length() == 0) return@forEachIndexed
-        commandOn(h, JSONObject().put("cmd", "applyLayout").put("layout", l))
-        scope.launch { loadCell(i, demo) }
-    }
-}
-
-fun ChartModel.snapshot(): JSONObject {
-    val shares = gridSharesFor(preset, gridExtras.shares.opt("outer"), gridExtras.shares.opt("inner"))
-    return JSONObject()
-        .put("preset", preset)
-        .put("cells", JSONArray(cells.map { commandOn(it, JSONObject().put("cmd", "layout").put("includeSymbol", true)) }))
-        .put("active", active)
-        .put("outer", shares.opt("outer"))
-        .put("inner", shares.opt("inner"))
-        .put("sync", gridSync)
-        .put("showWatchlist", listShown)
-}
-
-fun ChartModel.saveGrid() = writeUser(File(filesDir, "grid.json"), snapshot().toString())
-
-fun ChartModel.applySnapshot(g: JSONObject, keepSymbols: Boolean, demo: Boolean, scope: CoroutineScope) {
-    val p = g.optJSONObject("preset") ?: return
-    setPreset(p, demo, scope)
-    val ls = g.optJSONArray("cells") ?: JSONArray()
-    for (i in 0 until minOf(cells.size, ls.length())) {
-        val l = JSONObject(ls.getJSONObject(i).toString())
-        if (keepSymbols) l.remove("symbol")
-        commandOn(cells[i], JSONObject().put("cmd", "applyLayout").put("layout", l))
-    }
-    g.optJSONObject("sync")?.let { gridSync = JSONObject(it.toString()) }
-    gridExtras.shares = gridSharesFor(preset, g.opt("outer"), g.opt("inner"))
-    active = g.optInt("active", 0).coerceIn(0, cells.size - 1)
-    handle = cells[active]
-    cells.indices.forEach { i -> scope.launch { loadCell(i, demo) } }
-    saveGrid()
-    afterSettingsChange()
-}
+/** The window with every chart's setup, as it is saved. */
+fun ChartModel.saveGrid() = windowCall(JSONObject().put("op", "snapshot")).optJSONObject("result")?.let { writeUser(File(filesDir, "grid.json"), it.toString()) }
 
 /** The grid saved last time, or the `grid` extra (RxC, a debug hook: each chart a different watchlist symbol; with
  *  `grid_sizes`, "0.7,0.3;0.3,0.7": the rows' shares, then each row's cells', as dragged dividers). */
-fun ChartModel.restoreGrid(debug: String?, demo: Boolean, scope: CoroutineScope, sizes: String? = null) {
+fun ChartModel.restoreGrid(debug: String?, sizes: String? = null) {
     if (debug != null) {
-        val p = call(JSONObject().put("fn", "gridParse").put("text", debug))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return
-        setPreset(p, demo, scope)
-        val syms = rows.filter { !it.section }.map { it.symbol }
-        for (i in 1 until minOf(cells.size, syms.size)) {
-            commandOn(cells[i], JSONObject().put("cmd", "applyLayout").put("layout", JSONObject().put("symbol", syms[i])))
-            scope.launch { loadCell(i, demo) }
-        }
-        if (sizes != null) { gridExtras.shares = gridSharesFor(preset, null, null, sizes); saveGrid(); refresh() }
+        editWindow(JSONObject().put("op", "demo").put("grid", debug).put("sizes", sizes).put("symbols", JSONArray(rows.filter { !it.section }.map { it.symbol })), note = false)
         return
     }
-    val f = File(filesDir, "grid.json")
-    val g = readUser(f)?.let { runCatching { JSONObject(it) }.getOrNull() }
-    listShown = g?.optBoolean("showWatchlist", true) ?: true
-    if (g != null && (g.optJSONArray("cells")?.length() ?: 0) > 1) applySnapshot(g, false, demo, scope)
+    val g = readUser(File(filesDir, "grid.json"))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+    editWindow(JSONObject().put("op", "start").put("snapshot", g), note = false)
 }
 
 // MARK: Layouts
 
-private val ChartModel.layoutsFile get() = File(filesDir, "layouts.json")
-private fun ChartModel.layoutsText() = readUser(layoutsFile) ?: ""
+val ChartModel.layoutsFile get() = File(filesDir, "layouts.json")
 
-fun ChartModel.editLayouts(op: JSONObject) {
-    val r = call(JSONObject().put("fn", "layoutsApply").put("file", layoutsText()).put("op", op)) ?: return
-    if (r != "null") writeUser(layoutsFile, JSONObject(JSONArray("[$r]").getString(0)).toString(2))
-}
+/** Runs a grid, sync or layout item of the phone chart menu; null when the item isn't one. One that asks for a name
+ *  ("ask") runs again with it. */
+fun ChartModel.runWindowMenu(id: String, name: String? = null): JSONObject? =
+    editWindow(JSONObject().put("op", "menu").put("id", id).put("name", name).put("file", readUser(layoutsFile) ?: "")).takeIf { !it.has("error") }
 
-fun ChartModel.defaultLayout(): JSONObject {
-    val h = Core.lib.cz_chart_new(0)
-    val l = commandOn(h, JSONObject().put("cmd", "layout").put("name", w("defaultLayout"))) ?: JSONObject()
-    Core.lib.cz_chart_free(h)
-    return l.put("id", DEFAULT_LAYOUT_ID)
-}
-
-fun ChartModel.capture(name: String, includeSymbol: Boolean): JSONObject {
-    val l = commandOn(handle, JSONObject().put("cmd", "layout").put("name", name).put("includeSymbol", includeSymbol)) ?: JSONObject()
-    if (cells.size > 1) l.put("grid", snapshot())
-    return l
-}
-
-fun ChartModel.applyLayout(l: JSONObject, demo: Boolean, scope: CoroutineScope) {
-    l.optJSONObject("grid")?.let { applySnapshot(it, !l.has("symbol"), demo, scope) }
-        ?: run { if (cells.size > 1) setPreset(JSONObject("""{"groups":[1],"columns":false}"""), demo, scope) }
-    val before = commandOn(handle, JSONObject().put("cmd", "layout").put("includeSymbol", true))
-    cmd("applyLayout", "layout" to l)
-    val after = commandOn(handle, JSONObject().put("cmd", "layout").put("includeSymbol", true))
-    afterSettingsChange()
-    val missing = compares.optJSONArray("missing")?.length() ?: 0
-    if (before?.optString("symbol") != after?.optString("symbol") || before?.optString("interval") != after?.optString("interval") || missing > 0) {
-        after?.optString("interval")?.let { interval = it }
-        scope.launch { load(null, null, demo) }
-    }
-}
-
-/** Runs a Layouts menu item (menus.rs `layouts`, inside the phone chart menu): switch, save, revert, delete, include
- *  the symbol and compares; `ask(what, name)` asks for a name ("saveAs" or "rename"). */
-fun ChartModel.runLayoutMenu(id: String, demo: Boolean, scope: CoroutineScope, ask: (String, String) -> Unit) {
-    val file = readUser(File(filesDir, "layouts.json")) ?: ""
-    val menu = call(JSONObject().put("fn", "layoutsMenu").put("file", file))?.let { JSONObject(it) } ?: JSONObject()
-    val current = menu.optString("current", DEFAULT_LAYOUT_ID)
-    val include = menu.optBoolean("includeSymbol")
-    fun get(id: String): JSONObject? = if (id == DEFAULT_LAYOUT_ID) defaultLayout() else call(JSONObject().put("fn", "layoutGet").put("file", file).put("id", id))?.let { runCatching { JSONObject(it) }.getOrNull() }
-    val cur = get(current) ?: defaultLayout()
-    when {
-        id.startsWith("layout:") -> id.removePrefix("layout:").let { lid -> editLayouts(JSONObject().put("op", "select").put("id", lid)); get(lid)?.let { applyLayout(it, demo, scope) } }
-        id == "save" -> editLayouts(JSONObject().put("op", "save").put("id", current).put("layout", capture("", include)))
-        id == "saveAs" -> ask("saveAs", menu.optString("copyName"))
-        id == "rename" -> ask("rename", cur.optString("name"))
-        id == "revert" -> applyLayout(cur, demo, scope)
-        id == "delete" -> editLayouts(JSONObject().put("op", "delete").put("id", current))
-        id == "includeSymbol" -> editLayouts(JSONObject().put("op", "includeSymbol").put("on", !include))
-    }
-}
-
-/** The name a layout is saved as or renamed to; `ask` is ("saveAs" | "rename", the name to start from). */
+/** The name a layout is saved as or renamed to. */
 @Composable
-fun LayoutNameDialog(model: ChartModel, ask: Pair<String, String>?, onDone: () -> Unit) {
-    val (what, initial) = ask ?: return
-    NameDialog(if (what == "saveAs") w("saveLayoutAs") else w("renameLayout"), initial, onDismiss = onDone) { name ->
+fun LayoutNameDialog(model: ChartModel, ask: JSONObject?, onDone: () -> Unit) {
+    if (ask == null) return
+    NameDialog(ask.optString("title"), ask.optString("name"), onDismiss = onDone) { name ->
         onDone()
-        val file = readUser(File(model.filesDir, "layouts.json")) ?: ""
-        val menu = call(JSONObject().put("fn", "layoutsMenu").put("file", file))?.let { JSONObject(it) } ?: JSONObject()
-        if (what == "saveAs") model.editLayouts(JSONObject().put("op", "saveAs").put("layout", model.capture(name, menu.optBoolean("includeSymbol"))))
-        else model.editLayouts(JSONObject().put("op", "rename").put("id", menu.optString("current")).put("name", name))
+        model.runWindowMenu(ask.optString("id"), name)
     }
 }
-

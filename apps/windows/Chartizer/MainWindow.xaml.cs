@@ -363,7 +363,7 @@ public sealed partial class MainWindow : Window
         RefreshCompares();
         SyncFeedButton();
         BuildIntervalChips();
-        if (symbol != null || interval != null) FollowActive();
+        if (symbol != null || interval != null) EditWindow(new JsonObject { ["op"] = "follow" });
         if (!drawDemoDone && !IsMainWindow) { drawDemoDone = true; RestoreStartGrid(); ResetUndoBase(); }
         if (!drawDemoDone) { drawDemoDone = true; RestoreGrid(); await Ci.Delay(300); DrawDemoIfAsked(); EventsDebug(); ScaleDebug(); FlashDebug(); SettingsBundleDebug(); ZoomDebug(); SeriesDebug(); ResetUndoBase(); UndoDebug(); KeysDebug(); }
         if (IsMainWindow) Ci.MarkLoaded();

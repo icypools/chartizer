@@ -72,12 +72,16 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     /** The active chart; Grid.kt holds them all in `cells`. */
     var handle: com.sun.jna.Pointer = Core.lib.cz_chart_new(if (dark) 1 else 0)
     val cells = mutableListOf(handle)
-    var active by mutableIntStateOf(0)
-    var preset by mutableStateOf(JSONObject("""{"groups":[1],"columns":false}"""))
-    /** Room for the watchlist beside the chart (the core's screenLayout: a tablet, a foldable open), and whether it's shown. */
+    /** The grid's shape, the active chart, what the charts follow, the dividers' places and whether the watchlist shows
+     *  beside them (window.rs `Window`), as the core's last answer has it. */
+    var grid by mutableStateOf(JSONObject())
+    val active: Int get() = grid.optInt("active")
+    val listShown: Boolean get() = grid.optBoolean("showWatchlist", true)
+    /** The size the charts have together (dp). */
+    var gridW = 0f
+    var gridH = 0f
+    /** Room for the watchlist beside the chart (the core's screenLayout: a tablet, a foldable open). */
     var beside by mutableStateOf(false)
-    var listShown by mutableStateOf(true)
-    var gridSync = JSONObject("""{"symbol":false,"interval":false,"crosshair":true,"time":false}""")
     /** The frames drawn last (dp), for touches. */
     var lastFrames: List<FloatArray> = emptyList()
     val lock = Mutex()
@@ -255,7 +259,7 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         loading = false
         cmd("compares")?.let { compares = JSONObject(it) }
         refresh()
-        if (symbol != null || iv != null) followActive(demo, kotlinx.coroutines.MainScope())
+        if (symbol != null || iv != null) editWindow(JSONObject().put("op", "follow"))
         loadRest(h, r.more)
     }
 
@@ -477,7 +481,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
         if (model.error != null && extra("demo_fallback") != null) model.load(null, null, true)
         // Debug hook: ext_line=1 gives the chart an after-hours quote (the extended-hours price line, CI screenshots).
         if (extra("ext_line") != null) { model.cmd("demoExtended"); model.afterSettingsChange() }
-        model.restoreGrid(extra("grid"), demo, this, extra("grid_sizes"))
+        model.restoreGrid(extra("grid"), extra("grid_sizes"))
         // Debug hook: scale=invert,log,percent,noauto,stretch (the price axis dragged 120 points), after the load.
         extra("scale")?.let { model.applyScaleHook(it, demo, this) }
         // Debug hooks: pan=<points> scrolls the chart as a finger dragging that far (positive shows older bars);
@@ -542,7 +546,7 @@ fun App(model: ChartModel, extra: (String) -> String?) {
                 NavigationBarItem(selected = if (beside) tab == 1 && model.listShown else tab == 0, onClick = {
                     zoneAsked = false
                     if (!beside) tab = 0
-                    else { model.listShown = tab != 1 || !model.listShown; tab = 1; model.saveGrid() }
+                    else { model.editWindow(JSONObject().put("op", "watchlist").put("shown", tab != 1 || !model.listShown), note = false); tab = 1 }
                 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text(w("watchlist")) })
                 NavigationBarItem(selected = tab == 1, onClick = { zoneAsked = false; tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text("Chart") })
                 NavigationBarItem(selected = tab == 2, onClick = { zoneAsked = false; tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(w("settings")) })
@@ -636,7 +640,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
         }
     }
     // Debug hook: popup=layouts opens the menu at Layouts.
-    var layoutAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var layoutAsk by remember { mutableStateOf<JSONObject?>(null) }
     var moreMenu by remember { mutableStateOf(popup == "layouts") }
     var financials by remember { mutableStateOf(popup?.startsWith("financials") == true) }
     var curve by remember { mutableStateOf(popup == "curve") }
@@ -710,27 +714,15 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         val panelSym = panelSymbol(model)
                         val phoneItems = remember(moreMenu, undoHook, model.version) {
                             val applies = call(JSONObject().put("fn", "panelsFor").put("symbol", panelSym))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-                            val layoutFile = readUser(java.io.File(model.filesDir, "layouts.json")) ?: ""
-                            val cur = call(JSONObject().put("fn", "layoutsMenu").put("file", layoutFile))?.let { JSONObject(it) }
-                            val curId = cur?.optString("current") ?: DEFAULT_LAYOUT_ID
-                            val curLayout = if (curId == DEFAULT_LAYOUT_ID) model.defaultLayout() else call(JSONObject().put("fn", "layoutGet").put("file", layoutFile).put("id", curId))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: model.defaultLayout()
-                            val modified = call(JSONObject().put("fn", "sameSetup").put("a", commandOn(model.handle, JSONObject().put("cmd", "layout"))).put("b", curLayout)) != "true"
-                            val v = JSONObject()
-                                .put("file", layoutFile)
-                                .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("wide", model.beside).put("sync", model.gridSync))
-                                .put("layout", JSONObject().put("name", curLayout.optString("name", w("defaultLayout"))).put("modified", modified))
-                                .put("panels", applies)
-                                .put("compares", model.compares.optJSONArray("compares")?.length() ?: 0)
-                                .put("omit", org.json.JSONArray(listOf("indicators", "chartType", "invert", "dataSource", "clearCompares")))
-                            val items = call(v.put("fn", "phoneChartMenu"))?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: org.json.JSONArray()
+                            val view = JSONObject().put("wide", model.beside).put("panels", applies)
+                                .put("omit", org.json.JSONArray(listOf("indicators", "chartType", "invert", "clearCompares")))
+                            val items = model.windowCall(JSONObject().put("op", "phoneMenu").put("file", readUser(model.layoutsFile) ?: "").put("view", view)).optJSONArray("result") ?: org.json.JSONArray()
                             // Then the chart's own menu (menus.rs `chart`) at the crosshair: the Mac's right-click, touch-adapted.
                             val chart = model.chartMenu()
                             if (chart.length() > 0) items.put(JSONObject().put("separator", true))
                             for (i in 0 until chart.length()) items.put(chart.get(i))
                             items
                         }
-                        // The Layouts submenu's own items (the rest are the chart menu's).
-                        val phoneIds = setOf("save", "saveAs", "rename", "revert", "delete", "includeSymbol")
                         CoreMenuItems(phoneItems, close = { moreMenu = false; undoHook = false }, run = { id ->
                             when {
                                 id == "compare" -> compareDialog = true
@@ -739,17 +731,8 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                                 id == "options" -> options = true
                                 id == "curve" -> curve = true
                                 id == "financials" -> financials = true
-                                id.startsWith("grid:") -> model.setPreset(JSONObject().put("groups", org.json.JSONArray(id.removePrefix("grid:").split(",").map { it.toInt() })).put("columns", false), demo, scope)
-                                id.startsWith("sync:") -> {
-                                    val k = id.removePrefix("sync:")
-                                    model.gridSync.put(k, !model.gridSync.optBoolean(k))
-                                    model.followActive(demo, scope)
-                                    model.saveGrid()
-                                    model.refresh()
-                                }
-                                phoneIds.contains(id.substringBefore(":")) || id.startsWith("layout:") -> model.runLayoutMenu(id, demo, scope) { what, name -> layoutAsk = what to name }
                                 id == "arrange" -> arrange = true
-                                else -> model.runChartMenu(id)
+                                else -> model.runWindowMenu(id)?.let { layoutAsk = it.optJSONObject("ask") } ?: model.runChartMenu(id)
                             }
                         }, startIn = if (popup == "layouts") "layouts" else null)
                     }

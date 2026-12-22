@@ -20,6 +20,9 @@ char *cz_version(void);
 /* A chart: load, view, studies, draw list. */
 CzChart *cz_chart_new(int32_t dark);
 void cz_chart_free(CzChart *h);
+/* A window's edit or read on its charts (window.rs): room for 32 handles, both come back changed; the core makes and
+   frees the charts that come and go. */
+char *cz_window(CzChart **charts, int32_t *n, const char *request);
 void cz_chart_set_dark(CzChart *h, int32_t dark);
 char *cz_chart_symbol(CzChart *h);
 char *cz_chart_interval(CzChart *h);

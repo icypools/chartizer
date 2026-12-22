@@ -37,7 +37,7 @@ the drawing tools don't fold to one button. Each app uses its platform's own des
   such as 7m, 90m, 4D), with starred favorites and foldable groups in the picker
 - Log, percent, inverted and auto scale; stretch the price axis
 - Pan, zoom, crosshair and OHLC legend; zoom kept per chart
-- Several charts per window (up to 16), each with its own timeframe if you like; saved layouts
+- Several charts per window (up to 32), each with its own timeframe if you like; saved layouts
 - Several windows and window tabs
 - Time axis in the exchange's, UTC, your own or any time zone, with your own zone as a second row
 - Extended-hours bars and shading for US stocks, including the overnight session (8 PM–4 AM ET, Sun–Thu), with its

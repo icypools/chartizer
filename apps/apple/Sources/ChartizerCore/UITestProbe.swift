@@ -55,6 +55,7 @@ enum UITestProbe {
             else if section.isEmpty { top.append(s) } else { sections[section, default: []].append(s) }
         }
         let view = store.options.strategy.view
+        let layouts = store.layoutMenu
         let d: [String: Any] = [
             "symbol": sym,
             "interval": store.interval.rawValue,
@@ -62,8 +63,8 @@ enum UITestProbe {
             "lists": store.watchlists.map(\.name),
             "list": list?.name ?? "",
             "sections": sections, "top": top,
-            "layout": store.currentLayout.name,
-            "layouts": store.layouts.map(\.name),
+            "layout": layouts.text("name"),
+            "layouts": layouts.list("layouts").map { $0.text("name") },
             "zoom": store.zoomBars,
             "paneScales": store.studies.compactMap { s in s.paneScale.map { [s.kind.rawValue: $0] } },
             "drawings": (store.drawings[sym] ?? []).count,

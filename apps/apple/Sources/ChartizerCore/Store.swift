@@ -39,7 +39,7 @@ final class Store {
         didSet {
             guard oldValue != selectedSymbol, loaded else { return }
             scheduleUISave(); Task { await loadBars(); wakeRefresh() }
-            if let s = selectedSymbol { syncSymbolToGrid(s) }
+            if selectedSymbol != nil { followLive() }
             showLive()
         }
     }
@@ -47,7 +47,7 @@ final class Store {
         didSet {
             guard oldValue != interval, loaded else { return }
             scheduleUISave(); Task { await loadBars(); wakeRefresh() }
-            syncIntervalToGrid(interval)
+            followLive()
         }
     }
     /// Windows and their chart grids (Grid.swift); the live chart is the active cell of `liveWindow`.
@@ -244,7 +244,7 @@ final class Store {
                     case "noauto": self.autoScale = false
                     case "zoom": if let z = Double(arg), let sym = self.selectedSymbol { self.zoomBars[sym] = z; self.priceScaleVersion += 1 }
                     case "undo": self.autoScale.toggle(); try? await Task.sleep(for: .seconds(1.2)); self.autoScale.toggle()
-                    case "layout": self.saveLayoutAs(arg)
+                    case "layout": self.runWindowMenu("saveAs", name: arg)
                     case "magnet": MagnetState.shared.mode = true
                     case "tool": self.activeTool = DrawingTool.allCases.first { $0.rawValue.lowercased().hasPrefix(arg.lowercased()) }
                     case "cell": if let k = Int(arg) { self.activate(window: Store.mainWindowID, cell: k) }
@@ -348,10 +348,8 @@ final class Store {
         }
     }
     var drawings: [String: [Drawing]] = [:] { willSet { noteUserChange() } didSet { scheduleUISave() } }   // by symbol
-    /// Saved layouts (layouts.json) and which one is in use.
-    var layouts: [ChartLayout] = []
-    var currentLayoutID: UUID = ChartLayout.defaultID
-    var layoutIncludesSymbol = false
+    /// layouts.json as it is: the saved layouts and which one is in use (the core's).
+    var layoutsFile = ""
     var chartStyle: ChartStyle = Defaults.chartStyle { willSet { noteUserChange() } didSet { scheduleUISave() } }
     /// The chart theme showing now (Theme.swift): the light or the dark one, by `appearance`. Set through
     /// `pickTheme`, `appearance`, `lightTheme` and `darkTheme`.
@@ -925,10 +923,8 @@ final class Store {
         showEvents = Defaults.chartEvents
         zoomBars = [:]
         compareBars = [:]
-        if let w = windowIndex(liveWindow) {
-            chartWindows[w].sync = GridSync(); chartWindows[w].showWatchlist = Defaults.showWatchlist
-        }
-        setPreset(.single)
+        editWindow(["op": "reset"])
+        editWindow(["op": "watchlist", "shown": Defaults.showWatchlist])
         // AI control stays as the person set it: only they turn it on or off (Settings → AI Control, which also
         // turns it off with its own Reset). An agent's reset_to_defaults leaves the server it talks through running,
         // and the switch must keep saying so.

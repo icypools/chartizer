@@ -32,8 +32,11 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 
 ## Areas of the code
 
-- Chart grid (Grid.swift): the live chart (Store state) is the active cell of `liveWindow`; other cells render from
-  `CellFeed`. Debug hook `CHARTIZER_GRID=RxC`. Per-cell timeframes: `ownInterval`.
+- A window's charts (core/chartizer-core/src/window.rs): the grid's shape, the active chart, sync, the shared timeframe
+  and the charts with their own, saved layouts, the grid panel, AI control's window commands. An app keeps the window as
+  JSON, sends each edit (`cz_window` on its charts; the Mac and iPhone the charts' setups, `Store.editWindow`) and then
+  loads and saves what the answer says. On the Mac and iPhone the live chart (Store state) is the active cell of
+  `liveWindow`; other cells render from `CellFeed`. Undoing window commands: control/window_steps.rs.
 - Loading a chart (core/chartizer-ffi/src/load.rs): `loadPlan`, `loadFetch`, `loadTake`, again for each `"more"`; the
   Apple apps, which keep their charts' data in Swift, get the same parts from `chartLoad` (ChartLoad.swift). Bars go
   through `shelf.rs` (chartizer-data), the one in-memory cache; whatever changes where prices come from calls its

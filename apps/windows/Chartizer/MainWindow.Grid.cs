@@ -12,19 +12,19 @@ using Microsoft.UI.Xaml.Shapes;
 
 namespace Chartizer;
 
-/// <summary>Several charts in the window (Grid.swift) and saved layouts (Layouts.swift). Every chart is a core
+/// <summary>Several charts in the window and saved layouts: the core's window (window.rs) drawn here. Every chart is a core
 /// session; <c>chart</c> is the active one, which the header, the watchlist and the drawing tools act on. All of them
 /// draw into the one canvas at their frames; a press or wheel on another chart makes it active.</summary>
 public sealed partial class MainWindow
 {
     private const double Gap = 4;
     private readonly List<IntPtr> cells = new();
-    private int active;
-    private JsonNode gridPreset = JsonNode.Parse("""{"groups":[1],"columns":false}""")!;
-    private JsonObject gridSync = new() { ["symbol"] = false, ["interval"] = false, ["crosshair"] = true, ["time"] = false };
+    /// <summary>The grid's shape, the active chart, what the charts follow, the dividers' places (window.rs `Window`), as
+    /// the core's last answer has it.</summary>
+    private JsonObject grid = new();
+    private int active => (int?)grid["active"] ?? 0;
+    private bool watchlistShown => (bool?)grid["showWatchlist"] != false;
     private List<Windows.Foundation.Rect> frames = new();
-    /// <summary>Each row's and cell's share (the dividers' places), saved with the grid as outer / inner.</summary>
-    private JsonObject gridShares = new() { ["outer"] = new JsonArray(1.0), ["inner"] = new JsonArray(new JsonArray(1.0)) };
     private JsonNode? dividerDrag;
     private bool dividerVertical;
     private double dividerStart;
@@ -51,13 +51,59 @@ public sealed partial class MainWindow
     private void InitGrid()
     {
         cells.Add(chart);
+        grid = Detached(WindowCall(new JsonObject { ["op"] = "activate", ["cell"] = 0 })["grid"]);
         layoutsFile = ReadUser(LayoutsPath) ?? "";
+    }
+
+    private static JsonObject Detached(JsonNode? o) => o?.DeepClone() as JsonObject ?? new JsonObject();
+
+    /// <summary>A read or edit of the window in the core (window.rs `Window::call`), on its charts; `cells` comes back as
+    /// the edit left it.</summary>
+    private JsonObject WindowCall(JsonObject q)
+    {
+        q["grid"] = grid.DeepClone();
+        q["window"] = WindowNumber;
+        lock (chartLock) return JsonNode.Parse(Native.Window(cells, q.ToJsonString())) as JsonObject ?? new JsonObject { ["error"] = W("noAnswer") };
+    }
+
+    /// <summary>Runs an edit of the window, then loads, saves and shows what came of it. Answers {"error"}, a name the edit
+    /// asks for ("ask") or an AI-control command's "result".</summary>
+    private JsonObject EditWindow(JsonObject op)
+    {
+        var (was, shown) = (cells.ToList(), watchlistShown);
+        var r = WindowCall(op);
+        if (r["grid"] is not JsonObject g) return r;
+        grid = Detached(g);
+        foreach (var h in was.Except(cells)) { cellOps.Remove(h); cellSourceBottom.Remove(h); }
+        chart = cells[active];
+        if (watchlistShown != shown) ShowWatchlistPanel();
+        if ((string?)r["file"] is { } file)
+        {
+            ShareLayouts(file);
+            Directory.CreateDirectory(ConfigDir);
+            WriteUser(LayoutsPath, file);
+            NoteEdit();
+        }
+        var load = (r["load"] as JsonArray ?? new JsonArray()).Select(k => (int)k!).ToList();
+        if (r["prefs"] is JsonObject prefs)
+        {
+            // A layout was applied: what it hides and its order are saved, and what its indicators need is fetched.
+            foreach (var (k, v) in prefs) SetFilePref(k, v?.DeepClone());
+            SaveChartSettings();
+            if (!load.Contains(active)) LoadExtras();
+        }
+        foreach (var i in load) LoadCell(i);
+        if (load.Contains(active)) SaveChartSettings();
+        SaveGrid();
+        Canvas.Invalidate();
+        DispatcherQueue.TryEnqueue(SyncHeader);
+        return r;
     }
 
     private List<Windows.Foundation.Rect> Frames(double w, double h)
     {
         var n = cells.Count;
-        var f = Call(new JsonObject { ["fn"] = "gridFrames", ["preset"] = gridPreset.DeepClone(), ["w"] = w, ["h"] = h, ["gap"] = n > 1 ? Gap : 0, ["outer"] = gridShares["outer"]?.DeepClone(), ["inner"] = gridShares["inner"]?.DeepClone() })?.AsArray();
+        var f = Call(new JsonObject { ["fn"] = "gridFrames", ["preset"] = grid["preset"]?.DeepClone(), ["w"] = w, ["h"] = h, ["gap"] = n > 1 ? Gap : 0, ["outer"] = grid["outer"]?.DeepClone(), ["inner"] = grid["inner"]?.DeepClone() })?.AsArray();
         return f?.Select(r => new Windows.Foundation.Rect((double)r![0]!, (double)r[1]!, Math.Max(1, (double)r[2]!), Math.Max(1, (double)r[3]!))).ToList()
             ?? new() { new(0, 0, w, h) };
     }
@@ -172,7 +218,7 @@ public sealed partial class MainWindow
         if (cells.Count <= 1 || !Monitor.TryEnter(chartLock)) return;
         try
         {
-            var t = Native.GridSync(cells.ToArray(), active, (bool?)gridSync["crosshair"] != false, (bool?)gridSync["time"] == true);
+            var t = Native.GridSync(cells.ToArray(), active, (bool?)grid["sync"]?["crosshair"] == true, (bool?)grid["sync"]?["time"] == true);
             // The source's time comes from its last drawn size: draw once more when it changed.
             if (t != lastSyncTime) { lastSyncTime = t; DispatcherQueue.TryEnqueue(() => Canvas.Invalidate()); }
         }
@@ -183,9 +229,14 @@ public sealed partial class MainWindow
 
     private JsonObject GridCall(string fn) => new()
     {
-        ["fn"] = fn, ["preset"] = gridPreset.DeepClone(), ["w"] = Canvas.ActualWidth, ["h"] = Canvas.ActualHeight, ["gap"] = Gap,
-        ["outer"] = gridShares["outer"]?.DeepClone(), ["inner"] = gridShares["inner"]?.DeepClone(),
+        ["fn"] = fn, ["preset"] = grid["preset"]?.DeepClone(), ["w"] = Canvas.ActualWidth, ["h"] = Canvas.ActualHeight, ["gap"] = Gap,
+        ["outer"] = grid["outer"]?.DeepClone(), ["inner"] = grid["inner"]?.DeepClone(),
     };
+
+    private void TakeShares(JsonNode? s)
+    {
+        if (s is JsonObject) foreach (var k in new[] { "outer", "inner" }) grid[k] = s[k]?.DeepClone();
+    }
 
     private JsonNode? DividerAt(Windows.Foundation.Point p)
     {
@@ -230,7 +281,7 @@ public sealed partial class MainWindow
         o["divider"] = dividerDrag.DeepClone();
         o["delta"] = along - dividerLast;
         dividerLast = along;
-        if (Call(o) is JsonObject s) gridShares = s;
+        TakeShares(Call(o));
         PlaceLegend();
         Canvas.Invalidate();
         return true;
@@ -251,15 +302,11 @@ public sealed partial class MainWindow
         if (DividerAt(p) is not JsonObject hit) return false;
         var o = GridCall("gridEven");
         o["divider"] = hit["divider"]!.DeepClone();
-        if (Call(o) is JsonObject s) gridShares = s;
+        TakeShares(Call(o));
         SaveGrid();
         Canvas.Invalidate();
         return true;
     }
-
-    private JsonObject SharesFor(JsonNode preset, JsonNode? outer, JsonNode? inner, string? text = null) =>
-        Call(new JsonObject { ["fn"] = "gridShares", ["preset"] = preset.DeepClone(), ["outer"] = outer?.DeepClone(), ["inner"] = inner?.DeepClone(), ["text"] = text }) as JsonObject
-            ?? new JsonObject { ["outer"] = new JsonArray(1.0), ["inner"] = new JsonArray(new JsonArray(1.0)) };
 
     private int CellAt(Windows.Foundation.Point p)
     {
@@ -279,8 +326,7 @@ public sealed partial class MainWindow
     {
         if (i == active || i < 0 || i >= cells.Count) return;
         lock (chartLock) Native.cz_chart_hover(chart, -1, -1);
-        active = i;
-        chart = cells[i];
+        EditWindow(new JsonObject { ["op"] = "activate", ["cell"] = i });
         SyncHeader();
         ResetUndoBase();
     }
@@ -387,73 +433,14 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Changes the grid: new charts copy the active one's setup and symbol (as setPreset).</summary>
-    private void SetPreset(JsonNode preset)
-    {
-        var n = ((JsonArray)preset["groups"]!).Sum(g => (int)g!);
-        if (n < 1 || n > 32) return;
-        var model = CommandOn(chart, new { cmd = "layout", includeSymbol = true });
-        var added = new List<int>();
-        while (cells.Count < n)
-        {
-            var h = Native.cz_chart_new(IsDark ? 1 : 0);
-            Native.Command(h, new JsonObject { ["cmd"] = "applyPrefs", ["prefs"] = CommandOn(chart, new { cmd = "prefs" }) }.ToJsonString());
-            Native.Command(h, new JsonObject { ["cmd"] = "applyLayout", ["layout"] = model?.DeepClone() }.ToJsonString());
-            cells.Add(h);
-            added.Add(cells.Count - 1);
-        }
-        if (active >= n) { active = n - 1; chart = cells[active]; }
-        while (cells.Count > n)
-        {
-            var h = cells[^1];
-            cells.RemoveAt(cells.Count - 1);
-            cellOps.Remove(h);
-            Native.cz_chart_free(h);
-        }
-        gridPreset = preset.DeepClone();
-        gridOwn = new JsonArray(gridOwn.Select(x => (int?)x ?? -1).Where(k => k >= 0 && k < n).Select(k => (JsonNode)k).ToArray());
-        gridShares = SharesFor(gridPreset, null, null);
-        foreach (var i in added) LoadCell(i);
-        SaveGrid();
-        Canvas.Invalidate();
-        DispatcherQueue.TryEnqueue(SyncHeader);
-    }
-
-    /// <summary>Applies a symbol or timeframe change of the active chart to the others, when the grid follows it.
-    /// The timeframe goes through the core's rules (controlPaneIntervals "active", Grid.swift's syncIntervalToGrid): one
-    /// chart or "same timeframe" sync make it the shared one, else the active chart has its own unless it matches.</summary>
-    private void FollowActive()
-    {
-        PlanIntervals(new JsonObject { ["op"] = "active", ["active"] = active, ["sync"] = (bool?)gridSync["interval"] == true, ["interval"] = Native.Interval(chart) }, reload: false);
-        if (cells.Count <= 1) return;
-        var sym = Native.Symbol(chart);
-        for (var i = 0; i < cells.Count; i++)
-        {
-            if (i == active) continue;
-            if ((bool?)gridSync["symbol"] != true || Native.Symbol(cells[i]) == sym) continue;
-            lock (chartLock) Native.Command(cells[i], new JsonObject { ["cmd"] = "applyLayout", ["layout"] = new JsonObject { ["symbol"] = sym } }.ToJsonString());
-            LoadCell(i);
-        }
-    }
-
+    /// <summary>The window with every chart's setup, as it is saved, with this app's place and tabs.</summary>
     private JsonObject Snapshot()
     {
-        var shares = SharesFor(gridPreset, gridShares["outer"], gridShares["inner"]);
-        return new JsonObject
-        {
-            ["preset"] = gridPreset.DeepClone(),
-            ["cells"] = new JsonArray(cells.Select(h => CommandOn(h, new { cmd = "layout", includeSymbol = true })).ToArray()),
-            ["active"] = active,
-            ["outer"] = shares["outer"]?.DeepClone(),
-            ["inner"] = shares["inner"]?.DeepClone(),
-            ["sync"] = gridSync.DeepClone(),
-            ["sharedInterval"] = gridShared,
-            ["ownInterval"] = gridOwn.DeepClone(),
-            ["showWatchlist"] = watchlistShown,
-            ["frame"] = FrameJson(),
-            ["tabGroup"] = tabGroup,
-            ["tabShown"] = !hiddenAsTab,
-        };
+        var v = Detached(WindowCall(new JsonObject { ["op"] = "snapshot" })["result"]);
+        v["frame"] = FrameJson();
+        v["tabGroup"] = tabGroup;
+        v["tabShown"] = !hiddenAsTab;
+        return v;
     }
 
     private void SaveGrid()
@@ -461,93 +448,112 @@ public sealed partial class MainWindow
         WriteWindow(Snapshot());
     }
 
-    /// <summary>Restores a GridSnapshot: its charts, with their symbols unless <paramref name="keepSymbols"/>.</summary>
-    private void ApplySnapshot(JsonNode g, bool keepSymbols)
-    {
-        if (g["preset"] is not JsonObject preset) return;
-        SetPreset(preset);
-        var ls = g["cells"]?.AsArray() ?? new JsonArray();
-        for (var i = 0; i < cells.Count && i < ls.Count; i++)
-        {
-            var l = ls[i]!.DeepClone().AsObject();
-            if (keepSymbols) l.Remove("symbol");
-            lock (chartLock) Native.Command(cells[i], new JsonObject { ["cmd"] = "applyLayout", ["layout"] = l }.ToJsonString());
-        }
-        if (g["sync"] is JsonObject s) gridSync = (JsonObject)s.DeepClone();
-        gridShared = (string?)g["sharedInterval"];
-        gridOwn = new JsonArray((g["ownInterval"] as JsonArray ?? new JsonArray()).Select(x => (int?)x ?? -1).Where(k => k >= 0 && k < cells.Count).Select(k => (JsonNode)k).ToArray());
-        gridShares = SharesFor(gridPreset, g["outer"], g["inner"]);
-        var a = Math.Clamp((int?)g["active"] ?? 0, 0, cells.Count - 1);
-        active = a;
-        chart = cells[a];
-        for (var i = 0; i < cells.Count; i++) LoadCell(i);
-        SaveGrid();
-        SyncHeader();
-    }
-
-    /// <summary>The grid saved last time, or CHARTIZER_GRID=RxC (a debug hook: each chart a different watchlist symbol).</summary>
+    /// <summary>The grid saved last time, or CHARTIZER_GRID=RxC (a debug hook: each chart a different watchlist symbol;
+    /// CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7" moves the dividers: the rows' shares, then each row's cells').</summary>
     private void RestoreGrid()
     {
-        if (Environment.GetEnvironmentVariable("CHARTIZER_GRID") is { Length: > 0 } g && Call(new { fn = "gridParse", text = g }) is JsonObject p)
-        {
-            SetPreset(p);
-            var syms = rows.Where(r => !r.IsSection).Select(r => r.Symbol).ToList();
-            for (var i = 1; i < cells.Count && i < syms.Count; i++)
+        if (Environment.GetEnvironmentVariable("CHARTIZER_GRID") is { Length: > 0 } g)
+            EditWindow(new JsonObject
             {
-                lock (chartLock) Native.Command(cells[i], new JsonObject { ["cmd"] = "applyLayout", ["layout"] = new JsonObject { ["symbol"] = syms[i] } }.ToJsonString());
-                LoadCell(i);
-            }
-            // CHARTIZER_GRID_SIZES="0.7,0.3;0.3,0.7": the rows' shares, then each row's cells' (dragged dividers).
-            if (Environment.GetEnvironmentVariable("CHARTIZER_GRID_SIZES") is { Length: > 0 } sizes)
-                gridShares = SharesFor(gridPreset, null, null, sizes);
-            PlaceLegend();
-            return;
-        }
-        if (SavedWindow() is { } saved)
-        {
-            if ((saved["cells"]?.AsArray().Count ?? 0) > 1) ApplySnapshot(saved, false);
-            if ((bool?)saved["showWatchlist"] == false) SetWatchlistShown(false);
-        }
+                ["op"] = "demo", ["grid"] = g, ["sizes"] = Environment.GetEnvironmentVariable("CHARTIZER_GRID_SIZES"),
+                ["symbols"] = new JsonArray(rows.Where(r => !r.IsSection).Select(r => (JsonNode)r.Symbol).ToArray()),
+            });
+        else if (SavedWindow() is { } saved) EditWindow(new JsonObject { ["op"] = "start", ["snapshot"] = saved });
     }
 
     // MARK: Menus
 
     private void GridButton_Click(object sender, RoutedEventArgs e) => GridFlyout().ShowAt(GridButton);
 
+    /// <summary>The core's grid panel (window.rs `Window::panel`), filled again after each edit.</summary>
     private Flyout GridFlyout()
     {
         var panel = new StackPanel { Spacing = 6 };
-        var fly = new Flyout { Content = panel, Placement = FlyoutPlacementMode.Bottom };
-        foreach (var group in Call(new { fn = "gridPresets" })?.AsArray() ?? new JsonArray())
+        FillGridPanel(panel);
+        return new Flyout { Content = panel, Placement = FlyoutPlacementMode.Bottom };
+    }
+
+    private void FillGridPanel(StackPanel panel)
+    {
+        panel.Children.Clear();
+        var m = WindowCall(new JsonObject { ["op"] = "panel", ["timeframes"] = Cmd(new { cmd = "prefs" })?["tf.custom"]?.DeepClone() })["result"];
+        void Edit(JsonObject op) { EditWindow(op); DispatcherQueue.TryEnqueue(() => FillGridPanel(panel)); }
+        TextBlock Dim(JsonNode? text) => new() { Text = (string?)text ?? "", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 };
+        foreach (var group in m?["presets"] as JsonArray ?? new JsonArray())
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             row.Children.Add(new TextBlock { Text = ((int)group!["count"]!).ToString(), Width = 22, VerticalAlignment = VerticalAlignment.Center, Opacity = 0.6 });
             foreach (var p in group["presets"]!.AsArray())
             {
                 var preset = p!["preset"]!;
-                // The grid in use is marked (checked), as the Mac's menu ticks it.
-                var on = JsonNode.DeepEquals(preset, gridPreset);
+                var on = (bool?)p["selected"] == true;
                 var b = new ToggleButton { Content = PresetIcon(preset), IsChecked = on, Padding = new Thickness(6, 4, 6, 4), BorderThickness = new Thickness(0) };
                 if (!on) b.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
                 ToolTipService.SetToolTip(b, (string?)p["name"]);
-                b.Click += (_, _) => { fly.Hide(); SetPreset(preset); };
+                b.Click += (_, _) => Edit(new JsonObject { ["op"] = "preset", ["preset"] = preset.DeepClone() });
                 row.Children.Add(b);
             }
             panel.Children.Add(row);
         }
+        // Rows and columns of one's own.
+        var cu = m?["custom"];
+        var max = (int?)cu?["max"] ?? 32;
+        NumberBox Side(string key) => new()
+        {
+            Header = (string?)cu?[key + "Label"], Value = (int?)cu?[key] ?? 1, Minimum = 1, Maximum = (int?)cu?["side"] ?? 8, Width = 96,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+        };
+        var (nr, nc) = (Side("rows"), Side("cols"));
+        var apply = new Button { Content = (string?)cu?["apply"], VerticalAlignment = VerticalAlignment.Bottom };
+        var many = new TextBlock { Text = (string?)cu?["tooMany"] ?? "", Visibility = Visibility.Collapsed, Foreground = (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"] };
+        int Count(NumberBox b) => double.IsNaN(b.Value) ? 1 : (int)b.Value;
+        void Fits() { apply.IsEnabled = Count(nr) * Count(nc) <= max; many.Visibility = apply.IsEnabled ? Visibility.Collapsed : Visibility.Visible; }
+        nr.ValueChanged += (_, _) => Fits();
+        nc.ValueChanged += (_, _) => Fits();
+        apply.Click += (_, _) => Edit(new JsonObject
+        {
+            ["op"] = "preset",
+            ["preset"] = new JsonObject { ["groups"] = new JsonArray(Enumerable.Repeat(Count(nc), Count(nr)).Select(k => (JsonNode)k).ToArray()), ["columns"] = false },
+        });
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var c in new FrameworkElement[] { Dim(cu?["label"]), nr, nc, apply }) line.Children.Add(c);
+        panel.Children.Add(line);
+        panel.Children.Add(many);
         panel.Children.Add(new MenuFlyoutSeparator());
-        // What the charts follow, the core's toggles (menus.rs `grid_sync`).
-        var sync = Call(new JsonObject { ["fn"] = "gridSyncItems", ["sync"] = gridSync.DeepClone() });
-        panel.Children.Add(new TextBlock { Text = (string?)sync?["title"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        foreach (var it in sync?["items"]?.AsArray() ?? new JsonArray())
+        // What the charts follow.
+        panel.Children.Add(new TextBlock { Text = (string?)m?["sync"]?["title"] ?? "", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        foreach (var it in m?["sync"]?["items"] as JsonArray ?? new JsonArray())
         {
             var key = ((string?)it!["id"] ?? "").Replace("sync:", "");
             var c = new CheckBox { Content = (string?)it["label"], IsChecked = (bool?)it["checked"] == true };
             ToolTipService.SetToolTip(c, (string?)it["help"]);
-            c.Click += (_, _) => { gridSync[key] = c.IsChecked == true; FollowActive(); SaveGrid(); Canvas.Invalidate(); };
+            c.Click += (_, _) => Edit(new JsonObject { ["op"] = "sync", ["sync"] = new JsonObject { [key] = c.IsChecked == true } });
             panel.Children.Add(c);
         }
-        return fly;
+        if (m?["shared"] is JsonObject sh)
+        {
+            var options = (sh["options"] as JsonArray ?? new JsonArray()).Select(o => ((string?)o?["id"] ?? "", (string?)o?["label"] ?? "")).ToList();
+            var box = new ComboBox { ItemsSource = options.Select(o => o.Item2).ToList(), SelectedIndex = options.FindIndex(o => o.Item1 == (string?)sh["value"]), VerticalAlignment = VerticalAlignment.Center };
+            box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) Edit(new JsonObject { ["op"] = "shared", ["interval"] = options[box.SelectedIndex].Item1 }); };
+            var follow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            follow.Children.Add(Dim(sh["label"]));
+            follow.Children.Add(box);
+            panel.Children.Add(follow);
+            if ((string?)sh["clear"] is { } text)
+            {
+                var clear = new Button { Content = text };
+                clear.Click += (_, _) => Edit(new JsonObject { ["op"] = "clear" });
+                panel.Children.Add(clear);
+            }
+        }
+        panel.Children.Add(new TextBlock
+        {
+            Text = (string?)m?["help"] ?? "", TextWrapping = TextWrapping.Wrap, MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left,
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        });
+        var reset = new Button { Content = (string?)m?["reset"], HorizontalAlignment = HorizontalAlignment.Right };
+        reset.Click += (_, _) => Edit(new JsonObject { ["op"] = "reset" });
+        panel.Children.Add(reset);
     }
 
     private static Canvas PresetIcon(JsonNode preset)
@@ -564,8 +570,6 @@ public sealed partial class MainWindow
         return c;
     }
 
-    private const string DefaultLayoutId = "00000000-0000-0000-0000-000000000001";
-
     /// <summary>layouts.json as another window or a sync left it, for every window (they share the one file).</summary>
     private void ShareLayouts(string text)
     {
@@ -573,68 +577,13 @@ public sealed partial class MainWindow
         layoutsFile = text;
     }
 
-    private void EditLayouts(JsonObject op)
-    {
-        if (Call(new JsonObject { ["fn"] = "layoutsApply", ["file"] = layoutsFile, ["op"] = op }) is JsonValue v && v.GetValue<string>() is { } next)
-        {
-            ShareLayouts(next);
-            Directory.CreateDirectory(ConfigDir);
-            WriteUser(LayoutsPath, JsonNode.Parse(next)!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-        }
-    }
-
-    private JsonObject DefaultLayout()
-    {
-        var h = Native.cz_chart_new(0);
-        var l = CommandOn(h, new { cmd = "layout", name = W("defaultLayout") })!.AsObject();
-        Native.cz_chart_free(h);
-        l["id"] = DefaultLayoutId;
-        return l;
-    }
-
-    private JsonObject Capture(string name, bool includeSymbol)
-    {
-        var l = CommandOn(chart, new { cmd = "layout", name, includeSymbol })!.AsObject();
-        if (cells.Count > 1) l["grid"] = Snapshot();
-        return l;
-    }
-
     private void LayoutButton_Click(object sender, RoutedEventArgs e) => LayoutMenu().ShowAt(LayoutButton);
 
     private MenuFlyout LayoutMenu()
     {
         var m = new MenuFlyout { Placement = FlyoutPlacementMode.Bottom };
-        var menu = Call(new { fn = "layoutsMenu", file = layoutsFile })!;
-        var current = (string?)menu["current"] ?? DefaultLayoutId;
-        var include = (bool?)menu["includeSymbol"] == true;
-        var cur = current == DefaultLayoutId ? DefaultLayout() : Call(new { fn = "layoutGet", file = layoutsFile, id = current }) as JsonObject ?? DefaultLayout();
-        var modified = (bool?)Call(new JsonObject { ["fn"] = "sameSetup", ["a"] = CommandOn(chart, new { cmd = "layout" }), ["b"] = cur.DeepClone() }) != true;
         // The core's Layouts menu (menus.rs `layouts`), the same items on every platform.
-        AddCoreItems(m.Items, Call(new { fn = "layoutMenuItems", file = layoutsFile, modified })?["items"], async id =>
-        {
-            if (id.StartsWith("layout:"))
-            {
-                var lid = id[7..];
-                var layout = lid == DefaultLayoutId ? DefaultLayout() : Call(new { fn = "layoutGet", file = layoutsFile, id = lid });
-                EditLayouts(new JsonObject { ["op"] = "select", ["id"] = lid });
-                if (layout is JsonObject lo) ApplyLayout(lo);
-                return;
-            }
-            switch (id)
-            {
-                case "save": EditLayouts(new JsonObject { ["op"] = "save", ["id"] = current, ["layout"] = Capture("", include) }); break;
-                case "saveAs":
-                    if (await AskName(W("saveLayoutAs"), (string?)menu["copyName"] ?? "") is { } n)
-                        EditLayouts(new JsonObject { ["op"] = "saveAs", ["layout"] = Capture(n, include) });
-                    break;
-                case "rename":
-                    if (await AskName(W("renameLayout"), (string?)cur["name"] ?? "") is { } r) EditLayouts(new JsonObject { ["op"] = "rename", ["id"] = current, ["name"] = r });
-                    break;
-                case "revert": ApplyLayout((JsonObject)cur.DeepClone()); break;
-                case "delete": EditLayouts(new JsonObject { ["op"] = "delete", ["id"] = current }); break;
-                case "includeSymbol": EditLayouts(new JsonObject { ["op"] = "includeSymbol", ["on"] = !include }); break;
-            }
-        });
+        AddCoreItems(m.Items, WindowCall(new JsonObject { ["op"] = "layoutMenu", ["file"] = layoutsFile })["result"]?["items"], id => LayoutAction(id));
         // Another window, its own charts (File > New Window on the Mac).
         m.Items.Add(new MenuFlyoutSeparator());
         var nw = new MenuFlyoutItem { Text = W("newWindow"), KeyboardAcceleratorTextOverride = "Ctrl+N" };
@@ -646,17 +595,10 @@ public sealed partial class MainWindow
         return m;
     }
 
-    /// <summary>Applies a layout: its grid (or back to one chart), then the active chart's setup.</summary>
-    private void ApplyLayout(JsonObject l)
+    /// <summary>One item of the Layouts menu; one that asks for a name runs again with it.</summary>
+    private async void LayoutAction(string id, string? name = null)
     {
-        if (l["grid"] is JsonObject g) ApplySnapshot(g, l["symbol"] == null);
-        else if (cells.Count > 1) SetPreset(JsonNode.Parse("""{"groups":[1],"columns":false}""")!);
-        var before = (Native.Symbol(chart), Native.Interval(chart));
-        Cmd(new JsonObject { ["cmd"] = "applyLayout", ["layout"] = l.DeepClone() });
-        SaveChartSettings();
-        var missing = Cmd(new { cmd = "compares" })?["missing"]?.AsArray().Count ?? 0;
-        if (before != (Native.Symbol(chart), Native.Interval(chart)) || missing > 0) Load(null, null);
-        else LoadExtras();
-        SyncHeader();
+        var ask = EditWindow(new JsonObject { ["op"] = "layoutAction", ["id"] = id, ["name"] = name, ["file"] = layoutsFile })["ask"];
+        if (ask != null && await AskName((string?)ask["title"] ?? "", (string?)ask["name"] ?? "") is { } n) LayoutAction((string?)ask["id"] ?? "", n);
     }
 }

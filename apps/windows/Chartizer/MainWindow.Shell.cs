@@ -7,16 +7,9 @@ namespace Chartizer;
 
 /// <summary>AI control's window commands (the core's "shell" kind: it checks their arguments, the app answers), as the
 /// Mac answers them. The app has one window and no window tabs: list_tabs shows that one, select_tab / close_tab /
-/// close_window answer for it, and opening a second window or tab isn't available (the core's SHELL_SUPPORT). The
-/// grid's shared and own timeframes follow the core's rules (controlPaneIntervals, Grid.swift's sharedInterval /
-/// ownInterval), saved with the grid.</summary>
+/// close_window answer for it. The commands on a window's charts are the core's (window.rs `COMMANDS`).</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The timeframe every chart follows unless it has its own (null: the first chart's).</summary>
-    private string? gridShared;
-    /// <summary>The charts (0-based) with their own timeframe.</summary>
-    private JsonArray gridOwn = new();
-    private bool watchlistShown = true;
     private Flyout? eventFly;
 
     private static string StrategiesPath => System.IO.Path.Combine(ConfigDir, "strategies.json");
@@ -25,90 +18,13 @@ public sealed partial class MainWindow
 
     private static string Unavailable(string name) => $"{name} isn't available on Windows";
 
-    private JsonArray CellIntervals() => new(cells.Select(h => (JsonNode)Native.Interval(h)).ToArray());
+    /// <summary>The window as AI control reads it.</summary>
+    private JsonNode? WindowInfo() => WindowCall(new JsonObject { ["op"] = "info" })["result"]?.DeepClone();
 
-    /// <summary>The core's answer for this grid: {"intervals", "own", "shared"} (or {"error"}).</summary>
-    private JsonObject IntervalState(JsonObject? op = null)
+    /// <summary>The watchlist panel shown or not, as the window has it.</summary>
+    private void ShowWatchlistPanel()
     {
-        var q = op ?? new JsonObject();
-        q["fn"] = "controlPaneIntervals";
-        q["intervals"] = CellIntervals();
-        q["own"] = gridOwn.DeepClone();
-        q["shared"] = gridShared;
-        return Call(q) as JsonObject ?? new JsonObject { ["error"] = W("noAnswer") };
-    }
-
-    /// <summary>Runs one of controlPaneIntervals' ops, keeps the answer and reloads the charts whose timeframe changed
-    /// (the active one through Load). Null when it worked, else the error.</summary>
-    private string? PlanIntervals(JsonObject op, bool reload = true)
-    {
-        var before = CellIntervals();
-        var r = IntervalState(op);
-        if (r["error"] is JsonNode e) return (string?)e ?? W("failed");
-        gridOwn = r["own"] is JsonArray own ? (JsonArray)own.DeepClone() : new JsonArray();
-        gridShared = (string?)r["shared"];
-        var after = r["intervals"] as JsonArray ?? new JsonArray();
-        for (var i = 0; i < cells.Count && i < after.Count; i++)
-        {
-            var iv = (string?)after[i] ?? "";
-            if (iv == (string?)before[i]) continue;
-            if (!reload && i == active) continue;
-            lock (chartLock) Native.Command(cells[i], new JsonObject { ["cmd"] = "applyLayout", ["layout"] = new JsonObject { ["interval"] = iv } }.ToJsonString());
-            if (i == active) Load(null, iv); else LoadCell(i);
-        }
-        SaveGrid();
-        return null;
-    }
-
-    /// <summary>Puts a symbol on the active chart at once (what the next answer reads) and loads it.</summary>
-    private void SetActiveSymbol(string sym)
-    {
-        lock (chartLock) Native.Command(chart, new JsonObject { ["cmd"] = "applyLayout", ["layout"] = new JsonObject { ["symbol"] = sym } }.ToJsonString());
-        Load(sym, null);
-    }
-
-    /// <summary>The window's grid in the Mac's shape (gridInfo).</summary>
-    private JsonObject WindowInfo()
-    {
-        var iv = IntervalState();
-        var own = (iv["own"] as JsonArray ?? new JsonArray()).Select(x => (int?)x ?? -1).ToHashSet();
-        var charts = new JsonArray();
-        for (var k = 0; k < cells.Count; k++)
-        {
-            var l = CommandOn(cells[k], new { cmd = "layout", includeSymbol = true });
-            var kinds = new JsonArray((l?["studies"] as JsonArray ?? new JsonArray()).Select(s => s?["kind"]?.DeepClone()).ToArray());
-            var studies = Call(new JsonObject { ["fn"] = "studyShorts", ["kinds"] = kinds }) as JsonArray ?? new JsonArray();
-            charts.Add(new JsonObject
-            {
-                ["chart"] = k + 1, ["symbol"] = Native.Symbol(cells[k]), ["timeframe"] = Native.Interval(cells[k]), ["own_timeframe"] = own.Contains(k),
-                ["chart_type"] = l?["chartStyle"]?["type"]?.DeepClone(), ["indicators"] = studies,
-            });
-        }
-        return new JsonObject
-        {
-            ["window"] = WindowNumber, ["layout"] = Call(new JsonObject { ["fn"] = "gridName", ["preset"] = gridPreset.DeepClone() })?["name"]?.DeepClone() ?? "",
-            ["rows_or_columns"] = gridPreset["groups"]?.DeepClone(), ["columns"] = gridPreset["columns"]?.DeepClone(),
-            ["active_chart"] = active + 1, ["shared_timeframe"] = iv["shared"]?.DeepClone(), ["charts"] = charts,
-            ["sync"] = new JsonObject
-            {
-                ["symbol"] = gridSync["symbol"]?.DeepClone(), ["timeframe"] = gridSync["interval"]?.DeepClone(),
-                ["crosshair"] = gridSync["crosshair"]?.DeepClone(), ["time"] = gridSync["time"]?.DeepClone(),
-            },
-            ["watchlist_shown"] = watchlistShown,
-        };
-    }
-
-    /// <summary>A chart number (the core checked it is at least 1), 0-based; null past the window's charts.</summary>
-    private int? ChartIndex(JsonObject args, out string? error)
-    {
-        var k = (int?)args["chart"] ?? 1;
-        error = k > cells.Count ? W("noChartN").Replace("{n}", $"{k}").Replace("{m}", $"{cells.Count}") : null;
-        return error == null ? k - 1 : null;
-    }
-
-    private void SetWatchlistShown(bool shown)
-    {
-        watchlistShown = shown;
+        var shown = watchlistShown;
         SideColumn.Width = new GridLength(shown ? 300 : 0);
         SidePanel.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         WatchlistToggle.IsChecked = shown;
@@ -123,7 +39,7 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(Watchlist.SelectedItem, row)) Watchlist.SelectedItem = row;
     }
 
-    private void WatchlistToggle_Click(object sender, RoutedEventArgs e) => SetWatchlistShown(WatchlistToggle.IsChecked == true);
+    private void WatchlistToggle_Click(object sender, RoutedEventArgs e) => EditWindow(new JsonObject { ["op"] = "watchlist", ["shown"] = WatchlistToggle.IsChecked == true });
 
     /// <summary>The toolbar's reload (Ctrl+R): the chart's bars and what goes with them, fetched again.</summary>
     private void Reload_Click(object sender, RoutedEventArgs e) => Load(null, null);
@@ -159,7 +75,7 @@ public sealed partial class MainWindow
         switch (name)
         {
             case "list_windows":
-                return ShellOk(new JsonArray(OpenWindows.Select(x => (JsonNode)x.WindowInfo()).ToArray()));
+                return ShellOk(new JsonArray(OpenWindows.Select(x => x.WindowInfo()).ToArray()));
             case "new_window":
             {
                 OpenNewWindow();
@@ -184,41 +100,13 @@ public sealed partial class MainWindow
                 // Window 1 is refused by the core ("The main window stays open").
                 Close();
                 return ShellOk(new JsonObject { ["windows"] = OpenWindows.Count });
-            case "show_watchlist":
-                SetWatchlistShown((bool?)args["shown"] ?? true);
-                SaveGrid();
-                return ShellOk(WindowInfo());
-            case "set_pane_symbol":
+            case "set_grid" or "select_chart" or "set_chart_sync" or "set_pane_symbol" or "set_pane_interval" or "clear_pane_interval" or "set_shared_timeframe" or "show_watchlist":
             {
-                if (ChartIndex(args, out var e) is not int k) return ControlError(e!);
-                var sym = (string?)args["symbol"] ?? "";
-                if (k == active) SetActiveSymbol(sym);
-                else
-                {
-                    lock (chartLock) Native.Command(cells[k], new JsonObject { ["cmd"] = "applyLayout", ["layout"] = new JsonObject { ["symbol"] = sym } }.ToJsonString());
-                    LoadCell(k);
-                    SaveGrid();
-                }
+                var r = EditWindow(new JsonObject { ["op"] = "command", ["name"] = name, ["args"] = args.DeepClone() });
+                if ((string?)r["error"] is { } e) return ControlError(e);
                 RefreshQuotes();
-                return ShellOk(WindowInfo());
+                return ShellOk(r["result"]?.DeepClone());
             }
-            case "set_pane_interval":
-            {
-                if (ChartIndex(args, out var e) is not int k) return ControlError(e!);
-                return PlanIntervals(new JsonObject { ["op"] = "set", ["cell"] = k, ["interval"] = args["timeframe"]?.DeepClone() }) is string err ? ControlError(err) : ShellOk(WindowInfo());
-            }
-            case "clear_pane_interval":
-            {
-                JsonNode? cell = null;
-                if (args["chart"] != null)
-                {
-                    if (ChartIndex(args, out var e) is not int k) return ControlError(e!);
-                    cell = k;
-                }
-                return PlanIntervals(new JsonObject { ["op"] = "clear", ["cell"] = cell }) is string err ? ControlError(err) : ShellOk(WindowInfo());
-            }
-            case "set_shared_timeframe":
-                return PlanIntervals(new JsonObject { ["op"] = "shared", ["interval"] = args["timeframe"]?.DeepClone() }) is string err2 ? ControlError(err2) : ShellOk(WindowInfo());
             case "show_event_card":
             {
                 eventFly?.Hide();
@@ -263,7 +151,8 @@ public sealed partial class MainWindow
                     return ShellOk(new JsonObject { ["opened"] = panel });
                 }
                 // A symbol: the chart shows it first (the panel opens for it).
-                if ((string?)args["symbol"] is { Length: > 0 } s && s.Trim().ToUpperInvariant() is var sym && sym != Native.Symbol(chart)) SetActiveSymbol(sym);
+                if ((string?)args["symbol"] is { Length: > 0 } s && s.Trim().ToUpperInvariant() is var sym && sym != Native.Symbol(chart))
+                    EditWindow(new JsonObject { ["op"] = "symbol", ["cell"] = active, ["symbol"] = sym });
                 if (panel == "search")
                 {
                     SymbolBox.Focus(FocusState.Programmatic);

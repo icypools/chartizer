@@ -19,7 +19,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
-    "layoutsText", "layoutsApply", "sameSetup", "gridNormalized", "gridMoved", "gridEqual", "gridPresets", "gridName",
+    "window", "gridNormalized", "gridMoved", 
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
     "pfStarted", "pfEditor", "pfNormalize", "pfLookup", "pfRows", "pfValue", "pfBook", "pfSymbolName", "pfStartDay", "pfFromSymbols",
@@ -129,27 +129,28 @@ fn run(f: &str, v: &Value) -> R {
         // when nothing changes}` (sync::import_file).
         "syncImportFile" => sync::import_file(st(&v["name"]), v["local"].as_str(), st(&v["remote"])).map(|t| json!({"text": t})).map_err(|e| e.to_string()),
         "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|(n, lo)| json!([n, lo])).collect::<Vec<_>>()})),
-        "layoutsText" => Ok(json!({"text": ly::swift_layouts_text(&parsed(&v["contents"])?)})),
-        "layoutsApply" => {
-            let mut layouts = parsed(&v["layouts"])?.as_array().cloned().unwrap_or_default();
-            let mut current = st(&v["current"]).to_string();
-            let mut op = v["op"].clone();
-            if op["layout"].is_string() {
-                op["layout"] = parsed(&op["layout"])?;
+        // A window's edit or read (window.rs `Window::call`) on the Apple apps' charts, saved setups in `cells`; what the
+        // app decodes comes back as text.
+        "window" => {
+            let mut cells = parsed(&v["cells"])?.as_array().cloned().unwrap_or_default();
+            let mut q = v.clone();
+            for k in ["grid", "snapshot"] {
+                if q[k].is_string() {
+                    q[k] = parsed(&q[k])?;
+                }
             }
-            let done = ly::swift_layouts_apply(&mut layouts, &mut current, &op);
-            Ok(json!({"layouts": Value::Array(layouts).to_string(), "current": current, "done": done}))
+            let mut r = chartizer_core::window::Window::call(&mut cells, &q);
+            if r["error"].is_string() {
+                return Ok(json!({"refused": r["error"]}));
+            }
+            if r["grid"].is_object() {
+                r["grid"] = json!(r["grid"].to_string());
+                r["cells"] = json!(Value::Array(cells).to_string());
+            }
+            Ok(r)
         }
-        "sameSetup" => Ok(json!({"r": ly::swift_same_setup(&parsed(&v["a"])?, &parsed(&v["b"])?)})),
-        "gridNormalized" => Ok(json!({"r": hexes(&ly::swift_normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
-        "gridMoved" => Ok(json!({"r": hexes(&ly::swift_moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
-        "gridEqual" => {
-            let g: Vec<usize> = v["groups"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()).unwrap_or_default();
-            let (o, i) = ly::swift_equal_shares(&g);
-            Ok(json!({"outer": hexes(&o), "inner": i.iter().map(|x| hexes(x)).collect::<Vec<_>>()}))
-        }
-        "gridPresets" => Ok(json!({"r": ly::GridPreset::presets().iter().map(|(n, ps)| json!([n, ps.iter().map(|p| p.to_json()).collect::<Vec<_>>()])).collect::<Vec<_>>()})),
-        "gridName" => Ok(json!({"r": ly::GridPreset::from_json(&v["preset"]).map(|p| p.name()).unwrap_or_default()})),
+        "gridNormalized" => Ok(json!({"r": hexes(&ly::normalized(&nums(&v["v"]), v["n"].as_u64().unwrap_or(0) as usize))})),
+        "gridMoved" => Ok(json!({"r": hexes(&ly::moved(&nums(&v["v"]), v["k"].as_u64().unwrap_or(0) as usize, crate::swift_call::num(&v["d"])?))})),
         "strategiesLoad" => Ok(json!({"text": stg::parse(st(&v["text"])).map(|l| to_list(&l))})),
         "strategiesText" => Ok(json!({"text": stg::to_text(&strategies(&v["list"])?)})),
         "strategySave" => {

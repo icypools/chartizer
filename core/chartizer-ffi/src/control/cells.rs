@@ -33,7 +33,7 @@ fn target(ctx: &Ctx, a: &Args) -> Result<(Map<String, Value>, String), String> {
         return Err(chartizer_core::words::counted("noChartN", i + 1, ids.len()));
     };
     if let Some(t) = a.str("timeframe") {
-        parse_interval(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;
+        Interval::typed(&t).ok_or_else(|| format!("Unknown timeframe {t}"))?;
     }
     Ok((c["zoom"].as_object().cloned().unwrap_or_default(), id.clone()))
 }

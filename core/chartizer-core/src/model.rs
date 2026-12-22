@@ -96,6 +96,38 @@ impl Interval {
         Self::custom(unit, n)
     }
 
+    /// Timeframe from what an agent is likely to write: "5m", "1h", "D", "1D", "daily", "W", "1W", "M" (month).
+    pub fn typed(s: &str) -> Option<Interval> {
+        let t = s.trim();
+        if let Some(i) = Interval::from_name(t) {
+            return Some(i);
+        }
+        let l = t.to_lowercase();
+        let alias = match l.as_str() {
+            "1d" | "d1" | "daily" | "day" | "d" => Some("D"),
+            "1w" | "weekly" | "week" | "w" => Some("W"),
+            "1mo" | "monthly" | "month" | "1month" => Some("M"),
+            "60m" | "60" => Some("1h"),
+            "240m" => Some("4h"),
+            "1min" => Some("1m"),
+            "5min" => Some("5m"),
+            "15min" => Some("15m"),
+            _ => None,
+        };
+        if let Some(i) = alias.and_then(Interval::from_name).or_else(|| Interval::ALL.iter().copied().find(|i| i.name().to_lowercase() == l)) {
+            return Some(i);
+        }
+        // A custom timeframe in the other case: "5H", "4d", "3w" ("m" and "M" stay as typed: minutes and months).
+        let (digits, unit) = t.split_at(t.find(|c: char| !c.is_ascii_digit())?);
+        let unit = match unit {
+            "H" => "h",
+            "d" => "D",
+            "w" => "W",
+            _ => return None,
+        };
+        Interval::from_name(&format!("{digits}{unit}"))
+    }
+
     /// `n` of `unit` as a timeframe: the built-in one of that span when there is one, else a custom one. None when
     /// `n` is 0 or beyond the unit's range.
     pub fn custom(unit: Unit, n: u16) -> Option<Interval> {

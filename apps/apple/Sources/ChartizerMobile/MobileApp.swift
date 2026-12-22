@@ -358,7 +358,7 @@ struct ChartTab: View {
     var beside = false
     @StateVar private var sheet: MobileSheet?
     @StateVar private var timeframesShown = false
-    @StateVar private var layoutName: LayoutMenu.NameEdit?
+    @StateVar private var layoutName: NameAsk?
     // Debug hook: CHARTIZER_DO with tool:… or magnet opens the drawing tools (Store applies the actions).
     @StateVar private var drawing = ProcessInfo.processInfo.environment["CHARTIZER_DO"].map { $0.contains("tool:") || $0.contains("magnet") } ?? false
     @StateVar private var nameText = ""
@@ -458,12 +458,12 @@ struct ChartTab: View {
                 // iPad: the chain, statements and curve need the room of a page sheet, not a narrow form.
                 .modifier(PageSheetSizing())
             }
-            .alert(layoutName?.rename == nil ? W("saveLayoutAs") : W("renameLayout"),
+            .alert(layoutName?.title ?? "",
                    isPresented: Binding(get: { layoutName != nil }, set: { if !$0 { layoutName = nil } })) {
                 TextField(W("layoutName"), text: $nameText)
                 Button(W("save")) {
                     let n = nameText.trimmingCharacters(in: .whitespaces)
-                    if !n.isEmpty { if let id = layoutName?.rename { store.renameLayout(id, to: n) } else { store.saveLayoutAs(n) } }
+                    if !n.isEmpty, let a = layoutName { store.runWindowMenu(a.action, name: n) }
                 }
                 Button(W("cancel"), role: .cancel) {}
             }
@@ -533,14 +533,13 @@ struct ChartTab: View {
             Menu {
                 UndoRedoItems()
                 // The core's phone chart menu (menus.rs `phone_chart`), as on Android; the panels are the buttons
-                // beside it, the crypto Data Source this phone's own list.
-                CoreMenuItems(items: chartMenuItems(sym), custom: ["dataSource": AnyView(
-                    Menu { CryptoFeedItems(symbol: sym) } label: { Label(W("dataSource"), systemImage: "antenna.radiowaves.left.and.right") })]) { runChartMenu($0) }
+                // beside it, the source is the chart's own label.
+                CoreMenuItems(items: chartMenuItems()) { runChartMenu($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel("Chart menu")
             if beside {
                 Button {
-                    if let i = store.windowIndex(Store.mainWindowID) { withAnimation { store.chartWindows[i].showWatchlist.toggle() }; store.scheduleGridSave() }
+                    if let w = store.chartWindows.first(where: { $0.id == Store.mainWindowID }) { withAnimation { _ = store.editWindow(["op": "watchlist", "shown": !w.showWatchlist], in: w.id) } }
                 } label: { Image(systemName: "sidebar.right") }.accessibilityLabel(W("showHideWatchlist"))
             }
             }
@@ -553,22 +552,10 @@ struct ChartTab: View {
 
     /// The chart menu's items: charts stack on the phone (side by side too on an iPad); tap a chart to make it the one
     /// the controls change.
-    private func chartMenuItems(_ sym: String) -> [[String: Any]] {
-        let st = store.chartWindows.first { $0.id == Store.mainWindowID }
-        let s = st?.sync ?? GridSync()
-        let layouts = store.allLayouts.map { ["id": $0.id.uuidString, "name": $0.name] }
-        let v: [String: Any] = [
-            "type": store.chartStyle.type.rawValue,
-            "grid": ["groups": st?.preset.groups ?? [1], "wide": beside,
-                     "sync": ["symbol": s.symbol, "interval": s.interval, "crosshair": s.crosshair, "time": s.time]],
-            "layout": ["name": store.currentLayout.name, "modified": store.layoutModified],
-            "layouts": ["layouts": layouts, "current": store.currentLayout.id.uuidString, "modified": store.layoutModified,
-                        "includeSymbol": store.layoutIncludesSymbol],
-            "crypto": SymbolMap.cryptoProduct(sym) != nil,
-            "compares": store.compareSymbols.count, "inverted": store.inverted,
-            "omit": ["options", "curve", "financials"],
-        ]
-        return RustCore.call("phoneChartMenu", v)?["items"] as? [[String: Any]] ?? []
+    private func chartMenuItems() -> [[String: Any]] {
+        store.readWindow("phoneMenu", ["file": store.layoutsFile, "view": [
+            "wide": beside, "omit": ["options", "curve", "financials"],
+        ] as [String: Any]]) as? [[String: Any]] ?? []
     }
 
     private func runChartMenu(_ id: String) {
@@ -585,19 +572,10 @@ struct ChartTab: View {
         case "invert": store.inverted.toggle()
         case "clearCompares": store.compareSymbols = []; store.compareBars = [:]
         case _ where id.hasPrefix("type:"): if let t = ChartType(rawValue: arg) { store.chartStyle.type = t }
-        case _ where id.hasPrefix("grid:"):
-            store.setPreset(GridPreset(groups: arg.split(separator: ",").compactMap { Int($0) }), window: Store.mainWindowID)
-        case _ where id.hasPrefix("sync:"):
-            var x = store.chartWindows.first { $0.id == Store.mainWindowID }?.sync ?? GridSync()
-            switch arg { case "symbol": x.symbol.toggle(); case "interval": x.interval.toggle(); case "crosshair": x.crosshair.toggle(); default: x.time.toggle() }
-            store.setSync(x, window: Store.mainWindowID)
-        default: store.runLayoutMenu(id) { askName($0, $1) }
+        default:
+            layoutName = store.runWindowMenu(id)
+            nameText = layoutName?.name ?? ""
         }
-    }
-
-    private func askName(_ rename: UUID?, _ name: String) {
-        nameText = name
-        layoutName = LayoutMenu.NameEdit(rename: rename, name: name)
     }
 
     private var timeframes: some View {

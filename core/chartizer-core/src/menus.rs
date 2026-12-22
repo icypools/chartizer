@@ -251,9 +251,6 @@ pub fn phone_chart(v: &Value) -> Value {
     let lname = v["layout"]["name"].as_str().unwrap_or("Default");
     let changed = if v["layout"]["modified"].as_bool() == Some(true) { " (Changed)" } else { "" };
     push(json!({"id": "layouts", "label": format!("Layout: {lname}{changed}"), "icon": "layouts", "items": layouts(&v["layouts"])}));
-    if v["crypto"].as_bool() == Some(true) {
-        push(json!({"id": "dataSource", "label": "Data Source", "icon": "dataSource"}));
-    }
     push(sep());
     push(json!({"id": "compare", "label": "Compare With…", "icon": "compare"}));
     push(json!({"id": "portfolios", "label": "Portfolios", "icon": "portfolio"}));
@@ -658,11 +655,10 @@ mod tests {
         assert_eq!(grid[5]["checked"], true);
         assert_eq!(m[1]["label"], "Layout: Default (Changed)");
         assert_eq!(m[7]["enabled"], false);
-        let all = phone_chart(&json!({"type": "Hollow candles", "crypto": true, "grid": {"wide": true}}));
+        let all = phone_chart(&json!({"type": "Hollow candles", "grid": {"wide": true}}));
         assert_eq!(all[1]["label"], "Chart Type: Hollow Candles");
         assert_eq!(all[2]["label"], "Charts");
         assert_eq!(all[2]["items"].as_array().unwrap().len(), 6);
-        assert_eq!(all[4]["id"], "dataSource");
     }
 
     #[test]

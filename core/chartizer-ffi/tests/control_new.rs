@@ -119,14 +119,6 @@ fn new_tools() {
     assert_eq!(r["result"]["enabled"], true);
     assert_eq!(r["changes"]["sync"]["enabled"], true);
     let _ = std::fs::remove_dir_all(&dir);
-    // Grid: the shell applies the change.
-    let r = go(&mut s, "set_grid", json!({"groups": [1, 2]}), st.clone());
-    assert_eq!(r["result"]["charts"], 3);
-    assert!(r["changes"]["grid"]["preset"].is_object());
-    let gst = json!({"demo": true, "grid": {"preset": r["changes"]["grid"]["preset"]}});
-    assert_eq!(go(&mut s, "select_chart", json!({"chart": 3}), gst.clone())["changes"]["grid"]["select"], 2);
-    assert_eq!(go(&mut s, "select_chart", json!({"chart": 4}), gst.clone())["ok"], false);
-    assert_eq!(go(&mut s, "set_chart_sync", json!({"symbol": true}), gst)["changes"]["grid"]["sync"]["symbol"], true);
 }
 
 #[test]
@@ -139,18 +131,12 @@ fn mac_arguments() {
     assert_eq!(r["ok"], false);
     assert!(r["error"].as_str().unwrap().starts_with("get_zoom doesn't take bogus; it takes"), "{r}");
     assert_eq!(go(&mut s, "get_zoom", json!({"_id": 1}), st.clone())["ok"], true);
-    // Charts and windows: the active one only.
+    // Charts: the active one only.
     let g = json!({"demo": true, "grid": {"cells": 2, "active": 0}});
     let r = go(&mut s, "get_zoom", json!({"chart": 1}), g.clone());
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(go(&mut s, "get_zoom", json!({"chart": 3}), g.clone())["error"], "No chart 3; the window has 2");
     assert!(go(&mut s, "get_zoom", json!({"chart": 2}), g.clone())["error"].as_str().unwrap().contains("select_chart 2"));
-    assert_eq!(go(&mut s, "select_chart", json!({"chart": 1, "window": 2}), g.clone())["error"], "No window 2; there are 1");
-    // A shell with several windows (Windows) says how many.
-    let mut g3 = g.clone();
-    g3["window_count"] = json!(3);
-    assert_ne!(go(&mut s, "select_chart", json!({"chart": 1, "window": 2}), g3.clone())["error"], "No window 2; there are 1");
-    assert_eq!(go(&mut s, "select_chart", json!({"chart": 1, "window": 4}), g3)["error"], "No window 4; there are 3");
     // VWAP anchor and bands.
     let r = go(&mut s, "add_indicator", json!({"name": "VWAP", "anchor": "week", "bands": [1], "band_fill": false}), st.clone());
     assert_eq!(r["ok"], true, "{r}");

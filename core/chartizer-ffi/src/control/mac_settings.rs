@@ -89,7 +89,7 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             if let Some(f) = a.0["favorite_timeframes"].as_array() {
                 if f.iter().all(Value::is_string) {
-                    let l: Vec<&str> = f.iter().filter_map(|x| x.as_str().and_then(parse_interval)).map(|i| i.name()).collect();
+                    let l: Vec<&str> = f.iter().filter_map(|x| x.as_str().and_then(Interval::typed)).map(|i| i.name()).collect();
                     ch.insert("favorite_timeframes".into(), json!(l));
                 }
             }

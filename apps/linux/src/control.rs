@@ -7,7 +7,7 @@
 
 use crate::{config_dir, env, Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::layouts::{GridPreset, GridSync, LayoutFile};
+use chartizer_core::layouts::LayoutFile;
 use chartizer_core::watchlist::WatchlistFile;
 use chartizer_ffi::control;
 use gtk::glib;
@@ -182,9 +182,6 @@ fn dispatch(req: Value) -> Value {
         Ok(Step::Done(v)) => v,
         Ok(Step::Offload(q)) => {
             let r = control::run(None, &q);
-            if r["mutates"] == true {
-                glib::MainContext::default().invoke(|| CORE_STEPS.with(|c| c.set(c.get() + 1)));
-            }
             // disconnect_broker: the core forgot the sign-in; the secure-store item goes here.
             if let Some(id) = r["changes"]["deleteCredential"]["account"].as_str().and_then(|a| a.strip_prefix("broker.")) {
                 crate::sources::store_delete(id);
@@ -215,148 +212,54 @@ pub(crate) fn state_json(state: &Shared) -> Value {
     let st = state.borrow();
     json!({
         "watchlists": st.lists.to_json(),
-        "layouts": st.grid.layouts.to_json().to_string(),
+        "layouts": st.grid.layouts.text(),
         "portfolios": crate::portfolios::read(),
         "strategies": crate::user_read(config_dir().join("strategies.json")).unwrap_or_default(),
         "demo": env("CHARTIZER_DEMO").is_some(),
         "symbol": st.s.symbol,
         "interval": st.s.interval.name(),
-        // Where prefs.json and the other files live (sync tools), and the window's grid (grid tools).
+        // Where prefs.json and the other files live (sync tools), and which chart of the window this is.
         "localDir": config_dir().display().to_string(),
-        "grid": {"preset": st.grid.preset.to_json(), "sync": st.grid.sync.to_json(), "active": st.grid.active, "cells": st.grid.preset.count()},
+        "grid": {"active": st.grid.active, "cells": st.grid.cells.len()},
     })
 }
 
-/// An agent's window or grid change, for its undo: the core's undo stack holds the chart's state, this one what the
-/// shell keeps (each window's grid, the windows themselves). `depth`: the core's undo depth just after the change (it
-/// is the latest step while the depth is still that); `core`: the change also pushed a core step, undone with it.
-enum WindowStep {
-    Grid { window: usize, grid: Value },
-    Opened { window: usize },
-    Closed { grid: Value },
-    /// The zoom or price scale of a chart other than the active one (`run_on_cell`), as the core snapshots it.
-    Cell { window: usize, cell: usize, before: Value },
-}
-
-thread_local! {
-    /// (core depth after, also a core step, command number, what to put back).
-    static WINDOW_UNDO: RefCell<Vec<(usize, bool, u64, WindowStep)>> = const { RefCell::new(Vec::new()) };
-    static COMMAND_NO: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The agent's chart steps on the core's undo stack (up on a change, down on its undo): a window step is the
-    /// latest while this is what it was just after it.
-    static CORE_STEPS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
-}
-
-fn core_steps() -> usize {
-    CORE_STEPS.with(|c| c.get().max(0) as usize)
-}
-
-/// What an agent's command did to the core's undo stack.
-fn count_core(r: &Value, undo: bool) {
-    if undo && r["ok"] == true {
-        CORE_STEPS.with(|c| c.set(c.get() - 1));
-    } else if !undo && r["mutates"] == true {
-        CORE_STEPS.with(|c| c.set(c.get() + 1));
-    }
-}
-
-/// Every window's grid, by window key.
-fn grids() -> Vec<(usize, Value)> {
-    crate::windows::all().iter().map(|(s, _)| (crate::windows::key(s), crate::grid::snapshot(&s.borrow()))).collect()
-}
-
-/// After an agent's command: what it changed in the windows and grids, as one undo step.
-fn note_window_step(before: &[(usize, Value)], depth0: usize, name: &str, target: usize) {
-    // Opening or closing a window or tab is that step alone (the grids around it may move a little meanwhile).
-    let opens_or_closes = matches!(name, "new_window" | "new_tab" | "close_window" | "close_tab");
-    let after = grids();
-    let depth = core_steps();
-    let core = depth > depth0;
-    let mut steps = vec![];
-    for (k, g) in before {
-        match after.iter().find(|(k2, _)| k2 == k) {
-            None => steps.push(WindowStep::Closed { grid: g.clone() }),
-            Some((_, g2)) if g2 != g && !opens_or_closes && *k == target => steps.push(WindowStep::Grid { window: *k, grid: g.clone() }),
-            _ => {}
-        }
-    }
-    for (k, _) in &after {
-        if !before.iter().any(|(k0, _)| k0 == k) {
-            steps.push(WindowStep::Opened { window: *k });
-        }
-    }
-    let no = COMMAND_NO.with(|c| {
-        c.set(c.get() + 1);
-        c.get()
-    });
-    WINDOW_UNDO.with(|u| {
-        let mut u = u.borrow_mut();
-        for s in steps {
-            u.push((depth, core, no, s));
-        }
-        if u.len() > 50 {
-            u.remove(0);
-        }
-    });
+/// Every window's grid, by window key (the core's undo of window changes, control/window_steps.rs).
+fn grids() -> Value {
+    Value::Object(crate::windows::all().iter().map(|(s, _)| (crate::windows::key(s).to_string(), crate::grid::snapshot(s))).collect())
 }
 
 /// The agent's undo (the undo tool and the toast's Undo): its latest window or grid change, else the core's.
 fn agent_undo(state: &Shared, ui: &Rc<Ui>, q: Value) -> Value {
-    let depth = core_steps();
-    let step = WINDOW_UNDO.with(|u| {
-        let mut u = u.borrow_mut();
-        if u.last().is_some_and(|(d, _, _, _)| *d == depth) {
-            u.pop()
-        } else {
-            None
-        }
-    });
-    eprintln!("agent undo: {}", match &step { Some((_, _, _, WindowStep::Grid { .. })) => "grid", Some((_, _, _, WindowStep::Opened { .. })) => "opened", Some((_, _, _, WindowStep::Closed { .. })) => "closed", Some((_, _, _, WindowStep::Cell { .. })) => "cell", None => "chart" });
-    let Some((_, core, no, step)) = step else {
-        let r = run_session(state, ui, q, false);
-        count_core(&r, true);
-        return r;
-    };
-    let find = |k: usize| crate::windows::all().into_iter().find(|(s, _)| crate::windows::key(s) == k);
-    match step {
-        WindowStep::Grid { window, grid } => {
-            if let Some((s, u)) = find(window) {
-                crate::grid::apply_snapshot(&s, &u, &grid, false);
-                crate::grid::save_window(&s);
+    let t = control::take_windows();
+    for step in t["steps"].as_array().into_iter().flatten() {
+        let there = crate::windows::all().into_iter().find(|(s, _)| step["id"] == crate::windows::key(s).to_string().as_str());
+        let back = json!({"op": "restore", "snapshot": step["grid"]});
+        match (step["kind"].as_str().unwrap_or(""), there) {
+            ("grid", Some((s, u))) => {
+                let _ = crate::grid::run(&s, &u, back);
             }
-        }
-        WindowStep::Opened { window } => {
-            if let Some((_, u)) = find(window) {
-                crate::windows::close(&u);
-            }
-        }
-        WindowStep::Cell { window, cell, before } => {
-            if let Some((s, u)) = find(window) {
-                if let Some(c) = s.borrow_mut().grid.cells.get_mut(cell) {
-                    control::restore(c, &before);
+            ("close", Some((_, u))) => crate::windows::close(&u),
+            ("cell", Some((s, u))) => {
+                if let Some(c) = s.borrow_mut().grid.cells.get_mut(step["cell"].as_u64().unwrap_or(0) as usize) {
+                    control::restore(c, &step["before"]);
                 }
                 u.area.queue_draw();
             }
+            ("reopen", _) => {
+                let (s, u) = crate::windows::open(state);
+                let _ = crate::grid::run(&s, &u, back);
+                u.window.present();
+                // The window the agent works in stays the one in front for AI control.
+                crate::windows::focus_now(state, ui);
+            }
+            _ => {}
         }
-        WindowStep::Closed { grid } => {
-            let (s, u) = crate::windows::open(state);
-            crate::grid::apply_snapshot(&s, &u, &grid, false);
-            u.window.present();
-            // The window the agent works in stays the one in front for AI control.
-            crate::windows::focus_now(state, ui);
-        }
     }
-    // More of the same step (one command can change several windows).
-    let more = WINDOW_UNDO.with(|u| u.borrow().last().is_some_and(|(d, _, n, _)| *d == depth && *n == no));
-    if more {
-        return agent_undo(state, ui, q);
+    if t["core"] == true {
+        return run_session(state, ui, q, false);
     }
-    if core {
-        let r = run_session(state, ui, q, false);
-        count_core(&r, true);
-        return r;
-    }
-    json!({"ok": true, "result": {"undone": true, "remaining": control::undo_depth() + WINDOW_UNDO.with(|u| u.borrow().len())}, "mutates": false, "changes": {}})
+    json!({"ok": true, "result": {"undone": true, "remaining": control::steps_left()}, "mutates": false, "changes": {}})
 }
 
 fn handle(state: &Shared, ui: &Rc<Ui>, req: &Value) -> Step {
@@ -365,14 +268,16 @@ fn handle(state: &Shared, ui: &Rc<Ui>, req: &Value) -> Step {
         return Step::Done(agent_undo(state, ui, req.clone()));
     }
     let info = control::info(name);
-    // Window and grid commands (the shell's own, and the chart commands that change a grid or load a layout) are
-    // undone here; the chart's own changes are the core's steps.
-    let window_cmd = info["kind"] == "shell" || matches!(name, "set_grid" | "set_chart_sync" | "load_layout");
-    if info["mutates"] == true && window_cmd {
-        let (before, depth0) = (grids(), core_steps());
+    // What a window command or a layout changed in the windows is undone as a window step.
+    let shell = info["kind"] == "shell";
+    if info["mutates"] == true && (shell || name == "load_layout") {
+        let (before, mark, left) = (grids(), control::undo_mark(), control::steps_left());
         let step = handle_one(state, ui, req, name, &info);
-        let target = req["args"]["window"].as_i64().and_then(|n| crate::windows::get(n.max(0) as usize)).map(|(s, _)| crate::windows::key(&s)).unwrap_or_else(|| crate::windows::key(state));
-        note_window_step(&before, depth0, name, target);
+        let target = req["args"]["window"].as_i64().and_then(|n| crate::windows::get(n.max(0) as usize)).map_or_else(|| crate::windows::key(state), |(s, _)| crate::windows::key(&s));
+        control::note_windows(&before, &grids(), &target.to_string(), mark);
+        if shell && control::steps_left() > left {
+            show_toast(state, ui, name);
+        }
         return step;
     }
     handle_one(state, ui, req, name, &info)
@@ -391,22 +296,7 @@ fn handle_one(state: &Shared, ui: &Rc<Ui>, req: &Value, name: &str, info: &Value
             Err(e) => json!({"ok": false, "error": e}),
         }),
         "session" if cell_command(state, name, &req["args"]).is_some() => Step::Done(run_on_cell(state, ui, q, name)),
-        // A chart or grid command for another window (`window`) runs on that window's chart.
-        "session" => match req["args"]["window"].as_i64() {
-            Some(n) => match crate::windows::get(n.max(0) as usize) {
-                Some((s, u)) => {
-                    let r = run_session(&s, &u, q, true);
-                    count_core(&r, false);
-                    Step::Done(r)
-                }
-                None => Step::Done(json!({"ok": false, "error": chartizer_core::words::counted("noWindowN", n, crate::windows::all().len())})),
-            },
-            None => {
-                let r = run_session(state, ui, q, true);
-                count_core(&r, false);
-                Step::Done(r)
-            }
-        },
+        "session" => Step::Done(run_session(state, ui, q, true)),
         _ => Step::Done(control::run(None, req)),
     }
 }
@@ -422,7 +312,7 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
     }
     q["state"] = state_json(state);
     if q["command"] == "save_layout" {
-        q["state"]["grid"]["snapshot"] = crate::grid::for_layout(&state.borrow());
+        q["state"]["layoutCapture"] = crate::grid::with_window(&mut state.borrow_mut(), |w, cells| w.capture(cells, "", true));
     }
     let r = {
         let mut st = state.borrow_mut();
@@ -477,11 +367,7 @@ fn run_on_cell(state: &Shared, ui: &Rc<Ui>, mut q: Value, name: &str) -> Value {
         o.remove("snapshot");
     }
     if r["mutates"] == true {
-        let no = COMMAND_NO.with(|c| {
-            c.set(c.get() + 1);
-            c.get()
-        });
-        WINDOW_UNDO.with(|u| u.borrow_mut().push((core_steps(), false, no, WindowStep::Cell { window: crate::windows::key(state), cell: k, before })));
+        control::note_cell(&crate::windows::key(state).to_string(), k, &before);
         ui.area.queue_draw();
         show_toast(state, ui, name);
     }
@@ -511,7 +397,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     if let Some(text) = ch["layouts"].as_str() {
         let f = LayoutFile::parse(text);
         let _ = std::fs::create_dir_all(config_dir());
-        crate::user_write(config_dir().join("layouts.json"), serde_json::to_string_pretty(&f.to_json()).unwrap_or_default());
+        crate::user_write(config_dir().join("layouts.json"), f.text());
         state.borrow_mut().grid.layouts = f;
         crate::windows::layouts_changed(state);
     }
@@ -558,19 +444,6 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         // Futures names, the flash switch, timeframe stars, ETH.
         crate::prefs::refresh_dependents(state, ui);
     }
-    let g = &ch["grid"];
-    if let Some(p) = GridPreset::from_json(&g["preset"]) {
-        crate::grid::set_preset(state, ui, p);
-    }
-    if let Some(i) = g["select"].as_u64() {
-        crate::grid::activate(state, ui, i as usize);
-        crate::grid::save_window(state);
-    }
-    if g["sync"].is_object() {
-        state.borrow_mut().grid.sync = GridSync::from_json(&g["sync"]);
-        crate::grid::follow(state, ui);
-        crate::grid::save_window(state);
-    }
     let sync = &ch["sync"];
     if sync["enabled"] == true {
         crate::sync::run(state, ui);
@@ -580,7 +453,7 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
         crate::sync::reload(state, ui, &names);
     }
     if ch["applyLayout"].is_object() {
-        crate::grid::apply_layout(state, ui, &ch["applyLayout"]);
+        let _ = crate::grid::run(state, ui, json!({"op": "layout", "layout": ch["applyLayout"]}));
     }
     // The options builder's commands show the Options window, as on the Mac.
     if ch["panel"] == "options" {
@@ -600,24 +473,10 @@ fn apply(state: &Shared, ui: &Rc<Ui>, ch: &Value) {
     }
 }
 
-/// The window's grid in the Mac's shape (gridInfo): one window here.
+/// The window as AI control reads it.
 fn window_info(state: &Shared) -> Value {
-    let iv = crate::grid::interval_state(&state.borrow());
-    let st = state.borrow();
-    let g = &st.grid;
-    let own: Vec<u64> = iv["own"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
-    let charts: Vec<Value> = (0..g.preset.count())
-        .map(|k| {
-            let c = if k == g.active { &st.s } else { g.cells.get(k).unwrap_or(&st.s) };
-            json!({"chart": k + 1, "symbol": c.symbol, "timeframe": c.interval.name(), "own_timeframe": own.contains(&(k as u64)),
-                   "chart_type": c.chart.style.kind.name(), "indicators": c.studies.iter().map(|r| r.study.kind.short()).collect::<Vec<_>>()})
-        })
-        .collect();
-    let p = g.preset.to_json();
-    json!({"window": crate::windows::number(state), "layout": g.preset.name(), "rows_or_columns": p["groups"], "columns": p["columns"], "active_chart": g.active + 1,
-           "shared_timeframe": iv["shared"], "charts": charts,
-           "sync": {"symbol": g.sync.symbol, "timeframe": g.sync.interval, "crosshair": g.sync.crosshair, "time": g.sync.time},
-           "watchlist_shown": g.show_watchlist})
+    let n = crate::windows::number(state) as i64;
+    crate::grid::with_window(&mut state.borrow_mut(), |w, cells| w.info(cells, n))
 }
 
 fn ok(v: Value) -> Value {
@@ -626,31 +485,6 @@ fn ok(v: Value) -> Value {
 
 fn err(e: impl Into<String>) -> Value {
     json!({"ok": false, "error": e.into()})
-}
-
-/// Reloads the charts whose timeframe or symbol changed (the active one through `load`) and saves the grid.
-fn reload_cells(state: &Shared, ui: &Rc<Ui>, cells: &[usize]) {
-    let a = state.borrow().grid.active;
-    for &i in cells {
-        if i == a {
-            crate::settings::save(state);
-            crate::grid::sync_ui(state, ui);
-            crate::load(state, ui);
-        } else {
-            crate::grid::load_cell(state, ui, i);
-        }
-    }
-    crate::grid::save_window(state);
-}
-
-/// A chart number of the window (validated as ≥ 1 by the core), 0-based.
-fn chart_index(state: &Shared, args: &Value) -> Result<usize, String> {
-    let n = state.borrow().grid.preset.count();
-    let k = args["chart"].as_i64().unwrap_or(1);
-    if k as usize > n {
-        return Err(chartizer_core::words::counted("noChartN", k, n));
-    }
-    Ok(k as usize - 1)
 }
 
 /// Commands the shell runs itself (the core checked their arguments: `control::validate`). Several windows
@@ -717,56 +551,16 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
         }
         _ => {}
     }
-    let changed = |r: Result<Vec<usize>, String>| match r {
-        Ok(cells) => {
-            reload_cells(state, ui, &cells);
-            ok(window_info(state))
-        }
-        Err(e) => err(e),
-    };
-    match name {
-        "show_watchlist" => {
-            let shown = args["shown"].as_bool().unwrap_or(true);
-            state.borrow_mut().grid.show_watchlist = shown;
-            ui.split.set_show_sidebar(shown);
-            crate::grid::save_window(state);
-            ok(window_info(state))
-        }
-        "set_pane_symbol" => {
-            let k = match chart_index(state, args) {
-                Ok(k) => k,
-                Err(e) => return err(e),
-            };
-            let sym = args["symbol"].as_str().unwrap_or("").to_string();
-            {
-                let mut st = state.borrow_mut();
-                let st = &mut *st;
-                if k == st.grid.active {
-                    st.s.symbol = sym;
-                } else {
-                    st.grid.cells[k].symbol = sym;
-                }
+    if chartizer_core::window::COMMANDS.contains(&name) {
+        return match crate::grid::run(state, ui, json!({"op": "command", "name": name, "args": args})) {
+            Ok(_) => {
+                crate::refresh_quotes(state, ui);
+                ok(window_info(state))
             }
-            reload_cells(state, ui, &[k]);
-            crate::refresh_quotes(state, ui);
-            ok(window_info(state))
-        }
-        "set_pane_interval" => match chart_index(state, args) {
-            Ok(k) => changed(crate::grid::try_plan_intervals(state, json!({"op": "set", "cell": k, "interval": args["timeframe"]}))),
             Err(e) => err(e),
-        },
-        "clear_pane_interval" => {
-            let cell = if args["chart"].is_null() {
-                Value::Null
-            } else {
-                match chart_index(state, args) {
-                    Ok(k) => json!(k),
-                    Err(e) => return err(e),
-                }
-            };
-            changed(crate::grid::try_plan_intervals(state, json!({"op": "clear", "cell": cell})))
-        }
-        "set_shared_timeframe" => changed(crate::grid::try_plan_intervals(state, json!({"op": "shared", "interval": args["timeframe"]}))),
+        };
+    }
+    match name {
         "show_event_card" => {
             EVENT_CARD.with(|c| {
                 if let Some(p) = c.borrow_mut().take().and_then(|w| w.upgrade()) {
@@ -828,9 +622,8 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
             // A symbol: the chart shows it first (the panel opens for it).
             if let Some(sym) = args["symbol"].as_str().map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty() && panel != "none") {
                 if state.borrow().s.symbol != sym {
-                    state.borrow_mut().s.symbol = sym;
                     let a = state.borrow().grid.active;
-                    reload_cells(state, ui, &[a]);
+                    let _ = crate::grid::run(state, ui, json!({"op": "symbol", "cell": a, "symbol": sym}));
                 }
             }
             match panel {
