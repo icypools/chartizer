@@ -81,6 +81,12 @@ clock-aligned at the chart's timeframe, from the moment the app sees them; they 
 Yahoo), and only its newest bar moves with the shown quote between reloads (on the Mac and iPhone, the extended-hours
 price on the bar its trade falls in, by the trade's own time).
 
+Outside the regular session a broker's quote is settled against Yahoo's (`fresh::settle`): the price is the exchange's
+close (E*TRADE lowers it by the dividend the evening before an ex-dividend day, as CNBC does), and the one last price
+most brokers give goes on the line under it as pre, post or night by its own trade time (`ext_label_at`; E*TRADE's
+overnight trades come as plain extended-hours ones). Yahoo and E*TRADE can carry different overnight trades, or only
+one of them any.
+
 | Broker | Quotes | Chart history | Options | Sign-in |
 | --- | --- | --- | --- | --- |
 | E*TRADE | real-time once the market data agreement is accepted, else delayed | — (Yahoo) | chains with greeks | your consumer key and secret, then a code from E*TRADE's page; ends at midnight Eastern each day (Reconnect) |

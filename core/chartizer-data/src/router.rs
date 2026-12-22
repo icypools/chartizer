@@ -337,15 +337,19 @@ fn stocks_quotes(syms: &[String], r: Route) -> (HashMap<String, Quote>, Notes) {
         };
         // The broker's answer was noted when it was asked (broker::route_quotes_by); Yahoo's is noted here.
         let y = asked.contains(s).then(|| yahoo.get(s).copied());
-        let (source, q) = match fresh::with(|t| fresh::decide(t, s, &[(b.title(), answer), (YAHOO, y)])) {
+        let (source, mut q) = match fresh::with(|t| fresh::decide(t, s, &[(b.title(), answer), (YAHOO, y)])) {
             Some((1, q)) => (YAHOO, q),
             // A broker with nothing from the overnight session loses to Yahoo's overnight price (fresh::overnight_wins).
             Some((_, q)) if fresh::with(|t| t.cached(s, YAHOO)).is_some_and(|y| fresh::overnight_wins(&q, &y)) => (YAHOO, fresh::with(|t| t.cached(s, YAHOO)).unwrap()),
             _ => (b.title(), bq),
         };
+        if source != YAHOO && symbols::has_extended_session(s, crate::now()) {
+            if let Some(y) = yahoo.get(s).copied().or_else(|| fresh::with(|t| t.cached(s, YAHOO))) {
+                fresh::settle(&mut q, &y, |t| crate::pace::in_regular(s, t));
+            }
+        }
         // The day's change: a broker whose "previous close" is already today's close (price == previous close, the
         // row read +0.00% after hours) takes Yahoo's previous close when Yahoo has a real one.
-        let mut q = q;
         if q.previous_close == q.price {
             // (Yahoo's last answer on the polls between its checks, so the change doesn't flip back and forth.)
             let known = yahoo.get(s).copied().or_else(|| fresh::with(|t| t.cached(s, YAHOO)));

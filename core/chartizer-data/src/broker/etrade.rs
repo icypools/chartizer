@@ -177,7 +177,7 @@ pub fn quotes(ctx: &Ctx, syms: &[String]) -> Result<HashMap<String, Quote>, Brok
 }
 
 /// QuoteResponse.QuoteData[]: Product.symbol, All.lastTrade / previousClose.
-/// With the after-hours price when E*TRADE flags the quote as extended hours ("pre" before noon New York, else "post").
+/// With the after-hours price when E*TRADE flags the quote as extended hours ("pre", "post" or "night": `ext_session`).
 pub fn parse_quotes(v: &Value, _now: f64) -> HashMap<String, Quote> {
     let mut out = HashMap::new();
     for d in list(&v["QuoteResponse"]["QuoteData"]) {
@@ -197,7 +197,9 @@ pub fn parse_quotes(v: &Value, _now: f64) -> HashMap<String, Quote> {
         // When the price traded. The answer's own time (dateTimeUTC: when it was quoted) stands in only while the
         // market it is from is trading; once E*TRADE says closed it would make an old price look new for ever.
         let live = matches!(status, "REALTIME" | "INDICATIVE_REALTIME" | "EH_REALTIME" | "EH_BEFORE_OPEN");
-        q.time = time_of(&all["timeOfLastTrade"]).or_else(|| time_of(&d["dateTimeUTC"]).filter(|_| live));
+        // (In extended hours it is no regular trade's time either.)
+        let regular = matches!(status, "REALTIME" | "INDICATIVE_REALTIME");
+        q.time = time_of(&all["timeOfLastTrade"]).or_else(|| time_of(&d["dateTimeUTC"]).filter(|_| regular));
         // The extended-hours quote: "ehQuote" in E*TRADE's reference (inside All), "ExtendedHourQuoteDetail" in its
         // model's name; both are read.
         let eh = [&all["ehQuote"], &all["ExtendedHourQuoteDetail"]].into_iter().find(|x| x.is_object());
@@ -205,13 +207,15 @@ pub fn parse_quotes(v: &Value, _now: f64) -> HashMap<String, Quote> {
         if let Some(eh) = eh.filter(|_| ah) {
             if let Some(ext) = num(&eh["lastPrice"]).filter(|x| *x > 0.0) {
                 q.ext = Some(ext);
-                q.ext_time = time_of(&eh["timeOfLastTrade"]).or_else(|| time_of(&d["dateTimeUTC"]).filter(|_| live));
+                // Overnight too it can't stand in: the price may be from before 8 PM.
+                q.ext_time = time_of(&eh["timeOfLastTrade"]).or_else(|| time_of(&d["dateTimeUTC"]).filter(|t| live && !chartizer_core::symbols::in_us_overnight(*t)));
                 q.ext_label = ext_session(status, q.time, q.ext_time);
             }
         }
         q.session = match status {
             "REALTIME" | "DELAYED" | "INDICATIVE_REALTIME" => Some("regular"),
             "EH_BEFORE_OPEN" => Some("pre"),
+            "EH_REALTIME" if q.ext_label == Some("night") => Some("overnight"),
             "EH_REALTIME" => q.ext_label.or(Some("post")),
             "CLOSING" | "EH_CLOSED" => Some("closed"),
             _ => None,
@@ -223,16 +227,16 @@ pub fn parse_quotes(v: &Value, _now: f64) -> HashMap<String, Quote> {
 
 /// Pre- or post-market for E*TRADE's extended-hours trade, from what the quote says: its quoteStatus
 /// (EH_BEFORE_OPEN: before the open), else the trades' own times: on the regular trade's day it is after the close,
-/// on a later day before the next open. No hours of the day are assumed.
+/// on a later day before the next open. In the overnight session (8 PM to 4 AM) it is "night": E*TRADE carries those
+/// trades as extended hours too, and they read "post" beside Yahoo's "night".
 fn ext_session(status: &str, regular: Option<f64>, ext: Option<f64>) -> Option<&'static str> {
     if status == "EH_BEFORE_OPEN" {
         return Some("pre");
     }
-    let day = |t: f64| New_York.timestamp_opt(t as i64, 0).single().map(|d| d.date_naive());
-    match (regular.and_then(day), ext.and_then(day)) {
-        (Some(r), Some(e)) if e > r => Some("pre"),
-        (Some(_), Some(_)) => Some("post"),
-        _ => None,
+    match (regular, ext) {
+        (Some(r), Some(e)) => Some(crate::ext_label_at(e, r)),
+        // Without its time, a price quoted overnight is from after the close.
+        _ => (status == "EH_REALTIME").then_some("post"),
     }
 }
 

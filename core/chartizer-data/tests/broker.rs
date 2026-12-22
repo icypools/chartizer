@@ -147,6 +147,17 @@ fn etrade_parsers() {
         // The older field name still reads; a trade on a later day than the regular one is pre-market (ms times too).
         let n = q["NVDA"];
         assert_eq!((n.ext, n.ext_label, n.session, n.ext_time), (Some(181.5), Some("pre"), None, Some(1_797_250_502.0)));
+        // In the overnight session the trade is "night", before midnight and after; without a trade time "post".
+        for (t, label, session) in [(1_797_906_840.0, Some("night"), "overnight"), (1_797_922_800.0, Some("night"), "overnight"), (0.0, Some("post"), "post")] {
+            let mut eh = serde_json::json!({"lastPrice": 39.09});
+            if t > 0.0 {
+                eh["timeOfLastTrade"] = serde_json::json!(t);
+            }
+            let v = serde_json::json!({"QuoteResponse": {"QuoteData": [{"dateTimeUTC": 1_797_907_000, "quoteStatus": "EH_REALTIME", "ahFlag": "true", "Product": {"symbol": "GFS"},
+                "All": {"lastTrade": 39.38, "changeClose": -0.74, "timeOfLastTrade": 1_797_886_800, "ehQuote": eh}}]}});
+            let g = etrade::parse_quotes(&v, now)["GFS"];
+            assert_eq!((g.ext_label, g.session, g.newest()), (label, Some(session), Some(if t > 0.0 { t } else { 1_797_886_800.0 })));
+        }
         // EH_CLOSED, no after-hours flag: the regular price only, the session closed.
         let d = q["AMD"];
         assert_eq!((d.ext, d.session, d.time), (None, Some("closed"), Some(1_797_022_799.0)));

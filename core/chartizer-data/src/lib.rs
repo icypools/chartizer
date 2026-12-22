@@ -452,6 +452,20 @@ pub fn yahoo_quote_meta(symbol: &str) -> Result<(Quote, QuoteMeta), DataError> {
     Ok((q, m))
 }
 
+/// What an extended-hours trade at `t` is, after a regular close at `close`: "night" in the overnight session, else
+/// "post" on the close's day (New York) and "pre" on a later one.
+pub fn ext_label_at(t: f64, close: f64) -> &'static str {
+    use chrono::TimeZone;
+    let day = |t: f64| chrono_tz::America::New_York.timestamp_opt(t as i64, 0).single().map(|d| d.date_naive());
+    if symbols::in_us_overnight(t) {
+        "night"
+    } else if day(t) > day(close) {
+        "pre"
+    } else {
+        "post"
+    }
+}
+
 /// The overnight session's price (Yahoo's `fulldayPrice` during it, first seen at `at`) as the quote's
 /// extended-hours price, labelled "night"; the quote's session is then "overnight".
 pub fn with_overnight(q: &mut Quote, price: f64, at: f64) {

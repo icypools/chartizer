@@ -123,6 +123,37 @@ pub fn overnight_wins(broker: &Quote, yahoo: &Quote) -> bool {
     broker.newest().is_none() || newest_price == yahoo.price
 }
 
+/// Seconds around Yahoo's closing print in which a broker's last regular trade is that same close.
+const CLOSE_SECS: f64 = 600.0;
+
+/// Outside the regular session a US stock's price is its official close and the later trade goes on the line under it,
+/// whichever source won (`q`: a broker's quote; `yahoo`: Yahoo's, whose regular price is the exchange's close once its
+/// session isn't "regular"). Two things brokers do differently:
+/// - The evening before an ex-dividend day E*TRADE gives the close less the dividend (GFS 39.38 for a 39.50 close with
+///   0.12 going ex the next day), so the day's change read wrong.
+/// - Most give one last price, which after hours is the extended trade: it stood as the day's price.
+///
+/// `in_regular`: whether a time is in the symbol's regular session (Yahoo's answer may be from just before the open).
+pub fn settle(q: &mut Quote, yahoo: &Quote, in_regular: impl Fn(f64) -> bool) {
+    let Some(close) = yahoo.time.filter(|_| yahoo.session.is_some_and(|s| s != "regular")) else { return };
+    if q.session == Some("regular") || q.time.is_some_and(&in_regular) {
+        return;
+    }
+    match q.time {
+        Some(t) if t > close + CLOSE_SECS => {
+            if q.ext.is_some() || q.price == yahoo.price {
+                return;
+            }
+            let label = crate::ext_label_at(t, close);
+            (q.ext, q.ext_label, q.ext_time) = (Some(q.price), Some(label), Some(t));
+            q.session = Some(if label == "night" { "overnight" } else { label });
+            (q.price, q.time) = (yahoo.price, yahoo.time);
+        }
+        Some(t) if t < close - CLOSE_SECS => {}
+        _ => (q.price, q.time) = (yahoo.price, yahoo.time),
+    }
+}
+
 /// One poll for a symbol that several sources serve, in priority order: each source's answer this poll is noted
 /// (`Some(Some(q))`: a quote; `Some(None)`: it failed or had nothing; `None`: not asked this poll, as while it backs
 /// off, its last quote standing in), then the freshest current quote wins (`pick`). Returns the winner's index.

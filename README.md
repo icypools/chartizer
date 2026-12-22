@@ -72,8 +72,7 @@ the drawing tools don't fold to one button. Each app uses its platform's own des
 - Live crypto, spot and perpetuals, with funding and open interest; pick the exchange per coin
 - Index names (US 100, US 500, US 30, US 2000): pick the futures or the cash index, or the perpetual for US 100 and US
   500
-- Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index *(seen
-  on: Mac, Linux, Windows, Android)*
+- Nikkei 225 (JP225) and KOSPI 200 (KR200): the perpetual (mark price), the futures (Nikkei) or the cash index
 - Optional brokerage accounts for live quotes, read-only: Schwab, E*TRADE, tastytrade, Tradier, Alpaca, Interactive
   Brokers, Public, Webull, TradeStation, moomoo; the ones you have set up sit in a "Connected" section you rank, the rest
   below it

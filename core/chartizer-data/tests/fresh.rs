@@ -162,3 +162,40 @@ fn overnight_price_beats_a_broker_without_one() {
     let post = Quote { ext: Some(100.9), ext_time: Some(T0 + 1000.0), ext_label: Some("post"), ..q(100.5, T0, "post") };
     assert_eq!(pick(&[Some(post), Some(yahoo)]), Some(1));
 }
+
+/// GFS on 2026-12-21, the evening before it went ex 0.12: E*TRADE gave the close less the dividend, and its overnight
+/// trades as after-hours ones.
+#[test]
+fn a_brokers_close_is_the_exchanges_and_a_late_trade_goes_under_it() {
+    use chartizer_data::fresh::settle;
+    const CLOSE: f64 = 1_797_886_800.0; // 2026-12-21 16:00 New York
+    let no = |_: f64| false;
+    let yahoo = Quote { price: 39.5, previous_close: 40.12, time: Some(CLOSE), session: Some("closed"), ..Default::default() };
+    let night = CLOSE + 5.5 * 3600.0;
+    let mut e = Quote { price: 39.38, previous_close: 40.12, time: Some(CLOSE), ext: Some(39.09), ext_time: Some(night), ext_label: Some("night"), session: Some("overnight") };
+    settle(&mut e, &yahoo, no);
+    assert_eq!((e.price, e.previous_close, e.ext, e.ext_label), (39.5, 40.12, Some(39.09), Some("night")));
+
+    // One last price: after hours, overnight and before the open it is the extended trade.
+    let one = |t: f64| Quote { price: 39.2, previous_close: 40.12, time: Some(t), ..Default::default() };
+    for (t, label, session) in [(CLOSE + 7200.0, "post", "post"), (night, "night", "overnight"), (CLOSE + 9.5 * 3600.0, "night", "overnight"), (CLOSE + 14.0 * 3600.0, "pre", "pre")] {
+        let mut x = one(t);
+        settle(&mut x, &yahoo, no);
+        assert_eq!((x.price, x.ext, x.ext_time, x.ext_label, x.session), (39.5, Some(39.2), Some(t), Some(label), Some(session)));
+    }
+
+    // The regular session, by either's word or the symbol's hours: the broker's price stands.
+    let mut live = Quote { session: Some("regular"), ..one(CLOSE + 7200.0) };
+    settle(&mut live, &yahoo, no);
+    assert_eq!((live.price, live.ext), (39.2, None));
+    let mut open = one(CLOSE + 17.6 * 3600.0);
+    settle(&mut open, &yahoo, |_| true);
+    assert_eq!((open.price, open.ext), (39.2, None), "Yahoo's answer is from just before the open");
+    let mut day = one(CLOSE - 60.0);
+    settle(&mut day, &Quote { session: Some("regular"), ..yahoo }, no);
+    assert_eq!(day.price, 39.2);
+    // A broker still on an older day's trade keeps it.
+    let mut old = one(CLOSE - 86_400.0);
+    settle(&mut old, &yahoo, no);
+    assert_eq!(old.price, 39.2);
+}

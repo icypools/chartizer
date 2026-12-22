@@ -48,9 +48,10 @@ fn the_freshest_source_serves_the_quote() {
     // The broker's trade is 30 s newer than Yahoo's: within the tolerance either way, the broker (higher priority).
     at(1_797_037_203_000);
     let q = quotes(true);
-    assert_eq!(q.price, 251.0);
-    assert_eq!(label("AAPL"), "Tradier · Yahoo history", "Tradier's quote says no session");
-    assert_eq!(chartizer_data::source::label("AAPL").as_deref(), Some("Tradier · Yahoo history"), "the chart's label is the same rule");
+    // Its one last price is an after-hours trade (its time says so): it goes under the exchange's close.
+    assert_eq!((q.price, q.ext, q.ext_label), (338.65, Some(251.0), Some("post")));
+    assert_eq!(label("AAPL"), "Tradier · after hours · Yahoo history");
+    assert_eq!(chartizer_data::source::label("AAPL").as_deref(), Some("Tradier · after hours · Yahoo history"), "the chart's label is the same rule");
 
     // The broker fails: Yahoo, at once.
     broker::set_transport(Some(Arc::new(Fake::new().on("api.tradier.com", 500, "busy"))));
@@ -59,7 +60,7 @@ fn the_freshest_source_serves_the_quote() {
 
     // Its timestamp moves ahead again: back to the broker.
     at(1_797_040_000_000);
-    assert_eq!(quotes(true).price, 251.0);
+    assert_eq!(quotes(true).ext, Some(251.0));
 
     // Brokers not in play for this call (the shell asked without them): Yahoo, and the broker isn't asked.
     let f = at(1_797_050_000_000);
