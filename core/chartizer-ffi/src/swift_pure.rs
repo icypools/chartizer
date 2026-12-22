@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
+        "stylePage" => Ok(chartizer_core::style_ui::page(&v["style"], &v["applied"], &v["prefs"], st(&v["tint"]))),
+        "styleEdit" => Ok(chartizer_core::style_ui::edit(st(&v["row"]), &v["value"])),
         "dateParse" => Ok(json!({"r": crate::date_parse(v)})),
         "words" => Ok(chartizer_core::words::all(st(&v["platform"]))),
         "intervalBase" => interval_base(v),

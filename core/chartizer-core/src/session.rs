@@ -1576,6 +1576,14 @@ impl Session {
                 json!({"ok": self.pending_width.is_some()})
             }
             "chartStyle" => self.chart_style_json(),
+            // The style settings' rows (style_ui.rs); a row's change goes through "styleEdit" (a cz_call), which says
+            // what to send to setChartStyle and what to save in the prefs.
+            "stylePage" => {
+                let s = self.chart_style_json();
+                let p = json!({"chart.extHoursColor": self.prefs.ext_hours_color, "chart.extHoursOpacity": self.prefs.ext_hours_opacity,
+                               "chart.overnightOpacity": self.prefs.overnight_opacity});
+                crate::style_ui::page(&s["style"], &s["applied"], &p, self.chart.theme.session_tint())
+            }
             "setChartStyle" => {
                 self.set_chart_style(v["style"].as_object(), v["reset"].as_bool().unwrap_or(false), v["keepType"].as_bool().unwrap_or(false));
                 self.chart_style_json()

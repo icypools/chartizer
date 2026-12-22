@@ -18,6 +18,8 @@ const TABLE: &[(&str, &str)] = &[
     ("indicators", "Indicators"),
     ("movingAverages", "Moving Averages"),
     ("chartSettings", "Chart Settings"),
+    ("theme", "Theme"),
+    ("done", "Done"),
     ("notADate", "Not a date: try 1/15/2024, 2024-01-15 or Jan 15 2024"),
 ];
 

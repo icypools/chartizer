@@ -607,6 +607,8 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         // `{"fn":"indexFeedSet","prefs","symbol","feed"}` (feed "automatic" for none) → `{"prefs"}` (the new prefs.json
         // text, picks loaded) or `{"error"}`. `{"fn":"perpStats","symbol","demo"?}` (blocks) → get_perp_stats' answer,
         // with "line" ("funding 0.0013%/1h · OI $1.24B"), or `{"error"}`.
+        // A chart style row's change (style_ui.rs): {"row", "value"} → {"style"} or {"prefs"} to save.
+        "styleEdit" => chartizer_core::style_ui::edit(v["row"].as_str().unwrap_or(""), &v["value"]),
         // A typed date: {"text", "dayFirst"} → {"y", "m", "d", "minutes"} or null.
         "dateParse" => date_parse(v),
         // The apps' words (words.rs): {platform} → {key: text}.

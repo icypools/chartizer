@@ -138,17 +138,32 @@ struct ChartTypeMenu: View {
     }
 }
 
+/// The chart style settings: the theme picker, then the core's rows (style_ui.rs) with this platform's controls.
 struct ChartStyleSettings: View {
     @Environment(Store.self) private var store
 
-    private func color(_ kp: WritableKeyPath<ChartStyle, String>) -> Binding<Color> {
-        Binding(get: { Color(hex: ThemeState.shared.current.apply(store.chartStyle)[keyPath: kp]) }, set: { store.chartStyle[keyPath: kp] = $0.hexString })
+    private static func json(_ s: ChartStyle) -> [String: Any] {
+        ((try? JSONSerialization.jsonObject(with: JSONEncoder().encode(s))) as? [String: Any]) ?? [:]
     }
-    private func flag(_ kp: WritableKeyPath<ChartStyle, Bool>) -> Binding<Bool> {
-        Binding(get: { store.chartStyle[keyPath: kp] }, set: { store.chartStyle[keyPath: kp] = $0 })
+    private var page: [String: Any] {
+        RustCore.call("stylePage", [
+            "style": Self.json(store.chartStyle), "applied": Self.json(ThemeState.shared.current.apply(store.chartStyle)),
+            "prefs": ["chart.extHoursColor": store.extHoursColor, "chart.extHoursOpacity": store.extHoursOpacity, "chart.overnightOpacity": store.overnightOpacity] as [String: Any],
+            "tint": ThemeState.shared.current.sessionTint,
+        ]) ?? [:]
     }
-    private func num(_ kp: WritableKeyPath<ChartStyle, Double>) -> Binding<Double> {
-        Binding(get: { store.chartStyle[keyPath: kp] }, set: { store.chartStyle[keyPath: kp] = $0 })
+
+    /// A row's change: the core says what to save, in the chart's style or in the preferences.
+    private func edit(_ row: String, _ value: Any) {
+        guard let e = RustCore.call("styleEdit", ["row": row, "value": value]) else { return }
+        if e["reset"] as? Bool == true { store.chartStyle = Defaults.chartStyle }
+        if let patch = e["style"] as? [String: Any],
+           let d = try? JSONSerialization.data(withJSONObject: Self.json(store.chartStyle).merging(patch) { $1 }),
+           let s = try? JSONDecoder().decode(ChartStyle.self, from: d) { store.chartStyle = s }
+        let p = e["prefs"] as? [String: Any] ?? [:]
+        if let c = p["chart.extHoursColor"] as? String { store.extHoursColor = c }
+        if let o = p["chart.extHoursOpacity"] as? Double { store.extHoursOpacity = o }
+        if let o = p["chart.overnightOpacity"] as? Double { store.overnightOpacity = o }
     }
 
     var body: some View {
@@ -163,51 +178,92 @@ struct ChartStyleSettings: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Theme").font(.headline)
+        let p = page
+        let rows = p["rows"] as? [[String: Any]] ?? []
+        // The candle parts, bars and line share one grid (their colors line up); the rest are rows of their own.
+        let inGrid = ["columns", "part", "colors", "toggle", "line"]
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(W("theme")).font(.headline)
             ThemePicker(columns: 3)
             Divider()
-            Picker("Type", selection: Binding(get: { store.chartStyle.type }, set: { store.chartStyle.type = $0 })) {
-                ForEach(ChartType.allCases) { Text($0.label).tag($0) }
-            }
-            .frame(width: 260)
+            ForEach(Array(rows.prefix { !inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in plainRow(r) }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    Text("").gridColumnAlignment(.leading)
-                    Text("Up").font(.caption).foregroundStyle(.secondary)
-                    Text("Down").font(.caption).foregroundStyle(.secondary)
-                }
-                GridRow { partToggle("Body", flag(\.showBody)); picker(\.upBody); picker(\.downBody) }
-                GridRow { partToggle("Border", flag(\.showBorder)); picker(\.upBorder); picker(\.downBorder) }
-                GridRow { partToggle("Wick", flag(\.showWick)); picker(\.upWick); picker(\.downWick) }
-                GridRow { Text("Bars, Baseline").lineLimit(1).fixedSize(); picker(\.upColor).disabled(store.chartStyle.monoBars); picker(\.downColor).disabled(store.chartStyle.monoBars) }
-                GridRow { Text(""); Toggle("Black and White", isOn: flag(\.monoBars)).gridCellColumns(2) }
-                GridRow {
-                    Text("Line")
-                    picker(\.lineColor)
-                    Stepper(String(format: "%.1f pt", store.chartStyle.lineWidth), value: num(\.lineWidth), in: 0.5...5, step: 0.5)
-                        .fixedSize()
-                }
+                ForEach(Array(rows.filter { inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in gridRow(r) }
             }
-            LabeledSlider(title: "Bar Thickness", value: num(\.thickness), range: 0.1...1)
-            LabeledSlider(title: "Area Fill", value: num(\.areaOpacity), range: 0...0.6)
-            LabeledSlider(title: "Baseline Level", value: num(\.baselineLevel), range: 0...1)
-            Divider()
-            ExtendedHoursSettings()
+            ForEach(Array(rows.drop { !inGrid.contains($0["kind"] as? String ?? "") }.filter { !inGrid.contains($0["kind"] as? String ?? "") }.enumerated()), id: \.offset) { _, r in plainRow(r) }
             HStack {
                 Spacer()
-                Button("Reset to Defaults") {
-                    store.chartStyle = Defaults.chartStyle
-                    store.extHoursColor = Defaults.extHoursColor; store.extHoursOpacity = Defaults.extHoursOpacity
-                    store.overnightOpacity = Defaults.overnightOpacity
-                }
+                Button(p["reset"] as? String ?? "") { edit("reset", true) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func picker(_ kp: WritableKeyPath<ChartStyle, String>) -> some View {
-        ColorPicker("", selection: color(kp)).labelsHidden()
+    @ViewBuilder private func gridRow(_ r: [String: Any]) -> some View {
+        let id = r["id"] as? String ?? "", label = r["label"] as? String ?? ""
+        switch r["kind"] as? String {
+        case "columns":
+            GridRow {
+                Text("").gridColumnAlignment(.leading)
+                Text(r["up"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+                Text(r["down"] as? String ?? "").font(.caption).foregroundStyle(.secondary)
+            }
+        case "part":
+            GridRow { partToggle(label, Binding(get: { r["shown"] as? Bool != false }, set: { edit(id, $0) })); swatch(r["up"]); swatch(r["down"]) }
+        case "colors":
+            GridRow {
+                Text(label).lineLimit(1).fixedSize()
+                swatch(r["up"]).disabled(r["enabled"] as? Bool == false)
+                swatch(r["down"]).disabled(r["enabled"] as? Bool == false)
+            }
+        case "toggle":
+            GridRow { Text(""); Toggle(label, isOn: Binding(get: { r["value"] as? Bool == true }, set: { edit(id, $0) })).gridCellColumns(2) }
+        case "line":
+            let w = r["width"] as? [String: Any] ?? [:]
+            GridRow {
+                Text(label)
+                swatch(["id": id, "color": r["color"] ?? ""])
+                Stepper(w["text"] as? String ?? "", value: Binding(get: { w["value"] as? Double ?? 1 }, set: { edit(w["id"] as? String ?? "", $0) }),
+                        in: (w["min"] as? Double ?? 0.5)...(w["max"] as? Double ?? 5), step: w["step"] as? Double ?? 0.5)
+                    .fixedSize().help(r["help"] as? String ?? "")
+            }
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func plainRow(_ r: [String: Any]) -> some View {
+        let id = r["id"] as? String ?? "", label = r["label"] as? String ?? ""
+        switch r["kind"] as? String {
+        case "choice":
+            Picker(label, selection: Binding(get: { r["value"] as? String ?? "" }, set: { edit(id, $0) })) {
+                ForEach(Array((r["options"] as? [[String: String]] ?? []).enumerated()), id: \.offset) { _, o in Text(o["title"] ?? "").tag(o["value"] ?? "") }
+            }
+            .frame(width: 260)
+        case "percent":
+            HStack {
+                // One line always: "Bar Thickness" wrapped in the phone's 100 pt column.
+                Text(label).lineLimit(1).fixedSize().frame(minWidth: 100, alignment: .leading)
+                Slider(value: Binding(get: { r["value"] as? Double ?? 0 }, set: { edit(id, $0) }), in: (r["min"] as? Double ?? 0)...(r["max"] as? Double ?? 100))
+                Text(r["text"] as? String ?? "").monospacedDigit().frame(width: 40, alignment: .trailing)
+            }
+        case "tint":
+            HStack {
+                Text(label)
+                Spacer()
+                ColorPicker("", selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, $0.hexString) }), supportsOpacity: false)
+                    .labelsHidden().help(r["help"] as? String ?? "")
+                if r["custom"] as? Bool == true {
+                    Button(r["reset"] as? String ?? "") { edit(id, "") }.buttonStyle(.borderless).font(.caption)
+                }
+            }
+        case "divider": Divider()
+        default: EmptyView()
+        }
+    }
+
+    private func swatch(_ v: Any?) -> some View {
+        let s = v as? [String: Any] ?? [:]
+        return ColorPicker("", selection: Binding(get: { Color(hex: s["color"] as? String ?? "") }, set: { edit(s["id"] as? String ?? "", $0.hexString) })).labelsHidden()
     }
 }
 
@@ -223,46 +279,4 @@ struct ChartStyleSettings: View {
         Toggle(title, isOn: on).labelsHidden()
     }
     #endif
-}
-
-private struct LabeledSlider: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    var body: some View {
-        HStack {
-            // One line always: "Bar Thickness" wrapped in the phone's 100 pt column.
-            Text(title).lineLimit(1).fixedSize().frame(minWidth: 100, alignment: .leading)
-            Slider(value: $value, in: range)
-            Text(String(format: "%.0f%%", value * 100)).monospacedDigit().frame(width: 40, alignment: .trailing)
-        }
-    }
-}
-
-/// Color of the pre/post-market and overnight shading, the pre/post-market opacity and the overnight one (8 PM–4 AM).
-struct ExtendedHoursSettings: View {
-    @Environment(Store.self) private var store
-    var body: some View {
-        @Bindable var store = store
-        let theme = ThemeState.shared.current
-        HStack {
-            Text("Extended Hours")
-            Spacer()
-            ColorPicker("", selection: Binding(get: { Color(hex: store.extHoursColor.isEmpty ? theme.sessionTint : store.extHoursColor) },
-                                               set: { store.extHoursColor = $0.hexString }), supportsOpacity: false).labelsHidden()
-            if !store.extHoursColor.isEmpty {
-                Button("Theme Color") { store.extHoursColor = "" }.buttonStyle(.borderless).font(.caption)
-            }
-        }
-        HStack {
-            Text("Opacity")
-            Slider(value: $store.extHoursOpacity, in: 0...40, step: 1)
-            Text("\(Int(store.extHoursOpacity))%").monospacedDigit().frame(width: 36, alignment: .trailing)
-        }
-        HStack {
-            Text("Overnight")
-            Slider(value: $store.overnightOpacity, in: 0...40, step: 1)
-            Text("\(Int(store.overnightOpacity))%").monospacedDigit().frame(width: 36, alignment: .trailing)
-        }
-    }
 }

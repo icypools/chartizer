@@ -1,15 +1,10 @@
-//! The chart style popover beside the chart type (ChartTypes.swift's ChartStyleSettings): the type; candle body,
-//! border and wick (each on or off, up and down colors); the bars' and baseline's colors or black and white; the line's
-//! color and width; bar thickness, area fill and baseline level; the extended-hours shading's color (or the theme's
-//! warm gray), its pre/post-market opacity and its overnight one; "Reset to Defaults". The style is the chart's (the core session's `chartStyle` /
-//! `setChartStyle`, saved in chart.json, AI control's set_chart_style); the shading is prefs (prefs.json,
-//! "chart.extHoursColor" / "chart.extHoursOpacity" / "chart.overnightOpacity", AI control's `set_preferences`).
+//! The chart style popover beside the chart type: the theme picker, then the core's rows (style_ui.rs) with GTK's
+//! controls. The style is the chart's (`setChartStyle`, saved in chart.json); the extended-hours shading is prefs.
 //! Debug hook: CHARTIZER_POPUP=style opens it.
 
 use crate::settings::color_button;
 use crate::{Shared, Ui};
 use adw::prelude::*;
-use chartizer_core::prefs::defaults::{EXT_HOURS_COLOR, EXT_HOURS_OPACITY, OVERNIGHT_OPACITY};
 use chartizer_core::theme::ChartType;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -46,68 +41,152 @@ fn fill(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
         body.append(&crate::themes::picker(state, ui, again));
         body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     }
-    style_section(body, state, ui);
-    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let (color, opacity, night, tint) = {
-        let st = state.borrow();
-        (st.s.prefs.ext_hours_color.clone(), st.s.prefs.ext_hours_opacity, st.s.prefs.overnight_opacity, st.s.chart.theme.session_tint().to_string())
-    };
-    // Extended hours: the shading's color (the theme's when none is set) and its opacity.
-    let eth = row("Extended Hours");
-    let theme_btn = gtk::Button::builder().label("Theme Color").css_classes(["flat", "caption"]).visible(!color.is_empty()).valign(gtk::Align::Center).build();
-    let picker = {
-        let (state, ui, theme_btn) = (state.clone(), ui.clone(), theme_btn.clone());
-        color_button(if color.is_empty() { &tint } else { &color }, move |hex| {
-            if state.borrow().s.prefs.ext_hours_color != hex {
-                crate::prefs::set(&state, &ui, json!({"chart.extHoursColor": hex}));
-                theme_btn.set_visible(true);
-            }
+    let page = state.borrow_mut().s.command(&json!({"cmd": "stylePage"}));
+    let again: Rc<dyn Fn()> = {
+        let (b, state, ui) = (body.clone(), state.clone(), ui.clone());
+        Rc::new(move || {
+            let (b, state, ui) = (b.clone(), state.clone(), ui.clone());
+            gtk::glib::idle_add_local_once(move || fill(&b, &state, &ui));
         })
     };
-    picker.set_tooltip_text(Some("Pre/post-market and overnight shading"));
-    {
-        let (state, ui, body) = (state.clone(), ui.clone(), body.clone());
-        theme_btn.connect_clicked(move |_| {
-            crate::prefs::set(&state, &ui, json!({"chart.extHoursColor": ""}));
-            fill(&body, &state, &ui);
-        });
+    // The candle parts, bars and line share one grid; the rows before and after it are their own.
+    let grid = gtk::Grid::builder().column_spacing(12).row_spacing(6).build();
+    let mut line = 0;
+    for r in page["rows"].as_array().into_iter().flatten() {
+        style_row(body, &grid, &mut line, state, ui, r, &again);
     }
-    eth.append(&theme_btn);
-    eth.append(&picker);
-    body.append(&eth);
-    body.append(&opacity_row("Opacity", opacity, "chart.extHoursOpacity", state, ui));
-    body.append(&opacity_row("Overnight", night, "chart.overnightOpacity", state, ui));
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let reset = gtk::Button::builder().label("Reset to Defaults").halign(gtk::Align::End).build();
+    let reset = gtk::Button::builder().label(page["reset"].as_str().unwrap_or_default()).halign(gtk::Align::End).build();
     {
-        let (state, ui, body) = (state.clone(), ui.clone(), body.clone());
+        let (state, ui) = (state.clone(), ui.clone());
         reset.connect_clicked(move |_| {
-            set_style(&state, &ui, json!({"reset": true}));
-            crate::prefs::set(&state, &ui, json!({"chart.extHoursColor": EXT_HOURS_COLOR, "chart.extHoursOpacity": EXT_HOURS_OPACITY, "chart.overnightOpacity": OVERNIGHT_OPACITY}));
-            fill(&body, &state, &ui);
+            edit(&state, &ui, "reset", Value::Null);
+            again();
         });
     }
     body.append(&reset);
 }
 
-/// A 0–40 % slider for one of the shading's opacities (prefs.json `key`).
-fn opacity_row(title: &str, value: f64, key: &'static str, state: &Shared, ui: &Rc<Ui>) -> gtk::Box {
-    let op = row(title);
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 40.0, 1.0);
-    scale.set_value(value.min(40.0));
-    scale.set_width_request(150);
-    let pct = gtk::Label::builder().label(format!("{}%", value.round() as i64)).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
-    {
-        let (state, ui, pct) = (state.clone(), ui.clone(), pct.clone());
-        scale.connect_value_changed(move |s| {
-            let v = s.value().round();
-            pct.set_label(&format!("{}%", v as i64));
-            crate::prefs::set(&state, &ui, json!({ key: v }));
-        });
+/// A row's change: the core (style_ui.rs `edit`) says what goes into the chart's style and what into the prefs.
+fn edit(state: &Shared, ui: &Rc<Ui>, row: &str, value: Value) {
+    let e = chartizer_core::style_ui::edit(row, &value);
+    if e["reset"] == true || e["style"].is_object() {
+        set_style(state, ui, json!({"style": e["style"], "reset": e["reset"] == true}));
     }
-    op.append(&scale);
-    op.append(&pct);
-    op
+    if e["prefs"].is_object() {
+        crate::prefs::set(state, ui, e["prefs"].clone());
+    }
+}
+
+/// One of the core's rows with GTK's controls, in `grid` (at `line`) or under it.
+fn style_row(body: &gtk::Box, grid: &gtk::Grid, line: &mut i32, state: &Shared, ui: &Rc<Ui>, r: &Value, again: &Rc<dyn Fn()>) {
+    let (id, label) = (r["id"].as_str().unwrap_or_default().to_string(), r["label"].as_str().unwrap_or_default());
+    let redraw = r["redraw"] == true;
+    let send = |row: &str| {
+        let (state, ui, row, again) = (state.clone(), ui.clone(), row.to_string(), again.clone());
+        move |v: Value| {
+            edit(&state, &ui, &row, v);
+            if redraw {
+                again();
+            }
+        }
+    };
+    let swatch = |c: &Value| {
+        let set = send(c["id"].as_str().unwrap_or_default());
+        color_button(c["color"].as_str().unwrap_or("#000000"), move |hex| set(json!(hex)))
+    };
+    let caption = |t: &Value| gtk::Label::builder().label(t.as_str().unwrap_or_default()).css_classes(["caption", "dim-label"]).build();
+    let name = || gtk::Label::builder().label(label).xalign(0.0).build();
+    match r["kind"].as_str().unwrap_or_default() {
+        "columns" => {
+            body.append(grid);
+            grid.attach(&caption(&r["up"]), 1, *line, 1, 1);
+            grid.attach(&caption(&r["down"]), 2, *line, 1, 1);
+            *line += 1;
+        }
+        "part" => {
+            let cb = gtk::CheckButton::builder().label(label).active(r["shown"] == true).build();
+            let set = send(&id);
+            cb.connect_toggled(move |b| set(json!(b.is_active())));
+            grid.attach(&cb, 0, *line, 1, 1);
+            grid.attach(&swatch(&r["up"]), 1, *line, 1, 1);
+            grid.attach(&swatch(&r["down"]), 2, *line, 1, 1);
+            *line += 1;
+        }
+        "colors" => {
+            grid.attach(&name(), 0, *line, 1, 1);
+            for (c, k) in [(1, "up"), (2, "down")] {
+                let b = swatch(&r[k]);
+                b.set_sensitive(r["enabled"] == true);
+                grid.attach(&b, c, *line, 1, 1);
+            }
+            *line += 1;
+        }
+        "toggle" => {
+            let cb = gtk::CheckButton::builder().label(label).active(r["value"] == true).build();
+            let set = send(&id);
+            cb.connect_toggled(move |b| set(json!(b.is_active())));
+            grid.attach(&cb, 1, *line, 2, 1);
+            *line += 1;
+        }
+        "line" => {
+            let w = &r["width"];
+            let n = |k: &str| w[k].as_f64().unwrap_or(1.0);
+            let width = gtk::SpinButton::with_range(n("min"), n("max"), n("step"));
+            width.set_digits(1);
+            width.set_value(n("value"));
+            width.set_tooltip_text(r["help"].as_str());
+            let set = send(w["id"].as_str().unwrap_or_default());
+            width.connect_value_changed(move |w| set(json!(w.value())));
+            grid.attach(&name(), 0, *line, 1, 1);
+            grid.attach(&swatch(&json!({"id": id, "color": r["color"]})), 1, *line, 1, 1);
+            grid.attach(&width, 2, *line, 1, 1);
+            *line += 1;
+        }
+        "choice" => {
+            let b = row(label);
+            let opts = r["options"].as_array().cloned().unwrap_or_default();
+            let names: Vec<&str> = opts.iter().filter_map(|o| o["title"].as_str()).collect();
+            let drop = gtk::DropDown::from_strings(&names);
+            drop.set_selected(opts.iter().position(|o| o["value"] == r["value"]).unwrap_or(0) as u32);
+            let set = send(&id);
+            let opts = opts.clone();
+            drop.connect_selected_notify(move |d| set(opts[d.selected() as usize]["value"].clone()));
+            b.append(&drop);
+            body.append(&b);
+        }
+        "percent" => {
+            let b = row(label);
+            let n = |k: &str| r[k].as_f64().unwrap_or(0.0);
+            let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, n("min"), n("max"), 1.0);
+            scale.set_value(n("value"));
+            scale.set_width_request(150);
+            let pct = gtk::Label::builder().label(r["text"].as_str().unwrap_or_default()).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
+            let (set, pct2) = (send(&id), pct.clone());
+            scale.connect_value_changed(move |s| {
+                pct2.set_label(&format!("{}%", s.value().round()));
+                set(json!(s.value()));
+            });
+            b.append(&scale);
+            b.append(&pct);
+            body.append(&b);
+        }
+        "tint" => {
+            let b = row(label);
+            if r["custom"] == true {
+                let theme = gtk::Button::builder().label(r["reset"].as_str().unwrap_or_default()).css_classes(["flat", "caption"]).valign(gtk::Align::Center).build();
+                let set = send(&id);
+                theme.connect_clicked(move |_| set(json!("")));
+                b.append(&theme);
+            }
+            let c = swatch(r);
+            c.set_tooltip_text(r["help"].as_str());
+            b.append(&c);
+            body.append(&b);
+        }
+        "divider" => body.append(&gtk::Separator::new(gtk::Orientation::Horizontal)),
+        _ => {}
+    }
 }
 
 /// Changes the active chart's style (`{"style": {field: value}}` or `{"reset": true}`), saves it and redraws; the
@@ -124,103 +203,4 @@ fn set_style(state: &Shared, ui: &Rc<Ui>, mut cmd: Value) -> Value {
     }
     ui.area.queue_draw();
     r
-}
-
-fn field(state: &Shared, ui: &Rc<Ui>, key: &'static str, v: Value) {
-    set_style(state, ui, json!({"style": {key: v}}));
-}
-
-/// A slider with its value as a percent: (title, field, range).
-fn slider(state: &Shared, ui: &Rc<Ui>, title: &str, key: &'static str, lo: f64, hi: f64, value: f64) -> gtk::Box {
-    let r = row(title);
-    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, lo, hi, 0.01);
-    scale.set_value(value);
-    scale.set_width_request(150);
-    let pct = gtk::Label::builder().label(format!("{:.0}%", value * 100.0)).width_chars(4).xalign(1.0).css_classes(["numeric"]).build();
-    {
-        let (state, ui, pct) = (state.clone(), ui.clone(), pct.clone());
-        scale.connect_value_changed(move |s| {
-            pct.set_label(&format!("{:.0}%", s.value() * 100.0));
-            field(&state, &ui, key, json!(s.value()));
-        });
-    }
-    r.append(&scale);
-    r.append(&pct);
-    r
-}
-
-fn style_section(body: &gtk::Box, state: &Shared, ui: &Rc<Ui>) {
-    let cs = state.borrow_mut().s.command(&json!({"cmd": "chartStyle"}));
-    let (style, applied) = (cs["style"].clone(), cs["applied"].clone());
-    let color = |key: &'static str| {
-        let (state, ui) = (state.clone(), ui.clone());
-        let b = color_button(applied[key].as_str().unwrap_or("#000000"), move |hex| field(&state, &ui, key, json!(hex)));
-        b
-    };
-    // Type.
-    let ty = row("Type");
-    let names: Vec<&str> = ChartType::ALL.iter().map(|t| t.label()).collect();
-    let drop = gtk::DropDown::from_strings(&names);
-    let cur = state.borrow().s.chart.style.kind;
-    drop.set_selected(ChartType::ALL.iter().position(|t| *t == cur).unwrap_or(0) as u32);
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        drop.connect_selected_notify(move |d| {
-            let t = ChartType::ALL[d.selected() as usize];
-            state.borrow_mut().s.chart.style.kind = t;
-            set_style(&state, &ui, json!({}));
-        });
-    }
-    ty.append(&drop);
-    body.append(&ty);
-    // Candle parts: on / off, up and down colors.
-    let grid = gtk::Grid::builder().column_spacing(12).row_spacing(6).build();
-    for (c, t) in [(1, "Up"), (2, "Down")] {
-        grid.attach(&gtk::Label::builder().label(t).css_classes(["caption", "dim-label"]).build(), c, 0, 1, 1);
-    }
-    let parts: [(&str, &'static str, &'static str, &'static str); 3] =
-        [("Body", "showBody", "upBody", "downBody"), ("Border", "showBorder", "upBorder", "downBorder"), ("Wick", "showWick", "upWick", "downWick")];
-    for (i, (title, flag, up, down)) in parts.into_iter().enumerate() {
-        let cb = gtk::CheckButton::builder().label(title).active(style[flag].as_bool().unwrap_or(true)).build();
-        {
-            let (state, ui) = (state.clone(), ui.clone());
-            cb.connect_toggled(move |b| field(&state, &ui, flag, json!(b.is_active())));
-        }
-        grid.attach(&cb, 0, i as i32 + 1, 1, 1);
-        grid.attach(&color(up), 1, i as i32 + 1, 1, 1);
-        grid.attach(&color(down), 2, i as i32 + 1, 1, 1);
-    }
-    let mono = style["monoBars"].as_bool().unwrap_or(false);
-    let (upc, downc) = (color("upColor"), color("downColor"));
-    upc.set_sensitive(!mono);
-    downc.set_sensitive(!mono);
-    grid.attach(&gtk::Label::builder().label("Bars, Baseline").xalign(0.0).build(), 0, 4, 1, 1);
-    grid.attach(&upc, 1, 4, 1, 1);
-    grid.attach(&downc, 2, 4, 1, 1);
-    let bw = gtk::CheckButton::builder().label("Black and White").active(mono).build();
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        bw.connect_toggled(move |b| {
-            upc.set_sensitive(!b.is_active());
-            downc.set_sensitive(!b.is_active());
-            field(&state, &ui, "monoBars", json!(b.is_active()));
-        });
-    }
-    grid.attach(&bw, 1, 5, 2, 1);
-    grid.attach(&gtk::Label::builder().label("Line").xalign(0.0).build(), 0, 6, 1, 1);
-    grid.attach(&color("lineColor"), 1, 6, 1, 1);
-    let width = gtk::SpinButton::with_range(0.5, 5.0, 0.5);
-    width.set_digits(1);
-    width.set_value(style["lineWidth"].as_f64().unwrap_or(1.5));
-    width.set_tooltip_text(Some("Line width (pt)"));
-    {
-        let (state, ui) = (state.clone(), ui.clone());
-        width.connect_value_changed(move |w| field(&state, &ui, "lineWidth", json!(w.value())));
-    }
-    grid.attach(&width, 2, 6, 1, 1);
-    body.append(&grid);
-    let num = |k: &str, d: f64| style[k].as_f64().unwrap_or(d);
-    body.append(&slider(state, ui, "Bar Thickness", "thickness", 0.1, 1.0, num("thickness", 0.7)));
-    body.append(&slider(state, ui, "Area Fill", "areaOpacity", 0.0, 0.6, num("areaOpacity", 0.2)));
-    body.append(&slider(state, ui, "Baseline Level", "baselineLevel", 0.0, 1.0, num("baselineLevel", 0.5)));
 }

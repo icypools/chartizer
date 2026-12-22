@@ -46,6 +46,7 @@ pub mod search;
 pub mod session;
 pub mod settings_ui;
 pub mod study_ui;
+pub mod style_ui;
 pub mod averages_ui;
 pub mod symbols;
 pub mod timezones;
