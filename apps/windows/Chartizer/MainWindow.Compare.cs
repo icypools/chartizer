@@ -25,7 +25,7 @@ public sealed partial class MainWindow
         var add = new Button { Content = W("add"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         add.Click += (_, _) => { if (AddCompare(box.Text)) box.Text = ""; };
         var clear = new HyperlinkButton { Content = W("removeAll"), HorizontalAlignment = HorizontalAlignment.Right };
-        clear.Click += (_, _) => { Cmd(new { cmd = "clearCompares" }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
+        clear.Click += (_, _) => RunMenu("clearCompares");
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, add } };
         var hint = new TextBlock
         {
@@ -81,7 +81,7 @@ public sealed partial class MainWindow
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0),
             };
             ToolTipService.SetToolTip(remove, W("removeNamed", name));
-            remove.Click += (_, _) => { Cmd(new { cmd = "removeCompare", symbol = sym }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); };
+            remove.Click += (_, _) => RunMenu("remove:cmp:" + sym);
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             if ((string?)c["error"] is { Length: > 0 } why) ToolTipService.SetToolTip(panel, why);
             panel.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 9, Height = 9, Fill = brush, VerticalAlignment = VerticalAlignment.Center });

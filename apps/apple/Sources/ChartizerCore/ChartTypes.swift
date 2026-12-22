@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Chart types (candles, bars, Heikin-Ashi, line, area, baseline…) and their colors. One ChartStyle is saved in
-// settings.json and in each layout; Defaults.chartStyle is the shipped look (hollow white up, solid black down).
+// Chart types (candles, bars, Heikin-Ashi, line, area, baseline…) and their colors: the core's (theme.rs, style_ui.rs).
+// One style is saved in settings.json and in each layout; Defaults.chartStyle is the shipped look.
 
 enum ChartType: String, Codable, CaseIterable, Identifiable {
     case bars = "Bars", candles = "Candles", hollow = "Hollow candles", heikinAshi = "Heikin-Ashi"
@@ -17,58 +17,7 @@ enum ChartType: String, Codable, CaseIterable, Identifiable {
         case .columns: "chart.bar"; case .highLow: "arrow.up.and.down"
         }
     }
-    var usesLine: Bool { [.line, .lineMarkers, .step, .area, .hlcArea, .baseline].contains(self) }
-    /// The name shown ("Hollow Candles", the core's `ChartType::label`); `rawValue` is the saved one.
-    var label: String { Self.labels[rawValue] ?? rawValue }
-    private static let labels = (RustCore.call("chartTypeLabels", [:]) as? [String: String]) ?? [:]
-    /// The chart type menu's items (menus.rs `chart_type`): the types, then Style Settings….
-    static func menuItems(current: ChartType) -> [[String: Any]] {
-        RustCore.call("chartTypeMenu", ["type": current.rawValue])?["items"] as? [[String: Any]] ?? []
-    }
 }
-
-struct ChartStyle: Codable, Equatable {
-    var type: ChartType = .candles
-    // Candles: body, border and wick colors for up and down bars, each part switchable.
-    var upBody = "#FFFFFF", downBody = "#000000"
-    var upBorder = "#000000", downBorder = "#000000"
-    var upWick = "#000000", downWick = "#000000"
-    var showBody = true, showBorder = true, showWick = true
-    /// Bars, columns, hollow candles, high-low and baseline use these.
-    var upColor = "#089981", downColor = "#F23645"
-    /// Bars, high-low and baseline in black and white like the candles (line color, gray fills) instead of up/down colors.
-    var monoBars = true
-    /// Width of candle bodies and bars as a share of the space per bar.
-    var thickness = 0.7
-    var lineColor = "#000000", lineWidth = 1.5
-    /// Fill under area / HLC area / baseline charts.
-    var areaOpacity = 0.15
-    /// Baseline level as a share of the visible price range (0.5 = middle).
-    var baselineLevel = 0.5
-
-    // Old settings files may lack newer keys: decode what's there and keep defaults for the rest.
-    init() {}
-    init(from d: Decoder) throws {
-        let c = try d.container(keyedBy: CodingKeys.self)
-        let x = ChartStyle()
-        func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { ((try? c.decodeIfPresent(T.self, forKey: k)) ?? nil) ?? def }
-        type = v(.type, x.type); upBody = v(.upBody, x.upBody); downBody = v(.downBody, x.downBody)
-        upBorder = v(.upBorder, x.upBorder); downBorder = v(.downBorder, x.downBorder)
-        upWick = v(.upWick, x.upWick); downWick = v(.downWick, x.downWick)
-        showBody = v(.showBody, x.showBody); showBorder = v(.showBorder, x.showBorder); showWick = v(.showWick, x.showWick)
-        upColor = v(.upColor, x.upColor); downColor = v(.downColor, x.downColor); thickness = v(.thickness, x.thickness)
-        lineColor = v(.lineColor, x.lineColor); lineWidth = v(.lineWidth, x.lineWidth)
-        areaOpacity = v(.areaOpacity, x.areaOpacity); baselineLevel = v(.baselineLevel, x.baselineLevel)
-        monoBars = v(.monoBars, x.monoBars)
-    }
-}
-
-/// True when most bars have no range: the source only publishes closes, so the chart draws a line whatever type is
-/// chosen (theme.rs). Derived from the data each time, never saved.
-func isCloseOnly(_ bars: [Bar], symbol: String) -> Bool {
-    RustCore.call("closeOnly", ["flat": bars.suffix(200).map { $0.high == $0.low }, "symbol": symbol])?["r"] as? Bool ?? false
-}
-
 
 // MARK: - Picker and style settings
 
@@ -76,27 +25,23 @@ func isCloseOnly(_ bars: [Bar], symbol: String) -> Bool {
 struct ChartTypeMenu: View {
     @Environment(Store.self) private var store
     @StateVar private var showStyle = false
-    private var forcedLine: Bool {
-        if store.chartStyle.type.usesLine { return false }
-        guard let sym = store.barsSymbol else { return false }
-        return isCloseOnly(store.bars, symbol: sym)
-    }
 
     var body: some View {
+        let type = store.chartType
+        let b = RustCore.call("chartTypeButton", ["type": type.rawValue, "symbol": store.barsSymbol ?? "", "flat": store.bars.suffix(200).map { $0.high == $0.low }]) ?? [:]
         HStack(spacing: 2) {
             Menu {
-                CoreMenuItems(items: ChartType.menuItems(current: store.chartStyle.type)) { id in
-                    if id == "style" { showStyle = true } else if let t = ChartType(rawValue: String(id.dropFirst(5))) { store.chartStyle.type = t }
+                CoreMenuItems(items: RustCore.call("chartTypeMenu", ["type": type.rawValue])?.list("items") ?? []) { id in
+                    if id == "style" { showStyle = true } else { store.runMenu(id) }
                 }
             } label: {
-                Image(systemName: store.chartStyle.type.icon)
+                Image(systemName: type.icon)
             }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
-            .opacity(forcedLine ? 0.45 : 1)
-            .tip("Chart type: \(store.chartStyle.type.label)")
-            if forcedLine {
-                Text("Line (close-only data)").font(.caption2).foregroundStyle(.secondary).fixedSize()
-                    .tip("This series only has closing prices, so it's drawn as a line. Your chart type is unchanged.")
+            .opacity(b["note"] is String ? 0.45 : 1)
+            .tip(b.text("tip"))
+            if let note = b["note"] as? String {
+                Text(note).font(.caption2).foregroundStyle(.secondary).fixedSize().tip(b.text("noteTip"))
             }
             Button { showStyle.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                 .buttonStyle(.borderless).tip(W("chartStyleSettings"))
@@ -109,24 +54,12 @@ struct ChartTypeMenu: View {
 struct ChartStyleSettings: View {
     @Environment(Store.self) private var store
 
-    private static func json(_ s: ChartStyle) -> [String: Any] {
-        ((try? JSONSerialization.jsonObject(with: JSONEncoder().encode(s))) as? [String: Any]) ?? [:]
-    }
-    private var page: [String: Any] {
-        RustCore.call("stylePage", [
-            "style": Self.json(store.chartStyle), "applied": Self.json(ThemeState.shared.current.apply(store.chartStyle)),
-            "prefs": ["chart.extHoursColor": store.extHoursColor, "chart.extHoursOpacity": store.extHoursOpacity, "chart.overnightOpacity": store.overnightOpacity] as [String: Any],
-            "tint": ThemeState.shared.current.sessionTint,
-        ]) ?? [:]
-    }
-
     /// A row's change: the core says what to save, in the chart's style or in the preferences.
     private func edit(_ row: String, _ value: Any) {
         guard let e = RustCore.call("styleEdit", ["row": row, "value": value]) else { return }
-        if e["reset"] as? Bool == true { store.chartStyle = Defaults.chartStyle }
-        if let patch = e["style"] as? [String: Any],
-           let d = try? JSONSerialization.data(withJSONObject: Self.json(store.chartStyle).merging(patch) { $1 }),
-           let s = try? JSONDecoder().decode(ChartStyle.self, from: d) { store.chartStyle = s }
+        if e["reset"] as? Bool == true || e["style"] is [String: Any] {
+            store.edit(["cmd": "setChartStyle", "style": e["style"] ?? NSNull(), "reset": e["reset"] as? Bool == true])
+        }
         let p = e["prefs"] as? [String: Any] ?? [:]
         if let c = p["chart.extHoursColor"] as? String { store.extHoursColor = c }
         if let o = p["chart.extHoursOpacity"] as? Double { store.extHoursOpacity = o }
@@ -145,7 +78,7 @@ struct ChartStyleSettings: View {
     }
 
     private var content: some View {
-        let p = page
+        let p = store.chartAnswer(["cmd": "stylePage"])
         let rows = p["rows"] as? [[String: Any]] ?? []
         // The candle parts, bars and line share one grid (their colors line up); the rest are rows of their own.
         let inGrid = ["columns", "part", "colors", "toggle", "line"]

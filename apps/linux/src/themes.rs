@@ -396,39 +396,12 @@ fn fill_editor(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>, id:
     tb.set_content(Some(&p));
 }
 
-/// A small chart in a theme's colors (ThemePreview): candles on the theme's background.
-fn preview(theme: &Value) -> gtk::DrawingArea {
-    let c = |k: &str, d: &str| rgba(theme[k].as_str().unwrap_or(d));
-    let (bg, up, down, line) = (c("background", "#FFFFFF"), c("up", "#089981"), c("down", "#F23645"), c("line", "#2962FF"));
-    let a = gtk::DrawingArea::builder().content_width(46).content_height(44).hexpand(true).build();
-    a.set_draw_func(move |_, cr, w, h| {
-        const CLOSES: [f64; 8] = [10.0, 11.0, 10.4, 12.0, 13.0, 12.3, 14.0, 13.2];
-        let (w, h) = (w as f64, h as f64);
-        let set = |c: &gdk::RGBA| cr.set_source_rgba(c.red() as f64, c.green() as f64, c.blue() as f64, c.alpha() as f64);
-        set(&bg);
-        cr.rectangle(0.0, 0.0, w, h);
-        let _ = cr.fill();
-        let y = |v: f64| h * 0.8 * (1.0 - (v - 8.5) / 7.0) + 4.0;
-        let step = w / (CLOSES.len() as f64 + 1.0);
-        for (i, close) in CLOSES.iter().enumerate() {
-            let open = if i > 0 { CLOSES[i - 1] } else { close - 0.5 };
-            let x = step * (i as f64 + 1.0);
-            let (top, bottom) = (y(open.max(*close)), y(open.min(*close)));
-            set(if close >= &open { &up } else { &down });
-            cr.rectangle(x - 0.5, top - 3.0, 1.0, bottom - top + 6.0);
-            cr.rectangle(x - step * 0.3, top, step * 0.6, (bottom - top).max(1.0));
-            let _ = cr.fill();
-        }
-        set(&line);
-        cr.set_line_width(1.2);
-        for (i, _) in CLOSES.iter().enumerate() {
-            let from = i.saturating_sub(2);
-            let avg = CLOSES[from..=i].iter().sum::<f64>() / (i - from + 1) as f64;
-            let (x, yy) = (step * (i as f64 + 1.0), y(avg) + 5.0);
-            if i == 0 { cr.move_to(x, yy) } else { cr.line_to(x, yy) }
-        }
-        let _ = cr.stroke();
-    });
+/// A theme's small sample chart, the core's drawing.
+fn preview(id: &str) -> gtk::DrawingArea {
+    let a = gtk::DrawingArea::builder().content_width(62).content_height(44).hexpand(true).build();
+    if let Some(t) = chartizer_core::theme::lookup(id) {
+        a.set_draw_func(move |_, cr, w, h| crate::paint::paint(cr, &chartizer_core::theme_preview::ops(&t, w as f64, h as f64)));
+    }
     a
 }
 
@@ -470,18 +443,19 @@ pub fn picker(state: &Shared, ui: &Rc<Ui>, changed: Rc<dyn Fn()>) -> gtk::Box {
         modes.append(&b);
     }
     out.append(&modes);
+    let note = w(match p["appearance"].as_str() { Some("light") => "alwaysLight", Some("dark") => "alwaysDark", _ => "system" });
+    out.append(&gtk::Label::builder().label(note).xalign(0.0).wrap(true).css_classes(["caption", "dim-label"]).build());
     let grid = gtk::Grid::builder().column_spacing(6).row_spacing(6).column_homogeneous(true).build();
-    let theme = |id: &str| choices["themes"].as_array().into_iter().flatten().find(|t| t["id"].as_str() == Some(id)).cloned().unwrap_or(Value::Null);
     for (i, f) in choices["families"].as_array().into_iter().flatten().enumerate() {
         let (light, dark) = (f["light"].as_str().unwrap_or("").to_string(), f["dark"].as_str().unwrap_or("").to_string());
         let name = f["name"].as_str().unwrap_or("");
         let art = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).overflow(gtk::Overflow::Hidden).css_classes(["theme-art"]).build();
-        art.append(&preview(&theme(&light)));
-        art.append(&preview(&theme(&dark)));
+        art.append(&preview(&light));
+        art.append(&preview(&dark));
         let tile = gtk::Box::new(gtk::Orientation::Vertical, 3);
         tile.append(&art);
         tile.append(&gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["caption"]).build());
-        let b = gtk::Button::builder().child(&tile).tooltip_text(format!("{name} theme")).css_classes(["flat", "theme-tile"]).build();
+        let b = gtk::Button::builder().child(&tile).tooltip_text(w("tile").replace("{name}", name)).css_classes(["flat", "theme-tile"]).build();
         if p["lightTheme"].as_str() == Some(light.as_str()) && p["darkTheme"].as_str() == Some(dark.as_str()) {
             b.add_css_class("picked");
         }

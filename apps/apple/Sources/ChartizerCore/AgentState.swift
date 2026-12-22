@@ -13,11 +13,10 @@ struct AgentToast: Equatable { let text: String; let id = UUID() }
 /// What an undo snapshot holds beside the chart (the chart goes back through `take`, as an AI command's change does).
 /// The core's edit history keeps the snapshots (`EditHistory`), as JSON.
 struct ShellSnapshot: Codable {
-    var drawings: [String: [Drawing]]
+    var drawings: [String: [CoreRecord]]
     var watchlists: [Watchlist]
     var selectedList: UUID?
     var windows: [ChartWindowState]
-    var layers: [String]
     /// The Options window's strategy (`OptionsDesk.state`), strategies.json and the chain's settings.
     var strategy: String
     var strategies: String
@@ -83,11 +82,37 @@ extension Store {
         let inv: Bool = inverted, auto: Bool = autoScale
         let vol: Bool = volumeOn
         t += "\"inverted\":\(inv),\"autoScale\":\(auto),\"volume\":\(vol)},"
-        t += "\"style\":\(CoreChart.json(chartStyle)),\"layers\":\(CoreChart.json(layerOrder)),"
+        t += "\"style\":\(CoreChart.json(chartStyle)),\"layers\":\(CoreChart.json(layerOrder)),\"theme\":\(CoreChart.json(ThemeState.shared.current)),"
         let hidden: String = CoreChart.json(hiddenSeries.sorted())
         let lock: Bool = locked, fromCompare: Bool = percentFromCompare
         t += "\"hidden\":\(hidden),\"locked\":\(lock),\"percentFromCompare\":\(fromCompare)}"
         return t
+    }
+
+    /// What the live chart's session answers about the chart as it is now (its settings' pages, the indicator picker).
+    func chartAnswer(_ cmd: [String: Any]) -> [String: Any] { (CoreChart.live ?? scratchChart).answer(cmd, state: chartState()) }
+
+    /// Runs one of the session's commands on the chart (`chart`: the one it was chosen on, else the live one) as a
+    /// change of the person's: an undo step, and what it changed goes through the Store's setters. The command's answer.
+    @discardableResult func edit(_ cmd: [String: Any], on chart: CoreChart? = nil) -> [String: Any] {
+        let c = chart ?? CoreChart.live ?? scratchChart
+        let before = c.sessionSnapshot(chartState())
+        let r = c.command(cmd)
+        let after = c.sessionSnapshot("{}")
+        if !NSDictionary(dictionary: before).isEqual(to: after) {
+            noteUserChange()
+            take(before, after, changes: [:])
+        }
+        // Preferences it writes (null: back to the shipped one), such as the person's own indicator defaults.
+        for (k, v) in r["prefs"] as? [String: Any] ?? [:] { LocalPrefs.shared.set(v is NSNull ? nil : v, forKey: k) }
+        if let d = r["defaults"] as? [String: String] { LocalPrefs.shared.set(d.isEmpty ? nil : d, forKey: "indicator.defaults") }
+        return r
+    }
+
+    /// Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
+    /// menu_run.rs). "open" in the answer: the settings it asks for ("ma", "st:<id>").
+    @discardableResult func runMenu(_ id: String, _ key: String = "", on chart: CoreChart? = nil) -> [String: Any] {
+        edit(["cmd": "runMenu", "id": id, "key": key], on: chart)
     }
 
     /// Takes what changed on a core session (`before` → `after`, its snapshots) into the Store's setters: an AI
@@ -111,12 +136,12 @@ extension Store {
         if let t = changes["prefsFile"] as? String { takePrefs(t) }
         if let v = changed("symbol") as? String { selectedSymbol = v }
         if let v = changed("interval") as? String, let i = Interval(rawValue: v) { interval = i }
-        if let v = changed("settings", "studies"), let x = decode(v, as: [Study].self) { studies = x }
-        if let v = changed("settings", "movingAverages"), let x = decode(v, as: [MovingAverage].self) { movingAverages = x }
+        if let v = changed("settings", "studies"), let x = decode(v, as: [CoreRecord].self) { studies = x }
+        if let v = changed("settings", "movingAverages"), let x = decode(v, as: [CoreRecord].self) { movingAverages = x }
         if let v = changed("settings", "volume") as? Bool { volumeOn = v }
         if let v = changed("settings", "compareSymbols") as? [String] { compareSymbols = v }
         if let v = changed("settings", "drawings") as? [String: Any], let sym = selectedSymbol {
-            let x: [Drawing] = decode(v[sym] ?? [Any](), as: [Drawing].self) ?? []
+            let x: [CoreRecord] = decode(v[sym] ?? [Any](), as: [CoreRecord].self) ?? []
             drawings[sym] = x.isEmpty ? nil : x
         }
         if let v = changed("settings", "magnet") as? Bool { MagnetState.shared.mode = v }
@@ -124,10 +149,11 @@ extension Store {
         if let v = changed("settings", "percentScale") as? Bool { percentScale = v }
         if let v = changed("settings", "inverted") as? Bool { inverted = v }
         if let v = changed("settings", "autoScale") as? Bool { autoScale = v }
-        if let v = changed("style"), let x = decode(v, as: ChartStyle.self) { chartStyle = x }
+        if let v = changed("style"), let x = decode(v, as: CoreRecord.self) { chartStyle = x }
         if let v = changed("options", "locked") as? Bool { locked = v }
         if let v = changed("prefs", "chart.eth") as? Bool { extendedHours = v }
         if let v = changed("prefs", "chart.hidden") as? [String] { hiddenSeries = Set(v) }
+        if let v = changed("prefs", "chart.layers") as? [String] { layerOrder = v }
         if let v = changed("prefs", "chart.timeZoneRecents") as? [String] { LocalPrefs.shared.set(v, forKey: "chart.timeZoneRecents") }
         if let v = changed("prefs", "chart.timeZone") as? String { chartTimeZone = v }
         if let v = changed("prefs", "chart.showLocalTime") as? Bool { showLocalTime = v }
@@ -144,7 +170,7 @@ extension Store {
     func undoSnapshot() -> [String: Any] {
         captureLiveCell()
         let shell = ShellSnapshot(drawings: drawings, watchlists: watchlists, selectedList: selectedListID, windows: chartWindows,
-                                  layers: layerOrder, strategy: options.state, strategies: StrategiesFile.text,
+                                  strategy: options.state, strategies: StrategiesFile.text,
                                   optionPrefs: OptionsDesk.prefs, zoomBars: zoomBars,
                                   cryptoFeeds: LocalPrefs.shared.stringMap("crypto.feeds"), indexFeeds: LocalPrefs.shared.stringMap("index.feeds"),
                                   customThemes: CustomThemes.shared.families,
@@ -241,7 +267,6 @@ extension Store {
         let before: [String: Any] = CoreChart(dark: false).sessionSnapshot(chartState())
         let after: [String: Any] = CoreChart(dark: false).sessionSnapshot(text)
         take(before, after, changes: [:])
-        if layerOrder != s.layers { layerOrder = s.layers }
         scheduleGridSave()
         if drawings != s.drawings { drawings = s.drawings }
         if watchlists != s.watchlists { watchlists = s.watchlists }

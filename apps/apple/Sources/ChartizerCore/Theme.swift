@@ -3,25 +3,7 @@ import SwiftUI
 // Chart themes: one palette for everything drawn in a chart (background, axes, candles, volume, moving averages,
 // every indicator's lines and fills, compare lines, drawings, volume profiles).
 //
-// Indicator and default colors are written in Paper's palette (`Palette`). A theme maps each Paper color to its
-// own, so a color the user picked themselves (any color not in Paper's palette) is theirs and stays as it is under
-// every theme. "Reset Colors to Theme" puts the defaults back.
-
-/// Paper's colors, the keys every theme maps. Indicator code uses these, never literal colors.
-enum Palette {
-    static let blue = "#2962FF", orange = "#FF6D00", purple = "#7E57C2", teal = "#00897B", sky = "#2196F3"
-    static let magenta = "#9C27B0", darkRed = "#B71C1C", green = "#43A047", coral = "#FF5252", pink = "#EC407A"
-    static let violet = "#7B1FA2", cyan = "#0091EA", rose = "#C51162", aqua = "#00BFA5", brown = "#6D4C41"
-    /// Up / down for bars, signals and trend lines.
-    static let up = "#089981", down = "#F23645"
-    /// Up / down for histograms (volume, MACD) and their faded variants.
-    static let histUp = "#26A69A", histDown = "#EF5350", histUpSoft = "#B2DFDB", histDownSoft = "#FFCDD2"
-    static let gray = "#787B86"
-
-    static let series = [blue, orange, purple, teal, sky, magenta, darkRed, green, coral, pink, violet, cyan, rose, aqua, brown]
-    /// Default moving average colors (EMA 20/50/100/200, SMA 20/50/100/200).
-    static let movingAverages = ["#7FE85A", "#EE8E3C", "#80EFF2", "#8E8E8E", "#3A8A26", "#DD3333", "#14147F", "#111111"]
-}
+// The palettes, what a theme does to a color and the previews are the core's (theme.rs, theme_preview.rs).
 
 struct ChartTheme: Identifiable, Sendable, Codable, Equatable {
     var id: String
@@ -30,9 +12,6 @@ struct ChartTheme: Identifiable, Sendable, Codable, Equatable {
     /// The family's id: every family has a light and a dark variant (ThemeFamily).
     var family: String { dark ? (id.hasSuffix("-dark") ? String(id.dropLast(5)) : id) : (id.hasSuffix("-light") ? String(id.dropLast(6)) : id) }
     var monospaced = false
-    /// Extended-hours shading: a quiet warm gray, lighter on dark themes.
-    var sessionTint: String { dark ? "#C9BBA8" : "#8A7A66" }
-
     // Chrome
     var background: String, text: String, axis: String, separator: String, guide: String, tag: String, hover: String
     // Price
@@ -44,44 +23,13 @@ struct ChartTheme: Identifiable, Sendable, Codable, Equatable {
     var histUpSoft: String, histDownSoft: String
     // Change text in legends (+1.2% / −0.8%)
     var changeUp: String, changeDown: String
-    // Series colors, in Palette.series order, and the 8 moving averages
+    // Series colors, in the core's palette order, and the 8 moving averages
     var series: [String]
     var movingAverages: [String]
     // Volume profile
     var profileUp: String, profileDown: String, profileOutline: String, poc: String, valueArea: String
     // The extended-hours price line's color is the core's (themes.json `extended`, BuiltInThemes.extended): the
     // session takes it by theme id when it mirrors this theme.
-
-    /// This theme's color for a Paper color; any other color (the user's own) passes through.
-    func resolve(_ hex: String) -> String {
-        if id == "paper" { return hex }
-        let h = hex.uppercased()
-        if let m = map[h] { return m }
-        return hex
-    }
-    func color(_ hex: String) -> Color { Color(hex: resolve(hex)) }
-
-    private var map: [String: String] {
-        var m: [String: String] = [:]
-        for (k, v) in zip(Palette.series, series.cycled(Palette.series.count)) { m[k] = v }
-        for (k, v) in zip(Palette.movingAverages, movingAverages.cycled(8)) { m[k] = v }
-        m[Palette.up] = up; m[Palette.down] = down
-        m[Palette.histUp] = volUp; m[Palette.histDown] = volDown
-        m[Palette.histUpSoft] = histUpSoft; m[Palette.histDownSoft] = histDownSoft
-        m[Palette.gray] = guide
-        return m
-    }
-
-    /// The candle colors to draw with: a style field still at its shipped default takes the theme's color.
-    func apply(_ s: ChartStyle) -> ChartStyle {
-        let d = ChartStyle()
-        var o = s
-        func pick(_ kp: WritableKeyPath<ChartStyle, String>, _ v: String) { if s[keyPath: kp].uppercased() == d[keyPath: kp].uppercased() { o[keyPath: kp] = v } }
-        pick(\.upBody, upBody); pick(\.downBody, downBody); pick(\.upBorder, upBorder); pick(\.downBorder, downBorder)
-        pick(\.upWick, upWick); pick(\.downWick, downWick); pick(\.lineColor, line)
-        pick(\.upColor, up); pick(\.downColor, down)
-        return o
-    }
 
     var bg: Color { Color(hex: background) }
     var textColor: Color { Color(hex: text) }
@@ -256,10 +204,6 @@ struct CustomTheme: Codable, Identifiable, Equatable, Sendable {
 
 struct ThemeImportError: LocalizedError { var errorDescription: String? }
 
-private extension Array {
-    func cycled(_ n: Int) -> [Element] { isEmpty ? [] : (0..<n).map { self[$0 % count] } }
-}
-
 /// The current chart theme, shared by every chart.
 @Observable final class ThemeState: @unchecked Sendable {
     nonisolated(unsafe) static let shared = ThemeState()
@@ -331,37 +275,13 @@ struct SystemAppearanceReader: ViewModifier {
 
 // MARK: - Picker
 
-/// A small chart in a theme's colors: candles, volume, two moving averages.
+/// A theme's small sample chart, the core's drawing (theme_preview.rs).
 struct ThemePreview: View {
     let theme: ChartTheme
-    private static let closes: [Double] = [10, 11, 10.5, 12, 13, 12.4, 14, 13.2, 12.5, 13.6, 15, 14.2, 15.6, 16.4]
     var body: some View {
         Canvas { ctx, size in
-            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(theme.bg))
-            let c = Self.closes, n = c.count
-            let lo = 8.5, hi = 17.5
-            func y(_ v: Double) -> CGFloat { size.height * 0.78 * CGFloat(1 - (v - lo) / (hi - lo)) + 2 }
-            let w = size.width / CGFloat(n + 1)
-            let st = theme.apply(ChartStyle())
-            var ma1 = Path(), ma2 = Path()
-            for i in 0..<n {
-                let o = i > 0 ? c[i - 1] : c[0] - 0.5, cl = c[i]
-                let up = cl >= o, x = w * CGFloat(i + 1)
-                let top = y(max(o, cl)), bot = y(min(o, cl))
-                var wick = Path(); wick.move(to: CGPoint(x: x, y: top - 3)); wick.addLine(to: CGPoint(x: x, y: bot + 3))
-                ctx.stroke(wick, with: .color(Color(hex: up ? st.upWick : st.downWick)), lineWidth: 1)
-                let body = CGRect(x: x - w * 0.3, y: top, width: w * 0.6, height: max(bot - top, 1))
-                ctx.fill(Path(body), with: .color(Color(hex: up ? st.upBody : st.downBody)))
-                ctx.stroke(Path(body), with: .color(Color(hex: up ? st.upBorder : st.downBorder)), lineWidth: 0.8)
-                let vh = size.height * 0.16 * CGFloat(0.4 + Double((i * 37) % 10) / 16)
-                ctx.fill(Path(CGRect(x: x - w * 0.3, y: size.height - vh, width: w * 0.6, height: vh)),
-                         with: .color(Color(hex: up ? theme.volUp : theme.volDown).opacity(theme.volOpacity)))
-                let m1 = CGPoint(x: x, y: y(c[max(0, i - 2)...i].reduce(0, +) / Double(min(i, 2) + 1)))
-                let m2 = CGPoint(x: x, y: y(c[max(0, i - 5)...i].reduce(0, +) / Double(min(i, 5) + 1)))
-                if i == 0 { ma1.move(to: m1); ma2.move(to: m2) } else { ma1.addLine(to: m1); ma2.addLine(to: m2) }
-            }
-            ctx.stroke(ma1, with: .color(theme.color(Palette.movingAverages[0])), lineWidth: 1.2)
-            ctx.stroke(ma2, with: .color(theme.color(Palette.movingAverages[5])), lineWidth: 1.2)
+            guard let t = RustCore.encoded(theme), let ops = RustCore.call("themePreview", ["theme": t, "w": size.width, "h": size.height])?["ops"] as? String else { return }
+            DrawListPainter.paint(ctx, ops: ops)
         }
     }
 }
@@ -390,9 +310,7 @@ struct ThemePicker: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize(horizontal: false, vertical: true)
-            Text(store.appearance == .system
-                 ? "Each theme has a light and a dark version; the chart switches with the system's light and dark mode."
-                 : "The app stays \(store.appearance == .dark ? "dark" : "light"), whatever the system's mode.")
+            Text(CustomTheme.word(store.appearance == .system ? "system" : store.appearance == .dark ? "alwaysDark" : "alwaysLight"))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
@@ -436,10 +354,10 @@ struct ThemePicker: View {
                             Button(CustomTheme.word("duplicate")) { editing = store.duplicateCustomTheme(f.id) }
                             Button(CustomTheme.word("deleteButton"), role: .destructive) { store.deleteCustomTheme(f.id) }
                         } else {
-                            Button(CustomTheme.word("customizeCopy")) { editing = store.createCustomTheme(name: f.name + " custom", from: f.id) }
+                            Button(CustomTheme.word("customizeCopy")) { editing = store.createCustomTheme(name: CustomTheme.word("copyName", name: f.name), from: f.id) }
                         }
                     }
-                    .accessibilityLabel("\(f.name) theme")
+                    .accessibilityLabel(CustomTheme.word("tile", name: f.name))
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
                 // New theme: a copy of the current one, opened in the editor.
@@ -456,7 +374,7 @@ struct ThemePicker: View {
                 .help(CustomTheme.word("newHelp"))
             }
             HStack {
-                Button(CustomTheme.word("resetToTheme")) { store.resetColorsToTheme() }
+                Button(CustomTheme.word("resetToTheme")) { store.edit(["cmd": "resetColors"]) }
                     .help(CustomTheme.word("resetToThemeHelp"))
                 Spacer()
                 Button(CustomTheme.word("import")) { importing = true }

@@ -46,8 +46,12 @@ public sealed partial class MainWindow
             modes.Children.Add(b);
         }
         panel.Children.Add(modes);
-        var themes = choices["themes"]!.AsArray();
-        JsonNode? Theme(string id) => themes.FirstOrDefault(t => (string?)t!["id"] == id);
+        panel.Children.Add(new TextBlock
+        {
+            Text = TW((string?)prefs["appearance"] switch { "light" => "alwaysLight", "dark" => "alwaysDark", _ => "system" }),
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        });
         var grid = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         for (var c = 0; c < 3; c++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var i = 0;
@@ -56,8 +60,8 @@ public sealed partial class MainWindow
             var (light, dark, name) = ((string?)f!["light"] ?? "", (string?)f["dark"] ?? "", (string?)f["name"] ?? "");
             var picked = (string?)prefs["lightTheme"] == light && (string?)prefs["darkTheme"] == dark;
             var art = new StackPanel { Orientation = Orientation.Horizontal };
-            art.Children.Add(ThemePreview(Theme(light)));
-            art.Children.Add(ThemePreview(Theme(dark)));
+            art.Children.Add(ThemePreview(light));
+            art.Children.Add(ThemePreview(dark));
             var tile = new StackPanel { Spacing = 3 };
             tile.Children.Add(new Border
             {
@@ -67,8 +71,8 @@ public sealed partial class MainWindow
             });
             tile.Children.Add(new TextBlock { Text = name, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], TextTrimming = TextTrimming.CharacterEllipsis });
             var b = new Button { Content = tile, Padding = new Thickness(4), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
-            ToolTipService.SetToolTip(b, $"{name} theme");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, $"{name} theme");
+            ToolTipService.SetToolTip(b, TW("tile", name));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, TW("tile", name));
             b.Click += (_, _) => { SetPref(new JsonObject { ["lightTheme"] = light, ["darkTheme"] = dark }); changed(); };
             if (i % 3 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(b, i / 3);
@@ -80,37 +84,13 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    /// <summary>A few candles and an average in a theme's colors.</summary>
-    private static Microsoft.UI.Xaml.Controls.Canvas ThemePreview(JsonNode? theme)
+    /// <summary>A theme's small sample chart, the core's drawing.</summary>
+    private static OpsChart ThemePreview(string id)
     {
         const double w = 62, h = 44;
-        Brush C(string key, string fallback) => new SolidColorBrush(ParseColor((string?)theme?[key] ?? fallback));
-        var (up, down) = (C("up", "#089981"), C("down", "#F23645"));
-        var canvas = new Microsoft.UI.Xaml.Controls.Canvas { Width = w, Height = h, Background = C("background", "#FFFFFF") };
-        double[] closes = { 10, 11, 10.4, 12, 13, 12.3, 14, 13.2 };
-        double Y(double v) => h * 0.8 * (1 - (v - 8.5) / 7) + 4;
-        var step = w / (closes.Length + 1);
-        var line = new Microsoft.UI.Xaml.Shapes.Polyline { Stroke = C("line", "#2962FF"), StrokeThickness = 1.2 };
-        for (var i = 0; i < closes.Length; i++)
-        {
-            var open = i > 0 ? closes[i - 1] : closes[i] - 0.5;
-            var x = step * (i + 1);
-            var (top, bottom) = (Y(Math.Max(open, closes[i])), Y(Math.Min(open, closes[i])));
-            var brush = closes[i] >= open ? up : down;
-            void Rect(double rx, double ry, double rw, double rh)
-            {
-                var r = new Microsoft.UI.Xaml.Shapes.Rectangle { Width = rw, Height = rh, Fill = brush };
-                Microsoft.UI.Xaml.Controls.Canvas.SetLeft(r, rx);
-                Microsoft.UI.Xaml.Controls.Canvas.SetTop(r, ry);
-                canvas.Children.Add(r);
-            }
-            Rect(x - 0.5, top - 3, 1, bottom - top + 6);
-            Rect(x - step * 0.3, top, step * 0.6, Math.Max(bottom - top, 1));
-            var from = Math.Max(i - 2, 0);
-            line.Points.Add(new Windows.Foundation.Point(x, Y(closes[from..(i + 1)].Average()) + 5));
-        }
-        canvas.Children.Add(line);
-        return canvas;
+        var chart = new OpsChart(h) { Width = w };
+        chart.Show((string?)ThemeCall(new JsonObject { ["fn"] = "themePreview", ["id"] = id, ["w"] = w, ["h"] = h })?["ops"] ?? "[]");
+        return chart;
     }
 
     /// <summary>Debug hook: CHARTIZER_THEME_DEMO=1 adds a sample custom theme and picks it (CI screenshots; not saved).</summary>

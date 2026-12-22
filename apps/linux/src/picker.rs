@@ -2,7 +2,7 @@
 //! shows them: the averages' editor while they're on, built-ins switched on or off, and every indicator in "On the
 //! Price Chart" / "Below the Chart", each click adding one more.
 
-use crate::{settings, Shared, Ui};
+use crate::{Shared, Ui};
 use gtk::prelude::*;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -40,45 +40,11 @@ fn row(it: &Value, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>) -> gtk::Butt
     let btn = gtk::Button::builder().child(&b).css_classes(["flat"]).build();
     let id = it["id"].as_str().unwrap_or("").to_string();
     let (pop, state, ui) = (pop.clone(), state.clone(), ui.clone());
-    btn.connect_clicked(move |_| run(&id, &pop, &state, &ui));
-    btn
-}
-
-fn run(id: &str, pop: &gtk::Popover, state: &Shared, ui: &Rc<Ui>) {
-    let (kind, arg) = id.split_once(':').unwrap_or((id, ""));
-    match kind {
-        "editMAs" => {
+    btn.connect_clicked(move |_| {
+        if id == "editMAs" {
             pop.popdown();
-            settings::open(state, ui, "averages");
-            return;
         }
-        "builtin" if arg == "events" => {
-            let on = !state.borrow().s.prefs.events;
-            crate::prefs::set(state, ui, json!({"chart.events": on}));
-        }
-        "builtin" => {
-            let prefs = {
-                let mut st = state.borrow_mut();
-                let hidden = st.s.prefs.hidden.clone();
-                let on = !st.s.has_builtin(arg);
-                st.s.set_builtin(arg, on, None);
-                hidden != st.s.prefs.hidden
-            };
-            if prefs {
-                crate::prefs::save(state);
-            }
-            settings::save(state);
-        }
-        "study" => {
-            let Some(k) = chartizer_core::indicators::StudyKind::from_name(arg) else { return };
-            state.borrow_mut().s.add_study(k);
-            settings::save(state);
-            crate::load::active(state, ui, "extras");
-        }
-        _ => return,
-    }
-    ui.area.queue_draw();
-    if let Some(f) = ui.refresh_studies.borrow().clone() {
-        f();
-    }
+        crate::series::run(&state, &ui, &id, "");
+    });
+    btn
 }

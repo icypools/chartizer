@@ -709,34 +709,9 @@ pub(super) fn exec_more(ctx: &mut Ctx, name: &str, a: &Args) -> Option<R> {
 
 // MARK: - Panes
 
-/// Panes top to bottom (Store.paneStack): indicators flagged abovePrice, the price chart, then the others.
-fn stack(s: &Session) -> Vec<Option<String>> {
-    let panes: Vec<&chartizer_core::records::StudyRecord> = s.studies.iter().filter(|r| !r.study.kind.overlay()).collect();
-    let above = |r: &&chartizer_core::records::StudyRecord| r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
-    panes.iter().filter(|r| above(r)).map(|r| Some(r.id.clone())).chain([None]).chain(panes.iter().filter(|r| !above(r)).map(|r| Some(r.id.clone()))).collect()
-}
-
-/// Store.setPaneStack: indicators above the price chart get abovePrice; overlays keep their places.
-fn set_stack(s: &mut Session, st: &[Option<String>]) {
-    let price = st.iter().position(Option::is_none).unwrap_or(0);
-    for (k, id) in st.iter().enumerate() {
-        if let Some(r) = id.as_ref().and_then(|id| s.studies.iter_mut().find(|r| &r.id == id)) {
-            if k < price {
-                r.extra.insert("abovePrice".into(), json!(true));
-            } else {
-                r.extra.remove("abovePrice");
-            }
-        }
-    }
-    let ordered: Vec<_> = st.iter().flatten().filter_map(|id| s.studies.iter().find(|r| &r.id == id).cloned()).collect();
-    let mut it = ordered.into_iter();
-    let new: Vec<_> = s.studies.iter().map(|r| if r.study.kind.overlay() { r.clone() } else { it.next().unwrap_or_else(|| r.clone()) }).collect();
-    s.studies = new;
-}
-
 fn pane_list(s: &Session) -> Value {
     Value::Array(
-        stack(s)
+        s.pane_stack()
             .iter()
             .map(|id| match id.as_ref().and_then(|id| s.studies.iter().find(|r| &r.id == id)) {
                 Some(r) => json!({"id": r.id, "name": r.title(), "height": r.pane_height}),
@@ -746,32 +721,21 @@ fn pane_list(s: &Session) -> Value {
     )
 }
 
-fn move_by(s: &mut Session, id: Option<String>, d: i64) {
-    let mut st = stack(s);
-    if let Some(k) = st.iter().position(|x| *x == id) {
-        let j = k as i64 + d;
-        if j >= 0 && (j as usize) < st.len() {
-            st.swap(k, j as usize);
-            set_stack(s, &st);
-        }
-    }
-}
-
 fn panes(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     let key = a.need("id")?;
     let s = ctx.s()?;
     let id = if name == "move_pane" && key.eq_ignore_ascii_case("price") { None } else { Some(find_study(s, &key)?) };
     if let Some(d) = a.str("direction") {
-        move_by(s, id.clone(), if d == "up" { -1 } else { 1 });
+        s.move_pane(id.as_deref(), if d == "up" { -1 } else { 1 });
     }
     if name == "move_pane" {
         if let Some(to) = a.f64("index") {
-            let mut st = stack(s);
+            let mut st = s.pane_stack();
             if let Some(from) = st.iter().position(|x| *x == id) {
                 st.remove(from);
                 let to = (to.max(0.0) as usize).min(st.len());
                 st.insert(to, id.clone());
-                set_stack(s, &st);
+                s.set_pane_stack(&st);
             }
         }
     } else if let (Some(h), Some(id)) = (a.f64("height"), id.as_ref()) {

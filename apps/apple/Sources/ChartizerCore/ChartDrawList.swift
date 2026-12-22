@@ -64,11 +64,11 @@ final class CoreChart {
         var interval: Interval
         var bars: [Bar]
         var compares: [CompareSeries]
-        var averages: [MovingAverage]
-        var studies: [Study]
-        var drawings: [Drawing]
+        var averages: [CoreRecord]
+        var studies: [CoreRecord]
+        var drawings: [CoreRecord]
         var options: ChartOptions
-        var style: ChartStyle
+        var style: CoreRecord
         var theme: ChartTheme
         var layers: [String]
         var hidden: Set<String>
@@ -101,8 +101,8 @@ final class CoreChart {
     private struct Key: Equatable {
         struct Event: Equatable { let t: Double, dividend: Bool, value: Double?, estimate: Double? }
         struct Quarter: Equatable { let end: Double, estimate: Bool, eps: Double?, consensus: Double? }
-        var symbol: String, interval: Interval, compares: [String], averages: [MovingAverage], studies: [Study]
-        var drawings: [Drawing], options: ChartOptions, style: ChartStyle, theme: ChartTheme, layers: [String]
+        var symbol: String, interval: Interval, compares: [String], averages: [CoreRecord], studies: [CoreRecord]
+        var drawings: [CoreRecord], options: ChartOptions, style: CoreRecord, theme: ChartTheme, layers: [String]
         var hidden: Set<String>, events: [Event], nextEarnings: Date?, quarterly: [Quarter]
         var zone: TimeZone, secondZone: TimeZone?
         var activeTool: DrawingTool?, magnetActive: Bool, prefs: Int
@@ -147,15 +147,25 @@ final class CoreChart {
         // The session recomputes on a state call (new bars included): an empty state when only bars moved (live ticks).
         var text = "{}"
         if k != key {
-            key = k
+            key = k; synced = nil
             if prefsText?.changes != pc { prefsText = (pc, LocalPrefs.shared.fileText()) }
             text = Self.stateText(i, prefs: prefsText?.text ?? "{}")
         }
         _ = text.withCString { (p: UnsafePointer<CChar>) -> Int32 in cz_mirror_state(handle, p) }
     }
 
+    /// What `answer` mirrored last; the chart's own state goes in again after it (and it after the chart's).
+    private var synced: String?
+
+    /// A session command that only reads, on the Store's chart (`chartState`) as it is now.
+    func answer(_ args: [String: Any], state: String) -> [String: Any] {
+        if synced != state { mirrorState(state); synced = state }
+        return command(args)
+    }
+
     /// Mirrors state given as cz_mirror_state's JSON (only the keys present change).
     func mirrorState(_ text: String) {
+        key = nil; synced = nil
         _ = text.withCString { (p: UnsafePointer<CChar>) -> Int32 in cz_mirror_state(handle, p) }
     }
 

@@ -37,13 +37,7 @@ extension Store {
     /// Charts a portfolio as the window asks (portfolio_desk.rs `chart`): with its index compared and Net Dollar Volume
     /// on or off, when it says.
     func chartPortfolio(_ v: [String: Any]) {
-        guard let symbol = v["symbol"] as? String else { return }
-        if selectedSymbol != symbol { selectedSymbol = symbol }
-        if let geo = v["geo"] as? String, let on = v["compare"] as? Bool {
-            if on { addCompare(geo) } else if compareSymbols.contains(geo) { compareSymbols.removeAll { $0 == geo } }
-        }
-        if let on = v["netVolume"] as? Bool, on != studies.contains(where: { $0.kind == .netVolume }) {
-            if on { studies.append(newStudy(.netVolume)) } else { studies.removeAll { $0.kind == .netVolume } }
-        }
+        let r = edit(["cmd": "portfolio", "chart": v])
+        if let s = r["load"] as? String, selectedSymbol != s { selectedSymbol = s }
     }
 }

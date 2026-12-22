@@ -29,10 +29,7 @@ pub fn refresh(state: &Shared, ui: &Rc<Ui>) {
         {
             let (state, ui) = (state.clone(), ui.clone());
             remove.connect_clicked(move |_| {
-                state.borrow_mut().s.command(&json!({"cmd":"removeCompare","symbol":sym}));
-                settings::save(&state);
-                refresh(&state, &ui);
-                ui.area.queue_draw();
+                crate::series::run(&state, &ui, &format!("remove:cmp:{sym}"), "");
             });
         }
         row.append(&dot);
@@ -81,10 +78,7 @@ pub fn button(state: &Shared, ui: &Rc<Ui>) -> gtk::MenuButton {
     {
         let (state, ui) = (state.clone(), ui.clone());
         clear.connect_clicked(move |_| {
-            state.borrow_mut().s.command(&json!({"cmd":"clearCompares"}));
-            settings::save(&state);
-            refresh(&state, &ui);
-            ui.area.queue_draw();
+            crate::series::run(&state, &ui, "clearCompares", "");
         });
     }
     gtk::MenuButton::builder().icon_name("list-add-symbolic").popover(&pop).tooltip_text(crate::w("compareHelp")).build()

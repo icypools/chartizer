@@ -84,7 +84,7 @@ public sealed partial class MainWindow
             var b = new Button { Content = g, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, (string?)it["label"]);
             var id = (string?)it["id"] ?? "";
-            b.Click += (_, _) => RunIndicatorRow(id);
+            b.Click += (_, _) => { if (id == "editMAs") StudiesFlyout.Hide(); RunMenu(id); };
             return b;
         }
         var answer = Cmd(new { cmd = "indicatorPicker", query = indicatorSearch.Text });
@@ -100,26 +100,6 @@ public sealed partial class MainWindow
         // What's on the chart, as the line under the Mac's picker.
         if ((string?)answer?["footer"] is { } footer)
             indicatorRows.Children.Add(new TextBlock { Text = footer, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], Margin = new Thickness(12, 8, 12, 0) });
-    }
-
-    private void RunIndicatorRow(string id)
-    {
-        var arg = id.Contains(':') ? id[(id.IndexOf(':') + 1)..] : "";
-        if (id == "editMAs") { StudiesFlyout.Hide(); OpenChartSettings(1); return; }
-        if (id == "builtin:events") SetPref(new JsonObject { ["chart.events"] = !((bool?)Cmd(new { cmd = "prefs" })?["chart.events"] ?? true) });
-        else if (id.StartsWith("builtin:"))
-        {
-            var on = (Cmd(new { cmd = "builtins" })?.AsArray() ?? new JsonArray()).Any(b => (string?)b?["id"] == arg && (bool?)b?["on"] == true);
-            lock (chartLock)
-                Native.Command(chart, (on ? new JsonObject { ["cmd"] = "removeStudy", ["id"] = arg } : new JsonObject { ["cmd"] = "addStudy", ["kind"] = arg }).ToJsonString());
-            // The moving averages and the volume (built in): removing one forgets that it was hidden.
-            SaveHiddenFromChart();
-        }
-        else if (id.StartsWith("study:"))
-            lock (chartLock) Native.Command(chart, new JsonObject { ["cmd"] = "addStudy", ["kind"] = arg }.ToJsonString());
-        else return;
-        SaveChartSettings(); Canvas.Invalidate(); LoadExtras();
-        SyncStudiesMenu();
     }
 
     private void Changed(bool redrawMenu = false)
@@ -209,12 +189,6 @@ public sealed partial class MainWindow
         return g;
     }
 
-    /// <summary>prefs.json "chart.hidden" from the chart's (after a built-in indicator was removed or shown).</summary>
-    private void SaveHiddenFromChart()
-    {
-        if (Cmd(new { cmd = "prefs" })?["chart.hidden"] is JsonNode hidden) SetPref(new JsonObject { ["chart.hidden"] = hidden.DeepClone() });
-    }
-
     /// <summary>The indicators' cards; with `only` (an id) that indicator's alone, and the dialog closes once it's removed.</summary>
     private StackPanel StudiesPanel(Action rebuild, string? only = null)
     {
@@ -233,18 +207,13 @@ public sealed partial class MainWindow
             head.Children.Add(new TextBlock { Text = (string?)b["title"], Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
             var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
             ToolTipService.SetToolTip(remove, W("removeIndicator"));
-            remove.Click += (_, _) => { RemoveSeries(key); Changed(true); rebuild(); };
+            remove.Click += (_, _) => { RunMenu("remove:" + key); rebuild(); };
             Grid.SetColumn(remove, 1);
             head.Children.Add(remove);
             card.Children.Add(head);
             card.Children.Add(SettingsCaption((string?)b["detail"] ?? ""));
             var shown = new ToggleSwitch { IsOn = (bool?)b["hidden"] != true, OnContent = "", OffContent = "", MinWidth = 0 };
-            shown.Toggled += (_, _) =>
-            {
-                if (Cmd(new { cmd = "setHidden", key, hidden = !shown.IsOn })?["prefs"] is JsonObject prefs) SetPref((JsonObject)prefs.DeepClone());
-                ShowLegend();
-                Canvas.Invalidate();
-            };
+            shown.Toggled += (_, _) => RunMenu("toggleHidden", key);
             card.Children.Add(LabeledRow(W("shown"), shown));
             panel.Children.Add(Card(card));
         }
@@ -284,7 +253,7 @@ public sealed partial class MainWindow
             var remove = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
             ToolTipService.SetToolTip(remove, (string?)pg["remove"]);
             AutomationProperties.SetName(remove, (string?)pg["remove"]);
-            remove.Click += (_, _) => { Cmd(new { cmd = "removeStudy", id }); Changed(true); rebuild(); };
+            remove.Click += (_, _) => { RunMenu("remove:st:" + id); rebuild(); };
             actions.Children.Add(saveDefault);
             actions.Children.Add(reset);
             actions.Children.Add(remove);

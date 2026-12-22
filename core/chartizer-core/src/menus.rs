@@ -214,6 +214,19 @@ pub fn chart_type(v: &Value) -> Value {
     Value::Array(out)
 }
 
+/// The chart type button (`type`): what it says on hover, and the note beside it while a series that only has closing
+/// prices (`flat`: whether each of the last bars has no range, `symbol`) is drawn as a line whatever the type.
+pub fn chart_type_button(v: &Value) -> Value {
+    let ty = crate::theme::ChartType::from_name(v["type"].as_str().unwrap_or("")).unwrap_or(crate::theme::ChartType::Candles);
+    let flat = v["flat"].as_array().into_iter().flatten().map(|f| f == true);
+    let line = !ty.uses_line() && crate::theme::mostly_flat(flat, crate::feeds::around_the_clock(v["symbol"].as_str().unwrap_or("")));
+    json!({
+        "tip": format!("Chart Type: {}", ty.label()),
+        "note": line.then_some("Line (Close-Only Data)"),
+        "noteTip": line.then_some("This series only has closing prices, so it's drawn as a line. Your chart type is unchanged."),
+    })
+}
+
 /// The phone chart grid presets: name, groups (charts per row), and whether only a wide screen (a tablet) offers it.
 const PHONE_GRIDS: [(&str, &[usize], bool); 6] = [
     ("1 Chart", &[1], false),

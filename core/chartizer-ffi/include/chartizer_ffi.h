@@ -15,7 +15,6 @@ extern "C" {
 typedef struct CzChart CzChart; /* opaque: chartizer_core::session::Session */
 
 void cz_free(char *p);
-char *cz_version(void);
 
 /* A chart: load, view, studies, draw list. */
 CzChart *cz_chart_new(int32_t dark);
@@ -26,9 +25,7 @@ char *cz_window(CzChart **charts, int32_t *n, const char *request);
 void cz_chart_set_dark(CzChart *h, int32_t dark);
 char *cz_chart_symbol(CzChart *h);
 char *cz_chart_interval(CzChart *h);
-void cz_chart_set_type(CzChart *h, uint32_t index);
 void cz_chart_set_studies(CzChart *h, const char *shorts);
-void cz_chart_toggle_study(CzChart *h, const char *short_name, int32_t on);
 void cz_chart_hover(CzChart *h, double x, double y);
 char *cz_chart_command(CzChart *h, const char *json);
 double cz_grid_sync(CzChart *const *charts, size_t n, size_t active, int crosshair, int time);
@@ -41,16 +38,12 @@ char *cz_control(CzChart *h, const char *json);
  * (core/chartizer-ffi/src/swift_call.rs). */
 char *cz_call(const char *json);
 
-/* Direct calls for the Swift apps' hot paths (swift_fast.rs): no JSON on the way. Bars are 6 doubles each (time, open,
- * high, low, close, volume: Swift's Bar as it lies in memory); `off` is added to each time (978307200 for Swift Date's
- * seconds since 2001, 0 for seconds since 1970). Returns 1 an answer, 0 none, -1 failed. */
+/* Direct calls for the Swift apps' hot paths (swift_fast.rs): no JSON on the way. */
 /* SymbolMap: op 0 yahoo, 1 display, 2 fred, 3 cnbc, 4 dvol, 6 isPerp, 7 unsupported, 8 hasFinancials, 9 hasExtended,
  * 10 multiplier, 11 cap, 12 yahooContract, 13 cryptoParts (exchange, base, quote joined by U+001F). Returns 0 none, 1 a
  * string in *str (cz_free), 2 a flag in *num, 3 a number in *num, -1 failed. */
 int32_t cz_symbol(int32_t op, const char *raw, double now, const char *tz, char **str, double *num);
 int32_t cz_us_session(double t); /* 0 regular, 1 pre, 2 post, 3 overnight */
-int32_t cz_source_values(const char *source, const double *bars, size_t n, double off, double *out);
-int32_t cz_ma_values(const char *kind, const char *source, int64_t len, int64_t offset, const double *bars, size_t n, double off, double *out);
 
 /* The Swift apps' chart (swift_chart.rs): the bars, the settings (JSON) and the view (width, height, pointer x and y,
  * another chart's crosshair time, NaN for none, then x, y, w, h of each box labels keep clear of) go to the session,

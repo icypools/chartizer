@@ -291,10 +291,6 @@ const TABLE: &[(&str, &str)] = &[
     ("movingAverage", "Moving average"),
     ("arrangeAll", "Arrange All (Front to Back)"),
     ("resetOrder", "Reset Order"),
-    ("bringToFront", "Bring to Front"),
-    ("bringForward", "Bring Forward"),
-    ("sendBackward", "Send Backward"),
-    ("sendToBack", "Send to Back"),
     // AI control
     ("noAnswer", "No answer"),
     ("appNotReady", "App not ready"),

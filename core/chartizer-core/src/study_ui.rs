@@ -270,23 +270,6 @@ pub fn edit(row: &str, value: &Value, field: Option<&str>, now: &StudyRecord) ->
     }
 }
 
-/// The page for an indicator saved as JSON (the Swift app's Study, settings.json's shape), on sample bars: the Apple
-/// apps, which keep their indicators outside a session.
-pub fn page_for_saved(study: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Option<Value> {
-    let r = StudyRecord::from_json(study)?;
-    let bars = crate::session::demo_bars(120, 1, at);
-    Some(page(&r.describe(&bars, at.is_intraday()), saved, at, venues))
-}
-
-/// A row's edit on an indicator saved as JSON: the indicator as JSON again, with the edit and its rules applied.
-/// `day`: the start of the latest bar's day, where "From a Date…" begins.
-pub fn edit_saved(study: &Value, row: &str, value: &Value, field: Option<&str>, day: i64) -> Option<Value> {
-    let mut r = StudyRecord::from_json(study)?;
-    let e = edit(row, value, field, &r);
-    r.update(&from_date(e, day));
-    Some(r.to_json())
-}
-
 /// "From a Date…" as the date it starts with: `day` (seconds).
 pub fn from_date(mut e: Value, day: i64) -> Value {
     if e["vwap"]["anchor"] == "date" {
@@ -307,6 +290,19 @@ pub fn day_start(t: f64, tz: chrono_tz::Tz) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn page_for_saved(study: &Value, saved: bool, at: Interval, venues: Option<&str>) -> Option<Value> {
+        let r = StudyRecord::from_json(study)?;
+        let bars = crate::session::demo_bars(120, 1, at);
+        Some(page(&r.describe(&bars, at.is_intraday()), saved, at, venues))
+    }
+
+    fn edit_saved(study: &Value, row: &str, value: &Value, field: Option<&str>, day: i64) -> Option<Value> {
+        let mut r = StudyRecord::from_json(study)?;
+        let e = edit(row, value, field, &r);
+        r.update(&from_date(e, day));
+        Some(r.to_json())
+    }
 
     fn rec(params: &[f64]) -> StudyRecord {
         StudyRecord::from_json(&json!({"id": "x", "kind": "RSI", "params": params, "colorHex": "#112233"})).unwrap()

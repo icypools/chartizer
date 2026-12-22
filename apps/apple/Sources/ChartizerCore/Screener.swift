@@ -352,7 +352,7 @@ struct ScreenerView: View {
     }
 
     private func tone(_ t: Int) -> Color {
-        t > 0 ? Color(hex: Palette.up) : t < 0 ? Color(hex: Palette.down) : .primary
+        t > 0 ? .up : t < 0 ? .down : .primary
     }
 
     private var watchlistMenu: some View {

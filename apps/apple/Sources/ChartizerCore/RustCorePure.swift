@@ -25,53 +25,6 @@ extension RustCore {
         return .none
     }
 
-    /// A direct call that fills one value per bar.
-    private static func perBar(_ b: [Bar], _ f: (UnsafePointer<Double>?, Int, Double, UnsafeMutablePointer<Double>?) -> Int32) -> [Double]? {
-        guard rawBars else { return nil }
-        var rc: Int32 = -1
-        let out = [Double](unsafeUninitializedCapacity: b.count) { buf, count in
-            rc = withBars(b) { f($0, b.count, refOffset, buf.baseAddress) }
-            count = rc == 1 ? b.count : 0
-        }
-        return rc == 1 ? out : nil
-    }
-
-    static func sourceValues(_ s: PriceSource, _ b: [Bar]) -> [Double]? {
-        s.rawValue.withCString { k in perBar(b) { cz_source_values(k, $0, $1, $2, $3) } }
-    }
-
-    static func maValues(kind: MovingAverage.Kind, source: PriceSource, length: Int, offset: Int, _ b: [Bar]) -> [Double]? {
-        kind.rawValue.withCString { k in source.rawValue.withCString { s in perBar(b) { cz_ma_values(k, s, Int64(length), Int64(offset), $0, $1, $2, $3) } } }
-    }
-
-    // MARK: Visual order (Layers.swift)
-
-    static func layerArgs(_ op: String, _ studies: [Study]) -> [String: Any] {
-        ["op": op, "studies": studies.map { [$0.id.uuidString, $0.kind.rawValue] }]
-    }
-
-    static func layersPresent(studies: [Study], hasAverages: Bool, hasVolume: Bool = true, compares: [String]) -> [String]? {
-        var a = layerArgs("present", studies)
-        a["averages"] = hasAverages; a["compares"] = compares
-        if !hasVolume { a["volume"] = false }
-        return r("layers", a) as? [String]
-    }
-
-    static func layersResolve(_ order: [String], present: [String], studies: [Study]) -> [String]? {
-        var a = layerArgs("resolve", studies)
-        a["order"] = order; a["present"] = present
-        return r("layers", a) as? [String]
-    }
-
-    /// `.some(nil)`: it can't move that way.
-    static func layersMoved(_ order: [String], key: String, _ move: String, present: [String], studies: [Study]) -> [String]?? {
-        var a = layerArgs("moved", studies)
-        a["order"] = order; a["present"] = present; a["key"] = key; a["move"] = move
-        guard let reply = call("layers", a) else { return nil }
-        if reply["r"] == nil || reply["r"] is NSNull { return .some(nil) }
-        return (reply["r"] as? [String]).map { .some($0) }
-    }
-
     // MARK: JSON helpers
 
     static func r(_ fn: String, _ args: [String: Any] = [:]) -> Any? {
@@ -105,37 +58,6 @@ extension RustCore {
         string("tzTitle", ["setting": setting, "zone": zone, "secs": seconds])
     }
     static func noteRecent(_ recents: [String], _ id: String) -> [String]? { r("tzRecent", ["recents": recents, "id": id]) as? [String] }
-
-    // MARK: Indicators
-
-    struct KindInfo {
-        let short: String, keywords: String, overlay: Bool, params: [(String, Double)], color: String
-        let source: PriceSource?, ma: MovingAverage.Kind?, offset: Bool, integer: [Bool]
-    }
-
-    /// Every indicator kind's metadata, and the names of price sources and moving averages (read once).
-    static let kindTable: (kinds: [String: KindInfo], sources: [String: String], mas: [String: String]) = {
-        guard let reply = call("studyKinds", [:]), let list = reply["r"] as? [[String: Any]] else { return ([:], [:], [:]) }
-        var kinds: [String: KindInfo] = [:]
-        for k in list {
-            guard let name = k["name"] as? String, let short = k["short"] as? String, let kw = k["keywords"] as? String,
-                  let overlay = k["overlay"] as? Bool, let ps = k["params"] as? [[Any]], let color = k["color"] as? String,
-                  let offset = k["offset"] as? Bool, let integer = k["integer"] as? [Bool] else { continue }
-            let params = ps.compactMap { p -> (String, Double)? in
-                guard p.count == 2, let n = p[0] as? String, let v = num(p[1]) else { return nil }
-                return (n, v)
-            }
-            kinds[name] = KindInfo(short: short, keywords: kw, overlay: overlay, params: params, color: color,
-                                   source: (k["source"] as? String).flatMap(PriceSource.init(rawValue:)),
-                                   ma: (k["ma"] as? String).flatMap(MovingAverage.Kind.init(rawValue:)), offset: offset, integer: integer)
-        }
-        return (kinds, reply["sources"] as? [String: String] ?? [:], reply["mas"] as? [String: String] ?? [:])
-    }()
-
-    static func maTitle(_ kinds: [MovingAverage.Kind], narrow: Bool) -> String? {
-        string("maTitle", ["kinds": kinds.map(\.rawValue), "narrow": narrow])
-    }
-
 }
 
 /// A label, tooltip or prompt from the core's table (words.rs), the same words in every app.

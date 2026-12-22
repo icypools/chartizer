@@ -972,10 +972,8 @@ pub(crate) fn build_tab(app: &adw::Application, from: Option<&Shared>, host: Opt
             let cmd = match key {
                 gdk::Key::Escape => json!({"cmd":"setTool","tool":null}),
                 gdk::Key::Delete | gdk::Key::BackSpace => {
-                    if series::delete_selected(&state, &ui) {
-                        return glib::Propagation::Stop;
-                    }
-                    json!({"cmd":"deleteSelected"})
+                    series::run(&state, &ui, "deleteDrawing", "");
+                    return glib::Propagation::Stop;
                 }
                 // Typing a letter or digit on the chart starts a symbol search with it (as on the Mac).
                 k => match k.to_unicode().filter(|c| c.is_ascii_alphanumeric()) {

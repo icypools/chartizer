@@ -3,10 +3,8 @@ import XCTest
 
 final class SyncMergeTests: XCTestCase {
     @MainActor func testDuplicateAveragesAreDropped() {
-        let a = MovingAverage(kind: .ema, length: 20, colorHex: "#111")
-        let b = MovingAverage(kind: .ema, length: 20, colorHex: "#111")
-        let c = MovingAverage(kind: .sma, length: 20, colorHex: "#111")
-        XCTAssertEqual(Store.dedupedAverages([a, b, c]).map(\.id), [a.id, c.id])
+        let list = [("a", "EMA"), ("b", "EMA"), ("c", "SMA")].compactMap { CoreRecord(["id": $0.0, "kind": $0.1, "length": 20, "colorHex": "#111"]) }
+        XCTAssertEqual(Store.dedupedAverages(list).map(\.id), ["a", "c"])
     }
 }
 

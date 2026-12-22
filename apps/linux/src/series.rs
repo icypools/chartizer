@@ -1,6 +1,5 @@
 //! The chart's and the legend's right-click menus (the core's: menus.rs `chart`, the session's "chartMenu"), and what
-//! their items and Delete do to a line, the volume, a profile or a pane (`layers`, `moveLayer`, `removeSeries`); the
-//! visual order is saved in prefs.json "chart.layers".
+//! their items do here (the core's menu_run.rs runs them).
 
 use crate::{settings, Shared, Ui};
 use adw::prelude::*;
@@ -8,79 +7,43 @@ use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-/// Delete: the selected series, if any (true when one was removed).
-pub fn delete_selected(state: &Shared, ui: &Rc<Ui>) -> bool {
-    let Some(key) = state.borrow().s.chart.selected_series.clone() else { return false };
-    remove(state, ui, &key);
-    true
-}
-
-fn remove(state: &Shared, ui: &Rc<Ui>, key: &str) {
-    let r = state.borrow_mut().s.command(&json!({"cmd":"removeSeries","key":key}));
-    if r["prefs"] == true {
-        let v = state.borrow().s.prefs.to_json();
-        crate::prefs::apply_all(state, &v);
-        crate::prefs::save(state);
-    }
-    settings::save(state);
-    crate::grid::sync_ui(state, ui);
-}
-
-/// Saves the visual order (prefs.json "chart.layers") and gives it to every chart of the grid.
-fn save_layers(state: &Shared, layers: &Value) {
-    crate::prefs::set_file_prefs(state, &json!({"chart.layers": layers}));
-}
-
 /// The actions the chart's and the legend's menu items run (installed once on the window): "win.chart-menu" with
 /// the core's item id, "win.legend-menu" with "<key>|<id>".
 pub fn install(state: &Shared, ui: &Rc<Ui>) {
     let a = gio::SimpleAction::new("chart-menu", Some(glib::VariantTy::STRING));
     let (st, u) = (state.clone(), ui.clone());
-    a.connect_activate(move |_, v| run(&st, &u, &v.and_then(|v| v.get::<String>()).unwrap_or_default()));
+    a.connect_activate(move |_, v| run(&st, &u, &v.and_then(|v| v.get::<String>()).unwrap_or_default(), ""));
     ui.actions.add_action(&a);
     let a = gio::SimpleAction::new("legend-menu", Some(glib::VariantTy::STRING));
     let (st, u) = (state.clone(), ui.clone());
-    a.connect_activate(move |_, v| run_legend(&st, &u, &v.and_then(|v| v.get::<String>()).unwrap_or_default()));
+    a.connect_activate(move |_, v| {
+        let t = v.and_then(|v| v.get::<String>()).unwrap_or_default();
+        if let Some((key, id)) = t.split_once('|') {
+            run(&st, &u, id, key);
+        }
+    });
     ui.actions.add_action(&a);
 }
 
-/// Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument).
-fn run(state: &Shared, ui: &Rc<Ui>, id: &str) {
-    let (head, arg) = id.split_once(':').unwrap_or((id, ""));
-    let cmd = match head {
-        "layer" | "layerReset" => {
-            let cmd = match arg.split_once(':') {
-                Some((mv, key)) => json!({"cmd":"moveLayer","key":key,"move":mv}),
-                None => json!({"cmd":"moveLayer","reset":true}),
-            };
-            let r = state.borrow_mut().s.command(&cmd);
-            if r["ok"] == true {
-                save_layers(state, &r["layers"]);
-                ui.area.queue_draw();
-            }
-            return;
-        }
-        "remove" => return remove(state, ui, arg),
-        "resetView" => {
-            let r = state.borrow_mut().s.home();
-            return crate::zoom::after(state, ui, &r);
-        }
-        // The core's own tools, run as the person's change (saved, and a step of their undo).
-        "anchorVwap" => {
-            crate::control::run_own(state, ui, json!({"command":"add_indicator","args":{"name":"VWAP","anchor":arg}}));
-            return;
-        }
-        "priceUp" | "priceDown" => {
-            let dir = if head == "priceUp" { "up" } else { "down" };
-            crate::control::run_own(state, ui, json!({"command":"move_pane","args":{"id":"price","direction":dir}}));
-            return;
-        }
-        "deleteDrawing" => json!({"cmd":"deleteSelected"}),
-        "clearCompares" => json!({"cmd":"clearCompares"}),
-        _ => return,
-    };
-    state.borrow_mut().s.command(&cmd);
-    settings::save(state);
+/// Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
+/// menu_run.rs), and saves, loads and shows what it changed.
+pub fn run(state: &Shared, ui: &Rc<Ui>, id: &str, key: &str) {
+    let r = state.borrow_mut().s.run_menu(id, key);
+    if let Some(page) = r["open"].as_str() {
+        return settings::open(state, ui, page);
+    }
+    if r["view"].is_object() {
+        return crate::zoom::after(state, ui, &r["view"]);
+    }
+    if r["prefs"].is_object() {
+        crate::prefs::set_file_prefs(state, &r["prefs"]);
+    }
+    if r["save"] == true {
+        settings::save(state);
+    }
+    if r["extras"] == true {
+        crate::load::active(state, ui, "extras");
+    }
     crate::grid::sync_ui(state, ui);
 }
 
@@ -99,29 +62,6 @@ pub fn legend_menu(state: &Shared, ui: &Rc<Ui>, key: &str, x: f64, y: f64) {
         glib::idle_add_local_once(move || p.unparent());
     });
     pop.popup();
-}
-
-/// Runs a legend menu's item ("<key>|<id>"): its own items, else the chart menu's (visual order, remove).
-fn run_legend(state: &Shared, ui: &Rc<Ui>, arg: &str) {
-    let Some((key, id)) = arg.split_once('|') else { return };
-    let key = if key.starts_with("ma:") { "ma" } else { key };
-    match id {
-        "paneUp" | "paneDown" => {
-            let dir = if id == "paneUp" { "up" } else { "down" };
-            crate::control::run_own(state, ui, json!({"command":"move_pane","args":{"id":key.trim_start_matches("st:"),"direction":dir}}));
-        }
-        // The one indicator's (or the averages') settings, as the Mac's popover.
-        "settings" => crate::settings::open(state, ui, key),
-        "toggleHidden" => {
-            // One setting for every chart of the grid.
-            let r = state.borrow_mut().s.command(&json!({"cmd": "setHidden", "key": key}));
-            crate::prefs::apply_all(state, &r["prefs"]);
-            crate::prefs::save(state);
-            crate::legend::refresh(state, ui);
-            ui.area.queue_draw();
-        }
-        _ => run(state, ui, id),
-    }
 }
 
 /// The chart's menu at (x, y) (the drawing area's coordinates; `lx`, `ly` the active chart's own).

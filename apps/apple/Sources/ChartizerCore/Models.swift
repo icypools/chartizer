@@ -137,28 +137,7 @@ struct Watchlist: Codable, Identifiable, Hashable {
     static func isHeader(_ s: String) -> Bool { s.hasPrefix("###") }
 }
 
-struct MovingAverage: Codable, Identifiable, Hashable {
-    /// SMMA is Wilder's smoothing (RMA).
-    enum Kind: String, Codable, CaseIterable { case sma = "SMA", ema = "EMA", wma = "WMA", hma = "HMA", vwma = "VWMA", smma = "SMMA", dema = "DEMA", tema = "TEMA" }
-    var id = UUID()
-    var kind: Kind
-    var length: Int
-    var colorHex: String
-    // Optional so settings saved before they existed still load (nil = close, no offset, 1.2 pt, solid).
-    var source: PriceSource? = nil
-    var offset: Int? = nil
-    var width: Double? = nil
-    var dashed: Bool? = nil
-
-    var label: String { "\(kind.rawValue) \(length)" + ((source ?? .close) == .close ? "" : " \(source!.rawValue)") + (offset.map { $0 == 0 ? "" : " \($0 > 0 ? "+" : "")\($0)" } ?? "") }
-}
-
 // MARK: - Drawings
-
-struct ChartPoint: Codable, Hashable {
-    var time: Date
-    var price: Double
-}
 
 enum DrawingTool: String, Codable, CaseIterable, Identifiable {
     // Default favorites first, in favorites-bar order.
@@ -198,15 +177,6 @@ enum DrawingTool: String, Codable, CaseIterable, Identifiable {
     /// The name in menus and tooltips ("Horizontal Ray"); `rawValue` is the saved one.
     var title: String { Self.table[rawValue]?["title"] as? String ?? rawValue }
     nonisolated(unsafe) private static let table = (RustCore.call("tools", [:]) as? [String: [String: Any]]) ?? [:]
-}
-
-struct Drawing: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var tool: DrawingTool
-    var a: ChartPoint
-    var b: ChartPoint
-    var c: ChartPoint? = nil      // channel width point, or stop level for positions
-    var colorHex = "#2962FF"
 }
 
 // MARK: - Symbols

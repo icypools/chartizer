@@ -150,7 +150,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     ColorChoicePublic(ds.optString("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
                 }
-                IconButton(onClick = { model.remove(null) }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
+                IconButton(onClick = { model.runMenu("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
             IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }) {
                 Icon(Icons.Filled.DeleteSweep, w("removeDrawings"), tint = MaterialTheme.colorScheme.onSurfaceVariant)

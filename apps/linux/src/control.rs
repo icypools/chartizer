@@ -319,20 +319,6 @@ pub(crate) fn run_session(state: &Shared, ui: &Rc<Ui>, mut q: Value, toast: bool
     r
 }
 
-/// One of the core's tools run for a menu item of the person's (not an agent's): applied and saved the same way,
-/// an undo step of their own (`shellUndo` keeps it out of the agent's history).
-pub(crate) fn run_own(state: &Shared, ui: &Rc<Ui>, mut q: Value) -> Value {
-    q["state"] = state_json(state);
-    q["state"]["shellUndo"] = json!(true);
-    let r = {
-        let mut st = state.borrow_mut();
-        control::run(Some(&mut st.s), &q)
-    };
-    apply(state, ui, &r["changes"]);
-    crate::undo::changed();
-    r
-}
-
 /// The chart (0-based) a zoom or price-scale command names with `chart`, when it is in the grid and isn't the active
 /// one (the active one is the window's session: `run_session`; a number outside the grid is the core's error).
 fn cell_command(state: &Shared, name: &str, args: &Value) -> Option<usize> {

@@ -11,9 +11,8 @@
 
 use crate::swift_call::{self, zone};
 use chartizer_core::futures::{self, Now};
-use chartizer_core::indicators::{MaKind, PriceSource};
 use chartizer_core::symbols::UsSession;
-use chartizer_core::{symbols as sm, Bar};
+use chartizer_core::symbols as sm;
 use serde_json::{json, Value};
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -22,19 +21,8 @@ fn guarded(f: impl FnOnce() -> i32) -> i32 {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(-1)
 }
 
-fn slice<'a, T>(p: *const T, n: usize) -> &'a [T] {
-    if p.is_null() || n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p, n) } }
-}
-
 fn text<'a>(p: *const c_char) -> &'a str {
     if p.is_null() { "" } else { unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("") }
-}
-
-fn bars_in(p: *const f64, n: usize, off: f64) -> Vec<Bar> {
-    slice(p, n * 6)
-        .chunks_exact(6)
-        .map(|c| Bar { time: c[0] + off, open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] })
-        .collect()
 }
 
 fn string_out(s: &str) -> *mut c_char {
@@ -101,43 +89,6 @@ pub extern "C" fn cz_us_session(t: f64) -> i32 {
         UsSession::Pre => 1,
         UsSession::Post => 2,
         UsSession::Overnight => 3,
-    })
-}
-
-/// PriceSource.values of `n` bars into `out` (`n` values).
-#[no_mangle]
-pub extern "C" fn cz_source_values(source: *const c_char, bars: *const f64, n: usize, off: f64, out: *mut f64) -> i32 {
-    guarded(|| {
-        let Some(src) = PriceSource::from_name(text(source)) else { return -1 };
-        if out.is_null() && n > 0 {
-            return -1;
-        }
-        let r = src.values(&bars_in(bars, n, off));
-        if n > 0 {
-            unsafe { std::slice::from_raw_parts_mut(out, n) }.copy_from_slice(&r);
-        }
-        1
-    })
-}
-
-/// MovingAverage.values: the average (`kind`, `len`) of `source` over `n` bars, moved `offset` bars, into `out`.
-#[no_mangle]
-pub extern "C" fn cz_ma_values(kind: *const c_char, source: *const c_char, len: i64, offset: i64, bars: *const f64, n: usize, off: f64, out: *mut f64) -> i32 {
-    guarded(|| {
-        let (Some(k), Some(src)) = (MaKind::from_name(text(kind)), PriceSource::from_name(text(source))) else { return -1 };
-        if out.is_null() && n > 0 {
-            return -1;
-        }
-        let b = bars_in(bars, n, off);
-        let vol: Vec<f64> = b.iter().map(|x| x.volume).collect();
-        let r = chartizer_core::chart::shifted(&k.compute(&src.values(&b), len.max(1) as usize, &vol), offset);
-        if r.len() != n {
-            return -1;
-        }
-        if n > 0 {
-            unsafe { std::slice::from_raw_parts_mut(out, n) }.copy_from_slice(&r);
-        }
-        1
     })
 }
 

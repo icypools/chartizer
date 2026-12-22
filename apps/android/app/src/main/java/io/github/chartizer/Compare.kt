@@ -72,7 +72,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
                         headlineContent = { Text(c.optString("display"), fontWeight = FontWeight.SemiBold) },
                         supportingContent = { Text(changeText(c)) },
                         trailingContent = {
-                            IconButton(onClick = { model.cmd("removeCompare", "symbol" to c.getString("symbol")); model.afterSettingsChange() }) { Icon(Icons.Filled.Close, w("remove")) }
+                            IconButton(onClick = { model.runMenu("remove:cmp:" + c.getString("symbol")) }) { Icon(Icons.Filled.Close, w("remove")) }
                         },
                     )
                 }
@@ -80,7 +80,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = { submit() }) { Text(w("add")) } },
         dismissButton = {
-            TextButton(onClick = { model.cmd("clearCompares"); model.afterSettingsChange() }) { Text(w("removeAll")) }
+            TextButton(onClick = { model.runMenu("clearCompares") }) { Text(w("removeAll")) }
         },
     )
 }

@@ -7,15 +7,15 @@ struct ChartLayout: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
     var interval: Interval
-    var chartStyle: ChartStyle
-    var studies: [Study]
-    var movingAverages: [MovingAverage]
+    var chartStyle: CoreRecord
+    var studies: [CoreRecord]
+    var movingAverages: [CoreRecord]
     var hidden: [String]
     var logScale: Bool, percentScale: Bool, inverted: Bool, autoScale: Bool, extendedHours: Bool
     /// Saved only when "Include Symbol" is on.
     var symbol: String?
     var compares: [String]?
-    /// Visual order on the price chart, back to front (Layers.swift); nil or empty: the shipped order.
+    /// Visual order on the price chart, back to front; nil or empty: the shipped order.
     var layers: [String]? = nil
     /// The Volume indicator: nil (on; layouts from before it could be removed) or false (removed).
     var volume: Bool? = nil

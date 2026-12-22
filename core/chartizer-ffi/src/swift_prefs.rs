@@ -34,8 +34,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
             Ok(json!({"light": l, "dark": d, "mode": m}))
         }
         "uiSavedWidth" => Ok(json!({"width": ui_state::saved_width(v["width"].as_u64().map(f64::from_bits)).map(f64::to_bits)})),
-        // {study: a Study as encoded text, id: its new id} → {json: the template's text}
-        "indicatorTemplate" => serde_json::from_str::<Value>(st(&v["study"])).map(|s| json!({"json": ui_state::indicator_template(&s, st(&v["id"]))})).map_err(|e| e.to_string()),
         "firstRunReport" => {
             let lists: Vec<Vec<String>> = watchlist::defaults(String::new())
                 .into_iter()

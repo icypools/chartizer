@@ -508,9 +508,7 @@ public sealed partial class MainWindow : Window
     private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (syncingHeader) return;
-        lock (chartLock) Native.cz_chart_set_type(chart, (uint)Math.Max(0, TypeBox.SelectedIndex));
-        SaveChartSettings();
-        Canvas.Invalidate();
+        if (TypeBox.SelectedIndex >= 0) RunMenu("type:" + typeNames[TypeBox.SelectedIndex]);
     }
 
     // MARK: Screenshots (debug hook CHARTIZER_SCREENSHOT)

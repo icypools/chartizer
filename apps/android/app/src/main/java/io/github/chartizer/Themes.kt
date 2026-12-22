@@ -16,7 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -76,33 +79,15 @@ private fun themeHex(c: Color): String {
     return "#%02X%02X%02X".format(b(c.red), b(c.green), b(c.blue))
 }
 
-/** A few candles and an average in a theme's colors (the Mac's ThemePreview). */
+/** A theme's small sample chart, the core's drawing. */
 @Composable
-private fun ThemePreview(theme: JSONObject?, modifier: Modifier = Modifier) {
-    val bg = themeColor(theme?.optString("background")?.ifEmpty { null } ?: "#FFFFFF")
-    val up = themeColor(theme?.optString("up")?.ifEmpty { null } ?: "#089981")
-    val down = themeColor(theme?.optString("down")?.ifEmpty { null } ?: "#F23645")
-    val line = themeColor(theme?.optString("line")?.ifEmpty { null } ?: "#2962FF")
-    androidx.compose.foundation.Canvas(modifier.height(44.dp).background(bg)) {
-        val closes = floatArrayOf(10f, 11f, 10.4f, 12f, 13f, 12.3f, 14f, 13.2f)
-        val (w, h) = size.width to size.height
-        fun y(v: Float) = h * 0.8f * (1 - (v - 8.5f) / 7f) + 4.dp.toPx()
-        val step = w / (closes.size + 1)
-        val path = androidx.compose.ui.graphics.Path()
-        closes.forEachIndexed { i, close ->
-            val open = if (i > 0) closes[i - 1] else close - 0.5f
-            val x = step * (i + 1)
-            val top = y(maxOf(open, close))
-            val bottom = y(minOf(open, close))
-            val c = if (close >= open) up else down
-            drawRect(c, androidx.compose.ui.geometry.Offset(x - 0.5.dp.toPx(), top - 3.dp.toPx()), androidx.compose.ui.geometry.Size(1.dp.toPx(), bottom - top + 6.dp.toPx()))
-            drawRect(c, androidx.compose.ui.geometry.Offset(x - step * 0.3f, top), androidx.compose.ui.geometry.Size(step * 0.6f, maxOf(bottom - top, 1.dp.toPx())))
-            val from = maxOf(i - 2, 0)
-            val avg = (from..i).map { closes[it] }.average().toFloat()
-            if (i == 0) path.moveTo(x, y(avg) + 5.dp.toPx()) else path.lineTo(x, y(avg) + 5.dp.toPx())
-        }
-        drawPath(path, line, style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
-    }
+private fun ThemePreview(id: String, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Spacer(modifier.height(44.dp).drawWithCache {
+        customThemesRevision.intValue  // an edited theme draws again
+        val r = call(JSONObject().put("fn", "themePreview").put("id", id).put("w", (size.width / density).toDouble()).put("h", (size.height / density).toDouble()))
+        val ops = r?.let { JSONObject(it).optString("ops") } ?: "[]"
+        onDrawBehind { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) } }
+    })
 }
 
 /** The theme picker at the top of the chart style settings (the Mac's ThemePicker): the appearance, then a tile for
@@ -112,8 +97,6 @@ private fun ThemePreview(theme: JSONObject?, modifier: Modifier = Modifier) {
 fun ThemePicker(model: ChartModel) {
     val p = model.prefs
     val choices = remember(p.toString(), customThemesRevision.intValue) { model.cmd("choices")?.let { JSONObject(it) } ?: JSONObject() }
-    val themes = choices.optJSONArray("themes") ?: JSONArray()
-    fun theme(id: String) = (0 until themes.length()).map { themes.getJSONObject(it) }.firstOrNull { it.optString("id") == id }
     val families = choices.optJSONArray("families")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     val modes = choices.optJSONArray("appearances") ?: JSONArray()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,6 +113,8 @@ fun ThemePicker(model: ChartModel) {
                 ) { Text(m.getString(1), maxLines = 1, softWrap = false) }
             }
         }
+        Text(tw(when (p.optString("appearance")) { "light" -> "alwaysLight"; "dark" -> "alwaysDark"; else -> "system" }),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (row in families.chunked(3)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (f in row) {
@@ -137,12 +122,12 @@ fun ThemePicker(model: ChartModel) {
                     val picked = p.optString("lightTheme") == light && p.optString("darkTheme") == dark
                     val shape = RoundedCornerShape(6.dp)
                     Column(
-                        Modifier.weight(1f).clickable(onClickLabel = "${f.optString("name")} theme") { model.setPref(JSONObject().put("lightTheme", light).put("darkTheme", dark)) },
+                        Modifier.weight(1f).clickable(onClickLabel = tw("tile", f.optString("name"))) { model.setPref(JSONObject().put("lightTheme", light).put("darkTheme", dark)) },
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(Modifier.clip(shape).border(if (picked) 2.dp else 1.dp, if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)) {
-                            ThemePreview(theme(light), Modifier.weight(1f))
-                            ThemePreview(theme(dark), Modifier.weight(1f))
+                            ThemePreview(light, Modifier.weight(1f))
+                            ThemePreview(dark, Modifier.weight(1f))
                         }
                         Text(f.optString("name"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }

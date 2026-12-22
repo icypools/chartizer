@@ -15,7 +15,6 @@ internal static partial class Native
     [LibraryImport(Lib)] internal static partial void cz_chart_free(IntPtr h);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_window([In, Out] IntPtr[] charts, ref int n, string request);
     [LibraryImport(Lib)] internal static partial void cz_chart_set_dark(IntPtr h, int dark);
-    [LibraryImport(Lib)] internal static partial void cz_chart_set_type(IntPtr h, uint index);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial void cz_chart_set_studies(IntPtr h, string shorts);
     [LibraryImport(Lib)] internal static partial void cz_chart_hover(IntPtr h, double x, double y);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr cz_chart_command(IntPtr h, string json);

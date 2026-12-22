@@ -17,25 +17,11 @@ enum Defaults {
     /// The Settings window opens on this section the first time (then on the last one shown).
     static let settingsSection = s("settingsSection")
     static let interval: Interval = Interval(rawValue: s("interval")) ?? .w1
-    /// A new chart's moving averages (none: candles and volume only).
-    static var movingAverages: [MovingAverage] { averages("movingAverages") }
-    /// The set "Moving Averages" adds to a chart, and the indicator settings' shipped set.
-    static var averageSet: [MovingAverage] { averages("averageSet") }
-    private static func averages(_ key: String) -> [MovingAverage] {
-        let raw = core[key] as? [[String: Any]] ?? []
-        return raw.compactMap { (m: [String: Any]) -> MovingAverage? in
-            guard let k = (m["kind"] as? String).flatMap(MovingAverage.Kind.init(rawValue:)), let n = m["length"] as? Int,
-                  let c = m["color"] as? String else { return nil }
-            return MovingAverage(kind: k, length: n, colorHex: c)
-        }
-    }
-    static let studies: [Study] = []
+    /// A new chart's moving averages (none: candles and volume only; "Moving Averages" adds the core's set).
+    static let movingAverages: [CoreRecord] = (core["movingAverages"] as? [[String: Any]] ?? []).compactMap(CoreRecord.init)
     /// The Volume indicator is on a new chart (an indicator like the others: it can be removed and added back).
     static let volume: Bool = core["volume"] as? Bool ?? true
-    static let chartStyle: ChartStyle = {
-        guard let o = core["chartStyle"], let d = try? JSONSerialization.data(withJSONObject: o) else { return ChartStyle() }
-        return (try? JSONDecoder().decode(ChartStyle.self, from: d)) ?? ChartStyle()
-    }()
+    static let chartStyle = CoreRecord(core["chartStyle"])!
     static let locked = b("locked"), logScale = b("logScale"), percentScale = b("percentScale"), inverted = b("inverted")
     static let autoScale = b("autoScale")
     static let extendedHours = b("extendedHours")
@@ -72,17 +58,12 @@ enum Defaults {
     static let overnightOpacity = n("overnightOpacity")
     /// The extended-hours price as a dotted line with its own tag on daily and longer charts.
     static let extPriceLine = b("extPriceLine")
-    static let chartEvents = b("chartEvents")
-    /// Visual order on the price chart (Layers.swift): empty is the shipped order.
-    static let layerOrder = list("layerOrder")
     /// Time zone of the chart's times: the symbol's exchange (crypto in UTC). See ChartTimeZone.
     static let chartTimeZone = s("chartTimeZone")
     /// Also show this device's zone under the chart's on intraday time axes.
     static let showLocalTime = b("showLocalTime")
     /// Empty bars left between the last candle and the price axis when a chart opens or goes back to the latest bar.
     static let rightMargin = i("rightMargin")
-    /// Net dollar volume: crypto venues left out by default (none: the outlier filter does the cleaning).
-    static let excludedVenues = list("excludedVenues")
     /// Watchlist share of the window width until the user drags the divider.
     static let watchlistFraction = n("watchlistFraction")
     static var favoriteIntervals: [Interval] { list("favoriteIntervals").compactMap(Interval.init(rawValue:)) }

@@ -284,24 +284,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
         if (extras) loadExtrasLater()
     }
 
-    /** An indicator picker row (menus.rs `indicator_picker`): a built-in switched on or off, or one more indicator. */
-    fun runIndicatorRow(id: String) {
-        val arg = id.substringAfter(":", "")
-        when {
-            id.startsWith("builtin:") -> {
-                val b = cmd("builtins")?.let { org.json.JSONArray(it) } ?: org.json.JSONArray()
-                val on = (0 until b.length()).any { b.getJSONObject(it).optString("id") == arg && b.getJSONObject(it).optBoolean("on") }
-                edit { commandOn(it, if (on) JSONObject().put("cmd", "removeStudy").put("id", arg) else JSONObject().put("cmd", "addStudy").put("kind", arg)) }
-                // The moving averages and the volume (built in): removing one forgets that it was hidden.
-                syncHiddenPref()
-            }
-            id.startsWith("study:") -> edit { commandOn(it, JSONObject().put("cmd", "addStudy").put("kind", arg)) }
-            else -> return
-        }
-        afterSettingsChange()
-        loadExtrasLater()
-    }
-
     /** What volume profiles and net dollar volume need beside the bars (finer bars, venue sums), fetched off the UI
      *  thread when something is missing (after adding one or changing its options), then redrawn. */
     fun loadExtrasLater() {
@@ -339,16 +321,6 @@ class ChartModel(dark: Boolean, val filesDir: File) {
 
     /** The same with the answer read. */
     fun ask(name: String, vararg kv: Pair<String, Any?>): JSONObject? = cmd(name, *kv)?.let { runCatching { JSONObject(it) }.getOrNull() }
-
-    /** One of the core's tools on this chart, as a change of the person's (`shellUndo`: not an agent's step); saved
-     *  and noted for undo unless it only reads. */
-    fun menuTool(name: String, args: JSONObject, save: Boolean = true): JSONObject? {
-        val q = JSONObject().put("command", name).put("args", args).put("state", JSONObject().put("shellUndo", true))
-        if (!lock.tryLock()) return null
-        val r = try { Core.take(Core.lib.cz_control(handle, q.toString())) } finally { lock.unlock() }
-        if (save) afterSettingsChange()
-        return r?.let { runCatching { JSONObject(it) }.getOrNull() }
-    }
 
     /** Saves chart.json and refreshes what the settings sheet and the indicator chips show. */
     fun afterSettingsChange() {
@@ -663,7 +635,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                         }
                         CoreMenuItems(items, close = { typeMenu = false }, run = { id ->
                             if (id == "style") styleSheet = true
-                            else model.types.indexOf(id.removePrefix("type:")).takeIf { it >= 0 }?.let { i -> model.edit { Core.lib.cz_chart_set_type(it, i) }; model.afterSettingsChange() }
+                            else model.runMenu(id)
                         })
                     }
                 }
@@ -700,7 +672,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                                 id == "curve" -> curve = true
                                 id == "financials" -> financials = true
                                 id == "arrange" -> arrange = true
-                                else -> model.runWindowMenu(id)?.let { layoutAsk = it.optJSONObject("ask") } ?: model.runChartMenu(id)
+                                else -> model.runWindowMenu(id)?.let { layoutAsk = it.optJSONObject("ask") } ?: model.runMenu(id)
                             }
                         }, startIn = if (popup == "layouts") "layouts" else null)
                     }
@@ -833,11 +805,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                 TextButton(onClick = { studySheet = false; settingsPage = 0 }) { Text(w("settings")) }
             }
             IndicatorPicker(model) { id ->
-                when {
-                    id == "editMAs" -> { studySheet = false; settingsPage = 1 }
-                    id == "builtin:events" -> model.setPref(JSONObject().put("chart.events", !model.prefs.optBoolean("chart.events", true)))
-                    else -> model.runIndicatorRow(id)
-                }
+                if (model.runMenu(id) != null) { studySheet = false; settingsPage = 1 }
             }
         }
     }

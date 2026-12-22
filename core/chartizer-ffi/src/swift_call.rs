@@ -10,8 +10,8 @@
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chartizer_core::futures::{self, Now};
-use chartizer_core::indicators::{MaKind, PriceSource, Study, StudyKind, StudyOutput, StudyStyle};
-use chartizer_core::{symbols as sm, vwap, Bar, Interval};
+use chartizer_core::indicators::MaKind;
+use chartizer_core::{symbols as sm, Bar, Interval};
 use chrono_tz::Tz;
 use serde_json::{json, Value};
 
@@ -30,7 +30,6 @@ fn dispatch(f: &str, v: &Value) -> R {
     match f {
         f if f.starts_with("broker") || f == "sourceLabel" => Ok(crate::swift_broker::call(f, v)),
         "fredSetKey" | "fredStatus" => Ok(crate::fred_call::call(f, v)),
-        "study" => study(v),
         "ma" => {
             let k = MaKind::from_name(st(&v["kind"])).ok_or("kind")?;
             Ok(json!({ "out": enc(&k.compute(&dec(&v["x"])?, usize_of(&v["n"])?, &dec(&v["volume"])?)) }))
@@ -122,55 +121,6 @@ pub(crate) fn dec_bars(v: &Value) -> Result<Vec<Bar>, String> {
     Ok(x.chunks_exact(6).map(|c| Bar { time: c[0], open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] }).collect())
 }
 
-// MARK: - Indicators
-
-/// `{"study":{"kind","params","color","source"?,"maType"?,"vw"?:{"anchor"?,"bands","fill"}},"bars","intraday","utc"}`.
-fn study(v: &Value) -> R {
-    let study = study_from(&v["study"])?;
-    let out = study.compute_sessions(&dec_bars(&v["bars"])?, flag(&v["intraday"]), flag(&v["utc"]));
-    Ok(output_json(&out))
-}
-
-/// A study as the Swift side describes it: `{"kind","params","color","source"?,"maType"?,"vw"?}` (also the batch
-/// call's entries, swift_fast.rs).
-pub(crate) fn study_from(s: &Value) -> Result<Study, String> {
-    let kind = StudyKind::from_name(st(&s["kind"])).ok_or_else(|| format!("kind {}", s["kind"]))?;
-    let mut study = Study::new(kind);
-    study.params = dec(&s["params"])?;
-    study.color = st(&s["color"]).to_string();
-    let source = match s["source"].as_str() {
-        Some(x) => Some(PriceSource::from_name(x).ok_or("source")?),
-        None => None,
-    };
-    let ma_type = match s["maType"].as_str() {
-        Some(x) => Some(MaKind::from_name(x).ok_or("maType")?),
-        None => None,
-    };
-    study.style = (source.is_some() || ma_type.is_some()).then(|| StudyStyle { source, ma_type, ..Default::default() });
-    study.vwap = if s["vw"].is_null() { None } else { Some(vwap::VwapOptions::from_json(&s["vw"]).map_err(|_| "vw")?) };
-    Ok(study)
-}
-
-pub(crate) fn output_json(o: &StudyOutput) -> Value {
-    json!({
-        "lines": o.lines.iter().map(|l| {
-            let mut m = json!({"name": l.name, "values": enc(&l.values), "color": l.color, "style": l.style.name(),
-                               "width": hex(l.width), "hidden": l.hidden});
-            if let Some(c) = &l.colors {
-                m["colors"] = json!(c);
-            }
-            m
-        }).collect::<Vec<_>>(),
-        "levels": enc(&o.levels),
-        "range": o.range.map(|r| json!([hex(r.0), hex(r.1)])).unwrap_or(Value::Null),
-        "fills": o.fills.iter().map(|f| json!([f.0, f.1, f.2])).collect::<Vec<_>>(),
-    })
-}
-
-// MARK: - Formulas
-
-// MARK: - Options
-
 // MARK: - Symbols
 
 /// `{"op","raw","t","tz"}`: SymbolMap's translations (`t`, `tz`: the clock and the device's zone, for futures years).
@@ -187,7 +137,6 @@ fn symbol(v: &Value) -> R {
         "cryptoProduct" => opt(sm::crypto_product(raw)),
         "isPerp" => json!(sm::is_perp(raw)),
         "unsupported" => json!(sm::unsupported(raw)),
-        "hasFinancials" => json!(sm::has_financials(raw, now()?)),
         "hasExtended" => json!(sm::has_extended_session(raw, now()?)),
         "multiplier" => hex(futures::multiplier(raw, now()?)),
         "cap" => opt(sm::cap_series(raw).map(String::from)),
@@ -209,13 +158,4 @@ mod tests {
         assert_eq!(num(&hex(0.1)).unwrap(), 0.1);
     }
 
-    #[test]
-    fn studies_and_errors() {
-        let b: Vec<Bar> = (0..50)
-            .map(|i| Bar { time: 1.7e9 + i as f64 * 86400.0, open: 10.0 + i as f64, high: 11.0 + i as f64, low: 9.0 + i as f64, close: 10.5 + i as f64, volume: 100.0 })
-            .collect();
-        let r = call(&json!({"fn": "swift.study", "study": {"kind": "RSI", "params": enc(&[14.0]), "color": "#fff"}, "bars": enc_bars(&b), "intraday": false}));
-        assert_eq!(r["lines"][0]["name"], "RSI", "{r}");
-        assert!(call(&json!({"fn": "swift.study", "study": {"kind": "nope"}}))["error"].is_string());
-    }
 }

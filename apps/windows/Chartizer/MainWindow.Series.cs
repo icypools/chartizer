@@ -6,9 +6,8 @@ using Microsoft.UI.Xaml.Input;
 
 namespace Chartizer;
 
-/// <summary>The chart's right-click menu (the core's: menus.rs `chart`) and what its items and Delete do to a line, the
-/// volume, a profile, a compare or a pane (selectSeries, removeSeries, deleteSelected, moveLayer); the visual order is
-/// prefs.json "chart.layers", as on the Mac.</summary>
+/// <summary>The chart's right-click menu (the core's: menus.rs `chart`), and what its items do here (the core's
+/// menu_run.rs runs them).</summary>
 public sealed partial class MainWindow
 {
     private void InitSeriesMenu()
@@ -31,30 +30,6 @@ public sealed partial class MainWindow
         Canvas.Invalidate();
     }
 
-    /// <summary>Removes a series (the volume and the moving averages are indicators: removed too); without a key, what
-    /// is selected, a drawing too.</summary>
-    private void Remove(string? key)
-    {
-        var r = key == null ? Cmd(new { cmd = "deleteSelected" }) : Cmd(new { cmd = "removeSeries", key });
-        if ((bool?)r?["removed"] != true) return;
-        if ((bool?)r?["prefs"] == true && Cmd(new { cmd = "prefs" })?["chart.hidden"] is JsonNode hidden)
-            SetPref(new JsonObject { ["chart.hidden"] = hidden.DeepClone() });
-        SaveChartSettings();
-        SyncHeader();
-        RefreshDrawTools();
-        Canvas.Invalidate();
-    }
-
-    private void MoveLayer(JsonObject move)
-    {
-        move["cmd"] = "moveLayer";
-        var r = Cmd(move);
-        if ((bool?)r?["ok"] != true) return;
-        var layers = r!["layers"] as JsonArray ?? new JsonArray();
-        SetFilePrefs(new JsonObject { ["chart.layers"] = layers.DeepClone() });
-        Canvas.Invalidate();
-    }
-
     /// <summary>The chart's right-click menu at p (menus.rs `chart`, from the session's "chartMenu": what's under the
     /// pointer), after Undo / Redo of your own changes.</summary>
     private MenuFlyout ChartMenu(Windows.Foundation.Point p)
@@ -63,45 +38,21 @@ public sealed partial class MainWindow
         AddUndoItems(menu);
         var items = Cmd(new { cmd = "chartMenu", x = p.X, y = p.Y })?["items"];
         if (menu.Items.Count > 0 && items is JsonArray { Count: > 0 }) menu.Items.Add(new MenuFlyoutSeparator());
-        AddCoreItems(menu.Items, items, RunChartMenu);
+        AddCoreItems(menu.Items, items, id => RunMenu(id));
         return menu;
     }
 
-    /// <summary>Runs a chart-menu item by its id ("layer:&lt;move&gt;:&lt;key&gt;", "remove:&lt;key&gt;",
-    /// "anchorVwap:&lt;time&gt;" carry their argument).</summary>
-    private void RunChartMenu(string id)
+    /// <summary>Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
+    /// menu_run.rs), and saves, loads and shows what it changed.</summary>
+    private void RunMenu(string id, string key = "")
     {
-        var i = id.IndexOf(':');
-        var (head, arg) = i < 0 ? (id, "") : (id[..i], id[(i + 1)..]);
-        switch (head)
-        {
-            case "deleteDrawing": Remove(null); break;
-            case "layer":
-                var j = arg.IndexOf(':');
-                if (j > 0) MoveLayer(new JsonObject { ["key"] = arg[(j + 1)..], ["move"] = arg[..j] });
-                break;
-            case "layerReset": MoveLayer(new JsonObject { ["reset"] = true }); break;
-            case "remove": Remove(arg); break;
-            case "resetView": AfterPointer(Cmd(new { cmd = "resetView" })); break;
-            case "anchorVwap": MenuTool("add_indicator", new JsonObject { ["name"] = "VWAP", ["anchor"] = arg }); break;
-            case "priceUp": MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = "up" }); break;
-            case "priceDown": MenuTool("move_pane", new JsonObject { ["id"] = "price", ["direction"] = "down" }); break;
-            case "clearCompares": Cmd(new { cmd = "clearCompares" }); SaveChartSettings(); RefreshCompares(); Canvas.Invalidate(); break;
-        }
-    }
-
-    /// <summary>One of the chart menu's items that the core's tools run (as an agent's would), noted as a step of
-    /// your own undo.</summary>
-    private void MenuTool(string name, JsonObject args)
-    {
-        var state = ControlState();
-        state["shellUndo"] = true; // not a step of the agent's history
-        var q = new JsonObject { ["command"] = name, ["args"] = args.DeepClone(), ["state"] = state };
-        string raw;
-        lock (chartLock) raw = Native.Control(chart, q.ToJsonString());
-        if (JsonNode.Parse(raw)?["changes"] is JsonObject ch) ApplyControlChanges(ch);
-        NoteEdit();
-        Canvas.Invalidate();
+        var r = Cmd(new { cmd = "runMenu", id, key });
+        if ((string?)r?["open"] is { } page) { OpenChartSettings(page == "ma" ? 1 : 0, page); return; }
+        if (r?["view"] is JsonObject view) { AfterPointer(view); return; }
+        if (r?["prefs"] is JsonObject prefs) SetFilePrefs((JsonObject)prefs.DeepClone());
+        if ((bool?)r?["save"] == true) SaveChartSettings();
+        if ((bool?)r?["extras"] == true) LoadExtras();
+        SyncHeader();
     }
 
     /// <summary>Debug hook: CHARTIZER_SELECT_SERIES=x,y (or a key: volume, cmp:MSFT) selects that once the chart shows;

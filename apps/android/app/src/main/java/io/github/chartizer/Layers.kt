@@ -22,12 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // What a tap selected on the chart gets a bar with its menu and Remove; the price chart's visual order can be changed
-// (Visual Order and Arrange All, front to back). The order is the core's (layers, moveLayer).
-
-/** The four moves, in the Mac's words. */
-val layerMoves = listOf("front" to w("bringToFront"), "forward" to w("bringForward"), "backward" to w("sendBackward"), "back" to w("sendToBack"))
-
-fun ChartModel.layers(): JSONObject = cmd("layers")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+// (Visual Order and Arrange All, front to back). The items are the core's (menus.rs, menu_run.rs).
 
 fun ChartModel.selectSeries(key: String?) {
     cmd("selectSeries", "key" to (key ?: JSONObject.NULL))
@@ -38,63 +33,29 @@ fun ChartModel.selectSeries(key: String?) {
 /** The name the legend gives it: "8 MAs", "VWAP Session", "Compare MSFT", "Volume", an indicator's name. */
 fun ChartModel.seriesTitle(key: String): String = cmd("seriesTitle", "key" to key)?.let { JSONObject(it).optString("title") } ?: key
 
-/** Removes it (the volume and the moving averages are indicators: removed too), or without a key what is selected (a
- *  drawing too), saving the chart and, when it was hidden, prefs.json. */
-fun ChartModel.remove(key: String?) {
-    val r = (if (key == null) ask("deleteSelected") else ask("removeSeries", "key" to key)) ?: return
-    selectedSeries = null
-    if (r.optBoolean("prefs")) setPref(JSONObject().put("chart.hidden", hiddenNow()))
-    afterSettingsChange()
-}
-
-private fun ChartModel.hiddenNow(): JSONArray =
-    commandOn(handle, JSONObject().put("cmd", "prefs"))?.optJSONArray("chart.hidden") ?: JSONArray()
-
-/** prefs.json "chart.hidden" from the chart's (after a built-in indicator was removed). */
-fun ChartModel.syncHiddenPref() = setPref(JSONObject().put("chart.hidden", hiddenNow()))
-
-/** Shows or hides what's on the chart ("ma", "volume", "st:<id>", "cmp:<symbol>"; null: the other way), saved in
- *  prefs.json "chart.hidden". */
-fun ChartModel.setShown(key: String, shown: Boolean? = null) {
-    val o = JSONObject().put("cmd", "setHidden").put("key", key)
-    if (shown != null) o.put("hidden", !shown)
-    commandOn(handle, o)?.optJSONObject("prefs")?.let { setPref(it) }
-    afterSettingsChange()
-}
-
 /** A legend line's menu (menus.rs `legend`). */
 fun ChartModel.legendMenu(key: String): JSONArray =
-    cmd("legendMenu", "key" to key)?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
-
-/** A move ("front", "forward", "backward", "back"), or Reset order; saved in prefs.json chart.layers. */
-fun ChartModel.moveLayer(key: String?, move: String?) {
-    val o = if (key == null) JSONObject().put("cmd", "moveLayer").put("reset", true) else JSONObject().put("cmd", "moveLayer").put("key", key).put("move", move)
-    val r = commandOn(handle, o) ?: return
-    if (r.optBoolean("ok")) setPref(JSONObject().put("chart.layers", r.optJSONArray("layers") ?: JSONArray()))
-}
+    ask("legendMenu", "key" to key)?.optJSONArray("items") ?: JSONArray()
 
 /** The chart's menu (menus.rs `chart`) at the crosshair. Arrange All is a sheet of its own here (ArrangeAllSheet):
  *  its submenu becomes an item that opens it. */
 fun ChartModel.chartMenu(): JSONArray {
-    val items = cmd("chartMenu")?.let { runCatching { JSONObject(it).optJSONArray("items") }.getOrNull() } ?: JSONArray()
+    val items = ask("chartMenu")?.optJSONArray("items") ?: JSONArray()
     for (i in 0 until items.length()) items.getJSONObject(i).takeIf { it.optString("id") == "arrange" }?.apply { remove("items"); put("icon", "layers") }
     return items
 }
 
-/** Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument). */
-fun ChartModel.runChartMenu(id: String) {
-    val head = id.substringBefore(':')
-    val arg = id.substringAfter(':', "")
-    when (head) {
-        "deleteDrawing" -> remove(null)
-        "layer" -> moveLayer(arg.substringAfter(':'), arg.substringBefore(':'))
-        "layerReset" -> moveLayer(null, null)
-        "remove" -> remove(arg)
-        "resetView" -> afterPointer(ask("resetView"))
-        "anchorVwap" -> menuTool("add_indicator", JSONObject().put("name", "VWAP").put("anchor", arg))
-        "priceUp", "priceDown" -> menuTool("move_pane", JSONObject().put("id", "price").put("direction", if (head == "priceUp") "up" else "down"))
-        "clearCompares" -> { cmd("clearCompares"); afterSettingsChange() }
-    }
+/** Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
+ *  menu_run.rs), and saves, loads and shows what it changed. The answer: the settings to open ("ma", "st:<id>"). */
+fun ChartModel.runMenu(id: String, key: String = ""): String? {
+    val r = ask("runMenu", "id" to id, "key" to key) ?: return null
+    if (!r.isNull("open")) return r.optString("open")
+    r.optJSONObject("view")?.let { afterPointer(it); return null }
+    r.optJSONObject("prefs")?.let { setPref(it) }
+    selectedSeries = ask("selection")?.let { if (it.isNull("series")) null else it.optString("series") }
+    afterSettingsChange()
+    if (r.optBoolean("extras")) loadExtrasLater()
+    return null
 }
 
 /** The selection's bar over the chart: its name, its legend menu (menus.rs `legend`: Settings…, Hide, Visual Order,
@@ -107,7 +68,7 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
     Surface(modifier, shape = MaterialTheme.shapes.extraLarge, tonalElevation = 4.dp, shadowElevation = 3.dp) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.widthIn(max = 160.dp))
-            TextButton(onClick = { model.remove(key) }) {
+            TextButton(onClick = { model.runMenu("remove:$key") }) {
                 Icon(Icons.Filled.Delete, null)
                 Spacer(Modifier.width(4.dp))
                 Text(w("remove"))
@@ -116,22 +77,11 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
                 IconButton(onClick = { more = true }) { Icon(Icons.Filled.MoreVert, w("more")) }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                     val items = remember(key, model.version, more) { model.legendMenu(key) }
-                    CoreMenuItems(items, close = { more = false }, run = { id -> model.runLegendMenu(key, id, onSettings) })
+                    CoreMenuItems(items, close = { more = false }, run = { id -> model.runMenu(id, key)?.let(onSettings) })
                 }
             }
             IconButton(onClick = { model.selectSeries(null) }) { Icon(Icons.Filled.Close, w("deselect")) }
         }
-    }
-}
-
-/** Runs a legend menu's item for `key`: its own items, else the chart menu's (visual order, remove). */
-fun ChartModel.runLegendMenu(key: String, id: String, onSettings: (String) -> Unit) {
-    val k = if (key.startsWith("ma:")) "ma" else key
-    when (id) {
-        "paneUp", "paneDown" -> menuTool("move_pane", JSONObject().put("id", k.removePrefix("st:")).put("direction", if (id == "paneUp") "up" else "down"))
-        "settings" -> onSettings(k)
-        "toggleHidden" -> setShown(k)
-        else -> runChartMenu(id)
     }
 }
 
@@ -142,29 +92,29 @@ private fun moveIcon(mv: String) = when (mv) {
     else -> Icons.Filled.FlipToBack
 }
 
-/** "Arrange All (Front to Back)": everything on the price chart with its moves; the selected item is marked. */
+/** The chart menu's "Arrange All (Front to Back)" as a dialog: everything on the price chart with its moves. */
 @Composable
 fun ArrangeAllSheet(model: ChartModel, onDismiss: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
-    val l = remember(tick, model.version) { model.layers() }
-    val items = l.optJSONArray("items") ?: JSONArray()
-    val marked = model.selectedSeries?.let { if (it.startsWith("ma:")) "ma" else it }
+    val rows = remember(tick, model.version) {
+        model.ask("chartMenu")?.optJSONArray("items").objects().firstOrNull { it.optString("id") == "arrange" }?.optJSONArray("items").objects()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text(w("done")) } },
-        dismissButton = { if (l.optBoolean("custom")) TextButton(onClick = { model.moveLayer(null, null); tick++ }) { Text(w("resetOrder")) } },
+        dismissButton = {
+            rows.firstOrNull { it.optString("id") == "layerReset" }?.let { r ->
+                TextButton(onClick = { model.runMenu("layerReset"); tick++ }) { Text(r.optString("label")) }
+            }
+        },
         title = { Text(w("arrangeAll")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                for (i in 0 until items.length()) {
-                    val it = items.getJSONObject(i)
-                    val key = it.optString("key")
-                    val moves = it.optJSONObject("moves") ?: JSONObject()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text((if (key == marked) "✓ " else "") + it.optString("title"), Modifier.weight(1f), maxLines = 1)
-                        for ((mv, name) in layerMoves) {
-                            IconButton(enabled = moves.optBoolean(mv), onClick = { model.moveLayer(key, mv); tick++ }) { Icon(moveIcon(mv), name) }
-                        }
+                for (r in rows.filter { it.has("items") }) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.optString("label"), Modifier.weight(1f), maxLines = 1)
+                    for (m in r.optJSONArray("items").objects()) {
+                        val id = m.optString("id")
+                        IconButton(enabled = m.optBoolean("enabled"), onClick = { model.runMenu(id); tick++ }) { Icon(moveIcon(id.split(":")[1]), m.optString("label")) }
                     }
                 }
             }

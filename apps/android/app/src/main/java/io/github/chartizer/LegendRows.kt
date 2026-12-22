@@ -38,9 +38,6 @@ private fun ChartModel.setLegendFold(on: Boolean) {
     legendFolded = on
 }
 
-/** A JSON list's objects. */
-fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
-
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
 fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.sun.jna.Pointer, f: FloatArray, density: Float) {
@@ -134,11 +131,11 @@ private fun LegendRow(model: ChartModel, r: JSONObject, modifier: Modifier, onSe
             }, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).alpha(if (hidden) 0.4f else 1f))
             // What is hidden says so, and the eye brings it back.
             if (hidden) Icon(Icons.Filled.VisibilityOff, r.optJSONArray("buttons").objects().firstOrNull()?.optString("tip"),
-                Modifier.padding(start = 6.dp).size(16.dp).clickable { model.runLegendMenu(key, "toggleHidden", onSettings) }, tint = quiet)
+                Modifier.padding(start = 6.dp).size(16.dp).clickable { model.runMenu("toggleHidden", key) }, tint = quiet)
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             val items = remember(key, model.version, menu) { model.legendMenu(key) }
-            CoreMenuItems(items, close = { menu = false }, run = { id -> model.runLegendMenu(key, id, onSettings) })
+            CoreMenuItems(items, close = { menu = false }, run = { id -> model.runMenu(id, key)?.let(onSettings) })
         }
     }
 }

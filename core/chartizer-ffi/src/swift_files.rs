@@ -17,7 +17,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 const FNS: &[&str] = &[
     "wlLoad", "wlSave", "wlDefaults", "wlApply", "syncMerge", "syncFiles",
     "window", "gridNormalized", "gridMoved", 
-    "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
+    "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themePreview", "themeReset", "themeUi", "themeColors",
     "flags", "flagEdit", "tfEdit", "tfView",
     "userFilesNow", "userFilesPutBack", "userFileRead", "userFileRestore", "userFileSave", "userFileNotices", "userFileWait", "userFilesAside", "userFilesAsideRemove",
 ];
@@ -167,6 +167,7 @@ fn run(f: &str, v: &Value) -> R {
             let unknown = apply_colors(&mut t, &pairs);
             Ok(json!({"theme": t.to_string(), "unknown": unknown}))
         }
+        "themePreview" => Ok(crate::theme_preview(serde_json::from_value(parsed(&v["theme"])?).ok(), v)),
         "themeColors" => Ok(json!({"colors": theme_colors(&parsed(&v["theme"])?)})),
         // "Reset Colors…": both variants back to the family the theme was made from (Paper when unknown).
         "themeReset" => {

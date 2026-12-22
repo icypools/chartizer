@@ -99,32 +99,14 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
             let shown = adw::SwitchRow::builder().use_markup(false).title(w("shown")).active(b["hidden"] != true).build();
             {
                 let (state, ui, key) = (state.clone(), ui.clone(), key.clone());
-                shown.connect_active_notify(move |r| {
-                    {
-                        let mut st = state.borrow_mut();
-                        st.s.prefs.set_hidden(&key, !r.is_active());
-                        st.s.recompute();
-                    }
-                    crate::prefs::save(&state);
-                    ui.area.queue_draw();
-                });
+                shown.connect_active_notify(move |_| crate::series::run(&state, &ui, "toggleHidden", &key));
             }
             g.add(&shown);
             {
                 let only = only.clone();
                 let (state, ui, key, page2, groups2) = (state.clone(), ui.clone(), key.clone(), page.clone(), groups.clone());
                 remove.connect_clicked(move |_| {
-                    let prefs = {
-                        let mut st = state.borrow_mut();
-                        let hidden = st.s.prefs.hidden.clone();
-                        st.s.set_builtin(&key, false, None);
-                        hidden != st.s.prefs.hidden
-                    };
-                    if prefs {
-                        crate::prefs::save(&state);
-                    }
-                    save(&state);
-                    crate::grid::sync_ui(&state, &ui);
+                    crate::series::run(&state, &ui, &format!("remove:{key}"), "");
                     let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
                     glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));
                 });
@@ -207,7 +189,7 @@ fn fill_studies_into(state: &Shared, ui: &Rc<Ui>, page: &adw::PreferencesPage, g
                 let only = only.clone();
                 let (state, ui, id, page2, groups2) = (state.clone(), ui.clone(), id.clone(), page.clone(), groups.clone());
                 remove.connect_clicked(move |_| {
-                    cmd(&state, &ui, json!({"cmd":"removeStudy","id":id}));
+                    crate::series::run(&state, &ui, &format!("remove:st:{id}"), "");
                     {
                         let (state, ui, page, groups, only) = (state.clone(), ui.clone(), page2.clone(), groups2.clone(), only.clone());
                         glib::idle_add_local_once(move || fill_studies_into(&state, &ui, &page, &groups, only.as_deref()));

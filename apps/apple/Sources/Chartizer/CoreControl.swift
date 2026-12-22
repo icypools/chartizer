@@ -142,7 +142,7 @@ enum CoreControl {
             if let m = (t["appearance"] as? String).flatMap(AppearanceMode.init(rawValue:)), m != s.appearance { s.appearance = m }
             if let l = t["light"] as? String, l != s.lightTheme { s.lightTheme = l }
             if let d = t["dark"] as? String, d != s.darkTheme { s.darkTheme = d }
-            if t["resetColors"] as? Bool == true { s.resetColorsToTheme() }
+            if t["resetColors"] as? Bool == true { s.edit(["cmd": "resetColors"]) }
         }
         if let text = changes["watchlists"] as? String, let l = LocalWatchlists.decode(Data(text.utf8)) {
             let before: [Watchlist] = s.watchlists
@@ -241,10 +241,7 @@ enum CoreControl {
 
     /// The chart's volume profile studies and bars, for get_volume_profile (the core fetches the finer bars).
     @MainActor static func profileState(_ s: Store) -> [String: Any] {
-        let studies: [[String: Any]] = s.studies.map { (st: Study) -> [String: Any] in
-            ["id": st.id.uuidString, "kind": st.kind.rawValue, "params": st.params, "period": st.period ?? NSNull()]
-        }
-        return ["studies": studies, "bars": RustCore.enc(s.bars), "symbol": s.barsSymbol ?? "", "interval": s.interval.rawValue]
+        return ["studies": (try? JSONSerialization.jsonObject(with: Data(CoreChart.json(s.studies).utf8))) ?? [Any](), "bars": RustCore.enc(s.bars), "symbol": s.barsSymbol ?? "", "interval": s.interval.rawValue]
     }
 
     /// Runs one of `runByCore` (blocking on the network, so off the main thread).

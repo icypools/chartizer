@@ -11,7 +11,6 @@ interface CoreLib : Library {
     fun cz_chart_new(dark: Int): Pointer
     fun cz_window(charts: Array<Pointer?>, n: com.sun.jna.ptr.IntByReference, request: String): Pointer?
     fun cz_chart_set_dark(h: Pointer, dark: Int)
-    fun cz_chart_set_type(h: Pointer, index: Int)
     fun cz_chart_set_studies(h: Pointer, shorts: String)
     fun cz_chart_hover(h: Pointer, x: Double, y: Double)
     fun cz_chart_symbol(h: Pointer): Pointer?

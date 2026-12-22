@@ -242,13 +242,8 @@ pub fn build(state: &Shared, ui: &Rc<Ui>) -> Tools {
         })
     };
     {
-        let (state, ui, refresh) = (state.clone(), ui.clone(), refresh.clone());
-        delete.connect_clicked(move |_| {
-            state.borrow_mut().s.command(&json!({"cmd":"deleteSelected"}));
-            settings::save(&state);
-            refresh();
-            ui.area.queue_draw();
-        });
+        let (state, ui) = (state.clone(), ui.clone());
+        delete.connect_clicked(move |_| crate::series::run(&state, &ui, "deleteDrawing", ""));
     }
     {
         let (state, ui, refresh) = (state.clone(), ui.clone(), refresh.clone());

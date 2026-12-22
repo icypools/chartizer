@@ -9,20 +9,13 @@ extension Color {
     }
 }
 
-// Every color comes from the chart theme (Theme.swift): chrome from its tokens, data colors through `tc`, which maps
-// Paper's palette to the theme's and leaves the user's own colors alone.
+// Every color comes from the chart theme: the chrome's from its tokens, a row's from the core's answer.
 private var T: ChartTheme { ThemeState.shared.current }
-private func tc(_ hex: String) -> Color { T.color(hex) }
-/// Legend change text (+1.2% / −0.8%).
-private var upColor: Color { Color(hex: T.changeUp) }
-private var downColor: Color { tc(T.changeDown) }
 private var paper: Color { T.bg }
-let compareColors = [Palette.orange, Palette.violet, Palette.cyan, Palette.rose, Palette.aqua, Palette.brown]
 
 struct CompareSeries: Equatable {
     let symbol: String
     let bars: [Bar]
-    let colorHex: String
     static func == (a: Self, b: Self) -> Bool {
         a.symbol == b.symbol && a.bars.count == b.bars.count && a.bars.last?.close == b.bars.last?.close
     }
@@ -64,33 +57,28 @@ struct ChartView: View {
     var symbol: String = ""
     let bars: [Bar]
     let interval: Interval
-    let averages: [MovingAverage]
+    let averages: [CoreRecord]
     /// The Volume indicator is on (removed, the price takes its band).
     var volume: Bool = true
     var events: [ChartEvent] = []
     var compares: [CompareSeries] = []
     var options = ChartOptions()
-    var drawings: [Drawing] = []
+    var drawings: [CoreRecord] = []
     var activeTool: DrawingTool?
-    var onAddDrawing: (Drawing) -> Void = { _ in }
-    var onUpdateDrawing: (Drawing) -> Void = { _ in }
-    var onDeleteDrawing: (UUID) -> Void = { _ in }
+    /// A drawing the pointer placed or changed.
+    var onDrawing: (CoreRecord) -> Void = { _ in }
     var onToolFinished: () -> Void = {}
     var onSetAutoScale: (Bool) -> Void = { _ in }
     /// Hidden legend items: "ma" (all averages), "ma:<id>", "volume", "cmp:<symbol>".
     var hidden: Set<String> = []
-    var onToggleHidden: (String) -> Void = { _ in }
-    var onRemoveCompare: (String) -> Void = { _ in }
-    var onRemoveAllCompares: () -> Void = {}
-    var studies: [Study] = []
-    /// Visual order on the price chart, back to front (Layers.swift); empty: the shipped order.
+    var studies: [CoreRecord] = []
+    /// Visual order on the price chart, back to front; empty: the shipped order.
     var layers: [String] = []
     var style = Defaults.chartStyle
-    var onRemoveStudy: (UUID) -> Void = { _ in }
     /// Pane order and heights can be changed (only on the live chart of a grid).
     var paneEditable = true
     /// An indicator pane got another height or price stretch (nil: fitted).
-    var onPane: (UUID, Double?, Double?) -> Void = { _, _, _ in }
+    var onPane: (String, Double?, Double?) -> Void = { _, _, _ in }
     /// Chart grid sync (Grid.swift): another chart's crosshair time, and the visible time range.
     var syncTime: Date? = nil
     var onHoverTime: ((Date?) -> Void)? = nil
@@ -109,7 +97,7 @@ struct ChartView: View {
     var quote: Quote? = nil
     /// Bumped when the session moved, or took newly loaded finer bars or venue sums: the chart draws again.
     @StateVar private var redraw = 0
-    @StateVar private var studySettings: UUID?
+    @StateVar private var studySettings: String?
     @Environment(Store.self) private var store
 
     @StateVar private var hover: CGPoint?
@@ -194,7 +182,7 @@ struct ChartView: View {
                 if paneEditable, case let sel = core.command(["cmd": "selection"]), let k = sel["series"] as? String {
                     HStack(spacing: 10) {
                         Text(sel["title"] as? String ?? "").font(.callout.weight(.medium)).lineLimit(1)
-                        Button(role: .destructive) { select(nil); removeSeries(k) } label: {
+                        Button(role: .destructive) { runMenu("remove:\(k)") } label: {
                             Label(W("remove"), systemImage: "trash")
                         }
                         Button { select(nil) } label: { Image(systemName: "xmark") }.accessibilityLabel(W("deselect"))
@@ -252,7 +240,7 @@ struct ChartView: View {
             .focused($chartFocused)
             .focusEffectDisabled()
             #if os(macOS)
-            .onDeleteCommand { deleteSelection() }
+            .onDeleteCommand { runMenu("deleteDrawing") }
             #endif
             .onKeyPress(.escape) {
                 eventPopover = nil
@@ -357,11 +345,9 @@ struct ChartView: View {
         let r = core.command(command)
         if r["closeCard"] as? Bool == true { eventPopover = nil }
         if let spot = r["event"] as? [String: Any] { eventPopover = EventPop(spot: spot) }
-        if let v = r["drawing"] as? [String: Any], let d = (try? JSONSerialization.data(withJSONObject: v)).flatMap({ try? JSONDecoder().decode(Drawing.self, from: $0) }) {
-            if r["placed"] as? Bool == true { onAddDrawing(d) } else { onUpdateDrawing(d) }
-        }
+        if let d = CoreRecord(r["drawing"]) { onDrawing(d) }
         if r["placed"] as? Bool == true { onToolFinished() }
-        if let p = r["pane"] as? [String: Any], let id = (p["id"] as? String).flatMap(UUID.init(uuidString:)) {
+        if let p = r["pane"] as? [String: Any], let id = p["id"] as? String {
             onPane(id, p["height"] as? Double, p["scale"] as? Double)
         }
         takeAuto(r["auto"])
@@ -425,28 +411,6 @@ struct ChartView: View {
         ref.cursor = kind
         if let kind { (kind == "resize" ? NSCursor.resizeUpDown : NSCursor.pointingHand).push() }
         #endif
-    }
-
-    /// Closes the indicator's settings if they're open and ends any edit, then removes it.
-    private func removeStudySafely(_ id: UUID) {
-        if studySettings == id { studySettings = nil }
-        removeAfterEditing { onRemoveStudy(id) }
-    }
-
-    /// Delete / Backspace: the selected drawing, or the selected indicator, moving average or compare.
-    private func deleteSelection() {
-        let sel = core.command(["cmd": "selection"])
-        if let d = (sel["drawing"] as? String).flatMap(UUID.init(uuidString:)) { onDeleteDrawing(d); redraw += 1; return }
-        guard paneEditable, let k = sel["series"] as? String else { return }
-        select(nil)
-        removeSeries(k)
-    }
-
-    private func removeSeries(_ k: String) {
-        if k.hasPrefix("st:"), let id = UUID(uuidString: String(k.dropFirst(3))) { removeStudySafely(id) }
-        else if k.hasPrefix("ma:"), let id = UUID(uuidString: String(k.dropFirst(3))) { store.movingAverages.removeAll { $0.id == id } }
-        else if k.hasPrefix("cmp:") { onRemoveCompare(String(k.dropFirst(4))) }
-        else if k == "volume" || k == "ma" { if k == "ma" { showMASettings = false }; removeAfterEditing { store.removeBuiltin(k) } }
     }
 
     /// Hands the session what changed (it recomputes what is drawn, hit and named); timed into the frame bench.
@@ -529,21 +493,20 @@ struct ChartView: View {
     }
 
     /// An indicator's legend row (inside the main legend, or at the top of its pane), with its settings popover.
-    @ViewBuilder private func studyLegendRow(_ row: [String: Any]) -> some View {
-        if let st = studies.first(where: { "st:\($0.id)" == row["key"] as? String }) {
-            legendRow(row)
-                .popover(isPresented: Binding(get: { studySettings == st.id }, set: { if !$0 { studySettings = nil } }), arrowEdge: .bottom) {
-                    #if os(iOS)
-                    NavigationStack {
-                        StudySettings(id: st.id).environment(store)
-                            .navigationTitle(st.kind.rawValue).navigationBarTitleDisplayMode(.inline)
-                            .toolbar { Button(W("done")) { studySettings = nil } }
-                    }
-                    #else
-                    StudySettings(id: st.id).environment(store)
-                    #endif
+    private func studyLegendRow(_ row: [String: Any]) -> some View {
+        let id = String((row["key"] as? String ?? "").dropFirst(3))
+        return legendRow(row)
+            .popover(isPresented: Binding(get: { studySettings == id }, set: { if !$0 { studySettings = nil } }), arrowEdge: .bottom) {
+                #if os(iOS)
+                NavigationStack {
+                    StudySettings(id: id).environment(store)
+                        .navigationTitle(studies.first { $0.id == id }?.kind ?? "").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button(W("done")) { studySettings = nil } }
                 }
-        }
+                #else
+                StudySettings(id: id).environment(store)
+                #endif
+            }
     }
 
     /// Each indicator pane's row, at the top of its pane.
@@ -583,8 +546,8 @@ struct ChartView: View {
                 case "grid": content = AnyView(GridPanel(windowID: store.liveWindow))
                 case "ma": content = AnyView(ScrollView { MovingAverageEditor() }.frame(height: 620))
                 default:
-                    if let st = studies.first(where: { $0.kind.short.lowercased() == p.lowercased() }) {
-                        content = AnyView(StudySettings(id: st.id))
+                    if let id = studyNamed(p) {
+                        content = AnyView(StudySettings(id: id))
                     } else {
                         content = AnyView(Text("No \(p)"))
                     }
@@ -593,7 +556,7 @@ struct ChartView: View {
                 w.title = "Settings preview"; w.isReleasedWhenClosed = false; w.orderFront(nil)
                 debugPreviewWindows.append(w)
                 #else
-                if p == "ma" { showMASettings = true } else { studySettings = studies.first { $0.kind.short.lowercased() == p.lowercased() }?.id }
+                if p == "ma" { showMASettings = true } else { studySettings = studyNamed(p) }
                 #endif
             }
         }
@@ -603,6 +566,11 @@ struct ChartView: View {
         }
         debugSelectHooks()
         recompute(); installScrollMonitor(); watchMenus()
+    }
+
+    /// The chart's first indicator with this short name (RSI, MACD…).
+    private func studyNamed(_ short: String) -> String? {
+        (core.command(any: ["cmd": "studies"]) as? [[String: Any]])?.first { $0.text("short").lowercased() == short.lowercased() }?.text("id")
     }
 
     /// Debug hooks for captures without clicks, 5 s after the chart appears (it has its data then):
@@ -713,7 +681,7 @@ struct ChartView: View {
     private func runs(_ v: Any?) -> some View {
         ForEach(Array((v as? [[Any]] ?? []).enumerated()), id: \.offset) { _, r in
             Text(r.first as? String ?? "")
-                .foregroundStyle((r.count > 1 ? r[1] as? String : nil).map { AnyShapeStyle(tc($0)) }
+                .foregroundStyle((r.count > 1 ? r[1] as? String : nil).map { AnyShapeStyle(Color(hex: $0)) }
                     ?? (r.last as? Bool == true ? AnyShapeStyle(.secondary) : AnyShapeStyle(T.textColor)))
         }
     }
@@ -762,8 +730,7 @@ struct ChartView: View {
     private func averagesLegendRow(_ r: [String: Any]) -> some View {
         legendRow(r)
             .popover(isPresented: $showMASettings, arrowEdge: .bottom) {
-                let editor = MovingAverageEditor(isHidden: { hidden.contains("ma:\($0)") }, toggleHidden: { onToggleHidden("ma:\($0)") })
-                    .environment(store)
+                let editor = MovingAverageEditor().environment(store)
                 #if os(iOS)
                 NavigationStack {
                     editor.navigationTitle(W("movingAverages")).navigationBarTitleDisplayMode(.inline)
@@ -782,11 +749,11 @@ struct ChartView: View {
         let buttons = Self.rows(r["buttons"]), dot = r["dot"] as? String
         return HStack(spacing: 6) {
             HStack(spacing: 6) {
-                if let dot { Circle().fill(tc(dot)).frame(width: 8, height: 8) }
+                if let dot { Circle().fill(Color(hex: dot)).frame(width: 8, height: 8) }
                 Text(r["title"] as? String ?? "").fontWeight(dot == nil ? .regular : .medium)
                     .foregroundStyle(dot == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(T.textColor))
                 ForEach(Array(Self.rows(r["values"]).enumerated()), id: \.offset) { _, x in
-                    Text(x["text"] as? String ?? "").foregroundColor((x["color"] as? String).map { tc($0) } ?? T.textColor)
+                    Text(x["text"] as? String ?? "").foregroundColor((x["color"] as? String).map { Color(hex: $0) } ?? T.textColor)
                         .opacity(x["dim"] as? Bool == true ? 0.35 : 1)
                         .help(x["name"] as? String ?? "")
                 }
@@ -797,7 +764,7 @@ struct ChartView: View {
                 HStack(spacing: 4) {
                     ForEach(Array(buttons.enumerated()), id: \.offset) { _, b in
                         let tip = b["tip"] as? String ?? ""
-                        Button { runLegendMenu(key, b["id"] as? String ?? "") } label: { Image(systemName: Self.legendIcon(b["icon"] as? String)) }
+                        Button { runMenu(b["id"] as? String ?? "", key) } label: { Image(systemName: Self.legendIcon(b["icon"] as? String)) }
                             .help(tip).accessibilityLabel(tip)
                     }
                 }
@@ -821,7 +788,7 @@ struct ChartView: View {
         #endif
         #if os(iOS)
         // No hover on the phone: a tap on a legend line opens its settings.
-        .highPriorityGesture(TapGesture().onEnded { runLegendMenu(key, "settings") },
+        .highPriorityGesture(TapGesture().onEnded { runMenu("settings", key) },
                              including: buttons.contains { $0["id"] as? String == "settings" } ? .all : .subviews)
         #endif
     }
@@ -847,19 +814,7 @@ struct ChartView: View {
 
     /// A legend line's right-click (long-press) menu (menus.rs `legend`).
     private func legendMenu(_ key: String) -> [MenuEntry] {
-        CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key, "editable": paneEditable])) { runLegendMenu(key, $0) }
-    }
-
-    /// Runs a legend menu's item, or a row's button, by its id.
-    private func runLegendMenu(_ key: String, _ id: String) {
-        let st = studies.first { "st:\($0.id)" == key }
-        switch id {
-        case "paneUp", "paneDown":
-            if let st { withAnimation(.easeInOut(duration: 0.2)) { store.movePane(st.id, by: id == "paneUp" ? -1 : 1) } }
-        case "settings": if let st { studySettings = st.id } else { showMASettings = true }
-        case "toggleHidden": onToggleHidden(key.hasPrefix("ma:") ? "ma" : key)
-        default: runChartMenu(id)
-        }
+        CoreMenuItems.entries(menuItems(["cmd": "legendMenu", "key": key, "editable": paneEditable])) { runMenu($0, key) }
     }
 
     /// The chart's right-click menu (menus.rs `chart`, from the session: what's under the pointer), built when it
@@ -868,27 +823,25 @@ struct ChartView: View {
         if let k = legendHover { let lm = legendMenu(k); if !lm.isEmpty { return lm } }
         var req: [String: Any] = ["cmd": "chartMenu", "editable": paneEditable]
         if let h = hover { req["x"] = Double(h.x); req["y"] = Double(h.y) }
-        return CoreMenuItems.entries(menuItems(req)) { runChartMenu($0) }
+        return CoreMenuItems.entries(menuItems(req)) { runMenu($0) }
     }
 
-    /// Runs a chart-menu item by its id ("layer:<move>:<key>", "remove:<key>", "anchorVwap:<time>" carry their argument).
-    private func runChartMenu(_ id: String) {
-        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
-        let arg = parts.count > 1 ? parts[1] : ""
-        switch parts[0] {
-        case "deleteDrawing": deleteSelection()
-        case "layer":
-            let mk = arg.split(separator: ":", maxSplits: 1).map(String.init)
-            if mk.count == 2, let mv = LayerMove(rawValue: mk[0]) { store.moveLayer(mk[1], mv) }
-        case "layerReset": store.layerOrder = []
-        case "remove": removeSeries(arg)
-        case "resetView": gesture(["cmd": "resetView"])
-        case "anchorVwap": if let t = Double(arg) { store.addAnchoredVWAP(at: Date(timeIntervalSince1970: t)) }
-        case "priceUp": withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: -1) }
-        case "priceDown": withAnimation(.easeInOut(duration: 0.2)) { store.movePane(nil, by: 1) }
-        case "clearCompares": onRemoveAllCompares()
-        default: break
+    /// Runs an item of the chart's menu, a legend line's (`key`, its buttons too) or Delete by its id, on this chart's
+    /// session. What it removes may have a field being edited, or its settings open: those end first.
+    private func runMenu(_ id: String, _ key: String = "") {
+        guard paneEditable else { return }
+        if id == "resetView" { return gesture(["cmd": "resetView"]) }
+        let removes = id.hasPrefix("remove:") || id == "deleteDrawing"
+        let run = {
+            core.mirror(coreInput)
+            let r = withAnimation(id.hasPrefix("pane") || id.hasPrefix("price") ? .easeInOut(duration: 0.2) : nil) { store.runMenu(id, key, on: core) }
+            if let page = r["open"] as? String { if page == "ma" { showMASettings = true } else { studySettings = String(page.dropFirst(3)) } }
+            redraw += 1
         }
+        guard removes else { return run() }
+        if id == "remove:ma" { showMASettings = false }
+        if id == "remove:st:\(studySettings ?? "")" { studySettings = nil }
+        removeAfterEditing(run)
     }
 
     /// Mac: notes when a menu opens and closes (see ChartRef.menuOpen).

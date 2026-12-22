@@ -231,7 +231,7 @@ public sealed partial class MainWindow
                     };
                     ToolTipService.SetToolTip(button, tip);
                     AutomationProperties.SetName(button, $"{tip} {title}");
-                    button.Click += (_, _) => window.RunLegendMenu(Key, id);
+                    button.Click += (_, _) => window.RunMenu(id, Key);
                     buttons.Children.Add(button);
                 }
             }
@@ -246,30 +246,11 @@ public sealed partial class MainWindow
 
     private void LegendFold_Click(object sender, RoutedEventArgs e) => SetLegendFolded(!LegendFolded);
 
-    /// <summary>A legend line's menu (menus.rs `legend`): its own items here, the rest as the chart menu's.</summary>
+    /// <summary>A legend line's menu (menus.rs `legend`).</summary>
     private MenuFlyout LegendMenu(string key)
     {
         var items = Cmd(new { cmd = "legendMenu", key })?["items"];
-        return CoreMenu(items, id => RunLegendMenu(key, id));
-    }
-
-    /// <summary>Runs a legend menu's item, or a line's button, by its id.</summary>
-    private void RunLegendMenu(string key, string id)
-    {
-        var k = key.StartsWith("ma:") ? "ma" : key;
-        switch (id)
-        {
-            case "paneUp": MenuTool("move_pane", new JsonObject { ["id"] = k[3..], ["direction"] = "up" }); break;
-            case "paneDown": MenuTool("move_pane", new JsonObject { ["id"] = k[3..], ["direction"] = "down" }); break;
-            // The one indicator's (or the averages') settings, as the Mac's popover.
-            case "settings": OpenChartSettings(k == "ma" ? 1 : 0, k); break;
-            case "toggleHidden":
-                if (Cmd(new { cmd = "setHidden", key = k })?["prefs"] is JsonObject prefs) SetPref((JsonObject)prefs.DeepClone());
-                ShowLegend();
-                Canvas.Invalidate();
-                break;
-            default: RunChartMenu(id); break;
-        }
+        return CoreMenu(items, id => RunMenu(id, key));
     }
 
     /// <summary>The zone's short name under the price axis ("ET"; your own zone under it when the axis shows both).</summary>

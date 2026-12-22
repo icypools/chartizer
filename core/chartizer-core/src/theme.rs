@@ -619,6 +619,11 @@ pub fn ui_words() -> Value {
 
 const THEME_WORDS: &[(&str, &str)] = &[
     ("back", "Themes"),
+    ("tile", "{name} Theme"),
+    ("copyName", "{name} Custom"),
+    ("system", "Each theme has a light and a dark version; the chart switches with the system's light and dark mode."),
+    ("alwaysLight", "The app stays light, whatever the system's mode."),
+    ("alwaysDark", "The app stays dark, whatever the system's mode."),
     ("customThemes", "Custom Themes"),
     ("customHelp", "Your own themes, each with a light and a dark variant. Saved with your settings."),
     ("newTheme", "New Theme"),

@@ -1,86 +1,7 @@
 import SwiftUI
 
-// Indicator library: overlays drawn on the price chart and oscillators drawn in panes below it.
-// All computed locally from the chart's bars by the Rust core (indicators.rs, ta.rs); NaN where there isn't enough
-// history yet.
-
-enum StudyKind: String, Codable, CaseIterable, Identifiable {
-    // Overlays
-    case bb = "Bollinger Bands", keltner = "Keltner Channels", donchian = "Donchian Channels", envelope = "Envelope"
-    case vwap = "VWAP", supertrend = "SuperTrend", psar = "Parabolic SAR", ichimoku = "Ichimoku Cloud"
-    case wma = "Weighted MA", hma = "Hull MA", vwma = "Volume-weighted MA", dema = "Double EMA", tema = "Triple EMA"
-    case linreg = "Linear Regression"
-    case vpVisible = "Volume Profile (Visible Range)", vpFixed = "Volume Profile (Fixed Period)"
-    // Panes
-    case rsi = "RSI", macd = "MACD", stoch = "Stochastic", stochRSI = "Stochastic RSI", atr = "ATR", adx = "ADX / DMI"
-    case cci = "CCI", willr = "Williams %R", mfi = "Money Flow Index", obv = "On-Balance Volume", cmf = "Chaikin Money Flow"
-    case roc = "Rate of Change", mom = "Momentum", ao = "Awesome Oscillator", trix = "TRIX", aroon = "Aroon"
-    case hv = "Historical Volatility", bbPct = "Bollinger %B", bbWidth = "Bollinger BandWidth", relVol = "Relative Volume"
-    case ultimate = "Ultimate Oscillator", chaikinOsc = "Chaikin Oscillator"
-    case netVolume = "Net Dollar Volume"
-
-    var id: String { rawValue }
-
-    /// Its metadata, in the Rust core's table (indicators.rs), read once.
-    private var info: RustCore.KindInfo? { RustCore.kindTable.kinds[rawValue] }
-
-    var overlay: Bool { info?.overlay ?? false }
-
-    /// Short name for the legend ("BB", "RSI").
-    var short: String { info?.short ?? rawValue }
-
-    var keywords: String { info?.keywords ?? "" }
-
-    /// Parameter names and defaults.
-    var params: [(String, Double)] { info?.params ?? [] }
-
-    var defaultColor: String { info?.color ?? Palette.orange }
-}
-
-struct Study: Codable, Identifiable, Hashable {
-    var id = UUID()
-    var kind: StudyKind
-    var params: [Double]
-    var colorHex: String
-    /// Height of its pane below the chart, once the user has resized it.
-    var paneHeight: Double? = nil
-    /// Its pane sits above the price chart (the price chart is a pane like the others and can move).
-    var abovePrice: Bool? = nil
-    /// Its pane's price scale stretched on the axis (1 = fitted; 2 = twice the span, so flatter).
-    var paneScale: Double? = nil
-    /// Volume profiles: the period of a fixed profile (an Interval; nil = the next timeframe up from the chart's),
-    /// and the drawing options.
-    var period: String? = nil
-    var vp: VPOptions? = nil
-    /// VWAP: anchor, bands (nil on VWAPs saved before anchors: no bands, session / year anchor).
-    var vw: VWAPOptions? = nil
-    var vwapOptions: VWAPOptions { vw ?? VWAPOptions(bands: [false, false, false]) }
-    /// Net Dollar Volume: mode, venues, filter.
-    var nv: NetVolumeOptions? = nil
-    var netVolumeOptions: NetVolumeOptions { nv ?? NetVolumeOptions() }
-    /// Source, moving-average type, offset, line styles, levels and precision the person changed (IndicatorStyle.swift).
-    var style: StudyStyle? = nil
-
-    init(_ kind: StudyKind) {
-        self.kind = kind; params = kind.params.map(\.1); colorHex = kind.defaultColor
-        if kind == .vwap { vw = VWAPOptions() }
-    }
-
-    func p(_ i: Int) -> Double { i < params.count ? params[i] : (i < kind.params.count ? kind.params[i].1 : 0) }
-    func n(_ i: Int) -> Int { max(1, Int(p(i).rounded())) }
-    var title: String {
-        if kind == .vpVisible { return "VPVR \(n(0))" }
-        if kind == .vwap { return vwapOptions.anchor.map { "VWAP " + VWAPAnchor($0, intraday: false).label } ?? "VWAP" }
-        if kind == .vpFixed { return "VP \(period ?? "auto") \(n(0))" }
-        let ps = params.map { $0 == $0.rounded() ? String(Int($0)) : String(format: "%g", $0) }
-        return ps.isEmpty ? kind.short : "\(kind.short) \(ps.joined(separator: " "))"
-    }
-}
-
-extension Study {
-}
-
-// MARK: - Picker and settings UI
+// The indicators' picker, and the rows their settings are made of. The library, its search and what a row does are the
+// core's (menus.rs, menu_run.rs).
 
 /// Searchable indicator list (⌘/ or the Indicators button). Click to add.
 struct IndicatorPicker: View {
@@ -91,25 +12,12 @@ struct IndicatorPicker: View {
     /// The core's answer (menus.rs `indicator_picker`) for the search: items (rows and sections of {id, label, detail})
     /// and footer (what's on the chart).
     private var picker: [String: Any] {
-        let builtins = ["ma", "volume", "events"].filter { store.hasBuiltin($0) }
-        return RustCore.call("indicatorPicker", [
-            "query": query, "studies": store.studies.map(\.kind.rawValue), "builtins": builtins,
-            "maCount": store.movingAverages.count, "phone": Platform.isPhone, "touch": !Platform.isMac,
-            "onChart": store.studies.map { ["id": $0.id.uuidString, "title": $0.title, "overlay": $0.kind.overlay] },
-        ]) ?? [:]
+        store.chartAnswer(["cmd": "indicatorPicker", "query": query, "phone": Platform.isPhone, "touch": !Platform.isMac])
     }
-    private var rows: [[String: Any]] { picker["items"] as? [[String: Any]] ?? [] }
+    private var rows: [[String: Any]] { picker.list("items") }
 
     /// A row's action: a built-in switched on or off, one more of an indicator, or the averages' editor.
-    private func run(_ id: String) {
-        if id == "editMAs" { onEditMAs(); return }
-        let arg = String(id.drop { $0 != ":" }.dropFirst())
-        if id.hasPrefix("builtin:") {
-            if store.hasBuiltin(arg) { store.removeBuiltin(arg) } else { store.addBuiltin(arg) }
-        } else if id.hasPrefix("study:"), let k = StudyKind(rawValue: arg) {
-            store.addStudy(k)
-        }
-    }
+    private func run(_ id: String) { if store.runMenu(id)["open"] != nil { onEditMAs() } }
 
     #if os(iOS)
     @Environment(\.dismiss) private var dismiss
@@ -134,20 +42,15 @@ struct IndicatorPicker: View {
         let label = it["label"] as? String ?? ""
         let detail = it["detail"] as? String ?? ""
         let arg = String(id.drop { $0 != ":" }.dropFirst())
-        if id == "edit:ma" {
+        if id.hasPrefix("edit:") {
             NavigationLink {
-                MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
+                Group { if arg == "ma" { MovingAverageEditor() } else { StudySettings(id: arg).frame(maxWidth: .infinity) } }
                     .navigationTitle(label).navigationBarTitleDisplayMode(.inline)
             } label: { LabeledContent(label, value: detail) }
-            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.removeBuiltin("ma") } } }
-        } else if id.hasPrefix("edit:"), let uid = UUID(uuidString: arg) {
-            NavigationLink {
-                StudySettings(id: uid).frame(maxWidth: .infinity).navigationTitle(label).navigationBarTitleDisplayMode(.inline)
-            } label: { LabeledContent(label, value: detail) }
-            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.removeStudy(uid) } } }
+            .swipeActions { Button(W("remove"), role: .destructive) { removeAfterEditing { store.runMenu(arg == "ma" ? "remove:ma" : "remove:st:\(arg)") } } }
         } else if id.hasPrefix("remove:") {
             LabeledContent(label, value: detail)
-                .swipeActions { Button(W("remove"), role: .destructive) { store.removeBuiltin(arg) } }
+                .swipeActions { Button(W("remove"), role: .destructive) { store.runMenu(id) } }
         } else {
             Button { run(id) } label: {
                 HStack {
@@ -239,15 +142,5 @@ struct FormStack<Content: View>: View {
         #else
         VStack(alignment: .leading, spacing: 6) { content }
         #endif
-    }
-}
-
-extension Array where Element == Study {
-    /// An indicator by id, safe when it has just been removed: reads give a stand-in, writes do nothing. Settings
-    /// panels bind through this, so a field that ends editing after Remove can't index past the end of the array
-    /// (or write into a different indicator that moved into its place).
-    subscript(id id: UUID) -> Study {
-        get { first { $0.id == id } ?? Study(.bb) }
-        set { if let i = firstIndex(where: { $0.id == id }) { self[i] = newValue } }
     }
 }

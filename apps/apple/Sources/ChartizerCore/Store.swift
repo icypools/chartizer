@@ -14,7 +14,7 @@ private struct Settings: Codable {
     var selectedListID: UUID?
     var selectedSymbol: String?
     var interval: Interval
-    var movingAverages: [MovingAverage]
+    var movingAverages: [CoreRecord]
     var provider: ProviderKind
 }
 
@@ -108,13 +108,13 @@ final class Store {
     @ObservationIgnored var eventCardShown: String?
     /// The live chart's answer to the last show_event_card: ["shown": what it opened] or ["missing": why nothing].
     @ObservationIgnored var eventCardReply: [String: String]?
-    var movingAverages: [MovingAverage] = [] { willSet { noteUserChange() } didSet { save() } }
+    var movingAverages: [CoreRecord] = [] { willSet { noteUserChange() } didSet { save() } }
     /// The Volume indicator is on the live chart (saved in settings.json as `"volume": false` when removed).
     var volumeOn: Bool = Defaults.volume { willSet { if newValue != volumeOn { noteUserChange() } } didSet { if oldValue != volumeOn { scheduleUISave() } } }
 
     /// The same average twice (an earlier sync merged two devices' default sets) is kept once.
     /// The list without averages equal to an earlier one but for the id (ui_state.rs `deduped_averages`).
-    nonisolated static func dedupedAverages(_ list: [MovingAverage]) -> [MovingAverage] {
+    nonisolated static func dedupedAverages(_ list: [CoreRecord]) -> [CoreRecord] {
         guard let t = RustCore.encoded(list), let keep = RustCore.call("uiDedupe", ["averages": t])?["keep"] as? [Int] else { return list }
         return keep.filter { $0 < list.count }.map { list[$0] }
     }
@@ -236,7 +236,7 @@ final class Store {
                         }
                         pickList()
                     case "collapse": pickList(); if self.listPanel.rows.contains(where: { $0.section == arg && !$0.collapsed }) { self.toggleCollapsed(arg) }
-                    case "type": if let t = ChartType.allCases.first(where: { $0.rawValue.lowercased().hasPrefix(arg.lowercased()) }) { self.chartStyle.type = t }
+                    case "type": if let t = ChartType.allCases.first(where: { $0.rawValue.lowercased().hasPrefix(arg.lowercased()) }) { self.runMenu("type:\(t.rawValue)") }
                     case "log": self.logScale = true
                     case "pct": self.percentScale = true
                     case "invert": self.inverted = true
@@ -337,10 +337,13 @@ final class Store {
             }
         }
     }
-    var drawings: [String: [Drawing]] = [:] { willSet { noteUserChange() } didSet { scheduleUISave() } }   // by symbol
+    var drawings: [String: [CoreRecord]] = [:] { willSet { noteUserChange() } didSet { scheduleUISave() } }   // by symbol
     /// layouts.json as it is: the saved layouts and which one is in use (the core's).
     var layoutsFile = ""
-    var chartStyle: ChartStyle = Defaults.chartStyle { willSet { noteUserChange() } didSet { scheduleUISave() } }
+    var chartStyle: CoreRecord = Defaults.chartStyle { willSet { noteUserChange() } didSet { scheduleUISave() } }
+    var chartType: ChartType { ChartType(rawValue: chartStyle.text("type")) ?? .candles }
+    /// A session for the chart's commands while no chart is on screen.
+    @ObservationIgnored lazy var scratchChart = CoreChart(dark: false)
     /// The chart theme showing now (Theme.swift): the light or the dark one, by `appearance`. Set through
     /// `pickTheme`, `appearance`, `lightTheme` and `darkTheme`.
     private(set) var chartTheme: String = Defaults.chartTheme {
@@ -430,17 +433,8 @@ final class Store {
         let m = (r?["mode"] as? String).flatMap(AppearanceMode.init(rawValue:)) ?? Defaults.appearance
         return (l, d, m)
     }
-    /// Back to the theme's colors: candle colors, moving averages and indicators lose the colors picked by hand.
-    func resetColorsToTheme() {
-        let d = ChartStyle()
-        chartStyle.upBody = d.upBody; chartStyle.downBody = d.downBody; chartStyle.upBorder = d.upBorder
-        chartStyle.downBorder = d.downBorder; chartStyle.upWick = d.upWick; chartStyle.downWick = d.downWick
-        chartStyle.lineColor = d.lineColor; chartStyle.upColor = d.upColor; chartStyle.downColor = d.downColor
-        for i in movingAverages.indices { movingAverages[i].colorHex = Palette.movingAverages[i % Palette.movingAverages.count] }
-        for i in studies.indices { studies[i].colorHex = studies[i].kind.defaultColor }
-    }
     /// Indicators from the library (Bollinger Bands, RSI, MACD…), in the order added.
-    var studies: [Study] = [] { willSet { noteUserChange() } didSet { scheduleUISave() } }
+    var studies: [CoreRecord] = [] { willSet { noteUserChange() } didSet { scheduleUISave() } }
 
     /// Every chart's candle width and hand-set price scale ("<chart id>|w", "|ps", "|pc") and the last width used
     /// ("*|w"), as the core's sessions read and write them (pointer.rs `note_view`). Saved in settings.json.
@@ -457,78 +451,12 @@ final class Store {
         let st = chartWindows[w]
         return st.cellIDs.indices.contains(st.active) ? st.cellIDs[st.active] : nil
     }
-    func addStudy(_ k: StudyKind) { studies.append(newStudy(k)) }
-
-    /// A VWAP that starts at this bar.
-    func addAnchoredVWAP(at t: Date) {
-        var st = newStudy(.vwap)
-        st.vw?.anchor = VWAPAnchor.date(t).raw
-        studies.append(st)
-    }
-
-    /// A new indicator; a second VWAP (or more) takes the next color of the theme's series palette.
-    func newStudy(_ k: StudyKind) -> Study {
-        // The person's saved default for this indicator, if they saved one ("Save as My Default").
-        if var t = IndicatorDefaults.template(k) { t.id = UUID(); return t.validated }
-        var st = Study(k)
-        if k == .vwap {
-            let used = Set(studies.filter { $0.kind == .vwap }.map { $0.colorHex.uppercased() })
-            let order = [Palette.magenta, Palette.blue, Palette.orange, Palette.teal, Palette.purple, Palette.green, Palette.pink, Palette.brown]
-            st.colorHex = order.first { !used.contains($0.uppercased()) } ?? Palette.magenta
-        }
-        return st
-    }
-    /// Moves a pane indicator above (-1) or below (+1) the neighbouring pane.
-    /// The pane stack top to bottom: indicator ids, with nil for the price chart.
-    static func paneStack(_ studies: [Study]) -> [UUID?] {
-        let panes = studies.filter { !$0.kind.overlay }
-        return panes.filter { $0.abovePrice == true }.map(\.id) + [nil] + panes.filter { $0.abovePrice != true }.map(\.id)
-    }
-    /// Move a pane (an indicator id, or nil for the price chart) up (-1) or down (+1) in the stack.
-    func movePane(_ id: UUID?, by d: Int) {
-        var stack = Self.paneStack(studies)
-        guard let k = stack.firstIndex(of: id), stack.indices.contains(k + d) else { return }
-        stack.swapAt(k, k + d)
-        setPaneStack(stack)
-    }
-    /// Put the panes in this order (nil = the price chart); overlays keep their places.
-    func setPaneStack(_ stack: [UUID?]) {
-        let price = stack.firstIndex(of: nil) ?? 0
-        var byID = Dictionary(uniqueKeysWithValues: studies.map { ($0.id, $0) })
-        for (k, id) in stack.enumerated() { if let id { byID[id]?.abovePrice = k < price ? true : nil } }
-        let ordered = stack.compactMap { $0 }.compactMap { byID[$0] }
-        var it = ordered.makeIterator()
-        let new = studies.map { $0.kind.overlay ? $0 : (it.next() ?? $0) }
-        if new != studies { studies = new }
-    }
-    func setPane(_ id: UUID, height: Double?, scale: Double?) {
+    /// A pane the pointer gave another height or price stretch (nil: fitted).
+    func setPane(_ id: String, height: Double?, scale: Double?) {
         guard let i = studies.firstIndex(where: { $0.id == id }) else { return }
         var st = studies[i]
-        st.paneHeight = height
-        st.paneScale = scale
+        st.set("paneHeight", height); st.set("paneScale", scale)
         if st != studies[i] { studies[i] = st }
-    }
-    func removeStudy(_ id: UUID) { studies.removeAll { $0.id == id }; hiddenSeries.remove("st:\(id)") }
-
-    /// The built-in indicators ("ma": the moving-average set, "volume"), on the chart or not; added and removed like
-    /// any indicator (session.rs `set_builtin`): the averages come back as your saved set, else the shipped one, and
-    /// removing one forgets that it was hidden.
-    func hasBuiltin(_ key: String) -> Bool { key == "ma" ? !movingAverages.isEmpty : key == "events" ? showEvents : volumeOn }
-    func addBuiltin(_ key: String) {
-        guard !hasBuiltin(key) else { return }
-        if key == "ma" {
-            let set = IndicatorDefaults.startingAverages
-            movingAverages = set.isEmpty ? Defaults.averageSet : set
-        } else if key == "events" { showEvents = true } else { volumeOn = true }
-    }
-    func removeBuiltin(_ key: String) {
-        guard hasBuiltin(key) else { return }
-        if key == "events" { showEvents = false; return }
-        let keys = key == "ma" ? ["ma"] + movingAverages.map { "ma:\($0.id)" } : [key]
-        if key == "ma" { movingAverages = [] } else { volumeOn = false }
-        if keys.contains(where: hiddenSeries.contains) {
-            hiddenSeries.subtract(keys)
-        }
     }
     var compareSymbols: [String] = [] {
         willSet { noteUserChange() }
@@ -536,20 +464,13 @@ final class Store {
             guard oldValue != compareSymbols else { return }
             if loaded { showLive() }
             scheduleUISave()
-            // Back to the $ axis once the last compare is removed (comparing switched it to %).
-            // Only undoes the switch the compare made: if the user had chosen %, it stays.
-            if compareSymbols.isEmpty, !oldValue.isEmpty, percentFromCompare { percentScale = false }
             Task { await loadCompares() }
         }
     }
     var compareBars: [String: [Bar]] = [:]
 
-    func addCompare(_ raw: String) {
-        let s = raw.trimmingCharacters(in: .whitespaces).uppercased().replacingOccurrences(of: " ", with: "")
-        guard !s.isEmpty, s != selectedSymbol, !compareSymbols.contains(s) else { return }
-        compareSymbols.append(s)
-        if !percentScale { percentScale = true; percentFromCompare = true }   // comparing switches to % scale
-    }
+    /// Another symbol beside the chart's, on the % scale (session.rs `add_compare`).
+    func addCompare(_ symbol: String) { edit(["cmd": "addCompare", "symbol": symbol]) }
 
     func loadCompares() async {
         guard let sym = selectedSymbol, !compareSymbols.isEmpty else { compareBars = [:]; return }
@@ -561,19 +482,10 @@ final class Store {
         }
     }
 
-    func addDrawing(_ d: Drawing) {
+    /// A drawing the pointer placed or changed.
+    func keepDrawing(_ d: CoreRecord) {
         guard let s = selectedSymbol else { return }
-        drawings[s, default: []].append(d)
-    }
-
-    func updateDrawing(_ d: Drawing) {
-        guard let s = selectedSymbol, let i = drawings[s]?.firstIndex(where: { $0.id == d.id }) else { return }
-        drawings[s]![i] = d
-    }
-
-    func removeDrawing(_ id: UUID) {
-        guard let s = selectedSymbol else { return }
-        drawings[s]?.removeAll { $0.id == id }
+        if let i = drawings[s]?.firstIndex(where: { $0.id == d.id }) { drawings[s]![i] = d } else { drawings[s, default: []].append(d) }
     }
 
     /// Fresh prices and bars everywhere (Reload, other sources).
@@ -619,8 +531,10 @@ final class Store {
         guard let n = ProcessInfo.processInfo.environment["CHARTIZER_DRAW_RANGES"].flatMap(Int.init), s.drawings[sym]?.isEmpty ?? true, b.count > 60 else { return }
         for k in 0..<n {
             let i0 = b.count - 50 + k * 4, i1 = min(b.count - 1, i0 + 30)
-            s.addDrawing(Drawing(tool: .priceRange, a: ChartPoint(time: b[i0].time, price: b[i0].close * (1 - 0.01 * Double(k))),
-                                 b: ChartPoint(time: b[i1].time, price: b[i1].close * (1.05 + 0.005 * Double(k)))))
+            func point(_ i: Int, _ up: Double) -> [String: Any] { ["time": b[i].time.timeIntervalSinceReferenceDate, "price": b[i].close * up] }
+            let d: [String: Any] = ["id": UUID().uuidString, "tool": DrawingTool.priceRange.rawValue, "colorHex": "#2962FF",
+                                    "a": point(i0, 1 - 0.01 * Double(k)), "b": point(i1, 1.05 + 0.005 * Double(k))]
+            if let d = CoreRecord(d) { s.keepDrawing(d) }
         }
     }
 
@@ -754,14 +668,14 @@ final class Store {
     struct UIState: Codable {
         var locked = false, logScale = false, percentScale = false, inverted = false, autoScale = true
         var compareSymbols: [String] = []
-        var drawings: [String: [Drawing]] = [:]
+        var drawings: [String: [CoreRecord]] = [:]
         var watchlistWidth: Double?
-        var studies: [Study]?
+        var studies: [CoreRecord]?
         var symbol: String?
         var interval: Interval?
-        var movingAverages: [MovingAverage]?
+        var movingAverages: [CoreRecord]?
         var provider: ProviderKind?
-        var chartStyle: ChartStyle?
+        var chartStyle: CoreRecord?
         /// The theme showing when saved (before light and dark themes, the only one).
         var theme: String?
         var appearance: AppearanceMode?
@@ -784,7 +698,7 @@ final class Store {
             drawings = u.drawings
             compareSymbols = u.compareSymbols
             percentScale = u.percentScale
-            studies = u.studies ?? Defaults.studies
+            studies = u.studies ?? []
             volumeOn = u.volume ?? true
             if let v = u.symbol { selectedSymbol = v }
             if let v = u.interval { interval = v }
@@ -920,27 +834,14 @@ final class Store {
         didSet { if oldValue != chartTimeZone { LocalPrefs.shared.set(chartTimeZone, forKey: "chart.timeZone") } }
     }
 
-    /// Visual order on the price chart, back to front (Layers.swift), saved in prefs "chart.layers". Empty: shipped order.
+    /// Visual order on the price chart, back to front, saved in prefs "chart.layers". Empty: shipped order.
     var layerOrder: [String] = LocalPrefs.shared.strings("chart.layers") {
         willSet { if newValue != layerOrder { noteUserChange() } }
         didSet { if oldValue != layerOrder { LocalPrefs.shared.set(layerOrder, forKey: "chart.layers") } }
     }
-    /// The live chart's layer keys in shipped order.
-    var presentLayers: [String] { Layers.present(studies: studies, hasAverages: !movingAverages.isEmpty, hasVolume: volumeOn, compares: compareSymbols) }
-    /// Moves a layer of the live chart; false when it can't move that way.
-    @discardableResult func moveLayer(_ key: String, _ move: LayerMove) -> Bool {
-        guard let o = Layers.moved(layerOrder, key: key, move, present: presentLayers, studies: studies) else { return false }
-        layerOrder = o == presentLayers ? [] : o
-        return true
-    }
-
     /// Hidden chart legend items (averages, volume, compares), saved in prefs.json "chart.hidden".
     var hiddenSeries: Set<String> = Set(LocalPrefs.shared.strings("chart.hidden")) {
         didSet { if oldValue != hiddenSeries { LocalPrefs.shared.set(hiddenSeries.sorted(), forKey: "chart.hidden") } }
-    }
-    func toggleHidden(_ key: String) {
-        noteUserChange()
-        if hiddenSeries.contains(key) { hiddenSeries.remove(key) } else { hiddenSeries.insert(key) }
     }
 
     /// Symbol flags (SymbolFlags.swift): symbol → a built-in color's id or an added "#RRGGBB"; the added colors.

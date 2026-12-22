@@ -360,12 +360,12 @@ struct ChartTab: View {
                             case .screener: ScreenerView()
                             // Debug-only entries (CHARTIZER_SHEET=ma|study): the Indicators sheet's pages, opened directly.
                             case .ma:
-                                MovingAverageEditor(isHidden: { store.hiddenSeries.contains("ma:\($0)") }, toggleHidden: { store.toggleHidden("ma:\($0)") })
+                                MovingAverageEditor()
                                     .navigationTitle(W("movingAverages")).navigationBarTitleDisplayMode(.inline)
                             case .study:
                                 if let st = store.studies.first {
                                     StudySettings(id: st.id).frame(maxWidth: .infinity)
-                                        .navigationTitle(st.title).navigationBarTitleDisplayMode(.inline)
+                                        .navigationTitle(st.kind).navigationBarTitleDisplayMode(.inline)
                                 }
                             }
                         }
@@ -386,10 +386,9 @@ struct ChartTab: View {
                 // the moving averages back, -Vol / -MA remove them.
                 if let list = ProcessInfo.processInfo.environment["CHARTIZER_STUDIES"] {
                     for n in list.split(separator: ",") {
-                        let l = n.lowercased()
-                        if l == "-vol" { store.removeBuiltin("volume") } else if l == "-ma" { store.removeBuiltin("ma") }
-                        else if l == "vol" { store.addBuiltin("volume") } else if l == "ma" { store.addBuiltin("ma") }
-                        else if let k = StudyKind.allCases.first(where: { $0.short.lowercased() == n.lowercased() || $0.rawValue.lowercased() == n.lowercased() }) { store.addStudy(k) }
+                        let off = n.hasPrefix("-"), name = String(off ? n.dropFirst() : n), l = name.lowercased()
+                        let kind = l == "vol" ? "volume" : l
+                        store.edit(off ? ["cmd": "removeStudy", "id": kind] : ["cmd": "addStudy", "kind": kind == "volume" || kind == "ma" ? kind : name])
                     }
                 }
                 // Debug: CHARTIZER_COMPARE=MSFT,QQQ compares those with the chart.
@@ -462,7 +461,6 @@ struct ChartTab: View {
     }
 
     private func runChartMenu(_ id: String) {
-        let arg = id.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ""
         switch id {
         case "indicators": sheet = .indicators
         case "style": sheet = .style
@@ -472,11 +470,9 @@ struct ChartTab: View {
         case "options": sheet = .options
         case "curve": sheet = .curve
         case "financials": sheet = .financials
-        case "invert": store.inverted.toggle()
-        case "clearCompares": store.compareSymbols = []; store.compareBars = [:]
-        case _ where id.hasPrefix("type:"): if let t = ChartType(rawValue: arg) { store.chartStyle.type = t }
-        default:
-            layoutName = store.runWindowMenu(id)
+        case "invert", "clearCompares": store.runMenu(id)
+        case _ where id.hasPrefix("type:"): store.runMenu(id)
+        default: layoutName = store.runWindowMenu(id)
         }
     }
 

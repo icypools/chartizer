@@ -18,6 +18,8 @@ mod mirror;
 pub use mirror::MirrorView;
 #[path = "pointer.rs"]
 mod pointer;
+#[path = "menu_run.rs"]
+mod menu_run;
 
 /// Defaults.swift: symbol, timeframe, themes and the moving averages.
 pub mod defaults {
@@ -382,8 +384,6 @@ impl Session {
         })
     }
 
-    /// Changes the fields of `fields` (the saved shape: "upBody", "thickness" …); `reset` first goes back to the
-    /// default style (with `keep_type` the chart type stays).
     /// Back to the theme's colors: the candle, line, moving average and indicator colors picked by hand go (the
     /// Mac's "Reset colors to theme").
     pub fn reset_colors(&mut self) {
@@ -401,6 +401,8 @@ impl Session {
         self.recompute();
     }
 
+    /// Changes the fields of `fields` (the saved shape: "upBody", "thickness" …); `reset` first goes back to the
+    /// default style (with `keep_type` the chart type stays).
     pub fn set_chart_style(&mut self, fields: Option<&serde_json::Map<String, Value>>, reset: bool, keep_type: bool) {
         if reset {
             let k = self.chart.style.kind;
@@ -610,6 +612,13 @@ impl Session {
         if let Some(d) = self.study_default(kind) {
             r.study = d.study;
             r.extra = d.extra;
+        } else if kind == StudyKind::Vwap {
+            // A second VWAP (or more) takes the next color of the theme's series palette.
+            use crate::theme::palette as p;
+            let used = |c: &str| self.studies.iter().any(|s| s.study.kind == kind && s.study.color.eq_ignore_ascii_case(c));
+            if let Some(c) = [p::MAGENTA, p::BLUE, p::ORANGE, p::TEAL, p::PURPLE, p::GREEN, p::PINK, p::BROWN].into_iter().find(|c| !used(c)) {
+                r.study.color = c.into();
+            }
         }
         r
     }
@@ -702,17 +711,6 @@ impl Session {
         let plot = self.chart.plot_rect(w, h);
         let hs = self.chart.pane_heights(h - self.chart.time_axis_height());
         self.chart.pane_keys.iter().enumerate().take(hs.len()).map(|(k, key)| (key.clone(), crate::panes::top(plot, &hs, self.chart.panes_above, k))).collect()
-    }
-
-    /// Whether an indicator in a pane of its own can move up or down among the panes and the price chart:
-    /// {"up", "down"}, or None for anything on the price chart.
-    pub(crate) fn pane_moves(&self, key: &str) -> Option<Value> {
-        let id = key.strip_prefix("st:")?;
-        let above = |r: &crate::records::StudyRecord| r.extra.get("abovePrice").and_then(Value::as_bool) == Some(true);
-        let panes: Vec<&crate::records::StudyRecord> = self.studies.iter().filter(|r| !r.study.kind.overlay()).collect();
-        let order: Vec<&str> = panes.iter().filter(|r| above(r)).map(|r| r.id.as_str()).chain([""]).chain(panes.iter().filter(|r| !above(r)).map(|r| r.id.as_str())).collect();
-        let k = order.iter().position(|x| *x == id)?;
-        Some(json!({"up": k > 0, "down": k + 1 < order.len()}))
     }
 
     /// The built-in indicators for a shell's picker and indicator list: key (= id), short name, name, whether each
@@ -1437,6 +1435,8 @@ impl Session {
                     "short": study.map(|r| r.study.kind.short()), "pane": pane, "layers": self.command(&json!({"cmd": "layers"})),
                 }))})
             }
+            // Runs an item of the chart's menu, a legend line's ({key}) or the indicator picker by its {id} (menu_run.rs).
+            "runMenu" => self.run_menu(id, v["key"].as_str().unwrap_or("")),
             "layers" => {
                 use crate::layers as lay;
                 let studies: Vec<lay::LayerStudy> = self.studies.iter().map(|r| (r.id.as_str(), r.study.kind)).collect();
@@ -1516,6 +1516,10 @@ impl Session {
                 let p = json!({"chart.extHoursColor": self.prefs.ext_hours_color, "chart.extHoursOpacity": self.prefs.ext_hours_opacity,
                                "chart.overnightOpacity": self.prefs.overnight_opacity});
                 crate::style_ui::page(&s["style"], &s["applied"], &p, self.chart.theme.session_tint())
+            }
+            "resetColors" => {
+                self.reset_colors();
+                self.chart_style_json()
             }
             "setChartStyle" => {
                 self.set_chart_style(v["style"].as_object(), v["reset"].as_bool().unwrap_or(false), v["keepType"].as_bool().unwrap_or(false));

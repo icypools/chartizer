@@ -69,11 +69,6 @@ pub extern "C" fn cz_free(p: *mut c_char) {
 }
 
 #[no_mangle]
-pub extern "C" fn cz_version() -> *mut c_char {
-    out(env!("CARGO_PKG_VERSION").into())
-}
-
-#[no_mangle]
 pub extern "C" fn cz_chart_new(dark: i32) -> *mut Session {
     #[cfg(test)]
     let _no_new_chart_at_a_freed_address = NEW_CHARTS.read();
@@ -173,15 +168,6 @@ pub extern "C" fn cz_chart_symbol(h: *mut Session) -> *mut c_char {
 #[no_mangle]
 pub extern "C" fn cz_chart_interval(h: *mut Session) -> *mut c_char {
     out(with(h, |c| c.interval.name().to_string()).unwrap_or_default())
-}
-
-#[no_mangle]
-pub extern "C" fn cz_chart_set_type(h: *mut Session, index: u32) {
-    with(h, |c| {
-        if let Some(t) = ChartType::ALL.get(index as usize) {
-            c.set_type(*t)
-        }
-    });
 }
 
 #[no_mangle]
@@ -903,6 +889,12 @@ mod tests {
     }
 }
 
+/// A theme's small sample chart (theme_preview.rs) at "w" × "h" points: `{"ops"}`, a draw list's text.
+pub(crate) fn theme_preview(theme: Option<chartizer_core::theme::ChartTheme>, v: &serde_json::Value) -> serde_json::Value {
+    let size = |k: &str| v[k].as_f64().unwrap_or(0.0);
+    serde_json::json!({"ops": theme.map_or("[]".into(), |t| chartizer_core::session::ops_json(&chartizer_core::theme_preview::ops(&t, size("w"), size("h"))))})
+}
+
 /// Custom themes (themes.json, the Swift app's shape). The shell loads the file once with
 /// `{"fn":"themesLoad","file"}`; every edit returns `{"file","themes","colorKeys","theme"?}` (save `file` to
 /// themes.json, then re-apply prefs so charts redraw) or `{"error"}`. `themes` holds each theme's editor view
@@ -910,7 +902,8 @@ mod tests {
 /// `themeDuplicate {"id"}`, `themeRename {"id","name"}`, `themeSetColor {"id","dark","key","color"}` (key as in
 /// `colorKeys`, "ma1"…"ma8", "series1"…"series15"), `themeSetMonospaced {"id","dark","on"}`, `themeReset {"id"}`
 /// (colors back to the family it came from), `themeDelete {"id"}`, `themeImport {"text"}`, and `themeDemo` (a sample
-/// theme for screenshots, not meant to be saved). `themesList` reads; `themeExport {"id"}` gives `{"text","name"}`.
+/// theme for screenshots, not meant to be saved). `themesList` reads; `themePreview {"id","w","h"}` draws a
+/// variant's sample chart; `themeExport {"id"}` gives `{"text","name"}`.
 fn themes_call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::theme::{self, CustomThemes};
     use serde_json::json;
@@ -936,6 +929,7 @@ fn themes_call(v: &serde_json::Value) -> serde_json::Value {
             view(None)
         }
         "themesList" => view(None),
+        "themePreview" => theme_preview(theme::lookup(id), v),
         "themeCreate" => {
             let t = theme::edit_custom(|c| c.create(v["name"].as_str().unwrap_or("My Theme"), v["from"].as_str().unwrap_or("paper")));
             view(Some(t))

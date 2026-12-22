@@ -102,13 +102,13 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(b.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { model.remove(key) }) { Icon(Icons.Filled.Delete, w("removeIndicator")) }
+                        IconButton(onClick = { model.runMenu("remove:$key") }) { Icon(Icons.Filled.Delete, w("removeIndicator")) }
                     }
                     Text(b.optString("detail"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(w("shown"), modifier = Modifier.weight(1f))
-                        Switch(checked = !b.optBoolean("hidden"), onCheckedChange = { model.setShown(key, it) })
+                        Switch(checked = !b.optBoolean("hidden"), onCheckedChange = { model.runMenu("toggleHidden", key) })
                     }
                 }
             }
@@ -121,7 +121,7 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(pg.optString("title"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { model.cmd("removeStudy", "id" to id); model.afterSettingsChange() }) { Icon(Icons.Filled.Delete, pg.optString("remove")) }
+                        IconButton(onClick = { model.runMenu("remove:st:$id") }) { Icon(Icons.Filled.Delete, pg.optString("remove")) }
                     }
                     val d = pg.optJSONObject("defaults") ?: JSONObject()
                     DefaultButtons(id, d, !d.isNull("mine"),

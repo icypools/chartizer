@@ -7,12 +7,12 @@ import Foundation
 struct FirstRunState {
     var symbol: String?
     var interval: Interval
-    var movingAverages: [MovingAverage]
-    var studies: [Study]
+    var movingAverages: [CoreRecord]
+    var studies: [CoreRecord]
     var watchlists: [Watchlist]
     var appearance: AppearanceMode
     var lightTheme: String, darkTheme: String
-    var chartStyle: ChartStyle
+    var chartStyle: CoreRecord
     var logScale: Bool, percentScale: Bool, inverted: Bool, autoScale: Bool, extendedHours: Bool
     var chartTimeZone: String
     var showLocalTime: Bool
@@ -34,7 +34,7 @@ extension Store {
     /// ui_state.rs `first_run_report`: each check against the shipped defaults, and the differences.
     nonisolated static func firstRunReport(_ s: FirstRunState) -> [String: Any] {
         var state: [String: Any] = [
-            "interval": s.interval.rawValue, "studies": s.studies.map(\.kind.rawValue),
+            "interval": s.interval.rawValue, "studies": s.studies.map(\.kind),
             "watchlists": s.watchlists.map { [$0.name] + $0.symbols }, "appearance": s.appearance.rawValue,
             "lightTheme": s.lightTheme, "darkTheme": s.darkTheme, "logScale": s.logScale, "percentScale": s.percentScale,
             "inverted": s.inverted, "autoScale": s.autoScale, "extendedHours": s.extendedHours, "chartTimeZone": s.chartTimeZone,
@@ -42,12 +42,9 @@ extension Store {
         ]
         state["symbol"] = s.symbol
         if !s.volume { state["volume"] = false }
-        state["movingAverages"] = s.movingAverages.map { (m: MovingAverage) -> [String: Any] in
-            var d: [String: Any] = ["kind": m.kind.rawValue, "length": m.length, "colorHex": m.colorHex]
-            d["source"] = m.source?.rawValue; d["offset"] = m.offset
-            return d
-        }
-        state["chartStyle"] = RustCore.encoded(s.chartStyle).flatMap { (t: String) -> Any? in try? JSONSerialization.jsonObject(with: Data(t.utf8)) }
+        func json(_ v: some Encodable) -> Any? { RustCore.encoded(v).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) } }
+        state["movingAverages"] = json(s.movingAverages)
+        state["chartStyle"] = json(s.chartStyle)
         return RustCore.call("firstRunReport", ["state": state]) ?? ["ok": false, "differences": ["the Rust core did not answer"]]
     }
 

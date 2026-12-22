@@ -61,6 +61,7 @@ pub mod swift_json;
 pub mod sync;
 pub mod ta;
 pub mod theme;
+pub mod theme_preview;
 pub mod validate;
 pub mod viewport;
 pub mod volume_profile;

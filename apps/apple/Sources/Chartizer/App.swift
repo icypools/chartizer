@@ -1040,7 +1040,7 @@ struct DetailView: View {
                 ForEach(store.compareSymbols, id: \.self) { s in
                     HStack(spacing: 3) {
                         Text(SymbolMap.display(s)).font(.caption)
-                        Button { store.compareSymbols.removeAll { $0 == s } } label: { Image(systemName: "xmark.circle.fill") }
+                        Button { store.runMenu("remove:cmp:\(s)") } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.borderless).font(.caption)
                             .tip("Remove \(SymbolMap.display(s)) from the comparison").accessibilityLabel("Remove \(SymbolMap.display(s)) from the comparison")
                     }
