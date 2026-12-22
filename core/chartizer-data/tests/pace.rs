@@ -2,7 +2,7 @@
 //! next session's start while they say it's closed, and the stream's `wait` (no network).
 
 mod common;
-use chartizer_data::pace::{self, next_ask, yahoo_hours, Hours, BACK, CLOSED_RECHECK, CLOSE_GRACE, FRONT};
+use chartizer_data::pace::{self, bars_final, next_ask, note_hours, yahoo_hours, Hours, BACK, CLOSED_RECHECK, CLOSE_GRACE, FRONT};
 use chartizer_data::stream;
 use common::fixture;
 use std::time::{Duration, Instant};
@@ -106,4 +106,17 @@ fn wait_returns_on_a_change_only() {
     let t = Instant::now();
     stream::wait(Duration::from_millis(200));
     assert!(t.elapsed() >= Duration::from_millis(190));
+}
+
+#[test]
+fn bars_are_final_only_in_a_market_closed_all_along() {
+    note_hours("FINALTEST", Hours { periods: vec![(1000.0, 2000.0), (90_000.0, 91_000.0)], regular: vec![] });
+    let end = 2000.0 + CLOSE_GRACE;
+    assert!(bars_final("FINALTEST", 60.0, end + 60.0));
+    assert!(!bars_final("FINALTEST", 61.0, end + 60.0), "loaded while closing prints came");
+    assert!(!bars_final("FINALTEST", 100.0, 1500.0), "open");
+    assert!(!bars_final("FINALTEST", 100.0, 90_050.0), "opened since");
+    assert!(!bars_final("FINALTEST", CLOSED_RECHECK, 50_000.0));
+    assert!(!bars_final("FINALUNKNOWN", 10.0, 50_000.0));
+    assert!(!bars_final("FINALTEST/FINALUNKNOWN", 10.0, 50_000.0), "a formula: every ticker");
 }

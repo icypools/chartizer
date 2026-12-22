@@ -280,6 +280,9 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                 }
             }
         },
+        // Beside the chart (a tablet, an open foldable), the charted symbol's row is marked, as on the desktops.
+        colors = ListItemDefaults.colors(
+            containerColor = if (model.beside && panelSymbol(model) == sym) MaterialTheme.colorScheme.secondaryContainer else ListItemDefaults.containerColor),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     )
 }

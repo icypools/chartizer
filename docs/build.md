@@ -85,28 +85,31 @@ Needs Windows 10 (2004) or later, Visual Studio 2022 or its Build Tools (MSBuild
 App SDK and Win2D come from NuGet (`/restore`):
 
 ```sh
-./build.sh windows    # from Git Bash: apps/windows/Chartizer/bin/…/Chartizer.exe
+./build.sh windows    # from Git Bash: apps/windows/Chartizer/bin/app/Chartizer.exe
 ```
 
 It runs `cargo build --release -p chartizer-ffi -p chartizer-mcp` in `core` (chartizer_ffi.dll, chartizer-mcp.exe),
 then `msbuild Chartizer.csproj -restore -p:Configuration=Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64` in
 `apps/windows/Chartizer` (MSBuild from PATH, or found through Visual Studio's vswhere).
 
-The app is unpackaged and self-contained; CI uploads it as a zip (`windows.yml`). Windows draws flag emoji as two
+The app is unpackaged and self-contained, with only the parts of .NET and the Windows App SDK it uses; CI uploads it as a zip (`windows.yml`). Windows draws flag emoji as two
 letters, so the app bundles the flags it can show as small images (`Assets/Flags`, [THIRD_PARTY.md](../THIRD_PARTY.md)).
 
 ## Android
 
 Needs JDK 17, the Android SDK and NDK (`ANDROID_NDK_HOME`), Gradle (CI uses 8.11.1; there is no wrapper) and
-`cargo install cargo-ndk`, with the Rust targets `aarch64-linux-android` and `x86_64-linux-android`
+`cargo install cargo-ndk`, with the Rust target `aarch64-linux-android`
 (`rustup target add …`):
 
 ```sh
-./build.sh android    # apps/android/app/build/outputs/apk/debug/app-debug.apk
+./build.sh android    # apps/android/app/build/outputs/apk/release/app-release.apk
 ```
 
-It runs `cargo ndk -t arm64-v8a -t x86_64 -P 28 -o ../apps/android/app/src/main/jniLibs build --release -p chartizer-ffi`
-in `core`, then `gradle --no-daemon assembleDebug` in `apps/android` (`ANDROID_HOME` and `ANDROID_NDK_HOME`, or
+It is a release build with only the code it uses (R8), signed with the building computer's debug key, for 64-bit ARM.
+For an Intel computer's emulator: `ANDROID_ABIS=x86_64 ./build.sh android` (Rust target `x86_64-linux-android`).
+
+It runs `cargo ndk -t arm64-v8a -P 28 -o ../apps/android/app/src/main/jniLibs build --release -p chartizer-ffi`
+in `core`, then `gradle --no-daemon assembleRelease` in `apps/android` (`ANDROID_HOME` and `ANDROID_NDK_HOME`, or
 Android Studio's default SDK folder).
 
 ## Checks

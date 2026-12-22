@@ -21,9 +21,8 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-// Settings sync through a folder the person picks (the Storage Access Framework: Drive, Dropbox, Syncthing, a USB or
-// network folder…): the same files and format as the Mac app's iCloud Drive/Chartizer folder, so a Mac and this app
-// sharing a folder stay in step. The engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); a picked
+// Settings sync through a place the devices share, picked with the Storage Access Framework: a folder, or, where a
+// cloud app only offers its files, the one file in it that holds the whole sync. The same format on every platform. The engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); a picked
 // folder's files are read and written here (DocumentsContract) and handed to it as `remote`. Runs on start, a few
 // seconds after a local save, every two minutes while open and on Sync now, then reads back what changed.
 // Debug hook: sync_demo=1 (on, with a plain folder in the app's cache; CI screenshots), popup=sync (Settings at Sync).
@@ -53,16 +52,31 @@ fun syncFolderCopy(localDir: File, name: String): String? {
     val st = call(JSONObject().put("fn", "syncStatus").put("localDir", localDir.absolutePath))?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
     if (!st.optBoolean("enabled")) return null
     val folder = st.optString("folder").takeIf { it.startsWith("content://") } ?: return null
-    return runCatching { val pf = PickedFolder(ctx, Uri.parse(folder)); pf.list()[name]?.let { pf.read(it.first) } }.getOrNull()
+    return runCatching {
+        val pf = PickedPlace(ctx, Uri.parse(folder), st.optString("bundle"))
+        val files = pf.list()
+        if (!pf.fileOnly) return@runCatching files[name]?.let { pf.read(it.first) }
+        val text = files.values.first().let { pf.read(it.first) } ?: return@runCatching null
+        val r = JSONObject(call(JSONObject().put("fn", "syncFromFile").put("text", text).put("name", name)) ?: "{}")
+        if (r.isNull("text")) null else r.optString("text")
+    }.getOrNull()
 }
 
-/** A folder picked with OpenDocumentTree: its files by name, read and written through DocumentsContract. */
-private class PickedFolder(private val ctx: Context, private val tree: Uri) {
-    private val treeId = DocumentsContract.getTreeDocumentId(tree)
-    private val parent = DocumentsContract.buildDocumentUriUsingTree(tree, treeId)
+/** What the person picked: a folder (OpenDocumentTree), or the one file with the whole sync in it, `bundle`, for the
+ *  cloud apps that only let files be picked. Its files by name, read and written through DocumentsContract. */
+private class PickedPlace(private val ctx: Context, private val picked: Uri, private val bundle: String) {
+    val fileOnly = !DocumentsContract.isTreeUri(picked)
 
     /** Name → (document, modified in ms). */
     fun list(): Map<String, Pair<Uri, Long>> {
+        if (fileOnly) {
+            val at = ctx.contentResolver.query(picked, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+            } ?: throw IOException("Can't read the sync file")
+            return mapOf(bundle to (picked to at))
+        }
+        val tree = picked
+        val treeId = DocumentsContract.getTreeDocumentId(tree)
         val out = HashMap<String, Pair<Uri, Long>>()
         val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         ctx.contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId), cols, null, null, null)?.use { c ->
@@ -79,12 +93,12 @@ private class PickedFolder(private val ctx: Context, private val tree: Uri) {
     /** Writes a file, keeping the folder's previous copy as <name>.bak (as the Mac does). */
     fun write(files: Map<String, Pair<Uri, Long>>, name: String, text: String) {
         val doc = files[name]?.first
-        if (doc != null) read(doc)?.let { old -> put(files["$name.bak"]?.first, "$name.bak", old, "application/octet-stream") }
+        if (doc != null && !fileOnly) read(doc)?.let { old -> put(files["$name.bak"]?.first, "$name.bak", old, "application/octet-stream") }
         put(doc, name, text, "application/json")
     }
 
     private fun put(doc: Uri?, name: String, text: String, mime: String) {
-        val target = doc ?: DocumentsContract.createDocument(ctx.contentResolver, parent, mime, name) ?: throw IOException("Can't create $name")
+        val target = doc ?: DocumentsContract.createDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(picked, DocumentsContract.getTreeDocumentId(picked)), mime, name) ?: throw IOException("Can't create $name")
         ctx.contentResolver.openOutputStream(target, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException("Can't write $name")
     }
 }
@@ -101,16 +115,17 @@ suspend fun ChartModel.runSync(ctx: Context) {
                 return@io syncCall(JSONObject().put("fn", "syncNow"))
             }
             try {
-                val pf = PickedFolder(ctx, Uri.parse(folder))
+                val bundle = st.optString("bundle")
+                val pf = PickedPlace(ctx, Uri.parse(folder), bundle)
                 val files = pf.list()
-                val names = st.optJSONArray("files")
+                val all = st.optJSONArray("files")
+                val names = if (pf.fileOnly) listOf(bundle) else (0 until (all?.length() ?: 0)).map { all!!.getString(it) } + bundle
                 val remote = JSONObject()
-                for (i in 0 until (names?.length() ?: 0)) {
-                    val n = names!!.getString(i)
+                for (n in names) {
                     val e = files[n]
                     remote.put(n, JSONObject().put("text", e?.let { pf.read(it.first) } ?: JSONObject.NULL).put("modified", e?.second ?: 0L))
                 }
-                val res = syncCall(JSONObject().put("fn", "syncNow").put("remote", remote))
+                val res = syncCall(JSONObject().put("fn", "syncNow").put("remote", remote).put("fileOnly", pf.fileOnly))
                 val writes = res.optJSONObject("writeRemote") ?: JSONObject()
                 var err: String? = null
                 try {
@@ -197,6 +212,7 @@ private fun folderLabel(s: JSONObject): String {
     if (s.isNull("folder") || s.optString("folder").isEmpty()) return syncWord("noFolder")
     val f = s.optString("folder")
     if (!f.startsWith("content://")) return f
+    if (!DocumentsContract.isTreeUri(Uri.parse(f))) return s.optString("bundle")
     // "primary:Documents/Chartizer" → "Documents/Chartizer"
     val id = runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(f)) }.getOrNull() ?: return f
     return id.substringAfter(':').ifEmpty { id }
@@ -234,13 +250,17 @@ fun SyncSection(model: ChartModel) {
     val scope = rememberCoroutineScope()
     val s = folderSyncState.value
     val on = s.optBoolean("enabled")
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val use = { uri: Uri? ->
         if (uri != null) {
             runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             folderSyncState.value = model.syncCall(JSONObject().put("fn", "syncSet").put("folder", uri.toString()))
             scope.launch { model.runSync(ctx) }
         }
     }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { use(it) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { use(it) }
+    val newFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { use(it) }
+    var choosing by remember { mutableStateOf(false) }
     Column {
         Text(syncWord("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
         Text(
@@ -255,7 +275,7 @@ fun SyncSection(model: ChartModel) {
                     val st = model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", v))
                     folderSyncState.value = st
                     if (v) {
-                        if (st.isNull("folder")) picker.launch(null) else scope.launch { model.runSync(ctx) }
+                        if (st.isNull("folder")) choosing = true else scope.launch { model.runSync(ctx) }
                     }
                 })
             },
@@ -263,7 +283,16 @@ fun SyncSection(model: ChartModel) {
         ListItem(
             headlineContent = { Text(syncWord("folder")) },
             supportingContent = { Text(folderLabel(s)) },
-            trailingContent = { TextButton(onClick = { picker.launch(null) }, enabled = !s.optBoolean("envFolder")) { Text(syncWord("choose")) } },
+            trailingContent = {
+                Box {
+                    TextButton(onClick = { choosing = true }, enabled = !s.optBoolean("envFolder")) { Text(syncWord("choose")) }
+                    DropdownMenu(choosing, { choosing = false }) {
+                        DropdownMenuItem({ Text(syncWord("chooseFolder")) }, { choosing = false; picker.launch(null) })
+                        DropdownMenuItem({ Text(syncWord("chooseFile")) }, { choosing = false; filePicker.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) })
+                        DropdownMenuItem({ Text(syncWord("newFile")) }, { choosing = false; newFile.launch(syncWord("bundle")) })
+                    }
+                }
+            },
         )
         // Export / import to a file (SyncSettings.swift): the Mac's document, merged in on import (cz_call syncExport /
         // syncImport).

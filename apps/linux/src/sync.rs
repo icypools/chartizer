@@ -1,5 +1,5 @@
-//! Settings sync through a folder the person picks (Dropbox, Syncthing, a network drive…): the same files and format
-//! as the Mac app's iCloud Drive/Chartizer folder, so a Mac and this app sharing a folder stay in step. The engine is
+//! Settings sync through a folder the devices share (a cloud service's or any other): the same files and format on every
+//! platform. The engine is
 //! the core's (cz_call `sync*`, chartizer-ffi/src/sync_call.rs); this file runs it on start, a few seconds after a
 //! local save, every two minutes and on "Sync Now", reads back what changed, and draws the Settings page.
 //! Debug hooks: CHARTIZER_SYNC_DIR (the folder to use), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync.
@@ -194,7 +194,7 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
         .build();
     let on = adw::SwitchRow::builder().use_markup(false).title(w("on")).active(s["enabled"] == true).build();
     let folder = adw::ActionRow::builder().use_markup(false).title(w("folder")).subtitle(s["folder"].as_str().map_or_else(|| w("noFolder"), String::from)).subtitle_selectable(true).build();
-    let choose = gtk::Button::builder().label(w("choose")).valign(gtk::Align::Center).build();
+    let choose = gtk::MenuButton::builder().label(w("choose")).valign(gtk::Align::Center).build();
     folder.add_suffix(&choose);
     if s["envFolder"] == true {
         choose.set_sensitive(false);
@@ -220,16 +220,25 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
         // The status line stops updating when the window closes.
         dialog.connect_closed(|_| ON_STATUS.with(|c| *c.borrow_mut() = None));
     }
-    let pick: Rc<dyn Fn()> = {
+    let set: Rc<dyn Fn(&str)> = {
         let (ui, state, show) = (ui.clone(), state.clone(), show.clone());
-        Rc::new(move || {
+        Rc::new(move |path: &str| {
+            show(&call(json!({"fn": "syncSet", "folder": path})));
+            run(&state, &ui);
+        })
+    };
+    let pick: Rc<dyn Fn(Option<&str>)> = {
+        let (ui, set) = (ui.clone(), set.clone());
+        Rc::new(move |start: Option<&str>| {
             let fd = gtk::FileDialog::builder().title(w("pickTitle")).modal(true).build();
-            let (ui2, state, show) = (ui.clone(), state.clone(), show.clone());
+            if let Some(p) = start {
+                fd.set_initial_folder(Some(&gio::File::for_path(p)));
+            }
+            let set = set.clone();
             fd.select_folder(Some(&ui.window), gio::Cancellable::NONE, move |res| {
                 let Ok(f) = res else { return };
                 let Some(p) = f.path() else { return };
-                show(&call(json!({"fn": "syncSet", "folder": p.display().to_string()})));
-                run(&state, &ui2);
+                set(&p.display().to_string());
             });
         })
     };
@@ -244,14 +253,42 @@ pub fn page(dialog: &adw::PreferencesDialog, state: &Shared, ui: &Rc<Ui>) -> adw
             show(&s);
             if r.is_active() {
                 if s["folder"].is_null() {
-                    pick();
+                    pick(None);
                 } else {
                     run(&state, &ui);
                 }
             }
         });
     }
-    choose.connect_clicked(move |_| pick());
+    // The cloud services' folders on this computer (the core's `cloud_places`), then any other.
+    {
+        let menu = gio::Menu::new();
+        let group = gio::SimpleActionGroup::new();
+        let mut add = |to: &gio::Menu, id: String, title: &str, run: Box<dyn Fn()>| {
+            let a = gio::SimpleAction::new(&id, None);
+            a.connect_activate(move |_, _| run());
+            group.add_action(&a);
+            to.append(Some(title), Some(&format!("place.{id}")));
+        };
+        let services = gio::Menu::new();
+        let r = call(json!({"fn": "syncPlaces", "platform": "linux", "home": glib::home_dir().display().to_string()}));
+        for (k, p) in r["places"].as_array().into_iter().flatten().enumerate() {
+            let (title, path) = (p["title"].as_str().unwrap_or("").to_string(), p["path"].as_str().unwrap_or("").to_string());
+            if p["pick"] == true {
+                let pick = pick.clone();
+                add(&services, format!("p{k}"), &format!("{title}…"), Box::new(move || pick(Some(&path))));
+            } else {
+                let set = set.clone();
+                add(&services, format!("p{k}"), &title, Box::new(move || set(&path)));
+            }
+        }
+        let other = gio::Menu::new();
+        add(&other, "other".into(), &w("otherFolder"), Box::new(move || pick(None)));
+        menu.append_section(None, &services);
+        menu.append_section(None, &other);
+        choose.set_menu_model(Some(&menu));
+        choose.insert_action_group("place", Some(&group));
+    }
     {
         let (state, ui) = (state.clone(), ui.clone());
         now.connect_clicked(move |_| run(&state, &ui));

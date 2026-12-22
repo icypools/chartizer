@@ -18,7 +18,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
 }
 
 const FNS: &[&str] = &[
-    "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncPlan", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
+    "wlLoad", "wlSave", "wlDefaults", "wlApply", "wlSections", "syncMerge", "syncExport", "syncImport", "syncImportFile", "syncFiles",
     "layoutsText", "layoutsApply", "sameSetup", "gridNormalized", "gridMoved", "gridEqual", "gridPresets", "gridName",
     "strategiesLoad", "strategiesText", "strategySave", "strategyDelete", "portfoliosLoad", "portfoliosText", "portfolioName",
     "themesText", "themeEdit", "themeUniqueName", "themeNormalize", "themeExport", "themeBuiltins", "themeApply", "themeReset", "themeUi", "themeColors",
@@ -112,11 +112,6 @@ fn run(f: &str, v: &Value) -> R {
         "wlSections" => {
             let w = Watchlist { id: String::new(), name: String::new(), symbols: strings(&v["symbols"]) };
             Ok(json!({"sections": w.sections(), "of": v["of"].as_str().map(|s| w.section_of(s))}))
-        }
-        "syncPlan" => {
-            let o = |k: &str| v[k].as_str().map(String::from);
-            let vs = sync::Versions { local: o("local"), remote: o("remote"), base: o("base"), local_newer: v["localNewer"].as_bool().unwrap_or(true) };
-            sync::plan(st(&v["name"]), &vs).map(|p| json!({"local": p.local, "remote": p.remote, "base": p.base, "change": p.change}))
         }
         "syncMerge" => {
             let lo = strings(&v["localOnly"]);

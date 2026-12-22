@@ -243,6 +243,14 @@ struct ChartView: View {
             let shown = legendData(plot)
             ZStack(alignment: .topLeading) {
                 chartCanvas(plot: plot, panes: paneHs)
+                    .contentShape(Rectangle())
+                    // Here, not on the whole stack: a button inside a double-click area waits out a possible second
+                    // click (0.35 s), which the legend's arrow did.
+                    // While a drawing tool is picked, two quick taps are two points, not "reset view".
+                    // On the price axis (the chart's or a pane's) it puts that scale back on auto.
+                    .gesture(SpatialTapGesture(count: 2).onEnded { v in
+                        if v.location.x > plot.maxX { resetPriceScale(at: v.location.y, plot) } else { resetView() }
+                    }, including: activeTool == nil ? .all : .subviews)
                 legend(shown)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { mainLegendHeight = $0 }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mainLegendWidth = $0 }
@@ -308,11 +316,6 @@ struct ChartView: View {
                     if pricePinchStart != nil { pricePinchStart = nil; _ = core.priceOp(3, 0); reportPriceScale() }
                     zoomStart = nil; core.viewOp(4, 0); endPaneStretch()
                 })
-            // While a drawing tool is picked, two quick taps are two points, not "reset view".
-            // On the price axis (the chart's or a pane's) it puts that scale back on auto.
-            .gesture(SpatialTapGesture(count: 2).onEnded { v in
-                if v.location.x > plot.maxX { resetPriceScale(at: v.location.y, plot) } else { resetView() }
-            }, including: activeTool == nil ? .all : .subviews)
             .onTapGesture { loc in tap(at: loc, plot: plot) }
             .focusable()
             .focused($chartFocused)

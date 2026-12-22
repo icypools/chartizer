@@ -4,7 +4,7 @@
 #                                                                     chartizer-mcp.exe
 #   msbuild Chartizer.csproj -restore (Release, x64, win-x64; ARM64, win-arm64 with CHARTIZER_WINDOWS_PLATFORM=ARM64,
 #   as in the local ARM64 VM: docs/vms.md) in apps/windows/Chartizer
-#                                                                   → apps/windows/Chartizer/bin/…/Chartizer.exe
+#                                                                   → apps/windows/Chartizer/bin/app (Chartizer.exe and all it needs, trimmed)
 # The project picks the DLL up from core/target/release, so CARGO_TARGET_DIR must stay unset here. Run it from Git Bash
 # as ./build.sh windows from the repository root (or apps/windows/build.sh directly).
 # Needs Windows with Rust's MSVC toolchain (rustup, x86_64-pc-windows-msvc), the .NET SDK (dotnet) and MSBuild from
@@ -54,7 +54,9 @@ esac
 [[ "$(rustc -vV | sed -n 's/^host: //p')" == "$TRIPLE" ]] || { echo "error: $PLATFORM needs Rust's $TRIPLE toolchain as the default" >&2; exit 1; }
 (cd core && cargo build --release -p chartizer-ffi -p chartizer-mcp)
 # -switches, not /switches: Git Bash would take /p:… for a path and rewrite it.
+rm -rf apps/windows/Chartizer/bin/app
 (cd apps/windows/Chartizer && "$MSBUILD" Chartizer.csproj -restore -p:Configuration=Release -p:Platform=$PLATFORM \
-  -p:RuntimeIdentifier=$RID -v:minimal)
-EXE=$(find apps/windows/Chartizer/bin -name Chartizer.exe -print -quit)
-echo "Built ${EXE:-apps/windows/Chartizer/bin (Chartizer.exe not found)} (the MCP bridge: core/target/release/chartizer-mcp.exe)"
+  -p:RuntimeIdentifier=$RID -t:Publish -p:PublishDir=bin/app/ -v:minimal)
+EXE=apps/windows/Chartizer/bin/app/Chartizer.exe
+[[ -f "$EXE" ]] || { echo "error: $EXE wasn't built" >&2; exit 1; }
+echo "Built $EXE (the MCP bridge: core/target/release/chartizer-mcp.exe)"

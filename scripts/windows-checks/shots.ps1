@@ -1,6 +1,6 @@
 # The Windows app's Screenshots check, run from apps/windows/Chartizer by scripts/windows-checks.ps1 (was a step of
 # .github/workflows/windows.yml). $env:RUNNER_TEMP is a scratch folder the driver sets outside CI.
-$exe = Get-ChildItem -Recurse -Filter Chartizer.exe bin | Select-Object -First 1
+$exe = Get-Item bin\app\Chartizer.exe
 Write-Host "app: $($exe.FullName)"
 Get-ChildItem $exe.Directory -Include *.pri,*.xbf,chartizer_ffi.dll,Microsoft.Graphics.Canvas.dll,Microsoft.WindowsAppRuntime.Bootstrap.dll -Recurse | ForEach-Object { Write-Host "  $($_.Name) $($_.Length)" }
 New-Item -ItemType Directory -Force shots | Out-Null

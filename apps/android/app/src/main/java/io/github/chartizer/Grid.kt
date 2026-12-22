@@ -184,6 +184,7 @@ fun ChartModel.snapshot(): JSONObject {
         .put("outer", shares.opt("outer"))
         .put("inner", shares.opt("inner"))
         .put("sync", gridSync)
+        .put("showWatchlist", listShown)
 }
 
 fun ChartModel.saveGrid() = writeUser(File(filesDir, "grid.json"), snapshot().toString())
@@ -222,6 +223,7 @@ fun ChartModel.restoreGrid(debug: String?, demo: Boolean, scope: CoroutineScope,
     }
     val f = File(filesDir, "grid.json")
     val g = readUser(f)?.let { runCatching { JSONObject(it) }.getOrNull() }
+    listShown = g?.optBoolean("showWatchlist", true) ?: true
     if (g != null && (g.optJSONArray("cells")?.length() ?: 0) > 1) applySnapshot(g, false, demo, scope)
 }
 

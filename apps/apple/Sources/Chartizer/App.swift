@@ -681,8 +681,11 @@ struct SectionHeader: View {
     var body: some View {
         let collapsed = store.isCollapsed(name)
         HStack(spacing: 4) {
+            // The arrow folds at once; the rest of the row waits out a possible double-click (rename).
             Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).frame(width: 12)
+                .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).frame(width: 16, height: 20)
+                .contentShape(Rectangle())
+                .highPriorityGesture(TapGesture().onEnded { store.toggleCollapsed(name) })
             if renaming {
                 TextField(W("sectionName"), text: $draft).textFieldStyle(.plain).font(.caption.weight(.bold))
                     .focused($focused)
@@ -953,7 +956,7 @@ struct DetailView: View {
     }
 
     private var windowTitle: String {
-        var sym = store.selectedSymbol, iv = store.interval
+        var sym = store.topSymbol, iv = store.interval
         if windowID != store.liveWindow, let w = store.chartWindows.first(where: { $0.id == windowID }), w.cells.indices.contains(w.active) {
             sym = w.cells[w.active].symbol; iv = w.cells[w.active].interval
         }
@@ -981,7 +984,7 @@ struct DetailView: View {
         // The quote and reload stay at the window's right edge whatever the groups on the left take.
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
         ToolbarItem(placement: .primaryAction) {
-            if let s = store.selectedSymbol { TopQuote(cell: store.cell(s), detail: quoteDetail).padding(.leading, 12).padding(.trailing, 6) }
+            if let s = store.topSymbol { TopQuote(cell: store.cell(s), detail: quoteDetail).padding(.leading, 12).padding(.trailing, 6) }
         }
         ToolbarItem(placement: .primaryAction) { ReloadButton() }
     }
@@ -1149,13 +1152,13 @@ struct DetailView: View {
             Button { store.searchForCompare = false; store.showSearch = true } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "magnifyingglass")
-                    if let sel = store.selectedSymbol { TickerLogo(symbol: sel) }
-                    Text(SymbolMap.display(store.selectedSymbol ?? W("search"))).fontWeight(.semibold)
-                    if let sel = store.selectedSymbol { DelayBadge(symbol: sel) }
+                    if let sel = store.topSymbol { TickerLogo(symbol: sel) }
+                    Text(SymbolMap.display(store.topSymbol ?? W("search"))).fontWeight(.semibold)
+                    if let sel = store.topSymbol { DelayBadge(symbol: sel) }
                 }
             }.buttonStyle(.borderless).tip(W("symbolSearchHelp")).fixedSize()
             // A future: its other contracts (front, next, third month and the dated ones).
-            if let sel = store.selectedSymbol, !ContractChoices.of(sel).isEmpty {
+            if let sel = store.topSymbol, !ContractChoices.of(sel).isEmpty {
                 Menu {
                     ContractMenuItems(symbol: sel) { store.selectedSymbol = $0 }
                 } label: { Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)) }

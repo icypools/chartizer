@@ -2,9 +2,9 @@ import Foundation
 
 /// A chart switching symbol or timeframe paints once, from the final data. (The owner saw MU's chart jump after a
 /// switch: older bars first, then fresh ones with another last price and a late volume row, then the view shifted to
-/// make room for the next earnings date.) The previous chart stays up while the new one's bars load; the next
-/// earnings date, the events and the live price back within `extrasLimit` of them go into the same paint, and what
-/// comes later never moves the view. Only bars slower than `holdLimit` let an older copy in memory show meanwhile.
+/// make room for the next earnings date.) The previous chart stays up while the new one's bars load; the live price
+/// back within `extrasLimit` of them goes into the same paint, with the events and next earnings date already known;
+/// those that come later never move the view. Only bars slower than `holdLimit` let an older copy in memory show meanwhile.
 /// Used by the live chart (Store.loadBars) and the grid's other charts (CellFeed.load).
 enum FirstPaint {
     static let holdLimit: Duration = .seconds(1)
@@ -31,17 +31,6 @@ enum FirstPaint {
             if done { return false }
             done = true
             return true
-        }
-    }
-
-    /// The symbol's next earnings date: the one already known (in memory or the core's disk copy), else the
-    /// financials' load, asked only for a symbol with events (as the chart's own financials load: crypto, futures and
-    /// indexes have none). `events`: the symbol's events load, if one is under way.
-    static func nextEarnings(_ sym: String, events: Task<[ChartEvent]?, Never>?) -> Task<Date?, Never> {
-        Task {
-            if let d = await FinancialsProvider.shared.knownNextEarnings(sym) { return d }
-            if let events, (await events.value ?? []).isEmpty { return nil }
-            return (try? await FinancialsProvider.shared.load(sym))?.nextEarnings
         }
     }
 }

@@ -139,7 +139,7 @@ struct RustSync: SyncEngine {
     }
     func pass(local: URL, folder: URL, base: URL) -> String {
         MainActor.assumeIsolated {
-            do { let r = try CloudSync.pass(local: local, folder: folder, base: base); return "\(r.changed)|\(r.reload.sorted())" } catch { return "throws" }
+            do { let r = try CloudSync.pass(local: local, folder: folder, base: base); return "\(r.changed.map { $0.replacingOccurrences(of: "folder", with: "iCloud") })|\(r.reload.sorted())" } catch { return "throws" }
         }
     }
     func export(_ dir: URL) -> String {
@@ -198,7 +198,9 @@ enum SyncCases {
 
     static func dump(_ dir: URL) -> String {
         let fm = FileManager.default
-        let names = ((try? fm.subpathsOfDirectory(atPath: dir.path)) ?? []).sorted()
+        // The recording is from before the one-file copy (sync.rs `BUNDLE`) and its last synced versions.
+        let later = { (n: String) in n.contains("Chartizer Sync.json") || n.contains(".sync-base/file") || n.hasSuffix(".sync-base/place.txt") }
+        let names = ((try? fm.subpathsOfDirectory(atPath: dir.path)) ?? []).filter { !later($0) }.sorted()
         return names.map { n -> String in
             let u = dir.appendingPathComponent(n)
             var isDir: ObjCBool = false

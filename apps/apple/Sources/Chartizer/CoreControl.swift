@@ -79,8 +79,8 @@ enum CoreControl {
     /// Runs one of `runOnChart` on the live chart's session, after it took the Store's settings; a change comes back
     /// into the Store (the Store keeps the undo snapshots and edit history: `shellUndo`).
     @MainActor static func runOnChart(_ name: String, _ args: [String: Any], store: Store) async throws -> Any {
-        let chart: CoreChart? = CoreChart.live
-        guard chart != nil || runOnFiles.contains(name) else { throw ControlError("No chart window") }
+        // No chart on screen (its symbol has no bars: unknown, or offline): an empty one, so the symbol can be changed.
+        let chart: CoreChart? = CoreChart.live ?? (runOnFiles.contains(name) ? nil : CoreChart(dark: false))
         chart?.mirrorState(store.chartState())
         var st: [String: Any] = state(store)
         // The Store's settings as they are now (the session takes them at the chart's next draw).

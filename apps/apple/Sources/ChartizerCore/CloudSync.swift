@@ -1,13 +1,11 @@
 import SwiftUI
 
-// Sync of the config files through a shared folder: iCloud Drive (Mac: ~/Library/Mobile Documents/com~apple~CloudDocs/
-// Chartizer; iPhone: the same folder, picked once in the Files picker). No CloudKit, so no paid developer account.
-//
-// The app keeps working on its local files (offline too). Every few seconds the engine compares each local file, its
-// copy in the folder and the version both had at the last sync (the "base", kept locally), and merges three-way:
-// item by item (a watchlist, a layout, a strategy, a setting), symbols added or removed on either side both count,
-// and when both sides changed the same item the newer file wins. Nothing is lost for a deletion on one side and an
-// edit on the other: the edit is kept. Before the folder's copy is overwritten it is kept as <name>.bak.
+// Sync of the config files through a place the devices share. The core does the sync (chartizer_core::sync: what
+// changed where, the three-way merge, the one-file copy, which cloud folders this Mac has); this file keeps what only
+// Apple's side can: where the place is (a Mac's folder, iCloud Drive/Chartizer unless another is chosen; on the iPhone a
+// folder or the one file picked in the Files picker, remembered as a bookmark) and NSFileCoordinator's reads and
+// writes. No CloudKit, so no paid developer account. The app keeps working on its local files, offline too; before a
+// shared copy is overwritten it is kept as <name>.bak.
 
 @MainActor final class CloudSync {
     static let shared = CloudSync()
@@ -30,53 +28,45 @@ import SwiftUI
 
     var enabled: Bool { LocalPrefs.shared.bool("sync.enabled") }
 
-    /// The synced folder: CHARTIZER_SYNC_DIR (tests), the picked folder on iPhone, iCloud Drive/Chartizer on the Mac.
-    /// Test copies (another bundle id) use "Chartizer (test copy)" so they never touch the real files; with
-    /// CHARTIZER_DATA_DIR, <dir>/SyncFolder.
-    var folder: URL? {
-        #if os(macOS)
-        return Self.fixedFolder
-        #else
-        return Self.fixedFolder ?? scopedURL ?? resolveBookmark()
-        #endif
-    }
+    /// The shared folder, or on the iPhone the one shared file (`fileOnly`); nil until one is picked there.
+    var folder: URL? { scopedURL ?? { scopedURL = Self.place(); return scopedURL }() }
 
-    /// The folder when it isn't a picked one: CHARTIZER_SYNC_DIR, a test copy's, the Mac's iCloud Drive/Chartizer.
-    nonisolated private static var fixedFolder: URL? {
+    /// Only the one file is shared (its folder can't be read).
+    var fileOnly: Bool { folder.map(Self.isFile) ?? false }
+    nonisolated private static func isFile(_ u: URL) -> Bool { !((try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? u.hasDirectoryPath) }
+
+    /// CHARTIZER_SYNC_DIR sets the place, so it can't be chosen.
+    static let isSet = ProcessInfo.processInfo.environment["CHARTIZER_SYNC_DIR"] != nil
+
+    /// CHARTIZER_SYNC_DIR (tests), what the person picked, a test copy's own folder, the Mac's iCloud Drive/Chartizer.
+    /// Test copies (another bundle id) use "Chartizer (test copy)" so they never touch the real files.
+    nonisolated private static func place() -> URL? {
         if let p = ProcessInfo.processInfo.environment["CHARTIZER_SYNC_DIR"] { return URL(fileURLWithPath: p, isDirectory: true) }
-        // A test copy with its own data folder never writes into iCloud Drive.
-        if let d = Platform.dataDir { return d.appendingPathComponent("SyncFolder", isDirectory: true) }
         #if os(macOS)
+        if let p = LocalPrefs.shared.optionalString("sync.folder"), !p.isEmpty { return URL(fileURLWithPath: p, isDirectory: true) }
+        if let d = Platform.dataDir { return d.appendingPathComponent("SyncFolder", isDirectory: true) }
         let name = Bundle.main.bundleIdentifier == "local.chartizer" ? "Chartizer" : "Chartizer (test copy)"
         return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
             .appendingPathComponent(name, isDirectory: true)
         #else
-        return nil
-        #endif
-    }
-
-    /// The sync folder's copy of `name` when sync is on (UserFile restores a damaged local file from it; the core
-    /// checks it). Not for prefs.json, which holds the sync switch itself.
-    nonisolated static func folderCopy(_ name: String) -> String? {
-        guard LocalPrefs.shared.bool("sync.enabled") else { return nil }
-        #if os(macOS)
-        guard let dir = fixedFolder else { return nil }
-        #else
-        guard let dir = fixedFolder ?? bookmarkedFolder() else { return nil }
-        #endif
-        return coordinatedRead(dir.appendingPathComponent(name)).map { String(decoding: $0, as: UTF8.self) }
-    }
-
-    #if os(iOS)
-    nonisolated private static func bookmarkedFolder() -> URL? {
+        if let d = Platform.dataDir { return d.appendingPathComponent("SyncFolder", isDirectory: true) }
         guard let s = LocalPrefs.shared.optionalString("sync.bookmark"), let d = Data(base64Encoded: s) else { return nil }
         var stale = false
         guard let u = try? URL(resolvingBookmarkData: d, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
         _ = u.startAccessingSecurityScopedResource()
         return u
+        #endif
     }
-    #endif
+
+    /// The shared copy of `name` when sync is on (UserFile restores a damaged local file from it; the core checks it).
+    /// Not for prefs.json, which holds the sync switch itself.
+    nonisolated static func folderCopy(_ name: String) -> String? {
+        guard LocalPrefs.shared.bool("sync.enabled"), let u = place() else { return nil }
+        let text = { (at: URL) in coordinatedRead(at).map { String(decoding: $0, as: UTF8.self) } }
+        guard isFile(u) else { return text(u.appendingPathComponent(name)) }
+        return text(u).flatMap { RustCore.call("syncFromFile", ["text": $0, "name": name])?["text"] as? String }
+    }
 
     private var localDir: URL { LocalWatchlists.url.deletingLastPathComponent() }
     private var baseDir: URL { localDir.appendingPathComponent(".sync-base", isDirectory: true) }
@@ -112,37 +102,51 @@ import SwiftUI
         state = .off
     }
 
-    #if os(iOS)
-    /// The folder picked in the Files picker (iCloud Drive/Chartizer), remembered as a security-scoped bookmark.
-    func setFolder(_ url: URL) {
+    /// The folder (or the iPhone's one file) to sync with from now on. The core forgets what was synced with the place
+    /// before, so the first pass merges both sides.
+    func setPlace(_ url: URL) {
+        #if os(macOS)
+        // iCloud Drive/Chartizer is the shipped choice (a test copy's own folder in its place).
+        let isDefault = url.path.hasSuffix("com~apple~CloudDocs/Chartizer")
+        LocalPrefs.shared.set(isDefault ? "" : url.path, forKey: "sync.folder")
+        #else
         _ = url.startAccessingSecurityScopedResource()
-        scopedURL = url
         if let b = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
             LocalPrefs.shared.set(b.base64EncodedString(), forKey: "sync.bookmark")
         }
+        #endif
+        scopedURL = nil
+        seen = nil
         if enabled { begin() }
     }
 
-    private func resolveBookmark() -> URL? {
-        guard let s = LocalPrefs.shared.optionalString("sync.bookmark"), let d = Data(base64Encoded: s) else { return nil }
-        var stale = false
-        guard let u = try? URL(resolvingBookmarkData: d, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
-        _ = u.startAccessingSecurityScopedResource()
-        scopedURL = u
-        return u
+    #if os(macOS)
+    /// The cloud folders this Mac has (sync.rs `cloud_places`); `pick`: the person says where in it.
+    static func places() -> [(title: String, url: URL, pick: Bool)] {
+        let r = RustCore.call("syncPlaces", ["platform": "mac", "home": FileManager.default.homeDirectoryForCurrentUser.path])
+        return (r?["places"] as? [[String: Any]] ?? []).compactMap { p in
+            guard let t = p["title"] as? String, let u = p["path"] as? String else { return nil }
+            return (t, URL(fileURLWithPath: u, isDirectory: true), p["pick"] as? Bool ?? false)
+        }
     }
     #endif
 
     // MARK: Syncing
 
-    /// One pass over every file. Returns the files that changed here (reloaded) or there (written).
+    /// The files' times after the last pass that left nothing to do: while they are the same there is nothing to read.
+    private var seen: [Date]?
+
+    /// One pass over every file. Returns what changed.
     @discardableResult func syncNow() -> [String] {
-        guard enabled, let dir = folder else { state = enabled ? .needsFolder : .off; return [] }
+        guard enabled, let at = folder else { state = enabled ? .needsFolder : .off; return [] }
+        let times = Self.times(local: localDir, place: at)
+        if state == .idle, lastError == nil, times == seen { lastSync = Date(); return [] }
         state = .syncing
         var changed: [String] = [], reload: Set<String> = []
         do {
-            (changed, reload) = try Self.pass(local: localDir, folder: dir, base: baseDir)
+            (changed, reload) = try Self.pass(local: localDir, folder: at, base: baseDir)
             state = .idle; lastError = nil; lastSync = Date()
+            seen = changed.isEmpty ? times : nil
         } catch {
             state = .error; lastError = error.localizedDescription
         }
@@ -151,51 +155,37 @@ import SwiftUI
         return changed
     }
 
-    /// One pass over every file between this device's folder `local`, the shared `folder` and the last synced versions
-    /// in `base`. Returns what changed and the local files to reload. What to write is sync.rs `plan` (the three-way
-    /// comparison and merge); the reads and writes stay here (iCloud Drive's file coordination).
-    ///
-    /// Files are compared without this device's own keys (`localOnly`): two devices that differ only there (each has
-    /// another watchlist selected, say) are in sync. Comparing whole files made them rewrite the folder in turn on
-    /// every pass, each putting back its own keys.
-    static func pass(local localDir: URL, folder dir: URL, base baseDir: URL) throws -> (changed: [String], reload: Set<String>) {
-        var changed: [String] = [], reload: Set<String> = []
-        try coordinatedCreate(dir)
-        try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
-        for (name, _) in files {
-            let lURL = localDir.appendingPathComponent(name), rURL = dir.appendingPathComponent(name)
-            let bURL = baseDir.appendingPathComponent(name)
-            let text = { (d: Data?) -> Any in d.map { String(decoding: $0, as: UTF8.self) } ?? NSNull() }
-            let L = try? Data(contentsOf: lURL), R = coordinatedRead(rURL), B = try? Data(contentsOf: bURL)
-            let req: [String: Any] = ["name": name, "local": text(L), "remote": text(R), "base": text(B),
-                                      "localNewer": L != nil && R != nil && modified(lURL) >= modified(rURL)]
-            guard let p = RustCore.call("syncPlan", req) else {
-                throw NSError(domain: "Chartizer", code: 2, userInfo: [NSLocalizedDescriptionKey: "\(name) can't be merged"])
-            }
-            let data = { (k: String) in (p[k] as? String).map { Data($0.utf8) } }
-            let toLocal = data("local"), toRemote = data("remote"), toBase = data("base")
-            switch p["change"] as? String {
-            case "← folder":
-                if let d = toLocal { try d.write(to: lURL, options: .atomic) }
-                if let d = toBase { try d.write(to: bURL, options: .atomic) }
-                if let d = toRemote { try coordinatedWrite(d, to: rURL) }
-                changed.append("\(name) ← iCloud")
-            case "→ folder":
-                if let d = toRemote { try coordinatedWrite(d, to: rURL) }
-                if let d = toBase { try d.write(to: bURL, options: .atomic) }
-                changed.append("\(name) → iCloud")
-            default:
-                if let d = toLocal { try d.write(to: lURL, options: .atomic) }
-                if let d = toRemote { try coordinatedWrite(d, to: rURL) }
-                if let d = toBase { try d.write(to: bURL, options: .atomic) }
-                if p["change"] as? String == "merged" { changed.append("\(name) merged") }
-            }
-            if toLocal != nil { reload.insert(name) }
-        }
-        return (changed, reload)
+    private static func times(local: URL, place: URL) -> [Date] {
+        let shared = isFile(place) ? [place] : (files.map(\.name) + [bundle]).map(place.appendingPathComponent)
+        for u in shared { try? FileManager.default.startDownloadingUbiquitousItem(at: u) }
+        return (files.map { local.appendingPathComponent($0.name) } + shared).map(modified)
     }
 
-    private static func modified(_ u: URL) -> Date {
+    /// The one file with the whole sync in it (sync.rs `BUNDLE`).
+    static let bundle = CoreSettings.sync("bundle")
+
+    /// One pass between this device's folder `local` and the shared place: the core compares, merges and writes this
+    /// device's side (sync.rs `sync_shared`); the shared side is read and written here (iCloud Drive's file
+    /// coordination). `base` holds the last synced versions. Returns what changed and the local files to reload.
+    static func pass(local localDir: URL, folder at: URL, base baseDir: URL) throws -> (changed: [String], reload: Set<String>) {
+        let one = isFile(at)
+        if !one { try coordinatedCreate(at) }
+        let url = { (n: String) in one ? at : at.appendingPathComponent(n) }
+        var remote: [String: Any] = [:]
+        for n in one ? [bundle] : files.map(\.name) + [bundle] {
+            guard let d = coordinatedRead(url(n)) else { continue }
+            remote[n] = ["text": String(decoding: d, as: UTF8.self), "modified": max(0, modified(url(n)).timeIntervalSince1970 * 1000)] as [String: Any]
+        }
+        let fail = { (t: String) in NSError(domain: "Chartizer", code: 2, userInfo: [NSLocalizedDescriptionKey: t]) }
+        guard let p = RustCore.call("syncPass", ["local": localDir.path, "base": baseDir.path, "place": at.path, "remote": remote, "fileOnly": one]) else {
+            throw fail("The files can't be merged")
+        }
+        for (n, t) in p["writeRemote"] as? [String: String] ?? [:] { try coordinatedWrite(Data(t.utf8), to: url(n), alone: one) }
+        if let e = RustCore.call("syncPassDone", ["base": baseDir.path])?["failed"] as? String ?? p["failed"] as? String { throw fail(e) }
+        return (p["changes"] as? [String] ?? [], Set(p["reload"] as? [String] ?? []))
+    }
+
+    nonisolated private static func modified(_ u: URL) -> Date {
         (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 
@@ -210,10 +200,12 @@ import SwiftUI
         return out
     }
 
-    private static func coordinatedWrite(_ d: Data, to u: URL) throws {
+    private static func coordinatedWrite(_ d: Data, to u: URL, alone: Bool) throws {
         var err: NSError?, thrown: Error?
         NSFileCoordinator().coordinate(writingItemAt: u, options: .forReplacing, error: &err) { url in
             do {
+                // A picked file is all the app may touch there: written in place, no temporary file or .bak beside it.
+                if alone { return try d.write(to: url) }
                 let fm = FileManager.default
                 if fm.fileExists(atPath: url.path) {
                     let bak = url.appendingPathExtension("bak")
@@ -289,7 +281,7 @@ import SwiftUI
     }
 
     var status: [String: Any] {
-        ["enabled": enabled, "state": state.rawValue, "folder": folder?.path ?? NSNull(),
+        ["enabled": enabled, "state": state.rawValue, "folder": folder?.path ?? NSNull(), "one_file": fileOnly,
          "last_sync": lastSync.map { ISO8601DateFormatter().string(from: $0) } ?? NSNull(),
          "last_changes": lastChanges, "error": lastError ?? NSNull(), "files": Self.files.map(\.name)]
     }

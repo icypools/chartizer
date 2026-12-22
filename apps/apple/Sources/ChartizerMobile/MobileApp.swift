@@ -36,11 +36,25 @@ struct MobileRoot: View {
         }
     }()
 
+    /// Room for the watchlist beside the chart (the core's screenLayout: an iPad, a foldable open).
+    @StateVar private var beside = false
+    @StateVar private var listWidth = 320.0
+    @StateVar private var seen = CGSize.zero
+
     var body: some View {
         TabView(selection: $tab) {
-            WatchlistsTab(openChart: { tab = .chart })
-                .tabItem { Label(W("watchlists"), systemImage: "list.bullet") }.tag(MobileTab.watchlists)
-            ChartTab(openSearch: { tab = .search })
+            if !beside {
+                WatchlistsTab(openChart: { tab = .chart })
+                    .tabItem { Label(W("watchlists"), systemImage: "list.bullet") }.tag(MobileTab.watchlists)
+            }
+            HStack(spacing: 0) {
+                ChartTab(openSearch: { tab = .search }, beside: beside)
+                // The Mac's watchlist panel, on its side of the chart.
+                if beside, store.chartWindows.first(where: { $0.id == Store.mainWindowID })?.showWatchlist ?? true {
+                    Divider()
+                    WatchlistsTab(openChart: {}).frame(width: listWidth)
+                }
+            }
                 .tabItem { Label(W("chart"), systemImage: "chart.xyaxis.line") }.tag(MobileTab.chart)
             SearchTab(openChart: { tab = .chart })
                 .tabItem { Label(W("search"), systemImage: "magnifyingglass") }.tag(MobileTab.search)
@@ -48,6 +62,16 @@ struct MobileRoot: View {
                 .tabItem { Label(W("settings"), systemImage: "gearshape") }.tag(MobileTab.settings)
         }
         .minimizingTabBarOnScroll()
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
+            // Only lower: the keyboard came up.
+            if new.width == seen.width, new.height < seen.height { return }
+            seen = new
+            let r = RustCore.call("screenLayout", ["width": new.width, "height": new.height])
+            beside = r?["beside"] as? Bool ?? false
+            listWidth = r?["listWidth"] as? Double ?? 320
+            // Opened or closed, a foldable stays on the chart: the watchlist joins it or leaves it.
+            if beside, tab == .watchlists { tab = .chart }
+        }
         // The question a core menu's "confirm" item asks, from whichever tab's menu.
         .coreMenuConfirmations()
         // "Open Settings → Data Sources" from the Reconnect bar (a broker whose new token or keys go in Settings).
@@ -302,9 +326,11 @@ struct MobileWatchRow: View {
                 Text(t?.price ?? "–").font(.body.monospacedDigit()).tickFlash(cell.flash)
                 if let x = t?.ext {
                     // "post 814.25" under the price; its move against the day's close under the day's change.
-                    Text(x).foregroundStyle(.secondary).font(.caption.monospacedDigit()).lineLimit(1)
+                    Text(x).foregroundStyle(.secondary).font(.caption.monospacedDigit())
                 }
             }
+            // A price is never cut or wrapped: beside the chart, the name gives way.
+            .lineLimit(1).fixedSize()
             // As on the Mac: the change as plain green / red text (only the price flashes, in its pill).
             VStack(alignment: .trailing, spacing: 1) {
                 let t = q?.text
@@ -332,6 +358,7 @@ struct MobileWatchRow: View {
 struct ChartTab: View {
     @Environment(Store.self) private var store
     var openSearch: () -> Void = {}
+    var beside = false
     @StateVar private var sheet: MobileSheet?
     @StateVar private var timeframesShown = false
     @StateVar private var layoutName: LayoutMenu.NameEdit?
@@ -469,7 +496,7 @@ struct ChartTab: View {
     }
 
     private var header: some View {
-        let sym = store.selectedSymbol ?? ""
+        let sym = store.topSymbol ?? ""
         return HStack(spacing: 10) {
             TickerLogo(symbol: sym, size: 30)
             VStack(alignment: .leading, spacing: 1) {
@@ -514,6 +541,11 @@ struct ChartTab: View {
                     Menu { CryptoFeedItems(symbol: sym) } label: { Label(W("dataSource"), systemImage: "antenna.radiowaves.left.and.right") })]) { runChartMenu($0) }
             } label: { Image(systemName: "slider.horizontal.3") }
             .accessibilityLabel("Chart menu")
+            if beside {
+                Button {
+                    if let i = store.windowIndex(Store.mainWindowID) { withAnimation { store.chartWindows[i].showWatchlist.toggle() }; store.scheduleGridSave() }
+                } label: { Image(systemName: "sidebar.right") }.accessibilityLabel(W("showHideWatchlist"))
+            }
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
             .glassCapsule(interactive: true)
@@ -530,7 +562,7 @@ struct ChartTab: View {
         let layouts = store.allLayouts.map { ["id": $0.id.uuidString, "name": $0.name] }
         let v: [String: Any] = [
             "type": store.chartStyle.type.rawValue,
-            "grid": ["groups": st?.preset.groups ?? [1], "wide": UIDevice.current.userInterfaceIdiom == .pad,
+            "grid": ["groups": st?.preset.groups ?? [1], "wide": beside,
                      "sync": ["symbol": s.symbol, "interval": s.interval, "crosshair": s.crosshair, "time": s.time]],
             "layout": ["name": store.currentLayout.name, "modified": store.layoutModified],
             "layouts": ["layouts": layouts, "current": store.currentLayout.id.uuidString, "modified": store.layoutModified,

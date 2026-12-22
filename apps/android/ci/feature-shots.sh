@@ -3,6 +3,10 @@
 set -u
 APP=io.github.chartizer
 OUT=apps/android/shots
+# A command in the app's data folder, as the app (its release build has no run-as): a root shell, which the emulator images
+# without the Play Store have.
+adb root >/dev/null 2>&1 || true; adb wait-for-device
+asapp() { timeout 20 adb shell "u=\$(stat -c %u /data/data/$APP); cd /data/data/$APP && $*; s=\$?; chown -R \$u:\$u files 2>/dev/null; restorecon -R files 2>/dev/null; exit \$s"; }
 launch() { # tag, extras…: a fresh start (settings cleared)
   local tag=$1; shift
   timeout 30 adb shell pm clear $APP >/dev/null
@@ -219,10 +223,10 @@ keep s6-cache-size --es demo "$(q '')" --es tab settings --es popup sync
 timeout 30 adb shell pm clear $APP >/dev/null
 printf '{"version":1,"watchlists":[' > /tmp/damaged-watchlists.json
 timeout 30 adb push /tmp/damaged-watchlists.json /data/local/tmp/damaged-watchlists.json >/dev/null && adb shell chmod 644 /data/local/tmp/damaged-watchlists.json
-timeout 30 adb shell "run-as $APP sh -c 'mkdir -p files && cat /data/local/tmp/damaged-watchlists.json > files/watchlists.json'" || echo "  run-as failed"
+asapp mkdir -p files; asapp cp /data/local/tmp/damaged-watchlists.json files/watchlists.json || echo "  no root on this emulator"
 keep t4-damaged-kept-aside --es tab watchlist
 keep t4-damaged-settings-line --es tab settings --es popup sync
-timeout 30 adb shell "run-as $APP ls -la files" > "$OUT/t4-damaged-files.txt" 2>&1 || true
+asapp ls -la files > "$OUT/t4-damaged-files.txt" 2>&1 || true
 # Bugs under repair, so the next run shows them fixed: QQQ's logo in a light watchlist, the 12M chart's dividend
 # bubbles on live bars, FRED search, the grid legend (grid-2x2), 7203.T / VOD.L / US10Y prices (watchlist-badges-live).
 QQQ='[{"op":"newList","name":"Logos light","id":"B0000000-0000-4000-8000-000000000006"},{"op":"add","symbol":"QQQ"},{"op":"add","symbol":"SPY"},{"op":"add","symbol":"IWM"}]'
@@ -245,10 +249,10 @@ timeout 10 adb logcat -d -s Chartizer:I | grep 'strategy presets' > "$OUT/f3-str
 # in 60 s after Home (the app in the background), counted from files/net.log; the second should be 0 or near it.
 timeout 30 adb shell pm clear $APP >/dev/null
 timeout 40 adb shell am start -n $APP/.MainActivity --es demo "$(q '')" --es net_log 1 --es symbol "$(q 'COINBASE:BTCUSD')" --es interval 1m >/dev/null || true
-count() { timeout 20 adb shell "run-as $APP cat files/net.log" 2>/dev/null | wc -l | tr -d ' '; }
+count() { asapp cat files/net.log 2>/dev/null | wc -l | tr -d ' '; }
 sleep 60; a=$(count)
 timeout 30 adb exec-out screencap -p > "$OUT/s7-idle-chart.png" || true
 timeout 10 adb shell input keyevent KEYCODE_HOME; sleep 5; b=$(count); sleep 60; c=$(count)
 { echo "requests in the first 60 s on the chart: $a"; echo "in the 60 s after 5 s in the background: $((c - b))"
-  timeout 20 adb shell "run-as $APP cat files/net.log" 2>/dev/null | tail -20; } > "$OUT/s7-idle-requests.txt"
+  asapp cat files/net.log 2>/dev/null | tail -20; } > "$OUT/s7-idle-requests.txt"
 timeout 30 adb shell am force-stop $APP

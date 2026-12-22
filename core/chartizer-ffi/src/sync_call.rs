@@ -10,7 +10,10 @@
 //!   `reload` lists the local files that changed (re-read them); `stamp` is `syncStamp` after the pass. `remote`
 //!   (`{name: {"text","modified"}}`, modified in ms) stands in for reading the folder (Android's picked folders): the
 //!   answer then has `writeRemote` (`{name: text}`) for the caller to write (keeping the old copy as `<name>.bak`),
-//!   followed by `syncCommit`.
+//!   followed by `syncCommit`. `fileOnly`: the person shares one file (`sync::BUNDLE`, the status's `bundle`) and
+//!   `remote` holds just that.
+//! - `syncPass` / `syncPassDone` (the Mac and iPhone), `syncPlaces` (the cloud folders on this computer) and
+//!   `syncFromFile` are described at their code.
 //! - `{"fn":"syncCommit","localDir","error"?}` → status: after the `writeRemote` writes (or their error).
 //! - `{"fn":"syncStamp","localDir"}` → `{"stamp"}`: changes whenever a local synced file is saved.
 //! - `{"fn":"syncExport","localDir"}` → `{"text"}`: "Export settings…", the Mac's export document of the files here.
@@ -20,15 +23,52 @@
 //! - `{"fn":"syncOverlay","file","value"}` → `{"text"}`: `value`'s keys written over the JSON object `file`, keeping
 //!   the keys another device wrote (used when saving chart.json, which holds part of the Mac's settings.json).
 
-use chartizer_core::sync::{self, Report, SyncState};
+use chartizer_core::sync::{self, SyncState};
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 /// A `remote` pass waiting for `syncCommit`: the bases to save and the report.
-static PENDING: Mutex<Option<(PathBuf, Vec<(String, String)>, Report)>> = Mutex::new(None);
+static PENDING: Mutex<Option<(PathBuf, sync::Pass)>> = Mutex::new(None);
+
+/// The shared place's files as the app read them: `{name: {"text": or null, "modified": ms since 1970}}`.
+fn shared(v: &Value) -> Option<sync::Shared> {
+    Some(v.as_object()?.iter().map(|(k, x)| {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_millis(x["modified"].as_f64().unwrap_or(0.0).max(0.0) as u64);
+        (k.clone(), (x["text"].as_str().map(String::from), t))
+    }).collect())
+}
+
+fn writes(p: &sync::Pass) -> Value {
+    Value::Object(p.writes.iter().map(|(k, t)| (k.clone(), json!(t))).collect())
+}
+
+/// The Mac and iPhone: they keep the switch and the picked place in their own settings, so these two know neither.
+/// `syncPass` {"local","base","place","remote","fileOnly"} → {"changes","reload","writeRemote","failed"?}, then
+/// `syncPassDone` {"base"} once `writeRemote` is written.
+fn apple(f: &str, v: &Value) -> Value {
+    let base = PathBuf::from(v["base"].as_str().unwrap_or(""));
+    if base.as_os_str().is_empty() {
+        return json!({"error": "base is missing"});
+    }
+    if f == "syncPassDone" {
+        let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == base);
+        let e = pending.and_then(|(_, p)| sync::save_bases(&p.bases).err());
+        return e.map(|e| json!({"failed": e.to_string()})).unwrap_or(json!({}));
+    }
+    let local = PathBuf::from(v["local"].as_str().unwrap_or(""));
+    let dev = sync::Device { local: &local, base: base.clone(), own_names: true };
+    let p = sync::sync_shared(&dev, v["place"].as_str().unwrap_or(""), &shared(&v["remote"]).unwrap_or_default(), v["fileOnly"] == true);
+    let mut r = json!({"changes": p.report.changes, "reload": p.report.reload, "writeRemote": writes(&p)});
+    if let Some(e) = &p.report.error {
+        r["failed"] = json!(e);
+    }
+    if let Ok(mut held) = PENDING.lock() {
+        *held = Some((base, p));
+    }
+    r
+}
 
 fn env_dir() -> Option<String> {
     std::env::var("CHARTIZER_SYNC_DIR").ok().filter(|s| !s.is_empty())
@@ -48,6 +88,7 @@ fn status(dir: &Path, st: &SyncState) -> Value {
         "lastChanges": st.last_changes,
         "error": st.error,
         "files": sync::FILES.iter().map(|f| f.0).collect::<Vec<_>>(),
+        "bundle": sync::BUNDLE,
         "localDir": dir.display().to_string(),
     })
 }
@@ -66,9 +107,22 @@ fn save(dir: &Path, st: &SyncState) -> Value {
 }
 
 pub fn call(v: &Value) -> Value {
-    let f = v["fn"].as_str().unwrap_or("");
+    let f = v["fn"].as_str().unwrap_or("").trim_start_matches("swift.");
     if f == "syncOverlay" {
         return json!({"text": sync::overlay(v["file"].as_str().unwrap_or(""), &v["value"])});
+    }
+    if matches!(f, "syncPass" | "syncPassDone") {
+        return apple(f, v);
+    }
+    // The cloud folders on this computer, for the Choose menu: {"platform","home"} → {"places": [{"title","path","pick"}]}.
+    if f == "syncPlaces" {
+        let home = PathBuf::from(v["home"].as_str().unwrap_or(""));
+        let places = sync::cloud_places(v["platform"].as_str().unwrap_or(""), &home, &|k| std::env::var(k).ok());
+        return json!({"places": places.iter().map(|p| json!({"title": p.title, "path": p.path.display().to_string(), "pick": p.pick})).collect::<Vec<_>>()});
+    }
+    // One file's copy in the one-file sync's text: {"text","name"} → {"text": or null}.
+    if f == "syncFromFile" {
+        return json!({"text": sync::from_bundle(v["text"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or(""))});
     }
     let Some(dir) = v["localDir"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from) else {
         return json!({"error": "localDir is missing"});
@@ -106,14 +160,7 @@ pub fn call(v: &Value) -> Value {
         }
         "syncNow" => {
             let folder = v["dir"].as_str().filter(|s| !s.is_empty()).map(String::from).or_else(|| st.folder_with(env_dir().as_deref()));
-            let remote: Option<HashMap<String, (Option<String>, SystemTime)>> = v["remote"].as_object().map(|m| {
-                m.iter()
-                    .map(|(k, x)| {
-                        let t = SystemTime::UNIX_EPOCH + Duration::from_millis(x["modified"].as_f64().unwrap_or(0.0).max(0.0) as u64);
-                        (k.clone(), (x["text"].as_str().map(String::from), t))
-                    })
-                    .collect()
-            });
+            let remote = shared(&v["remote"]);
             if !st.enabled || (folder.is_none() && remote.is_none()) {
                 let mut s = status(&dir, &st);
                 s["changes"] = json!([]);
@@ -121,39 +168,43 @@ pub fn call(v: &Value) -> Value {
                 s["stamp"] = json!(sync::local_stamp(&dir));
                 return s;
             }
-            let (rep, writes, bases) = sync::sync_folder(&dir, if remote.is_some() { None } else { folder.as_deref().map(Path::new) }, remote.as_ref());
-            let mut out_writes = serde_json::Map::new();
-            if remote.is_some() {
-                for (k, t) in writes {
-                    out_writes.insert(k, json!(t));
+            let dev = sync::Device::new(&dir);
+            let (rep, out_writes) = match &remote {
+                Some(r) => {
+                    let p = sync::sync_shared(&dev, folder.as_deref().unwrap_or(""), r, v["fileOnly"] == true);
+                    let (rep, w) = (p.report.clone(), writes(&p));
+                    if let Ok(mut held) = PENDING.lock() {
+                        *held = Some((dir.clone(), p));
+                    }
+                    if rep.error.is_some() {
+                        st.error = rep.error.clone();
+                        let _ = keep(&st).save(&dir);
+                    }
+                    (rep, Some(w))
                 }
-                if let Ok(mut p) = PENDING.lock() {
-                    *p = Some((dir.clone(), bases, rep.clone()));
-                }
-                if rep.error.is_some() {
-                    st.error = rep.error.clone();
+                None => {
+                    let rep = sync::sync_folder(&dev, Path::new(folder.as_deref().unwrap_or("")));
+                    st.finish(&rep, sync::now_secs());
                     let _ = keep(&st).save(&dir);
+                    (rep, None)
                 }
-            } else {
-                st.finish(&rep, sync::now_secs());
-                let _ = keep(&st).save(&dir);
-            }
+            };
             let mut s = status(&dir, &st);
             s["changes"] = json!(rep.changes);
             s["reload"] = json!(rep.reload);
             s["stamp"] = json!(sync::local_stamp(&dir));
-            if remote.is_some() {
-                s["writeRemote"] = Value::Object(out_writes);
+            if let Some(w) = out_writes {
+                s["writeRemote"] = w;
             }
             s
         }
         "syncCommit" => {
             let pending = PENDING.lock().ok().and_then(|mut p| p.take()).filter(|p| p.0 == dir);
-            let mut rep = pending.as_ref().map(|p| p.2.clone()).unwrap_or_default();
+            let mut rep = pending.as_ref().map(|p| p.1.report.clone()).unwrap_or_default();
             if let Some(e) = v["error"].as_str() {
                 rep.error.get_or_insert(e.to_string());
-            } else if let Some((_, bases, _)) = &pending {
-                if let Err(e) = sync::save_bases(&dir, bases) {
+            } else if let Some((_, p)) = &pending {
+                if let Err(e) = sync::save_bases(&p.bases) {
                     rep.error.get_or_insert(e.to_string());
                 }
             }

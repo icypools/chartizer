@@ -2,15 +2,23 @@
 
 ## Sync between devices
 
-Settings → **Sync via iCloud Drive** (off by default) keeps watchlists, layouts, option strategies, portfolios, custom
-themes, chart settings and preferences the same on every device, through the folder iCloud Drive/Chartizer. On
-iPhone, pick that folder once in the Files picker. On Linux, Windows and Android, Settings → Sync syncs through a
-folder you pick (Dropbox, OneDrive, Syncthing, a mounted iCloud Drive …), with the same files and format, so all five
-can share one folder. It needs no paid developer account. Each device keeps its own copy, so it works offline; changes
-are merged item by item (a symbol added on one device and another removed on the other both count) and a copy of the
-previous version is kept as `<file>.bak` in the folder. What a screen shows (symbol, timeframe, window sizes, tabs)
-stays per device, and so does the AI-control switch. **Export settings…** / **Import…** (on all five) do the same
-through a single file.
+Settings → **Sync Between Devices** (off by default) keeps watchlists, layouts, option strategies, portfolios, custom
+themes, chart settings and preferences the same on every device, through a folder they share. Any service works, since
+the app only reads and writes files: turn sync on on each device and choose the same Chartizer folder.
+
+- **Mac, Windows, Linux:** **Choose** lists the cloud folders on the computer (iCloud Drive, Dropbox, OneDrive, Google
+  Drive) and **Other Folder…** (Syncthing, a network drive …). The Mac uses iCloud Drive/Chartizer until you choose.
+- **iPhone, Android:** **Choose Folder…** where the cloud app offers its folders. Many only offer files: then use
+  **Choose Sync File…** and pick `Chartizer Sync.json` in that folder, which the first device to sync makes. **New
+  Sync File…** starts one when no computer takes part.
+
+The folder holds one file for each kind of setting, plus `Chartizer Sync.json` with all of them in one; a device that
+has the folder keeps both in step. Each device keeps its own copy, so it works offline; changes are merged item by item
+(a symbol added on one device and another removed on the other both count) and the previous version of each file is
+kept as `<file>.bak` in the folder. Moving to another folder or service merges what is there with what this device has;
+nothing is dropped. What a screen shows (symbol, timeframe, window sizes, tabs) stays per device, and so do the
+AI-control switch and the sync settings. AI control can turn sync on and off, but not choose the folder. No paid
+developer account is needed. **Export settings…** / **Import…** (on all five) do the same once, through a single file.
 
 A copy that doesn't read (cut short by a crash or a full disk, half synced) is never taken from the folder or sent to
 it. If one of your own files doesn't read when Chartizer opens it and sync is on, it is restored from the folder's

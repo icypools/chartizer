@@ -13,11 +13,17 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // JNA brings libraries for processors the core isn't built for.
+        ndk { abiFilters += (System.getenv("ANDROID_ABIS") ?: "arm64-v8a").split(" ") }
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
-            // Unsigned in CI; nothing is published.
+            // Only the code used (R8): 3.5 MB of it instead of 56. app/proguard-rules.pro keeps what is called by name.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // The building machine's debug key: installs as it is; nothing is published.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

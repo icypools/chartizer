@@ -34,6 +34,9 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        # The binary without its local symbols (half its size).
+        DEPLOYMENT_POSTPROCESSING: YES
+        STRIP_STYLE: non-global
         CODE_SIGN_STYLE: Automatic   # pick your team in Xcode to run on your phone; ./build.sh ios builds unsigned
         # The Rust core (core/, scripts/build-rust-core.sh), required. The build phase below builds the slice for the
         # platform being built.

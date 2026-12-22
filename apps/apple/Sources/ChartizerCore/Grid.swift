@@ -107,6 +107,8 @@ enum WindowsFile {
     private var eventCache: [String: [ChartEvent]] = [:]
     private var eventsInflight: [String: Task<[ChartEvent], Never>] = [:]
     private let limit = 80
+    /// Reload, or another data source: bars loaded before then aren't final whatever the market.
+    var trustedFrom = Date.distantPast
 
     private func key(_ s: String, _ iv: Interval) -> String {
         let eth = iv.isIntraday && LocalPrefs.shared.bool("chart.eth")
@@ -126,7 +128,8 @@ enum WindowsFile {
     /// Cached bars if younger than `maxAge`, else one fetch shared by everyone asking at the same time.
     func bars(_ s: String, _ iv: Interval, maxAge: TimeInterval, provider: DataProvider) async throws -> [Bar] {
         let k = key(s, iv)
-        if let e = entries[k], Date().timeIntervalSince(e.at) <= maxAge { entries[k]?.used = Date(); return e.bars }
+        if let e = entries[k], case let age = Date().timeIntervalSince(e.at),
+           age <= maxAge || maxAge > 0 && e.at > trustedFrom && RustCore.barsFinal(s, age: age) { entries[k]?.used = Date(); return e.bars }
         if let t = inflight[k] { return try await t.value }
         let t = Task { try await provider.bars(symbol: s, interval: iv) }
         inflight[k] = t
@@ -136,6 +139,9 @@ enum WindowsFile {
         trim()
         return b
     }
+
+    func knownEvents(_ s: String) -> [ChartEvent]? { eventCache[s] }
+    func note(events: [ChartEvent], _ s: String) { eventCache[s] = events }
 
     func events(_ s: String, provider: DataProvider) async -> [ChartEvent] {
         if let e = eventCache[s] { return e }
@@ -186,13 +192,12 @@ enum WindowsFile {
         var ev: [ChartEvent]? = nil
         // One paint for a new symbol or timeframe, as the live chart (FirstPaint).
         let evTask: Task<[ChartEvent]?, Never>? = newSymbol ? Task { await BarCache.shared.events(sym, provider: provider) } : nil
-        let earnTask: Task<Date?, Never>? = newView ? FirstPaint.nextEarnings(sym, events: evTask ?? Task { [cur = events] in cur }) : nil
         let early: Task<Void, Never>? = newView ? Task { [weak self] in
             try? await Task.sleep(for: FirstPaint.holdLimit)
             guard !Task.isCancelled, let cached = BarCache.shared.peek(sym, iv) else { return }
             let known = await FinancialsProvider.shared.knownNextEarnings(sym)
             guard !Task.isCancelled, let self, self.key == k, sym != self.symbol || iv != self.interval else { return }
-            self.show(cached, sym, iv, nextEarnings: known, events: newSymbol ? [] : nil)
+            self.show(cached, sym, iv, nextEarnings: known, events: newSymbol ? BarCache.shared.knownEvents(sym) ?? [] : nil)
         } : nil
         do {
             let b = try await BarCache.shared.bars(sym, iv, maxAge: force ? 0 : 50, provider: provider)
@@ -200,10 +205,8 @@ enum WindowsFile {
             guard key == k else { return }
             var ne = nextEarnings
             if sym != symbol || iv != interval {
-                let by = ContinuousClock.now + FirstPaint.extrasLimit
-                ne = nil
-                if let earnTask { ne = await FirstPaint.value(of: earnTask, by: by) }
-                if let evTask { ev = await FirstPaint.value(of: evTask, by: by) }
+                ne = await FinancialsProvider.shared.knownNextEarnings(sym)
+                if newSymbol { ev = BarCache.shared.knownEvents(sym) }
                 guard key == k else { return }
             }
             show(b, sym, iv, nextEarnings: ne, events: ev ?? (newSymbol ? [] : nil))

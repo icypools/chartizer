@@ -73,6 +73,7 @@ run_ios() {
   local dt; dt=$(xcrun simctl list devicetypes | grep -o '^iPhone [0-9]* Pro (' | tail -1 | sed 's/ ($//')
   SKIP_BUILD=1 KEEP_SCREENS="$o/screens" scripts/ios-smoke.sh "$dt" > "$o/smoke.log" 2>&1 \
     || { result "ios: FAIL smoke test (validate-out/ios/smoke.log)"; return 1; }
+  { ./build.sh ios && scripts/size-budget.sh dist/Chartizer-iOS.ipa; } > "$o/size.log" 2>&1 || { result "ios: FAIL size budget (validate-out/ios/size.log)"; return 1; }
   result "ios: ok"
 }
 
@@ -84,6 +85,8 @@ run_linux() {
     || { result "linux: FAIL copy"; return 1; }
   ssh "$LINUX_SSH" 'source ~/.cargo/env && cd ~/chartizer-validate && ./build.sh linux' > "$o/build.log" 2>&1 \
     || { result "linux: FAIL build (validate-out/linux/build.log)"; return 1; }
+  ssh "$LINUX_SSH" 'cd ~/chartizer-validate && scripts/size-budget.sh apps/linux/target/release/chartizer' > "$o/size.log" 2>&1 \
+    || { result "linux: FAIL size budget (validate-out/linux/size.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
     ssh "$LINUX_SSH" 'cd ~/chartizer-validate && scripts/linux-checks.sh all' < /dev/null > "$o/checks.log" 2>&1; local st=$?
     ssh "$LINUX_SSH" 'cd ~/chartizer-validate/apps/linux && tar -czf - shots 2>/dev/null' | tar -xzf - -C "$o" 2>/dev/null
@@ -102,6 +105,8 @@ run_windows() {
   # Git Bash runs build.sh; ARM64 here (CHARTIZER_WINDOWS_PLATFORM), x64 in CI.
   ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; cmd /c scripts\windows-checks\build-arm64.cmd; exit $LASTEXITCODE' > "$o/build.log" 2>&1 \
     || { result "windows: FAIL build (validate-out/windows/build.log)"; return 1; }
+  local kb; kb=$(ssh "$WIN_SSH" '[int]((Get-ChildItem -Recurse -File $HOME\chartizer-validate\apps\windows\Chartizer\bin\app | Measure-Object Length -Sum).Sum / 1KB)' | tr -dc 0-9)
+  scripts/size-budget.sh "${kb:-x}" > "$o/size.log" 2>&1 || { result "windows: FAIL size budget (validate-out/windows/size.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
     # Interactive: the app needs the signed-in desktop, so the checks run as a scheduled task in the dev session.
     ssh "$WIN_SSH" 'cd $HOME\chartizer-validate; powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-checks\run-interactive.ps1' > "$o/checks.log" 2>&1; local st=$?
@@ -121,12 +126,13 @@ run_android() {
   fi
   export ANDROID_HOME=$sdk PATH=$sdk/platform-tools:$sdk/emulator:$PATH
   ./build.sh android > "$o/build.log" 2>&1 || { result "android: FAIL build (validate-out/android/build.log)"; return 1; }
+  scripts/size-budget.sh apps/android/app/build/outputs/apk/release/app-release.apk > "$o/size.log" 2>&1 || { result "android: FAIL size budget (validate-out/android/size.log)"; return 1; }
   if [[ $QUICK == 0 ]]; then
     local avd=${CHARTIZER_AVD:-$(emulator -list-avds | head -1)}
     [[ -n $avd ]] || { result "android: FAIL no emulator (AVD) set up"; return 1; }
     emulator -avd "$avd" -no-window -no-snapshot -noaudio -no-boot-anim > "$o/emulator.log" 2>&1 & local emu=$!
     adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do sleep 2; done
-    adb install -r apps/android/app/build/outputs/apk/debug/app-debug.apk > "$o/install.log" 2>&1
+    adb install -r apps/android/app/build/outputs/apk/release/app-release.apk > "$o/install.log" 2>&1
     adb shell settings put global hide_error_dialogs 1
     mkdir -p apps/android/shots && bash apps/android/ci/feature-shots.sh > "$o/shots.log" 2>&1; local st=$?
     mv apps/android/shots "$o/shots"; adb emu kill >/dev/null 2>&1; wait $emu 2>/dev/null

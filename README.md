@@ -102,7 +102,8 @@ the drawing tools don't fold to one button. Each app uses its platform's own des
 - Themes in light and dark, following the system; custom themes with an editor, export and import
 - Every setting with Reset to Defaults (it asks first); settings export and import
 - Undo and redo of your own changes
-- Sync between devices: iCloud Drive on the Mac and iPhone, a folder you pick on Linux, Windows and Android
+- Sync between devices through any cloud folder: iCloud Drive, Dropbox, OneDrive, Google Drive or one you pick, or
+  through a single file in it where a phone only lets you pick files
 - Damaged files kept aside, never written over
 
 **AI control**
@@ -138,7 +139,7 @@ Chartizer is a personal tool, not financial advice. Respect each source's terms 
 
 Everything you change is saved on the device, and every setting has a shipped default with Reset to defaults. Sync
 (off by default) keeps watchlists, layouts, portfolios, strategies, themes, saved screens and settings the same on
-your devices through iCloud Drive or a folder you pick. The files, where they live and how sync merges them:
+your devices through a cloud folder you pick. The files, where they live and how sync merges them:
 [docs/sync-and-files.md](docs/sync-and-files.md).
 
 ## AI control (MCP)
@@ -155,7 +156,7 @@ account, and every change is undoable. Setup and every tool: [docs/mcp.md](docs/
 - Market data only: Chartizer never calls a broker's order, trade, position or balance endpoints (IBKR's gateway
   needs its account list read first; nothing else of the account is asked).
 - AI control is off by default and local to your user account; nothing listens on the network.
-- Settings, watchlists and layouts stay on the device unless you turn on sync (your own iCloud Drive or folder).
+- Settings, watchlists and layouts stay on the device unless you turn on sync (your own cloud folder).
 - A damaged settings file is restored only from your own sync folder, and only while sync is on.
 
 ## License

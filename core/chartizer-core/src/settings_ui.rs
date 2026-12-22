@@ -129,21 +129,20 @@ pub fn data_words(platform: &str) -> Value {
     })
 }
 
-/// The Sync page's words. Apple syncs through iCloud Drive, the others through a folder the person picks.
+/// The Sync page's words. A computer syncs through a folder of any service, a phone through a folder or the one file
+/// in it (`sync::BUNDLE`).
 pub fn sync_words(platform: &str) -> Value {
-    let apple = matches!(platform, "mac" | "ios");
+    let phone = matches!(platform, "ios" | "android");
     let synced = "watchlists, layouts, portfolios, option strategies, themes and settings";
     let stays = "What each screen shows (symbol, timeframe, window sizes) stays on each device.";
     json!({
         "title": "Sync",
-        "on": if apple { "Sync via iCloud Drive" } else { "Sync Through a Folder" },
-        "footer": if apple {
-            format!("Keeps {synced} the same on your Mac and iPhone through iCloud Drive/Chartizer. Turn it on on both. {stays}")
-        } else {
-            format!("Keeps {synced} the same on your devices through a folder they share (Dropbox, OneDrive, Syncthing, a network drive…). A Mac uses the same files in iCloud Drive/Chartizer. {stays}")
-        },
-        "folder": "Folder", "noFolder": "None chosen", "choose": "Choose…", "pickTitle": "Folder to Sync With",
-        "chooseCloud": "Choose the iCloud Drive/Chartizer Folder…", "changeFolder": "Change Folder…",
+        "on": "Sync Between Devices",
+        "footer": format!("Keeps {synced} the same on your devices through a folder they share: iCloud Drive, Dropbox, OneDrive, Google Drive or any other. On each device, turn it on and choose the same Chartizer folder. {}{stays}",
+            if phone { format!("If your cloud app only lets you pick files, choose “{}” in that folder instead; the first device to sync makes it. ", crate::sync::BUNDLE) } else { String::new() }),
+        "folder": if phone { "Folder or File" } else { "Folder" }, "noFolder": "None chosen", "choose": "Choose…",
+        "pickTitle": "Folder to Sync With", "chooseFolder": "Choose Folder…", "otherFolder": "Other Folder…",
+        "chooseFile": "Choose Sync File…", "newFile": "New Sync File…", "bundle": crate::sync::BUNDLE,
         "envFolder": "Set by CHARTIZER_SYNC_DIR", "status": "Status", "now": "Sync Now",
         "fileTitle": "Export and Import", "file": "Settings File",
         "fileFooter": format!("{}{} in one file. Importing merges it in item by item; nothing here is dropped.", synced[..1].to_uppercase(), &synced[1..]),
@@ -158,7 +157,7 @@ pub fn sync_words(platform: &str) -> Value {
 pub fn sync_status(state: &str, last_sync: bool, changes: &[String], error: Option<&str>) -> String {
     match state {
         "off" => "Off".into(),
-        "needsFolder" => "Choose the folder to sync with.".into(),
+        "needsFolder" => "Choose what to sync with.".into(),
         "error" => format!("Sync error: {}", error.unwrap_or("unknown")),
         _ if !last_sync => if state == "syncing" { "Syncing…" } else { "Not synced yet" }.into(),
         _ if changes.is_empty() => "Synced {time}".into(),

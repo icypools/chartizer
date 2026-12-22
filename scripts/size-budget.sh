@@ -1,21 +1,27 @@
 #!/bin/bash
-# The Mac app's size against its budget: the app bundle, its main binary (Swift shell + the Rust core, statically
-# linked) and the MCP bridge. Sizes are deterministic, so CI runs it after building the app (.github/workflows/apple.yml);
-# scripts/resource-check.sh runs it too. Raise a budget only on purpose, with the reason in the commit.
-#   scripts/size-budget.sh <app>
-# Budgets in KB (env, to override): SIZE_MAX_APP_KB, SIZE_MAX_BIN_KB, SIZE_MAX_MCP_KB.
+# An app's size against its budget, for every platform (a small app is a repo rule: CLAUDE.md). Sizes are deterministic:
+# scripts/validate-local.sh checks each build, CI the Mac app, scripts/resource-check.sh too. Raise a budget only on
+# purpose, with the reason in the commit; lower it when an app gets smaller.
+#   scripts/size-budget.sh <Chartizer.app | Chartizer-iOS.ipa | app-release.apk | Linux binary | KB of the Windows folder>
+# SIZE_BUDGET_KB overrides the budget (for the Mac app, the bundle's).
 set -euo pipefail
 APP=${1:?app}
-kb() { echo $(( ($(stat -f %z "$1") + 1023) / 1024 )); }
-app=$(du -sk "$APP" | cut -f1)
-bin=$(kb "$APP/Contents/MacOS/Chartizer")
-mcp=$(kb "$APP/Contents/MacOS/chartizer-mcp")
+kb() { echo $(( ($(wc -c < "$1") + 1023) / 1024 )); }
 fail=0
 check() { # name value budget
   if (( $2 <= $3 )); then printf '  %-24s %6d KB (budget %d KB)\n' "$1" "$2" "$3"
   else printf '  %-24s %6d KB OVER budget %d KB\n' "$1" "$2" "$3"; fail=1; fi
 }
-check "app bundle" "$app" "${SIZE_MAX_APP_KB:-12800}"
-check "main binary" "$bin" "${SIZE_MAX_BIN_KB:-11776}"
-check "chartizer-mcp" "$mcp" "${SIZE_MAX_MCP_KB:-512}"
+case $APP in
+  *.app|*.app/)
+    # The bundle, its main binary (Swift shell + the Rust core, statically linked) and the MCP bridge.
+    check "Mac app" "$(du -sk "$APP" | cut -f1)" "${SIZE_BUDGET_KB:-12544}"
+    check "main binary" "$(kb "$APP/Contents/MacOS/Chartizer")" 11520
+    check "chartizer-mcp" "$(kb "$APP/Contents/MacOS/chartizer-mcp")" 512 ;;
+  # As installed: the archive's files unpacked.
+  *.ipa) check "iPhone app" "$(( $(unzip -l "$APP" | tail -1 | awk '{print $1}') / 1024 ))" "${SIZE_BUDGET_KB:-11392}" ;;
+  *.apk) check "Android app (arm64)" "$(kb "$APP")" "${SIZE_BUDGET_KB:-14848}" ;;
+  *[!0-9]*) check "Linux app" "$(kb "$APP")" "${SIZE_BUDGET_KB:-13824}" ;;
+  *) check "Windows app (folder)" "$APP" "${SIZE_BUDGET_KB:-106496}" ;;
+esac
 exit $fail

@@ -50,7 +50,7 @@ jobs:
         shell: pwsh
         working-directory: apps/windows/Chartizer
         run: |
-          $exe = Get-ChildItem -Recurse -Filter Chartizer.exe bin | Select-Object -First 1
+          $exe = Get-Item bin\app\Chartizer.exe
           # The MCP bridge for AI clients, next to the app.
           Copy-Item ..\..\..\core\target\release\chartizer-mcp.exe $exe.Directory.FullName
           Compress-Archive -Path "$($exe.Directory.FullName)\*" -DestinationPath Chartizer-windows-x64.zip

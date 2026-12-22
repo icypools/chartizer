@@ -1,7 +1,7 @@
 # The Windows app's AI control (MCP) check, run from apps/windows/Chartizer by scripts/windows-checks.ps1 (was a step of
 # .github/workflows/windows.yml). $env:RUNNER_TEMP is a scratch folder the driver sets outside CI.
 # The app with AI control on (demo data), driven through chartizer-mcp.exe over its named pipe.
-$exe = Get-ChildItem -Recurse -Filter Chartizer.exe bin | Select-Object -First 1
+$exe = Get-Item bin\app\Chartizer.exe
 $env:CHARTIZER_DEMO = "1"; $env:CHARTIZER_MCP = "1"
 $p = Start-Process $exe.FullName -PassThru
 $pipe = "\\.\pipe\chartizer-control-$env:USERNAME"

@@ -921,6 +921,12 @@ impl Session {
 
     /// Replaces the moving averages (an editor's whole list); invalid entries are skipped, missing ids are made.
     pub fn set_averages(&mut self, v: &Value) {
+        self.take_averages(v);
+        self.recompute();
+    }
+
+    /// `set_averages` without the recompute, for a caller that has more to set.
+    pub(crate) fn take_averages(&mut self, v: &Value) {
         if let Some(a) = v.as_array() {
             self.averages = a
                 .iter()
@@ -933,7 +939,6 @@ impl Session {
                     m
                 })
                 .collect();
-            self.recompute();
         }
     }
 

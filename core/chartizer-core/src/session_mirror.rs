@@ -155,7 +155,7 @@ impl Session {
                 self.studies = a.iter().filter_map(crate::records::StudyRecord::from_json).collect();
             }
             if s["movingAverages"].is_array() {
-                self.set_averages(&s["movingAverages"]);
+                self.take_averages(&s["movingAverages"]);
             }
             match s["volume"].as_bool() {
                 Some(b) => self.volume = b,

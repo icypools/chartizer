@@ -13,6 +13,8 @@ use serde_json::{json, Map, Value};
 
 pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     Some(match f {
+        // The settings sync's pass over files the app reads and writes, and what its page offers (sync_call.rs).
+        "syncPass" | "syncPassDone" | "syncPlaces" | "syncFromFile" => Ok(crate::sync_call::call(v)),
         "stylePage" => Ok(chartizer_core::style_ui::page(&v["style"], &v["applied"], &v["prefs"], st(&v["tint"]))),
         "styleEdit" => Ok(chartizer_core::style_ui::edit(st(&v["row"]), &v["value"])),
         "dateParse" => Ok(json!({"r": crate::date_parse(v)})),
@@ -43,6 +45,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         "stepperText" => Ok(json!({"text": chartizer_core::settings_ui::stepper_label(&v["row"], v["value"].as_i64().unwrap_or(0))})),
         "settingsUi" => Ok(chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"])),
         "gridSyncItems" => Ok(json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])})),
+        "screenLayout" => Ok(chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0))),
         "phoneChartMenu" => Ok(json!({"items": chartizer_core::menus::phone_chart(v)})),
         "chartTypeLabels" => Ok(json!(chartizer_core::theme::ChartType::ALL.iter().map(|t| (t.name(), t.label())).collect::<std::collections::BTreeMap<_, _>>())),
         // The price for the chart's newest bar between reloads (symbols.rs `live_close`):

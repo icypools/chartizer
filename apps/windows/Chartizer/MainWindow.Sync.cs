@@ -5,8 +5,8 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Chartizer;
 
-/// <summary>Settings sync through a folder the person picks (OneDrive, Dropbox, a network drive…): the same files and
-/// format as the Mac app's iCloud Drive/Chartizer folder, so a Mac and this app sharing a folder stay in step. The
+/// <summary>Settings sync through a folder the devices share (a cloud service's or any other): the same files and
+/// format on every platform. The
 /// engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); this runs it on start, a few seconds after a
 /// local save, every two minutes and on Sync now, and reads back what changed. Debug hooks: CHARTIZER_SYNC_DIR (the
 /// folder), CHARTIZER_SYNC=1 (on for this run), CHARTIZER_POPUP=sync (Settings scrolled to Sync).</summary>
@@ -152,7 +152,7 @@ public sealed partial class MainWindow
         var on = new ToggleSwitch { Header = SyncWord("on"), IsOn = (bool?)s?["enabled"] == true };
         panel.Children.Add(on);
         var folder = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
-        var choose = new Button { Content = SyncWord("choose") };
+        var choose = new DropDownButton { Content = SyncWord("choose") };
         if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, SyncWord("envFolder")); }
         var folderRow = new Grid { ColumnSpacing = 12 };
         folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -195,11 +195,28 @@ public sealed partial class MainWindow
             var p = new Windows.Storage.Pickers.FolderPicker();
             p.FileTypeFilter.Add("*");
             WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-            var f = await p.PickSingleFolderAsync();
-            if (f == null) return;
-            Show(SyncCall(new JsonObject { ["fn"] = "syncSet", ["folder"] = f.Path }));
+            if (await p.PickSingleFolderAsync() is { } f) Use(f.Path);
+        }
+        void Use(string path)
+        {
+            Show(SyncCall(new JsonObject { ["fn"] = "syncSet", ["folder"] = path }));
             RunSync();
         }
+        // The cloud services' folders on this computer (the core's cloud_places), then any other.
+        var places = new MenuFlyout();
+        var found = SyncCall(new JsonObject { ["fn"] = "syncPlaces", ["platform"] = "windows", ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) });
+        foreach (var pl in found?["places"] as JsonArray ?? new JsonArray())
+        {
+            var (title, path, byHand) = ((string?)pl?["title"] ?? "", (string?)pl?["path"] ?? "", (bool?)pl?["pick"] == true);
+            var item = new MenuFlyoutItem { Text = byHand ? title + "…" : title };
+            item.Click += async (_, _) => { if (byHand) await Pick(); else Use(path); };
+            places.Items.Add(item);
+        }
+        if (places.Items.Count > 0) places.Items.Add(new MenuFlyoutSeparator());
+        var other = new MenuFlyoutItem { Text = SyncWord("otherFolder") };
+        other.Click += async (_, _) => await Pick();
+        places.Items.Add(other);
+        choose.Flyout = places;
         on.Toggled += async (_, _) =>
         {
             if (updating) return;
@@ -209,7 +226,6 @@ public sealed partial class MainWindow
             if (st?["folder"] == null) await Pick();
             else RunSync();
         };
-        choose.Click += async (_, _) => await Pick();
         now.Click += (_, _) => RunSync();
         AddExportImport(panel);
         if (syncScrollIntoView)

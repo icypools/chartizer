@@ -1,6 +1,6 @@
 //! Folder sync (CloudSync.swift's engine): two devices sharing a temp folder converge, conflicts resolve as on the
 //! Mac, and a folder the Mac wrote (tests/sync_mac, made with the Mac's own merge code) syncs to the same result.
-use chartizer_core::sync::{self, local_name, sync_folder, FILES};
+use chartizer_core::sync::{self, local_name, sync_folder, sync_shared, Device, BUNDLE, FILES};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -56,7 +56,7 @@ fn strict(a: &Value, b: &Value) -> bool {
 }
 
 fn sync(dev: &Path, folder: &Path) -> sync::Report {
-    let (r, _, _) = sync_folder(dev, Some(folder), None);
+    let r = sync_folder(&Device::new(dev), folder);
     assert!(r.error.is_none(), "{:?}", r.error);
     r
 }
@@ -233,31 +233,165 @@ fn remote_mode_retries_a_failed_write() {
     let remote = |folder: &Path| -> HashMap<String, (Option<String>, SystemTime)> {
         FILES
             .iter()
-            .map(|(n, _)| {
+            .map(|f| f.0)
+            .chain([BUNDLE])
+            .map(|n| {
                 let p = folder.join(n);
                 (n.to_string(), (std::fs::read_to_string(&p).ok(), std::fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)))
             })
             .collect()
     };
-    // The write fails: nothing saved as synced, so the next pass writes again.
-    let (r, writes, _bases) = sync_folder(&dev, None, Some(&remote(&folder)));
-    assert_eq!(r.changes, ["prefs.json → folder"]);
-    assert_eq!(writes.len(), 1);
-    let (_, writes, bases) = sync_folder(&dev, None, Some(&remote(&folder)));
-    assert_eq!(writes.len(), 1, "retried");
-    for (n, t) in &writes {
+    // The write fails: nothing saved as synced, so the next pass writes again. The one-file copy goes along.
+    let pass = || sync_shared(&Device::new(&dev), "tree", &remote(&folder), false);
+    let p = pass();
+    assert_eq!(p.report.changes, ["prefs.json → folder"]);
+    assert_eq!(p.writes.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), ["prefs.json", BUNDLE]);
+    let p = pass();
+    assert_eq!(p.writes.len(), 2, "retried");
+    for (n, t) in &p.writes {
         sync::write_remote(&folder.join(n), t).unwrap();
     }
-    sync::save_bases(&dev, &bases).unwrap();
-    let (r, writes, _) = sync_folder(&dev, None, Some(&remote(&folder)));
-    assert!(r.changes.is_empty() && writes.is_empty());
-    // A change in the folder comes back as a local write.
+    sync::save_bases(&p.bases).unwrap();
+    let p = pass();
+    assert!(p.report.changes.is_empty() && p.writes.is_empty(), "{p:?}");
+    // A change in the folder comes back as a local write, and goes on to the one file.
     put(&folder, "prefs.json", &json!({"chart.rightMargin": 9}), at(500));
-    let (r, writes, bases) = sync_folder(&dev, None, Some(&remote(&folder)));
-    assert_eq!(r.reload, ["prefs.json"]);
-    assert!(writes.is_empty());
-    sync::save_bases(&dev, &bases).unwrap();
+    let p = pass();
+    assert_eq!((p.report.changes.as_slice(), p.report.reload.as_slice()), (["prefs.json ← folder".to_string()].as_slice(), ["prefs.json".to_string()].as_slice()));
+    assert_eq!(p.writes.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), [BUNDLE]);
     assert_eq!(get(&dev, "prefs.json")["chart.rightMargin"], 9);
+    // And a change in the one file to the folder's, in the same pass.
+    for (n, t) in &p.writes {
+        sync::write_remote(&folder.join(n), t).unwrap();
+    }
+    sync::save_bases(&p.bases).unwrap();
+    let mut b = get(&folder, BUNDLE);
+    b["files"]["prefs.json"]["chart.rightMargin"] = json!(12);
+    put(&folder, BUNDLE, &b, at(600));
+    let p = pass();
+    assert_eq!(p.report.reload, ["prefs.json"]);
+    assert_eq!(p.writes.iter().map(|w| w.0.as_str()).collect::<Vec<_>>(), ["prefs.json"]);
+    assert!(p.writes[0].1.contains("12"));
+    sync::write_remote(&folder.join("prefs.json"), &p.writes[0].1).unwrap();
+    sync::save_bases(&p.bases).unwrap();
+    let p = pass();
+    assert!(p.report.changes.is_empty() && p.writes.is_empty(), "{p:?}");
+}
+
+/// A phone's pass with only the one file.
+fn phone(dev: &Path, file: &Path) -> sync::Report {
+    let t = std::fs::metadata(file).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    let shared = HashMap::from([(BUNDLE.to_string(), (std::fs::read_to_string(file).ok(), t))]);
+    let p = sync_shared(&Device::new(dev), "file", &shared, true);
+    for (n, t) in &p.writes {
+        assert_eq!(n, BUNDLE, "only the one file is written");
+        sync::write_remote(file, t).unwrap();
+    }
+    sync::save_bases(&p.bases).unwrap();
+    p.report
+}
+
+fn lists(l: &[Value], selected: &str) -> Value {
+    json!({"version": 1, "selectedListID": selected, "watchlists": l})
+}
+
+/// A computer with the folder and a phone with only the file in it: changes cross both ways, both at once are merged,
+/// each keeps its own selection, and then nothing is written any more.
+#[test]
+fn one_file_and_the_folder_stay_in_step() {
+    let (mac, ph, folder) = (temp("one-mac"), temp("one-phone"), temp("one-folder"));
+    let file = folder.join(BUNDLE);
+    put(&mac, "watchlists.json", &lists(&[list("L1", "Main", &["SPY", "QQQ"])], "L1"), at(100));
+    put(&ph, "watchlists.json", &lists(&[list("L2", "Phone", &["AAPL"])], "L2"), at(200));
+    sync(&mac, &folder);
+    assert_eq!(phone(&ph, &file).changes, ["watchlists.json merged"]);
+    assert_eq!(sync(&mac, &folder).reload, ["watchlists.json"]);
+    for d in [&mac, &ph] {
+        let v = get(d, "watchlists.json");
+        assert_eq!((symbols(&v, "Main"), symbols(&v, "Phone")), (vec!["SPY".into(), "QQQ".into()], vec!["AAPL".into()]));
+    }
+    // The other files of the folder have it too, without waiting for another pass.
+    assert_eq!(symbols(&get(&folder, "watchlists.json"), "Phone"), ["AAPL"]);
+    assert_eq!((get(&mac, "watchlists.json")["selectedListID"].as_str(), get(&ph, "watchlists.json")["selectedListID"].as_str()), (Some("L1"), Some("L2")));
+    // One removes a symbol while the other adds one.
+    let mut v = get(&mac, "watchlists.json");
+    v["watchlists"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == "L1").unwrap()["symbols"] = json!(["SPY"]);
+    put(&mac, "watchlists.json", &v, at(4_000_000_000));
+    let mut v = get(&ph, "watchlists.json");
+    v["watchlists"].as_array_mut().unwrap().iter_mut().find(|l| l["id"] == "L1").unwrap()["symbols"] = json!(["SPY", "QQQ", "MSFT"]);
+    put(&ph, "watchlists.json", &v, at(4_000_000_100));
+    for _ in 0..2 {
+        phone(&ph, &file);
+        sync(&mac, &folder);
+    }
+    for d in [&mac, &ph, &folder] {
+        assert_eq!(symbols(&get(d, "watchlists.json"), "Main"), ["SPY", "MSFT"]);
+    }
+    let before = std::fs::read(&file).unwrap();
+    assert!(phone(&ph, &file).changes.is_empty() && sync(&mac, &folder).changes.is_empty());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+/// Another place with older contents: both sides are merged. What was synced before says nothing about it, so this
+/// device's lists aren't taken for deleted there.
+#[test]
+fn another_place_merges_and_drops_nothing() {
+    let (dev, one, two) = (temp("move-dev"), temp("move-one"), temp("move-two"));
+    put(&dev, "watchlists.json", &lists(&[list("L1", "Main", &["SPY"]), list("L2", "New", &["AMD"])], "L1"), at(100));
+    sync(&dev, &one);
+    put(&two, "watchlists.json", &lists(&[list("L1", "Main", &["SPY"]), list("L3", "Old", &["GE"])], "L1"), at(50));
+    sync(&dev, &two);
+    for d in [&dev, &two] {
+        let v = get(d, "watchlists.json");
+        assert_eq!((symbols(&v, "New"), symbols(&v, "Old")), (vec!["AMD".to_string()], vec!["GE".to_string()]));
+    }
+}
+
+/// A half-written file is neither taken nor written over; an empty one (just made by the phone's picker) is filled.
+#[test]
+fn a_damaged_file_is_left_alone() {
+    let (dev, folder) = (temp("bad-dev"), temp("bad-folder"));
+    let file = folder.join(BUNDLE);
+    put(&dev, "prefs.json", &json!({"chart.rightMargin": 6}), at(100));
+    std::fs::write(&file, "{\"chartizer\": 1, \"fil").unwrap();
+    assert!(phone(&dev, &file).error.is_some_and(|e| e.contains(BUNDLE)));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"chartizer\": 1, \"fil");
+    std::fs::write(&file, "").unwrap();
+    assert_eq!(phone(&dev, &file).changes, ["prefs.json → file"]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(sync::from_bundle(&text, "prefs.json").is_some_and(|t| t.contains("chart.rightMargin")));
+}
+
+/// AI control and sync are switched on per device: a new one doesn't get them with the settings.
+#[test]
+fn a_new_device_keeps_its_own_switches() {
+    let (dev, other, folder) = (temp("new-dev"), temp("new-other"), temp("new-folder"));
+    put(&other, "prefs.json", &json!({"aiControl": true, "sync.enabled": true, "chart.rightMargin": 9}), at(100));
+    sync(&other, &folder);
+    sync(&dev, &folder);
+    assert_eq!(get(&dev, "prefs.json"), json!({"chart.rightMargin": 9}));
+    assert!(sync(&other, &folder).changes.is_empty());
+    assert_eq!(get(&other, "prefs.json")["aiControl"], true);
+}
+
+#[test]
+fn the_cloud_folders_on_a_computer() {
+    let home = temp("clouds");
+    for d in ["Library/Mobile Documents/com~apple~CloudDocs", "Library/CloudStorage/Dropbox", "Library/CloudStorage/OneDrive-Personal", "Library/CloudStorage/GoogleDrive-me@example.com", "Library/CloudStorage/Box-Box", "Moved/Dropbox", ".dropbox", "Work"] {
+        std::fs::create_dir_all(home.join(d)).unwrap();
+    }
+    std::fs::write(home.join(".dropbox/info.json"), json!({"personal": {"path": home.join("Moved/Dropbox")}}).to_string()).unwrap();
+    let titles = |p: &str, env: &dyn Fn(&str) -> Option<String>| sync::cloud_places(p, &home, env).into_iter().map(|c| (c.title, c.path.strip_prefix(&*home).unwrap().display().to_string(), c.pick)).collect::<Vec<_>>();
+    let s = |t: &str, p: &str, k: bool| (t.to_string(), p.to_string(), k);
+    assert_eq!(titles("mac", &|_| None), [
+        s("iCloud Drive", "Library/Mobile Documents/com~apple~CloudDocs/Chartizer", false),
+        s("Dropbox", "Moved/Dropbox/Chartizer", false),
+        s("Google Drive (me@example.com)", "Library/CloudStorage/GoogleDrive-me@example.com", true),
+        s("OneDrive", "Library/CloudStorage/OneDrive-Personal/Chartizer", false),
+    ]);
+    assert_eq!(titles("linux", &|_| None), [s("Dropbox", "Moved/Dropbox/Chartizer", false)]);
+    let work = home.join("Work").display().to_string();
+    assert_eq!(titles("windows", &|k| (k == "OneDrive").then(|| work.clone())), [s("OneDrive", "Work/Chartizer", false)]);
 }
 
 #[test]
@@ -280,7 +414,7 @@ fn overlay_keeps_other_devices_keys() {
 fn unreachable_folder_is_an_error() {
     let dev = temp("gone");
     put(&dev, "prefs.json", &json!({}), at(1));
-    let (r, _, _) = sync_folder(&dev, Some(&dev.join("no-such-drive/Chartizer")), None);
+    let r = sync_folder(&Device::new(&dev), &dev.join("no-such-drive/Chartizer"));
     assert!(r.error.is_some());
     assert!(!dev.join("no-such-drive").exists());
 }

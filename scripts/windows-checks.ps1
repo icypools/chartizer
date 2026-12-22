@@ -7,7 +7,7 @@
 # scripts/validate-local.sh runs this in the Windows VM; CI runs it only when started by hand (windows.yml, "checks").
 param([ValidateSet('shots', 'claims', 'mcp', 'all')][string]$What = 'all')
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Get-ChildItem -Recurse -Filter Chartizer.exe "$root\apps\windows\Chartizer\bin" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
+$exe = Get-Item "$root\apps\windows\Chartizer\bin\app\Chartizer.exe" -ErrorAction SilentlyContinue
 if (-not $exe) { Write-Host "error: build first: ./build.sh windows"; exit 1 }
 if (-not $env:RUNNER_TEMP) {
   $env:RUNNER_TEMP = Join-Path ([IO.Path]::GetTempPath()) "chartizer-checks-$PID"

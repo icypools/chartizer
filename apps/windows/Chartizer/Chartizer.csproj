@@ -16,6 +16,18 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>chartizer.ico</ApplicationIcon>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- A small app: only the parts of .NET and the Windows App SDK that are used, no symbols, English resources.
+         The shell's own code stays whole, and serializes anonymous objects, which needs reflection. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <!-- Compiled ahead of time: trimming drops the framework's own compiled code, and the start would be slower. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Puts the compiled resources (Chartizer.pri) in the published folder. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250205002" />
@@ -35,4 +47,12 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+  <!-- .NET's debugger parts and the Windows App SDK's other languages: nothing the app loads. -->
+  <Target Name="TrimPublished" AfterTargets="Publish">
+    <ItemGroup>
+      <Unused Include="$(PublishDir)mscordaccore*.dll;$(PublishDir)mscordbi.dll;$(PublishDir)Microsoft.DiaSymReader.Native.*.dll" />
+      <Unused Include="$(PublishDir)*\*.mui" Exclude="$(PublishDir)en-us\*.mui" />
+    </ItemGroup>
+    <Delete Files="@(Unused)" />
+  </Target>
 </Project>

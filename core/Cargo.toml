@@ -16,3 +16,8 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "unwind"
+
+# The C interface and the AI-control commands: called a few times a frame at most, so size over speed (0.6 MB less, no
+# measurable cost in a chart's recompute or draw).
+[profile.release.package.chartizer-ffi]
+opt-level = "z"

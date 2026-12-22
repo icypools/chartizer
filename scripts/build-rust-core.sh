@@ -106,7 +106,7 @@ build() {   # target → its static library's path
 
 for name in "${stale[@]}"; do
   libs=()
-  for t in $(targets_of "$name"); do libs+=("$(build "$t")"); done
+  for t in $(targets_of "$name"); do lib=$(build "$t"); libs+=("$lib"); done   # (a failed build must stop here)
   mkdir -p "$OUT/lib/$name"
   lipo -create "${libs[@]}" -output "$OUT/lib/$name/libchartizer_ffi.a.tmp"
   strip -S -x "$OUT/lib/$name/libchartizer_ffi.a.tmp" 2>/dev/null || true

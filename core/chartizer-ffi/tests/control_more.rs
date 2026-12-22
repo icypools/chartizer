@@ -25,7 +25,7 @@ fn sorted_required(t: &Value) -> Vec<String> {
 }
 
 /// Every Swift tool exists here; the ported ones are identical (name, description, parameters, mutates). The tools both
-/// had before keep a few platform wordings (folder sync vs iCloud Drive, the grid without window numbers): listed so a
+/// had before keep a few platform wordings (the grid without window numbers): listed so a
 /// new difference fails.
 /// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
 /// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
@@ -59,8 +59,8 @@ fn swift_parity() {
         }
     }
     // Every Swift tool is the same in the core (the Mac serves the core's list). Off the Mac, a few descriptions name
-    // that platform's own things instead (folder sync instead of iCloud Drive, no ⌘): only their wording may differ.
-    let platform_wording = ["sync_status", "sync_now", "set_sync_enabled", "set_time_zone", "get_zoom", "set_magnet_mode"];
+    // that platform's own things instead ("this computer", no ⌘): only their wording may differ.
+    let platform_wording = ["set_time_zone", "get_zoom", "set_magnet_mode"];
     if !cfg!(target_os = "macos") {
         differ.retain(|n| {
             let (o, t) = (&ours[n.as_str()], swift.iter().find(|t| t["name"] == n.as_str()).unwrap());

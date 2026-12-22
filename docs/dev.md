@@ -73,7 +73,7 @@ the manual test pass in [qa.md](qa.md); open technical work in [follow-ups.md](f
 
 - Local first: `scripts/validate-local.sh [mac] [ios] [linux] [windows] [android] [--quick]` runs, before a push to
   main, what CI ran on every push before: on the Mac the cargo and Swift tests, the definition of done, the Mac app,
-  its size budget and README claims (`scripts/mac-claims.sh`), the iOS app and smoke test; in the Ubuntu and Windows
+  each app's size budget (`scripts/size-budget.sh`) and README claims (`scripts/mac-claims.sh`), the iOS app and smoke test; in the Ubuntu and Windows
   VMs (`docs/vms.md`, ARM64) each app's build and checks (`scripts/linux-checks.sh`, `scripts/windows-checks.ps1`:
   AI control, screenshots, README claims); Android's build and emulator shots when the SDK is installed. Evidence in
   `validate-out/`.

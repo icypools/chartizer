@@ -53,6 +53,10 @@ workflows in step.
   defaults, formatting, behaviour rules and state live in `core/` (menus.rs, settings_ui.rs, session.rs, …), and each
   shell only draws what the core gives it with its own controls. A fix that would otherwise be made in several shells
   is a core change.
+- Keep every app small, on every platform (the owner's rule, 2026-12-22): weigh what a change adds to the download and
+  the installed size. No new dependency, bundled asset or runtime where a little code or the system's own does, unused
+  code and dependency features left out of release builds, and no size saved at the cost of speed or an easy install.
+  A size budget is raised only on purpose, with the reason in the commit (`scripts/size-budget.sh`).
 - Every setting gets one shipped default in `apps/apple/Sources/ChartizerCore/Defaults.swift`, whose values come from the Rust core
   (`core/chartizer-core/src/prefs.rs`: `shipped`, and `KEYS` / `default_of` for prefs.json keys: add a new key there). What the user changes is saved locally in
   `~/Library/Application Support/Chartizer/` (settings.json, prefs.json, layouts.json, watchlists.json). Nothing

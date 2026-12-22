@@ -38,14 +38,14 @@ final class Store {
     var selectedSymbol: String? {
         didSet {
             guard oldValue != selectedSymbol, loaded else { return }
-            save(); Task { await loadBars() }
+            scheduleUISave(); Task { await loadBars() }
             if let s = selectedSymbol { syncSymbolToGrid(s) }
         }
     }
     var interval: Interval = Defaults.interval {
         didSet {
             guard oldValue != interval, loaded else { return }
-            save(); Task { await loadBars() }
+            scheduleUISave(); Task { await loadBars() }
             syncIntervalToGrid(interval)
         }
     }
@@ -625,9 +625,14 @@ final class Store {
     }
 
     func reloadAll() async {
+        BarCache.shared.trustedFrom = Date()
+        async let prices = refreshQuotes()
         await loadBars()
-        await refreshQuotes()
+        _ = await prices
     }
+
+    /// The symbol to name around the chart: while another loads, still the one the chart shows, so they change together.
+    var topSymbol: String? { loading ? barsSymbol ?? selectedSymbol : selectedSymbol }
 
     func loadBars() async {
         guard let sym = selectedSymbol else { if !bars.isEmpty { bars = [] }; return }
@@ -638,9 +643,9 @@ final class Store {
         if newView, !loading { loading = true }
         defer { if loading { loading = false } }
         // A new symbol or timeframe paints once, from the final data (FirstPaint): the previous chart stays up while
-        // the bars load, and the events, the next earnings date and the live price back by then go in the same paint.
+        // the bars load, and the live price, when it comes soon after them, goes in the same paint. The events and the
+        // next earnings date don't move the view: known ones are in it, the others follow.
         let evTask: Task<[ChartEvent]?, Never>? = newSymbol ? Task { try? await dp.events(symbol: sym) } : nil
-        let earnTask: Task<Date?, Never>? = newView ? FirstPaint.nextEarnings(sym, events: evTask ?? Task { [cur = events] in cur }) : nil
         let quoteTask: Task<Quote?, Never>? = newView && quotes[sym] == nil ? Task { (try? await dp.quotes(symbols: [sym]))?[sym] } : nil
         // Bars slower than holdLimit: an older copy in memory (another chart's, or this one's) shows meanwhile.
         let early: Task<Void, Never>? = newView ? Task { [weak self] in
@@ -649,7 +654,7 @@ final class Store {
             let known = await FinancialsProvider.shared.knownNextEarnings(sym)
             guard !Task.isCancelled, let self, sym == self.selectedSymbol, iv == self.interval,
                   sym != self.barsSymbol || iv != self.barsInterval else { return }
-            self.show(cached, sym, iv, nextEarnings: known, events: newSymbol ? [] : nil)
+            self.show(cached, sym, iv, nextEarnings: known, events: newSymbol ? BarCache.shared.knownEvents(sym) ?? [] : nil)
         } : nil
         do {
             let b = try await BarCache.shared.bars(sym, iv, maxAge: 15, provider: dp)
@@ -660,9 +665,8 @@ final class Store {
             if sym != barsSymbol || iv != barsInterval {
                 let by = ContinuousClock.now + FirstPaint.extrasLimit
                 if let quoteTask, let q = await FirstPaint.value(of: quoteTask, by: by), acceptPrice(sym, q.price) { quotes[sym] = q }
-                ne = nil
-                if let earnTask { ne = await FirstPaint.value(of: earnTask, by: by) }
-                if let evTask { ev = await FirstPaint.value(of: evTask, by: by) }
+                ne = await FinancialsProvider.shared.knownNextEarnings(sym)
+                if newSymbol { ev = BarCache.shared.knownEvents(sym) }
                 guard sym == selectedSymbol, iv == interval else { return }
             }
             show(b, sym, iv, nextEarnings: ne, events: ev ?? (newSymbol ? [] : nil))
@@ -675,10 +679,11 @@ final class Store {
                 }
             }
             // Events that weren't back in time come with their markers when they are (they don't move the view).
-            if ev == nil, let evTask {
+            if let evTask {
                 Task { [weak self] in
-                    let e = await evTask.value ?? []
-                    if let self, sym == self.selectedSymbol { self.events = e }
+                    guard let e = await evTask.value else { return }
+                    BarCache.shared.note(events: e, sym)
+                    if let self, sym == self.barsSymbol, self.events != e { self.events = e }
                 }
             }
             error = nil
@@ -688,6 +693,8 @@ final class Store {
         } catch {
             early?.cancel()
             guard sym == selectedSymbol, iv == interval else { return }   // user moved on: not this chart's error
+            // The last symbol's bars don't stay up under the new one's name.
+            if newSymbol { show([], sym, iv, nextEarnings: nil, events: []) }
             self.error = error.localizedDescription
             errorFromQuotes = false
         }

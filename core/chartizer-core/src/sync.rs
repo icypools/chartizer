@@ -14,7 +14,7 @@ pub const FILES: &[(&str, &[&str])] = &[
     ("portfolios.json", &[]),
     ("themes.json", &[]),
     ("settings.json", &["symbol", "interval", "watchlistWidth", "compareSymbols", "provider", "zoom"]),
-    ("prefs.json", &["watchlist.colWidths", "aiControl", "sync.enabled", "sync.bookmark", "options.columns", "options.columns.phone", "fin.tab"]),
+    ("prefs.json", &["watchlist.colWidths", "aiControl", "sync.enabled", "sync.bookmark", "sync.folder", "options.columns", "options.columns.phone", "fin.tab"]),
 ];
 
 /// Equality as Foundation's `isEqual` sees parsed JSON: numbers by value, and true / false equal to 1 / 0.
@@ -313,9 +313,22 @@ pub struct Plan {
     pub change: Option<&'static str>,
 }
 
+/// Switches a device turns on for itself only: not even a device without a prefs.json takes them from another.
+const OWN_SWITCHES: [&str; 4] = ["aiControl", "sync.enabled", "sync.bookmark", "sync.folder"];
+
+fn without_switches(text: &str) -> String {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(mut m)) if OWN_SWITCHES.iter().any(|k| m.contains_key(*k)) => {
+            m.retain(|k, _| !OWN_SWITCHES.contains(&k.as_str()));
+            crate::swift_json::serialization(&Value::Object(m))
+        }
+        _ => text.to_string(),
+    }
+}
+
 /// Takes the folder's version but keeps this device's own keys.
 pub(crate) fn keep_local_only(remote: &str, local: Option<&str>, keys: &[&str]) -> serde_json::Result<String> {
-    let Some(local) = local else { return Ok(remote.to_string()) };
+    let Some(local) = local else { return Ok(without_switches(remote)) };
     if keys.is_empty() {
         return Ok(remote.to_string());
     }
@@ -438,85 +451,214 @@ fn read(p: &Path) -> Option<String> {
     std::fs::read_to_string(p).ok()
 }
 
-/// One pass over every file between `local_dir` (this device's files) and `folder` (the shared one). With `remote`
-/// given, the folder isn't read or written here (Android's picked folders): `remote` holds its files (text and
-/// modification time), the folder writes are returned for the caller, and the bases come back too, to be saved
-/// only once the caller's writes succeeded (`save_bases`), so a failed write is retried at the next pass.
-pub fn sync_folder(local_dir: &Path, folder: Option<&Path>, remote: Option<&HashMap<String, (Option<String>, SystemTime)>>) -> (Report, Vec<(String, String)>, Vec<(String, String)>) {
-    let mut rep = Report::default();
-    let (mut remote_writes, mut bases) = (vec![], vec![]);
-    let bdir = base_dir(local_dir);
-    let setup = (|| -> std::io::Result<()> {
-        std::fs::create_dir_all(local_dir)?;
-        std::fs::create_dir_all(&bdir)?;
-        if remote.is_none() {
-            if let Some(f) = folder {
-                // Made if missing, but not where its parent is gone too (a drive that isn't mounted).
-                if !f.is_dir() && f.parent().is_some_and(|p| !p.as_os_str().is_empty() && !p.is_dir()) {
-                    return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} isn't reachable", f.display())));
-                }
-                std::fs::create_dir_all(f)?;
-                clean_folder_once(f);
-            }
+/// The whole sync in one file (`export_bundle`'s document), kept in the folder next to `FILES`: on a phone most cloud
+/// services let an app open a file but not a folder, so a phone can share just this one. A device that has the folder
+/// keeps both in step.
+pub const BUNDLE: &str = "Chartizer Sync.json";
+
+/// The shared place's files as read: text and modification time by name (`FILES`, `BUNDLE`).
+pub type Shared = HashMap<String, (Option<String>, SystemTime)>;
+
+/// This device's side of a pass.
+pub struct Device<'a> {
+    pub local: &'a Path,
+    pub base: PathBuf,
+    /// The Mac and iPhone keep settings.json under its own name (`local_name` is for the others).
+    pub own_names: bool,
+}
+
+impl<'a> Device<'a> {
+    pub fn new(local: &'a Path) -> Device<'a> {
+        Device { local, base: base_dir(local), own_names: false }
+    }
+
+    fn name<'n>(&self, name: &'n str) -> &'n str {
+        if self.own_names { name } else { local_name(name) }
+    }
+
+    /// Makes the folders, and forgets the last synced versions when `place` (a path, a picked folder's or file's
+    /// address) isn't the one they came from: against another place's files they would make this device's items look
+    /// deleted there. The first pass at a new place then merges both sides and drops nothing.
+    pub fn at(&self, place: &str) -> std::io::Result<()> {
+        std::fs::create_dir_all(self.local)?;
+        let mark = self.base.join("place.txt");
+        let was = read(&mark);
+        if was.as_deref().is_some_and(|w| w != place) {
+            std::fs::remove_dir_all(&self.base)?;
+        }
+        std::fs::create_dir_all(&self.base)?;
+        if was.as_deref() != Some(place) {
+            write_atomic(&mark, place)?;
         }
         Ok(())
-    })();
-    if let Err(e) = setup {
-        rep.error = Some(e.to_string());
-        return (rep, remote_writes, bases);
     }
+}
+
+/// What a pass leaves for its caller: the shared place's files to write and, once they are written, the versions both
+/// sides now have (`save_bases`), so a failed write is tried again at the next pass.
+#[derive(Clone, Debug, Default)]
+pub struct Pass {
+    pub report: Report,
+    pub writes: Vec<(String, String)>,
+    pub bases: Vec<(PathBuf, String)>,
+}
+
+/// Every file of `FILES` between this device and one shared copy of them. `put` writes the shared side at once (an
+/// error leaves that file as it was on both); without it the writes and the bases are left to the caller.
+fn pass_files(dev: &Device, base: &Path, shared: &Shared, mut put: Option<&mut dyn FnMut(&str, &str) -> std::io::Result<()>>) -> Pass {
+    let mut out = Pass::default();
     for (name, _) in FILES {
-        let lp = local_dir.join(local_name(name));
-        let bp = bdir.join(name);
-        let (rtext, rtime) = match (remote, folder) {
-            (Some(m), _) => m.get(*name).cloned().unwrap_or((None, SystemTime::UNIX_EPOCH)),
-            (None, Some(f)) => {
-                let rp = f.join(name);
-                (read(&rp), modified(&rp))
-            }
-            (None, None) => (None, SystemTime::UNIX_EPOCH),
-        };
+        let (lp, bp) = (dev.local.join(dev.name(name)), base.join(name));
+        let (rtext, rtime) = shared.get(*name).cloned().unwrap_or((None, SystemTime::UNIX_EPOCH));
         let v = Versions { local: read(&lp), remote: rtext, base: read(&bp), local_newer: modified(&lp) >= rtime };
         let p = match plan(name, &v) {
             Ok(p) => p,
             Err(e) => {
-                rep.error.get_or_insert(e);
+                out.report.error.get_or_insert(e);
                 continue;
             }
         };
-        // The folder first: if that fails, nothing here changes and the next pass tries again.
+        // The shared side first: if that fails, nothing here changes and the next pass tries again.
         let done = (|| -> std::io::Result<()> {
             if let Some(t) = &p.remote {
-                match (remote, folder) {
-                    (Some(_), _) => remote_writes.push((name.to_string(), t.clone())),
-                    (None, Some(f)) => write_remote(&f.join(name), t)?,
-                    _ => {}
+                match put.as_mut() {
+                    Some(put) => put(name, t)?,
+                    None => out.writes.push((name.to_string(), t.clone())),
                 }
             }
             if let Some(t) = &p.local {
                 write_atomic(&lp, t)?;
             }
             if let Some(t) = &p.base {
-                if remote.is_some() {
-                    bases.push((name.to_string(), t.clone()));
-                } else {
-                    write_atomic(&bp, t)?;
+                match put {
+                    Some(_) => write_atomic(&bp, t)?,
+                    None => out.bases.push((bp.clone(), t.clone())),
                 }
             }
             Ok(())
         })();
         if let Err(e) = done {
-            rep.error.get_or_insert(format!("{name}: {e}"));
+            out.report.error.get_or_insert(format!("{name}: {e}"));
             continue;
         }
         if p.local.is_some() {
-            rep.reload.push(local_name(name).to_string());
+            out.report.reload.push(dev.name(name).to_string());
         }
         if let Some(c) = p.change {
-            rep.changes.push(format!("{name} {c}"));
+            out.report.changes.push(format!("{name} {c}"));
         }
     }
-    (rep, remote_writes, bases)
+    out
+}
+
+/// The same between this device and the one file `BUNDLE` (`text` and its time): at most one write, the whole file.
+fn pass_bundle(dev: &Device, text: Option<&str>, time: SystemTime) -> Pass {
+    let text = text.filter(|t| !t.trim().is_empty());
+    let files = match text.map(import_bundle) {
+        Some(None) => return Pass { report: Report { error: Some(format!("{BUNDLE} doesn't read, so it isn't taken")), ..Default::default() }, ..Default::default() },
+        Some(Some(f)) => f,
+        None => vec![],
+    };
+    let mut shared: Shared = files.into_iter().map(|(n, t)| (n, (Some(t), time))).collect();
+    let mut out = pass_files(dev, &dev.base.join("file"), &shared, None);
+    if !out.writes.is_empty() {
+        for (n, t) in out.writes.drain(..) {
+            shared.insert(n, (Some(t), time));
+        }
+        let all: Vec<(String, String)> = shared.into_iter().filter_map(|(n, (t, _))| Some((n, t?))).collect();
+        out.writes = vec![(BUNDLE.to_string(), export_bundle(&all))];
+    }
+    out
+}
+
+/// Adds the one-file pass to the folder's: a file both moved is told once.
+fn and_bundle(mut a: Pass, b: Pass) -> Pass {
+    for c in b.report.changes {
+        let name = c.split(' ').next().unwrap_or("").to_string();
+        if !a.report.changes.iter().any(|x| x.starts_with(&name)) {
+            a.report.changes.push(c);
+        }
+    }
+    for r in b.report.reload {
+        if !a.report.reload.contains(&r) {
+            a.report.reload.push(r);
+        }
+    }
+    a.report.error = a.report.error.or(b.report.error);
+    a.writes.extend(b.writes);
+    a.bases.extend(b.bases);
+    a
+}
+
+/// One pass with a shared place the app reads and writes itself (iCloud Drive's coordinated files, Android's picked
+/// folder or file). `shared` holds what is there; `file_only` when the person shares only `BUNDLE`.
+pub fn sync_shared(dev: &Device, place: &str, shared: &Shared, file_only: bool) -> Pass {
+    if let Err(e) = dev.at(place) {
+        return Pass { report: Report { error: Some(e.to_string()), ..Default::default() }, ..Default::default() };
+    }
+    let first = if file_only { Pass::default() } else { pass_files(dev, &dev.base, shared, None) };
+    let (text, time) = shared.get(BUNDLE).cloned().unwrap_or((None, SystemTime::UNIX_EPOCH));
+    let second = pass_bundle(dev, text.as_deref(), time);
+    // What came from the one file goes on to the others in the same pass (a later write or base replaces an earlier).
+    let more = if file_only || second.report.reload.is_empty() {
+        Pass::default()
+    } else {
+        let mut now = shared.clone();
+        for (n, t) in &first.writes {
+            now.insert(n.clone(), (Some(t.clone()), SystemTime::now()));
+        }
+        Pass { report: Report::default(), ..pass_files(dev, &dev.base, &now, None) }
+    };
+    let mut out = and_bundle(first, second);
+    for (n, t) in more.writes {
+        out.writes.retain(|w| w.0 != n);
+        out.writes.push((n, t));
+    }
+    out.bases.extend(more.bases);
+    if file_only {
+        for c in &mut out.report.changes {
+            *c = c.replace("folder", "file");
+        }
+    }
+    out
+}
+
+/// One pass between `dev` and `folder`, read and written here.
+pub fn sync_folder(dev: &Device, folder: &Path) -> Report {
+    let setup = (|| -> std::io::Result<()> {
+        // Made if missing, but not where its parent is gone too (a drive that isn't mounted).
+        if !folder.is_dir() && folder.parent().is_some_and(|p| !p.as_os_str().is_empty() && !p.is_dir()) {
+            return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} isn't reachable", folder.display())));
+        }
+        std::fs::create_dir_all(folder)?;
+        clean_folder_once(folder);
+        dev.at(&folder.display().to_string())
+    })();
+    if let Err(e) = setup {
+        return Report { error: Some(e.to_string()), ..Default::default() };
+    }
+    let at = |n: &str| (read(&folder.join(n)), modified(&folder.join(n)));
+    let shared: Shared = FILES.iter().map(|(n, _)| (n.to_string(), at(n))).collect();
+    let mut write = |n: &str, t: &str| write_remote(&folder.join(n), t);
+    let first = pass_files(dev, &dev.base, &shared, Some(&mut write));
+    let (text, time) = at(BUNDLE);
+    let second = pass_bundle(dev, text.as_deref(), time);
+    let saved = second.writes.iter().try_for_each(|(n, t)| write_remote(&folder.join(n), t)).and_then(|_| save_bases(&second.bases));
+    // What came from the one file goes on to the others at once, not at the next pass.
+    if !second.report.reload.is_empty() {
+        let shared: Shared = FILES.iter().map(|(n, _)| (n.to_string(), at(n))).collect();
+        pass_files(dev, &dev.base, &shared, Some(&mut write));
+    }
+    let mut rep = and_bundle(first, second).report;
+    if let Err(e) = saved {
+        rep.error.get_or_insert(format!("{BUNDLE}: {e}"));
+    }
+    rep
+}
+
+/// `name`'s copy in the text of a `BUNDLE` (a damaged local file is restored from it).
+pub fn from_bundle(text: &str, name: &str) -> Option<String> {
+    import_bundle(text)?.into_iter().find(|f| f.0 == name).map(|f| f.1)
 }
 
 /// The sync folder's temporary files a crash left (`.<name>.tmp`), once per folder per run: only `FILES` and their
@@ -528,14 +670,82 @@ fn clean_folder_once(f: &Path) {
     }
 }
 
-/// Saves the bases a `sync_folder` pass with `remote` returned.
-pub fn save_bases(local_dir: &Path, bases: &[(String, String)]) -> std::io::Result<()> {
-    let bdir = base_dir(local_dir);
-    std::fs::create_dir_all(&bdir)?;
-    for (name, text) in bases {
-        write_atomic(&bdir.join(name), text)?;
+/// Saves the versions both sides have after a pass (`Pass::bases`).
+pub fn save_bases(bases: &[(PathBuf, String)]) -> std::io::Result<()> {
+    for (path, text) in bases {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        write_atomic(path, text)?;
     }
     Ok(())
+}
+
+// MARK: - The cloud folders this computer has
+
+/// A cloud service's folder on this computer, offered under "Choose": its name, the Chartizer folder in it, and
+/// whether the person still has to say where in it (Google Drive's top folder has a name in the account's language).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CloudPlace {
+    pub title: String,
+    pub path: PathBuf,
+    pub pick: bool,
+}
+
+/// The services' folders that exist here. Only folder names are looked at, never what is in them. `env` reads an
+/// environment variable (Windows' OneDrive and APPDATA).
+pub fn cloud_places(platform: &str, home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Vec<CloudPlace> {
+    let mut out: Vec<CloudPlace> = vec![];
+    let mut add = |title: &str, dir: PathBuf, pick: bool| {
+        let path = if pick { dir.clone() } else { dir.join("Chartizer") };
+        // One entry a service: ~/Dropbox is often a link to the folder already listed.
+        if dir.is_dir() && !out.iter().any(|p| p.title == title || p.path == path) {
+            out.push(CloudPlace { title: title.to_string(), path, pick });
+        }
+    };
+    // Dropbox writes where its folder is (help.dropbox.com, "How to find the Dropbox folder").
+    let info = if platform == "windows" {
+        env("APPDATA").map(|d| PathBuf::from(d).join("Dropbox/info.json")).into_iter().chain(env("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Dropbox/info.json"))).collect()
+    } else {
+        vec![home.join(".dropbox/info.json")]
+    };
+    for v in info.iter().filter_map(|p| read(p)).filter_map(|t| serde_json::from_str::<Value>(&t).ok()) {
+        for (kind, title) in [("personal", "Dropbox"), ("business", "Dropbox (work)")] {
+            if let Some(d) = v[kind]["path"].as_str() {
+                add(title, PathBuf::from(d), false);
+            }
+        }
+    }
+    if platform == "mac" {
+        add("iCloud Drive", home.join("Library/Mobile Documents/com~apple~CloudDocs"), false);
+        let mut names: Vec<String> = std::fs::read_dir(home.join("Library/CloudStorage"))
+            .map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).collect())
+            .unwrap_or_default();
+        names.sort();
+        for n in names {
+            let dir = home.join("Library/CloudStorage").join(&n);
+            let (service, account) = n.split_once('-').unwrap_or((&n, ""));
+            match service {
+                "Dropbox" => add("Dropbox", dir, false),
+                "OneDrive" => add(&if account.is_empty() || account == "Personal" { "OneDrive".to_string() } else { format!("OneDrive ({account})") }, dir, false),
+                "GoogleDrive" => add(&if account.is_empty() { "Google Drive".to_string() } else { format!("Google Drive ({account})") }, dir, true),
+                _ => {}
+            }
+        }
+    }
+    if platform == "windows" {
+        add("iCloud Drive", home.join("iCloudDrive"), false);
+        for (key, title) in [("OneDriveConsumer", "OneDrive"), ("OneDrive", "OneDrive"), ("OneDriveCommercial", "OneDrive (work or school)")] {
+            if let Some(d) = env(key).filter(|d| !d.is_empty()) {
+                add(title, PathBuf::from(d), false);
+            }
+        }
+    }
+    for (dir, title, pick) in [("Dropbox", "Dropbox", false), ("OneDrive", "OneDrive", false), ("Google Drive", "Google Drive", true), ("GoogleDrive", "Google Drive", true)] {
+        add(title, home.join(dir), pick);
+    }
+    out.sort_by(|a, b| (a.title != "iCloud Drive", &a.title).cmp(&(b.title != "iCloud Drive", &b.title)));
+    out
 }
 
 /// A fingerprint of the local synced files (modification times and sizes): when it changes, something was saved.
@@ -663,7 +873,7 @@ pub fn import_bundle(text: &str) -> Option<Vec<(String, String)>> {
 /// values win where both sides set one, and each file's device-only keys stay this device's.
 pub fn import_file(name: &str, local: Option<&str>, remote: &str) -> serde_json::Result<Option<String>> {
     match local.filter(|l| !l.trim().is_empty()) {
-        None => Ok(Some(remote.to_string())),
+        None => Ok(Some(without_switches(remote))),
         Some(l) => {
             let merged = merge_json(None, l, remote, false, local_only(name))?;
             Ok((!equal_text(Some(&merged), Some(l))).then_some(merged))

@@ -23,3 +23,6 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "ve
 
 [profile.release]
 opt-level = 2
+lto = true
+codegen-units = 1
+strip = "symbols"

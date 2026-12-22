@@ -115,6 +115,8 @@ Where each platform stands: [parity.md](parity.md).
 
 ## Watchlists and search
 
+- Beside the chart where the screen has room (a tablet, a foldable opened), as on the desktops, with a button that hides
+  it; folding or turning the device keeps the chart as it was (screen.rs `layout`, one rule for Android, iPhone and iPad)
 - Watchlists with sections, drag-to-reorder lists and rows, resizable columns, ticker logos, delayed-feed badges
 - A row's menu (right-click, long-press on the phones) and a section header's are the core's (menus.rs), the same
   items in the same order everywhere: Compare with Current Chart, Flag, Contract (futures), Move to Section, Add

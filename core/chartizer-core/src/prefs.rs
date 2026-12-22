@@ -196,6 +196,7 @@ pub const KEYS: &[(&str, Kind)] = &[
     ("settings.section", Kind::Str),
     ("sync.bookmark", Kind::OptStr),
     ("sync.enabled", Kind::Bool),
+    ("sync.folder", Kind::OptStr),
     ("tf.collapsed", Kind::Strings),
     ("tf.custom", Kind::Favorites),
     ("tf.favorites", Kind::Favorites),

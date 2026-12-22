@@ -3008,7 +3008,7 @@
     "name" : "set_symbol"
   },
   {
-    "description" : "Turn iCloud Drive sync of watchlists, layouts, strategies and settings on or off (default off). The first sync merges this Mac's files with the folder's; nothing is dropped.",
+    "description" : "Turn sync of watchlists, layouts, strategies and settings through the shared folder on or off (default off). Only the person chooses the folder, in Settings (on the Mac it is iCloud Drive/Chartizer until they do). The first sync merges this device's files with the folder's; nothing is dropped.",
     "inputSchema" : {
       "properties" : {
         "enabled" : {
@@ -3287,7 +3287,7 @@
     "name" : "show_watchlist"
   },
   {
-    "description" : "Sync with iCloud Drive now (when sync is on). Returns what moved.",
+    "description" : "Sync with the folder now (when sync is on). Returns what moved.",
     "inputSchema" : {
       "properties" : {
 
@@ -3301,7 +3301,7 @@
     "name" : "sync_now"
   },
   {
-    "description" : "iCloud Drive sync: on or off, the folder, last sync, what changed last, errors, and the files that sync.",
+    "description" : "Settings sync: on or off, the folder, last sync, what changed last, errors, and the files that sync.",
     "inputSchema" : {
       "properties" : {
 

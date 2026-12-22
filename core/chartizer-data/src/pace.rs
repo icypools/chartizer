@@ -126,6 +126,18 @@ pub fn bars_due(symbol: &str, interval: chartizer_core::Interval, age: f64, now:
     (interval.is_intraday() && is_open(symbol, now)).then(|| (60.0 - age).max(0.0))
 }
 
+/// Whether bars loaded `age` seconds ago can't have changed since, so a chart shows them again without asking: every
+/// ticker's market was closed from then to `now` by its source's periods. For `CLOSED_RECHECK` at most, as those periods
+/// themselves roll to the next day; unknown periods: never.
+pub fn bars_final(symbol: &str, age: f64, now: f64) -> bool {
+    let Ok(t) = table().lock() else { return false };
+    let from = now - age;
+    age < CLOSED_RECHECK
+        && leaves(symbol).iter().all(|s| {
+            t.get(s).and_then(|e| e.hours.as_ref()).is_some_and(|h| !h.periods.is_empty() && h.periods.iter().all(|(a, b)| *a > now || *b + CLOSE_GRACE <= from))
+        })
+}
+
 /// Whether `now` is inside the symbol's regular session by its noted periods (false when unknown).
 pub fn in_regular(symbol: &str, now: f64) -> bool {
     table().lock().ok().and_then(|t| t.get(symbol).and_then(|e| e.hours.as_ref().map(|h| h.in_regular(now)))).unwrap_or(false)

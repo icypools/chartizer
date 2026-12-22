@@ -96,9 +96,10 @@ fn remote_flow() {
     // (the last error shows until a pass succeeds)
     let r = call(&json!({"fn":"syncNow","localDir": d, "remote": {}}));
     let text = r["writeRemote"]["prefs.json"].as_str().unwrap().to_string();
+    let bundle = r["writeRemote"][s["bundle"].as_str().unwrap()].as_str().unwrap().to_string();
     let s = c(json!({"fn":"syncCommit","localDir": d}));
     assert_eq!(s["state"], "idle");
-    let r = c(json!({"fn":"syncNow","localDir": d, "remote": {"prefs.json": {"text": text, "modified": 1}}}));
+    let r = c(json!({"fn":"syncNow","localDir": d, "remote": {"prefs.json": {"text": text, "modified": 1}, "Chartizer Sync.json": {"text": bundle, "modified": 1}}}));
     assert_eq!(r["writeRemote"], json!({}));
     assert_eq!(r["changes"], json!([]));
     c(json!({"fn":"syncCommit","localDir": d}));

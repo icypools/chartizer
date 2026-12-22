@@ -74,6 +74,9 @@ class ChartModel(dark: Boolean, val filesDir: File) {
     val cells = mutableListOf(handle)
     var active by mutableIntStateOf(0)
     var preset by mutableStateOf(JSONObject("""{"groups":[1],"columns":false}"""))
+    /** Room for the watchlist beside the chart (the core's screenLayout: a tablet, a foldable open), and whether it's shown. */
+    var beside by mutableStateOf(false)
+    var listShown by mutableStateOf(true)
     var gridSync = JSONObject("""{"symbol":false,"interval":false,"crosshair":true,"time":false}""")
     /** The frames drawn last (dp), for touches. */
     var lastFrames: List<FloatArray> = emptyList()
@@ -522,20 +525,40 @@ fun App(model: ChartModel, extra: (String) -> String?) {
     // Broker market-data sources (Sources.kt): stored credentials into the core. Debug hook: popup=data-sources.
     // Debug hook: fake_ended=<broker id> (with demo) shows the Reconnect bar for a dummy ended sign-in.
     DataSourcesEffect(model, demo, extra("popup") == "data-sources", extra("fake_ended"))
+    val window = androidx.compose.ui.platform.LocalConfiguration.current
+    val screen = remember(window.screenWidthDp, window.screenHeightDp) {
+        call(JSONObject().put("fn", "screenLayout").put("width", window.screenWidthDp).put("height", window.screenHeightDp))?.let { JSONObject(it) } ?: JSONObject()
+    }
+    val beside = screen.optBoolean("beside")
+    model.beside = beside
+    // Opened or closed, a foldable stays on the chart: the watchlist joins it or leaves it.
+    LaunchedEffect(beside) { if (beside && tab == 0) tab = 1 }
     Scaffold(
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(selected = tab == 0, onClick = { zoneAsked = false; tab = 0 }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text(w("watchlist")) })
+                // Beside the chart, the Watchlist button shows and hides it.
+                NavigationBarItem(selected = if (beside) tab == 1 && model.listShown else tab == 0, onClick = {
+                    zoneAsked = false
+                    if (!beside) tab = 0
+                    else { model.listShown = tab != 1 || !model.listShown; tab = 1; model.saveGrid() }
+                }, icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text(w("watchlist")) })
                 NavigationBarItem(selected = tab == 1, onClick = { zoneAsked = false; tab = 1 }, icon = { Icon(Icons.Filled.CandlestickChart, null) }, label = { Text("Chart") })
                 NavigationBarItem(selected = tab == 2, onClick = { zoneAsked = false; tab = 2 }, icon = { Icon(Icons.Filled.Settings, null) }, label = { Text(w("settings")) })
             }
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            if (tab == 0) WatchlistScreen(model, extra("popup")) { sym -> tab = 1; scope.launch { model.load(sym, null, demo) } }
+        val watchlist = @Composable { WatchlistScreen(model, extra("popup")) { sym -> tab = 1; scope.launch { model.load(sym, null, demo) } } }
+        Row(Modifier.padding(pad).fillMaxSize()) {
+          Box(Modifier.weight(1f)) {
+            if (tab == 0) watchlist()
             else if (tab == 2) SettingsScreen(model, demo, extra("popup") == "zones" || zoneAsked, extra("popup") == "theme-edit", extra("popup") == "sync")
             else ChartScreen(model, demo, extra("popup"), extra("draw_demo") != null, extra("search"), extra("events"), extra("overlays"), extra("index_feed"), extra("select_series"), extra("screener"),
                 onZone = { zoneAsked = true; tab = 2 })
+          }
+          if (beside && tab == 1 && model.listShown) {
+              VerticalDivider()
+              Box(Modifier.width(screen.optDouble("listWidth").dp)) { watchlist() }
+          }
         }
         // The question a core menu's "confirm" item asks, whichever screen's menu it came from.
         CoreMenuConfirmDialog()
@@ -638,7 +661,9 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { val s = firstHit ?: query.trim(); if (s.isNotEmpty()) { endSearch(); scope.launch { model.load(s, null, demo) } } }),
                     shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(52.dp).focusRequester(searchFocus),
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).focusRequester(searchFocus),
+                    // The bar's title style is too tall for the field.
+                    textStyle = MaterialTheme.typography.bodyLarge,
                 )
             },
             actions = {
@@ -690,7 +715,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
                             val modified = call(JSONObject().put("fn", "sameSetup").put("a", commandOn(model.handle, JSONObject().put("cmd", "layout"))).put("b", curLayout)) != "true"
                             val v = JSONObject()
                                 .put("file", layoutFile)
-                                .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("sync", model.gridSync))
+                                .put("grid", JSONObject().put("groups", model.preset.getJSONArray("groups")).put("wide", model.beside).put("sync", model.gridSync))
                                 .put("layout", JSONObject().put("name", curLayout.optString("name", w("defaultLayout"))).put("modified", modified))
                                 .put("panels", applies)
                                 .put("compares", model.compares.optJSONArray("compares")?.length() ?: 0)

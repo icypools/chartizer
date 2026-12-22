@@ -19,6 +19,12 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 - The core's argument messages for window commands differ from the Mac's (the Mac checks the window first, e.g.
   "No window 0; there are 1").
 
+## Speed (from the optimization review, not done)
+
+- Linux, Windows and Android hold a new symbol's bars back until its extras and compares are in (load.rs).
+- Linux and Windows poll some state every 2 to 5 seconds; Windows and Android read each drawn frame as JSON.
+- The Mac's BarCache has no size limit.
+
 ## Cache
 
 - The transport doesn't hand response headers back, so logos send If-Modified-Since with the last check's time
@@ -27,8 +33,8 @@ over from the port to one Rust core (finished 2026-12-14; its step-by-step log i
 
 ## Sync
 
-- Settings sync through iCloud Drive as plain files (CloudSync.swift), which works with a free Apple ID. With a paid
-  Apple Developer account it could move to CloudKit: automatic, no folder to pick on iPhone, and push updates instead
+- Settings sync as plain files in a shared folder (iCloud Drive or any service), which works with a free Apple ID. With a paid
+  Apple Developer account it could move to CloudKit: automatic between Apple devices, no folder to pick on iPhone, and push updates instead
   of polling every few seconds.
 
 ## Futures

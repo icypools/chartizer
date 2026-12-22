@@ -144,14 +144,14 @@ fn the_sync_carries_only_the_users_files() {
     std::fs::write(folder.join("watchlists-damaged-2026-12-14-100000.json"), "x").unwrap();
     std::fs::write(folder.join(".prefs.json.tmp"), "half").unwrap();
     touch(&folder.join(".themes.json.tmp"), "a crash's leftover", 3600);
-    let (rep, _, _) = chartizer_core::sync::sync_folder(&local, Some(&folder), None);
+    let rep = chartizer_core::sync::sync_folder(&chartizer_core::sync::Device::new(&local), &folder);
     assert!(rep.error.is_none(), "{:?}", rep.error);
-    // The folder gets layouts.json only; nothing of the folder's strays comes here.
-    assert_eq!(names(&folder), vec![".prefs.json.tmp", "layouts.json", "watchlists-damaged-2026-12-14-100000.json", "watchlists.json", "watchlists.json.bak"]);
+    // The folder gets layouts.json and the one-file copy only; nothing of the folder's strays comes here.
+    assert_eq!(names(&folder), vec![".prefs.json.tmp", "Chartizer Sync.json", "layouts.json", "watchlists-damaged-2026-12-14-100000.json", "watchlists.json", "watchlists.json.bak"]);
     assert_eq!(names(&local), vec![".layouts.json.tmp", ".sync-base", "layouts-damaged-2026-12-14-100000.json", "layouts.json", "sync.json", "watchlists.json"]);
     // A second pass overwrites the folder's layouts.json: one .bak for it, no temporary file.
     std::fs::write(local.join("layouts.json"), r#"{"layouts":[],"x":1}"#).unwrap();
-    let _ = chartizer_core::sync::sync_folder(&local, Some(&folder), None);
+    let _ = chartizer_core::sync::sync_folder(&chartizer_core::sync::Device::new(&local), &folder);
     assert!(names(&folder).iter().all(|n| !n.ends_with(".tmp") || n == ".prefs.json.tmp"));
     assert!(names(&folder).contains(&"layouts.json.bak".to_string()));
 

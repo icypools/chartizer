@@ -1009,7 +1009,7 @@ pub(super) fn entries() -> Vec<(&'static str, &'static str, String, bool)> {
         ("data", "brokers_off", "Brokers that are off (list); one that isn't connected is always off".into(), true),
         ("data", "broker_status", "Each broker's connection (read-only: connecting needs the person's own keys, in Settings)".into(), false),
         ("data", "fred_key_set", "Whether a FRED API key is set (read-only; only the person adds it, in Settings)".into(), false),
-        ("sync", "icloud_sync", "Sync via iCloud Drive (true/false)".into(), true),
+        ("sync", "icloud_sync", "Sync between devices (true/false)".into(), true),
         ("ai", "ai_control", "Allow AI control (read-only here: only the person turns it on or off)".into(), false),
     ]
 }

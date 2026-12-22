@@ -450,6 +450,8 @@ pub fn call(v: &serde_json::Value) -> serde_json::Value {
         "settingsUi" => chartizer_core::settings_ui::all(v["platform"].as_str().unwrap_or(""), &v["prefs"]),
         // What a window's charts follow (menus.rs `grid_sync`): the toggles and their title.
         "gridSyncItems" => serde_json::json!({"title": chartizer_core::menus::GRID_SYNC_TITLE, "items": chartizer_core::menus::grid_sync(&v["sync"])}),
+        // What the phone's or tablet's window has room for (screen.rs).
+        "screenLayout" => chartizer_core::screen::layout(v["width"].as_f64().unwrap_or(0.0), v["height"].as_f64().unwrap_or(0.0)),
         // The phones' chart menu (menus.rs `phone_chart`); "layouts" may be given as layouts.json's text in "file".
         "phoneChartMenu" => {
             let mut v = v.clone();
