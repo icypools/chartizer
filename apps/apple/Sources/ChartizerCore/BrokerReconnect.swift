@@ -161,7 +161,8 @@ struct ReconnectControls: View {
     private func finishPaste() {
         busy = true; message = CoreSettings.data("working")
         Task {
-            let e = await BrokerHub.shared.finishReconnect(broker, code: code)
+            let r = await BrokerHub.shared.finishSignIn(broker, code: code)
+            let e = r.ok ? nil : r.said
             busy = false
             message = e ?? broker.text("connected")
             if e == nil { code = "" }

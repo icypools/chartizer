@@ -123,7 +123,7 @@ pub fn data_words(platform: &str) -> Value {
         "cacheFooter": "Financials, chart events, SEC filings, logos and market lists are kept to load faster. The cache is capped in size; the least recently used go first.",
         "asideRemove": "Remove…", "asideTip": "Deletes the damaged copies of your files that Chartizer kept aside",
         "asideAsk": "Remove the damaged files kept aside?", "asideDetail": "They are copies of files that couldn't be read. This can't be undone.",
-        "cancel": "Cancel", "noPage": "The sign-in page couldn't be opened.", "nothingSaved": "Nothing was saved.",
+        "cancel": "Cancel", "noPage": "The sign-in page couldn't be opened.",
     })
 }
 

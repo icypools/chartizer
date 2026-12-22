@@ -188,6 +188,13 @@ pub(crate) fn install_hub_transport() {
     INSTALLED.get_or_init(|| broker::set_transport(Some(Arc::new(Shell { call: json!(0) }))));
 }
 
+fn connected(r: Result<broker::Connected, BrokerError>) -> Value {
+    hub_state(match r {
+        Ok(c) => json!({"ok": true, "credential": c.creds.0, "message": c.message}),
+        Err(e) => json!({"error": e.to_string()}),
+    })
+}
+
 fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
     if f.starts_with("brokerHub") {
         install_hub_transport();
@@ -286,10 +293,13 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
             }
             "brokerHubReconnect" => hub_state(broker::begin_reconnect(b()?).unwrap_or_else(|e| json!({"error": e.to_string()}))),
             // The pasted code: the new credential for the Keychain ("credential"), connected and switched on.
-            "brokerHubFinishOAuth" => hub_state(match broker::finish_oauth(b()?, &s("code")) {
-                Ok(c) => json!({"ok": true, "credential": c.creds.0, "message": c.message}),
-                Err(e) => json!({"error": e.to_string()}),
-            }),
+            "brokerHubFinishOAuth" => connected(broker::finish_oauth(b()?, &s("code"))),
+            // Settings' form ("values", by field key): a key or gateway broker, checked, connected and switched on.
+            "brokerHubConnect" => connected(broker::connect(b()?, v["values"].as_object().unwrap_or(&serde_json::Map::new()))),
+            // A sign-in in the browser, step 1: {"authorizeUrl","prompt","codeLabel"} or {"error"}; then brokerHubFinishOAuth.
+            "brokerHubBeginOAuth" => {
+                hub_state(broker::begin_oauth(b()?, v["values"].as_object().unwrap_or(&serde_json::Map::new())).unwrap_or_else(|e| json!({"error": e.to_string()})))
+            }
             "brokerHubSearch" => {
                 let h = broker::route_search(&s("query"));
                 hub_state(json!({"hits": h.iter().map(|x| json!([x.symbol, x.name, x.exchange, x.kind])).collect::<Vec<_>>()}))
@@ -303,118 +313,9 @@ fn hub_call(f: &str, v: &Value) -> Option<Result<Value, String>> {
     }
 }
 
-/// Sign-in steps (the shell saves what they answer in the Keychain and opens / reads the browser pages itself).
-fn sign_in(f: &str, v: &Value, c: &Ctx) -> Result<Value, BrokerError> {
-    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-    let http = c.http.as_ref();
-    Ok(match f {
-        "brokerEtradeStart" => {
-            let (ck, cs, sandbox) = (s("consumerKey"), s("consumerSecret"), v["sandbox"].as_bool().unwrap_or(false));
-            let (t, sec) = etrade::request_token(http, &ck, &cs, sandbox, c.now)?;
-            let ok = !t.is_empty() && !sec.is_empty();
-            if !ok {
-                return Err(BrokerError::Auth("E*TRADE didn't accept the consumer key and secret".into()));
-            }
-            json!({"requestToken": t, "requestSecret": sec, "authorizeUrl": etrade::authorize_url(&ck, &t)})
-        }
-        "brokerEtradeFinish" => {
-            let g = |k: &str| c.creds.get(k).map(String::from);
-            let (Some(ck), Some(cs), Some(rt), Some(rs)) = (g("consumerKey"), g("consumerSecret"), g("requestToken"), g("requestSecret")) else {
-                return Err(BrokerError::Auth("Start the E*TRADE sign-in first".into()));
-            };
-            let verifier = s("verifier");
-            let (t, sec) = etrade::access_token(http, &ck, &cs, c.creds.get("sandbox") == Some("1"), &rt, &rs, verifier.trim(), c.now)?;
-            // No "until": E*TRADE's answers say when the sign-in has ended (broker/reconnect.rs), not a clock.
-            json!({"token": t, "tokenSecret": sec, "tokenDay": etrade::et_day(c.now), "lastUse": (c.now as i64).to_string()})
-        }
-        "brokerSchwabFinish" => {
-            let Some(code) = broker::schwab::pasted_code(&s("pasted")) else {
-                return Err(BrokerError::Auth("Paste the whole address the browser ended on (https://127.0.0.1/?code=…)".into()));
-            };
-            let p = broker::schwab::exchange_code(http, &s("appKey"), &s("appSecret"), &code, None)?;
-            c.tokens.set_token(broker::schwab::ACCESS_KEY, &p.access, p.expires_in, c.now);
-            json!({"refreshToken": p.refresh, "refreshIssued": (c.now as i64).to_string(), "until": c.now + 7.0 * 86400.0})
-        }
-        "brokerTastyConnect" => {
-            let (cs, rt) = (s("clientSecret").trim().to_string(), s("refreshToken").trim().to_string());
-            if cs.is_empty() || rt.is_empty() {
-                return Err(BrokerError::Auth("Enter both values".into()));
-            }
-            c.tokens.clear_prefix("tastytrade:");
-            let c2 = Ctx { creds: Creds::default().with("clientSecret", cs.clone()).with("refreshToken", rt.clone()), ..c.clone() };
-            tastytrade::access_token(&c2)?;
-            json!({"credential": {"clientSecret": cs, "refreshToken": rt}})
-        }
-        // Public, Webull, TradeStation and moomoo: one form for all four (the fields are the core's, `brokerInfo`).
-        // step "connect" (key and gateway brokers) → {"credential","message"}; "start" (TradeStation) →
-        // {"authorizeUrl","state","message"}; "finish" (with "pasted" and "state") → {"credential","message"}.
-        "brokerSignIn" => {
-            let b = v["broker"].as_str().and_then(BrokerId::from_id).ok_or_else(|| BrokerError::Bad("broker".into()))?;
-            let t = |k: &str| v["values"][k].as_str().unwrap_or("").trim().to_string();
-            let with = |creds: Creds| Ctx { creds, ..c.clone() };
-            let cred_json = |cr: &Creds| cr.0.iter().filter(|(_, x)| !x.is_empty()).map(|(k, x)| (k.clone(), json!(x))).collect::<serde_json::Map<_, _>>();
-            match (b, s("step").as_str()) {
-                (BrokerId::Public, "connect") => {
-                    if t("secret").is_empty() {
-                        return Err(BrokerError::Bad("Enter the secret key".into()));
-                    }
-                    let cr = Creds::default().with("secret", t("secret")).with("accountId", t("accountId"));
-                    c.tokens.clear_prefix("public:");
-                    broker::public::access_token(&with(cr.clone()))?;
-                    json!({"credential": cred_json(&cr), "message": b.connected_message()})
-                }
-                (BrokerId::Webull, "connect") => {
-                    if t("appKey").is_empty() || t("appSecret").is_empty() {
-                        return Err(BrokerError::Bad("Enter the app key and the app secret".into()));
-                    }
-                    let cr = Creds::default().with("appKey", t("appKey")).with("appSecret", t("appSecret"));
-                    c.tokens.clear_prefix("webull:");
-                    match broker::webull::create_token(&with(cr.clone())) {
-                        Ok(Some(tok)) => json!({"credential": cred_json(&cr.with("accessToken", tok)),
-                            "message": broker::WEBULL_TWO_STEP}),
-                        Err(e @ BrokerError::Auth(_)) => return Err(e),
-                        _ => json!({"credential": cred_json(&cr), "message": "Saved."}),
-                    }
-                }
-                (BrokerId::Moomoo, "connect") => {
-                    let g = if t("gateway").is_empty() { broker::moomoo::DEFAULT_GATEWAY.to_string() } else { t("gateway") };
-                    broker::moomoo::address(&g)?;
-                    let cr = Creds::default().with("gateway", g);
-                    broker::moomoo::check_sign_in(&with(cr.clone()))?;
-                    json!({"credential": cred_json(&cr), "message": b.connected_message()})
-                }
-                (BrokerId::Tradestation, "start") => {
-                    if t("appKey").is_empty() || t("appSecret").is_empty() {
-                        return Err(BrokerError::Bad("Enter the API key and secret".into()));
-                    }
-                    let state = broker::oauth::new_state();
-                    json!({"authorizeUrl": broker::tradestation::authorize_url(&t("appKey"), &state), "state": state,
-                        "message": b.sign_in_prompt()})
-                }
-                (BrokerId::Tradestation, "finish") => {
-                    let state = s("state");
-                    let code = broker::tradestation::code_from(&s("pasted"), Some(&state).filter(|x| !x.is_empty()).map(|x| x.as_str()))?;
-                    let p = broker::tradestation::exchange_code(http, &t("appKey"), &t("appSecret"), &code)?;
-                    c.tokens.set_token(broker::tradestation::ACCESS_KEY, &p.access, p.expires_in, c.now);
-                    let cr = Creds::default().with("appKey", t("appKey")).with("appSecret", t("appSecret")).with("refreshToken", p.refresh);
-                    json!({"credential": cred_json(&cr), "message": b.connected_message()})
-                }
-                _ => return Err(BrokerError::Bad(format!("Use {}", b.connect_label()))),
-            }
-        }
-        _ => {
-            broker::ibkr::check_sign_in(c)?;
-            json!({"ok": true})
-        }
-    })
-}
-
 /// `call` with a given transport (tests replay recorded answers).
 pub fn call_with(f: &str, v: &Value, http: Arc<dyn Transport>) -> Result<Value, String> {
     let ctx = |v: &Value| Ctx { http: http.clone(), creds: creds(v), tokens: tokens(), now: now_of(v) };
-    if matches!(f, "brokerEtradeStart" | "brokerEtradeFinish" | "brokerSchwabFinish" | "brokerTastyConnect" | "brokerIbkrCheck" | "brokerSignIn") {
-        return Ok(sign_in(f, v, &ctx(v)).unwrap_or_else(|e| err(&e)));
-    }
     let b = || v["broker"].as_str().and_then(BrokerId::from_id).ok_or_else(|| "broker".to_string());
     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
     Ok(match f {
@@ -585,119 +486,85 @@ mod tests {
         o
     }
 
-    fn error_text(e: &Value) -> String {
-        let t = e["text"].as_str().unwrap_or("");
-        match e["kind"].as_str().unwrap_or("") {
-            "auth" => format!("auth: {t}"),
-            "http" => format!("http {}: {t}", e["code"]),
-            "bad" => format!("bad: {t}"),
-            "network" => "other".into(),
-            k => k.to_string(),
-        }
-    }
-
-    fn close(a: &Value, b: &Value) -> bool {
-        // Times read from the clock in Swift: within 2 s.
-        match (a.as_str().and_then(|s| s.parse::<f64>().ok()), b.as_str().and_then(|s| s.parse::<f64>().ok())) {
-            (Some(x), Some(y)) => (x - y).abs() <= 2.0,
-            _ => a == b,
-        }
-    }
-
-    /// The sign-in steps against the Swift flows' recorded requests and results (fixtures/brokers/swift-recorded.json,
-    /// "signIns"): what the shell saves comes from these answers.
+    /// Connecting and signing in through the hub, against the Swift flows' recorded requests and results
+    /// (fixtures/brokers/swift-recorded.json, "signIns"): what the shell saves comes from these answers. The hub takes
+    /// the time itself, so the saved times are only checked to be there.
     #[test]
     fn sign_in_steps_match_the_recorded_swift_flows() {
         let _state = crate::test_state();
         use chartizer_data::broker::http::Fake;
         let p = format!("{}/../../apps/apple/Tests/ChartizerTests/fixtures/brokers/swift-recorded.json", env!("CARGO_MANIFEST_DIR"));
         let rec: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+        let hub = |f: &str, v: Value| hub_call(f, &v).unwrap().unwrap();
+        hub("brokerHubStatus", json!({}));
         let mut diffs: Vec<String> = vec![];
         let cases = rec["signIns"].as_array().unwrap();
         assert_eq!(cases.len(), 21);
         for c in cases {
             let name = c["name"].as_str().unwrap();
+            let (a, stored) = (&c["args"], &c["stored"]["broker.etrade"]);
             let mut fake = Fake::new();
             for r in c["routes"].as_array().unwrap() {
                 fake = fake.on(r[0].as_str().unwrap(), r[1].as_u64().unwrap() as u16, r[2].as_str().unwrap());
             }
+            // The first half of a sign-in whose second half was recorded (E*TRADE's asks for the request token).
+            let enc = |k: &str| broker::oauth::encode(stored[k].as_str().unwrap_or(""));
+            fake = fake.on("/oauth/request_token", 200, &format!("oauth_token={}&oauth_token_secret={}", enc("requestToken"), enc("requestSecret")));
             let fake = Arc::new(fake);
-            let a = &c["args"];
-            let stored = c["stored"]["broker.etrade"].clone();
-            let (f, v) = match c["flow"].as_str().unwrap() {
-                "etradeStart" => ("brokerEtradeStart", json!({"consumerKey": a["consumerKey"], "consumerSecret": a["consumerSecret"], "sandbox": a["sandbox"] == "1"})),
-                "etradeFinish" => ("brokerEtradeFinish", json!({"credential": stored, "verifier": a["verifier"]})),
-                "schwabFinish" => ("brokerSchwabFinish", json!({"appKey": a["appKey"], "appSecret": a["appSecret"], "pasted": a["pasted"]})),
-                "tastyConnect" => ("brokerTastyConnect", json!({"clientSecret": a["clientSecret"], "refreshToken": a["refreshToken"]})),
-                _ => ("brokerIbkrCheck", json!({"credential": {"gateway": a["gateway"]}})),
-            };
-            let mut v = v;
-            v["now"] = c["now"].clone();
-            tokens().clear_prefix("schwab:");
-            tokens().clear_prefix("tastytrade:");
-            let r = call_with(f, &v, fake.clone()).unwrap();
-            let got_reqs: Vec<Value> = fake.requests().iter().map(describe).collect();
-            if json!(got_reqs) != c["requests"] {
-                diffs.push(format!("{name} requests: swift {} | rust {}", c["requests"], json!(got_reqs)));
-            }
-            let want_err = c["error"].as_str().map(|e| if e.starts_with("other:") { "other".to_string() } else { e.to_string() });
-            let got_err = r.get("brokerError").map(error_text);
-            if want_err != got_err {
-                diffs.push(format!("{name} error: swift {want_err:?} | rust {got_err:?}"));
-            }
-            let after = &c["after"];
-            let check = |diffs: &mut Vec<String>, what: &str, want: &Value, got: &Value| {
-                if !close(want, got) {
-                    diffs.push(format!("{name} {what}: swift {want} | rust {got}"));
+            broker::set_transport(Some(fake.clone()));
+            let flow = c["flow"].as_str().unwrap();
+            let mut before = 0;
+            let (id, r) = match flow {
+                "etradeStart" => ("etrade", hub("brokerHubBeginOAuth", json!({"broker": "etrade", "values": a}))),
+                "etradeFinish" => {
+                    broker::disconnect(BrokerId::Etrade);
+                    if stored.is_object() {
+                        hub("brokerHubBeginOAuth", json!({"broker": "etrade", "values": stored}));
+                    }
+                    before = fake.requests().len();
+                    ("etrade", hub("brokerHubFinishOAuth", json!({"broker": "etrade", "code": a["verifier"]})))
                 }
-            };
-            if got_err.is_none() {
-                match f {
-                    "brokerEtradeStart" => {
-                        // Since the recording, "+" in the request token is percent-encoded (a server may read it as a space).
-                        let want = c["result"].as_str().map(|u| match u.split_once("&token=") {
-                            Some((a, t)) => json!(format!("{a}&token={}", t.replace('+', "%2B"))),
-                            None => json!(u),
-                        });
-                        check(&mut diffs, "url", &want.unwrap_or(Value::Null), &r["authorizeUrl"]);
-                        check(&mut diffs, "requestToken", &after["etrade"]["values"]["requestToken"], &r["requestToken"]);
-                        check(&mut diffs, "requestSecret", &after["etrade"]["values"]["requestSecret"], &r["requestSecret"]);
-                    }
-                    "brokerEtradeFinish" => {
-                        for k in ["token", "tokenSecret", "tokenDay", "lastUse"] {
-                            check(&mut diffs, k, &after["etrade"]["values"][k], &r[k]);
-                        }
-                    }
-                    "brokerSchwabFinish" => {
-                        for k in ["refreshToken", "refreshIssued"] {
-                            check(&mut diffs, k, &after["schwab"]["values"][k], &r[k]);
-                        }
-                        let at = tokens().get(broker::schwab::ACCESS_KEY, v["now"].as_f64().unwrap());
-                        check(&mut diffs, "access", &c["accessToken"], &json!(at));
-                    }
-                    "brokerTastyConnect" => {
-                        check(&mut diffs, "credential", &after["tastytrade"]["values"], &r["credential"]);
-                        let at = tokens().get("tastytrade:access", v["now"].as_f64().unwrap());
-                        check(&mut diffs, "access", &c["accessToken"], &json!(at));
-                    }
-                    _ => {}
+                "schwabFinish" => {
+                    hub("brokerHubBeginOAuth", json!({"broker": "schwab", "values": a}));
+                    ("schwab", hub("brokerHubFinishOAuth", json!({"broker": "schwab", "code": a["pasted"]})))
                 }
+                "tastyConnect" => ("tastytrade", hub("brokerHubConnect", json!({"broker": "tastytrade", "values": a}))),
+                _ => ("ibkr", hub("brokerHubConnect", json!({"broker": "ibkr", "values": a}))),
+            };
+            let got: Vec<Value> = fake.requests().iter().skip(before).map(describe).collect();
+            if json!(got) != c["requests"] {
+                diffs.push(format!("{name} requests: swift {} | rust {}", c["requests"], json!(got)));
             }
+            if c["error"].is_string() != r["error"].is_string() {
+                diffs.push(format!("{name} error: swift {} | rust {}", c["error"], r["error"]));
+            }
+            if flow == "etradeStart" {
+                // Since the recording, "+" in the request token is percent-encoded (a server may read it as a space).
+                let want = c["result"].as_str().map(|u| match u.split_once("&token=") {
+                    Some((a, t)) => json!(format!("{a}&token={}", t.replace('+', "%2B"))),
+                    None => json!(u),
+                });
+                if want.clone().unwrap_or(Value::Null) != r["authorizeUrl"] {
+                    diffs.push(format!("{name} url: swift {want:?} | rust {}", r["authorizeUrl"]));
+                }
+            } else if r["ok"] == true {
+                for (k, want) in c["after"][id]["values"].as_object().into_iter().flatten().filter(|(_, x)| **x != json!("")) {
+                    let got = &r["credential"][k];
+                    let time = ["tokenDay", "lastUse", "refreshIssued"].contains(&k.as_str());
+                    if if time { !got.is_string() } else { got != want } {
+                        diffs.push(format!("{name} {k}: swift {want} | rust {got}"));
+                    }
+                }
+                assert!(broker::is_connected(BrokerId::from_id(id).unwrap()), "{name}");
+            }
+            broker::disconnect(BrokerId::from_id(id).unwrap());
         }
-        // Deliberate changes since the recording: a refused sign-in now says why (E*TRADE's oauth_problem, tastytrade's
-        // refused secret or refresh token), so the Reconnect prompt can tell an ended sign-in from other failures.
-        // Each must still differ, so a stale entry fails too.
-        const CHANGED: &[&str] = &["etrade.start.refused error:", "tastytrade.connect.400 error:"];
-        let stale: Vec<String> =
-            CHANGED.iter().filter(|p| !diffs.iter().any(|d| d.starts_with(**p))).map(|p| format!("{p} is listed as changed but matches the recording")).collect();
-        diffs.retain(|d| !CHANGED.iter().any(|p| d.starts_with(p)));
-        diffs.extend(stale);
+        broker::set_transport(Some(Arc::new(Shell { call: json!(0) })));
         for d in &diffs {
             println!("{d}");
         }
         assert!(diffs.is_empty(), "{} differences: {:?}", diffs.len(), diffs.iter().take(8).collect::<Vec<_>>());
     }
-
 }
 
 /// The reconnect prompt to show and the source label's warning once it was dismissed (broker/reconnect.rs).

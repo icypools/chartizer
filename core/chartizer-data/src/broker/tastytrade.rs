@@ -1,5 +1,5 @@
 //! tastytrade (funded account): a personal OAuth client made in my.tastytrade.com with the read scope only, and a
-//! refresh token from its "Create Grant" button; refresh tokens don't expire (OAuthBrokers.swift). Quotes and option
+//! refresh token from its "Create Grant" button; refresh tokens don't expire. Quotes and option
 //! prices from the REST market-data endpoint; chart history from DXLink candles over a websocket.
 //! Untested with a live account: written against tastytrade's API reference and recorded responses (dummy values).
 

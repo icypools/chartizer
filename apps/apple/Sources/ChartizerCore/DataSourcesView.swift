@@ -167,7 +167,6 @@ private struct BrokerSetup: View {
     @StateVar private var busy = false
     @StateVar private var message: String?
     @StateVar private var values: [String: String] = [:]
-    @StateVar private var oauthState = ""
 
     private func value(_ k: String) -> String { (values[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     /// A field that has to be filled in is empty.
@@ -209,38 +208,18 @@ private struct BrokerSetup: View {
         #endif
     }
 
-    /// Connect, or the first half of a browser sign-in. The answer is the line shown under the form.
+    /// Connect, or the first half of a browser sign-in (the core's). The answer is the line shown under the form.
     private func connect() async throws -> String {
-        switch broker {
-        case .etrade:
-            openURL(try await ETradeClient.startSignIn(consumerKey: value("consumerKey"), consumerSecret: value("consumerSecret"), sandbox: values["sandbox"] == "1"))
-            waitingForCode = true
-            return broker.text("prompt")
-        case .schwab:
-            openURL(SchwabClient.authorizeURL(appKey: value("appKey"))); waitingForCode = true
-            return broker.text("prompt")
-        case .tastytrade:
-            try await TastytradeClient.connect(clientSecret: value("clientSecret"), refreshToken: value("refreshToken"))
-        case .tradier:
-            save(["token": value("token")])
-        case .alpaca:
-            save(["keyID": value("keyID"), "secret": value("secret"), "feed": values["feed"] == "1" ? "sip" : "iex"])
-        case .ibkr:
-            let g = value("gateway").isEmpty ? IBKRClient.defaultGateway : value("gateway")
-            #if os(macOS)
-            try await IBKRClient.checkSignIn(gateway: g)
-            #endif
-            save(["gateway": g])
-        case .public, .webull, .tradestation, .moomoo:
-            // The core checks the values and answers the credential to save, or the page to sign in on.
-            guard broker.signsInInBrowser else { return connected(try await signIn("connect")) }
-            let r = try await signIn("start")
-            guard let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) else { return CoreSettings.data("noPage") }
-            oauthState = r["state"] as? String ?? ""
-            openURL(u); waitingForCode = true
-            return r["message"] as? String ?? ""
+        guard broker.signsInInBrowser else {
+            let r = await BrokerHub.shared.connect(broker, values: values)
+            if r.ok { values = [:] }
+            return r.said
         }
-        return broker.text("connected")
+        let r = await BrokerHub.shared.beginSignIn(broker, values: values)
+        if let e = r["error"] as? String { return e }
+        guard let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) else { return CoreSettings.data("noPage") }
+        openURL(u); waitingForCode = true
+        return r["prompt"] as? String ?? ""
     }
 
     /// One quote through the broker, and what the core says about it.
@@ -251,34 +230,9 @@ private struct BrokerSetup: View {
 
     /// The second half of a browser sign-in: the pasted code or address.
     private func finish() async throws -> String {
-        var said = broker.text("connected")
-        switch broker {
-        case .etrade: try await ETradeClient.finishSignIn(verifier: code)
-        case .schwab: try await SchwabClient.finishSignIn(appKey: value("appKey"), appSecret: value("appSecret"), pasted: code)
-        default: said = connected(try await signIn("finish"))
-        }
-        waitingForCode = false; code = ""
-        return said
-    }
-
-    private func signIn(_ step: String) async throws -> [String: Any] {
-        try await RustBroker.run("brokerSignIn", ["broker": broker.rawValue, "step": step, "values": values, "state": oauthState, "pasted": code],
-                                 transport: URLSessionTransport())
-    }
-
-    private func save(_ v: [String: String]) {
-        var c = BrokerCredentials()
-        for (k, x) in v { c[k] = x }
-        c.save(broker)
-        BrokerHub.shared.setStatus(broker, .connected(until: nil))
-    }
-
-    /// Saves the credential the core answered (Keychain) and marks the broker connected.
-    private func connected(_ r: [String: Any]) -> String {
-        guard let c = r["credential"] as? [String: String], !c.isEmpty else { return CoreSettings.data("nothingSaved") }
-        save(c)
-        values = [:]
-        return r["message"] as? String ?? broker.text("connected")
+        let r = await BrokerHub.shared.finishSignIn(broker, code: code)
+        if r.ok { waitingForCode = false; code = ""; values = [:] }
+        return r.said
     }
 
     private func run(_ f: @escaping () async throws -> String, saying: String? = nil) {

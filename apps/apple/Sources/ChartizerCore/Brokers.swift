@@ -42,7 +42,7 @@ enum BrokerID: String, CaseIterable, Codable, Sendable, Identifiable {
     /// The setup form's fields (key, label, kind "text" | "secret", placeholder), sign-in flow and button texts, for
     /// the form BrokerSetup draws.
     var fields: [[String: String]] { info["fields"] as? [[String: String]] ?? [] }
-    var signsInInBrowser: Bool { info["flow"] as? String == "oauth2" }
+    var signsInInBrowser: Bool { (info["flow"] as? String ?? "").hasPrefix("oauth") }
     /// Settings' texts that name the broker ("use", "helpTip", "disconnect"…; the core's `BrokerId::texts`).
     func text(_ key: String) -> String { (info["texts"] as? [String: String])?[key] ?? "" }
     var connectLabel: String { info["connectLabel"] as? String ?? "Connect" }
@@ -474,13 +474,27 @@ extension BrokerHub {
         return r
     }
 
-    /// Reconnect, step 2: what the broker's page gave back. The new credential goes to the Keychain; the core has it,
-    /// connected and switched on. nil, or the error's text.
-    func finishReconnect(_ b: BrokerID, code: String) async -> String? {
-        let r = await routed("brokerHubFinishOAuth", ["broker": b.rawValue, "code": code])
+    /// Settings' form for a key or gateway broker: checked, connected and switched on by the core.
+    func connect(_ b: BrokerID, values: [String: String]) async -> (ok: Bool, said: String) {
+        connected(b, await routed("brokerHubConnect", ["broker": b.rawValue, "values": values]))
+    }
+
+    /// Settings' form for a sign-in in the browser, step 1: {"authorizeUrl","prompt"} or {"error"}.
+    func beginSignIn(_ b: BrokerID, values: [String: String]) async -> [String: Any] {
+        await routed("brokerHubBeginOAuth", ["broker": b.rawValue, "values": values]) ?? ["error": "The broker call failed"]
+    }
+
+    /// Step 2 of a sign-in or a reconnect: what the broker's page gave back.
+    func finishSignIn(_ b: BrokerID, code: String) async -> (ok: Bool, said: String) {
+        connected(b, await routed("brokerHubFinishOAuth", ["broker": b.rawValue, "code": code]))
+    }
+
+    /// The new credential goes to the Keychain; the core has it, connected and switched on. What to say, or the error.
+    private func connected(_ b: BrokerID, _ r: [String: Any]?) -> (ok: Bool, said: String) {
         if let c = r?["credential"] as? [String: String] { BrokerCredentials(values: c).save(b, push: false) }
         notify(config: true)
-        return r?["ok"] as? Bool == true ? nil : (r?["error"] as? String ?? "The broker call failed")
+        let ok = r?["ok"] as? Bool == true
+        return (ok, r?[ok ? "message" : "error"] as? String ?? (ok ? "" : "The broker call failed"))
     }
 
     /// The keep-alive (E*TRADE's renewal, IBKR's tickle, a gateway reconnect noticed): once at start, then as often as

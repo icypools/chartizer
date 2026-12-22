@@ -151,102 +151,6 @@ final class BrokerRecordTests: XCTestCase {
         return o
     }
 
-    // MARK: Sign-in flows (credentials in memory: BrokerSecrets.store)
-
-    struct SignIn {
-        let name: String, flow: String
-        let stored: [String: [String: String]]
-        let routes: [(String, Int, String)]
-        let args: [String: String]
-    }
-
-    static func signIns() -> [SignIn] {
-        let req = "oauth_token=req%2Btok&oauth_token_secret=req-sec&oauth_callback_confirmed=true"
-        let acc = "oauth_token=acc%2Ftok&oauth_token_secret=acc-sec"
-        let pending = ["broker.etrade": ["consumerKey": "fake-ck", "consumerSecret": "fake-cs", "requestToken": "req+tok", "requestSecret": "req-sec"]]
-        let sandbox = ["broker.etrade": ["consumerKey": "fake-ck", "consumerSecret": "fake-cs", "sandbox": "1", "requestToken": "rt", "requestSecret": "rs"]]
-        return [
-            SignIn(name: "etrade.start", flow: "etradeStart", stored: [:], routes: [("/oauth/request_token", 200, req)],
-                   args: ["consumerKey": "fake ck", "consumerSecret": "fake-cs", "sandbox": "0"]),
-            SignIn(name: "etrade.start.sandbox", flow: "etradeStart", stored: [:], routes: [("/oauth/request_token", 200, req)],
-                   args: ["consumerKey": "fake-ck", "consumerSecret": "fake-cs", "sandbox": "1"]),
-            SignIn(name: "etrade.start.refused", flow: "etradeStart", stored: [:], routes: [("/oauth/request_token", 401, "oauth_problem=consumer_key_rejected")],
-                   args: ["consumerKey": "fake-ck", "consumerSecret": "fake-cs", "sandbox": "0"]),
-            SignIn(name: "etrade.start.garbled", flow: "etradeStart", stored: [:], routes: [("/oauth/request_token", 200, "nonsense")],
-                   args: ["consumerKey": "fake-ck", "consumerSecret": "fake-cs", "sandbox": "0"]),
-            SignIn(name: "etrade.finish", flow: "etradeFinish", stored: pending, routes: [("/oauth/access_token", 200, acc)], args: ["verifier": " AB12 \n"]),
-            SignIn(name: "etrade.finish.sandbox", flow: "etradeFinish", stored: sandbox, routes: [("/oauth/access_token", 200, acc)], args: ["verifier": "X"]),
-            SignIn(name: "etrade.finish.bad", flow: "etradeFinish", stored: pending, routes: [("/oauth/access_token", 200, "")], args: ["verifier": "AB12"]),
-            SignIn(name: "etrade.finish.401", flow: "etradeFinish", stored: pending, routes: [("/oauth/access_token", 401, "no")], args: ["verifier": "AB12"]),
-            SignIn(name: "etrade.finish.unstarted", flow: "etradeFinish", stored: [:], routes: [], args: ["verifier": "AB12"]),
-            SignIn(name: "schwab.finish", flow: "schwabFinish", stored: [:], routes: [("/oauth/token", 200, canned("schwab_token.json"))],
-                   args: ["appKey": "fake-app-key", "appSecret": "fake-app-secret", "pasted": " https://127.0.0.1/?code=C0.abc%40&session=x "]),
-            SignIn(name: "schwab.finish.bare", flow: "schwabFinish", stored: [:], routes: [("/oauth/token", 200, canned("schwab_token.json"))],
-                   args: ["appKey": "k", "appSecret": "s", "pasted": "C0.abc%2F"]),
-            SignIn(name: "schwab.finish.space", flow: "schwabFinish", stored: [:], routes: [], args: ["appKey": "k", "appSecret": "s", "pasted": "has space"]),
-            SignIn(name: "schwab.finish.400", flow: "schwabFinish", stored: [:], routes: [("/oauth/token", 400, #"{"error":"invalid_grant"}"#)],
-                   args: ["appKey": "k", "appSecret": "s", "pasted": "https://127.0.0.1/?code=X"]),
-            SignIn(name: "schwab.finish.noTokens", flow: "schwabFinish", stored: [:], routes: [("/oauth/token", 200, #"{"access_token":"a"}"#)],
-                   args: ["appKey": "k", "appSecret": "s", "pasted": "https://127.0.0.1/?code=X"]),
-            SignIn(name: "tastytrade.connect", flow: "tastyConnect", stored: [:], routes: [("/oauth/token", 200, tastyToken)],
-                   args: ["clientSecret": " fake-client-secret ", "refreshToken": "fake-refresh\n"]),
-            SignIn(name: "tastytrade.connect.401", flow: "tastyConnect", stored: [:], routes: [("/oauth/token", 401, "no")],
-                   args: ["clientSecret": "s", "refreshToken": "r"]),
-            SignIn(name: "tastytrade.connect.400", flow: "tastyConnect", stored: [:], routes: [("/oauth/token", 400, "no")],
-                   args: ["clientSecret": "s", "refreshToken": "r"]),
-            SignIn(name: "tastytrade.connect.empty", flow: "tastyConnect", stored: [:], routes: [], args: ["clientSecret": " ", "refreshToken": "r"]),
-            SignIn(name: "ibkr.check", flow: "ibkrCheck", stored: [:], routes: [("/iserver/auth/status", 200, #"{"authenticated":true,"connected":true}"#)],
-                   args: ["gateway": "https://localhost:5000/"]),
-            SignIn(name: "ibkr.check.out", flow: "ibkrCheck", stored: [:], routes: [("/iserver/auth/status", 200, #"{"authenticated":false}"#)],
-                   args: ["gateway": "https://127.0.0.1:5001"]),
-            SignIn(name: "ibkr.check.down", flow: "ibkrCheck", stored: [:], routes: [], args: ["gateway": "https://localhost:5000"]),
-        ]
-    }
-
-    static func dump(_ store: MemorySecretStore) -> [String: Any] {
-        var out: [String: Any] = [:]
-        for b in BrokerID.allCases {
-            guard let s = store.read("broker.\(b.rawValue)"), let o = try? JSONSerialization.jsonObject(with: Data(s.utf8)) else { continue }
-            out[b.rawValue] = o
-        }
-        return out
-    }
-
-    static func runSignIn(_ c: SignIn, now: Date) async -> [String: Any] {
-        let store = MemorySecretStore()
-        for (k, v) in c.stored {
-            store.write(k, String(decoding: try! JSONSerialization.data(withJSONObject: ["values": v], options: [.sortedKeys]), as: UTF8.self))
-        }
-        BrokerSecrets.store = store
-        forgetTokens()
-        let rec = Recorder(c.routes)
-        var o: [String: Any] = ["name": c.name, "flow": c.flow, "args": c.args, "now": now.timeIntervalSince1970,
-                                "stored": c.stored, "routes": c.routes.map { (r: (String, Int, String)) -> [Any] in [r.0, r.1, r.2] }]
-        let a = { (k: String) -> String in c.args[k] ?? "" }
-        do {
-            switch c.flow {
-            case "etradeStart":
-                let u = try await ETradeClient.startSignIn(consumerKey: a("consumerKey"), consumerSecret: a("consumerSecret"),
-                                                           sandbox: a("sandbox") == "1", transport: rec)
-                o["result"] = u.absoluteString
-            case "etradeFinish": try await ETradeClient.finishSignIn(verifier: a("verifier"), transport: rec); o["result"] = "ok"
-            case "schwabFinish":
-                try await SchwabClient.finishSignIn(appKey: a("appKey"), appSecret: a("appSecret"), pasted: a("pasted"), transport: rec)
-                o["result"] = "ok"
-            case "tastyConnect":
-                try await TastytradeClient.connect(clientSecret: a("clientSecret"), refreshToken: a("refreshToken"), transport: rec)
-                o["result"] = "ok"
-            default:
-                try await IBKRClient.checkSignIn(gateway: a("gateway"), transport: rec)
-                o["result"] = "ok"
-            }
-        } catch { o["error"] = errorText(error) }
-        o["requests"] = rec.requests
-        o["after"] = dump(store)
-        BrokerSecrets.store = MemorySecretStore()
-        return o
-    }
-
     /// Access tokens, conids and E*TRADE's notes were forgotten before each recorded case; IBKR's once-a-minute
     /// keep-alive was not.
     static func forgetTokens() {
@@ -260,9 +164,6 @@ final class BrokerRecordTests: XCTestCase {
     static let changed: [(String, String)] = [
         // No clock gate (owner: "don't hard code any times"): E*TRADE's answer says when a sign-in has ended.
         ("etrade.quotes.staleDay.", "the end of a sign-in comes from E*TRADE's answer, not the clock"),
-        // A refused sign-in says why, so the Reconnect prompt can tell an ended sign-in from other failures.
-        ("etrade.start.refused.error:", "clearer sign-in error"),
-        ("tastytrade.connect.400.error:", "clearer sign-in error"),
         // The setup texts describe the keep-alive and the Reconnect prompt.
         ("blurbs etrade.blurb:", "Reconnect prompt"),
         ("blurbs etrade.steps[3]:", "Reconnect prompt"),
@@ -326,27 +227,14 @@ final class BrokerRecordTests: XCTestCase {
 
     override func setUp() { BrokerSecrets.store = MemorySecretStore() }
 
-    /// What changed on purpose since the recording (on every platform): E*TRADE's authorize
-    /// address percent-encodes a "+" in the request token (URLComponents left it, which a server may read as a space).
-    static func sinceRecording(_ key: String, _ v: Any?) -> Any? {
-        guard key == "result", let s = v as? String, s.contains("/etws/authorize?"), let r = s.range(of: "&token=") else { return v }
-        return String(s[..<r.upperBound]) + s[r.upperBound...].replacingOccurrences(of: "+", with: "%2B")
-    }
-
-    /// The two broker fixes through the Mac's own wrappers: a NaN DXLink volume is 0; the E*TRADE authorize address
-    /// carries "+" (and the other reserved characters) percent-encoded. Canned answers only, no broker contacted.
-    func testDXLinkNaNVolumeAndETradeAuthorizeEncoding() async throws {
+    /// Through the Mac's own wrapper: a NaN DXLink volume is 0. Canned answers only, no broker contacted.
+    func testDXLinkNaNVolume() async throws {
         let feed = Self.canned("dxlink_feed.json")
         let r = try await RustBroker.run("brokerDxlinkBars", ["messages": [feed], "interval": Interval.d1.rawValue], transport: Recorder([]))
         let bars = try XCTUnwrap(RustCore.bars(r["bars"]))
         XCTAssertEqual(bars.count, 2)
         XCTAssertEqual(bars[1].volume, 0, "a NaN volume is 0")
         XCTAssertEqual(bars[0].volume, 48_000_000)
-        defer { Self.forgetTokens() }
-        Self.forgetTokens()
-        let rec = Recorder([("/oauth/request_token", 200, "oauth_token=a%2Bb%2Fc%3D&oauth_token_secret=dummy-sec&oauth_callback_confirmed=true")])
-        let u = try await ETradeClient.startSignIn(consumerKey: "dummy-ck", consumerSecret: "dummy-cs", sandbox: true, transport: rec)
-        XCTAssertEqual(u.absoluteString, "https://us.etrade.com/e/t/etws/authorize?key=dummy-ck&token=a%2Bb%2Fc%3D")
     }
 
     func testRecordedBrokerBehaviour() async throws {
@@ -366,17 +254,7 @@ final class BrokerRecordTests: XCTestCase {
             let got = Self.normal(await Self.run(one, now: Date(timeIntervalSince1970: now))) as! [String: Any]
             for k in ["result", "error", "requests"] { Self.diff(name + "." + k, c[k], got[k], &diffs) }
         }
-        let signIns = try XCTUnwrap(rec["signIns"] as? [[String: Any]])
-        XCTAssertEqual(signIns.count, 21)
-        let byName = Dictionary(uniqueKeysWithValues: Self.signIns().map { ($0.name, $0) })
-        for c in signIns {
-            let name = c["name"] as! String
-            let now = c["now"] as! Double
-            RustBroker.nowOverride = now
-            let s = try XCTUnwrap(byName[name])
-            let got = Self.normal(await Self.runSignIn(s, now: Date(timeIntervalSince1970: now))) as! [String: Any]
-            for k in ["result", "error", "requests", "after"] { Self.diff(name + "." + k, Self.sinceRecording(k, c[k]), got[k], &diffs) }
-        }
+        // "signIns" (connecting and signing in) is replayed through the core: swift_broker.rs.
         let pure = try XCTUnwrap(rec["pure"] as? [String: Any])
         for (s, m) in (pure["brokerSymbol"] as? [String: [String: Any]]) ?? [:] {
             for (b, want) in m {

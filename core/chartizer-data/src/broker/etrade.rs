@@ -1,4 +1,4 @@
-//! E*TRADE (Morgan Stanley) market data, read-only: quotes, option chains with greeks, symbol lookup (ETrade.swift).
+//! E*TRADE (Morgan Stanley) market data, read-only: quotes, option chains with greeks, symbol lookup.
 //!
 //! OAuth 1.0a with the person's own consumer key and secret. Sign-in: a request token, E*TRADE's authorize page in
 //! the system browser (the person signs in there and gets a short verifier code), the code pasted back, exchanged for

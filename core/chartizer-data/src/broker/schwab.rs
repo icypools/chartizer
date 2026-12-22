@@ -1,4 +1,4 @@
-//! Charles Schwab's individual API, market data only (OAuthBrokers.swift). The person registers an app at
+//! Charles Schwab's individual API, market data only. The person registers an app at
 //! developer.schwab.com with the callback https://127.0.0.1 and enters its key and secret; signing in opens Schwab's
 //! page in the system browser, which ends on an address starting https://127.0.0.1/?code=… that the browser can't
 //! open: the person pastes that address back (a loopback listener can't serve Schwab's required https callback
@@ -62,26 +62,6 @@ pub fn code_from(pasted: &str, expected_state: Option<&str>) -> Result<String, B
         return Err(bad());
     }
     Ok(super::oauth::decode(s))
-}
-
-/// The code in what the person pasted, as the Mac reads it (SchwabClient.code(from:)): the address's `code` parameter,
-/// else the bare text (percent-decoded) unless it is empty or has a space.
-pub fn pasted_code(pasted: &str) -> Option<String> {
-    let s = pasted.trim_matches(|c: char| c.is_whitespace());
-    if !s.contains(' ') {
-        if let Some((_, q)) = s.split_once('?') {
-            let q = q.split('#').next().unwrap_or("");
-            for p in q.split('&') {
-                if let Some(v) = p.strip_prefix("code=") {
-                    return Some(super::oauth::decode(v));
-                }
-            }
-        }
-    }
-    if s.is_empty() || s.contains(' ') {
-        return None;
-    }
-    Some(super::oauth::decode(s))
 }
 
 fn token_request(app_key: &str, app_secret: &str, params: &[(&str, &str)]) -> Req {

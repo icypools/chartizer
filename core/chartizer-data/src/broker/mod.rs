@@ -1,4 +1,4 @@
-//! Brokerage accounts as market-data sources (Brokers.swift, TokenBrokers.swift, OAuthBrokers.swift, ETrade.swift,
+//! Brokerage accounts as market-data sources (Brokers.swift, TokenBrokers.swift, DXLinkCandles.swift,
 //! IBKRBroker.swift), for the Linux, Windows and Android apps.
 //!
 //! Read-only market data: quotes, chart history, option chains and symbol search. No order, trade, account, balance,

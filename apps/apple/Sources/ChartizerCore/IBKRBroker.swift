@@ -6,16 +6,6 @@ import Foundation
 // chartizer_data::broker::ibkr; the one account endpoint is /iserver/accounts, which IBKR requires once before
 // snapshots). The gateway's certificate is self-signed, so it's trusted for localhost only. Mac only.
 
-enum IBKRClient {
-    static let defaultGateway = "https://localhost:5000"
-
-    /// Signed in to the gateway in the browser? (Connect checks this once.)
-    static func checkSignIn(gateway: String, transport: any HTTPTransport = URLSessionTransport()) async throws {
-        let t: any HTTPTransport = transport is URLSessionTransport ? LocalGatewayTransport() : transport
-        _ = try await RustBroker.run("brokerIbkrCheck", ["broker": "ibkr", "credential": ["gateway": gateway]], transport: t)
-    }
-}
-
 /// HTTPS to the local gateway: its self-signed certificate is accepted for localhost and 127.0.0.1 only.
 struct LocalGatewayTransport: HTTPTransport {
     final class Trust: NSObject, URLSessionDelegate {
