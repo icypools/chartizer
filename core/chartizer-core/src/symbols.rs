@@ -350,26 +350,6 @@ pub fn unsupported(raw: &str) -> bool {
     u.starts_with("CRYPTOCAP:") && cap_series(&u).is_none()
 }
 
-/// The name of a crypto market-cap series ("TOTAL", "BTC.D", "ETH").
-pub fn cap_name(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "TOTAL" => "Crypto total market cap",
-        "TOTAL2" => "Crypto market cap excluding BTC",
-        "TOTAL3" => "Crypto market cap excluding BTC and ETH",
-        "OTHERS" => "Crypto market cap excluding the top 10",
-        "BTC.D" => "Bitcoin dominance, %",
-        "ETH.D" => "Ether dominance, %",
-        "USDT.D" => "Tether dominance, %",
-        "USDC.D" => "USD Coin dominance, %",
-        "OTHERS.D" => "Dominance of coins outside the top 10, %",
-        "BTC" => "Bitcoin market cap",
-        "ETH" => "Ether market cap",
-        "USDT" => "Tether market cap",
-        "USDC" => "USD Coin market cap",
-        _ => return None,
-    })
-}
-
 /// Short name for display: every exchange prefix stripped ("FRED:SOFR - FRED:IORB" -> "SOFR - IORB"), a stock
 /// index's broker names as the index ("Nasdaq 100").
 pub fn display(raw: &str) -> String {

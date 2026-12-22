@@ -1,5 +1,5 @@
 //! Alpaca market data: an API key ID and secret (a free account, no funding needed). The free plan's live data is IEX
-//! only; a paid plan's SIP feed is used when the person says they have it (TokenBrokers.swift). Only the market-data
+//! only; a paid plan's SIP feed is used when the person says they have it. Only the market-data
 //! host (data.alpaca.markets) is called.
 //! Untested with a live account: written against Alpaca's API reference and recorded responses (dummy values).
 

@@ -37,16 +37,6 @@ pub fn change(bars: &[Bar], i: usize) -> (f64, f64) {
     (c, if prev != 0.0 { c / prev * 100.0 } else { 0.0 })
 }
 
-/// A compare line's value at bar i (NaN when it has none); in percent mode the percent from its first value in view.
-pub fn compare_value(f: &Frame, line: &[f64], i: usize) -> f64 {
-    let v = if i < line.len() { line[i] } else { f64::NAN };
-    if v.is_nan() || !f.opts.percent {
-        return v;
-    }
-    let cb = crate::chart::compare_base(line, f.start, f.end);
-    f.label_from_v(f.v(v, cb))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,7 +55,7 @@ mod tests {
     #[test]
     fn values() {
         let plot = Rect { x: 0.0, y: 0.0, w: 100.0, h: 100.0 };
-        let mut f = Frame { start: 0, end: 10, last_index: 9.0, per_bar: 10.0, lo: 0.0, hi: 1.0, plot, opts: ChartOptions::default(), base: 1.0 };
+        let f = Frame { start: 0, end: 10, last_index: 9.0, per_bar: 10.0, lo: 0.0, hi: 1.0, plot, opts: ChartOptions::default(), base: 1.0 };
         assert_eq!(index(&f, None, 10, true), Some(9));
         assert_eq!(index(&f, Some((15.0, 5.0)), 10, true), Some(1));
         assert_eq!(index(&f, Some((15.0, -5.0)), 10, true), Some(9));
@@ -75,10 +65,5 @@ mod tests {
         let b = |c: f64| Bar { time: 0.0, open: c, high: c, low: c, close: c, volume: 0.0 };
         assert_eq!(change(&[b(100.0), b(110.0)], 1), (10.0, 10.0));
         assert_eq!(change(&[b(100.0), b(110.0)], 0), (0.0, 0.0));
-        let line = [f64::NAN, 50.0, 55.0];
-        assert_eq!(compare_value(&f, &line, 2), 55.0);
-        f.opts.percent = true;
-        assert!((compare_value(&f, &line, 2) - 10.0).abs() < 1e-9);
-        assert!(compare_value(&f, &line, 0).is_nan());
     }
 }

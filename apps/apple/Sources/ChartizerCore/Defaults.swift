@@ -14,8 +14,6 @@ enum Defaults {
     private static func list(_ k: String) -> [String] { core[k] as? [String] ?? [] }
 
     static let symbol = s("symbol")
-    /// Brokerage data sources, first to last (each used only once connected).
-    static let dataSources = list("dataSources")
     /// The Settings window opens on this section the first time (then on the last one shown).
     static let settingsSection = s("settingsSection")
     static let interval: Interval = Interval(rawValue: s("interval")) ?? .w1

@@ -179,21 +179,6 @@ enum AppCommands {
         })
         OptionsCommands.add(&c)
         SettingsCommands.add(&c)
-        // The order and the switches: the core checks and answers (control/more.rs), the hub saves them.
-        c.append(AppCommand(name: "set_data_sources") { (s: Store, a: CommandArgs) async throws -> Any in
-            let r = try await CoreControl.runChanging("set_data_sources", a.raw, store: s)
-            if let text = r.changes["prefsFile"] as? String, let m = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] {
-                let hub = BrokerHub.shared
-                hub.order = (m["data.sources"] as? [String] ?? []).compactMap(BrokerID.init(rawValue:))
-                hub.disabled = Set((m["data.sources.off"] as? [String] ?? []).compactMap(BrokerID.init(rawValue:)))
-            }
-            return r.result
-        })
-        c.append(AppCommand(name: "disconnect_broker") { (_: Store, a: CommandArgs) async throws -> Any in
-            guard let b = BrokerID(rawValue: try a.string("broker").lowercased().replacingOccurrences(of: "*", with: "")) else { throw ControlError("Unknown broker") }
-            BrokerHub.shared.disconnect(b)
-            return ["broker": b.rawValue, "status": BrokerHub.shared.status(b).label]
-        })
         // The feed picks: the core checks the pick and answers (control/more.rs); the charts load again.
         for (name, key) in [("set_crypto_feed", "crypto.feeds"), ("set_index_feed", "index.feeds")] {
             c.append(AppCommand(name: name) { (s: Store, a: CommandArgs) async throws -> Any in

@@ -194,19 +194,6 @@ pub fn value_line(v: f64, start: f64) -> String {
     format!("{} ({}{} %)", f(v, 2, false), if v >= start { "+" } else { "" }, f((v / start - 1.0) * 100.0, 2, false))
 }
 
-/// The name key behind "PF:NAME" or "PFGEO:NAME".
-/// Per Swift Character, as `hasPrefix` / `dropFirst` read it: "PF:" followed by a combining mark isn't the prefix.
-pub fn book_name(symbol: &str) -> Option<String> {
-    let u = crate::swift_json::characters(&symbol.to_uppercase());
-    for p in [GEO_PREFIX, PREFIX] {
-        let pc = crate::swift_json::characters(p);
-        if u.len() >= pc.len() && u[..pc.len()] == pc[..] {
-            return Some(u[pc.len()..].concat());
-        }
-    }
-    None
-}
-
 /// A dividend: ex-date and amount per share.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dividend {

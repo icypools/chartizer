@@ -1,192 +1,261 @@
-//! Settings > Data sources for the Linux, Windows and Android apps: brokerage accounts as read-only market-data sources
-//! (`chartizer_data::broker`). The shell keeps each broker's credential (an opaque JSON string) in the OS's secure
-//! store only (libsecret, Credential Manager, Android Keystore) and passes it in at start; calls that create one
-//! return it for the shell to store. Nothing here writes a secret to disk or logs it, and the MCP control layer has no
-//! broker functions.
+//! Settings > Data Sources, for every app: brokerage accounts as read-only market-data sources
+//! (`chartizer_data::broker`) and the FRED key. The shell keeps each secret (an opaque string under an account name) in
+//! the OS's secure store only (Keychain, libsecret, Credential Manager, Android Keystore) and passes them in at start;
+//! nothing here writes a secret to disk or logs it, and the MCP control layer has no function that reads one.
 //!
-//! - `{"fn":"brokerLoad","localDir","mobile"?,"credentials":{id: string}}` → list: order and on / off from prefs.json
-//!   in `localDir`, and the stored credentials into memory.
-//! - `{"fn":"brokerList","localDir"?,"mobile"?}` → `{"sources":[row…],"footer","helpFooter","untested","issuesUrl",
-//!   "version"}`. A row: `{"id","title","position","blurb","steps","setupUrl","capabilities","capabilityText","flow"
-//!   ("key"|"oauth1"|"oauth2"|"gateway"),"fields":[{"key","label","kind" ("text"|"secret"|"toggle"),"placeholder"}],
-//!   "connectLabel","codeLabel","signingIn","status":{"state","label","until","connected"},"enabled","switchable",
-//!   "available","unavailableReason","testedLive"}`. `enabled`: on (connected and not switched off); `switchable`:
-//!   connected. A broker that isn't connected is shown off with its switch disabled. `mobile`: desktop-only brokers come last, unavailable, with the reason.
-//! - `{"fn":"brokerConnect","broker","values":{key: string|bool},"localDir"?}` → `{"ok":true,"credential","message",
-//!   "status"}` or `{"error","status"}`. Key and gateway brokers; blocks (tastytrade and IBKR are checked over the
-//!   network). A connection switches the broker on (saved to prefs.json in `localDir`).
-//! - `{"fn":"brokerBeginOAuth","broker","values"}` → `{"authorizeUrl","state","pkce","prompt","codeLabel"}` or
-//!   `{"error"}`: open `authorizeUrl` in the system browser. E*TRADE blocks (request token).
-//! - `{"fn":"brokerFinishOAuth","broker","code"}` → like brokerConnect. `code`: E*TRADE's code, or the address
-//!   Schwab's page ended on.
-//! - `{"fn":"brokerDisconnect","broker"}` → `{"status","deleteCredential":true}`: delete the secure-store item.
-//! - `{"fn":"brokerTest","broker"}` → `{"ok","message","status"}` or `{"error","status"}`. Blocks.
-//! - `{"fn":"brokerSetEnabled","localDir","broker","enabled","mobile"?}`, `{"fn":"brokerMove","localDir","broker",
-//!   "delta","mobile"?}`, `{"fn":"brokerResetOrder","localDir","mobile"?}` → list (saved to prefs.json). Switching on
-//!   a broker that isn't connected is refused (the list with an "error"); Reset: the shipped order, every broker off.
-//! - `{"fn":"brokerRoute","symbol"}` → which connected brokers would serve it, per capability, and what served it.
-//! - `{"fn":"sourceLabel","symbol"}` → `{"label"}`: the chart's source label (chartizer_data::source), "Yahoo ·
-//!   pre-market", "E*TRADE · after hours · Yahoo history", "Coinbase · BTC/USD · spot · live", or null (a formula).
-//! - `{"fn":"brokerStoreKey","broker"}` → `{"service","account"}`: the secure-store item's names.
-//! - `{"fn":"brokerTick","localDir","mobile"?}` → `{"nextTick": seconds,"prompt","saves":[{"broker","credential",
-//!   "store"}],"version"}`: the keep-alive (broker/reconnect.rs: E*TRADE's renewal, IBKR's tickle, a gateway reconnect
-//!   noticed). Blocks: call it off the UI thread, at start (after brokerLoad) and again after `nextTick` seconds. Write
-//!   each of `saves` to the secure store (a renewal's last use, a sign-in the broker ended, a dismissed prompt).
-//! - `{"fn":"brokerPrompt","mobile"?}` → `{"prompt": null | {"broker","title","text","detail","button","finish"
-//!   ("paste"|"auto"|"form"),"codeLabel","waiting"},"saves":[…]}`: the one "Reconnect <broker>" prompt to show now
-//!   (a sign-in the broker ended, not dismissed). No network.
-//! - `{"fn":"brokerDismissPrompt","broker","mobile"?}` → like brokerPrompt: closed until the broker ends a later sign-in.
-//!   From then on brokerPrompt's `"warning"` ("E*TRADE not connected", else null) is for the chart's source label: a
-//!   red mark that opens Settings → Data Sources.
-//! - `{"fn":"brokerReconnect","broker"}` → `{"finish","authorizeUrl"?,"prompt","codeLabel"?}` or `{"error"}`: open
-//!   `authorizeUrl` in the system browser; "paste": then brokerFinishOAuth with what the page gave back; "auto": the
-//!   keep-alive finishes it (call brokerTick after `nextTick`); "form": open Settings → Data Sources. E*TRADE blocks.
-//!   Rows in brokerList carry `signIn` ("connected"|"needsReconnect"|"neverConnected"), `reconnectLabel` and
-//!   `reconnectFinish`.
+//! What the apps have in common in every answer: `saves` (`[{"account","secret": string | null}]`: write each to the
+//! secure store, null deletes the item) and `version` (moves when something shown changed). With `localDir` the core
+//! reads and writes the order and on / off in its prefs.json; without it (the Mac and iPhone, whose prefs.json is held
+//! in memory) they come back as `prefs` (key: value, null removes it) with `on` (the brokers in use), and go in with
+//! `brokerOrder` {"order","off"}.
+//!
+//! - `brokerStores` → `{"service","accounts": [name…]}`: the secure-store items to read at start.
+//! - `brokerLoad` {"stored": {account: secret}, "fakeEnded"?} → list. `fakeEnded` (a debug hook): a broker id, with
+//!   ":dismissed" for the closed prompt, that gets a dummy sign-in the broker ended (never saved).
+//! - `brokerList` → `{"sources": [row…],"issuesUrl"}` (broker/mod.rs `sources_json`): a row has its `name`, `status`
+//!   {"label","tone" ("good" | "bad" | "plain")}, its form's `fields`, and what shows: `switchable`, `setUp`,
+//!   `reconnect`, `signingIn` (the code field), `canUp`, `canDown`, `available`.
+//! - `brokerDo` {"broker","act","values"?,"code"?}, off the UI thread (it may wait for the network): "connect" (a key or
+//!   gateway broker, or the first half of a browser sign-in: the core knows which), "reconnect" (with the keys already
+//!   saved), "finish" (what the broker's page gave back), "test", "disconnect". The answer says what to do next:
+//!   `message` to show, `failed`, `open` (a page for the system browser), `paste` with `codeLabel` (show the code field),
+//!   `form` (open Settings → Data Sources), `tick` (run brokerTick now), `done` (the list changed: `list` has it, the
+//!   broker's row with the `message`).
+//! - `brokerSaveFailed` {"broker"?,"reason"}: the secure store refused the last answer's `saves`: the answer to show
+//!   in its place (without a broker: the FRED key's).
+//! - `brokerSetEnabled` {"broker","enabled"}, `brokerMove` {"broker","delta"}, `brokerResetOrder` → list. Switching on a
+//!   broker that isn't connected is refused (`problem`); Reset: the shipped order, every broker off.
+//! - `brokerTick` → `nextTick` (seconds) and the prompt: the keep-alive (broker/reconnect.rs: E*TRADE's renewal, IBKR's
+//!   tickle, a gateway reconnect noticed). Off the UI thread, at start (after brokerLoad) and after each `nextTick`.
+//! - `brokerPrompt` → `{"prompt": null | {"broker","text","button"},"warning": string | null,"nextPoll": seconds}`:
+//!   the one "Reconnect <broker>" bar to show now; `warning` ("E*TRADE not connected") once it was closed, for the
+//!   chart's source label. `brokerDismissPrompt` {"broker"}: closed until the broker ends a later sign-in.
+//! - `sourceLabel` {"symbol"} → `{"label"}`: the chart's source label (chartizer_data::source), or null.
+//! - `brokerSocket` {"message"?,"since","quiet","got"} → `{"keep","done","refused"?}`: tastytrade's candle socket on the
+//!   Mac and iPhone (tastytrade.rs `dxlink::step`).
 
-use chartizer_data::broker::{self, BrokerId, Creds};
+use chartizer_data::broker::{self, reconnect, tastytrade::dxlink, BrokerId, Creds};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
 pub const STORE_SERVICE: &str = "Chartizer";
+/// Where Chartizer kept the Tradier token before brokers had an item each.
+const OLD_TRADIER: &str = "tradier";
 
 fn store_account(b: BrokerId) -> String {
     format!("broker.{}", b.id())
 }
 
-fn list(v: &Value) -> Value {
-    broker::sources_json(v["mobile"].as_bool().unwrap_or(false))
+pub(crate) fn platform(v: &Value) -> &str {
+    v["platform"].as_str().unwrap_or(match std::env::consts::OS {
+        "macos" => "mac",
+        os => os,
+    })
 }
 
-fn save(v: &Value) -> Value {
+fn mobile(v: &Value) -> bool {
+    matches!(platform(v), "ios" | "android")
+}
+
+fn list(v: &Value) -> Value {
+    broker::sources_json(mobile(v))
+}
+
+fn dir(v: &Value) -> Option<&Path> {
+    v["localDir"].as_str().filter(|d| !d.is_empty()).map(Path::new)
+}
+
+/// The order and switches into prefs.json, for a shell that lets the core write it.
+fn save(v: &Value) -> Option<String> {
+    dir(v).and_then(|d| broker::save_order(d).err()).map(|e| e.to_string())
+}
+
+fn saved_list(v: &Value, problem: Option<String>) -> Value {
+    let problem = problem.or(save(v));
     let mut out = list(v);
-    if let Some(d) = v["localDir"].as_str().filter(|d| !d.is_empty()) {
-        if let Err(e) = broker::save_order(Path::new(d)) {
-            out["error"] = json!(e.to_string());
+    if let Some(e) = problem {
+        out["problem"] = json!(e);
+    }
+    out
+}
+
+fn prompt(v: &Value) -> Value {
+    json!({"prompt": broker::reconnect_prompt(mobile(v)), "warning": broker::disconnected_warning(mobile(v)), "nextPoll": 3})
+}
+
+/// What every answer carries: the credentials the core changed, and what a shell shows or keeps of the hub.
+pub(crate) fn state(v: &Value) -> Map<String, Value> {
+    let saves: Vec<Value> = broker::take_saves().into_iter().map(|(b, c)| json!({"account": store_account(b), "secret": c.to_json_string()})).collect();
+    let mut m = Map::from_iter([("saves".to_string(), json!(saves)), ("version".to_string(), json!(broker::version()))]);
+    if dir(v).is_none() {
+        m.insert("prefs".into(), Value::Object(broker::order_prefs()));
+        m.insert("on".into(), json!(broker::order().into_iter().filter(|b| broker::is_on(*b)).map(|b| b.id()).collect::<Vec<_>>()));
+    }
+    m
+}
+
+/// The list with `message` in the broker's row.
+fn list_saying(v: &Value, b: BrokerId, message: &Value) -> Value {
+    let mut l = list(v);
+    for r in l["sources"].as_array_mut().into_iter().flatten().filter(|r| r["id"] == b.id()) {
+        r["message"] = message.clone();
+    }
+    l
+}
+
+/// The secure store refused: what was connected works until the app quits.
+fn save_failed(v: &Value, b: Option<BrokerId>) -> Value {
+    let words = chartizer_core::settings_ui::data_words(platform(v));
+    let message = json!(format!("{}: {}", words["saveFailed"].as_str().unwrap_or(""), v["reason"].as_str().unwrap_or("")));
+    let mut out = match b {
+        Some(b) => json!({"done": true, "list": list_saying(v, b, &message)}),
+        None => crate::fred_call::status(v),
+    };
+    out["message"] = message;
+    out["failed"] = json!(true);
+    out
+}
+
+/// One step of connecting, reconnecting, testing or disconnecting.
+fn act(v: &Value, b: BrokerId) -> Value {
+    let empty = Map::new();
+    let values = v["values"].as_object().unwrap_or(&empty);
+    let mut secret = None;
+    let connected = |c: broker::Connected, secret: &mut Option<Value>| {
+        *secret = Some(json!(c.creds.to_json_string()));
+        json!({"message": c.message, "done": true})
+    };
+    // A page to open, then a code to paste, a wait for the gateway, or Settings' form.
+    let page = |r: Value| {
+        let finish = r["finish"].as_str().unwrap_or("paste");
+        json!({"message": r["prompt"], "open": r["authorizeUrl"], "paste": finish == "paste", "codeLabel": r["codeLabel"], "form": finish == "form", "tick": finish == "auto"})
+    };
+    let r = match v["act"].as_str().unwrap_or("") {
+        "connect" if b.flow().in_browser() => broker::begin_oauth(b, values).map(page),
+        "connect" => broker::connect(b, values).map(|c| connected(c, &mut secret)),
+        "reconnect" => broker::begin_reconnect(b).map(page),
+        "finish" => broker::finish_oauth(b, v["code"].as_str().unwrap_or("")).map(|c| connected(c, &mut secret)),
+        "test" => broker::test(b).map(|m| json!({"message": m, "done": true})),
+        "disconnect" => {
+            broker::disconnect(b);
+            secret = Some(Value::Null);
+            Ok(json!({"message": "", "done": true}))
+        }
+        other => Ok(json!({"message": format!("unknown act {other}"), "failed": true})),
+    };
+    // A failed test changes the status it shows; any other failure leaves the form as it was typed.
+    let testing = v["act"] == "test";
+    let mut out = r.unwrap_or_else(|e| json!({"message": e.to_string(), "failed": true, "done": testing}));
+    // A connection switched the broker on: saved with the order.
+    broker::take_switched_on();
+    if secret.is_some() {
+        save(v);
+    }
+    if out["done"] == true {
+        out["list"] = list_saying(v, b, &out["message"]);
+    }
+    if let Some(s) = secret {
+        out["saves"] = json!([{"account": store_account(b), "secret": s}]);
+        if b == BrokerId::Tradier {
+            out["saves"].as_array_mut().unwrap().push(json!({"account": OLD_TRADIER, "secret": null}));
         }
     }
     out
 }
 
-fn status(b: BrokerId) -> Value {
-    broker::status(b).to_json(now())
-}
-
-fn now() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
-}
-
-fn connected(v: &Value, b: BrokerId, r: Result<broker::Connected, broker::BrokerError>) -> Value {
-    match r {
-        Ok(c) => {
-            // The connection switched the broker on: saved with the order.
-            broker::take_switched_on();
-            if let Some(d) = v["localDir"].as_str().filter(|d| !d.is_empty()) {
-                let _ = broker::save_order(Path::new(d));
-            }
-            json!({"ok": true, "credential": c.creds.to_json_string(), "message": c.message, "status": status(b),
-                        "store": {"service": STORE_SERVICE, "account": store_account(b)}})
-        }
-        Err(e) => json!({"error": e.to_string(), "status": status(b)}),
+fn load(v: &Value) -> Value {
+    if let Some(d) = dir(v) {
+        broker::load_order(d);
     }
-}
-
-/// The credentials the core changed since the last call, for the shell's secure store.
-fn saves() -> Value {
-    Value::Array(
-        broker::take_saves()
-            .into_iter()
-            .map(|(b, c)| json!({"broker": b.id(), "credential": c.to_json_string(), "store": {"service": STORE_SERVICE, "account": store_account(b)}}))
-            .collect(),
-    )
-}
-
-fn prompt(v: &Value) -> Value {
-    let mobile = v["mobile"].as_bool().unwrap_or(false);
-    json!({"prompt": broker::reconnect_prompt(mobile), "warning": broker::disconnected_warning(mobile), "saves": saves(), "version": broker::version()})
+    let stored = |a: &str| v["stored"][a].as_str().filter(|s| !s.is_empty());
+    for b in BrokerId::ALL {
+        let mut c = stored(&store_account(b)).map(Creds::parse);
+        if let (BrokerId::Tradier, None, Some(old)) = (b, c.as_ref().and_then(|c| c.get("token")), stored(OLD_TRADIER)) {
+            c = Some(Creds::default().with("token", old));
+        }
+        broker::set_credential(b, c);
+    }
+    chartizer_data::fred::set_key(stored(crate::fred_call::STORE_ACCOUNT));
+    if let Some((id, rest)) = v["fakeEnded"].as_str().map(|s| s.split_once(':').unwrap_or((s, ""))) {
+        if let Some(b) = BrokerId::from_id(id) {
+            let mut c = b.fields().iter().fold(Creds::default(), |c, f| c.with(f.key, "dummy"));
+            for k in ["token", "tokenSecret", "refreshToken"] {
+                c.set(k, "dummy");
+            }
+            c = c.with("gateway", "https://localhost:5000").with(reconnect::ENDED, "1");
+            if rest == "dismissed" {
+                c.set(reconnect::DISMISSED, "1");
+            }
+            broker::set_credential(b, Some(c));
+        }
+    }
+    list(v)
 }
 
 pub fn call(v: &Value) -> Value {
-    let f = v["fn"].as_str().unwrap_or("");
-    let dir = v["localDir"].as_str().filter(|d| !d.is_empty());
-    let empty = Map::new();
-    let values = v["values"].as_object().unwrap_or(&empty);
+    let mut out = answer(v);
+    for (k, x) in state(v) {
+        // An act's own save goes last: it is the newer one.
+        match (k.as_str(), out["saves"].as_array().cloned()) {
+            ("saves", Some(mine)) => out["saves"] = json!(x.as_array().into_iter().flatten().filter(|s| !mine.iter().any(|m| m["account"] == s["account"])).chain(&mine).collect::<Vec<_>>()),
+            _ => out[k] = x,
+        }
+    }
+    out
+}
+
+fn answer(v: &Value) -> Value {
     let b = v["broker"].as_str().and_then(BrokerId::from_id);
     let need = |f: &dyn Fn(BrokerId) -> Value| match b {
         Some(b) => f(b),
-        None => json!({"error": format!("unknown broker {}", v["broker"])}),
+        None => json!({"message": format!("Unknown broker {}", v["broker"]), "failed": true}),
     };
-    match f {
-        "brokerLoad" => {
-            if let Some(d) = dir {
-                broker::load_order(Path::new(d));
-            }
-            if let Some(m) = v["credentials"].as_object() {
-                for (k, c) in m {
-                    if let Some(b) = BrokerId::from_id(k) {
-                        broker::set_credential(b, c.as_str().map(Creds::parse));
-                    }
-                }
-            }
-            list(v)
+    match v["fn"].as_str().unwrap_or("") {
+        "brokerStores" => {
+            let mut a: Vec<String> = BrokerId::ALL.iter().map(|b| store_account(*b)).collect();
+            a.extend([OLD_TRADIER.to_string(), crate::fred_call::STORE_ACCOUNT.to_string()]);
+            json!({"service": STORE_SERVICE, "accounts": a})
         }
+        "brokerLoad" => load(v),
         "brokerList" => {
-            if let Some(d) = dir {
-                broker::load_order(Path::new(d));
+            if let Some(d) = dir(v) {
+                broker::load_order(d);
             }
             list(v)
         }
-        "brokerConnect" => need(&|b| connected(v, b, broker::connect(b, values))),
-        "brokerBeginOAuth" => need(&|b| broker::begin_oauth(b, values).unwrap_or_else(|e| json!({"error": e.to_string()}))),
-        "brokerFinishOAuth" => need(&|b| connected(v, b, broker::finish_oauth(b, v["code"].as_str().unwrap_or("")))),
-        "brokerDisconnect" => need(&|b| {
-            broker::disconnect(b);
-            json!({"status": status(b), "deleteCredential": true, "store": {"service": STORE_SERVICE, "account": store_account(b)}})
-        }),
-        "brokerTest" => need(&|b| match broker::test(b) {
-            Ok(m) => json!({"ok": true, "message": m, "status": status(b)}),
-            Err(e) => json!({"error": e.to_string(), "status": status(b)}),
-        }),
-        "brokerSetEnabled" => need(&|b| match broker::set_enabled(b, v["enabled"].as_bool().unwrap_or(true)) {
-            Ok(()) => save(v),
-            Err(e) => {
-                let mut out = list(v);
-                out["error"] = json!(e);
-                out
-            }
+        "brokerOrder" => {
+            let ids = |k: &str| -> Vec<String> { v[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
+            broker::set_order(broker::normalize_order(&ids("order")), ids("off").iter().filter_map(|x| BrokerId::from_id(x)).collect());
+            json!({})
+        }
+        "brokerDo" => need(&|b| act(v, b)),
+        "brokerSaveFailed" => save_failed(v, b),
+        "brokerSetEnabled" => need(&|b| {
+            let e = broker::set_enabled(b, v["enabled"].as_bool().unwrap_or(true)).err();
+            saved_list(v, e)
         }),
         "brokerMove" => need(&|b| {
-            let mobile = v["mobile"].as_bool().unwrap_or(false);
             let mut o = broker::order();
             // The neighbour in the "Connected" section (only those are ranked).
-            let shown: Vec<BrokerId> = broker::ranked().into_iter().filter(|x| !mobile || x.desktop_only().is_none()).collect();
-            let d = v["delta"].as_i64().unwrap_or(0);
-            if let Some(i) = shown.iter().position(|x| *x == b) {
-                let j = i as i64 + d;
-                if j >= 0 && (j as usize) < shown.len() {
-                    let (a, c) = (o.iter().position(|x| *x == b), o.iter().position(|x| *x == shown[j as usize]));
-                    if let (Some(a), Some(c)) = (a, c) {
-                        o.swap(a, c);
-                    }
-                }
+            let shown: Vec<BrokerId> = broker::ranked().into_iter().filter(|x| !mobile(v) || x.desktop_only().is_none()).collect();
+            let at = |x: &BrokerId, l: &[BrokerId]| l.iter().position(|y| y == x);
+            let to = at(&b, &shown).and_then(|i| usize::try_from(i as i64 + v["delta"].as_i64().unwrap_or(0)).ok()).and_then(|j| shown.get(j));
+            if let (Some(a), Some(c)) = (at(&b, &o), to.and_then(|t| at(t, &o))) {
+                o.swap(a, c);
             }
             broker::set_order(o, broker::disabled());
-            save(v)
+            saved_list(v, None)
         }),
         "brokerResetOrder" => {
             broker::reset_order();
-            save(v)
+            saved_list(v, None)
         }
-        "brokerRoute" => broker::route_info(v["symbol"].as_str().unwrap_or("").trim()),
-        // The chart's source label (chartizer_data::source): every symbol, broker or not.
         "sourceLabel" => json!({"label": chartizer_data::source::label(v["symbol"].as_str().unwrap_or("").trim())}),
         "brokerTick" => {
             let next = broker::tick();
             // A gateway reconnect switched the broker on again: saved with the order.
             if !broker::take_switched_on().is_empty() {
-                if let Some(d) = dir {
-                    let _ = broker::save_order(Path::new(d));
-                }
+                save(v);
             }
             let mut out = prompt(v);
             out["nextTick"] = json!(next);
@@ -197,8 +266,12 @@ pub fn call(v: &Value) -> Value {
             broker::dismiss_prompt(b);
             prompt(v)
         }),
-        "brokerReconnect" => need(&|b| broker::begin_reconnect(b).unwrap_or_else(|e| json!({"error": e.to_string()}))),
-        "brokerStoreKey" => need(&|b| json!({"service": STORE_SERVICE, "account": store_account(b)})),
-        other => json!({"error": format!("unknown fn {other}")}),
+        "brokerSocket" => {
+            let n = |k: &str| v[k].as_f64().unwrap_or(0.0);
+            let m = v["message"].as_str().map(|s| serde_json::from_str::<Value>(s).unwrap_or_default());
+            let s = dxlink::step(m.as_ref(), n("since"), n("quiet"), v["got"] == true);
+            json!({"keep": s == dxlink::Step::Keep, "done": s == dxlink::Step::Done, "refused": (s == dxlink::Step::Refused).then_some(dxlink::REFUSED)})
+        }
+        other => json!({"message": format!("unknown fn {other}"), "failed": true}),
     }
 }

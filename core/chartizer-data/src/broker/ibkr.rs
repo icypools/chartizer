@@ -1,4 +1,4 @@
-//! Interactive Brokers through the Client Portal Gateway (IBKRBroker.swift): the person runs IBKR's gateway on this
+//! Interactive Brokers through the Client Portal Gateway: the person runs IBKR's gateway on this
 //! computer and signs in to it in the browser at https://localhost:5000; Chartizer then reads market data from that
 //! local gateway. Desktop only (the gateway is a Java program). Only loopback gateways are accepted, because the
 //! gateway's self-signed certificate is trusted (see `http::LocalGateway`).

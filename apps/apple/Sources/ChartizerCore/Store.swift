@@ -869,7 +869,7 @@ final class Store {
         editWindow(["op": "reset"])
         editWindow(["op": "watchlist", "shown": Defaults.showWatchlist])
         // Every broker off (the shipped state; connections are kept, and a connected one is switched on again by hand).
-        BrokerHub.shared.resetSwitches()
+        BrokerHub.shared.ask("brokerResetOrder")
         CloudSync.shared.setEnabled(Defaults.iCloudSync)
         savedWatchlistWidth = nil
         saveUIStateNow()
@@ -1059,21 +1059,23 @@ enum Keychain {
     }()
     #endif
 
-    static func write(_ key: String, _ value: String) {
+    /// "" deletes the item. Why it couldn't be saved, or nil.
+    @discardableResult static func write(_ key: String, _ value: String) -> String? {
         if let f = testFile {
             var items: [String: String] = testItems(f)
             items[key] = value.isEmpty ? nil : value
             try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
             if let d = try? JSONSerialization.data(withJSONObject: items) { try? d.write(to: f, options: .atomic) }
-            return
+            return nil
         }
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Chartizer",
                                 kSecAttrAccount as String: key]
         SecItemDelete(q as CFDictionary)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty else { return nil }
         var add = q
         add[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(add as CFDictionary, nil)
+        let status = SecItemAdd(add as CFDictionary, nil)
+        return status == errSecSuccess ? nil : SecCopyErrorMessageString(status, nil) as String? ?? "\(status)"
     }
 }
 

@@ -57,15 +57,14 @@ struct RoutedProvider: DataProvider {
 /// The routed calls (chartizer_data::router): brokers first or not, the ETH setting, this device's zone.
 enum RustRoute {
     static func args(brokers: Bool) -> [String: Any] {
-        if brokers { BrokerHub.shared.prepare() }
-        FREDKey.ensureLoaded()
+        BrokerHub.shared.prepare()
         return ["brokers": brokers, "eth": LocalPrefs.shared.bool("chart.eth"), "tz": TimeZone.current.identifier]
     }
 
     /// After any routed call: names and currencies its answer may have brought, and the broker hub's state.
     static func apply(_ r: [String: Any], brokers: Bool) {
         SymbolInfo.forget()
-        if brokers { BrokerHub.shared.applyState(r) }
+        if brokers { BrokerHub.shared.apply(r) }
     }
 
     static func bars(_ symbol: String, _ interval: Interval, brokers: Bool) async throws -> [Bar] {

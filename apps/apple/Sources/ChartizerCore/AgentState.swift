@@ -27,8 +27,8 @@ struct ShellSnapshot: Codable {
     var indexFeeds: [String: String]
     var customThemes: [CustomTheme]
     /// Settings → Data Sources: the brokers' order and the ones turned off.
-    var brokerOrder: [BrokerID]
-    var brokersOff: [BrokerID]
+    var brokerOrder: [String]
+    var brokersOff: [String]
     var appearance: AppearanceMode
     var lightTheme: String
     var darkTheme: String
@@ -148,7 +148,7 @@ extension Store {
                                   optionPrefs: OptionsDesk.prefs, zoomBars: zoomBars,
                                   cryptoFeeds: LocalPrefs.shared.stringMap("crypto.feeds"), indexFeeds: LocalPrefs.shared.stringMap("index.feeds"),
                                   customThemes: CustomThemes.shared.families,
-                                  brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.disabled.sorted { $0.rawValue < $1.rawValue },
+                                  brokerOrder: BrokerHub.shared.order, brokersOff: BrokerHub.shared.off,
                                   appearance: appearance, lightTheme: lightTheme, darkTheme: darkTheme,
                                   extHoursColor: extHoursColor, extHoursOpacity: extHoursOpacity, overnightOpacity: overnightOpacity, portfolios: portfolios,
                                   layouts: layoutsFile,
@@ -258,10 +258,7 @@ extension Store {
             LocalPrefs.shared.set(picks.isEmpty ? nil : picks, forKey: key)
             feedsChanged()
         }
-        let off = Set(s.brokersOff)
-        if BrokerHub.shared.order != s.brokerOrder || BrokerHub.shared.disabled != off {
-            BrokerHub.shared.order = s.brokerOrder; BrokerHub.shared.disabled = off
-        }
+        BrokerHub.shared.set(order: s.brokerOrder, off: s.brokersOff)
         if LocalPrefs.shared.bool("flashTicks") != s.flash { LocalPrefs.shared.set(s.flash, forKey: "flashTicks") }
         if showFuturesNames != s.futuresNames { showFuturesNames = s.futuresNames }
         if flagColors != s.flagColors { flagColors = s.flagColors }

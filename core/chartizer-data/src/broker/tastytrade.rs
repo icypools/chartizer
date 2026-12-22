@@ -138,30 +138,13 @@ pub fn bars(ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, Broker
             .map_err(BrokerError::Network)?;
         if r.status == 401 {
             // The quote token (24 hours), not the sign-in: the next request gets a new one.
-            return Err(BrokerError::Bad(if r.body.is_empty() { "DXLink refused the quote token".into() } else { r.body }));
+            return Err(BrokerError::Bad(if r.body.is_empty() { dxlink::REFUSED.into() } else { r.body }));
         }
         let texts: Vec<String> = serde_json::from_str(&r.body).unwrap_or_default();
         Ok(dxlink_rows(&texts))
     }
     #[cfg(feature = "native-http")]
     dxlink::fetch(url, token, &symbol, from)
-}
-
-/// For a shell that keeps the websocket (the Mac and iPhone): the quote token's DXLink address and the messages to send
-/// for these candles.
-pub fn dxlink_plan(ctx: &Ctx, sym: &str, interval: Interval) -> Result<(String, Vec<Value>), BrokerError> {
-    let q = get(ctx, "/api-quote-tokens", &[])?;
-    let (Some(token), Some(url)) = (str_of(&q["data"]["token"]), str_of(&q["data"]["dxlink-url"])) else {
-        return Err(BrokerError::Bad("No DXLink token".into()));
-    };
-    let (period, days) = candle_period(interval);
-    Ok((url.to_string(), dxlink::messages(token, &format!("{sym}{{={period}}}"), ctx.now - days * 86400.0)))
-}
-
-/// The candles in the FEED_DATA messages a shell received (later ones replace earlier ones at the same time), sorted,
-/// as the chart wants them.
-pub fn dxlink_bars(messages: &[String], interval: Interval) -> Vec<Bar> {
-    super::as_chart_bars(super::BrokerId::Tastytrade, dxlink_rows(messages), interval)
 }
 
 /// The candles in FEED_DATA messages, sorted, at DXLink's own bar size.
@@ -324,7 +307,32 @@ pub mod dxlink {
         ]
     }
 
-    /// Without `native-http` (the Mac and iOS slices) the shell keeps the websocket (`dxlink_plan`).
+    pub const REFUSED: &str = "DXLink refused the quote token";
+    /// The longest one session waits for its candles, in seconds.
+    pub const LONGEST: f64 = 20.0;
+
+    #[derive(Debug, PartialEq)]
+    pub enum Step {
+        /// Candles: kept.
+        Keep,
+        Skip,
+        /// A second without new candles (that was all of them), or the longest wait is over.
+        Done,
+        Refused,
+    }
+
+    /// What a message (None: a second passed without one) means, `since` seconds into the session and `quiet` seconds
+    /// after the last candles; `got`: some have come.
+    pub fn step(message: Option<&Value>, since: f64, quiet: f64, got: bool) -> Step {
+        let Some(o) = message else { return if (got && quiet > 1.0) || since > LONGEST { Step::Done } else { Step::Skip } };
+        // Each session starts unauthorized; still so after 5 seconds is a refusal.
+        if o["type"] == "AUTH_STATE" && o["state"] == "UNAUTHORIZED" && !got && since > 5.0 {
+            return Step::Refused;
+        }
+        if o["type"] == "FEED_DATA" { Step::Keep } else { Step::Skip }
+    }
+
+    /// Without `native-http` (the Mac and iOS slices) the shell keeps the websocket (`bars` above).
     #[cfg(not(feature = "native-http"))]
     pub fn fetch(_: &str, _: &str, _: &str, _: f64) -> Result<Vec<Bar>, BrokerError> {
         Err(BrokerError::Network("no websocket transport".into()))
@@ -348,18 +356,16 @@ pub mod dxlink {
             ws.send(Message::text(m.to_string())).map_err(|e| net(e.to_string()))?;
         }
         let mut rows: BTreeMap<i64, Bar> = BTreeMap::new();
-        let deadline = Instant::now() + Duration::from_secs(20);
         let start = Instant::now();
         let mut last_data = Instant::now();
-        while Instant::now() < deadline {
+        while start.elapsed() < Duration::from_secs_f64(LONGEST) {
             match ws.read() {
                 Ok(Message::Text(t)) => {
                     let Ok(o) = serde_json::from_str::<Value>(t.as_str()) else { continue };
-                    if o["type"] == "AUTH_STATE" && o["state"] == "UNAUTHORIZED" && rows.is_empty() && start.elapsed() > Duration::from_secs(5) {
-                        return Err(BrokerError::Bad("DXLink refused the quote token".into()));
-                    }
-                    if o["type"] != "FEED_DATA" {
-                        continue;
+                    match step(Some(&o), start.elapsed().as_secs_f64(), 0.0, !rows.is_empty()) {
+                        Step::Keep => {}
+                        Step::Refused => return Err(BrokerError::Bad(REFUSED.into())),
+                        _ => continue,
                     }
                     for b in parse_compact(&o["data"]) {
                         rows.insert((b.time * 1000.0) as i64, b);
@@ -368,7 +374,7 @@ pub mod dxlink {
                 }
                 Ok(_) => {}
                 Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                    if !rows.is_empty() && last_data.elapsed() > Duration::from_secs(1) {
+                    if step(None, 0.0, last_data.elapsed().as_secs_f64(), !rows.is_empty()) == Step::Done {
                         break;
                     }
                 }

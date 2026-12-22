@@ -1,5 +1,5 @@
 //! Tradier: a brokerage account's personal API token (Settings → API Access on tradier.com). Real-time quotes, daily
-//! and intraday history, option chains with greeks, symbol lookup (TokenBrokers.swift). Market-data endpoints only.
+//! and intraday history, option chains with greeks, symbol lookup. Market-data endpoints only.
 //! Untested with a live account: written against Tradier's API reference and recorded responses (dummy values).
 
 use super::http::{json, Req};

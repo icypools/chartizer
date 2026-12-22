@@ -5,7 +5,7 @@
 //! the read-only `fred_key_set`).
 //!
 //! - `{"fn":"fredSetKey","key": string | null}` → status (null or "" forgets it).
-//! - `{"fn":"fredStatus"}` → `{"hasKey","publicDownload","keyPage","service","account","title","blurb","placeholder"}`.
+//! - `{"fn":"fredStatus"}` → `{"hasKey","publicDownload","keyPage","title","blurb","placeholder","message"}`.
 //!   `publicDownload`: whether FRED's free download is tried first (the Mac and iPhone); elsewhere FRED series need
 //!   the key.
 
@@ -14,31 +14,34 @@ use serde_json::{json, Value};
 
 pub const STORE_ACCOUNT: &str = "fred.key";
 
-pub fn status() -> Value {
-    let public = fred::public_download();
+pub fn status(v: &Value) -> Value {
+    let (public, has) = (fred::public_download(), fred::has_key());
+    let words = chartizer_core::settings_ui::data_words(crate::broker_call::platform(v));
     json!({
-        "hasKey": fred::has_key(),
+        "hasKey": has,
         "publicDownload": public,
         "keyPage": fred::KEY_PAGE,
-        "service": crate::broker_call::STORE_SERVICE,
-        "account": STORE_ACCOUNT,
+        "message": words[if has { "fredSaved" } else { "fredNone" }],
         "title": "FRED API Key",
         "blurb": if public {
             "Optional. FRED's economic series (FRED:DGS10 and the like) load without one; with your own free key, FRED's official API serves them when the download fails."
         } else {
             "FRED's economic series (FRED:DGS10 and the like) need your own free key from FRED here. It stays in this device's secure store."
         },
-        "placeholder": "32-character key",
+        "placeholder": if has { "Key saved" } else { "32-character key" },
     })
 }
 
 pub fn call(f: &str, v: &Value) -> Value {
     match f {
         "fredSetKey" => {
-            fred::set_key(v["key"].as_str());
-            status()
+            let key = v["key"].as_str().unwrap_or("").trim();
+            fred::set_key(Some(key));
+            let mut out = status(v);
+            out["saves"] = json!([{"account": STORE_ACCOUNT, "secret": (!key.is_empty()).then_some(key)}]);
+            out
         }
-        "fredStatus" => status(),
+        "fredStatus" => status(v),
         _ => json!({"error": format!("unknown function {f}")}),
     }
 }

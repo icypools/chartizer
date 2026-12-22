@@ -1,5 +1,4 @@
-//! Brokerage accounts as market-data sources (Brokers.swift, TokenBrokers.swift, DXLinkCandles.swift,
-//! IBKRBroker.swift), for the Linux, Windows and Android apps.
+//! Brokerage accounts as market-data sources, for every app.
 //!
 //! Read-only market data: quotes, chart history, option chains and symbol search. No order, trade, account, balance,
 //! position or transfer endpoint is called or even written down in this module (`tests/broker.rs` checks the source;
@@ -112,13 +111,9 @@ pub enum Flow {
 }
 
 impl Flow {
-    pub fn id(self) -> &'static str {
-        match self {
-            Flow::Key => "key",
-            Flow::OAuth1 => "oauth1",
-            Flow::OAuth2 => "oauth2",
-            Flow::Gateway => "gateway",
-        }
+    /// A sign-in on the broker's page, finished with what the page gives back.
+    pub fn in_browser(self) -> bool {
+        matches!(self, Flow::OAuth1 | Flow::OAuth2)
     }
 }
 
@@ -400,23 +395,6 @@ impl BrokerId {
         }
     }
 
-    /// The Mac and iPhone's wording (BrokerID.blurb in the Swift app): the gateway runs "on this Mac".
-    pub fn blurb_apple(self) -> &'static str {
-        match self {
-            BrokerId::Ibkr => "Quotes and chart history through IBKR's Client Portal Gateway, running on this Mac (IBKR Pro, with your market-data subscriptions).",
-            b => b.blurb(),
-        }
-    }
-
-    /// The Mac and iPhone's steps (started in Terminal, no Windows line).
-    pub fn setup_steps_apple(self) -> Vec<&'static str> {
-        let mut v = self.setup_steps().to_vec();
-        if self == BrokerId::Ibkr {
-            v[1] = "Download IBKR's Client Portal Gateway (needs Java), unzip it and start it in Terminal: bin/run.sh root/conf.yaml";
-        }
-        v
-    }
-
     /// Where to start (opened in the browser).
     pub fn setup_url(self) -> &'static str {
         match self {
@@ -516,7 +494,9 @@ impl Creds {
         self
     }
     pub fn parse(s: &str) -> Creds {
-        let m = serde_json::from_str::<Value>(s).ok().and_then(|v| v.as_object().cloned()).unwrap_or_default();
+        // {"values": {…}}: how the Mac and iPhone saved it before 2026-12-22.
+        let v = serde_json::from_str::<Value>(s).unwrap_or_default();
+        let m = v["values"].as_object().or(v.as_object()).cloned().unwrap_or_default();
         Creds(m.into_iter().filter_map(|(k, v)| v.as_str().map(|s| (k, s.to_string()))).collect())
     }
     pub fn to_json_string(&self) -> String {
@@ -577,7 +557,12 @@ impl Status {
             Status::Connected { until } => *until,
             _ => None,
         };
-        json!({"state": self.state(), "label": self.label(now), "until": until, "connected": self.is_connected()})
+        let tone = match self {
+            Status::NotSetUp => "plain",
+            Status::Connected { .. } => "good",
+            _ => "bad",
+        };
+        json!({"state": self.state(), "label": self.label(now), "until": until, "connected": self.is_connected(), "tone": tone})
     }
 }
 
@@ -1172,6 +1157,15 @@ pub fn load_order(dir: &Path) {
     set_order(normalize_order(&ids), off);
 }
 
+/// The two prefs.json keys as they stand; null: the shipped value, so the key goes.
+pub fn order_prefs() -> Map<String, Value> {
+    let (o, off) = (order(), disabled());
+    let mut ids: Vec<&str> = off.iter().map(|b| b.id()).collect();
+    ids.sort();
+    let order = if o == DEFAULT_ORDER.to_vec() { Value::Null } else { json!(o.iter().map(|b| b.id()).collect::<Vec<_>>()) };
+    Map::from_iter([(ORDER_KEY.to_string(), order), (OFF_KEY.to_string(), if ids.is_empty() { Value::Null } else { json!(ids) })])
+}
+
 /// Writes the order and on / off to prefs.json in `dir` (the shipped order and nothing switched off remove the keys),
 /// whole (`userfile::save`). A prefs.json that doesn't read is moved aside first, never written over.
 pub fn save_order(dir: &Path) -> std::io::Result<()> {
@@ -1182,18 +1176,12 @@ pub fn save_order(dir: &Path) -> std::io::Result<()> {
         userfile::Loaded::Missing | userfile::Loaded::Damaged(Some(_)) => Map::new(),
         userfile::Loaded::Damaged(None) => return Err(std::io::Error::other("prefs.json didn't read, so it is left as it is")),
     };
-    let (o, off) = (order(), disabled());
-    if o == DEFAULT_ORDER.to_vec() {
-        m.remove(ORDER_KEY);
-    } else {
-        m.insert(ORDER_KEY.into(), json!(o.iter().map(|b| b.id()).collect::<Vec<_>>()));
-    }
-    if off.is_empty() {
-        m.remove(OFF_KEY);
-    } else {
-        let mut ids: Vec<&str> = off.iter().map(|b| b.id()).collect();
-        ids.sort();
-        m.insert(OFF_KEY.into(), json!(ids));
+    for (k, v) in order_prefs() {
+        if v.is_null() {
+            m.remove(&k);
+        } else {
+            m.insert(k, v);
+        }
     }
     userfile::save(&path, &serde_json::to_string_pretty(&Value::Object(m)).unwrap_or_default())
 }
@@ -1797,7 +1785,10 @@ pub fn sources_json(mobile: bool) -> Value {
         .map(|(i, b)| {
             let st = statuses.iter().find(|(x, _)| x == b).map(|(_, s)| s.clone()).unwrap_or(Status::NotSetUp);
             let (connected, enabled) = on.get(b).copied().unwrap_or_default();
-            row(*b, &st, now, (i < ranked).then_some(i + 1), enabled, connected, true, pending.contains(b))
+            let mut r = row(*b, &st, now, (i < ranked).then_some(i + 1), enabled, connected, true, pending.contains(b));
+            r["canUp"] = json!(i > 0 && i < ranked);
+            r["canDown"] = json!(i + 1 < ranked);
+            r
         })
         .collect();
     if mobile {
@@ -1829,26 +1820,28 @@ fn row(b: BrokerId, st: &Status, now: f64, position: Option<usize>, enabled: boo
     json!({
         "id": b.id(),
         "title": b.title(),
+        // "2. Schwab": its rank and name.
+        "name": position.map_or(b.title().to_string(), |n| format!("{n}. {}", b.title())),
         "position": position,
         "blurb": b.blurb(),
-        "steps": b.setup_steps(),
+        "steps": b.setup_steps().iter().enumerate().map(|(i, s)| format!("{}. {s}", i + 1)).collect::<Vec<_>>(),
         "setupUrl": b.setup_url(),
-        "capabilities": b.capabilities().iter().map(|c| c.id()).collect::<Vec<_>>(),
-        "flow": b.flow().id(),
-        "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder})).collect::<Vec<_>>(),
+        "fields": b.fields().iter().map(|f| json!({"key": f.key, "label": f.label, "kind": f.kind, "placeholder": f.placeholder, "required": f.required()})).collect::<Vec<_>>(),
         "connectLabel": b.connect_label(),
         "codeLabel": b.code_label(),
         "signingIn": signing_in,
-        "status": st.to_json(now),
+        "status": if available { st.to_json(now) } else { json!({"state": "notSetUp", "label": b.desktop_only(), "tone": "plain"}) },
+        // Keys or a sign-in are saved: Test Connection and Disconnect show.
+        "setUp": *st != Status::NotSetUp,
+        // The broker ended the sign-in: Reconnect shows.
+        "reconnect": SignIn::of(st) == SignIn::NeedsReconnect,
         // "connected", "needsReconnect" (connected before, the broker ended the sign-in) or "neverConnected".
         "signIn": SignIn::of(st).id(),
         "reconnectLabel": format!("Reconnect {}", b.title()),
         "texts": b.texts(),
-        "reconnectFinish": reconnect::finish_kind(b),
         "enabled": enabled,
         "switchable": switchable,
         "available": available,
-        "unavailableReason": if available { None } else { b.desktop_only() },
         "testedLive": b.tested_live(),
     })
 }

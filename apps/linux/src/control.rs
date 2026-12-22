@@ -176,12 +176,10 @@ fn dispatch(req: Value) -> Value {
         Ok(Step::Offload(q)) => {
             let r = control::run(None, &q);
             // disconnect_broker: the core forgot the sign-in; the secure-store item goes here.
-            if let Some(id) = r["changes"]["deleteCredential"]["account"].as_str().and_then(|a| a.strip_prefix("broker.")) {
-                crate::sources::store_delete(id);
-            }
+            let _ = crate::sources::store(&r["changes"]["hub"]["saves"]);
             // What a data command changed (saved strategies, the options panel, settings files) is applied on the
             // main thread, with the notice when it changed something.
-            let has_changes = r["changes"].as_object().is_some_and(|c| c.keys().any(|k| k != "deleteCredential"));
+            let has_changes = r["changes"].as_object().is_some_and(|c| c.keys().any(|k| k != "hub"));
             if has_changes || r["mutates"] == true {
                 let (changes, mutates, name) = (r["changes"].clone(), r["mutates"] == true, q["command"].as_str().unwrap_or("").to_string());
                 glib::MainContext::default().invoke(move || {

@@ -266,11 +266,6 @@ impl PortfoliosFile {
         swift_json(&self.to_value())
     }
 
-    /// The engine portfolios, for the data layer's book.
-    pub fn engines(&self) -> Vec<Portfolio> {
-        self.portfolios.iter().map(SavedPortfolio::engine).collect()
-    }
-
     /// By chart symbol ("PF:NAME", "PFGEO:NAME"), name or id (Store.portfolio).
     pub fn find(&self, symbol_or_name: &str) -> Option<&SavedPortfolio> {
         let u = symbol_or_name.trim().to_uppercase();

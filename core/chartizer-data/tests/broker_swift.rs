@@ -24,6 +24,9 @@ const CHANGED: &[(&str, &str)] = &[
     // The setup texts now describe the keep-alive and the Reconnect prompt.
     ("blurbs etrade.blurb:", "Reconnect prompt"),
     ("blurbs etrade.steps[3]:", "Reconnect prompt"),
+    // One wording for every app since the Mac and iPhone take the page from the core.
+    ("blurbs ibkr.blurb:", "this computer, not this Mac"),
+    ("blurbs ibkr.steps[1]:", "names Windows' script too"),
     ("blurbs ibkr.steps[3]:", "keep-alive and Reconnect"),
     ("blurbs schwab.blurb:", "Reconnect prompt"),
     ("blurbs schwab.steps[3]:", "Reconnect prompt"),
@@ -310,7 +313,7 @@ fn pure_answers_match_the_recorded_swift_ones() {
     for (b, t) in p["blurbs"].as_object().unwrap() {
         let id = BrokerId::from_id(b).unwrap();
         let caps: Vec<&str> = id.capabilities().iter().map(|c| c.id()).collect();
-        let got = json!({"title": id.title(), "blurb": id.blurb_apple(), "steps": id.setup_steps_apple(), "url": id.setup_url(), "caps": caps});
+        let got = json!({"title": id.title(), "blurb": id.blurb(), "steps": id.setup_steps(), "url": id.setup_url(), "caps": caps});
         diff(&format!("blurbs {b}"), t, &got, &mut diffs);
     }
     let diffs = without_changes(diffs, &["blurbs "]);

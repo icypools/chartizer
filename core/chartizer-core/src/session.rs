@@ -555,15 +555,6 @@ impl Session {
         json!({"prefs": {"chart.rightMargin": m}})
     }
 
-    /// A zoom set from outside (the saved candle width, an agent): `target` bars across, the room past the last bar
-    /// shrunk with it. False when the count hardly changes (nothing moves).
-    pub fn view_zoom(&mut self, target: f64, plot_width: f64) -> bool {
-        let c = &mut self.chart;
-        let Some((count, offset)) = crate::viewport::apply_zoom(target, c.visible_count, c.right_offset, plot_width, c.bars.len()) else { return false };
-        (c.visible_count, c.right_offset) = (count, offset);
-        true
-    }
-
     pub fn reset_view(&mut self) {
         let pw = self.chart.plot_rect(self.size.0, self.size.1).w;
         if self.chart.zoomed && pw > 1.0 && self.chart.visible_count > 0.0 {

@@ -520,7 +520,7 @@ fn hub_routing_status_and_order() {
     let last = all.last().unwrap().clone();
     assert_eq!(last["id"], "moomoo");
     assert_eq!(last["available"], false);
-    assert!(last["unavailableReason"].as_str().unwrap().contains("Desktop only"));
+    assert!(last["status"]["label"].as_str().unwrap().contains("Desktop only"));
 
     // Disconnect forgets it.
     disconnect(BrokerId::Tradier);
@@ -752,16 +752,8 @@ fn broker_modules_name_no_order_or_account_endpoints() {
     // The C ABI's broker calls and the Mac / iPhone shell's broker code (thin wrappers over this module).
     let repo = root.join("../..");
     for f in ["core/chartizer-ffi/src/swift_broker.rs", "core/chartizer-ffi/src/broker_call.rs", "apps/apple/Sources/ChartizerCore/Brokers.swift",
-              "apps/apple/Sources/ChartizerCore/TokenBrokers.swift",
-              "apps/apple/Sources/ChartizerCore/DXLinkCandles.swift",
-              "apps/apple/Sources/ChartizerCore/IBKRBroker.swift", "apps/apple/Sources/ChartizerCore/DataSourcesView.swift",
-              "apps/apple/Sources/ChartizerCore/BrokerReconnect.swift"] {
-        let p = repo.join(f);
-        if p.exists() {
-            files.push(p);
-        } else {
-            assert!(f.ends_with("TokenBrokers.swift"), "{f} is missing");
-        }
+              "apps/apple/Sources/ChartizerCore/DataSourcesView.swift", "apps/apple/Sources/ChartizerCore/BrokerReconnect.swift"] {
+        files.push(repo.join(f));
     }
     let mut checked = 0;
     for p in files {

@@ -206,17 +206,6 @@ pub fn snap_price(b: &Bar, pointer_y: f64, y: impl Fn(f64) -> f64) -> f64 {
     best
 }
 
-/// The bar whose slot contains a fractional index (bars are centred on their index, so this rounds to the nearest one),
-/// within `0..count` (Magnet.barIndex).
-pub fn magnet_bar_index(f_index: f64, count: i64) -> i64 {
-    if count <= 0 || !f_index.is_finite() {
-        return 0;
-    }
-    // Swift rounds half away from zero; a value past Int's range would trap there, clamped here.
-    let r = f_index.round().clamp(i64::MIN as f64, i64::MAX as f64) as i64;
-    r.min(count - 1).max(0)
-}
-
 /// Where a click lands: the pointer position the preview was drawn for, when the click is within 6 points of it
 /// (Magnet.clickLocation).
 pub fn click_location(click: (f64, f64), hover: Option<(f64, f64)>) -> (f64, f64) {

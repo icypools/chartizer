@@ -1,63 +1,112 @@
 import SwiftUI
 
-// Sign-ins that end (the core's broker/reconnect.rs decides everything: when a broker has ended a sign-in, which one
-// prompt to show, whether it was dismissed, how a reconnect finishes). This file only renders it: a bar at the top of
-// the window, the red mark on the chart's source label once the bar was closed, and the Reconnect controls that
-// Settings → Data Sources shows too. The broker's page opens in the system
+// Sign-ins (the core decides everything: how a broker connects, when it has ended a sign-in, which one prompt to show,
+// what each answer asks for next). This file only renders it: the steps of a sign-in on its way, the bar at the top of the
+// window and the red mark on the chart's source label once the bar was closed. The broker's page opens in the system
 // browser; nothing here sees or types a password.
 
+/// A broker's sign-in on its way (the core's `brokerDo`): what to say, and the field for what the broker's page gives back.
+@MainActor @Observable
+final class BrokerSteps {
+    var message = ""
+    /// The code field's label; nil: no field.
+    var codeLabel: String?
+    var code = ""
+    private(set) var busy = false
+
+    /// Runs one step and does what its answer says. `form`: shows the broker's form in Settings.
+    func run(_ act: String, _ broker: String, values: [String: String] = [:], openURL: OpenURLAction, form: @escaping () -> Void) {
+        busy = true
+        message = CoreSettings.data(act == "test" ? "testing" : "working")
+        Task {
+            let r = await BrokerHub.shared.run("brokerDo", ["broker": broker, "act": act, "values": values, "code": code])
+            busy = false
+            message = r.text("message")
+            if let u = r["open"] as? String {
+                guard let url = URL(string: u) else { message = CoreSettings.data("noPage"); return }
+                openURL(url) { if !$0 { self.message = CoreSettings.data("noPage") } }
+            }
+            if r["paste"] as? Bool == true { codeLabel = r.text("codeLabel") }
+            if r["tick"] as? Bool == true { BrokerHub.shared.tickNow() }
+            if r["form"] as? Bool == true { form() }
+            if r["done"] as? Bool == true, r["failed"] as? Bool != true { codeLabel = nil; code = "" }
+        }
+    }
+}
+
+/// The code field with Finish, and what the last step said.
+struct BrokerStepsView: View {
+    let broker: String
+    @Bindable var steps: BrokerSteps
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let label = steps.codeLabel {
+            HStack {
+                TextField(label, text: $steps.code)
+                    .textFieldStyle(.roundedBorder)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    #endif
+                Button(CoreSettings.data("finish")) { steps.run("finish", broker, openURL: openURL) {} }
+                    .disabled(steps.code.trimmingCharacters(in: .whitespaces).isEmpty || steps.busy)
+            }
+        }
+        if !steps.message.isEmpty {
+            Text(steps.message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// "Reconnect <broker>": the bar over the top of the window while a broker's sign-in has ended (once per end: closed,
-/// it stays closed until the broker ends a later one). Also starts the hub's keep-alive.
+/// it stays closed until the broker ends a later one). Also starts the keep-alive.
 struct BrokerReconnectPrompt: ViewModifier {
     /// Passed in: the bar sits outside the view the app's environment is set on.
     let store: Store
     @StateVar private var prompt: [String: Any]?
-    @StateVar private var open = false
+    @StateVar private var steps = BrokerSteps()
+    @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
         content
             .task {
                 BrokerHub.shared.startKeepAlive()
-                Self.fakeEndedIfAsked()
-                // The hub posts BrokerHub.changed when a sign-in ends (the keep-alive notices within a minute); the
-                // slow check covers a prompt that changes with the clock alone.
+                // BrokerHub.changed says when a sign-in ends; the slow check covers a prompt that changes with the clock
+                // alone.
                 while !Task.isCancelled {
                     refresh()
                     try? await Task.sleep(for: .seconds(60))
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in refresh() }
-            .overlay(alignment: .top) {
-                if let p = prompt, let b = BrokerID(rawValue: p["broker"] as? String ?? "") {
-                    bar(p, b)
-                }
-            }
+            .overlay(alignment: .top) { if let prompt { bar(prompt) } }
     }
 
     private func refresh() {
-        let p = BrokerHub.shared.reconnectPrompt()
-        if (p?["broker"] as? String) != (prompt?["broker"] as? String) { open = false }
+        let p = BrokerHub.shared.ask("brokerPrompt")["prompt"] as? [String: Any]
+        if p?.text("broker") != prompt?.text("broker") { steps = BrokerSteps() }
         prompt = p
     }
 
-    private func bar(_ p: [String: Any], _ b: BrokerID) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+    private func bar(_ p: [String: Any]) -> some View {
+        let id = p.text("broker")
+        return HStack(alignment: .top, spacing: 10) {
             Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange).font(.title3)
             VStack(alignment: .leading, spacing: 6) {
-                Text(p["text"] as? String ?? "").font(.callout).fixedSize(horizontal: false, vertical: true)
-                if open {
-                    ReconnectControls(broker: b, compact: true).environment(store)
-                } else {
-                    Button(p["button"] as? String ?? "Reconnect \(b.title)") { open = true }
+                Text(p.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if steps.codeLabel == nil {
+                    Button(p.text("button")) { steps.run("reconnect", id, openURL: openURL) { store.openDataSources() } }
                         .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("reconnect-\(b.rawValue)")
+                        .disabled(steps.busy)
+                        .accessibilityIdentifier("reconnect-\(id)")
                 }
+                BrokerStepsView(broker: id, steps: steps)
             }
             Spacer(minLength: 0)
-            Button { BrokerHub.shared.dismissPrompt(b); refresh() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+            Button { BrokerHub.shared.ask("brokerDismissPrompt", ["broker": id]); refresh() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(W("close"))
-                .tip("Close until \(b.title) ends a later sign-in (Settings → Data Sources still has Reconnect)")
+                .tip(W("closeUntilSignIn"))
         }
         .padding(12)
         .frame(maxWidth: 520)
@@ -66,22 +115,11 @@ struct BrokerReconnectPrompt: ViewModifier {
         .padding(.horizontal, 12)
         .padding(.top, 8)
     }
+}
 
-    /// Debug hook for captures, in a test copy only (CHARTIZER_DATA_DIR set): CHARTIZER_FAKE_ENDED=<broker id>[:dismissed] hands the
-    /// core a dummy credential (dummy values, never saved) whose sign-in the broker ended, so the prompt shows.
-    private static func fakeEndedIfAsked() {
-        let env = ProcessInfo.processInfo.environment
-        guard env["CHARTIZER_DATA_DIR"] != nil, let ask = env["CHARTIZER_FAKE_ENDED"],
-              let b = BrokerID(rawValue: ask.replacingOccurrences(of: ":dismissed", with: "")) else { return }
-        BrokerHub.shared.prepare()
-        var dummy: [String: String] = ["consumerKey": "dummy", "consumerSecret": "dummy", "token": "dummy", "tokenSecret": "dummy",
-                                       "appKey": "dummy", "appSecret": "dummy", "refreshToken": "dummy", "clientSecret": "dummy",
-                                       "keyID": "dummy", "secret": "dummy", "gateway": "https://localhost:5000", "signInEnded": "1"]
-        // "<broker id>:dismissed": the prompt already closed, so the source label's red mark shows instead.
-        if ask.hasSuffix(":dismissed") { dummy["reconnectDismissed"] = "1" }
-        _ = RustCore.call("brokerHubCredential", ["broker": b.rawValue, "credential": dummy])
-        NotificationCenter.default.post(name: BrokerHub.changed, object: nil)
-    }
+extension Store {
+    /// Settings → Data Sources.
+    func openDataSources() { settingsSection = .data; settingsOpenRequest += 1 }
 }
 
 /// The red mark beside the chart's source label once the prompt was closed: "E*TRADE not connected". A click opens
@@ -93,7 +131,7 @@ struct BrokerWarning: View {
     var body: some View {
         Group {
             if let text {
-                Button { store.settingsSection = .data; store.settingsOpenRequest += 1 } label: {
+                Button { store.openDataSources() } label: {
                     Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon).lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -102,70 +140,9 @@ struct BrokerWarning: View {
                 .accessibilityIdentifier("brokerWarning")
             }
         }
-        .onAppear { text = BrokerHub.shared.disconnectedWarning() }
-        .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in text = BrokerHub.shared.disconnectedWarning() }
-    }
-}
-
-/// Reconnect from the keys already saved: one click opens the broker's page in the browser; then, as the core says,
-/// one paste field (E*TRADE's code, Schwab's address: neither hands it back to an app by itself), a wait for the
-/// IBKR gateway's sign-in (noticed by itself), or Settings → Data Sources for a new token or keys.
-struct ReconnectControls: View {
-    let broker: BrokerID
-    var compact = false
-    @Environment(\.openURL) private var openURL
-    @Environment(Store.self) private var store
-    @StateVar private var finish: String?
-    @StateVar private var codeLabel = ""
-    @StateVar private var code = ""
-    @StateVar private var busy = false
-    @StateVar private var message: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            switch finish ?? "" {
-            case "paste":
-                HStack {
-                    TextField(codeLabel, text: $code)
-                        .textFieldStyle(.roundedBorder)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        #endif
-                    Button(CoreSettings.data("finish")) { finishPaste() }.disabled(code.trimmingCharacters(in: .whitespaces).isEmpty || busy)
-                }
-            case "form":
-                // In Settings already: the broker's gear has the form (the message says so).
-                if compact { Button("Open Settings → Data Sources") { store.settingsSection = .data; store.settingsOpenRequest += 1 } }
-            default:
-                Button(broker.text("reconnect")) { start() }.disabled(busy)
-            }
-            if let message { Text(message).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-        }
-        .frame(maxWidth: 360, alignment: .leading)
-        .onAppear { if compact && finish == nil { start() } }
+        .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in refresh() }
     }
 
-    private func start() {
-        busy = true; message = CoreSettings.data("working")
-        Task {
-            let r = await BrokerHub.shared.beginReconnect(broker)
-            busy = false
-            if let e = r["error"] as? String { message = e; return }
-            if let u = (r["authorizeUrl"] as? String).flatMap(URL.init(string:)) { openURL(u) }
-            codeLabel = r["codeLabel"] as? String ?? W("signInCode")
-            finish = r["finish"] as? String
-            message = r["prompt"] as? String
-        }
-    }
-
-    private func finishPaste() {
-        busy = true; message = CoreSettings.data("working")
-        Task {
-            let r = await BrokerHub.shared.finishSignIn(broker, code: code)
-            let e = r.ok ? nil : r.said
-            busy = false
-            message = e ?? broker.text("connected")
-            if e == nil { code = "" }
-        }
-    }
+    private func refresh() { text = BrokerHub.shared.ask("brokerPrompt")["warning"] as? String }
 }

@@ -184,7 +184,7 @@ public sealed partial class MainWindow
                     var mutates = (bool?)r["mutates"] == true;
                     await OnUi(() =>
                     {
-                        if ((string?)changes["deleteCredential"]?["account"] is string acct && acct.StartsWith("broker.")) VaultDelete(acct["broker.".Length..]);
+                        try { StoreSecrets(changes["hub"]?["saves"]); } catch (Exception) { }
                         ApplyControlChanges(changes);
                         if (mutates) ShowAgentNotice(name);
                         return true;

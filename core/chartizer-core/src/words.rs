@@ -229,8 +229,6 @@ const TABLE: &[(&str, &str)] = &[
     ("connected", "Connected."),
     ("reconnect", "Reconnect"),
     ("reconnectHelp", "Open Settings → Data Sources to reconnect"),
-    ("signInCode", "Code"),
-    ("fredKey", "FRED API Key"),
     // With a name in them (`named`)
     ("removeNamed", "Remove {name}"),
     ("removeFlagNamed", "Remove {name} and its flags"),

@@ -83,7 +83,7 @@ fn the_end_comes_from_the_brokers_answer() {
     let row = sources_json(false)["sources"].as_array().unwrap().iter().find(|r| r["id"] == "etrade").unwrap().clone();
     assert_eq!(row["signIn"], "needsReconnect");
     assert_eq!(row["reconnectLabel"], "Reconnect E*TRADE");
-    assert_eq!(row["reconnectFinish"], "paste");
+    assert_eq!(row["reconnect"], true);
     assert!(!row.to_string().contains("dummy-access"), "no token in the list");
 
     // Never connected and connected are told apart from "connected before".

@@ -1,20 +1,12 @@
-//! Settings > Data sources: brokerage accounts as read-only market-data sources (DataSourcesView.swift). The brokers,
-//! their order and on / off, status, help, Connect / Sign in / Disconnect come from the core (cz_call `broker*`,
-//! chartizer-ffi/src/broker_call.rs), which also routes quotes, charts and option chains to them.
+//! Settings > Data Sources: brokerage accounts as read-only market-data sources. The page, its rows and texts, what each
+//! step of a sign-in does next and the keep-alive are the core's (chartizer-ffi/src/broker_call.rs).
 //!
-//! Secrets: each broker's credential is one item in the Secret Service (GNOME Keyring / KWallet, through libsecret's
-//! D-Bus API; service "Chartizer", account "broker.<id>"). It is read at start and handed to the core in memory, and
-//! written when a connect or sign-in returns a new one. Never in settings files, the sync folder, logs or MCP.
-//! Sign-ins open the broker's page in the system browser; nothing here shows a web view.
-//! The optional FRED API key (FRED's series need it here: FRED's free download doesn't answer this app) is one more item,
-//! account "fred.key", handed to the core (cz_call `fredSetKey`, chartizer-ffi/src/fred_call.rs) the same way.
-//! Sign-ins that end (chartizer-data broker/reconnect.rs decides; this renders): a keep-alive thread (`brokerTick`), a
-//! "Reconnect <broker>" bar at the top of each window while the core has a prompt (`reconnect_bar`), and Reconnect in
-//! the broker's row. Credentials the core changes (a renewal's last use, an ended sign-in, a dismissed prompt) come
-//! back as `saves` and go to the keyring.
-//! Debug hook: CHARTIZER_POPUP=data-sources. With CHARTIZER_DEMO the keyring is not read (nothing connected);
-//! CHARTIZER_FAKE_ENDED=<broker id> with CHARTIZER_DEMO hands the core a dummy credential (never stored) whose sign-in
-//! the broker ended, for a capture of the bar.
+//! Secrets: the core names them (`brokerStores`); each is one item in the Secret Service (GNOME Keyring / KWallet, through
+//! libsecret's D-Bus API). They are read at start and handed to the core in memory, and what an answer lists as `saves`
+//! is written back (`call`). Never in settings files, the sync folder, logs or MCP. Sign-ins open the broker's page in the
+//! system browser; nothing here shows a web view.
+//! Debug hook: CHARTIZER_POPUP=data-sources. With CHARTIZER_DEMO the keyring is neither read nor written;
+//! CHARTIZER_FAKE_ENDED=<broker id> with CHARTIZER_DEMO shows a sign-in the broker ended, for a capture of the bar.
 
 use crate::{config_dir, env, Shared, Ui};
 use adw::prelude::*;
@@ -23,67 +15,54 @@ use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const SERVICE: &str = "Chartizer";
-const BROKERS: [&str; 10] = ["etrade", "tastytrade", "schwab", "tradier", "alpaca", "ibkr", "public", "webull", "tradestation", "moomoo"];
-
+/// A core call whose changed secrets go to the keyring: off the UI thread when it may have some (the Secret Service may
+/// ask to unlock the keyring). A failed save becomes the answer's message.
 fn call(mut v: Value) -> Value {
     v["localDir"] = json!(config_dir().display().to_string());
-    chartizer_ffi::call(&v)
-}
-
-fn entry(id: &str) -> Option<keyring::Entry> {
-    keyring::Entry::new(SERVICE, &format!("broker.{id}")).ok()
-}
-
-fn store_get(id: &str) -> Option<String> {
-    entry(id)?.get_password().ok().filter(|s| !s.is_empty())
-}
-
-fn store_set(id: &str, secret: &str) -> Result<(), String> {
-    entry(id).ok_or("no secret service")?.set_password(secret).map_err(|e| format!("Couldn't save to the keyring: {e}"))
-}
-
-fn fred_entry() -> Option<keyring::Entry> {
-    let st = chartizer_ffi::call(&json!({"fn": "fredStatus"}));
-    keyring::Entry::new(SERVICE, st["account"].as_str().unwrap_or("fred.key")).ok()
-}
-
-pub(crate) fn store_delete(id: &str) {
-    if let Some(e) = entry(id) {
-        let _ = e.delete_credential();
+    let r = chartizer_ffi::call(&v);
+    match store(&r["saves"]) {
+        Ok(()) => r,
+        Err(e) => chartizer_ffi::call(&json!({"fn": "brokerSaveFailed", "broker": v["broker"], "reason": e})),
     }
 }
 
-/// At start: the order from prefs.json, and each broker's credential from the keyring (off the UI thread: the Secret
-/// Service may ask to unlock the keyring).
+/// Writes the core's `saves` to the keyring; null deletes the item.
+pub(crate) fn store(saves: &Value) -> Result<(), String> {
+    if env("CHARTIZER_DEMO").is_some() {
+        return Ok(());
+    }
+    for s in saves.as_array().into_iter().flatten() {
+        let e = keyring::Entry::new(&service(), s["account"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+        match s["secret"].as_str().map_or_else(|| e.delete_credential(), |v| e.set_password(v)) {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(())
+}
+
+fn stores() -> Value {
+    chartizer_ffi::call(&json!({"fn": "brokerStores"}))
+}
+
+fn service() -> String {
+    stores()["service"].as_str().unwrap_or("").to_string()
+}
+
+/// At start: the order from prefs.json and the secrets from the keyring, then the keep-alive (off the UI thread).
 pub fn init() {
     if env("CHARTIZER_DEMO").is_some() {
-        let mut m = Map::new();
-        if let Some(id) = env("CHARTIZER_FAKE_ENDED").filter(|id| BROKERS.contains(&id.as_str())) {
-            let dummy = json!({"consumerKey": "dummy", "consumerSecret": "dummy", "token": "dummy", "tokenSecret": "dummy", "appKey": "dummy",
-                "appSecret": "dummy", "refreshToken": "dummy", "clientSecret": "dummy", "keyID": "dummy", "secret": "dummy",
-                "gateway": "https://localhost:5000", "signInEnded": "1"});
-            m.insert(id, Value::String(dummy.to_string()));
-        }
-        call(json!({"fn": "brokerLoad", "credentials": m}));
+        call(json!({"fn": "brokerLoad", "fakeEnded": env("CHARTIZER_FAKE_ENDED")}));
         return;
     }
     std::thread::spawn(|| {
-        let mut m = Map::new();
-        for id in BROKERS {
-            if let Some(s) = store_get(id) {
-                m.insert(id.into(), Value::String(s));
-            }
-        }
-        call(json!({"fn": "brokerLoad", "credentials": m}));
-        if let Some(k) = fred_entry().and_then(|e| e.get_password().ok()).filter(|k| !k.is_empty()) {
-            chartizer_ffi::call(&json!({"fn": "fredSetKey", "key": k}));
-        }
+        let (st, service) = (stores(), service());
+        let read = |a: &str| keyring::Entry::new(&service, a).ok()?.get_password().ok();
+        let stored: Map<String, Value> = st["accounts"].as_array().into_iter().flatten().filter_map(|a| a.as_str()).filter_map(|a| Some((a.to_string(), json!(read(a)?)))).collect();
+        call(json!({"fn": "brokerLoad", "stored": stored}));
         // The keep-alive, on this thread: at start, then as often as the core says (it may wait for the network).
         loop {
-            let r = call(json!({"fn": "brokerTick"}));
-            store_saves(&r);
-            let next = r["nextTick"].as_f64().unwrap_or(60.0).clamp(1.0, 600.0);
+            let next = call(json!({"fn": "brokerTick"}))["nextTick"].as_f64().unwrap_or(60.0);
             // Asleep until then, or until `tick_now` (no wake-ups in between).
             let g = TICK_NOW.lock().unwrap_or_else(|e| e.into_inner());
             let (mut g, _) = TICK_WAKE.wait_timeout_while(g, std::time::Duration::from_secs_f64(next), |now| !*now).unwrap_or_else(|e| e.into_inner());
@@ -101,17 +80,54 @@ fn tick_now() {
     TICK_WAKE.notify_all();
 }
 
-/// The credentials the core changed (`saves`), into the keyring. Called off the UI thread or spawns one.
-fn store_saves(r: &Value) {
-    for s in r["saves"].as_array().into_iter().flatten() {
-        if let (Some(id), Some(c)) = (s["broker"].as_str(), s["credential"].as_str()) {
-            if env("CHARTIZER_DEMO").is_some() {
-                continue;
-            }
-            if let Err(e) = store_set(id, c) {
-                eprintln!("chartizer: {e}");
-            }
+/// What a step's answer changes on the page or the bar that asked for it.
+#[derive(Clone)]
+struct Steps {
+    /// Anchors the browser's launch.
+    at: gtk::Widget,
+    say: Rc<dyn Fn(&str)>,
+    /// Shows the field for what the broker's page gives back, with its label.
+    paste: Rc<dyn Fn(&str)>,
+    /// Opens Settings → Data Sources.
+    form: Rc<dyn Fn()>,
+    /// The list changed (its new answer).
+    done: Rc<dyn Fn(&Value)>,
+}
+
+impl Steps {
+    /// Runs one `brokerDo` step off the UI thread and does what its answer says; `button` is off meanwhile.
+    fn run(&self, act: &str, broker: &str, more: Value, button: &gtk::Button) {
+        let mut req = json!({"fn": "brokerDo", "act": act, "broker": broker});
+        for (k, v) in more.as_object().into_iter().flatten() {
+            req[k] = v.clone();
         }
+        (self.say)(&w(if act == "test" { "testing" } else { "working" }));
+        button.set_sensitive(false);
+        let (s, button) = (self.clone(), button.clone());
+        run(req, move |v| {
+            button.set_sensitive(true);
+            (s.say)(v["message"].as_str().unwrap_or(""));
+            if let Some(u) = v["open"].as_str() {
+                let say = s.say.clone();
+                gtk::UriLauncher::new(u).launch(s.at.root().and_downcast::<gtk::Window>().as_ref(), gio::Cancellable::NONE, move |r| {
+                    if r.is_err() {
+                        say(&w("noPage"));
+                    }
+                });
+            }
+            if v["paste"] == true {
+                (s.paste)(v["codeLabel"].as_str().unwrap_or(""));
+            }
+            if v["tick"] == true {
+                tick_now();
+            }
+            if v["form"] == true {
+                (s.form)();
+            }
+            if v["done"] == true {
+                (s.done)(&v["list"]);
+            }
+        });
     }
 }
 
@@ -152,7 +168,7 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
             if *broker.borrow() != id {
                 *broker.borrow_mut() = id;
                 text.set_label(p["text"].as_str().unwrap_or(""));
-                reconnect.set_label(p["button"].as_str().unwrap_or(crate::w("reconnect")));
+                reconnect.set_label(p["button"].as_str().unwrap_or(""));
                 reconnect.set_visible(true);
                 code.set_visible(false);
                 finish.set_visible(false);
@@ -160,24 +176,18 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
             rev.set_reveal_child(true);
         }
     };
-    let poll = {
-        let show = show.clone();
-        move || {
-            let r = call(json!({"fn": "brokerPrompt"}));
-            if r["saves"].as_array().is_some_and(|a| !a.is_empty()) {
-                std::thread::spawn(move || store_saves(&r));
-                return;
-            }
-            show(&r["prompt"]);
-            warning.set_label(r["warning"].as_str().unwrap_or(""));
-            warning.set_visible(r["warning"].is_string());
-        }
+    let draw = move |r: &Value| {
+        show(&r["prompt"]);
+        warning.set_label(r["warning"].as_str().unwrap_or(""));
+        warning.set_visible(r["warning"].is_string());
+        r["nextPoll"].as_u64().unwrap_or(3) as u32
     };
-    poll();
+    let poll = move || draw(&run_quick(json!({"fn": "brokerPrompt"})));
+    let every = poll();
     {
         // Until the bar's tab closes (each tab has its own bar); nothing asked while its window is minimised.
         let (poll, w) = (poll.clone(), rev.downgrade());
-        glib::timeout_add_seconds_local(3, move || {
+        glib::timeout_add_seconds_local(every, move || {
             let Some(rev) = w.upgrade() else { return glib::ControlFlow::Break };
             let Some(win) = rev.root().and_downcast::<gtk::Window>() else { return glib::ControlFlow::Break };
             if !win.is_suspended() {
@@ -189,66 +199,56 @@ pub fn reconnect_bar(open_settings: Rc<dyn Fn()>, warning: &gtk::Button) -> gtk:
     {
         let (broker, poll) = (broker.clone(), poll.clone());
         close.connect_clicked(move |_| {
-            let r = call(json!({"fn": "brokerDismissPrompt", "broker": broker.borrow().clone()}));
-            std::thread::spawn(move || store_saves(&r));
+            run_quick(json!({"fn": "brokerDismissPrompt", "broker": broker.borrow().clone()}));
             poll();
         });
     }
+    let steps = Steps {
+        at: rev.clone().upcast(),
+        say: Rc::new(move |s| text.set_label(s)),
+        paste: {
+            let (reconnect, code, finish) = (reconnect.clone(), code.clone(), finish.clone());
+            Rc::new(move |label| {
+                reconnect.set_visible(false);
+                code.set_placeholder_text(Some(label));
+                code.set_visible(true);
+                finish.set_visible(true);
+                code.grab_focus();
+            })
+        },
+        form: open_settings,
+        done: Rc::new(move |_| {
+            poll();
+        }),
+    };
     {
-        let (broker, text, code, finish, rev2) = (broker.clone(), text.clone(), code.clone(), finish.clone(), rev.clone());
-        reconnect.connect_clicked(move |b| {
-            b.set_sensitive(false);
-            let (b, text, code, finish, rev2, open_settings) = (b.clone(), text.clone(), code.clone(), finish.clone(), rev2.clone(), open_settings.clone());
-            run(json!({"fn": "brokerReconnect", "broker": broker.borrow().clone()}), move |v| {
-                b.set_sensitive(true);
-                if let Some(e) = v["error"].as_str() {
-                    return text.set_label(e);
-                }
-                if let Some(u) = v["authorizeUrl"].as_str() {
-                    let parent = rev2.root().and_downcast::<gtk::Window>();
-                    gtk::UriLauncher::new(u).launch(parent.as_ref(), gio::Cancellable::NONE, |_| {});
-                }
-                text.set_label(v["prompt"].as_str().unwrap_or(""));
-                match v["finish"].as_str() {
-                    Some("paste") => {
-                        b.set_visible(false);
-                        code.set_placeholder_text(v["codeLabel"].as_str());
-                        code.set_visible(true);
-                        finish.set_visible(true);
-                        code.grab_focus();
-                    }
-                    Some("auto") => tick_now(),
-                    _ => open_settings(),
-                }
-            });
-        });
+        let (broker, steps) = (broker.clone(), steps.clone());
+        reconnect.connect_clicked(move |b| steps.run("reconnect", &broker.borrow(), Value::Null, b));
     }
-    {
-        let (broker, text, code2) = (broker.clone(), text.clone(), code.clone());
-        finish.connect_clicked(move |f| {
-            f.set_sensitive(false);
-            let (f, text, poll) = (f.clone(), text.clone(), poll.clone());
-            let id = broker.borrow().clone();
-            run(json!({"fn": "brokerFinishOAuth", "broker": id.clone(), "code": code2.text().to_string()}), move |v| {
-                f.set_sensitive(true);
-                if let Some(e) = v["error"].as_str() {
-                    return text.set_label(e);
-                }
-                saved(&id, &v, &|s: &str| text.set_label(s));
-                poll();
-            });
-        });
-    }
+    finish.connect_clicked(move |b| steps.run("finish", &broker.borrow(), json!({"code": code.text().to_string()}), b));
     rev
 }
 
 /// "Reset to Defaults": the shipped order, every broker off (connections are kept).
 pub fn reset() {
-    call(json!({"fn": "brokerResetOrder"}));
+    run_quick(json!({"fn": "brokerResetOrder"}));
 }
 
 fn open_url(ui: &Ui, url: &str) {
     gtk::UriLauncher::new(url).launch(Some(&ui.window), gio::Cancellable::NONE, |_| {});
+}
+
+/// A core call that needs no network, on the UI thread; what it saves goes to the keyring on a thread of its own.
+fn run_quick(mut v: Value) -> Value {
+    v["localDir"] = json!(config_dir().display().to_string());
+    let r = chartizer_ffi::call(&v);
+    if r["saves"].as_array().is_some_and(|a| !a.is_empty()) {
+        let saves = r["saves"].clone();
+        std::thread::spawn(move || {
+            let _ = store(&saves);
+        });
+    }
+    r
 }
 
 /// A blocking core call on a worker thread, then `done` on the UI thread.
@@ -268,7 +268,7 @@ fn w(k: &str) -> String {
 /// The Data sources page of the Settings window.
 pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::builder().title(w("title")).name("data-sources").icon_name("network-server-symbolic").build();
-    let list = call(json!({"fn": "brokerList"}));
+    let list = run_quick(json!({"fn": "brokerList"}));
     let group = adw::PreferencesGroup::builder().title(w("brokers")).description(crate::esc(&w("footer"))).build();
     let reset_btn = gtk::Button::builder().label(w("resetOrder")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&reset_btn));
@@ -298,7 +298,7 @@ pub fn page(_dialog: &adw::PreferencesDialog, _state: &Shared, ui: &Rc<Ui>) -> a
     };
     *refill.borrow_mut() = Some(f.clone());
     f(&list);
-    reset_btn.connect_clicked(move |_| f(&call(json!({"fn": "brokerResetOrder"}))));
+    reset_btn.connect_clicked(move |_| f(&run_quick(json!({"fn": "brokerResetOrder"}))));
     page.add(&adw::PreferencesGroup::builder().title(w("freeTitle")).description(crate::esc(&w("free"))).build());
     page.add(&fred_group(ui));
     page.add(&cache_group());
@@ -362,7 +362,7 @@ fn damaged_row() -> adw::ActionRow {
 fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let st = chartizer_ffi::call(&json!({"fn": "fredStatus"}));
     let group = adw::PreferencesGroup::builder().title(w("fred")).description(crate::esc(st["blurb"].as_str().unwrap_or(""))).build();
-    let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or(crate::w("fredKey"))).show_apply_button(true).build();
+    let row = adw::PasswordEntryRow::builder().use_markup(false).title(st["title"].as_str().unwrap_or("")).show_apply_button(true).build();
     let remove = gtk::Button::builder().label(w("remove")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     let get = gtk::Button::builder().label(w("fredGet")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&get));
@@ -370,76 +370,52 @@ fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let note = gtk::Label::builder().xalign(0.0).css_classes(["caption", "dim-label"]).margin_top(6).build();
     let show = {
         let (note, remove) = (note.clone(), remove.clone());
-        move |has: bool| {
-            note.set_label(&w(if has { "fredSaved" } else { "fredNone" }));
-            remove.set_visible(has);
+        move |st: &Value| {
+            note.set_label(st["message"].as_str().unwrap_or(""));
+            remove.set_visible(st["hasKey"] == true);
         }
     };
-    show(st["hasKey"].as_bool().unwrap_or(false));
-    let save = {
-        let (show, note) = (show.clone(), note.clone());
-        move |key: String| {
-            let (show, note) = (show.clone(), note.clone());
-            run(json!({"fn": "fredSetKey", "key": key.clone()}), move |r| {
-                show(r["hasKey"].as_bool().unwrap_or(false));
-                // Into the keyring off the UI thread (the Secret Service may ask to unlock it); a failure is shown.
-                glib::spawn_future_local(async move {
-                    let stored = crate::ci::blocking(move || {
-                        let e = fred_entry().ok_or_else(|| "no secret service".to_string())?;
-                        match if key.is_empty() { e.delete_credential() } else { e.set_password(&key) } {
-                            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                            Err(e) => Err(e.to_string()),
-                        }
-                    })
-                    .await
-                    .unwrap_or_else(|_| Err("the keyring call failed".into()));
-                    if let Err(e) = stored {
-                        note.set_label(&format!("Couldn't save to the keyring: {e}. The key is used until Chartizer quits."));
-                    }
-                });
-            });
-        }
+    show(&st);
+    let save = move |key: String| {
+        let show = show.clone();
+        run(json!({"fn": "fredSetKey", "key": key}), move |st| show(&st));
     };
     {
         let save = save.clone();
         row.connect_apply(move |r| {
-            let k = r.text().trim().to_string();
+            let k = r.text().to_string();
             r.set_text("");
-            if !k.is_empty() {
+            if !k.trim().is_empty() {
                 save(k);
             }
         });
     }
     remove.connect_clicked(move |_| save(String::new()));
-    let (ui, page_url) = (ui.clone(), st["keyPage"].as_str().unwrap_or("https://fredaccount.stlouisfed.org/apikeys").to_string());
+    let (ui, page_url) = (ui.clone(), st["keyPage"].as_str().unwrap_or("").to_string());
     get.connect_clicked(move |_| open_url(&ui, &page_url));
     group.add(&row);
     group.add(&note);
     group
 }
 
-fn status_class(state: &str) -> &'static str {
-    match state {
-        "connected" => "success",
-        "notSetUp" => "dim-label",
-        _ => "error",
+fn status_class(tone: &Value) -> &'static str {
+    match tone.as_str() {
+        Some("good") => "success",
+        Some("bad") => "error",
+        _ => "dim-label",
     }
 }
 
 /// One broker: on / off, "2. Schwab", its status, help, order arrows, and (expanded) its setup.
 fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String>>>, refill: Option<Rc<dyn Fn(&Value)>>) -> adw::ExpanderRow {
     let id = r["id"].as_str().unwrap_or("").to_string();
-    let title = r["title"].as_str().unwrap_or("").to_string();
     let st = &r["status"];
     let row = adw::ExpanderRow::builder().use_markup(false)
-        .title(match r["position"].as_u64() {
-            Some(n) => format!("{n}. {title}"),
-            None => title.clone(),
-        })
+        .title(r["name"].as_str().unwrap_or(""))
         .subtitle(st["label"].as_str().unwrap_or(""))
         .expanded(open.borrow().as_deref() == Some(id.as_str()))
         .build();
-    row.add_css_class(status_class(st["state"].as_str().unwrap_or("")));
+    row.add_css_class(status_class(&st["tone"]));
     let reload = {
         let refill = refill.clone();
         move |v: &Value| {
@@ -468,7 +444,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     {
         let (id, reload) = (id.clone(), reload.clone());
         on.connect_state_set(move |_, v| {
-            reload(&call(json!({"fn": "brokerSetEnabled", "broker": id, "enabled": v})));
+            reload(&run_quick(json!({"fn": "brokerSetEnabled", "broker": id, "enabled": v})));
             glib::Propagation::Proceed
         });
     }
@@ -478,14 +454,13 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     help.set_popover(Some(&help_popover(r, ui)));
     row.add_suffix(&help);
     // Only the "Connected" section is ranked: the others have no arrows.
-    let (pos, count) = (r["position"].as_u64(), l["ranked"].as_u64().unwrap_or(0));
-    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, w("up"), pos > Some(1)), ("go-down-symbolic", 1, w("down"), pos < Some(count))] {
-        if pos.is_none() {
+    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, w("up"), r["canUp"] == true), ("go-down-symbolic", 1, w("down"), r["canDown"] == true)] {
+        if r["position"].is_null() {
             break;
         }
         let b = gtk::Button::builder().icon_name(icon).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tip).sensitive(enabled).build();
         let (id, reload) = (id.clone(), reload.clone());
-        b.connect_clicked(move |_| reload(&call(json!({"fn": "brokerMove", "broker": id, "delta": delta}))));
+        b.connect_clicked(move |_| reload(&run_quick(json!({"fn": "brokerMove", "broker": id, "delta": delta}))));
         row.add_suffix(&b);
     }
 
@@ -545,113 +520,37 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
             message.set_visible(!s.is_empty());
         }
     };
-    let code = adw::EntryRow::builder().use_markup(false).title(r["codeLabel"].as_str().unwrap_or(crate::w("signInCode"))).visible(r["signingIn"] == true).build();
+    say(r["message"].as_str().unwrap_or(""));
+    let code = adw::EntryRow::builder().use_markup(false).title(r["codeLabel"].as_str().unwrap_or("")).visible(r["signingIn"] == true).build();
     let finish = gtk::Button::builder().label(w("finish")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     code.add_suffix(&finish);
+    let steps = Steps {
+        at: row.clone().upcast(),
+        say: Rc::new(say),
+        paste: {
+            let code = code.clone();
+            Rc::new(move |_| code.set_visible(true))
+        },
+        // In Settings already: the form is above the button.
+        form: Rc::new(|| {}),
+        done: Rc::new(reload),
+    };
     let buttons = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(8).margin_bottom(8).build();
-    let connect = gtk::Button::builder().label(r["connectLabel"].as_str().unwrap_or(crate::w("connect"))).css_classes(["suggested-action"]).build();
-    buttons.append(&connect);
-    let connected = st["state"] != "notSetUp";
-    let test = gtk::Button::builder().label(w("test")).visible(connected).build();
-    buttons.append(&test);
-    let disconnect = gtk::Button::builder().label(text("disconnect")).css_classes(["destructive-action"]).visible(connected).build();
-    buttons.append(&disconnect);
-
+    let button = |label: String, class: &[&str], shows: bool, act: &'static str| {
+        let b = gtk::Button::builder().label(label).visible(shows).css_classes(class.to_vec()).build();
+        let (steps, id, values) = (steps.clone(), id.clone(), values.clone());
+        b.connect_clicked(move |b| steps.run(act, &id, json!({"values": if act == "connect" { values() } else { Value::Null }}), b));
+        buttons.append(&b);
+    };
+    let set_up = r["setUp"] == true;
     // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
-    let again = gtk::Button::builder().label(r["reconnectLabel"].as_str().unwrap_or(crate::w("reconnect"))).css_classes(["suggested-action"]).visible(r["signIn"] == "needsReconnect").build();
-    buttons.prepend(&again);
+    button(r["reconnectLabel"].as_str().unwrap_or("").into(), &["suggested-action"], r["reconnect"] == true, "reconnect");
+    button(r["connectLabel"].as_str().unwrap_or("").into(), &["suggested-action"], true, "connect");
+    button(w("test"), &[], set_up, "test");
+    button(text("disconnect"), &["destructive-action"], set_up, "disconnect");
     {
-        let (id, ui, say, code) = (id.clone(), ui.clone(), say.clone(), code.clone());
-        again.connect_clicked(move |b| {
-            b.set_sensitive(false);
-            say(&w("working"));
-            let (b, ui, say, code) = (b.clone(), ui.clone(), say.clone(), code.clone());
-            run(json!({"fn": "brokerReconnect", "broker": id}), move |v| {
-                b.set_sensitive(true);
-                if let Some(e) = v["error"].as_str() {
-                    return say(e);
-                }
-                if let Some(u) = v["authorizeUrl"].as_str() {
-                    open_url(&ui, u);
-                }
-                if v["finish"] == "paste" {
-                    code.set_visible(true);
-                }
-                if v["finish"] == "auto" {
-                    tick_now();
-                }
-                say(v["prompt"].as_str().unwrap_or(""));
-            });
-        });
-    }
-    let oauth = matches!(r["flow"].as_str(), Some("oauth1" | "oauth2"));
-    {
-        let (id, ui, say, code, reload, values, connect2) = (id.clone(), ui.clone(), say.clone(), code.clone(), reload.clone(), values.clone(), connect.clone());
-        connect.connect_clicked(move |_| {
-            connect2.set_sensitive(false);
-            say(&w("working"));
-            let (id, ui, say, code, reload, connect2) = (id.clone(), ui.clone(), say.clone(), code.clone(), reload.clone(), connect2.clone());
-            let f = if oauth { "brokerBeginOAuth" } else { "brokerConnect" };
-            run(json!({"fn": f, "broker": id, "values": values()}), move |v| {
-                connect2.set_sensitive(true);
-                if let Some(e) = v["error"].as_str() {
-                    return say(e);
-                }
-                if oauth {
-                    if let Some(u) = v["authorizeUrl"].as_str() {
-                        open_url(&ui, u);
-                    }
-                    code.set_visible(true);
-                    return say(v["prompt"].as_str().unwrap_or(""));
-                }
-                saved(&id, &v, &say);
-                reload(&call(json!({"fn": "brokerList"})));
-            });
-        });
-    }
-    {
-        let (id, say, reload, code2, finish2) = (id.clone(), say.clone(), reload.clone(), code.clone(), finish.clone());
-        finish.connect_clicked(move |_| {
-            finish2.set_sensitive(false);
-            let (id, say, reload, finish2) = (id.clone(), say.clone(), reload.clone(), finish2.clone());
-            run(json!({"fn": "brokerFinishOAuth", "broker": id, "code": code2.text().to_string()}), move |v| {
-                finish2.set_sensitive(true);
-                if let Some(e) = v["error"].as_str() {
-                    return say(e);
-                }
-                saved(&id, &v, &say);
-                reload(&call(json!({"fn": "brokerList"})));
-            });
-        });
-    }
-    {
-        // The answer and the new status, without rebuilding the rows (the message stays).
-        let (id, say, weak) = (id.clone(), say.clone(), row.downgrade());
-        test.connect_clicked(move |_| {
-            say(&w("testing"));
-            let (say, weak) = (say.clone(), weak.clone());
-            run(json!({"fn": "brokerTest", "broker": id}), move |v| {
-                say(v["message"].as_str().or(v["error"].as_str()).unwrap_or(""));
-                if let Some(row) = weak.upgrade() {
-                    row.set_subtitle(v["status"]["label"].as_str().unwrap_or(""));
-                    for c in ["success", "dim-label", "error"] {
-                        row.remove_css_class(c);
-                    }
-                    row.add_css_class(status_class(v["status"]["state"].as_str().unwrap_or("")));
-                }
-            });
-        });
-    }
-    {
-        let (id, reload) = (id.clone(), reload.clone());
-        disconnect.connect_clicked(move |_| {
-            let v = call(json!({"fn": "brokerDisconnect", "broker": id}));
-            if v["deleteCredential"] == true {
-                let id = id.clone();
-                std::thread::spawn(move || store_delete(&id));
-            }
-            reload(&call(json!({"fn": "brokerList"})));
-        });
+        let (id, code) = (id.clone(), code.clone());
+        finish.connect_clicked(move |b| steps.run("finish", &id, json!({"code": code.text().to_string()}), b));
     }
     row.add_row(&code);
     row.add_row(&buttons);
@@ -659,26 +558,13 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     row
 }
 
-/// A new credential from the core: into the keyring (off the UI thread), and the message.
-fn saved(id: &str, v: &Value, say: &impl Fn(&str)) {
-    say(v["message"].as_str().unwrap_or(crate::w("connected")));
-    if let Some(c) = v["credential"].as_str() {
-        let (id, c) = (id.to_string(), c.to_string());
-        std::thread::spawn(move || {
-            if let Err(e) = store_set(&id, &c) {
-                eprintln!("chartizer: {e}");
-            }
-        });
-    }
-}
-
 /// The help popover: how to get API access, step by step.
 fn help_popover(r: &Value, ui: &Rc<Ui>) -> gtk::Popover {
     let text = |k: &str| r["texts"][k].as_str().unwrap_or("").to_string();
     let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_start(12).margin_end(12).margin_top(12).margin_bottom(12).width_request(340).build();
     b.append(&gtk::Label::builder().label(text("helpTitle")).xalign(0.0).css_classes(["heading"]).build());
-    for (k, s) in r["steps"].as_array().into_iter().flatten().enumerate() {
-        b.append(&gtk::Label::builder().label(format!("{}. {}", k + 1, s.as_str().unwrap_or(""))).wrap(true).max_width_chars(48).xalign(0.0).build());
+    for s in r["steps"].as_array().into_iter().flatten() {
+        b.append(&gtk::Label::builder().label(s.as_str().unwrap_or("")).wrap(true).max_width_chars(48).xalign(0.0).build());
     }
     let go = gtk::Button::builder().label(text("devPage")).build();
     {

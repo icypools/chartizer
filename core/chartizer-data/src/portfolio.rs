@@ -129,13 +129,6 @@ pub fn result(p: &SavedPortfolio) -> Option<PortfolioResult> {
     (*fp == p.fingerprint()).then(|| r.clone())
 }
 
-/// The latest daily series for the portfolio with this id in the book (the shells' panels and MCP; ids compared
-/// ignoring case, as Swift writes UUIDs in capitals).
-pub fn result_by_id(id: &str) -> Option<PortfolioResult> {
-    let p = book().lock().ok()?.values().find(|p| p.id.eq_ignore_ascii_case(id))?.clone();
-    result(&p)
-}
-
 /// The bars of "PF:NAME" (value) or "PFGEO:NAME" (geometric-mean index) at `interval`.
 pub fn bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>, DataError> {
     let p = portfolio(symbol).ok_or_else(|| DataError::BadResponse(format!("No portfolio called {}", chartizer_core::symbols::display(symbol))))?;

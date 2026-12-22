@@ -931,7 +931,6 @@ pub(super) fn entries() -> Vec<(&'static str, &'static str, String, bool)> {
 }
 
 fn setting_value(ctx: &Ctx, key: &str) -> Value {
-    use chartizer_data::broker;
     let s = ctx.s.as_deref();
     let p = s.map(|s| s.prefs.clone()).unwrap_or_default();
     let m = prefs_map(ctx);
@@ -946,10 +945,7 @@ fn setting_value(ctx: &Ctx, key: &str) -> Value {
         "right_margin" => json!(p.right_margin),
         "extended_price_line" => json!(p.ext_price_line),
         "event_bubbles" => json!(p.events),
-        "broker_order" => json!(broker::order().iter().map(|b| b.id()).collect::<Vec<_>>()),
-        "brokers_off" => json!(broker::off_now().iter().map(|b| b.id()).collect::<Vec<_>>()),
-        "broker_status" => Value::Object(broker::BrokerId::ALL.iter().map(|b| (b.id().to_string(), json!(broker::status(*b).label(now())))).collect()),
-        "fred_key_set" => json!(chartizer_data::fred::has_key()),
+        "broker_order" | "brokers_off" | "broker_status" | "fred_key_set" => data_value(key),
         "icloud_sync" => {
             let dir = ctx.state["localDir"].as_str().unwrap_or("");
             if dir.is_empty() {
@@ -1036,18 +1032,7 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             p["chart.rightMargin"] = json!(n as i64);
         }
         "broker_order" | "brokers_off" => {
-            use chartizer_data::broker;
-            let ids = broker_ids(&value_list(a))?;
-            if key == "broker_order" {
-                if ids.is_empty() {
-                    return Err("value: a list of brokers".into());
-                }
-                let mut o = ids.clone();
-                o.extend(broker::BrokerId::ALL.iter().filter(|b| !ids.contains(b)));
-                broker::set_order(o, broker::disabled());
-            } else {
-                broker::set_order(broker::order(), ids.into_iter().collect());
-            }
+            set_broker_setting(ctx, &key, a)?;
             save_broker_order(ctx);
             return Ok(settings_values(ctx, Some(sec)));
         }
@@ -1065,6 +1050,40 @@ fn settings(ctx: &mut Ctx, name: &str, a: &Args) -> R {
     ctx.prefs_changed();
     ctx.chart_changed();
     Ok(settings_values(ctx, Some(sec)))
+}
+
+/// "broker_order" and "brokers_off", in the core's hub.
+pub(super) fn set_broker_setting(ctx: &mut Ctx, key: &str, a: &Args) -> Result<(), String> {
+    use chartizer_data::broker;
+    let ids = broker_ids(&value_list(a))?;
+    if key == "broker_order" {
+        if ids.is_empty() {
+            return Err("value: a list of brokers".into());
+        }
+        // Missing ones go last, in the shipped order.
+        broker::set_order(ids, broker::disabled());
+    } else {
+        broker::set_order(broker::order(), ids.into_iter().collect());
+    }
+    hub_changed(ctx);
+    Ok(())
+}
+
+/// The brokers' state for the shell: the secrets to save, and the Mac's order and on / off (broker_call.rs `state`).
+fn hub_changed(ctx: &mut Ctx) {
+    ctx.changes.insert("hub".into(), Value::Object(crate::broker_call::state(&Value::Null)));
+}
+
+/// get_settings' values the core has itself.
+pub(super) fn data_value(key: &str) -> Value {
+    use chartizer_data::broker;
+    match key {
+        "broker_order" => json!(broker::order().iter().map(|b| b.id()).collect::<Vec<_>>()),
+        "brokers_off" => json!(broker::off_now().iter().map(|b| b.id()).collect::<Vec<_>>()),
+        "broker_status" => Value::Object(broker::BrokerId::ALL.iter().map(|b| (b.id().to_string(), json!(broker::status(*b).label(now())))).collect()),
+        "fred_key_set" => json!(chartizer_data::fred::has_key()),
+        _ => Value::Null,
+    }
 }
 
 /// The brokers' order and on / off into prefs.json ("data.sources", "data.sources.off").
@@ -1149,14 +1168,15 @@ fn brokers(ctx: &mut Ctx, name: &str, a: &Args) -> R {
             }
             broker::set_order(order, d);
             save_broker_order(ctx);
+            hub_changed(ctx);
             let off: Vec<&str> = broker::off_now().iter().map(|b| b.id()).collect();
             Ok(json!({"order": broker::order().iter().map(|b| b.id()).collect::<Vec<_>>(), "off": off}))
         }
         _ => {
             let b = BrokerId::from_id(&a.need("broker")?.to_lowercase().replace('*', "")).ok_or("Unknown broker")?;
-            let r = crate::broker_call::call(&json!({"fn": "brokerDisconnect", "broker": b.id()}));
+            let r = crate::broker_call::call(&json!({"fn": "brokerDo", "act": "disconnect", "broker": b.id()}));
             // The shell deletes the secure-store item (Keychain, libsecret, Credential Manager).
-            ctx.changes.insert("deleteCredential".into(), r["store"].clone());
+            ctx.changes.insert("hub".into(), r);
             Ok(json!({"broker": b.id(), "status": broker::status(b).label(now())}))
         }
     }

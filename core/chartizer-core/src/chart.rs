@@ -488,11 +488,6 @@ impl Chart {
         crate::panes::heights(h, &sizes)
     }
 
-    /// The default height for a new pane on a chart `h` tall.
-    pub fn default_pane_height(h: f64, panes: usize) -> f64 {
-        min2(min2(140.0, max2(70.0, h * 0.2)), h * 0.6 / panes.max(1) as f64)
-    }
-
     /// The time axis' height: taller with a second row of times in this device's zone.
     pub fn time_axis_height(&self) -> f64 {
         if self.second_zone.is_some() { TIME_AXIS_HEIGHT + 12.0 } else { TIME_AXIS_HEIGHT }

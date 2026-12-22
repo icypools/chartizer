@@ -121,11 +121,6 @@ pub fn pnl_labels(values: &[f64], step: f64) -> Vec<String> {
         .collect()
 }
 
-/// Axis labels of the payoff chart: "−1.2K", "350.00".
-pub fn compact_signed(v: f64) -> String {
-    format!("{}{}", if v < 0.0 { "−" } else { "" }, compact_money(v.abs()))
-}
-
 const DASH: &str = "–";
 
 fn price_text(v: Option<f64>) -> String {

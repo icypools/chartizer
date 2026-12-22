@@ -228,7 +228,6 @@ fn ported_commands() {
     assert!(chartizer_data::fred::has_key(), "still the person's key");
     let st = chartizer_ffi::fred_call::call("fredStatus", &json!({}));
     assert!(st["hasKey"] == true && !st.to_string().contains("fakefredkey"), "the shells' status never hands the key back: {st}");
-    assert_eq!(st["account"], "fred.key");
     chartizer_data::fred::set_key(None);
 
     // undo_edit / redo_edit walk the same history as ⌘Z, agents' changes included.

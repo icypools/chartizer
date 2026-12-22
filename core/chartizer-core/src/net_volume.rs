@@ -336,15 +336,6 @@ pub fn venue_plan(pairs: &[PairRef], base: &str, o: &NetVolumeOptions) -> (Vec<(
     (fetch, left_out)
 }
 
-/// A leg's own dollar volume per bucketed time.
-pub fn own_dollars(bars: &[Bar], interval: Interval, tz: Tz) -> Series {
-    let mut dv = Series::new();
-    for b in bars {
-        *dv.entry(bucket(b.time, interval, tz).to_bits()).or_insert(0.0) += dollars(b);
-    }
-    dv
-}
-
 /// The venues' bars (None: the fetch failed) summed per time with the wash-trade filter: the sum, the venues
 /// counted (any bars at all), and the bars dropped per venue. Two markets of one venue (USD and USDT, both named
 /// "Kraken") add up under that name; the venue's range at a time is its first market's (the filter's input).
@@ -393,45 +384,4 @@ pub struct LineSpec {
     pub color: String,
     pub histogram: bool,
     pub source: Source,
-}
-
-/// NetVolumeService.output's lines: net / gross as a histogram; by holding, a line per holding (none when the loaded
-/// data has none). Until the data is in (`holdings` None), the chart's own dollar volume.
-pub fn line_specs(opts: &NetVolumeOptions, color: &str, holdings: Option<&[String]>, loaded: bool, symbol: &str) -> Vec<LineSpec> {
-    use crate::theme::palette;
-    let spec = |name: String, color: &str, histogram: bool, source: Source| LineSpec { name, color: color.to_string(), histogram, source };
-    match opts.mode {
-        Mode::Net | Mode::Gross => {
-            let net = opts.mode == Mode::Net;
-            let source = if !loaded { Source::Own } else if net { Source::Net } else { Source::Gross };
-            vec![spec(if net { "Net $" } else { "Gross $" }.into(), color, true, source)]
-        }
-        Mode::Holdings => match holdings.filter(|_| loaded) {
-            Some(hs) => hs
-                .iter()
-                .enumerate()
-                .map(|(i, n)| spec(n.clone(), if i == 0 { color } else { palette::SERIES[i % palette::SERIES.len()] }, false, Source::Holding(i)))
-                .collect(),
-            None => vec![spec(crate::symbols::display(symbol), color, false, Source::OwnFirst)],
-        },
-    }
-}
-
-/// A line's values on the chart's bars: the series' value at each bar's bucketed time (NaN where it has none), or
-/// the chart's own dollar volume.
-pub fn line_values(bars: &[Bar], interval: Interval, tz: Tz, source: Source, series: Option<&Series>) -> Vec<f64> {
-    let own = || bars.iter().map(dollars);
-    let times = || bars.iter().map(|b| bucket(b.time, interval, tz).to_bits());
-    match (source, series) {
-        (Source::Own, _) => own().collect(),
-        (Source::OwnFirst, _) => {
-            let mut m = Series::new();
-            for (t, v) in times().zip(own()) {
-                m.entry(t).or_insert(v);
-            }
-            times().map(|t| m[&t]).collect()
-        }
-        (_, Some(s)) => times().map(|t| s.get(&t).copied().unwrap_or(f64::NAN)).collect(),
-        (_, None) => vec![f64::NAN; bars.len()],
-    }
 }

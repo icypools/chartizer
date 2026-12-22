@@ -806,7 +806,7 @@ fun ChartScreen(model: ChartModel, demo: Boolean, popup: String? = null, drawDem
             }
             FileNotices()
             // "Reconnect <broker>" when a broker has ended a sign-in (Sources.kt; the core decides when and which).
-            ReconnectBar(model, demo, Modifier.align(Alignment.TopCenter))
+            ReconnectBar(model, Modifier.align(Alignment.TopCenter))
         }
     }
     if (arrange) ArrangeAllSheet(model) { arrange = false }

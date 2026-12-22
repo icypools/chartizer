@@ -30,7 +30,7 @@ enum CoreControl {
         "describe_symbol", "list_contracts", "get_estimates", "get_events", "get_financials", "get_futures_curve", "get_greeks",
         "get_perp_stats", "list_crypto_feeds", "list_strategy_presets", "search",
         "list_screen_fields", "list_screens", "run_screen", "get_cache_status",
-        "list_index_feeds", "list_data_sources", "get_option_expiries", "get_option_chain",
+        "list_index_feeds", "list_data_sources", "set_data_sources", "disconnect_broker", "get_option_expiries", "get_option_chain",
         "get_bars", "get_quotes", "get_net_volume", "get_portfolio_series", "get_volume_profile",
     ]
 
@@ -132,6 +132,7 @@ enum CoreControl {
         if let t = changes["portfolios"] as? String, t != s.portfolios { s.portfolios = t }
         if let sym = changes["selectSymbol"] as? String, s.selectedSymbol != sym { s.selectedSymbol = sym }
         if let t = changes["prefsFile"] as? String { s.takePrefs(t) }
+        BrokerHub.shared.apply(changes)
         if let m = changes["macSettings"] as? [String: Any] { takeSettings(m, into: s) }
         if let t = changes["macThemes"] as? [String: Any] {
             if let c = decode(t["custom"], as: [CustomTheme].self) {
@@ -174,16 +175,14 @@ enum CoreControl {
     /// The settings get_settings lists and set_preferences answers, as the app reads them (control/mac_settings.rs).
     /// Of keys, sign-ins, the FRED key and the AI-control switch only whether they're set or on.
     @MainActor static func settings(_ s: Store) -> [String: Any] {
-        let hub: BrokerHub = BrokerHub.shared
-        let status: [String: String] = Dictionary(uniqueKeysWithValues: BrokerID.allCases.map { ($0.rawValue, hub.status($0).label) })
+        // The brokers and the FRED key are the core's own, once it has them.
+        BrokerHub.shared.prepare()
         let favorites: [String] = s.favoriteIntervals.map(\.rawValue)
         return ["flash_ticks": LocalPrefs.shared.bool("flashTicks"), "show_futures_names": s.showFuturesNames,
                 "mode": s.appearance.rawValue, "light_theme": s.lightTheme, "dark_theme": s.darkTheme,
                 "time_zone": s.chartTimeZone, "show_local_time": s.showLocalTime, "right_margin": s.rightMargin,
                 "extended_price_line": s.extPriceLine, "event_bubbles": s.showEvents,
-                "broker_order": hub.order.map(\.rawValue), "brokers_off": BrokerID.allCases.filter { !hub.isOn($0) }.map(\.rawValue).sorted(),
-                "broker_status": status,
-                "fred_key_set": FREDKey.isSet, "icloud_sync": CloudSync.shared.enabled,
+                "icloud_sync": CloudSync.shared.enabled,
                 "ai_control": ControlServer.shared.isRunning, "favorite_timeframes": favorites,
                 "extended_hours_color": s.extHoursColor, "extended_hours_opacity": s.extHoursOpacity,
                 "overnight_opacity": s.overnightOpacity]
@@ -209,8 +208,6 @@ enum CoreControl {
         if let v = m["right_margin"] as? Int { s.rightMargin = v }
         if let v = m["extended_price_line"] as? Bool { s.extPriceLine = v }
         if let v = m["event_bubbles"] as? Bool { s.showEvents = v }
-        if let v = m["broker_order"] as? [String] { BrokerHub.shared.order = v.compactMap(BrokerID.init(rawValue:)) }
-        if let v = m["brokers_off"] as? [String] { BrokerHub.shared.disabled = Set(v.compactMap(BrokerID.init(rawValue:))) }
         if let v = m["icloud_sync"] as? Bool { CloudSync.shared.setEnabled(v) }
     }
 
@@ -271,6 +268,8 @@ enum CoreControl {
         // What the router learnt (names, currencies, crypto sources, the brokers' state), noted as after a chart's fetch.
         if let n = (r["changes"] as? [String: Any])?["route"] as? [String: Any] { RustRoute.apply(n, brokers: true) }
         guard r["ok"] as? Bool == true else { throw ControlError(r["error"] as? String ?? W("failed")) }
-        return (r["result"] ?? NSNull(), r["changes"] as? [String: Any] ?? [:])
+        let changes = r["changes"] as? [String: Any] ?? [:]
+        BrokerHub.shared.apply(changes)
+        return (r["result"] ?? NSNull(), changes)
     }
 }

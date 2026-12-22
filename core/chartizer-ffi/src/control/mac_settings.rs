@@ -48,7 +48,7 @@ fn values(state: &Value, v: &Map<String, Value>, only: Option<&str>) -> Value {
         let mut d = Map::new();
         for (s, k, summary, settable) in &list {
             if *s == sec {
-                d.insert(k.to_string(), json!({"value": v.get(*k).cloned().unwrap_or(Value::Null), "summary": summary, "settable": settable}));
+                d.insert(k.to_string(), json!({"value": v.get(*k).cloned().unwrap_or_else(|| more::data_value(k)), "summary": summary, "settable": settable}));
             }
         }
         out.insert(sec.into(), json!({"title": title, "settings": d}));
@@ -135,21 +135,8 @@ fn exec(ctx: &mut Ctx, name: &str, a: &Args) -> R {
                     json!(n as i64)
                 }
                 "broker_order" | "brokers_off" => {
-                    use chartizer_data::broker::BrokerId;
-                    let ids = more::broker_ids(&more::value_list(a))?;
-                    if key == "broker_order" {
-                        if ids.is_empty() {
-                            return Err("value: a list of brokers".into());
-                        }
-                        let mut o: Vec<&str> = ids.iter().map(|b| b.id()).collect();
-                        o.extend(BrokerId::ALL.iter().filter(|b| !ids.contains(b)).map(|b| b.id()));
-                        json!(o)
-                    } else {
-                        let mut o: Vec<&str> = ids.iter().map(|b| b.id()).collect();
-                        o.sort();
-                        o.dedup();
-                        json!(o)
-                    }
+                    more::set_broker_setting(ctx, &key, a)?;
+                    return Ok(values(state, &v, Some(sec)));
                 }
                 _ => return Err(format!("{key} can only be changed by the person in Settings")),
             };
