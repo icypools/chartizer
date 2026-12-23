@@ -42,6 +42,21 @@ fn open_markets_keep_the_cadence() {
     assert_eq!(next_ask(Some(&Hours::default()), 100.0, false, FRONT), 105.0);
 }
 
+/// An app left open, or a computer that slept, still gets every day: daily charts are loaded again too, and any chart
+/// once after the session it was loaded in or before.
+#[test]
+fn charts_are_loaded_again() {
+    use chartizer_core::Interval::{D1, M5, W1};
+    note_hours("DUE", aapl());
+    let (pre, over) = (1796979600.0, 1797037200.0 + CLOSE_GRACE);
+    let due = |i, asked: f64, now: f64| pace::bars_due("DUE", i, now - asked, now);
+    let t = pre + 7200.0;
+    assert_eq!((due(M5, t - 20.0, t), due(D1, t - 20.0, t), due(W1, t - 1000.0, t)), (Some(40.0), Some(880.0), Some(0.0)));
+    // Asleep from before the session until after it; loaded in it; loaded after it.
+    assert_eq!((due(D1, pre - 9000.0, over + 60.0), due(M5, over - 300.0, over + 60.0)), (Some(0.0), Some(0.0)));
+    assert_eq!((due(D1, over + 60.0, over + 7200.0), due(D1, pre - 9000.0, pre - 60.0)), (None, None));
+}
+
 #[test]
 fn a_closed_market_waits_for_the_next_session() {
     let h = aapl();

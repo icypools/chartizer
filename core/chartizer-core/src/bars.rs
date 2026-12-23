@@ -4,8 +4,9 @@ use crate::model::Interval;
 use crate::ta::{max2, min2, max_of, min_of};
 use crate::Bar;
 use crate::timezones::at;
-use chrono::Datelike;
+use chrono::{Datelike, TimeZone};
 use chrono_tz::Tz;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Bars from a series of snapshots (a value at each time, no ranges): each sample becomes a bar that opens at the
 /// previous sample and closes at its own.
@@ -88,9 +89,7 @@ pub fn resample(bars: &[Bar], interval: Interval, tz: Tz) -> Vec<Bar> {
     }
     let key = |t: f64| -> i64 {
         if interval.weeks().is_some() {
-            let d = at(t, tz).date_naive();
-            let monday = d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64);
-            return crate::model::day_start(monday, &tz);
+            return week_start(t, tz);
         }
         if interval.days().is_some() {
             return start_of_day(t, tz) as i64;
@@ -125,6 +124,124 @@ pub fn resample(bars: &[Bar], interval: Interval, tz: Tz) -> Vec<Bar> {
     out
 }
 
+/// Midnight of the Monday of `t`'s week.
+pub fn week_start(t: f64, tz: Tz) -> i64 {
+    let d = at(t, tz).date_naive();
+    crate::model::day_start(d - chrono::Duration::days(d.weekday().num_days_from_monday() as i64), &tz)
+}
+
+/// The local clock of `tz` at `t`, in seconds: whole days of it are dates.
+fn local(t: f64, tz: Tz) -> f64 {
+    use chrono::Offset;
+    t + at(t, tz).offset().fix().local_minus_utc() as f64
+}
+
+/// The date (days since 1970) a daily bar stands for, whatever hour its source stamps it with; a futures day may be
+/// stamped the evening before.
+fn day_of(b: &Bar, tz: Tz) -> i64 {
+    ((local(b.time, tz) + 6.0 * 3600.0) / 86_400.0).floor() as i64
+}
+
+/// 0 is Monday.
+fn weekday(day: i64) -> i64 {
+    (day + 3).rem_euclid(7)
+}
+
+/// Whether a date (days since 1970) is a Saturday or a Sunday.
+pub fn is_weekend(day: i64) -> bool {
+    weekday(day) > 4
+}
+
+/// The weekdays `days` have bars on (Monday to Friday while there are too few to tell).
+fn trading_weekdays(days: &[i64]) -> HashSet<i64> {
+    days.iter().map(|d| weekday(*d)).chain((0..5).filter(|_| days.len() < 10)).collect()
+}
+
+/// `finer` bars grouped into days that start `turn` hours before midnight.
+fn into_days(finer: &[(f64, Bar)], turn: i64) -> BTreeMap<i64, Bar> {
+    let mut out: BTreeMap<i64, Bar> = Default::default();
+    for (local, b) in finer {
+        out.entry(((local + turn as f64 * 3600.0) / 86_400.0).floor() as i64)
+            .and_modify(|d| *d = Bar { high: max2(d.high, b.high), low: min2(d.low, b.low), close: b.close, volume: d.volume + b.volume, ..*d })
+            .or_insert(*b);
+    }
+    out
+}
+
+/// How many hours before midnight a source's day starts (0 for a stock exchange, 6 for US futures): the turn at which
+/// its own `finer` bars, grouped by day, give the highs and lows of the `days` it has, and no days it doesn't have.
+pub fn day_turn(days: &[Bar], finer: &[Bar], tz: Tz) -> i64 {
+    let known: HashMap<i64, &Bar> = days.iter().rev().take(40).map(|b| (day_of(b, tz), b)).collect();
+    let finer: Vec<(f64, Bar)> = finer.iter().map(|b| (local(b.time, tz), *b)).collect();
+    let same = |a: f64, b: f64| (a - b).abs() <= b.abs() * 1e-4;
+    let score = |turn: &i64| -> i64 {
+        // (The first group may lack its morning.)
+        let by_day = into_days(&finer, *turn);
+        by_day.iter().skip(1).map(|(d, b)| known.get(d).map_or(-1, |k| same(b.high, k.high) as i64 + same(b.low, k.low) as i64)).sum()
+    };
+    // (Of several that fit alike, the first.)
+    (0..24).rev().max_by_key(score).unwrap_or(0)
+}
+
+/// `days` with every day built in that they lack and their source's `finer` bars have: a day the source sends empty, or
+/// the one under way that it only adds once it is over. Only on weekdays the days themselves fall on, never before the
+/// second day of `finer` (the first may lack its morning), only beside a day both agree on (a future's finer bars are
+/// all of the new contract while its days before the roll are the old one's), and stamped at the days' own hour.
+pub fn complete_days(days: &[Bar], finer: &[Bar], tz: Tz) -> Vec<Bar> {
+    let Some(last) = days.last() else { return vec![] };
+    let have: BTreeMap<i64, &Bar> = days.iter().rev().take(400).map(|b| (day_of(b, tz), b)).collect();
+    let open = trading_weekdays(&have.keys().rev().take(40).copied().collect::<Vec<_>>());
+    let locals: Vec<(f64, Bar)> = finer.iter().map(|b| (local(b.time, tz), *b)).collect();
+    // From a day's start to its bar's time, by the clock.
+    let hour = local(last.time, tz) - day_of(last, tz) as f64 * 86_400.0;
+    let mut out = days.to_vec();
+    let built = into_days(&locals, day_turn(days, finer, tz));
+    let near = |a: f64, b: f64| (a - b).abs() <= b.abs() * 2e-3;
+    let agrees = |d: Option<(&i64, &Bar)>| d.is_some_and(|(d, b)| have.get(d).is_some_and(|k| near(b.high, k.high) || near(b.low, k.low) || near(b.close, k.close)));
+    for (day, b) in built.iter().skip(1).filter(|(d, _)| !have.contains_key(d) && open.contains(&weekday(**d))) {
+        let known = |d: &(&i64, &Bar)| have.contains_key(d.0);
+        if !agrees(built.range(..day).rev().find(known)) && !agrees(built.range(day + 1..).find(known)) {
+            continue;
+        }
+        let clock = chrono::DateTime::from_timestamp(day * 86_400 + hour as i64, 0).unwrap_or_default().naive_utc();
+        if let Some(t) = tz.from_local_datetime(&clock).earliest() {
+            out.push(Bar { time: t.timestamp() as f64, ..*b });
+        }
+    }
+    out.sort_by(|a, b| a.time.total_cmp(&b.time));
+    out
+}
+
+/// The weekdays from the first of the last `back` days to `until` (days since 1970, `until` not included) that `days`
+/// have no bar for, on the weekdays they otherwise fall on.
+pub fn missing_days(days: &[Bar], tz: Tz, back: i64, until: i64) -> Vec<i64> {
+    let have: Vec<i64> = days[days.len().saturating_sub(60)..].iter().map(|b| day_of(b, tz)).collect();
+    let open = trading_weekdays(&have);
+    let Some(first) = have.iter().min() else { return vec![] };
+    ((until - back).max(*first)..until).filter(|d| !have.contains(d) && open.contains(&weekday(*d))).collect()
+}
+
+/// Bars dated on a weekend put where they were traded: Saturday's are Friday's trades after its source's day ended,
+/// Sunday's come before Monday's.
+pub fn weekends_folded(days: &[Bar], tz: Tz) -> Vec<Bar> {
+    let mut out: Vec<Bar> = Vec::with_capacity(days.len());
+    let mut sunday: Option<Bar> = None;
+    let join = |a: &Bar, b: &Bar, time: f64| Bar { time, open: a.open, high: max2(a.high, b.high), low: min2(a.low, b.low), close: b.close, volume: a.volume + b.volume };
+    for b in days {
+        match (weekday(day_of(b, tz)), out.last_mut()) {
+            (5, Some(l)) => *l = join(l, b, l.time),
+            (6, _) => sunday = Some(*b),
+            _ => out.push(sunday.take().map_or(*b, |s| join(&s, b, b.time))),
+        }
+    }
+    out
+}
+
+/// The date (days since 1970) on the clock of `tz` at `t`.
+pub fn date_of(t: f64, tz: Tz) -> i64 {
+    (local(t, tz) / 86_400.0).floor() as i64
+}
+
 /// Every leaf series passes through here: times in order without duplicates (the latest copy kept), candles whose
 /// high and low contain open and close, optionally snapshot feeds turned into candles and stray zero-volume prints
 /// pulled back into line.
@@ -133,7 +250,7 @@ pub fn clean(input: &[Bar], despike: bool, snapshots: bool) -> Vec<Bar> {
         input.iter().filter(|x| x.open.is_finite() && x.high.is_finite() && x.low.is_finite() && x.close.is_finite()).copied().collect();
     if b.windows(2).any(|w| w[0].time >= w[1].time) {
         b.sort_by(|x, y| x.time.total_cmp(&y.time));
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let mut kept: Vec<Bar> = b.iter().rev().filter(|x| seen.insert(x.time.to_bits())).copied().collect();
         kept.reverse();
         b = kept;

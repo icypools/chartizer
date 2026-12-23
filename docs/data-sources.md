@@ -17,6 +17,23 @@ financial advice. Respect each source's terms of use.
 | Deribit | DVOL, BTC and ETH options |
 | Financial Modeling Prep, Parqet, CoinCap | ticker logos |
 
+## Every trading day has its candle
+
+Daily bars are the source's own. A day it leaves out is built from that day's real intraday trades, for daily, weekly,
+monthly and longer charts alike (they are all made from days), and the source's own bar takes its place once it has one:
+
+- **Yahoo** sometimes sends a day empty, the last one most often. The core looks for weekdays without a bar in the last
+  75 days that Yahoo's own list says were a session, and builds them from its half hours, closing at the official close
+  where Yahoo says it (days.rs). A broker's daily bars are completed the same way.
+- **CNBC** leaves the day under way out until it is over: it comes from the hourly bars. Its days start at another hour
+  than midnight (15:00 New York time for Treasuries), which is read off the days it has (`bars::day_turn`). Trades it dates
+  to a Saturday or Sunday are Friday's or Monday's.
+- Nothing is guessed: a day without trades, a holiday, or one where the intraday bars and the days beside it disagree (a
+  future in the week its contract rolls) stays out, and so does a mutual fund's (no intraday prices).
+
+Charts are loaded again while the market is open (intraday every minute, daily and longer every 15 minutes) and once more
+after the session they were loaded in or before has ended.
+
 ## Cache
 
 What was downloaded is kept in the app's cache folder (`~/Library/Caches/Chartizer` on the Mac), only what the app shows

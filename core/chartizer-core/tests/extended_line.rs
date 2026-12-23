@@ -242,7 +242,7 @@ fn the_newest_bar_follows_the_quote() {
     let mut s = session(Interval::H1);
     let last = *s.chart.bars.last().unwrap();
     let q = |p: f64| LiveQuote { price: p, time: Some(last.time + 60.0), ext: None, ext_time: None, session: None };
-    let r = Rules { extended: false, regular_rolls: true, untimed_is_now: true };
+    let r = Rules { extended: false, regular_rolls: true, untimed_is_now: true, turn: None };
     s.set_live_quote("AVGO", Some(q(360.0)));
     assert!(s.apply_live(last.time + 61.0, r, 500.0));
     let b = *s.chart.bars.last().unwrap();

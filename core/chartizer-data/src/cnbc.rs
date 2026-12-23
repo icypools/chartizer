@@ -3,12 +3,13 @@
 //! resolution.
 
 use crate::{memo::Memo, net, DataError, Quote};
-use chartizer_core::bars::resample;
+use chartizer_core::bars::{complete_days, day_turn, resample, weekends_folded};
+use chartizer_core::lock;
 use chartizer_core::ta::{max2, min2};
 use chartizer_core::{symbols, Bar, Interval};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// A bars answer's rows (`barData.priceBars`); each candle made to hold its open and close.
 pub fn parse_bars(v: &Value) -> Vec<Bar> {
@@ -22,7 +23,8 @@ pub fn parse_bars(v: &Value) -> Vec<Bar> {
         .collect()
 }
 
-/// A quote answer read for `pairs` (the app's symbol, CNBC's symbol): last and previous close ("4.895%").
+/// A quote answer read for `pairs` (the app's symbol, CNBC's symbol): last and previous close ("4.895%"), and when it
+/// traded.
 pub fn parse_quotes(v: &Value, pairs: &[(String, String)]) -> HashMap<String, Quote> {
     let mut out = HashMap::new();
     let fq = &v["FormattedQuoteResult"]["FormattedQuote"];
@@ -40,7 +42,7 @@ pub fn parse_quotes(v: &Value, pairs: &[(String, String)]) -> HashMap<String, Qu
     let mut by_sym: HashMap<String, Quote> = HashMap::new();
     for q in list {
         let (Some(s), Some(last)) = (q.get("symbol").and_then(|s| s.as_str()), pct(q.get("last"))) else { continue };
-        by_sym.insert(s.to_uppercase(), Quote { price: last, previous_close: pct(q.get("previous_day_closing")).unwrap_or(last), ..Default::default() });
+        by_sym.insert(s.to_uppercase(), Quote { price: last, previous_close: pct(q.get("previous_day_closing")).unwrap_or(last), time: q.get("last_time").and_then(|t| net::iso8601_ms(t.as_str()?)), ..Default::default() });
     }
     for (s, cs) in pairs {
         if let Some(q) = by_sym.get(&cs.to_uppercase()) {
@@ -69,68 +71,48 @@ fn load(sym: &str, tf: &str, start: f64) -> Result<Vec<Bar>, DataError> {
     Ok(b)
 }
 
-/// A bond yield's bars: intraday from 5-minute or hourly bars (about 3 months), daily and weekly since 1980. A cash
-/// index's (`symbols::cnbc_index`): the same, with its hourly bars on the hour and the day under way (which CNBC's daily
-/// bars leave out until it closes) made from its hourly bars.
+/// A yield's or a cash index's (`symbols::cnbc_index`) bars: intraday from 5-minute or hourly bars (about 3 months),
+/// longer ones from the daily bars since 1980, with the days CNBC leaves out of them (the one under way until it is
+/// over) made from its hourly bars.
 pub fn bars(symbol: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
-    let tz = chrono_tz::America::New_York;
-    if let Some(sym) = symbols::cnbc_index(symbol) {
-        // CNBC's hourly bars start at the requested start's minute: ask from a whole hour.
-        let start = ((net::now() - 95.0 * 86_400.0) / 3600.0).floor() * 3600.0;
-        if let Some(m) = interval.minutes() {
-            let tf = if m % 60 == 0 { "1H" } else { "5M" };
-            return Ok(resample(&fetch(sym, tf, start)?, interval, tz));
-        }
-        let days = fetch(sym, "1D", 315_532_800.0)?;
-        let hours = fetch(sym, "1H", start).unwrap_or_default();
-        let zone = chartizer_core::timezones::exchange_zone(symbol);
-        return Ok(resample(&with_day_under_way(&days, &hours, zone), interval, tz));
-    }
-    let Some(sym) = symbols::cnbc_symbol(symbol) else { return Ok(vec![]) };
+    let Some(sym) = cnbc_name(symbol) else { return Ok(vec![]) };
+    // From a whole hour: CNBC's bars start at the requested start's minute (asked at 10:02, the hourly bars came
+    // stamped 02:02, 04:02 …).
+    let start = ((net::now() - 95.0 * 86_400.0) / 3600.0).floor() * 3600.0;
     if let Some(m) = interval.minutes() {
-        let tf = if m % 60 == 0 { "1H" } else { "5M" };
-        // From a whole hour, as for the indices: CNBC's bars start at the requested start's minute (asked at 10:02,
-        // the hourly bars came stamped 02:02, 04:02 …).
-        let start = ((net::now() - 95.0 * 86_400.0) / 3600.0).floor() * 3600.0;
-        return Ok(resample(&fetch(&sym, tf, start)?, interval, tz));
+        return Ok(resample(&fetch(&sym, if m % 60 == 0 { "1H" } else { "5M" }, start)?, interval, NY));
     }
-    let tf = if interval.weeks().is_some() { "1W" } else { "1D" };
-    Ok(resample(&fetch(&sym, tf, 315_532_800.0)?, interval, tz))
+    let (days, hours) = std::thread::scope(|s| {
+        let hours = s.spawn(|| fetch(&sym, "1H", start).unwrap_or_default());
+        (fetch(&sym, "1D", 315_532_800.0), hours.join().unwrap_or_default())
+    });
+    let days = weekends_folded(&days?, NY);
+    if !hours.is_empty() {
+        lock(&TURNS).insert(symbol.to_uppercase(), day_turn(&days, &hours, NY));
+    }
+    Ok(resample(&complete_days(&days, &hours, NY), interval, NY))
 }
 
-/// CNBC's daily bars (stamped at midnight New York of the trading day) and, after the last of them, a bar for each
-/// later trading day (in the exchange's zone `zone`) from the hourly bars: the open of its first hour, the close of its
-/// last, the extremes between.
-pub fn with_day_under_way(days: &[Bar], hours: &[Bar], zone: chrono_tz::Tz) -> Vec<Bar> {
-    use chrono::TimeZone;
-    let ny = chrono_tz::America::New_York;
-    let date = |t: f64, z: chrono_tz::Tz| chartizer_core::timezones::at(t, z).date_naive();
-    let mut out = days.to_vec();
-    let last = days.last().map(|b| date(b.time, ny));
-    for h in hours {
-        let d = date(h.time, zone);
-        if last.is_some_and(|l| d <= l) {
-            continue;
-        }
-        let Some(t) = d.and_hms_opt(0, 0, 0).and_then(|m| ny.from_local_datetime(&m).earliest()).map(|m| m.timestamp() as f64) else { continue };
-        match out.last_mut() {
-            Some(b) if b.time == t => {
-                b.high = max2(b.high, h.high);
-                b.low = min2(b.low, h.low);
-                b.close = h.close;
-                b.volume += h.volume;
-            }
-            _ => out.push(Bar { time: t, ..*h }),
-        }
-    }
-    out
+/// CNBC dates its daily bars by New York's calendar, whatever the market.
+const NY: chrono_tz::Tz = chrono_tz::America::New_York;
+
+static TURNS: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(Default::default);
+
+/// How many hours before New York's midnight CNBC starts `symbol`'s day (9 for a US yield), once its daily bars have
+/// been loaded; None for another source's symbol.
+pub fn day_turn_of(symbol: &str) -> Option<i64> {
+    lock(&TURNS).get(&symbol.to_uppercase()).copied()
+}
+
+fn cnbc_name(symbol: &str) -> Option<String> {
+    symbols::cnbc_symbol(symbol).or_else(|| symbols::cnbc_index(symbol).map(String::from))
 }
 
 /// Quotes for the symbols CNBC carries, in one request.
 pub fn quotes(symbols_in: &[String]) -> HashMap<String, Quote> {
     let pairs: Vec<(String, String)> = symbols_in
         .iter()
-        .filter_map(|s| symbols::cnbc_symbol(s).or_else(|| symbols::cnbc_index(s).map(String::from)).map(|c| (s.clone(), c)))
+        .filter_map(|s| Some((s.clone(), cnbc_name(s)?)))
         .collect();
     if pairs.is_empty() {
         return HashMap::new();

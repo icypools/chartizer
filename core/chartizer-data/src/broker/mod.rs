@@ -797,14 +797,7 @@ pub fn bars(b: BrokerId, ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec
     }
 }
 
-/// Bars for the chart, as the Mac's adapters return them: resampled to the timeframe unless the broker's bar size is
-/// already it (each adapter's own test, kept as the Mac had it).
-pub fn chart_bars(b: BrokerId, ctx: &Ctx, sym: &str, interval: Interval) -> Result<Vec<Bar>, BrokerError> {
-    let bars = bars(b, ctx, sym, interval)?;
-    Ok(as_chart_bars(b, bars, interval))
-}
-
-/// A broker's bars resampled to the timeframe unless its bar size is already it.
+/// A broker's bars resampled to the timeframe unless its bar size is already it (each adapter's own test).
 pub fn as_chart_bars(b: BrokerId, bars: Vec<Bar>, interval: Interval) -> Vec<Bar> {
     let m = interval.minutes();
     let keep = match b {
@@ -1408,8 +1401,8 @@ pub fn route_bars(symbol: &str, interval: Interval) -> Option<Vec<Bar>> {
     let now = crate::now();
     for (b, ctx) in active(Capability::Bars) {
         let Some(bs) = broker_symbol(symbol, b, now) else { continue };
-        // As the Mac's adapters gave them: at the broker's own bar size where that is the timeframe, else resampled.
-        if let Some(v) = answered(b, &ctx, chart_bars(b, &ctx, &bs, interval), |v| !v.is_empty()) {
+        let bars = bars(b, &ctx, &bs, interval).map(|v| if interval.is_intraday() { v } else { crate::days::completed_for(symbol, v) });
+        if let Some(v) = answered(b, &ctx, bars.map(|v| as_chart_bars(b, v, interval)), |v| !v.is_empty()) {
             record(symbol, Capability::Bars, b.title());
             return Some(v);
         }

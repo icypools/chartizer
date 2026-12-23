@@ -26,7 +26,7 @@ fn requests_by_timeframe() {
     assert_eq!(yahoo_request(Interval::M1), ("7d", "1m"));
     assert_eq!(yahoo_request(Interval::M45), ("60d", "15m"));
     assert_eq!(yahoo_request(Interval::H4), ("60d", "30m"));
-    assert_eq!(yahoo_request(Interval::W2), ("max", "1wk"));
+    assert_eq!(yahoo_request(Interval::W2), ("max", "1d"));
     assert_eq!(yahoo_request(Interval::Mo3), ("max", "1d"));
 }
 

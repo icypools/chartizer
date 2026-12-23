@@ -18,6 +18,7 @@ pub mod cap;
 pub mod cnbc;
 pub mod crypto;
 pub mod day_list;
+pub mod days;
 pub mod dvol;
 pub mod extras;
 pub mod fred;
@@ -135,11 +136,9 @@ pub fn yahoo_request(interval: Interval) -> (&'static str, &'static str) {
             _ => ("60d", "30m"),
         };
     }
-    match interval {
-        Interval::W1 | Interval::W2 => ("max", "1wk"),
-        // Yahoo's monthly series is shorter than its daily one, so months are built from days.
-        _ => ("max", "1d"),
-    }
+    // Weeks and months are built from days: Yahoo's own leave out a day its daily series has empty, give the one under
+    // way a row beside its week's, and its months go back less far.
+    ("max", "1d")
 }
 
 /// The close of a result's last row when Yahoo left it empty: after hours and overnight it sends the day's (week's,
@@ -263,22 +262,44 @@ pub fn currency(symbol: &str) -> Option<String> {
     chartizer_core::names::currency(&u)
 }
 
-/// A symbol's Yahoo bars for a timeframe as Yahoo sent them (daily FX closes repaired), with the currency; not yet
-/// resampled or cleaned (the Mac and iPhone apps do that themselves).
-pub fn yahoo_raw(symbol: &str, interval: Interval, extended: bool) -> Result<(Vec<Bar>, Option<String>), DataError> {
+/// A symbol's Yahoo bars for a timeframe, not yet cleaned.
+pub(crate) fn yahoo_bars(symbol: &str, interval: Interval, extended: bool) -> Result<Vec<Bar>, DataError> {
     let (range, iv) = yahoo_request(interval);
-    let r = chart(symbol, range, iv, interval.is_intraday() && extended)?;
+    if iv == "1d" {
+        return yahoo_days(symbol, range, interval);
+    }
+    let r = chart(symbol, range, iv, extended)?;
     note_currency(symbol, &r["meta"]);
     let mut out = parse_yahoo_bars(&r);
     if iv == "30m" && interval.minutes().is_some_and(|m| m % 60 == 0) {
         out = with_older_hours(symbol, extended, out);
     }
-    if iv == "1d" && symbols::yahoo(symbol, now()).ends_with("=X") {
-        out = fix_fx_daily_closes(&out, num(&r["meta"]["regularMarketPrice"]));
-    }
-    Ok((out, r["meta"]["currency"].as_str().map(String::from)))
+    Ok(resample(&out, interval, chrono_tz::America::New_York))
 }
 
+/// Daily or longer bars from Yahoo's daily ones: FX closes repaired, the days it sends empty or not at all built from
+/// their half hours, dated on the exchange's own calendar.
+pub(crate) fn yahoo_days(symbol: &str, range: &str, interval: Interval) -> Result<Vec<Bar>, DataError> {
+    let r = chart(symbol, range, "1d", false)?;
+    let meta = &r["meta"];
+    note_currency(symbol, meta);
+    let mut out = parse_yahoo_bars(&r);
+    if symbols::yahoo(symbol, now()).ends_with("=X") {
+        out = fix_fx_daily_closes(&out, num(&meta["regularMarketPrice"]));
+    }
+    let tz = zone_of(meta);
+    let mut out = resample(&days::completed(symbol, out, meta, tz), interval, tz);
+    if interval.weeks().is_some() {
+        // As Yahoo stamps its own weeks: a week that starts with a holiday keeps its place, and so do drawings on it.
+        out.iter_mut().for_each(|b| b.time = chartizer_core::bars::week_start(b.time, tz) as f64);
+    }
+    Ok(out)
+}
+
+/// The zone of the exchange a chart answer is for.
+pub(crate) fn zone_of(meta: &Value) -> chrono_tz::Tz {
+    meta["exchangeTimezoneName"].as_str().and_then(|z| z.parse().ok()).unwrap_or(chrono_tz::America::New_York)
+}
 
 /// Yahoo's 60-minute bars (two years) in front of its 30-minute ones (60 days), for the hourly and longer sub-day
 /// timeframes: the recent bars are exact clock hours made from half hours; the older ones are Yahoo's own hours, which

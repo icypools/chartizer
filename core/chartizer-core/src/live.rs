@@ -5,7 +5,7 @@
 //! keeps tracking the newest price on every sub-day timeframe, after the close too (the extended-hours price, when
 //! the chart shows extended hours). A trade older than the newest bar changes nothing. Daily and longer bars take
 //! the regular price only and lock at the close (the extended-hours price is the dotted line, symbols::extended_price);
-//! a regular trade on a later day starts that day's bar.
+//! a regular trade on a later day (in a later week or month) starts that one's bar.
 //!
 //! The owner's cases (2026-12-16): the app opened after hours with yesterday's bars cached and the first quote drew a
 //! giant wick on the last candle; the 1h and 4h charts stayed at the 4 PM close while the 5m one moved.
@@ -41,6 +41,9 @@ pub struct Rules {
     /// A price without a trade time counts as traded now (a market that is open); else it only moves a bar still
     /// under way.
     pub untimed_is_now: bool,
+    /// The source dates its daily bars by New York's calendar, this many hours before its midnight (CNBC). None: by the
+    /// exchange's.
+    pub turn: Option<i64>,
 }
 
 /// The newest price of a quote for a sub-day chart, and when it traded: the extended-hours trade when the chart shows
@@ -74,27 +77,17 @@ pub fn step(last: &Bar, interval: Interval, tz: Tz, q: &LiveQuote, now: f64, vol
         if !(p.is_finite() && p > 0.0) {
             return Step::None;
         }
-        // Daily: a regular trade on a later day than the newest bar's starts that day's bar (stamped as the feed
-        // stamps its days: whole days after the newest). Longer bars, and prices without a time, move the newest.
-        if interval == Interval::D1 {
-            if let Some(t) = q.time.filter(|t| t.is_finite()) {
-                let bar_day = crate::expr::bucket(last.time, interval, tz);
-                // Around the clock (crypto, FX) the day turns at midnight; a futures day starts the evening before,
-                // which `bucket`'s six hours cover.
-                let day = if tz == Tz::UTC { (t / 86_400.0).floor() * 86_400.0 } else { crate::expr::bucket(t, interval, tz) };
-                if day < bar_day {
-                    return Step::None;
-                }
-                if day > bar_day {
-                    if !r.regular_rolls {
-                        return Step::None;
-                    }
-                    let days = ((day - bar_day) / 86_400.0).round().max(1.0);
-                    return Step::Add(Bar { time: last.time + days * 86_400.0, open: p, high: p, low: p, close: p, volume });
-                }
+        // A regular trade in a later period than the newest bar's starts that one's bar (stamped as the feed stamps
+        // its own: whole days after the newest). Prices without a time move the newest, as do all on a timeframe whose
+        // periods aren't the calendar's (2D, 2W).
+        let Some((bar, new)) = q.time.filter(|t| t.is_finite()).and_then(|t| periods(last.time, t, interval, tz, r.turn)) else { return moved(p) };
+        return match new.cmp(&bar) {
+            std::cmp::Ordering::Equal => moved(p),
+            std::cmp::Ordering::Greater if r.regular_rolls && !(r.turn.is_some() && crate::bars::is_weekend(new)) => {
+                Step::Add(Bar { time: last.time + (new - bar) as f64 * 86_400.0, open: p, high: p, low: p, close: p, volume })
             }
-        }
-        return moved(p);
+            _ => Step::None,
+        };
     };
     let (p, t, is_ext) = newest(q, r.extended);
     if !(p.is_finite() && p > 0.0) {
@@ -122,6 +115,33 @@ pub fn step(last: &Bar, interval: Interval, tz: Tz, q: &LiveQuote, now: f64, vol
     // A regular print after its session (the official close): the bar that just ended takes it; a later one waits
     // for the reload.
     if t < end + CLOSE_PRINT_SECS { moved(p) } else { Step::None }
+}
+
+/// The periods a daily or longer bar stamped `bar` and a regular trade at `t` belong to, each as a day (days since
+/// 1970): the day itself, a week's Monday, the first of the months. None: no calendar period.
+fn periods(bar: f64, t: f64, interval: Interval, tz: Tz, turn: Option<i64>) -> Option<(i64, i64)> {
+    use crate::bars::date_of;
+    use chrono::Datelike;
+    let (bar, day) = match turn {
+        Some(h) => (date_of(bar, chrono_tz::America::New_York), date_of(t + h as f64 * 3600.0, chrono_tz::America::New_York)),
+        // Around the clock (crypto, FX) the day turns at midnight; a futures day starts the evening before.
+        None => (date_of(bar + 6.0 * 3600.0, tz), date_of(if tz == Tz::UTC { t } else { t + 6.0 * 3600.0 }, tz)),
+    };
+    let start = |d: i64| -> Option<i64> {
+        if let Some(n) = interval.months() {
+            let date = chrono::DateTime::from_timestamp(d * 86_400, 0)?.date_naive();
+            let first = chrono::NaiveDate::from_ymd_opt(date.year(), (date.month() - 1) / n as u32 * n as u32 + 1, 1)?;
+            return Some(first.signed_duration_since(chrono::NaiveDate::default()).num_days());
+        }
+        match (interval.days(), interval.weeks()) {
+            (Some(1), _) => Some(d),
+            (_, Some(1)) => Some(d - (d + 3).rem_euclid(7)),
+            _ => None,
+        }
+    };
+    let (a, b) = (start(bar)?, start(day)?);
+    // (A new month's bar is stamped at its first trade's day.)
+    Some(if interval.months().is_some() && b > a { (bar, day) } else { (a, b) })
 }
 
 /// `step` applied to a chart's bars. Returns whether they changed.

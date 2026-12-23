@@ -351,7 +351,7 @@ pub(crate) fn encode_keeping(s: &str, keep: &[u8]) -> String {
 }
 
 /// ISO8601DateFormatter with `.withInternetDateTime` and `.withFractionalSeconds`: "2020-01-02T03:04:05.678Z" or with a
-/// "+01:00" offset; the fraction is required and cut to milliseconds; a day past the month's end or hour 24 roll over
+/// "+01:00" (or "+0100") offset; the fraction is required and cut to milliseconds; a day past the month's end or hour 24 roll over
 /// (as ICU's lenient calendar does). The seconds come out as Foundation computes them (milliseconds / 1000 made a time
 /// since 2001, then read back since 1970).
 pub fn iso8601_ms(s: &str) -> Option<f64> {
@@ -378,8 +378,8 @@ pub fn iso8601_ms(s: &str) -> Option<f64> {
     let ms: i64 = format!("{:0<3}", &frac[..frac.len().min(3)]).parse().ok()?;
     let offset = match &b[i..] {
         [b'Z'] => 0,
-        [sign @ (b'+' | b'-'), _, _, b':', _, _] => {
-            let (oh, om) = (digits(i + 1..i + 3)?, digits(i + 4..i + 6)?);
+        [sign @ (b'+' | b'-'), _, _, b':', _, _] | [sign @ (b'+' | b'-'), _, _, _, _] => {
+            let (oh, om) = (digits(i + 1..i + 3)?, digits(b.len() - 2..b.len())?);
             if oh > 23 || om > 59 {
                 return None;
             }

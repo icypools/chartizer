@@ -4,7 +4,7 @@
 //! What an answer says about names and currencies goes to chartizer_core::names.
 
 use chartizer_core::lock;
-use crate::{broker, cap, cnbc, crypto, dvol, fred, fresh, index, wti, yahoo_quote_meta, yahoo_raw, DataError, Quote};
+use crate::{broker, cap, cnbc, crypto, dvol, fred, fresh, index, wti, yahoo_bars, yahoo_quote_meta, DataError, Quote};
 use chartizer_core::bars::{clean, resample};
 use chartizer_core::{symbols, Bar, Interval};
 use std::collections::HashMap;
@@ -129,11 +129,11 @@ fn source_bars(symbol: &str, interval: Interval, r: Route) -> Result<Vec<Bar>, D
             return Ok(b);
         }
     }
-    let out = yahoo_raw(symbol, interval, r.extended)?.0;
+    let out = yahoo_bars(symbol, interval, r.extended)?;
     if r.brokers {
         broker::note_fallback(symbol, broker::Capability::Bars);
     }
-    Ok(if out.len() > 1 { resample(&out, interval, chrono_tz::America::New_York) } else { out })
+    Ok(out)
 }
 
 fn spawn_map<T: Send + 'static>(syms: Vec<String>, f: fn(&str) -> Option<T>) -> Vec<(String, T)> {

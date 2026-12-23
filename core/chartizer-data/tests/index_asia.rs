@@ -3,6 +3,7 @@
 //! streamed trade by trade, and the KOSPI 200 cash index from CNBC (recorded answers).
 
 mod common;
+use chartizer_core::bars::complete_days;
 use chartizer_core::crypto::{Directory, Pair, Venue};
 use chartizer_data::{cnbc, hyperliquid as hl, index, source};
 use common::{fixture, json};
@@ -95,7 +96,8 @@ fn kospi200_cash_from_cnbc() {
     // The day under way (Seoul's 16 December), which CNBC's daily bars leave out until the close, from its hourly bars.
     let h = cnbc::parse_bars(&json("cnbc", "ks200-1h.json"));
     assert!(h.iter().all(|b| b.time % 3600.0 == 0.0), "on the hour");
-    let d = cnbc::with_day_under_way(&b, &h, chrono_tz::Asia::Seoul);
+    let ny = chrono_tz::America::New_York;
+    let d = complete_days(&b, &h, ny);
     assert_eq!(&d[..30], &b[..], "the daily bars as CNBC gives them");
     assert_eq!(d.len(), 31);
     let today = d[30];
@@ -104,7 +106,7 @@ fn kospi200_cash_from_cnbc() {
     assert_eq!((today.open, today.close), (seoul16[0].open, seoul16.last().unwrap().close));
     assert_eq!(today.high, seoul16.iter().map(|x| x.high).fold(f64::MIN, f64::max));
     assert_eq!(today.low, seoul16.iter().map(|x| x.low).fold(f64::MAX, f64::min));
-    assert_eq!(cnbc::with_day_under_way(&b, &h[..h.len() - seoul16.len()], chrono_tz::Asia::Seoul), b, "nothing after the last day");
+    assert_eq!(complete_days(&b, &h[..h.len() - seoul16.len()], ny), b, "nothing after the last day");
 }
 
 /// The NKD future is live through a connected broker that carries it, as ES and NQ are (else Yahoo, 10 min late).

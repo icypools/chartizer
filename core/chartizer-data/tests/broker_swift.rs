@@ -176,7 +176,10 @@ fn run(c: &Value, tokens: &Arc<Tokens>) -> Value {
             let syms: Vec<String> = a["symbols"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
             broker::quotes(b, &ctx, &syms).map(|q| enc_quotes(&q))
         }
-        "bars" => broker::chart_bars(b, &ctx, &s("symbol"), Interval::from_name(&s("interval")).unwrap()).map(|x| enc_bars(&x)),
+        "bars" => {
+            let i = Interval::from_name(&s("interval")).unwrap();
+            broker::bars(b, &ctx, &s("symbol"), i).map(|x| enc_bars(&broker::as_chart_bars(b, x, i)))
+        }
         "chain" => broker::option_chain(b, &ctx, &s("underlying"), &s("chartSymbol"), a["expiry"].as_f64(), a["rate"].as_f64().unwrap())
             .map(|x| enc_chain(&x)),
         _ => broker::search(b, &ctx, &s("query")).map(|x| enc_hits(&x)),

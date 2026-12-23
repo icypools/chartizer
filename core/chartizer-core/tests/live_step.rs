@@ -16,8 +16,10 @@ fn bar(t: f64, c: f64) -> Bar {
     Bar { time: t, open: c, high: c + 1.0, low: c - 1.0, close: c, volume: 10.0 }
 }
 
-const STOCK: Rules = Rules { extended: true, regular_rolls: false, untimed_is_now: false };
-const OPEN: Rules = Rules { extended: true, regular_rolls: true, untimed_is_now: true };
+const STOCK: Rules = Rules { extended: true, regular_rolls: false, untimed_is_now: false, turn: None };
+/// CNBC's yields: always trading, their day dated nine hours ahead of New York's.
+const YIELD: Rules = Rules { extended: false, regular_rolls: true, untimed_is_now: true, turn: Some(9) };
+const OPEN: Rules = Rules { extended: true, regular_rolls: true, untimed_is_now: true, turn: None };
 
 fn post(price: f64, ext: f64, at: f64) -> LiveQuote {
     LiveQuote { price, time: Some(ny(16, 0) + 1.0), ext: Some(ext), ext_time: Some(at), session: Some("post".into()) }
@@ -87,6 +89,39 @@ fn daily_bars_lock_at_the_close_and_roll_on_a_new_day() {
     assert_eq!(s, Step::Add(Bar { time: day.time + 86_400.0, open: 101.0, high: 101.0, low: 101.0, close: 101.0, volume: 0.0 }));
     let week = step(&day, Interval::W1, NY, &next, ny(9, 31) + 86_400.0, 0.0, OPEN);
     assert_eq!(week, Step::Move(Bar { close: 101.0, ..day }));
+}
+
+/// A chart left open over a weekend or a month's end: Monday's trades start the new week's bar, a new month's its own,
+/// however the feed stamps them (a week by its first day here), and an older trade changes neither.
+#[test]
+fn a_new_week_and_month_start_their_own_bars() {
+    let on = |day: f64| LiveQuote { price: 101.0, time: Some(ny(9, 31) + day * 86_400.0), ..Default::default() };
+    let go = |b: &Bar, i: Interval, day: f64| step(b, i, NY, &on(day), ny(9, 31) + day * 86_400.0, 0.0, OPEN);
+    let new = |time: f64| Step::Add(Bar { time, open: 101.0, high: 101.0, low: 101.0, close: 101.0, volume: 0.0 });
+    // Tuesday, December 15: the week's bar stands on Monday, December 14; the next begins on the 21st.
+    let week = bar(ny(0, 0) - 86_400.0, 100.0);
+    assert_eq!(go(&week, Interval::W1, 3.0), Step::Move(Bar { close: 101.0, ..week }));
+    assert_eq!(go(&week, Interval::W1, 6.0), new(week.time + 7.0 * 86_400.0));
+    assert_eq!(go(&week, Interval::W1, -5.0), Step::None);
+    // December's bar; January 4 is 20 days on (its first trade that a chart saw).
+    let month = bar(ny(9, 30) - 14.0 * 86_400.0, 100.0);
+    assert_eq!(go(&month, Interval::Mo1, 16.0), Step::Move(Bar { close: 101.0, ..month }));
+    assert_eq!(go(&month, Interval::Mo1, 20.0), new(month.time + 34.0 * 86_400.0));
+    // Two weeks a bar: no calendar period, the newest moves.
+    assert_eq!(go(&week, Interval::W2, 6.0), Step::Move(Bar { close: 101.0, ..week }));
+}
+
+/// CNBC's day turns at 15:00 New York time: from then on a yield's trades are the next day's, Friday's stay Friday's.
+#[test]
+fn a_yield_rolls_when_its_source_does() {
+    let day = |d: i64| bar(ny(0, 0) + d as f64 * 86_400.0, 5.0);
+    let at = |d: i64, h: u32| {
+        let t = ny(h, 5) + d as f64 * 86_400.0;
+        step(&day(d), Interval::D1, NY, &LiveQuote { price: 5.5, time: Some(t), ..Default::default() }, t, 0.0, YIELD)
+    };
+    assert_eq!(at(0, 14), Step::Move(Bar { close: 5.5, ..day(0) }));
+    assert_eq!(at(0, 15), Step::Add(Bar { time: day(1).time, open: 5.5, high: 5.5, low: 5.5, close: 5.5, volume: 0.0 }));
+    assert_eq!(at(3, 16), Step::None, "Friday, December 18, after its day ended");
 }
 
 #[test]

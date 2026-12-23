@@ -169,12 +169,22 @@ fn retry_after(symbol: &str, interval: chartizer_core::Interval) -> Option<f64> 
     lock(&FAILURES).get(&(symbol.to_string(), interval)).map(|e| retry_wait(e.count))
 }
 
-/// Seconds until a chart's bars are loaded again, `age` seconds after its last load: an intraday one's after a minute,
-/// so new candles, volumes and corrections come in, and any after a failed load (`retry_after`); 0 when due. None: a
-/// daily or longer chart, or a closed market.
+/// Seconds until a chart's bars are loaded again, `age` seconds after its last load: an intraday one's after a minute, a
+/// daily or longer one's after a quarter of an hour (so an app left open has every day, with the source's own open, high
+/// and low), so new candles, volumes and corrections come in; once more when the session it was loaded in or before is
+/// over (a computer that slept through it, the official close); any after a failed load (`retry_after`). 0 when due.
+/// None: a closed market.
 pub fn bars_due(symbol: &str, interval: chartizer_core::Interval, age: f64, now: f64) -> Option<f64> {
-    let every = retry_after(symbol, interval).or((interval.is_intraday() && is_open(symbol, now)).then_some(60.0))?;
+    let every = retry_after(symbol, interval)
+        .or(is_open(symbol, now).then_some(if interval.is_intraday() { 60.0 } else { 900.0 }))
+        .or(ended_since(symbol, now - age, now).then_some(0.0))?;
     Some((every - age).max(0.0))
+}
+
+/// Whether a session of the symbol's ended after `from`, by its noted periods.
+fn ended_since(symbol: &str, from: f64, now: f64) -> bool {
+    let t = lock(&TABLE);
+    leaves(symbol).iter().filter_map(|s| t.get(s)?.hours.as_ref()).any(|h| h.periods.iter().any(|(_, b)| (from..now).contains(&(b + CLOSE_GRACE))))
 }
 
 /// Whether bars loaded `age` seconds ago can't have changed since, so a chart shows them again without asking: every
@@ -204,10 +214,12 @@ pub fn live_rules(symbol: &str, price_time: Option<f64>, extended: bool, now: f6
     let known: Vec<Hours> = leaves.iter().filter_map(|s| hours(s).filter(|h| !h.periods.is_empty())).collect();
     let all_known = known.len() == leaves.len();
     let at = price_time.unwrap_or(now);
+    let turn = leaves.first().and_then(|s| crate::cnbc::day_turn_of(s));
     chartizer_core::live::Rules {
         extended,
         regular_rolls: !all_known || known.iter().any(|h| if h.regular.is_empty() { h.open_at(at) } else { h.in_regular(at) }),
         untimed_is_now: !all_known || known.iter().any(|h| h.periods.iter().any(|(a, b)| now >= *a && now < *b)),
+        turn,
     }
 }
 

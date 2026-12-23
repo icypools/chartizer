@@ -114,7 +114,7 @@ fn list_rows(symbols_in: &[String]) -> Result<Vec<Row>, DataError> {
 }
 
 /// The technical numbers of one symbol on a timeframe's bars: a year of days, three months of hours, five years of
-/// weeks; for quarters and years, every month Yahoo has, grouped by calendar quarter or year (New York). A long
+/// weeks; for quarters and years, every month Yahoo has, grouped by calendar quarter or year. A long
 /// average needs that many bars: on yearly bars few stocks have a 50-year one and none a 200-year one, and a stock
 /// without the number doesn't pass a filter on it.
 fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
@@ -123,21 +123,24 @@ fn metrics_for(symbol: &str, timeframe: &'static str) -> Option<Metrics> {
 }
 
 fn load_metrics(symbol: &str, timeframe: &str) -> Result<Metrics, DataError> {
-    let (range, interval) = match timeframe {
-        "1h" => ("3mo", "60m"),
-        "1w" => ("5y", "1wk"),
-        "1q" | "1y" => ("max", "1mo"),
-        _ => ("1y", "1d"),
+    let (range, size, interval) = match timeframe {
+        "1h" => ("3mo", "60m", None),
+        "1w" => ("5y", "1wk", Some(Interval::W1)),
+        "1q" => ("max", "1mo", Some(Interval::Mo3)),
+        "1y" => ("max", "1mo", Some(Interval::Mo12)),
+        _ => ("1y", "1d", None),
     };
-    let r = crate::chart(symbol, range, interval, false)?;
-    let mut bars = crate::parse_yahoo_bars(&r);
-    if let Some(iv) = match timeframe {
-        "1q" => Some(Interval::Mo3),
-        "1y" => Some(Interval::Mo12),
-        _ => None,
-    } {
-        bars = resample(&bars, iv, chrono_tz::America::New_York);
-    }
+    let bars = if size == "1d" {
+        crate::yahoo_days(symbol, range, Interval::D1)?
+    } else {
+        // (Yahoo gives the day under way a row of its own beside its week's and month's: grouped, they are one.)
+        let r = crate::chart(symbol, range, size, false)?;
+        let bars = crate::parse_yahoo_bars(&r);
+        match interval {
+            Some(i) => resample(&bars, i, crate::zone_of(&r["meta"])),
+            None => bars,
+        }
+    };
     let m = bar_metrics(&bars, timeframe);
     (!m.is_empty()).then_some(m).ok_or_else(|| DataError::BadResponse(format!("No data for {symbol}")))
 }
