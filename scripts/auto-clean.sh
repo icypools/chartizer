@@ -3,7 +3,7 @@
 # the Mac and in the Linux VM; the Windows VM runs scripts/auto-clean.ps1), or by hand: scripts/auto-clean.sh [--dry-run]
 #
 # For each Chartizer checkout on this machine (the git worktrees of this repository; in the Linux VM, every folder in
-# $HOME holding a copy of the repository):
+# $HOME holding a copy of the repository; on the Mac also clones and target folders in Claude's scratch folders):
 #   - untouched for CHARTIZER_STALE_DAYS (default 3): all its build output goes (./clean.sh all)
 #   - otherwise, once core/target passes CHARTIZER_TARGET_CAP_GB (default 4): the debug builds go (core/target/debug,
 #     core/target/<triple>/debug, apps/linux/target/debug); release builds stay, so installs stay quick
@@ -38,6 +38,8 @@ done
 checkouts() {
   if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
     git -C "$REPO" worktree list --porcelain | sed -n 's/^worktree //p'
+    # Clones a Claude thread made in its scratch folder. Only their build output goes, never their sources.
+    for d in /private/tmp/claude-"$(id -u)"/s/*/scratchpad/*/; do [[ -f "$d/core/Cargo.toml" && -x "$d/clean.sh" ]] && echo "${d%/}"; done
   else
     for d in "$HOME"/*/; do [[ -f "$d/core/Cargo.toml" && -x "$d/clean.sh" ]] && echo "${d%/}"; done
   fi
@@ -62,6 +64,16 @@ while IFS= read -r co; do
       remove core/target/debug core/target/*/debug apps/linux/target/debug && clean_report "$co")
   fi
 done < <(checkouts)
+
+# Cargo target folders a thread put in its scratch folder with CARGO_TARGET_DIR (cargo marks them with CACHEDIR.TAG).
+for t in /private/tmp/claude-"$(id -u)"/s/*/scratchpad/*/CACHEDIR.TAG; do
+  [[ -f $t ]] || continue
+  t=${t%/CACHEDIR.TAG}
+  if [[ -z "$(find "$t" -maxdepth 2 -mtime -"$STALE_DAYS" -print -quit 2>/dev/null)" ]]; then log "removing $t"; run rm -rf "$t"
+  elif (( $(du -sk "$t" 2>/dev/null | awk '{print $1}') > CAP_KB )); then
+    for d in "$t"/debug "$t"/*/debug; do [[ -d $d ]] && { log "removing $d"; run rm -rf "$d"; }; done
+  fi
+done
 
 if [[ $(uname) == Darwin ]]; then
   DD=~/Library/Developer/Xcode/DerivedData

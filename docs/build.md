@@ -28,7 +28,13 @@ hours) and `scripts/auto-clean.ps1` (the Windows VM, daily) clear a checkout's b
 build, its debug builds once `core/target` passes 4 GB, and on the Mac stale DerivedData, test simulators, unused
 simulator runtimes, old Homebrew downloads and the stopped emulator's snapshots. The VMs TRIM their disks, so their
 disk files on the Mac shrink too. A Mac or Linux run that meets a build waits up to 90 minutes for a gap. `--dry-run` shows what a run would remove. Set it up with
-`scripts/auto-clean-install.sh mac|linux|windows|all` (`remove` takes the Mac's job away).
+`scripts/auto-clean-install.sh mac|linux|windows|all` (`remove` takes the Mac's jobs away). Claude's scratch clones and
+target folders under `/private/tmp` are covered too.
+
+The same install sets up `scripts/idle-vms.sh`, which shuts down a test VM nobody has used for an hour: each one holds
+6 GB or more of the Mac's 16. It looks at the VM's CPU use, SSH connections and running builds, checks and apps
+first; `touch ~/.config/chartizer-vms/keep-running` keeps the VMs up. Run one VM at a time, and not beside the iOS
+Simulator. An idle Gradle daemon ends after 10 minutes (`apps/android/gradle.properties`).
 
 ## Mac and iPhone
 

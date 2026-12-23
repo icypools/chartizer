@@ -8,7 +8,7 @@ evidence back to `validate-out/`. Both VMs are ARM64: the x86_64 builds and the 
 
 | VM (UTM name) | System | SSH host | Account |
 |---|---|---|---|
-| Chartizer Linux (Ubuntu 24.04) | Ubuntu 24.04 LTS arm64 (as CI's ubuntu-24.04), GNOME, 4 cores, 6 GB, 40 GB disk | `chartizer-linux` | `dev`, signs in by itself |
+| Chartizer Linux (Ubuntu 24.04) | Ubuntu 24.04 LTS arm64 (as CI's ubuntu-24.04), GNOME, 4 cores, 4 GB, 40 GB disk | `chartizer-linux` | `dev`, signs in by itself |
 | Chartizer Windows (11 ARM) | Windows 11 Pro ARM64, not activated (no license: a watermark, nothing else), 4 cores, 6 GB, 64 GB disk | `chartizer-win` | `dev` (administrator), signs in by itself |
 
 The SSH hosts are entries in `~/.ssh/config` on the Mac (the VMs' `.local` names over mDNS, key `~/.ssh/chartizer_vm`);
