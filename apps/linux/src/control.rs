@@ -585,13 +585,7 @@ fn shell(front: &Shared, front_ui: &Rc<Ui>, name: &str, args: &Value) -> Value {
                 "settings" => {
                     return shell(state, ui, "open_settings", &json!({}));
                 }
-                "search" => {
-                    crate::toolbar::search(ui, None);
-                    if let Some(q) = args["query"].as_str() {
-                        ui.search.set_text(q);
-                        ui.search.set_position(-1);
-                    }
-                }
+                "search" => crate::toolbar::search(ui, args["query"].as_str()),
                 "none" => {
                     // Every panel dialog over this window (financials, curve, options, portfolios, screener) and Settings.
                     // A closing dialog stays the visible one until its animation ends: stop at one already closed.

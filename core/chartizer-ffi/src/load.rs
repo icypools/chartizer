@@ -172,7 +172,7 @@ pub fn answer(v: &Value, route: Route, tz: chrono_tz::Tz) -> Value {
         o["compares"] = l.compares.iter().map(|(s, b)| (s.clone(), b.as_deref().map(|b| crate::swift_call::enc_bars(b)).unwrap_or(Value::Null))).collect();
     }
     if let Some(e) = &l.events {
-        o["events"] = e.iter().map(crate::swift_data::event_json).collect();
+        o["events"] = e.iter().map(|e| e.to_json()).collect();
         o["nextEarnings"] = json!(l.next_earnings);
     }
     o
@@ -414,6 +414,22 @@ mod tests {
         // The same chart again (Reload) keeps its bars while it loads.
         let again = plan(&mut c, &json!({"demo": true}));
         assert_eq!((again["new"].as_bool(), c.chart.bars.len(), c.loading), (Some(false), 600, false));
+    }
+
+    /// The Mac and iPhone hand the answer's events back to their chart's session as they came.
+    #[test]
+    fn an_answers_events_reach_the_mirrored_chart() {
+        let mut demo = Session::new(false);
+        let p = plan(&mut demo, &json!({"symbol": "AAPL", "interval": "D", "demo": true}));
+        go(&mut demo, &p);
+        assert!(!demo.events.is_empty());
+        let (tx, rx) = channel();
+        tx.send(Loaded { events: Some(demo.events.clone()), ..Loaded::new("AAPL", Interval::D1, false) }).unwrap();
+        drop(tx);
+        let a = answer(&json!({"more": hold(&COMING, rx)}), Route { extended: false, brokers: false }, chrono_tz::Tz::UTC);
+        let mut c = Session::new(false);
+        c.mirror(&json!({"symbol": "AAPL", "interval": "D", "events": a["events"]}));
+        assert_eq!(c.events, demo.events);
     }
 
     #[test]

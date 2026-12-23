@@ -96,15 +96,8 @@ impl Session {
             self.chart.style = crate::theme::ChartStyle::from_value(&v["style"]);
         }
         if let Some(a) = v["events"].as_array() {
-            use crate::events::{ChartEvent, EventKind};
             self.events_symbol = self.symbol.clone();
-            self.events = a
-                .iter()
-                .filter_map(|e| {
-                    let kind = if e[0].as_str()? == "dividend" { EventKind::Dividend } else { EventKind::Earnings };
-                    Some(ChartEvent { time: e[1].as_f64()?, kind, value: e[2].as_f64(), estimate: e[3].as_f64() })
-                })
-                .collect();
+            self.events = a.iter().filter_map(crate::events::ChartEvent::from_json).collect();
         }
         if let Some(b) = v["locked"].as_bool() {
             self.locked = b;

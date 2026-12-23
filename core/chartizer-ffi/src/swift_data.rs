@@ -91,11 +91,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
     })
 }
 
-pub(crate) fn event_json(e: &chartizer_core::events::ChartEvent) -> Value {
-    let kind = if e.kind == chartizer_core::events::EventKind::Dividend { "dividend" } else { "earnings" };
-    json!([kind, hex(e.time), e.value.map(hex), e.estimate.map(hex)])
-}
-
 // MARK: - URLSession as the transport
 
 /// Swift's request handler: given a slot and the request (`{"method","url","headers":{…},"body"?: base64,"timeout"}`),
