@@ -203,6 +203,7 @@ fn take(window: &str, name: &str, r: &mut Value) {
     if ch["panel"].is_string() || ch["options"] == true {
         left.insert("panel".into(), json!("options"));
         left.insert("open".into(), json!(ch["panel"] == "options"));
+        w::tell(|n| _ = n.pages.insert(format!("options/{window}")));
     }
     if ch["files"].is_array() || ch["sync"].is_object() {
         w::streams();

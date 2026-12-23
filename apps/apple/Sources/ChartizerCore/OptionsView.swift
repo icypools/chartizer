@@ -1,21 +1,27 @@
 import SwiftUI
 
 // The Options window: the chain (calls | strike | puts) and the strategy builder with its payoff chart. Click a bid to
-// sell, an ask to buy. All of it is drawn from the core's answers (`OptionsDesk`).
+// sell, an ask to buy. Its state and its rules are the core's (options_desk.rs).
+
+/// The window's words and its Strategies menu, which never change.
+enum OptionWords {
+    private static let table = FinPage(RustCore.answer("optionsWords", ["phone": Platform.isPhone]))
+    static func w(_ k: String) -> String { table.page("words").string(k) ?? k }
+    static var presets: [FinPage] { table.list("presets") }
+}
 
 struct OptionsView: View {
-    @Environment(Store.self) private var store
     @Environment(\.colorScheme) private var scheme
     let symbol: String
+    @StateVar private var o = Desk("optionsDo", "options", files: ["prefs", "strategies"], key: "table", body: "chain")
     @StateVar private var dragWidth: Double?
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// Debug: CHARTIZER_OPTIONS_PAGE=strategy opens the phone's strategy page.
-    @StateVar private var page = ProcessInfo.processInfo.environment["CHARTIZER_OPTIONS_PAGE"] == "strategy" ? 1 : 0
+    @StateVar private var page = Platform.debug("OPTIONS_PAGE") == "strategy" ? 1 : 0
     #endif
 
     var body: some View {
-        let o = store.options
         VStack(spacing: 0) {
             header(o)
             Divider()
@@ -41,23 +47,24 @@ struct OptionsView: View {
                 }
             }
             #else
+            let width = dragWidth ?? Core.shared.pref("options.strategyWidth") as? Double ?? 0
             HStack(spacing: 0) {
                 OptionChainView(o: o).frame(minWidth: 420, maxWidth: .infinity)
-                StrategyDivider(width: Binding(get: { dragWidth ?? o.strategyWidth }, set: { dragWidth = $0 }), limits: o.page.dict("settings"),
-                                onEnd: { if let w = dragWidth { LocalPrefs.shared.set(w, forKey: "options.strategyWidth"); o.strategyWidth = w; dragWidth = nil } })
-                StrategyBuilderView(o: o).frame(width: dragWidth ?? o.strategyWidth)
+                StrategyDivider(width: Binding(get: { width }, set: { dragWidth = $0 }), limits: o.page.page("settings"),
+                                onEnd: { if let w = dragWidth { Core.shared.setPrefs(["options.strategyWidth": w]); dragWidth = nil } })
+                StrategyBuilderView(o: o).frame(width: width)
             }
             #endif
         }
         #if os(macOS)
         .frame(minWidth: 1100, idealWidth: 1340, maxWidth: .infinity, minHeight: 720, idealHeight: 820, maxHeight: .infinity)
         #endif
-        .onChange(of: symbol, initial: true) { _, s in o.open(s) }
-        .onChange(of: scheme, initial: true) { _, s in o.act("", ["dark": s == .dark]) }
-        .onDisappear { o.close() }
+        .opens(o) { ["symbol": symbol, "phone": Platform.isPhone, "dark": scheme == .dark] }
+        .onChange(of: symbol) { _, s in o.act("symbol", ["symbol": s]) }
+        .onChange(of: scheme) { _, s in o.act("", ["dark": s == .dark]) }
     }
 
-    private func header(_ o: OptionsDesk) -> some View {
+    private func header(_ o: Desk) -> some View {
         HStack(spacing: 12) {
             PanelCloseButton()
             PanelSymbolSwitcher(symbol: symbol) {
@@ -77,14 +84,14 @@ struct OptionsView: View {
 // MARK: - Chain
 
 private struct OptionChainView: View {
-    let o: OptionsDesk
+    let o: Desk
     @StateVar private var showColumns = false
 
     var body: some View {
         VStack(spacing: 0) {
             expiries
             Divider()
-            if let c = o.chain {
+            if let c = o.table {
                 table(c)
             } else {
                 VStack(spacing: 8) {
@@ -115,7 +122,7 @@ private struct OptionChainView: View {
     }
 
     private var expiryStrip: some View {
-        let list = o.chain?.list("expiries") ?? []
+        let list = o.table?.list("expiries") ?? []
         return ScrollViewReader { strip in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
@@ -153,11 +160,11 @@ private struct OptionChainView: View {
     }
 
     private func toggle(_ word: String, _ op: String, _ key: String) -> some View {
-        Toggle(OptionWords.w(word), isOn: Binding(get: { o.page.dict("settings").bool(key) }, set: { o.act(op, ["on": $0]) }))
+        Toggle(OptionWords.w(word), isOn: Binding(get: { o.page.page("settings").bool(key) }, set: { o.act(op, ["on": $0]) }))
     }
 
     @ViewBuilder private var chainSwitches: some View {
-        let s = o.page.dict("settings")
+        let s = o.page.page("settings")
         Stepper(s.string("strikesText") ?? "", onIncrement: s.bool("canMore") ? { o.act("strikes", ["d": 1]) } : nil,
                 onDecrement: s.bool("canFewer") ? { o.act("strikes", ["d": -1]) } : nil)
             .font(.caption).fixedSize().disabled(s.bool("allStrikes")).opacity(s.bool("allStrikes") ? 0.5 : 1)
@@ -174,7 +181,7 @@ private struct OptionChainView: View {
     private var columnsPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(OptionWords.w("columnsTitle")).font(.headline)
-            ForEach(o.page.dict("settings").list("columns"), id: \.key) { c in
+            ForEach(o.page.page("settings").list("columns"), id: \.key) { c in
                 Toggle(c.string("title") ?? "", isOn: Binding(get: { c.bool("on") }, set: { o.act("column", ["key": c.key, "on": $0]) }))
                     .checkboxStyle().disabled(!c.bool("enabled"))
             }
@@ -253,7 +260,7 @@ private struct OptionChainView: View {
 
     /// A side of a row (empty where the contract isn't listed): in the money tinted, one of the strategy's legs marked.
     private func cells(_ row: FinPage, _ side: String, _ cols: [Column], _ tint: Color, _ accent: Color) -> some View {
-        let q = row.dict(side)
+        let q = row.page(side)
         let texts = q.strings("text"), colors = q.v["color"] as? [Any] ?? [], hints = q.v["hint"] as? [Any] ?? []
         return HStack(spacing: 0) {
             ForEach(cols) { c in
@@ -278,7 +285,6 @@ private struct OptionChainView: View {
 }
 
 private extension FinPage {
-    func dict(_ k: String) -> FinPage { FinPage(v[k] as? [String: Any] ?? [:]) }
     var time: Double { double("t") ?? 0 }
     var key: String { string("key") ?? "" }
 }
@@ -286,14 +292,14 @@ private extension FinPage {
 // MARK: - Strategy builder
 
 private struct StrategyBuilderView: View {
-    let o: OptionsDesk
+    let o: Desk
     @StateVar private var saving = false
     @StateVar private var saveName = ""
     /// Why the last save didn't.
     @StateVar private var failed: String?
 
     var body: some View {
-        let s = o.page.dict("strategy"), legs = s.list("legs")
+        let s = o.page.page("strategy"), legs = s.list("legs")
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -316,8 +322,8 @@ private struct StrategyBuilderView: View {
                         if saved.isEmpty { Text(OptionWords.w("noSaved")) }
                         ForEach(saved, id: \.id) { st in
                             Menu(st.string("label") ?? "") {
-                                Button(OptionWords.w("load")) { o.actOnSaved("load", ["id": st.id]) }
-                                Button(OptionWords.w("delete"), role: .destructive) { o.actOnSaved("delete", ["id": st.id]) }
+                                Button(OptionWords.w("load")) { o.act("load", ["id": st.id]) }
+                                Button(OptionWords.w("delete"), role: .destructive) { o.act("delete", ["id": st.id]) }
                             }
                         }
                     }
@@ -352,7 +358,7 @@ private struct StrategyBuilderView: View {
         }
         .alert(OptionWords.w("saveTitle"), isPresented: $saving) {
             TextField(OptionWords.w("saveName"), text: $saveName)
-            Button(OptionWords.w("saveOk")) { o.actOnSaved("save", ["name": saveName]); failed = o.page.string("failed") }
+            Button(OptionWords.w("saveOk")) { o.act("save", ["name": saveName]); failed = o.page.string("failed") }
             Button(OptionWords.w("cancel"), role: .cancel) {}
         } message: { Text(OptionWords.w("saveNote")) }
     }
@@ -497,7 +503,7 @@ private extension FinPage {
 /// The payoff chart the core draws. Its gestures go to the core as they come, as the main chart's do: scroll or pinch
 /// zooms, a drag pans or stretches an axis, a double-click fits it again.
 private struct PayoffChart: View {
-    let o: OptionsDesk
+    let o: Desk
     @StateVar private var dragging = false
     @StateVar private var wheel = Wheel()
     /// The scroll monitor and where the pointer is.
@@ -532,7 +538,7 @@ private struct PayoffChart: View {
                 w.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
                     guard let x = w.x, e.window?.identifier?.rawValue != "chartizer.settings" else { return e }
                     MainActor.assumeIsolated {
-                        o.act("payoffWheel", ["x": x, "dx": e.scrollingDeltaX, "dy": e.scrollingDeltaY, "precise": e.hasPreciseScrollingDeltas])
+                        _ = o.act("payoffWheel", ["x": x, "dx": e.scrollingDeltaX, "dy": e.scrollingDeltaY, "precise": e.hasPreciseScrollingDeltas])
                     }
                     return nil
                 }

@@ -147,16 +147,10 @@ fn core_commands_through_bridge() {
     ]);
     app.join().unwrap();
     let tools = out[0]["result"]["tools"].as_array().unwrap();
-    let swift: Vec<Value> = serde_json::from_str(include_str!("../../chartizer-ffi/tests/fixtures/swift-tools.json")).unwrap();
-    for t in &swift {
-        assert!(tools.iter().any(|x| x["name"] == t["name"]), "{} not served", t["name"]);
-    }
-    for n in ["undo_edit", "redo_edit", "set_visual_order", "new_window", "get_settings", "apply_preset"] {
-        let ours = tools.iter().find(|x| x["name"] == n).unwrap();
-        let sw = swift.iter().find(|x| x["name"] == n).unwrap();
-        assert_eq!(ours["description"], sw["description"], "{n}");
-        assert_eq!(ours["inputSchema"]["properties"], sw["inputSchema"]["properties"], "{n}");
-        assert_eq!(ours["annotations"]["readOnlyHint"], json!(sw["mutates"] != true), "{n}");
+    for ours in chartizer_ffi::control::tools().as_array().unwrap() {
+        let t = tools.iter().find(|t| t["name"] == ours["name"]).unwrap_or_else(|| panic!("{} not served", ours["name"]));
+        assert_eq!((&t["description"], &t["inputSchema"]["properties"]), (&ours["description"], &ours["inputSchema"]["properties"]), "{}", ours["name"]);
+        assert_eq!(t["annotations"]["readOnlyHint"], json!(ours["mutates"] != true), "{}", ours["name"]);
     }
     let text = |i: usize| out[i]["result"]["content"][0]["text"].as_str().unwrap().to_string();
     assert!(text(1).contains("\"price\""), "{}", text(1));

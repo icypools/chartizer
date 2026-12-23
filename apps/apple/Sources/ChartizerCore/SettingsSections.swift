@@ -78,7 +78,7 @@ struct SettingsSectionContent: View {
                 Toggle(CoreSettings.ai("on"), isOn: $aiControl)
                     .onChange(of: aiControl) { _, v in
                         guard v != ControlServer.shared.isRunning else { return }
-                        LocalPrefs.shared.set(v, forKey: "aiControl"); ControlServer.shared.setEnabled(v)
+                        Core.shared.setPrefs(["aiControl": v]); ControlServer.shared.setEnabled(v)
                     }
                     .onAppear { aiControl = ControlServer.shared.isRunning }
             } footer: {
@@ -93,37 +93,32 @@ struct SettingsSectionContent: View {
 
 /// Settings' text from the core (settings_ui.rs): the sections, the General / Appearance / Chart rows, the reset question.
 enum CoreSettings {
-    static var platform: String { Platform.isMac ? "mac" : "ios" }
-    static var ui: [String: Any] { ui(prefs: [:]) }
-    static func ui(prefs: [String: Any]) -> [String: Any] {
-        RustCore.call("settingsUi", ["platform": platform, "prefs": prefs]) ?? [:]
-    }
+    static var ui: [String: Any] { RustCore.answer("settingsUi", ["platform": Platform.name]) }
     /// The words of the Data Sources, Sync and AI Control pages, which don't change while the app runs.
-    private static let words: [String: [String: String]] = ["data", "sync", "ai"].reduce(into: [:]) { $0[$1] = ui[$1] as? [String: String] }
-    static func data(_ key: String) -> String { words["data"]?[key] ?? key }
-    static func sync(_ key: String) -> String { words["sync"]?[key] ?? key }
-    static func ai(_ key: String) -> String { words["ai"]?[key] ?? key }
-    static var reset: [String: Any] { ui["reset"] as? [String: Any] ?? [:] }
+    private static let words = ui.filter { ["data", "sync", "ai"].contains($0.key) }
+    static func data(_ key: String) -> String { words.object("data").text(key) }
+    static func sync(_ key: String) -> String { words.object("sync").text(key) }
+    static func ai(_ key: String) -> String { words.object("ai").text(key) }
+    static var reset: [String: Any] { ui.object("reset") }
 }
 
 /// One of the core's pages, its rows bound to their prefs keys.
 struct CoreSettingsPage: View {
-    @Environment(Store.self) private var store
     let section: SettingsSection
 
     var body: some View {
-        // The theme rows list the person's own themes too; the values change elsewhere as well.
-        let _ = (CustomThemes.shared.text, store.prefsVersion, store.showLocalTime, store.rightMargin)
-        let prefs = store.chartAnswer(["cmd": "prefs"])
-        let page = (CoreSettings.ui(prefs: prefs)["pages"] as? [String: Any])?[section.rawValue] as? [String: Any] ?? [:]
+        // (The theme rows list the person's own themes too.)
+        let _ = (Core.shared.turn("themes"), Core.shared.turn("prefs"))
+        let page = CoreSettings.ui.object("pages").object(section.rawValue), rows = page.list("rows")
+        let values = RustCore.answer("prefsValues", ["keys": rows.map(\.key)])
         Section {
-            ForEach(Array(page.list("rows").enumerated()), id: \.offset) { _, r in row(r, prefs[r.text("key")]) }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in row(r, values[r.key]) }
         } footer: {
             if let f = page["footer"] as? String { Text(f) }
         }
     }
 
-    private func save(_ key: String, _ value: Any) { store.edit(["cmd": "applyPrefs", "prefs": [key: value]]) }
+    private func save(_ key: String, _ value: Any) { Core.shared.setPrefs([key: value]) }
 
     /// The label, with its help under it on the iPhone (no pointer to hover) and as a tooltip on the Mac.
     @ViewBuilder private func label(_ r: [String: Any], _ text: String? = nil) -> some View {
@@ -151,7 +146,7 @@ struct CoreSettingsPage: View {
         case "stepper":
             let n = value as? Int ?? 0
             Stepper(value: Binding(get: { n }, set: { save(key, $0) }), in: (r["min"] as? Int ?? 0)...(r["max"] as? Int ?? 0)) {
-                label(r, RustCore.call("stepperText", ["row": r, "value": n])?.text("text"))
+                label(r, RustCore.answer("stepperText", ["row": r, "value": n]).text("text"))
             }
             .help(help)
         case "timeZone":

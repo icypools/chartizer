@@ -1,5 +1,4 @@
-//! The commands on settings, data sources, options, screens, files and the edit history. The `swift_parity` test
-//! compares the registry with core/chartizer-ffi/tests/fixtures/swift-tools.json (recorded by ControlToolsTests).
+//! The commands on settings, data sources, options, screens, files and the edit history.
 //!
 //! What they keep beside the chart:
 //! - prefs.json (`state.prefsFile`, else `<localDir>/prefs.json`, else memory): the visual order (`chart.layers`),

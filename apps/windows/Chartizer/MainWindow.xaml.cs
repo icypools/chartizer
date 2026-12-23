@@ -43,6 +43,9 @@ public sealed class Row : INotifyPropertyChanged
         set { if (subtitle == value) return; subtitle = value; Changed(nameof(Subtitle)); Changed(nameof(SubtitleVisibility)); }
     }
     public Visibility SubtitleVisibility => subtitle.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    private string? tip;
+    /// <summary>The name in full with its exchange, when the core knows it.</summary>
+    public string? Tip { get => tip; set { if (tip == value) return; tip = value; Changed(nameof(Tip)); } }
     private UIElement? logo;
     /// <summary>The ticker's logo; on a section header, its collapse chevron.</summary>
     public UIElement? Logo { get => logo; set { logo = value; Changed(nameof(Logo)); } }

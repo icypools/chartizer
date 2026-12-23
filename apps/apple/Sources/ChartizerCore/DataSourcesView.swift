@@ -3,8 +3,6 @@ import SwiftUI
 /// Settings → Data Sources: brokerage accounts in order, each with its own sign-in. Form sections, shared by the
 /// Mac and the iPhone, drawn from the core's list (broker_call.rs).
 struct DataSourcesSettings: View {
-    @Environment(Store.self) private var store
-    @StateVar private var version = 0
     @StateVar private var open: String?
 
     /// The core's rows, a new section at each one with a heading.
@@ -16,8 +14,8 @@ struct DataSourcesSettings: View {
     }
 
     var body: some View {
-        let _ = version
-        let list = BrokerHub.shared.ask("brokerList")
+        let _ = Core.shared.turn("sources")
+        let list = RustCore.answer("brokerList")
         let all = sections(list)
         ForEach(Array(all.enumerated()), id: \.element.heading) { i, s in
             Section {
@@ -30,7 +28,7 @@ struct DataSourcesSettings: View {
                     Text(s.heading)
                     Spacer()
                     if i == 0 {
-                        Button(CoreSettings.data("resetOrder")) { store.noteUserChange(); BrokerHub.shared.ask("brokerResetOrder") }
+                        Button(CoreSettings.data("resetOrder")) { sources("brokerResetOrder") }
                             .buttonStyle(.borderless).font(.caption).textCase(nil)
                     }
                 }
@@ -38,16 +36,17 @@ struct DataSourcesSettings: View {
                 if i == all.count - 1 { Text(CoreSettings.data("footer")) }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in version += 1 }
     }
 }
 
-private extension Dictionary where Key == String, Value == Any {
-    func on(_ k: String) -> Bool { self[k] as? Bool == true }
+/// A change of the sources, shown at once.
+@MainActor @discardableResult private func sources(_ fn: String, _ args: [String: Any] = [:]) -> [String: Any] {
+    let r = RustCore.answer(fn, args)
+    Core.shared.changed(["sources"])
+    return r
 }
 
 private struct BrokerRow: View {
-    @Environment(Store.self) private var store
     let row: [String: Any]
     let issues: String
     @Binding var expanded: Bool
@@ -68,7 +67,7 @@ private struct BrokerRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 // Off and disabled until the broker is connected (the gear's Connect or Sign in switches it on).
-                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in store.noteUserChange(); refused = BrokerHub.shared.ask("brokerSetEnabled", ["broker": row.id, "enabled": on])["problem"] as? String })).labelsHidden()
+                Toggle("", isOn: Binding(get: { row.on("enabled") }, set: { on in refused = sources("brokerSetEnabled", ["broker": row.id, "enabled": on])["problem"] as? String })).labelsHidden()
                     .disabled(!row.on("switchable"))
                     .tip(words(row.on("switchable") ? "use" : "connectFirst"))
                 VStack(alignment: .leading, spacing: 1) {
@@ -114,7 +113,7 @@ private struct BrokerRow: View {
     }
 
     private func arrow(_ icon: String, _ word: String, _ delta: Int, _ enabled: Bool) -> some View {
-        Button { store.noteUserChange(); BrokerHub.shared.ask("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
+        Button { sources("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
             .disabled(!enabled).tip(CoreSettings.data(word)).accessibilityLabel(CoreSettings.data(word))
     }
 
@@ -181,10 +180,11 @@ private struct BrokerRow: View {
 /// Settings → Data Sources → FRED: the optional API key (Keychain only; the field never shows a saved key).
 struct FREDKeySettings: View {
     @StateVar private var draft = ""
-    @StateVar private var status = BrokerHub.shared.ask("fredStatus")
+    @StateVar private var status = RustCore.answer("fredStatus")
     @Environment(\.openURL) private var openURL
 
-    private func set(_ key: String) { status = BrokerHub.shared.ask("fredSetKey", ["key": key]); draft = "" }
+    /// (FRED is asked whether it takes the key.)
+    private func set(_ key: String) { draft = ""; Task { status = await RustCore.later("fredSetKey", ["key": key]) } }
 
     var body: some View {
         Section {

@@ -1,11 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings, Sync (Mac and iPhone): the switch, what to sync with, the status, and export / import to a file.
+/// Settings, Sync (Mac and iPhone): the switch, what to sync with, the status, and export / import to a file. What it says
+/// is the core's (sync_call.rs `syncStatus`).
 struct SyncSettingsSection: View {
-    @StateVar private var on = CloudSync.shared.enabled
-    @StateVar private var status = ""
-    @StateVar private var place = ""
     @StateVar private var exporting = false
     @StateVar private var importing = false
     /// What the file window is open for: SwiftUI shows only one importer and one exporter a page.
@@ -15,102 +13,98 @@ struct SyncSettingsSection: View {
     /// What came of the last export or import.
     @StateVar private var result: (text: String, failed: Bool)?
 
+    private func set(_ what: [String: Any]) {
+        RustCore.answer("syncSet", what)
+        Core.shared.changed(["sync"])
+    }
+    private func pick(_ u: URL) { if let n = SharedPlace.name(u) { set(["folder": n]) } }
+    private func export(_ to: Ask) {
+        exportDoc = SettingsDocument(RustCore.answer("syncExport").text("text"))
+        ask = to; exporting = true
+    }
+
     var body: some View {
-        Toggle(CoreSettings.sync("on"), isOn: $on)
-            .onChange(of: on) { _, v in
-                CloudSync.shared.setEnabled(v)
-                refresh()
-            }
+        let _ = Core.shared.turn("sync")
+        let s = RustCore.answer("syncStatus")
+        Toggle(CoreSettings.sync("on"), isOn: Binding(get: { s.on("enabled") }, set: { set(["enabled": $0]) }))
             .help(CoreSettings.sync("footer"))
-        if on { placeRow }
-        if on {
+        if s.on("enabled") {
+            placeRow(s)
             HStack {
-                Text(status).font(.caption).foregroundStyle(.secondary)
+                let at = (s["lastSync"] as? Double).map { Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) } ?? ""
+                Text(s.text("text").replacingOccurrences(of: "{time}", with: at)).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(CoreSettings.sync("now")) { Task { await CloudSync.shared.syncNow(); refresh() } }.disabled(CloudSync.shared.folder == nil)
+                Button(CoreSettings.sync("now")) { Task { await RustCore.later("syncNow"); Core.shared.changed(["sync"]) } }.disabled(!s.on("canSync"))
             }
         }
         HStack {
-            Button(CoreSettings.sync("export")) {
-                do { exportDoc = SettingsDocument(data: try CloudSync.shared.exportBundle()); ask = .settings; exporting = true }
-                catch { result = (CoreSettings.sync("exportFailed"), true) }
-            }
+            Button(CoreSettings.sync("export")) { export(.settings) }
             Button(CoreSettings.sync("import")) { ask = .settings; importing = true }
         }
-        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: ask == .syncFile ? CloudSync.bundle : CoreSettings.sync("fileName")) { r in
+        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: ask == .syncFile ? s.text("bundle") : CoreSettings.sync("fileName")) { r in
             switch r {
-            case .success(let u):
-                if ask == .syncFile { CloudSync.shared.setPlace(u); refresh() } else { result = (CoreSettings.sync("exported"), false) }
+            case .success(let u): if ask == .syncFile { pick(u) } else { result = (CoreSettings.sync("exported"), false) }
             case .failure: result = (CoreSettings.sync("exportFailed"), true)
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [ask == .folder ? .folder : .json]) { r in
             guard case .success(let u) = r else { return }
-            guard ask == .settings else { CloudSync.shared.setPlace(u); refresh(); return }
+            guard ask == .settings else { return pick(u) }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
             guard let d = try? Data(contentsOf: u) else { result = (CoreSettings.sync("importFailed"), true); return }
-            do { result = (try CloudSync.shared.importBundle(d).text, false) }
-            catch { result = (error.localizedDescription, true) }
+            let r = RustCore.answer("syncImport", ["text": String(decoding: d, as: UTF8.self)])
+            result = (r["error"] as? String ?? r.text("text"), r["error"] != nil)
         }
         if let result { Text(result.text).font(.caption).foregroundStyle(result.failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)) }
         Text(CoreSettings.sync("fileFooter")).font(.caption).foregroundStyle(.secondary)
-        .onAppear(perform: refresh)
-        .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(3)); refresh() } }
     }
 
     /// "Folder: …" with the menu that chooses it: on the Mac the cloud services' folders and any other, on the iPhone a
     /// folder, the one file, or a new one.
-    private var placeRow: some View {
+    private func placeRow(_ s: [String: Any]) -> some View {
         LabeledContent(CoreSettings.sync("folder")) {
             HStack {
-                Text(place).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(CloudSync.shared.folder?.path ?? "")
+                #if os(macOS)
+                Text(s.text("folderText")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(s.text("folder"))
+                #else
+                // (What was picked is a bookmark there: the system knows its name.)
+                Text((s["folder"] as? String).flatMap(SharedPlace.url)?.lastPathComponent ?? s.text("folderText")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                #endif
                 Menu(CoreSettings.sync("choose")) {
                     #if os(macOS)
-                    ForEach(CloudSync.places(), id: \.url) { p in
-                        Button(p.title) { if p.pick { choose(at: p.url) } else { CloudSync.shared.setPlace(p.url); refresh() } }
+                    ForEach(RustCore.answer("syncPlaces", ["platform": Platform.name, "home": NSHomeDirectory()]).list("places"), id: \.path) { p in
+                        Button(p.text("title")) { if p.on("pick") { choose(at: p.path) } else { set(["folder": p.path]) } }
                     }
                     Divider()
                     Button(CoreSettings.sync("otherFolder")) { choose(at: nil) }
                     #else
                     Button(CoreSettings.sync("chooseFolder")) { ask = .folder; importing = true }
                     Button(CoreSettings.sync("chooseFile")) { ask = .syncFile; importing = true }
-                    Button(CoreSettings.sync("newFile")) { exportDoc = (try? CloudSync.shared.exportBundle()).map(SettingsDocument.init(data:)); ask = .syncFile; exporting = true }
+                    Button(CoreSettings.sync("newFile")) { export(.syncFile) }
                     #endif
                 }
-                .fixedSize().disabled(CloudSync.isSet).help(CloudSync.isSet ? CoreSettings.sync("envFolder") : "")
+                .fixedSize().disabled(s.on("envFolder")).help(s.on("envFolder") ? CoreSettings.sync("envFolder") : "")
             }
         }
     }
 
     #if os(macOS)
-    private func choose(at start: URL?) {
+    private func choose(at start: String?) {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
-        p.message = CoreSettings.sync("pickTitle"); p.directoryURL = start
-        guard p.runModal() == .OK, let u = p.url else { return }
-        CloudSync.shared.setPlace(u); refresh()
+        p.message = CoreSettings.sync("pickTitle"); p.directoryURL = start.map { URL(fileURLWithPath: $0) }
+        if p.runModal() == .OK, let u = p.url { pick(u) }
     }
     #endif
-
-    private func refresh() {
-        let s = CloudSync.shared
-        place = s.folder.map { u in
-            if let r = u.path.range(of: "com~apple~CloudDocs") { return "iCloud Drive" + u.path[r.upperBound...] }
-            #if os(iOS)
-            return u.lastPathComponent  // the path is the system's own, of no use to the person
-            #else
-            return (u.path as NSString).abbreviatingWithTildeInPath
-            #endif
-        } ?? CoreSettings.sync("noFolder")
-        let t = RustCore.call("syncStatusText", ["state": s.state.rawValue, "synced": s.lastSync != nil, "changes": s.lastChanges, "error": s.lastError ?? ""])?["text"] as? String ?? ""
-        status = t.replacingOccurrences(of: "{time}", with: s.lastSync?.formatted(date: .omitted, time: .shortened) ?? "")
-    }
 }
 
+private extension [String: Any] { var path: String { text("path") } }
+
+/// A text file to export.
 struct SettingsDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.json] }
-    var data: Data
-    init(data: Data) { self.data = data }
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+    let text: String
+    init(_ text: String) { self.text = text }
+    init(configuration: ReadConfiguration) throws { text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self) }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
 }

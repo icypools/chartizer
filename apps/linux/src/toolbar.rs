@@ -282,8 +282,9 @@ pub fn refresh(ui: &Rc<Ui>) {
 /// post-market or overnight price with its own change where there is room; and the delayed mark at the symbol.
 pub fn quote(ui: &Rc<Ui>) {
     let bar = &ui.bar;
-    lists::set_badge(&bar.badge, &crate::app::row(&ui.symbol()).unwrap_or_default()["delay"]);
-    let t = chartizer_ffi::call(&json!({"fn": "chartQuote", "chart": ui.chart()}))["quote"].take();
+    let mut q = chartizer_ffi::call(&json!({"fn": "chartQuote", "chart": ui.chart()}));
+    lists::set_badge(&bar.badge, &q["delay"]);
+    let t = q["quote"].take();
     let had = (bar.quote.is_visible(), bar.has_ext.get());
     bar.quote.set_visible(t.is_object());
     if t.is_object() {

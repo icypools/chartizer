@@ -190,7 +190,7 @@
                         <Border Background="{x:Bind FlagBrush, Mode=OneWay}" Visibility="{x:Bind FlagVisibility, Mode=OneWay}" Width="3" Height="16"
                                 CornerRadius="1.5" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-2,0,0,0"
                                 ToolTipService.ToolTip="{local:Word Key=flagged}" AutomationProperties.Name="{local:Word Key=flagged}" />
-                        <Grid Padding="4,6" ColumnSpacing="8">
+                        <Grid Padding="4,6" ColumnSpacing="8" Background="Transparent" ToolTipService.ToolTip="{x:Bind Tip, Mode=OneWay}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <!-- Room for a whole ticker ("COINBASE" names aside): the price column gives way first. -->

@@ -16,7 +16,8 @@ pub fn lists_of(v: &Value) -> WatchlistFile {
     })
 }
 
-fn shown(f: &WatchlistFile) -> Option<&Watchlist> {
+/// The list the panel shows.
+pub fn shown(f: &WatchlistFile) -> Option<&Watchlist> {
     f.watchlists.get(f.current_index())
 }
 

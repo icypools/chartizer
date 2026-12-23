@@ -1,7 +1,5 @@
-//! The tools the Mac and the desktop ports both had before the core took the Mac's commands over: their names,
-//! parameters and descriptions are the Mac's (Control.swift's, recorded in tests/fixtures/swift-tools.json), so the
-//! Mac can serve the core's list. A few descriptions name the Mac's own things (iCloud Drive, ⌘): other platforms get
-//! their own wording there (`mac_or`).
+//! The tools on the chart and the lists. A few descriptions name the Mac's own things (iCloud Drive, ⌘): other platforms
+//! get their own wording there (`mac_or`).
 
 use super::*;
 

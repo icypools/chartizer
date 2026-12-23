@@ -8,13 +8,13 @@ struct TimeZonePicker: View {
 
     private func row(_ setting: String, _ title: String) -> some View {
         Button {
-            store.edit(["cmd": "applyPrefs", "prefs": ["chart.timeZone": setting]])
+            Core.shared.setPrefs(["chart.timeZone": setting])
             onDone()
         } label: {
             HStack {
                 Text(title).foregroundStyle(Color.primary)
                 Spacer()
-                if store.chartTimeZone == setting { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                if Core.shared.pref("chart.timeZone") as? String == setting { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
             }
             .contentShape(Rectangle())
         }
@@ -39,7 +39,7 @@ struct TimeZonePicker: View {
             #if os(macOS)
             .listStyle(.inset)
             #endif
-            Toggle(p.text("also"), isOn: Binding(get: { store.showLocalTime }, set: { store.showLocalTime = $0 }))
+            Toggle(p.text("also"), isOn: Binding(get: { Core.shared.pref("chart.showLocalTime") as? Bool == true }, set: { Core.shared.setPrefs(["chart.showLocalTime": $0]) }))
             Text(W("zonesNote"))
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -87,7 +87,6 @@ struct TimeZoneSettingRow: View {
     var label = W("timeZone")
     @StateVar private var show = false
     var body: some View {
-        let _ = store.chartTimeZone
         let title = store.chartAnswer(["cmd": "prefs"]).text("timeZoneTitle")
         #if os(iOS)
         NavigationLink {

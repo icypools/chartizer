@@ -17,7 +17,7 @@ struct CacheSettings: View {
                 }
                 Spacer()
                 Button(CoreSettings.data("clearCache"), role: .destructive) {
-                    Task { await AppCache.clear(); text = await AppCache.status() }
+                    Task { await RustCore.later("cacheClear"); await look() }
                 }
                 .help(CoreSettings.data("clearCacheTip"))
             }
@@ -26,7 +26,7 @@ struct CacheSettings: View {
                 HStack {
                     Text(aside.text("text")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(CoreSettings.data("asideRemove"), role: .destructive) { question = Question(aside["ask"]) { aside = DamagedFiles.ask("userFilesAsideRemove") } }
+                    Button(CoreSettings.data("asideRemove"), role: .destructive) { question = Question(aside["ask"]) { aside = RustCore.answer("userFilesAsideRemove") } }
                         .help(CoreSettings.data("asideTip"))
                 }
                 .question($question)
@@ -36,26 +36,8 @@ struct CacheSettings: View {
         } footer: {
             Text(CoreSettings.data("cacheFooter"))
         }
-        .task { text = await AppCache.status(); aside = DamagedFiles.ask("userFilesAside") }
-    }
-}
-
-/// Damaged copies of the user's files kept aside in the support folder (the core's userfile.rs: only the newest per
-/// file, gone after 30 days): Settings' line and Remove. Not in AI control (removing them is destructive).
-enum DamagedFiles {
-    /// Their line ("1 damaged file kept aside", empty for none) and the question before `userFilesAsideRemove`.
-    static func ask(_ fn: String) -> [String: Any] { RustCore.call(fn, ["dir": Platform.supportDir.path]) ?? [:] }
-}
-
-/// The core's cache folder from Swift: its size, and clearing it with the in-memory copies.
-enum AppCache {
-    /// "12.3 MB in 245 files (limit 200 MB)".
-    static func status() async -> String {
-        ((try? await RustData.call("cacheStatus", [:]))?["text"] as? String) ?? ""
+        .task { aside = RustCore.answer("userFilesAside"); await look() }
     }
 
-    static func clear() async {
-        _ = try? await RustData.call("cacheClear", [:])
-        await LogoStore.shared.forget()
-    }
+    private func look() async { text = await RustCore.later("cacheStatus").text("text") }
 }

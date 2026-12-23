@@ -1,37 +1,20 @@
 import SwiftUI
 
-/// A group of the timeframe picker: the built-in timeframes and the ones the person added ("tf.custom"). The stars
-/// ("tf.favorites") and the groups folded shut ("tf.collapsed") are in prefs.json too, so they sync.
-struct TimeframeGroup: Identifiable {
-    let title: String
-    let collapsed: Bool
-    /// The heading's text and what clicking it does.
-    let heading, tip: String
-    let intervals: [Interval]
-    var id: String { title }
-}
-
 extension Store {
-    /// The picker as the core lays it out (session.rs `timeframes`), the same on every platform.
+    /// The picker as the core lays it out (session.rs `timeframes`), the same on every platform: its "groups" of
+    /// "intervals", the top bar's "chips" (the starred ones and the current one) and the "units" of a new one.
     var timeframes: [String: Any] {
-        _ = (favoriteIntervals, customIntervals, collapsedTimeframeGroups)  // what a view showing it follows
+        Core.shared.turn("prefs")
         return chartAnswer(["cmd": "timeframes"])
     }
-
-    /// The picker's groups: the built-in timeframes with the person's own among them, in order.
-    var timeframeGroups: [TimeframeGroup] {
-        timeframes.list("groups").map { g in
-            TimeframeGroup(title: g.text("title"), collapsed: g["collapsed"] as? Bool ?? false, heading: g.text("heading"), tip: g.text("tip"),
-                           intervals: g.list("intervals").compactMap { Interval(rawValue: $0.text("name")) })
-        }
+    func toggleFavorite(_ interval: String) { editTimeframes("toggleFavorite", ["interval": interval]) }
+    func removeTimeframe(_ interval: String) { editTimeframes("removeTimeframe", ["interval": interval]) }
+    func toggleTimeframeGroup(_ title: String) { editTimeframes("toggleTimeframeGroup", ["title": title]) }
+    @discardableResult fileprivate func editTimeframes(_ cmd: String, _ args: [String: Any]) -> [String: Any] {
+        let r = edit(args.merging(["cmd": cmd]) { a, _ in a })
+        Core.shared.changed(["prefs"])
+        return r
     }
-
-    /// The top bar's chips: the starred timeframes and the current one, in the picker's order.
-    var shownIntervals: [Interval] { timeframes.list("chips").compactMap { Interval(rawValue: $0.text("name")) } }
-
-    func toggleFavorite(_ iv: Interval) { edit(["cmd": "toggleFavorite", "interval": iv.rawValue], undo: false) }
-    func removeTimeframe(_ iv: Interval) { edit(["cmd": "removeTimeframe", "interval": iv.rawValue], undo: false) }
-    func toggleTimeframeGroup(_ title: String) { edit(["cmd": "toggleTimeframeGroup", "title": title], undo: false) }
 }
 
 /// "Add Timeframe": a count and a unit, under the picker's groups.
@@ -68,13 +51,16 @@ struct AddTimeframeRow: View {
     }
 
     private func add(_ units: [[String: Any]]) {
-        error = store.edit(["cmd": "addTimeframe", "count": count, "unit": unit ?? units.first?.suffix ?? ""], undo: false)["error"] as? String
+        error = store.editTimeframes("addTimeframe", ["count": count, "unit": unit ?? units.first?.suffix ?? ""])["error"] as? String
         if error == nil { count = "" }
     }
 }
 
-private extension [String: Any] {
-    var suffix: String { text("suffix") }
+extension [String: Any] {
+    fileprivate var suffix: String { text("suffix") }
+    /// More keys ForEach goes by.
+    var name: String { text("name") }
+    var title: String { text("title") }
 }
 
 /// Every timeframe by group, to star, fold, add to and remove from (the iPhone's "Edit Timeframes…").
@@ -85,22 +71,22 @@ struct TimeframeEditor: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(store.timeframeGroups) { g in
+                ForEach(store.timeframes.list("groups"), id: \.title) { g in
                     Section {
-                        if !g.collapsed {
-                            ForEach(g.intervals) { iv in
-                                let fav = store.favoriteIntervals.contains(iv)
+                        if !g.on("collapsed") {
+                            ForEach(g.list("intervals"), id: \.name) { iv in
+                                let on = store.interval == iv.name, fav = iv.on("starred")
                                 HStack {
-                                    Button { store.interval = iv; dismiss() } label: {
-                                        Text(iv.longName).fontWeight(store.interval == iv ? .semibold : .regular)
-                                            .foregroundStyle(store.interval == iv ? Color.accentColor : .primary)
+                                    Button { store.interval = iv.name; dismiss() } label: {
+                                        Text(iv.text("long")).fontWeight(on ? .semibold : .regular)
+                                            .foregroundStyle(on ? Color.accentColor : .primary)
                                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                     }
-                                    if iv.isCustom {
-                                        Button { store.removeTimeframe(iv) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
-                                            .accessibilityLabel(W("removeNamed", iv.longName))
+                                    if iv.on("custom") {
+                                        Button { store.removeTimeframe(iv.name) } label: { Image(systemName: "trash").foregroundStyle(.secondary) }
+                                            .accessibilityLabel(W("removeNamed", iv.text("long")))
                                     }
-                                    Button { store.toggleFavorite(iv) } label: {
+                                    Button { store.toggleFavorite(iv.name) } label: {
                                         Image(systemName: fav ? "star.fill" : "star").foregroundStyle(fav ? Color.star : Color.secondary)
                                     }
                                     .accessibilityLabel(W(fav ? "removeFromFavorites" : "addToFavorites"))
@@ -111,14 +97,14 @@ struct TimeframeEditor: View {
                     } header: {
                         Button { withAnimation { store.toggleTimeframeGroup(g.title) } } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: g.collapsed ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
-                                Text(g.heading)
+                                Image(systemName: g.on("collapsed") ? "chevron.right" : "chevron.down").font(.caption2.weight(.bold))
+                                Text(g.text("heading"))
                                 Spacer()
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(g.tip)
+                        .accessibilityLabel(g.text("tip"))
                     }
                 }
                 Section { AddTimeframeRow() }

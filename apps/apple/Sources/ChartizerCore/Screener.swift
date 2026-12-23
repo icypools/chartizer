@@ -1,66 +1,24 @@
 import SwiftUI
 
-/// The Screener window's connection to the core, which has its state and all its rules (screener_desk.rs): the window
-/// sends what the person did and draws the answer. The saved screens live in prefs.json ("screener.screens"), so they
-/// sync.
-@MainActor @Observable
-final class ScreenerDesk {
-    private(set) var page = FinPage([:])
-    /// The matches (an answer leaves them out while they are the same).
-    private(set) var table: FinPage?
-    @ObservationIgnored private let id = UUID().uuidString
-
-    var editor: FinPage { FinPage(page.v["editor"] as? [String: Any] ?? [:]) }
-
-    /// A step (screener_desk.rs `act`) and its answer; a run follows in the background.
-    @discardableResult func act(_ op: String, _ args: [String: Any] = [:], _ store: Store? = nil) -> [String: Any] {
-        var a = args
-        a["desk"] = id
-        a["op"] = op
-        if table != nil, let k = page.string("tableKey") { a["have"] = k }
-        if let store {
-            a["prefs"] = LocalPrefs.shared.fileText()
-            a = store.aboutLists(a)
-        }
-        guard let r = RustCore.call("screenerDo", a) else { return [:] }
-        if let t = r["table"] as? [String: Any] { table = FinPage(t) } else if !(r["tableKey"] is String) { table = nil }
-        page = FinPage(r)
-        if let store {
-            if let p = r["prefs"] as? [String: Any] {
-                store.noteUserChange()
-                store.screens = p["screener.screens"] as? [String] ?? []
-            }
-            if let e = r["listEdit"] as? [String: Any] { store.applyListEdit(e) }
-        }
-        if page.bool("load") {
-            let id = id
-            Task {
-                _ = await RustData.reply("screenerRun", ["desk": id])
-                act("")
-            }
-        }
-        return r
-    }
-}
-
 /// The screener's words from the core (screener.rs `WORDS`).
-private let screenerWords = RustCore.call("screenerWords", [:])?["words"] as? [String: String] ?? [:]
-private func SW(_ key: String) -> String { screenerWords[key] ?? key }
+private let screenerWords = RustCore.answer("screenerWords").object("words")
+private func SW(_ key: String) -> String { screenerWords.text(key) }
 
+/// The stock screener; its state and all its rules are the core's (screener_desk.rs).
 struct ScreenerView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var desk = ScreenerDesk()
+    @StateVar private var desk = Desk("screenerDo", "screener", files: ["prefs", "watchlists"], key: "tableKey", body: "table")
     @StateVar private var question = StepQuestion()
 
     private var page: FinPage { desk.page }
-    private var editor: FinPage { desk.editor }
+    private var editor: FinPage { page.page("editor") }
     private func text(_ k: String) -> String { page.string(k) ?? "" }
-    private func act(_ op: String, _ args: [String: Any] = [:]) { desk.act(op, args, store) }
+    private func act(_ op: String, _ args: [String: Any] = [:]) { desk.act(op, args) }
 
     /// A menu's item, for the screen it is for or the open one; the core says what to ask first.
     private func run(_ item: String, _ id: String? = nil) {
-        question = StepQuestion(desk.act("menu", ["item": item, "id": id ?? NSNull()], store)) { act($0, $1) }
+        question = StepQuestion(desk.act("menu", ["item": item, "id": id ?? NSNull()])) { act($0, $1) }
     }
 
     /// A value of the screen being edited, changed with `set`.
@@ -72,12 +30,7 @@ struct ScreenerView: View {
 
     var body: some View {
         content
-            .onAppear {
-                act("open", ["name": store.screenerRequest ?? ""])
-                store.screenerRequest = nil
-            }
-            .onDisappear { desk.act("close") }
-            .onChange(of: store.screens) { _, _ in act("") }
+            .opens(desk)
             .stepQuestion($question)
     }
 
@@ -335,7 +288,7 @@ struct ScreenerView: View {
     // MARK: Results
 
     private func open(_ symbol: String) {
-        store.selectedSymbol = symbol
+        store.symbol = symbol
         dismiss()
     }
 

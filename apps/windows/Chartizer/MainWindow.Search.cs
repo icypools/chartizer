@@ -276,8 +276,9 @@ public sealed partial class MainWindow
 
     private void ShowSymbolChip()
     {
-        var named = Text(Call(new { fn = "chartQuote", chart }), "display");
-        var delay = quotes.GetValueOrDefault(symbol)?["delay"];
+        var head = Call(new { fn = "chartQuote", chart });
+        var named = Text(head, "display");
+        var delay = head?["delay"];
         var now = symbol + "\n" + named + "\n" + delay?.ToJsonString();
         if (now == shownChip) return;
         shownChip = now;

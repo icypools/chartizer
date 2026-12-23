@@ -550,8 +550,17 @@ pub fn ahead(symbol: &str) {
     std::thread::spawn(move || took(crate::quotes(&[symbol])));
 }
 
+/// When the sources last answered with quotes (unix seconds; 0: not yet).
+static CAME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+pub fn came() -> i64 {
+    CAME.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Quotes the sources answered, through the bad-price guard.
 fn took(got: Vec<(String, Quote)>) {
+    if !got.is_empty() {
+        CAME.store(net::now() as i64, std::sync::atomic::Ordering::Relaxed);
+    }
     let Ok(mut s) = shared().lock() else { return };
     let now = Instant::now();
     let mut changed = false;
@@ -722,6 +731,7 @@ fn poll_locked(s: &mut Shared) -> Value {
 /// baseline), sleeping until the next is due or the symbols change: no wake-ups while nothing is due.
 fn poller() {
     let mut seen_gen = 0;
+    let mut met = HashSet::new();
     loop {
         let (syms, active, visible, gen) = {
             let Ok(s) = shared().lock() else { return };
@@ -744,6 +754,7 @@ fn poller() {
             let paced: Vec<String> = if visible { syms.iter().filter(|x| !s.streamed.contains_key(*x) || quiet(x)).cloned().collect() } else { vec![] };
             let charts = s.charts.clone();
             let (mut want, next_due) = crate::pace::due_with(&paced, &charts, active, t, &crate::broker::quoted_by_broker);
+            want.extend(newcomers(&paced, &want, &mut met, &s.board.quotes));
             if baseline {
                 for x in &streamed {
                     if !want.contains(x) {
@@ -778,6 +789,13 @@ fn poller() {
         let Ok(g) = shared().lock() else { return };
         let _ = wake().wait_timeout_while(g, next, |s| s.generation == seen_gen);
     }
+}
+
+/// Symbols shown for the first time without a price: asked now, whatever their turn. (A ratio's turn is its tickers',
+/// which may have been asked a moment ago for themselves.) `met`: those seen before.
+fn newcomers(shown: &[String], want: &[String], met: &mut HashSet<String>, quotes: &HashMap<String, Quote>) -> Vec<String> {
+    met.retain(|x| shown.contains(x));
+    shown.iter().filter(|x| met.insert((*x).clone()) && !quotes.contains_key(*x) && !want.contains(x)).cloned().collect()
 }
 
 /// Whether a market's live price is its trades: not for the Hyperliquid markets quoted at their mark price (they
@@ -1042,6 +1060,19 @@ mod tests {
         let shown = Shown { symbols: symbols.iter().map(|x| x.to_string()).collect(), charts: vec![], active: true, visible: true };
         s.windows.insert(String::new(), shown);
         s.join_windows();
+    }
+
+    /// A ratio opened right after its tickers were asked for has its price at once, and is asked for once.
+    #[test]
+    fn a_new_ratio_does_not_wait_for_its_tickers_turn() {
+        let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let (mut met, mut quotes) = (HashSet::new(), HashMap::new());
+        assert_eq!(newcomers(&s(&["AAPL", "SPY"]), &s(&["AAPL", "SPY"]), &mut met, &quotes), s(&[]));
+        assert_eq!(newcomers(&s(&["AAPL", "SPY", "AAPL/SPY"]), &[], &mut met, &quotes), s(&["AAPL/SPY"]));
+        assert_eq!(newcomers(&s(&["AAPL", "SPY", "AAPL/SPY"]), &[], &mut met, &quotes), s(&[]));
+        quotes.insert("AAPL/SPY".to_string(), Quote { price: 0.5, ..Default::default() });
+        newcomers(&s(&["AAPL"]), &[], &mut met, &quotes);
+        assert_eq!(newcomers(&s(&["AAPL/SPY"]), &[], &mut met, &quotes), s(&[]), "its price is still there");
     }
 
     /// A list or chart that comes back soon has its price at once; after a minute it waits for a new one.

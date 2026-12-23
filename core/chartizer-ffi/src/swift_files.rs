@@ -5,7 +5,6 @@
 
 use crate::swift_call::{st, R};
 use chartizer_core::sync;
-use chartizer_core::theme;
 use chartizer_core::watchlist::{self as wl, Lists};
 use serde_json::{json, Value};
 
@@ -52,17 +51,6 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         }),
         "syncFiles" => Ok(json!({"files": sync::FILES.iter().map(|f| f.0).collect::<Vec<_>>()})),
         "window" => window(v),
-        // The theme to draw with, by the picks and the system's mode: {"appearance", "lightTheme", "darkTheme",
-        // "systemDark"} → the colors the app's own views take, whether it shows dark, and the picks (a deleted theme's: Paper's).
-        "themeNow" => {
-            let mut p = chartizer_core::prefs::Prefs::default();
-            p.apply(v);
-            let sys = v["systemDark"] == true;
-            let t = p.theme(sys);
-            Ok(json!({"theme": {"id": t.id, "dark": t.dark, "background": t.background, "text": t.text, "hover": t.hover},
-                      "showsDark": p.is_dark(sys), "lightTheme": p.light_theme, "darkTheme": p.dark_theme}))
-        }
-        "themePicker" => Ok(theme::picker(st(&v["light"]), st(&v["dark"]), st(&v["showing"]), st(&v["appearance"]))),
         // The symbol flags (chartizer_core::flags):
         // `{"prefs": text of the keys}` → the flags' view; `{"prefs", "op"}` → `{"prefs"}` (the new text), or
         // `{"refused"}` with the sentence for the person (not "error": RustCore.call drops an answer that has one).

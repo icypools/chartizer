@@ -1,1005 +1,370 @@
 import SwiftUI
-import Foundation
-import Observation
-import Security
 
-/// The live chart's bars with the newest bar's every move (Store.bars changes only with their shape). Only the live
-/// chart reads it (LiveBarsReader), so a price tick redraws the chart alone.
-@MainActor @Observable final class LiveBars {
-    var bars: [Bar] = []
+/// The app on the Rust core: its open windows, and what the core tells by itself (`wait`, windows.rs): prices, bars that
+/// came, an agent's edit, a sync. The core has the data, the settings and the files; a view asks for what it shows and
+/// asks again when what it read (`turn`, a window's `touched`, a chart's `drawn`, a price cell) moves.
+@MainActor @Observable final class Core {
+    static let shared = Core()
 
-    /// Moves the newest bar; nothing is written (no redraw) when it is the same. Returns whether it moved.
-    @discardableResult func moveNewest(_ b: Bar) -> Bool {
-        guard let last = bars.last, last != b else { return false }
-        bars[bars.count - 1] = b
-        return true
-    }
-}
-
-@MainActor @Observable
-final class Store {
-    var watchlists: [Watchlist] = [] { willSet { noteUserChange() } didSet { save() } }
-    var selectedListID: UUID? { didSet { save(); showLive() } }
-    var selectedSymbol: String? {
-        didSet {
-            guard oldValue != selectedSymbol, loaded else { return }
-            scheduleUISave(); switched()
-            if selectedSymbol != nil { followLive() }
-            showLive()
-        }
-    }
-    var interval: Interval = Defaults.interval {
-        didSet {
-            guard oldValue != interval, loaded else { return }
-            scheduleUISave(); switched()
-            followLive()
-        }
-    }
-    /// Windows and their chart grids (Grid.swift); the live chart is the active cell of `liveWindow`.
-    var chartWindows: [ChartWindowState] = []
-    var liveWindow: UUID = Store.mainWindowID
-    @ObservationIgnored var applyingCell = false
-    /// Inside `together`.
-    @ObservationIgnored private var changing = false
-    @ObservationIgnored var cellFeeds: [UUID: CellFeed] = [:]
-    @ObservationIgnored var hiddenWindows: Set<UUID> = []
-    @ObservationIgnored var gridSaveTask: Task<Void, Never>?
-    @ObservationIgnored var terminating = false
-    @ObservationIgnored var openWindowAction: ((UUID) -> Void)?
-    /// Windows being opened as a tab of another (new id → the window it joins). macOS only.
-    @ObservationIgnored var pendingTabParent: [UUID: UUID] = [:]
-    var eventCardRequest: EventCardRequest?
-    /// Bumped when an agent moved the live chart's session.
-    var chartMoved = 0
-    /// Bumped when what is selected on a chart, or a touch screen's crosshair, changed: the session has it, unobserved.
-    var chartTouched = 0
-    /// An item of the chart's menu picked outside the chart (the iPhone's chart menu), for the live chart to run.
-    var chartMenuRequest: ChartMenuRequest?
+    /// The open windows, in the core's order.
+    private(set) var windows: [Store] = []
+    /// The id of the one in front last: what the menus, Settings and AI control mean.
+    private(set) var frontID = ""
+    private(set) var canUndo = false
+    private(set) var canRedo = false
+    /// What an agent did, with Undo.
+    var toast: AgentToast?
     let notices = NoticeBoard()
-    /// Bumped when a crypto symbol's data source changes (the Feed menu redraws).
-    var feedVersion = 0
-    /// Bumped to open the Mac's Settings window (agent commands).
-    var settingsOpenRequest = 0
-    /// Options chain and strategy builder (Options.swift).
-    @ObservationIgnored let options = OptionsDesk()
-    var extHoursColor = LocalPrefs.shared.string("chart.extHoursColor") {
-        didSet { LocalPrefs.shared.set(extHoursColor, forKey: "chart.extHoursColor") }
-    }
-    var extHoursOpacity = LocalPrefs.shared.double("chart.extHoursOpacity") {
-        didSet { LocalPrefs.shared.set(extHoursOpacity, forKey: "chart.extHoursOpacity") }
-    }
-    /// The overnight session's shading, in the extended-hours color (0: none).
-    var overnightOpacity = LocalPrefs.shared.double("chart.overnightOpacity") {
-        didSet { LocalPrefs.shared.set(overnightOpacity, forKey: "chart.overnightOpacity") }
-    }
-    /// The earnings and dividend bubbles on every chart ("chart.events"): switched like an indicator (the indicator
-    /// picker's "Earnings & Dividends", Settings → Chart).
-    var showEvents = LocalPrefs.shared.bool("chart.events") {
-        didSet { if oldValue != showEvents { LocalPrefs.shared.set(showEvents, forKey: "chart.events") } }
-    }
-    /// The extended-hours price line on daily and longer charts (the core draws it from prefs.json).
-    var extPriceLine = LocalPrefs.shared.bool("chart.extPriceLine") {
-        didSet { if oldValue != extPriceLine { LocalPrefs.shared.set(extPriceLine, forKey: "chart.extPriceLine") } }
-    }
-    /// The chart legend's indicator rows folded to a count (the chevron under the legend's first line).
-    var legendFolded = LocalPrefs.shared.bool("chart.legendFolded") {
-        didSet { LocalPrefs.shared.set(legendFolded, forKey: "chart.legendFolded") }
-    }
-    var toolRailCollapsed = LocalPrefs.shared.bool("draw.railCollapsed") {
-        didSet { LocalPrefs.shared.set(toolRailCollapsed, forKey: "draw.railCollapsed") }
-    }
-    /// The section the Settings window shows (Mac tabs, iPhone list); the last one is remembered on this device.
-    var settingsSection = SettingsSection(rawValue: LocalPrefs.shared.string("settings.section")) ?? SettingsSection(rawValue: Defaults.settingsSection)! {
-        didSet { LocalPrefs.shared.set(settingsSection.rawValue, forKey: "settings.section") }
-    }
-    var showFuturesNames = LocalPrefs.shared.bool("watchlist.futuresNames") {
-        didSet { LocalPrefs.shared.set(showFuturesNames, forKey: "watchlist.futuresNames") }
-    }
-    /// The event card open on the live chart ("dividend 2026-11-12"; get_state's event_card).
-    @ObservationIgnored var eventCardShown: String?
-    /// The live chart's answer to the last show_event_card: ["shown": what it opened] or ["missing": why nothing].
-    @ObservationIgnored var eventCardReply: [String: String]?
-    var movingAverages: [CoreRecord] = [] { willSet { noteUserChange() } didSet { save() } }
-    /// The Volume indicator is on the live chart (saved in settings.json as `"volume": false` when removed).
-    var volumeOn: Bool = Defaults.volume { willSet { if newValue != volumeOn { noteUserChange() } } didSet { if oldValue != volumeOn { scheduleUISave() } } }
+    /// Moves when something asks for the Settings window.
+    private(set) var settingsRequests = 0
 
-    /// Latest quotes. Not observed as a whole: each symbol's row observes only its own `QuoteCell`, so a tick on
-    /// BTC redraws one row instead of re-laying out the whole watchlist (that cost 10–17% CPU while streaming).
-    @ObservationIgnored var quotes: [String: Quote] = [:] {
-        didSet {
-            for (k, v) in quotes where oldValue[k] != v {   // (also observed by the grid's background charts)
-                cell(k).quote = v
-            }
-            for k in oldValue.keys where quotes[k] == nil { cell(k).quote = nil }
-        }
+    /// A number that moves when what it stands for reads otherwise.
+    @Observable final class Turn { var count = 0 }
+    @ObservationIgnored private var turns: [String: Turn] = [:]
+    @ObservationIgnored private var stores: [String: Store] = [:]
+    @ObservationIgnored private var cells: [String: QuoteCell] = [:]
+
+    private init() {
+        Transport.install()
+        DrawListPainter.install()
+        let hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
+        var how: [String: Any] = ["dir": Platform.supportDir.path, "cacheDir": Platform.cacheDir.path, "ownNames": true, "readsPlace": true, "clock12": hour.contains("a"), "phone": !Platform.isMac]
+        how["syncPlace"] = SharedPlace.shipped
+        let restore = RustCore.answer("open", how).object("restore")
+        if !restore.isEmpty { SharedPlace.restore(restore) }
+        ThemeState.shared.refresh()
+        DispatchQueue.global(qos: .userInitiated).async { Secrets.load() }
+        // Whichever is saved opens; the system may ask for its window before it shows.
+        for w in RustCore.answer("windowSaved").list("windows").prefix(Platform.isMac ? .max : 1) { store(w.id) }
+        frontID = windows.first?.id ?? ""
+        Task { await listen() }
+        NotificationCenter.default.addObserver(forName: Platform.willTerminate, object: nil, queue: .main) { _ in RustCore.answer("flush") }
+        Platform.wakeCenter.addObserver(forName: Platform.didWake, object: nil, queue: .main) { _ in RustCore.answer("woke") }
     }
-    @ObservationIgnored private var quoteCells: [String: QuoteCell] = [:]
+
+    // MARK: Windows
+
+    var front: Store { windows.first { $0.id == frontID } ?? windows.first ?? last! }
+    /// The last window closed, while none is open.
+    @ObservationIgnored private var last: Store?
+
+    /// Window `id` when it is open.
+    func known(_ id: String) -> Store? { stores[id] }
+    /// Window `id`, opened in the core when it isn't.
+    @discardableResult func store(_ id: String) -> Store {
+        if let s = stores[id] { return s }
+        let s = Store(id, RustCore.answer("windowOpen", ["window": id, "dark": ThemeState.shared.systemDark]))
+        stores[id] = s
+        windows.append(s)
+        return s
+    }
+
+    /// A window for one the system opens by itself: the one in front, else the last one closed.
+    func nextID() -> String { windows.isEmpty ? RustCore.answer("windowSaved").list("windows").first?.id ?? "" : frontID }
+
+    /// A new window beside `from`, or a tab in it, on a copy of its chart: its id.
+    func open(from: Store, tab: Bool = false) -> String {
+        let id = RustCore.answer("windowOpen", ["from": from.id, "tab": tab, "dark": ThemeState.shared.systemDark]).id
+        if stores[id] == nil { stores[id] = Store(id, RustCore.answer("windowView", ["window": id])) }
+        return id
+    }
+
+    /// The person closed it: the tab that takes its place, if any.
+    @discardableResult func close(_ s: Store) -> String? {
+        let r = RustCore.answer("windowClose", ["window": s.id])
+        stores[s.id] = nil
+        windows.removeAll { $0.id == s.id }
+        last = s
+        return r["show"] as? String
+    }
+
+    func came(front s: Store) {
+        frontID = s.id
+        s.place(["front": true])
+    }
+
+    // MARK: What the views read
+
+    /// Reads how often `name` has changed: one of the person's files ("prefs", "watchlists", …), a page of the core's
+    /// ("financials", "options/<window>", …) or a logo ("logo/<key>").
+    @discardableResult func turn(_ name: String) -> Int { at(name).count }
+    private func at(_ name: String) -> Turn {
+        if let t = turns[name] { return t }
+        let t = Turn()
+        turns[name] = t
+        return t
+    }
+    /// What a view of its own remembers in the core reads otherwise.
+    func turned(_ name: String) { at(name).count &+= 1 }
+    /// These files read otherwise from now on (the core's own word on them comes a moment later).
+    func changed(_ files: [String]) {
+        for f in files { at(f).count &+= 1 }
+        if files.contains("themes") || files.contains("prefs") { ThemeState.shared.refresh() }
+        windows.forEach { $0.touch(); $0.redraw() }
+    }
+
+    /// A symbol's row in the watchlist: a price moves its own cell alone, not the list around it.
     func cell(_ symbol: String) -> QuoteCell {
-        if let c = quoteCells[symbol] { return c }
-        let c = QuoteCell(); c.symbol = symbol; c.quote = quotes[symbol]; quoteCells[symbol] = c
+        if let c = cells[symbol] { return c }
+        let c = QuoteCell()
+        cells[symbol] = c
         return c
     }
-    /// The size traded on the chart's stream when its newest bar last moved (its symbol, the size).
-    @ObservationIgnored private var tradedSeen: (symbol: String, size: Double)?
-    /// The live chart's bars. Read through `bars`, they change for views only when their shape does (a load, a new
-    /// candle); the newest bar's moves with each price (`setNewest`) go to `live` alone, which only the live chart
-    /// reads, so a tick redraws the chart without re-rendering the views around it.
-    var bars: [Bar] {
-        get { _ = barsShape; return barStore }
-        set { barStore = newValue; barsShape &+= 1; live.bars = newValue }
+
+    /// A key of prefs.json: the saved value, else the shipped one.
+    func pref(_ key: String) -> Any? {
+        turn("prefs")
+        let v = RustCore.answer("prefsValues", ["keys": [key]])[key]
+        return v is NSNull ? nil : v
     }
-    @ObservationIgnored private var barStore: [Bar] = []
-    private var barsShape = 0
-    let live = LiveBars()
-    /// The live chart's dividends and earnings (ChartPart.events).
-    var events = "[]"
-    /// The symbol whose `events` came.
-    @ObservationIgnored var eventsSymbol: String?
-    /// What `bars` are of: the picked symbol and timeframe as soon as the loader has answered, before they came.
-    var barsSymbol: String?
-    var barsInterval: Interval?
-    /// The next earnings date of the shown symbol.
-    var nextEarnings: Date?
-    var error: String?
-    /// The chart's own bars are still to come.
-    var loading = false
-    /// When quotes last came (the Reload button's tooltip, ReloadButton: the only view that reads it).
-    var lastUpdate: Date?
-
-    @ObservationIgnored private var loaded = false
-    // Undo / redo of the person's and agents' changes (AgentState.swift): the steps and their snapshots are the core's
-    // edit history; what it said last about undo and redo.
-    @ObservationIgnored var undoState = (canUndo: false, canRedo: false)
-    @ObservationIgnored var restoringUndo = false
-    var undoVersion = 0
-    var loadedForUndo: Bool { loaded && uiLoaded }
-    @ObservationIgnored private var timer: Task<Void, Never>?
-    /// The refresh loop's current sleep (cancelled to wake it: `wakeRefresh`).
-    @ObservationIgnored private var refreshSleep: Task<Void, Never>?
-    /// Whether a chart can be seen (Platform.chartsShowing), as last checked; nothing is fetched or streamed while not.
-    @ObservationIgnored private(set) var chartsShowing = true
-    @ObservationIgnored private var lastActive = true
-    @ObservationIgnored private var lastFullBarLoad = Date.distantPast
-
-    var currentList: Watchlist? { watchlists.first { $0.id == selectedListID } ?? watchlists.first }
-
-    init() {
-        watchlists = LocalWatchlists.defaults
-        selectedListID = watchlists[0].id
-        selectedSymbol = Defaults.symbol
-        interval = Defaults.interval
-        movingAverages = Defaults.movingAverages
-        // Watchlists come from the local config file when present (they never live in the source tree).
-        if let local = LocalWatchlists.load() {
-            watchlists = local.lists
-            if let id = local.selected, local.lists.contains(where: { $0.id == id }) { selectedListID = id }
-        }
-        portfoliosChanged(from: nil)
-        loadUIState()
-        loadLayouts()
-        loadGrid()
-        NotificationCenter.default.addObserver(forName: Platform.willTerminate, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.terminating = true; self?.saveGridNow(); self?.saveUIStateNow() }
-        }
-        // Debug hooks for window captures of a separate test copy: pick symbol / timeframe.
-        let env = ProcessInfo.processInfo.environment
-        if let v = env["CHARTIZER_SYMBOL"] { selectedSymbol = v }
-        if let v = env["CHARTIZER_INTERVAL"], let i = Interval(rawValue: v) { interval = i }
-        // CHARTIZER_SEARCH=text opens symbol search with that query.
-        if let q = env["CHARTIZER_SEARCH"] {
-            Task { @MainActor [weak self] in try? await Task.sleep(for: .seconds(2)); self?.searchText = q; self?.showSearch = true }
-        }
-        // CHARTIZER_DO=a,b,c sets up states a tap would reach (Simulator checks without touch input):
-        // type:<chart type>, log, pct, invert, noauto, zoom:<points a bar>, strategy:<preset>, redo (a change undone, so
-        // redo shows), reset (Reset to defaults), magnet (magnet mode on), tool:<drawing tool prefix>,
-        // cell:<k> (grid cell k live), tf:<interval> (the live chart's timeframe: its own in a grid), sync (sync on and
-        // one pass, CHARTIZER_SYNC_DIR). Applied 3 s after launch, in order.
-        if let actions = env["CHARTIZER_DO"]?.split(separator: ",").map(String.init) {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(3))
-                guard let self else { return }
-                for act in actions {
-                    let parts = act.split(separator: ":", maxSplits: 1).map(String.init)
-                    let arg = parts.count > 1 ? parts[1] : ""
-                    switch parts[0] {
-                    case "type":
-                        let types = self.chartAnswer(["cmd": "stylePage"]).list("rows").first { $0.text("id") == "type" }?.list("options") ?? []
-                        if let t = types.first(where: { $0.text("value").lowercased().hasPrefix(arg.lowercased()) }) { self.runMenu("type:\(t.text("value"))") }
-                    case "log": self.logScale = true
-                    case "pct": self.percentScale = true
-                    case "invert": self.inverted = true
-                    case "noauto": self.autoScale = false
-                    case "zoom": if let z = Double(arg), let c = self.activeCellID { self.zoomBars["\(c)|w"] = z }
-                    case "magnet": self.setMagnet(true)
-                    case "tool": self.activeTool = DrawingTool.all.first { $0.name.lowercased().hasPrefix(arg.lowercased()) }
-                    case "cell": if let k = Int(arg) { self.activate(window: self.liveWindow, cell: k) }
-                    case "tf": if let i = Interval(rawValue: arg) { self.interval = i }
-                    case "redo": self.autoScale.toggle(); try? await Task.sleep(for: .seconds(1.2)); self.undoUserChange()
-                    case "reset": try? await Task.sleep(for: .seconds(1)); self.resetToDefaults()
-                    case "sync": LocalPrefs.shared.set(true, forKey: "sync.enabled"); await CloudSync.shared.syncNow()
-                    case "strategy":
-                        // After the options sheet loaded its chain (CHARTIZER_SHEET=options).
-                        try? await Task.sleep(for: .seconds(2))
-                        self.options.act("preset", ["name": arg])
-                    default: break
-                    }
-                }
-            }
-        }
-        options.store = self
-        loaded = true
-        save()
-        // When the exchanges' market lists arrive (first run / daily), crypto symbols may move to another exchange.
-        Feeds.refreshLists()
-        NotificationCenter.default.addObserver(forName: Feeds.listsChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if let s = self.selectedSymbol, SymbolInfo.of(s).sourceMenu { await self.loadBars() }
-                self.refreshQuotes()
-            }
-        }
-        // A broker connected, disconnected or reordered (Settings → Data sources): load prices again from the new order.
-        NotificationCenter.default.addObserver(forName: BrokerHub.configChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.reloadAll() }
-        }
-        startTimer()
-        Task { await reloadAll() }
+    func setPrefs(_ set: [String: Any]) {
+        RustCore.answer("prefsEdit", ["set": set])
+        changed(["prefs"])
     }
 
-    private func save() {
-        guard loaded else { return }
-        LocalWatchlists.save(watchlists, selected: selectedListID)
-        scheduleUISave()
+    func openSettings(_ section: String? = nil) {
+        if let section { setPrefs(["settings.section": section]) }
+        settingsRequests += 1
     }
 
-    // MARK: Chart UI state used by App/ChartView
+    // MARK: What the core tells
+
+    private func listen() async {
+        var first = true
+        while !Task.isCancelled {
+            let r = await RustCore.later("wait", ["ms": 60_000, "anew": first])
+            first = false
+            if r["charts"] == nil { try? await Task.sleep(for: .seconds(1)) }
+            take(r)
+        }
+    }
+
+    private func take(_ r: [String: Any]) {
+        let rows = r["rows"] as? [String: [String: Any]] ?? [:], flash = r["flash"] as? [String: String] ?? [:]
+        let told = Set(r.texts("windows")), charts = Set(r["charts"] as? [Int] ?? [])
+        if let l = r["open"] as? [[String: Any]] {
+            let ids = l.map(\.id)
+            for id in ids where stores[id] == nil { stores[id] = Store(id, RustCore.answer("windowView", ["window": id])) }
+            if ids != windows.map(\.id) { windows = ids.compactMap { stores[$0] } }
+            #if os(macOS)
+            WindowTracker.arrange(l)
+            #endif
+        }
+        if let s = r["style"] as? [String: Any] { TickFlash.style = TickFlash.Style(s) }
+        for (s, row) in rows { cell(s).show(row) }
+        for (s, way) in flash { cells[s]?.tick(up: way == "up") }
+        for w in windows {
+            if told.contains(w.id) { w.again() }
+            let moved = w.charts.filter { charts.contains($0.number) }
+            if !moved.isEmpty { w.charts.count > 1 ? w.redraw() : moved.forEach { $0.redraw() } }
+            if moved.contains(where: { $0 === w.chart }) || rows[w.chart.symbol] != nil { w.readHead() }
+            if let way = flash[w.chart.symbol] { w.head.tick(up: way == "up") }
+        }
+        let files = r.texts("files")
+        if !files.isEmpty { changed(files) }
+        for p in r.texts("pages") + r.texts("logos").map({ "logo/" + $0 }) { at(p).count &+= 1 }
+        if let u = r["undo"] as? [String: Any] { (canUndo, canRedo) = (u.on("can_undo"), u.on("can_redo")) }
+        if let n = r["notice"] as? [String: Any] { withAnimation { toast = AgentToast(text: n.text("text"), seconds: n.number("seconds")) } }
+        notices.files += r.texts("notices")
+        if let b = r["brokers"] as? [String: Any] { notices.brokers(b) }
+        // What only the app can do: decode images, keep secrets, reach the shared folder.
+        let (images, secrets, sync) = (r.list("images"), r.list("secrets"), RustCore.Carried(r.object("sync")))
+        if !images.isEmpty { DispatchQueue.global(qos: .utility).async { images.forEach(Logo.keep) } }
+        if !secrets.isEmpty { DispatchQueue.global(qos: .userInitiated).async { Secrets.keep(secrets) } }
+        if !sync.value.isEmpty { DispatchQueue.global(qos: .utility).async { SharedPlace.look(sync.value) } }
+    }
+}
+
+/// A window of the core's as its views read it: `view` is the core's last word on it (windows.rs `windowView`); what the
+/// person does goes to the core, which saves it, loads what it needs and keeps the steps to undo.
+@MainActor @Observable final class Store: Identifiable {
+    let id: String
+    private(set) var view: [String: Any] = [:]
+    private(set) var charts: [CoreChart] = []
+    /// Which of its charts the keyboard, the top bar and the menus are about.
+    private(set) var active = 0
+    /// Moves when something about its charts was changed, not only a price or their view.
+    private(set) var touched = 0
+    /// The active chart's price and delayed mark, for the header.
+    let head = QuoteCell()
+    /// When quotes last came (unix seconds; 0: not yet).
+    private(set) var updated = 0.0
+
+    // What its own views ask of each other.
     var searchText = ""
     var showSearch = false
-    /// AI control (Control.swift): the "Changed by AI agent" toast and panel open requests (undo: AgentState.swift).
-    var agentToast: AgentToast?
-    var panelRequest: PanelRequest?
+    /// The symbol picked in the search joins the chart as a compare.
     var searchForCompare = false
-    var activeTool: DrawingTool?
-    var locked = false { didSet { scheduleUISave() } }
-    var logScale = false { didSet { scheduleUISave() } }
-    var percentScale = false { didSet { scheduleUISave() } }
-    /// True while % scale is on only because a compare turned it on.
-    @ObservationIgnored var percentFromCompare = false
-    /// Synced files are being read back in.
-    @ObservationIgnored var takingSync = false
-    var inverted = false { didSet { scheduleUISave() } }
-    var autoScale = true { willSet { if newValue != autoScale { noteUserChange() } } didSet { scheduleUISave() } }
-    /// Extended trading hours (pre/post-market) on intraday stock charts.
-    var extendedHours: Bool = LocalPrefs.shared.bool("chart.eth") {
-        didSet {
-            guard oldValue != extendedHours else { return }
-            LocalPrefs.shared.set(extendedHours, forKey: "chart.eth")
-            for f in cellFeeds.values where f.interval?.isIntraday != false { f.forget() }
-            refreshFeeds()
-            if interval.isIntraday { Task { await loadBars() } }
-        }
-    }
-    /// Starred timeframes shown in the top bar, saved in prefs.json "tf.favorites".
-    var favoriteIntervals: [Interval] = LocalPrefs.shared.strings("tf.favorites").compactMap(Interval.init(rawValue:)) {
-        didSet { if oldValue != favoriteIntervals { LocalPrefs.shared.set(favoriteIntervals.map(\.rawValue), forKey: "tf.favorites") } }
-    }
-    /// Timeframes the person added to the picker (Timeframes.swift), saved in prefs.json "tf.custom".
-    var customIntervals: [Interval] = LocalPrefs.shared.strings("tf.custom").compactMap(Interval.init(rawValue:)) {
-        didSet { if oldValue != customIntervals { LocalPrefs.shared.set(customIntervals.map(\.rawValue), forKey: "tf.custom") } }
-    }
-    /// The picker groups folded shut ("Minutes", "Hours" …), saved in prefs.json "tf.collapsed".
-    var collapsedTimeframeGroups: Set<String> = Set(LocalPrefs.shared.strings("tf.collapsed")) {
-        didSet {
-            if oldValue != collapsedTimeframeGroups { LocalPrefs.shared.set(collapsedTimeframeGroups.sorted(), forKey: "tf.collapsed") }
-        }
-    }
-    var drawings: [String: [CoreRecord]] = [:] { willSet { noteUserChange() } didSet { scheduleUISave() } }   // by symbol
-    /// layouts.json as it is: the saved layouts and which one is in use (the core's).
-    var layoutsFile = ""
-    var chartStyle: CoreRecord = Defaults.chartStyle { willSet { noteUserChange() } didSet { scheduleUISave() } }
-    var chartType: ChartType { ChartType(rawValue: chartStyle.text("type")) ?? .candles }
-    /// A session for the chart's commands while no chart is on screen.
-    @ObservationIgnored lazy var scratchChart = CoreChart(dark: false)
-    /// Bumped when prefs.json was read again (`showPrefs`): the Settings rows read their values from the core.
-    var prefsVersion = 0
-    /// Match system, always light or always dark; in prefs.json, as the two themes.
-    var appearance: AppearanceMode = Defaults.appearance {
-        willSet { if newValue != appearance { noteUserChange() } }
-        didSet {
-            ThemeState.shared.appearance = appearance
-            if appearance == .system { ThemeState.shared.systemDark = SystemAppearance.isDark }
-            if oldValue != appearance { LocalPrefs.shared.set(appearance.rawValue, forKey: "appearance") }
-        }
-    }
-    /// The theme for light mode and the one for dark mode.
-    var lightTheme: String = Defaults.lightTheme {
-        willSet { if newValue != lightTheme { noteUserChange() } }
-        didSet { ThemeState.shared.light = lightTheme; if oldValue != lightTheme { LocalPrefs.shared.set(lightTheme, forKey: "lightTheme") } }
-    }
-    var darkTheme: String = Defaults.darkTheme {
-        willSet { if newValue != darkTheme { noteUserChange() } }
-        didSet { ThemeState.shared.dark = darkTheme; if oldValue != darkTheme { LocalPrefs.shared.set(darkTheme, forKey: "darkTheme") } }
-    }
-    /// A custom theme was deleted (here, by sync or undo): its variants fall back to Paper's.
-    func dropMissingCustomThemes() {
-        let p = ThemeState.shared.picks
-        if p.text("lightTheme") != lightTheme || p.text("darkTheme") != darkTheme { takeThemes(p) }
-    }
-    /// One of the core's edits of the custom themes; a theme it makes is picked at once: its id.
-    @discardableResult func editTheme(_ fn: String, _ args: [String: Any]) throws -> String? {
-        noteUserChange()
-        let r = try CustomThemes.shared.edit(fn, args)
-        takeThemes(r.prefs)
-        dropMissingCustomThemes()
-        return r.id
-    }
-    func takeThemes(_ p: [String: Any]) {
-        if let l = p["lightTheme"] as? String { lightTheme = l }
-        if let d = p["darkTheme"] as? String { darkTheme = d }
-    }
-    /// The system switched between light and dark.
-    func systemAppearanceChanged(_ dark: Bool) {
-        guard ThemeState.shared.systemDark != dark else { return }
-        ThemeState.shared.systemDark = dark
-    }
-    /// The theme picks an old settings.json has, once on this device (ui_state.rs `resolved_appearance`): what prefs.json
-    /// has by then is another device's.
-    private func takeOldAppearance(_ u: UIState) {
-        let p = LocalPrefs.shared
-        defer { if !p.bool("themes.families") { p.set(true, forKey: "themes.families") } }
-        guard !Platform.defaults.bool(forKey: "themePicksTaken") else { return }
-        Platform.defaults.set(true, forKey: "themePicksTaken")
-        guard u.lightTheme ?? u.darkTheme ?? u.theme ?? u.appearance?.rawValue != nil else { return }
-        var req: [String: Any] = ["families": p.bool("themes.families")]
-        req["lightTheme"] = u.lightTheme; req["darkTheme"] = u.darkTheme; req["appearance"] = u.appearance?.rawValue
-        req["theme"] = u.theme
-        let r = RustCore.call("uiAppearance", req) ?? [:]
-        for (k, key) in [("mode", "appearance"), ("light", "lightTheme"), ("dark", "darkTheme")] { p.set(r[k], forKey: key) }
-    }
-    /// The theme picks as prefs.json has them.
-    func showThemePicks() {
-        let pick = { (k: String) in LocalPrefs.shared.saved(k)[k] as? String }
-        let mode = pick("appearance").flatMap(AppearanceMode.init(rawValue:)) ?? Defaults.appearance
-        let light = pick("lightTheme") ?? Defaults.lightTheme, dark = pick("darkTheme") ?? Defaults.darkTheme
-        if appearance != mode { appearance = mode }
-        if lightTheme != light { lightTheme = light }
-        if darkTheme != dark { darkTheme = dark }
-    }
-    /// Indicators from the library (Bollinger Bands, RSI, MACD…), in the order added.
-    var studies: [CoreRecord] = [] { willSet { noteUserChange() } didSet { scheduleUISave() } }
-
-    /// Every chart's candle width and hand-set price scale ("<chart id>|w", "|ps", "|pc") and the last width used
-    /// ("*|w"), as the core's sessions read and write them (pointer.rs `note_view`). Saved in settings.json.
-    var zoomBars: [String: Double] = [:] { didSet { scheduleUISave() } }
-    /// Takes the saved zooms after a chart moved; a hand-set price scale is an edit (undo), a zoom isn't.
-    func setZooms(_ z: [String: Double]) {
-        func scales(_ m: [String: Double]) -> [String: Double] { m.filter { !$0.key.hasSuffix("|w") } }
-        if scales(z) != scales(zoomBars) { noteUserChange() }
-        zoomBars = z
-    }
-    /// The active chart of the live window, which the top bar and agents act on.
-    var activeCellID: UUID? {
-        guard let w = windowIndex(liveWindow) else { return nil }
-        let st = chartWindows[w]
-        return st.cellIDs.indices.contains(st.active) ? st.cellIDs[st.active] : nil
-    }
-    /// A pane the pointer gave another height or price stretch (nil: fitted).
-    func setPane(_ id: String, height: Double?, scale: Double?) {
-        guard let i = studies.firstIndex(where: { $0.id == id }) else { return }
-        var st = studies[i]
-        st.set("paneHeight", height); st.set("paneScale", scale)
-        if st != studies[i] { studies[i] = st }
-    }
-    var compareSymbols: [String] = [] {
-        willSet { noteUserChange() }
-        didSet {
-            guard oldValue != compareSymbols else { return }
-            if loaded { showLive() }
-            scheduleUISave()
-            Task { await loadCompares() }
-        }
-    }
-    var compareBars: [String: [Bar]] = [:]
-
-    /// Another symbol beside the chart's, on the % scale (session.rs `add_compare`); false when the core refused it (a
-    /// notice says why).
-    @discardableResult func addCompare(_ symbol: String) -> Bool {
-        notices.problem = edit(["cmd": "addCompare", "symbol": symbol])["problem"] as? String
-        return notices.problem == nil
-    }
-
-    func loadCompares() async {
-        guard let sym = selectedSymbol, !compareSymbols.isEmpty else { compareBars = [:]; return }
-        let syms = compareSymbols, iv = interval
-        await ChartPart.load(sym, iv, bars: false, compares: syms) { [self] p in
-            guard syms == compareSymbols, iv == interval else { return false }
-            compareBars = p.compares
-            return true
-        }.value
-    }
-
-    /// A drawing the pointer placed or changed.
-    func keepDrawing(_ d: CoreRecord) {
-        guard let s = selectedSymbol else { return }
-        if let i = drawings[s]?.firstIndex(where: { $0.id == d.id }) { drawings[s]![i] = d } else { drawings[s, default: []].append(d) }
-    }
-
-    /// Fresh prices and bars everywhere (Reload, other sources).
-    func reloadAll() async {
-        refreshQuotes()
-        cellFeeds.values.forEach { $0.forget() }
-        refreshFeeds()
-        await loadBars()
-    }
-
-    /// Symbol and timeframe (and compares) changed in one go: one load, once all of it is known.
-    func together(_ change: () -> Void) {
-        let was = (selectedSymbol, interval), outer = changing
-        changing = true
-        change()
-        changing = outer
-        if was != (selectedSymbol, interval), loaded { switched() }
-    }
-
-    /// The chart is another one: it shows at once, and the rest as it comes.
-    private func switched() {
-        guard !changing else { return }
-        let load = startLoad()
-        Task { await load?.value; wakeRefresh() }
-    }
-
-    func loadBars() async { await startLoad()?.value }
-
-    private func startLoad() -> Task<Void, Never>? {
-        guard let sym = selectedSymbol else { if !bars.isEmpty { bars = [] }; return nil }
-        let iv = interval
-        lastFullBarLoad = Date()
-        let load = ChartPart.load(sym, iv, new: sym != barsSymbol || iv != barsInterval || bars.isEmpty, newSymbol: sym != eventsSymbol, compares: compareSymbols) { [self] p in
-            guard sym == selectedSymbol, iv == interval else { return false }   // the person moved on
-            if p.settled || p.loading {
-                if loading != p.loading { loading = p.loading }
-                if error != p.error { error = p.error }
-            }
-            if p.events != nil { eventsSymbol = p.loading ? nil : sym }
-            if p.bars != nil || p.events != nil {
-                show(p.bars ?? barStore, sym, iv, nextEarnings: p.events == nil ? nextEarnings : p.nextEarnings, events: p.events)
-            }
-            for (s, b) in p.compares where compareSymbols.contains(s) && compareBars[s] != b { compareBars[s] = b }
-            // Tried again when the core says, not at the refresh planned before it failed.
-            if p.settled, p.error != nil { wakeRefresh() }
-            return true
-        }
-        return Task {
-            await load.value
-            if loading, sym == selectedSymbol, iv == interval { loading = false }
-        }
-    }
-
-    /// Puts a symbol's bars on the chart, the live price merged into the newest, in one
-    /// change so the chart draws them once.
-    private func show(_ b: [Bar], _ sym: String, _ iv: Interval, nextEarnings ne: Date?, events ev: String?) {
-        let p = livePatched(b, sym, iv)
-        // A refresh that brought nothing new changes nothing (no redraw).
-        if p != barStore || sym != barsSymbol || iv != barsInterval { bars = p }
-        if barsSymbol != sym { barsSymbol = sym }
-        if barsInterval != iv { barsInterval = iv }
-        if nextEarnings != ne { nextEarnings = ne }
-        if let ev, ev != events { events = ev }
-    }
-
-    /// Moves the newest bar (each price): to `live` only, the views around the chart don't change.
-    private func setNewest(_ b: Bar) {
-        guard !barStore.isEmpty, live.moveNewest(b) else { return }
-        barStore[barStore.count - 1] = b
-    }
-
-    /// The bars with the live price on them (RustCore.liveStep, the core's rule): the newest bar moved while its
-    /// period runs, the next bar started when the price is from a later one, nothing for a price older than the bars.
-    private func livePatched(_ b: [Bar], _ sym: String, _ iv: Interval) -> [Bar] {
-        loading ? b : RustCore.liveStep(last: b.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours).on(b)
-    }
-
-    /// Hands the core what is shown (the list's open rows, the charts and their compares), to be kept live. Cheap when
-    /// nothing changed.
-    func showLive() {
-        var charts = gridSymbols
-        if let s = selectedSymbol { charts.insert(s) }
-        charts.formUnion(compareSymbols)
-        LiveStream.show(openListSymbols, charts: charts.sorted(), active: Platform.appActive, visible: chartsShowing) { [weak self] in self?.take($0) }
-    }
-
-    /// Asks for every price again now (Reload, pull to refresh, other sources).
-    func refreshQuotes() {
-        showLive()
-        LiveStream.refresh()
-    }
-
-    /// New prices from the core: the rows, then the flashes, then the chart's newest bar.
-    private func take(_ a: LiveStream.Answer) {
-        if let s = a.style { TickFlash.style = s }
-        if quotes != a.quotes { quotes = a.quotes }
-        for s in openListSymbols where cell(s).missing != a.missing[s] { cell(s).missing = a.missing[s] }
-        for (s, up) in a.flash { cell(s).tick(up: up) }
-        lastUpdate = Date()
-        guard let s = barsSymbol, let traded = a.charts[s] else { return }
-        let seen = tradedSeen?.symbol == s ? tradedSeen?.size : nil
-        tradedSeen = (s, traded)
-        patchLastBar(traded: traded, seen: seen)
-    }
-
-    /// The shown list's rows outside collapsed sections: only these are quoted and streamed (a collapsed section
-    /// fetches when it is expanded).
-    var openListSymbols: [String] {
-        listPanel.rows.filter { $0.section == nil }.map(\.symbol)
-    }
-
-    /// Moves the newest bar with the latest quote, or starts the next one, so the chart ticks between full reloads
-    /// (the core's rule, live.rs, through RustCore.liveStep).
-    private func patchLastBar(traded: Double, seen: Double?) {
-        guard let sym = barsSymbol, sym == selectedSymbol, let iv = barsInterval, !loading, !barStore.isEmpty else { return }
-        switch RustCore.liveStep(last: barStore.last, symbol: sym, interval: iv, quote: quotes[sym], eth: extendedHours, traded: traded, seen: seen) {
-        case .none: break
-        case .move(let n): setNewest(n)
-        case .add(let n): bars.append(n)
-        }
-    }
-
-    /// The refresh loop (prices come by themselves, LiveStream): it sleeps until the intraday chart's next minute
-    /// while its market is open, or a change wakes it (`wakeRefresh`: the symbols, the app's focus, a window shown or
-    /// hidden). While no chart can be seen it fetches and streams nothing.
-    private func startTimer() {
-        for n in Platform.showingChanged {
-            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.showingChanged() }
-            }
-        }
-        timer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            while !Task.isCancelled {
-                guard let self else { return }
-                let wait = await self.refreshTick()
-                let t = Task<Void, Never> { try? await Task.sleep(for: .seconds(wait)) }
-                self.refreshSleep = t
-                await t.value
-            }
-        }
-    }
-
-    /// One pass of the refresh loop; returns the seconds until the next.
-    private func refreshTick() async -> Double {
-        let r = RustCore.barsDue(selectedSymbol, interval, asked: lastFullBarLoad, others: gridHasOtherCharts, showing: chartsShowing)
-        guard chartsShowing else { return r.next }
-        showLive()
-        refreshFeeds()
-        if r.due { await loadBars() }
-        return r.next
-    }
-
-    /// Wakes the refresh loop for a pass now.
-    func wakeRefresh() { refreshSleep?.cancel() }
-
-    /// A window was shown, hidden, minimised or covered, or the app's focus changed.
-    func showingChanged() {
-        let now = Platform.chartsShowing, active = Platform.appActive
-        guard now != chartsShowing || active != lastActive else { return }
-        chartsShowing = now; lastActive = active
-        showLive()
-        wakeRefresh()
-    }
-
-    // MARK: Watchlist editing
-
-    func removeSymbol(_ s: String) { applyListEdit(["op": "remove", "symbol": s]) }
-
-    // MARK: View state saved across launches (~/Library/Application Support/Chartizer/settings.json)
-
-    struct UIState: Codable {
-        var locked = false, logScale = false, percentScale = false, inverted = false, autoScale = true
-        var percentFromCompare: Bool?
-        var compareSymbols: [String] = []
-        var drawings: [String: [CoreRecord]] = [:]
-        var watchlistWidth: Double?
-        var studies: [CoreRecord]?
-        var symbol: String?
-        var interval: Interval?
-        var movingAverages: [CoreRecord]?
-        var chartStyle: CoreRecord?
-        /// Read only: the theme picks of files from before they were in prefs.json (`theme`: from before there were a
-        /// light and a dark one).
-        var theme: String?
-        var appearance: AppearanceMode?
-        var lightTheme: String?
-        var darkTheme: String?
-        var zoom: [String: Double]?
-        /// The Volume indicator: nil (on) or false (removed); files from before it could be removed have none.
-        var volume: Bool?
-    }
-    @ObservationIgnored private var uiLoaded = false
-    @ObservationIgnored private var uiSaveTask: Task<Void, Never>?
-
-    static var settingsURL: URL { UserFile.url("settings.json") }
-
-    private func loadUIState() {
-        // Missing or unreadable file: keep the defaults.
-        if let d = UserFile.read(Self.settingsURL), let u = Self.decodeUIState(d) {
-            locked = u.locked; logScale = u.logScale; inverted = u.inverted; autoScale = u.autoScale
-            drawings = u.drawings
-            compareSymbols = u.compareSymbols
-            percentScale = u.percentScale; percentFromCompare = u.percentFromCompare == true
-            studies = u.studies ?? []
-            volumeOn = u.volume ?? Defaults.volume
-            if let v = u.symbol { selectedSymbol = v }
-            if let v = u.interval { interval = v }
-            if let v = u.movingAverages { movingAverages = v }
-            chartStyle = u.chartStyle ?? Defaults.chartStyle
-            zoomBars = u.zoom ?? [:]
-            takeOldAppearance(u)
-            if let w = Self.savedWidth(u.watchlistWidth) { savedWatchlistWidth = CGFloat(w); watchlistWidth = CGFloat(w) }
-            if !compareSymbols.isEmpty { Task { await loadCompares() } }
-        }
-        showThemePicks()
-        uiLoaded = true
-    }
-
-    /// settings.json without what is per device (symbol, timeframe, compares, panel width), after a sync.
-    func reloadSharedUIState() {
-        guard let d = UserFile.read(Self.settingsURL), let u = Self.decodeUIState(d) else { return }
-        if locked != u.locked { locked = u.locked }
-        if logScale != u.logScale { logScale = u.logScale }
-        if inverted != u.inverted { inverted = u.inverted }
-        if autoScale != u.autoScale { autoScale = u.autoScale }
-        if percentScale != u.percentScale { percentScale = u.percentScale }
-        percentFromCompare = u.percentFromCompare == true
-        if drawings != u.drawings { drawings = u.drawings }
-        if let v = u.studies, studies != v { studies = v }
-        if volumeOn != (u.volume ?? Defaults.volume) { volumeOn = u.volume ?? Defaults.volume }
-        if let v = u.movingAverages, movingAverages != v { movingAverages = v }
-        if let v = u.chartStyle, chartStyle != v { chartStyle = v }
-        if let v = u.zoom, zoomBars != v { zoomBars = v }
-    }
-
-    /// A saved watchlist width that can be used (a number, at least 150).
-    nonisolated static func savedWidth(_ w: Double?) -> Double? {
-        guard let w else { return nil }
-        let r = RustCore.call("uiSavedWidth", ["width": w.bitPattern])
-        return (r?["width"] as? NSNumber).map { Double(bitPattern: $0.uint64Value) }
-    }
-
-    /// settings.json read as before (ui_state.rs `settings_load`: Swift's decoder's rules); the typed state is built from
-    /// the core's normalized text, nil when the file can't be read.
-    nonisolated static func decodeUIState(_ d: Data) -> UIState? {
-        guard let t = RustCore.call("uiLoad", ["text": String(decoding: d, as: UTF8.self)])?["state"] as? String else { return nil }
-        return try? JSONDecoder().decode(UIState.self, from: Data(t.utf8))
-    }
-
-    /// settings.json's text (ui_state.rs `settings_text`: Swift's encoder, pretty printed with sorted keys).
-    nonisolated static func settingsText(_ u: UIState) -> String? {
-        RustCore.encoded(u).flatMap { RustCore.call("uiText", ["state": $0])?["text"] as? String }
-    }
-
-    private func scheduleUISave() {
-        guard uiLoaded else { return }
-        uiSaveTask?.cancel()
-        uiSaveTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
-            self?.uiSaveTask = nil
-            self?.saveUIStateNow()
-            // The live chart's cell too: on launch it is read back from windows.json, so a change saved only to
-            // settings.json was lost if the app didn't quit normally.
-            self?.saveGridNow()
-        }
-    }
-
-    func saveWaitingUIState() {
-        guard let t = uiSaveTask else { return }
-        t.cancel(); uiSaveTask = nil
-        saveUIStateNow()
-        saveGridNow()
-    }
-
-    /// The person's "Reset to Defaults": the core's reset, and the grid, the zooms, sync and every broker (Settings turns
-    /// AI control off too). Watchlists, drawings and layouts are kept. An agent's reset_to_defaults is the core's alone.
-    func resetToDefaults() {
-        noteUserChange()
-        // The chart's options, indicators, moving averages, timeframe and preferences: the core resets a session that
-        // holds the Store's chart (control.rs reset_to_defaults), and what it changed comes back through `take`.
-        let c = CoreChart(dark: false)
-        c.mirrorState(chartState())
-        let state: [String: Any] = ["withSnapshot": true, "shellUndo": true, "prefsFile": LocalPrefs.shared.fileText()]
-        if let r = c.control(["command": "reset_to_defaults", "args": [String: Any](), "state": state]),
-           let b = r["before"] as? [String: Any], let a = r["snapshot"] as? [String: Any] {
-            take(b, a, changes: r["changes"] as? [String: Any] ?? [:])
-        }
-        zoomBars = [:]
-        editWindow(["op": "defaults"])
-        // Every broker off (the shipped state; connections are kept, and a connected one is switched on again by hand).
-        BrokerHub.shared.ask("brokerResetOrder")
-        CloudSync.shared.setEnabled(Defaults.iCloudSync)
-        savedWatchlistWidth = nil
-        saveUIStateNow()
-    }
-
-    func saveUIStateNow() {
-        guard uiLoaded else { return }
-        let u = UIState(locked: locked, logScale: logScale, percentScale: percentScale, inverted: inverted, autoScale: autoScale,
-                        percentFromCompare: percentFromCompare ? true : nil, compareSymbols: compareSymbols, drawings: drawings, watchlistWidth: savedWatchlistWidth.map(Double.init),
-                        studies: studies, symbol: selectedSymbol, interval: interval, movingAverages: movingAverages,
-                        chartStyle: chartStyle, zoom: zoomBars.isEmpty ? nil : zoomBars,
-                        volume: volumeOn ? nil : false)
-        guard let t = Self.settingsText(u) else { return }
-        UserFile.save(t, "settings.json")
-        LocalWatchlists.save(watchlists, selected: selectedListID)
-    }
-
-    // MARK: Watchlist UI state (saved in prefs.json)
-
-    /// The portfolios charted as "PF:NAME": portfolios.json's text (Portfolio.swift).
-    var portfolios: String = UserFile.text("portfolios.json") {
-        willSet { if newValue != portfolios { noteUserChange() } }
-        didSet { if oldValue != portfolios { UserFile.save(portfolios, "portfolios.json"); portfoliosChanged(from: oldValue) } }
-    }
-
-    /// Empty bars past the last candle (0–50).
-    var rightMargin: Int = LocalPrefs.shared.int("chart.rightMargin") {
-        willSet { if newValue != rightMargin { noteUserChange() } }
-        didSet {
-            if oldValue != rightMargin { LocalPrefs.shared.set(rightMargin, forKey: "chart.rightMargin") }
-        }
-    }
-    /// The margin a scroll left (ChartView.keepMargin): no edit of its own, so no undo step.
-    func keepMargin(_ bars: Int) {
-        restoringUndo = true
-        defer { restoringUndo = false }
-        rightMargin = bars
-    }
-    var showLocalTime: Bool = LocalPrefs.shared.bool("chart.showLocalTime") {
-        willSet { if newValue != showLocalTime { noteUserChange() } }
-        didSet { if oldValue != showLocalTime { LocalPrefs.shared.set(showLocalTime, forKey: "chart.showLocalTime") } }
-    }
-    var chartTimeZone: String = LocalPrefs.shared.string("chart.timeZone") {
-        willSet { if newValue != chartTimeZone { noteUserChange() } }
-        didSet { if oldValue != chartTimeZone { LocalPrefs.shared.set(chartTimeZone, forKey: "chart.timeZone") } }
-    }
-
-    /// Visual order on the price chart, back to front, saved in prefs "chart.layers". Empty: shipped order.
-    var layerOrder: [String] = LocalPrefs.shared.strings("chart.layers") {
-        willSet { if newValue != layerOrder { noteUserChange() } }
-        didSet { if oldValue != layerOrder { LocalPrefs.shared.set(layerOrder, forKey: "chart.layers") } }
-    }
-    /// Hidden chart legend items (averages, volume, compares), saved in prefs.json "chart.hidden".
-    var hiddenSeries: Set<String> = Set(LocalPrefs.shared.strings("chart.hidden")) {
-        didSet { if oldValue != hiddenSeries { LocalPrefs.shared.set(hiddenSeries.sorted(), forKey: "chart.hidden") } }
-    }
-
-    /// Symbol flags (SymbolFlags.swift): symbol → a built-in color's id or an added "#RRGGBB"; the added colors.
-    var flags: [String: String] = LocalPrefs.shared.stringMap("watchlist.flags") {
-        didSet { if oldValue != flags { LocalPrefs.shared.set(flags.isEmpty ? nil : flags, forKey: "watchlist.flags") } }
-    }
-    var flagColors: [String] = LocalPrefs.shared.strings("watchlist.flagColors") {
-        didSet { if oldValue != flagColors { LocalPrefs.shared.set(flagColors.isEmpty ? nil : flagColors, forKey: "watchlist.flagColors") } }
-    }
-    /// The stock screener's saved screens (Screener.swift): one JSON text per screen.
-    var screens: [String] = LocalPrefs.shared.strings("screener.screens") {
-        didSet { if oldValue != screens { LocalPrefs.shared.set(screens.isEmpty ? nil : screens, forKey: "screener.screens") } }
-    }
-    /// The screen an agent asked the Screener panel to open on (open_panel's query).
-    @ObservationIgnored var screenerRequest: String?
-    @ObservationIgnored var listPanelCache: (list: Watchlist?, collapsed: Set<String>, panel: ListPanel)?
+    var panelRequest: PanelRequest?
+    /// An item of the chart's menu picked outside the chart, for the chart to run.
+    var chartMenuRequest: ChartMenuRequest?
+    /// The event bubble whose card is to open (nil in it: to close the open one).
+    var cardRequest: CardRequest?
     /// The name a watchlist menu's item asks for (WatchlistEdit.swift).
     var listAsk: NameAsk?
-    /// The flag colors sheet.
     var flagColorsShown = false
-    @ObservationIgnored var flagCache: (flags: [String: String], colors: [String], palette: [FlagColor], hex: [String: String])?
 
-    /// Collapsed sections, keyed "<list id>|<section name>".
-    var collapsedSections: Set<String> = Set(LocalPrefs.shared.strings("watchlist.collapsed")) {
-        didSet { if oldValue != collapsedSections { LocalPrefs.shared.set(collapsedSections.isEmpty ? nil : collapsedSections.sorted(), forKey: "watchlist.collapsed") } }
-    }
-    func toggleCollapsed(_ section: String) {
-        guard let next = RustCore.call("toggleSection", ["list": currentList?.id.uuidString ?? "", "name": section, "collapsed": Array(collapsedSections)])?["collapsed"] as? [String] else { return }
-        collapsedSections = Set(next)
-        // An expanded section's rows are asked for now.
-        showLive()
+    fileprivate init(_ id: String, _ view: [String: Any]) {
+        self.id = id
+        take(view)
     }
 
-    /// Symbol / Last / Chg% column widths.
-    nonisolated static var defaultColWidths: [CGFloat] { Defaults.colWidths.map { CGFloat($0) } }
-    var colWidths: [CGFloat] = LocalPrefs.shared.doubles("watchlist.colWidths").map { CGFloat($0) } {
-        didSet { if oldValue != colWidths { LocalPrefs.shared.set(colWidths.map(Double.init), forKey: "watchlist.colWidths") } }
+    var chart: CoreChart { charts.indices.contains(active) ? charts[active] : charts.first ?? .none }
+    var symbol: String { get { chart.symbol } set { does("symbol", ["symbol": newValue]) } }
+    var interval: String { get { chart.interval } set { does("interval", ["interval": newValue]) } }
+    var showsWatchlist: Bool { get { view.on("showWatchlist") } set { does("watchlist", ["shown": newValue]) } }
+
+    /// Takes the core's view of it; false when the answer has none (an error).
+    @discardableResult private func take(_ v: [String: Any]) -> Bool {
+        guard let list = v["charts"] as? [[String: Any]] else { return false }
+        view = v
+        let next = list.map { c in charts.first { $0.number == c["chart"] as? Int } ?? CoreChart(c["chart"] as? Int ?? 0) }
+        for (c, v) in zip(next, list) { c.take(v) }
+        if next.map(\.number) != charts.map(\.number) { charts = next }
+        let a = v["active"] as? Int ?? 0
+        if a != active { active = a }
+        touch()
+        readHead()
+        return true
     }
-    /// Watchlist panel width (measured by the view); the columns are fitted to it.
-    var watchlistWidth: CGFloat = 280
-    /// Saved divider position, or nil on first run (then the watchlist gets ~24% of the window).
-    private(set) var savedWatchlistWidth: CGFloat? { didSet { scheduleUISave() } }
-    func setWatchlistWidth(_ w: CGFloat) { savedWatchlistWidth = w }
-    /// Column widths fitted to the panel: Last and Chg% keep their saved widths (shrinking to fit when the panel is
-    /// narrow), and Symbol takes whatever is left.
-    var fittedColWidths: [CGFloat] {
-        let avail = max(150, watchlistWidth - 2 * watchInset - 12)      // 12: list scroller gutter
-        var w1 = colWidths[1], w2 = colWidths[2]
-        let minSymbol: CGFloat = 78
-        if avail - w1 - w2 < minSymbol {
-            let k = max(0.6, (avail - minSymbol) / (w1 + w2))
-            w1 = max(56, (w1 * k).rounded()); w2 = max(50, (w2 * k).rounded())
-        }
-        return [max(40, avail - w1 - w2), w1, w2]
+    func again() { take(RustCore.answer("windowView", ["window": id])) }
+    func touch() { touched &+= 1 }
+    /// The charts are drawn again, and what is read off them with them. `moved`: the pointer or a gesture moved that one
+    /// alone, and with it the charts that follow it.
+    func redraw(moved c: CoreChart? = nil) {
+        guard charts.count > 1 else { return chart.redraw() }
+        let r = here("windowSync")
+        if let c, !r.on("follow") { return c.redraw() }
+        charts.forEach { $0.redraw() }
+        if r.on("again") { DispatchQueue.main.async { self.redraw(moved: c) } }
     }
-    func setColWidth(_ i: Int, _ w: CGFloat?) {
-        colWidths[i] = max(36, w ?? Store.defaultColWidths[i])
+    fileprivate func readHead() {
+        let r = RustCore.answer("chartQuote", ["chart": chart.number])
+        head.show(r.object("quote").merging(["delay": r["delay"] ?? NSNull()]) { a, _ in a })
+        if updated != r.number("updated") { updated = r.number("updated") }
     }
 
-    /// Rows dragged in the shown list, where a collapsed section's are left out: their places in the whole list.
-    func moveShownRows(from: IndexSet, to: Int) {
-        let p = listPanel
-        applyListEdit(["op": "moveRows", "from": from.map { p.rows[$0].index }, "to": to < p.rows.count ? p.rows[to].index : p.count])
+    /// A question or a step of a page of this window: its menu's symbol, its desk's options, its chart.
+    @discardableResult func here(_ fn: String, _ args: [String: Any] = [:]) -> [String: Any] {
+        RustCore.answer(fn, args.merging(["window": id, "desk": id]) { a, _ in a })
+    }
+    /// An edit of the window (window.rs `run`): "ask" (a name to ask for first), "result", or "error".
+    @discardableResult func does(_ op: String, _ args: [String: Any] = [:]) -> [String: Any] {
+        let r = here("windowDo", args.merging(["op": op]) { a, _ in a })
+        if take(r) { redraw() }
+        return r
+    }
+    /// What the window says about itself (window.rs `read`).
+    func reads(_ op: String, _ args: [String: Any] = [:]) -> Any? {
+        _ = touched
+        return here("windowRead", args.merging(["op": op]) { a, _ in a })["result"]
+    }
+    /// What the app knows of it: where it is, whether it can be seen.
+    func place(_ what: [String: Any]) { here("windowPlace", what) }
+
+    /// What the active chart says about itself (session.rs `command`).
+    func chartAnswer(_ cmd: [String: Any]) -> [String: Any] {
+        _ = touched
+        return chart.command(cmd)
+    }
+    /// A step on a chart (the active one). "open" in the answer: the settings it asks for ("ma", "st:<id>").
+    @discardableResult func edit(_ cmd: [String: Any], on c: CoreChart? = nil) -> [String: Any] {
+        let r = (c ?? chart).command(cmd)
+        touch()
+        redraw()
+        return r
+    }
+    /// An item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (menu_run.rs).
+    @discardableResult func runMenu(_ item: String, _ key: String = "", on c: CoreChart? = nil) -> [String: Any] {
+        edit(["cmd": "runMenu", "id": item, "key": key], on: c)
+    }
+    /// Another symbol beside the chart's; false when the core refused it (a notice says why).
+    @discardableResult func addCompare(_ symbol: String) -> Bool {
+        let problem = edit(["cmd": "addCompare", "symbol": symbol])["problem"] as? String
+        Core.shared.notices.problem = problem
+        return problem == nil
     }
 
-    /// Reorders the list strip; the order is saved with the lists.
-    func moveList(_ id: UUID, by delta: Int) { applyListEdit(["op": "moveList", "id": id.uuidString, "by": delta]) }
-
+    func undo(redo: Bool = false) {
+        here("undo", ["redo": redo])
+        again()
+        redraw()
+    }
+    /// "Reset to Defaults" (agent.rs): watchlists, drawings and layouts are kept.
+    func reset() {
+        here("reset")
+        again()
+        redraw()
+    }
+    /// `asks`: what the panel's first step is told ("name" of a screen to run, "builder": the strategy an agent built).
+    func openPanel(_ name: String, _ asks: [String: Any] = [:]) { panelRequest = PanelRequest(name: name, asks: asks) }
 }
 
-enum Keychain {
-    /// A test copy with CHARTIZER_DATA_DIR keeps its secrets in <dir>/keychain.json: it never reads, replaces or
-    /// deletes the installed app's keychain items.
-    private static var testFile: URL? { Platform.dataDir?.appendingPathComponent("keychain.json") }
-    private static func testItems(_ f: URL) -> [String: String] {
-        guard let d = try? Data(contentsOf: f), let o = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return [:] }
-        return o
-    }
+/// A chart of the core's by its number.
+@MainActor @Observable final class CoreChart: Identifiable {
+    static let none = CoreChart(0)
+    nonisolated let number: Int
+    /// Its place in the window, which stays when its symbol changes.
+    private(set) var cell = ""
+    private(set) var symbol = ""
+    private(set) var interval = ""
+    /// Its bars are on their way; why they didn't come ("": they did).
+    private(set) var loading = false
+    private(set) var failed = ""
+    /// Moves when it is to be drawn again.
+    private(set) var drawn = 0
 
-    static func read(_ key: String, remaking: Bool = true) -> String? {
-        if let f = testFile { return testItems(f)[key] }
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Chartizer",
-                                kSecAttrAccount as String: key, kSecReturnData as String: true]
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-              let value = String(data: d, encoding: .utf8) else { return nil }
-        if remaking { remake(key, value) }
-        return value
-    }
+    init(_ number: Int) { self.number = number }
 
-    /// An item trusts the signature of the build that saved it. Saved again by the first build with a new signature
-    /// (apps/apple/build.sh: an Apple Development certificate, whose Team ID every build keeps, else a self-signed one),
-    /// it trusts that one: once per item and signature (docs/build.md).
-    private static func remake(_ key: String, _ value: String) {
-        #if os(macOS)
-        guard let req = ownRequirement, req.contains("certificate leaf") else { return }
-        var done = Platform.defaults.dictionary(forKey: "keychain.remade") as? [String: String] ?? [:]
-        guard done[key] != req else { return }
-        write(key, value)
-        if read(key, remaking: false) == value {
-            done[key] = req
-            Platform.defaults.set(done, forKey: "keychain.remade")
-        }
-        #endif
+    fileprivate func take(_ v: [String: Any]) {
+        if cell != v.id { cell = v.id }
+        if symbol != v.text("symbol") { symbol = v.text("symbol") }
+        if interval != v.text("interval") { interval = v.text("interval") }
+        if loading != v.on("loading") { loading = v.on("loading") }
+        if failed != v.text("failed") { failed = v.text("failed") }
+        redraw()
     }
-
-    #if os(macOS)
-    /// The running app's designated requirement, as codesign prints it.
-    private static let ownRequirement: String? = {
-        var code: SecCode?
-        var staticCode: SecStaticCode?
-        var req: SecRequirement?
-        var text: CFString?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
-              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
-              SecCodeCopyDesignatedRequirement(staticCode, [], &req) == errSecSuccess, let req,
-              SecRequirementCopyString(req, [], &text) == errSecSuccess else { return nil }
-        return text as String?
-    }()
-    #endif
-
-    /// "" deletes the item. Why it couldn't be saved, or nil.
-    @discardableResult static func write(_ key: String, _ value: String) -> String? {
-        if let f = testFile {
-            var items: [String: String] = testItems(f)
-            items[key] = value.isEmpty ? nil : value
-            try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let d = try? JSONSerialization.data(withJSONObject: items) { try? d.write(to: f, options: .atomic) }
-            return nil
-        }
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "Chartizer",
-                                kSecAttrAccount as String: key]
-        SecItemDelete(q as CFDictionary)
-        guard !value.isEmpty else { return nil }
-        var add = q
-        add[kSecValueData as String] = Data(value.utf8)
-        let status = SecItemAdd(add as CFDictionary, nil)
-        return status == errSecSuccess ? nil : SecCopyErrorMessageString(status, nil) as String? ?? "\(status)"
-    }
+    func redraw() { drawn &+= 1 }
 }
 
-/// One symbol's live quote, observed individually by the views that show it.
-@MainActor @Observable
-final class QuoteCell {
-    @ObservationIgnored var symbol = ""
-    var quote: Quote?
-    /// Why there will never be one ("FRED key needed").
-    var missing: String?
-    /// Bumped on each price change (the core's: when, and how often) so views can flash green/red.
-    private(set) var flash = TickFlash()
-
-    func tick(up: Bool) { flash = TickFlash(seq: flash.seq &+ 1, up: up) }
+struct PanelRequest: Equatable {
+    let id = UUID()
+    let name: String, asks: [String: Any]
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+}
+struct ChartMenuRequest: Equatable {
+    let id = UUID()
+    let item: String
+}
+struct CardRequest: Equatable {
+    let id = UUID()
+    let spot: [String: Any]?
+    static func == (a: Self, b: Self) -> Bool { a.id == b.id }
+}
+struct AgentToast: Equatable {
+    let id = UUID()
+    let text: String, seconds: Double
 }
 
-struct TickFlash: Equatable {
-    var seq = 0
-    var up = true
-    static var enabled: Bool { LocalPrefs.shared.bool("flashTicks") }
-
-    /// The flash's look, the core's (stream.rs `flash`), told with the prices (nil until the first of them).
-    struct Style {
-        let up: Color, down: Color, strength: Double, half: Double, step: Duration
-        init?(_ d: [String: Any]) {
-            guard let u = d["up"] as? String, let n = d["down"] as? String, let s = RustCore.num(d["strength"]), let h = RustCore.num(d["half"]),
-                  let ms = d["stepMs"] as? Int else { return nil }
-            up = Color(hex: u); down = Color(hex: n); strength = s; half = h; step = .milliseconds(ms)
-        }
-    }
-    @MainActor static var style: Style?
-}
-
-/// Background flash on a price tick: full, half, gone over ~0.36s. Three discrete steps instead of a per-frame
-/// animation: a smooth fade re-rendered every display frame and cost ~10% CPU with a busy crypto list.
-struct FlashBackground: ViewModifier {
-    let flash: TickFlash
-    /// A capsule (inside the toolbar's glass capsule), else a rounded rectangle like the selection highlight.
-    var pill = false
-    @StateVar private var level = 0.0
-    func body(content: Content) -> some View {
-        let color = TickFlash.style.map { (flash.up ? $0.up : $0.down).opacity($0.strength * level) } ?? .clear
-        content
-            .background {
-                if pill {
-                    Capsule().fill(color).padding(.horizontal, -7).padding(.vertical, -3)
-                } else {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(color)
-                        .padding(.horizontal, -4).padding(.vertical, -2)
-                }
-            }
-            .task(id: flash.seq) {
-                guard flash.seq > 0, let style = TickFlash.style else { return }
-                level = 1
-                try? await Task.sleep(for: style.step); if Task.isCancelled { return }
-                level = style.half
-                try? await Task.sleep(for: style.step); if Task.isCancelled { return }
-                level = 0
-            }
-    }
-}
-
-/// A list row's price, with the extended hours' under it ("post 814.25") or why there is no price.
-struct RowPrice: View {
-    let cell: QuoteCell, small: Font
-    var gap: CGFloat = 0
+/// What an agent did, at the bottom of the window for a while, with Undo.
+struct AgentToastView: View {
     var body: some View {
-        VStack(alignment: .trailing, spacing: gap) {
-            let t = cell.text
-            Text(t?.price ?? "—").tickFlash(cell.flash)
-            if let under = t == nil ? cell.missing : t?.ext { Text(under).foregroundStyle(.secondary).font(small).fixedSize() }
+        if let t = Core.shared.toast {
+            HStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                Text(t.text).lineLimit(1)
+                Button(W("undo")) { Core.shared.front.undo(); Core.shared.toast = nil }.buttonStyle(.borderless)
+            }
+            .font(.callout)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Capsule().fill(.regularMaterial))
+            .overlay(Capsule().stroke(Color.secondary.opacity(0.25)))
+            .padding(.bottom, 34)
+            .transition(.opacity)
+            .task(id: t.id) {
+                try? await Task.sleep(for: .seconds(t.seconds))
+                if Core.shared.toast == t { withAnimation { Core.shared.toast = nil } }
+            }
         }
-        .monospacedDigit().lineLimit(1)
-    }
-}
-
-/// Its day's change, with the extended hours' move against the day's close under it.
-struct RowChange: View {
-    let cell: QuoteCell, small: Font
-    var gap: CGFloat = 0
-    var body: some View {
-        VStack(alignment: .trailing, spacing: gap) {
-            let t = cell.text
-            Text(t?.change ?? "").foregroundStyle(Color.move(t?.dir ?? 0))
-            if let t, let x = t.extChange { Text(x).font(small).foregroundStyle(Color.move(t.extDir)) }
-        }
-        .monospacedDigit().lineLimit(1)
-    }
-}
-
-extension View {
-    func tickFlash(_ f: TickFlash, pill: Bool = false) -> some View {
-        modifier(FlashBackground(flash: f, pill: pill))
     }
 }

@@ -36,7 +36,6 @@ final class PlatformPathsTests: XCTestCase {
         try XCTSkipIf(env["CHARTIZER_DATA_DIR"] != nil || env["CHARTIZER_HIDDEN"] != nil || env["CHARTIZER_CACHE_DIR"] != nil)
         XCTAssertNil(Platform.dataDir)
         XCTAssertTrue(Platform.defaults === UserDefaults.standard)
-        XCTAssertEqual(LocalWatchlists.url.deletingLastPathComponent(), Platform.supportDir)
     }
 
     /// With CHARTIZER_DATA_DIR set for the test run (`CHARTIZER_DATA_DIR=<dir> swift test --filter PlatformPathsTests`):
@@ -47,7 +46,6 @@ final class PlatformPathsTests: XCTestCase {
         try XCTSkipIf(dir.isEmpty, "run with CHARTIZER_DATA_DIR")
         let d = URL(fileURLWithPath: dir, isDirectory: true).standardizedFileURL.path
         XCTAssertEqual(Platform.supportDir.path, d)
-        XCTAssertEqual(LocalPrefs.url.deletingLastPathComponent().path, d)
         XCTAssertFalse(Platform.defaults === UserDefaults.standard)
         if env["CHARTIZER_CACHE_DIR"] == nil { XCTAssertEqual(Platform.cacheDir.path, d + "/Caches") }
     }

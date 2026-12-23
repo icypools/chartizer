@@ -109,10 +109,13 @@ enum Platform {
     }
 
     #if os(macOS)
-    static let isMac = true
+    static let isMac = true, name = "mac"
     #else
-    static let isMac = false
+    static let isMac = false, name = "ios"
     #endif
+
+    /// A debug hook: the environment's CHARTIZER_<name>.
+    static func debug(_ name: String) -> String? { ProcessInfo.processInfo.environment["CHARTIZER_" + name] }
 
     /// An iPhone (compact screens get shorter layouts); read once at launch, on any thread.
     static let isPhone: Bool = {
@@ -129,62 +132,6 @@ enum Platform {
         return withUnsafeBytes(of: &s.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     }
     #endif
-
-    /// Whether the app is in front (live feeds slow down otherwise).
-    @MainActor static var appActive: Bool {
-        #if os(macOS)
-        NSApp?.isActive ?? true
-        #else
-        UIApplication.shared.applicationState == .active
-        #endif
-    }
-
-    /// Whether a chart can be seen: on the Mac a chart window that is on screen, not minimised and not covered by
-    /// other windows, the app not hidden; on the iPhone the app not in the background. Nothing is fetched, streamed or
-    /// drawn while none can (Store.startTimer). Test copies (CHARTIZER_HIDDEN) sit below the desktop picture, covered
-    /// and launched hidden: only minimising counts there, and the app's hiding with CHARTIZER_WINDOW_STATE (App.swift).
-    @MainActor static var chartsShowing: Bool {
-        #if os(macOS)
-        let env = ProcessInfo.processInfo.environment
-        let test = env["CHARTIZER_HIDDEN"] == "1"
-        let hidden = NSApp?.isHidden == true
-        if hidden, !test || env["CHARTIZER_WINDOW_STATE"] != nil { return false }
-        // A hidden app's windows aren't visible: a test copy left hidden counts its windows that aren't minimised.
-        return WindowTracker.anyShowing(occlusion: !test, visibility: !hidden)
-        #else
-        UIApplication.shared.applicationState != .background
-        #endif
-    }
-
-    static var didBecomeActive: Notification.Name {
-        #if os(macOS)
-        NSApplication.didBecomeActiveNotification
-        #else
-        UIApplication.didBecomeActiveNotification
-        #endif
-    }
-
-    /// Sleeps `active` seconds while the app is in front, else until it comes to the front (at most `inactive`
-    /// seconds): for checks whose result only someone looking needs soon.
-    @MainActor static func pause(active: Double, inactive: Double) async {
-        if appActive { try? await Task.sleep(for: .seconds(active)); return }
-        let t = Task<Void, Never> { try? await Task.sleep(for: .seconds(inactive)) }
-        let o = NotificationCenter.default.addObserver(forName: didBecomeActive, object: nil, queue: .main) { _ in t.cancel() }
-        await t.value
-        NotificationCenter.default.removeObserver(o)
-    }
-
-    /// When `appActive` or `chartsShowing` may have changed.
-    static var showingChanged: [Notification.Name] {
-        #if os(macOS)
-        [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
-         NSWindow.willCloseNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification,
-         NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
-        #else
-        [UIApplication.didEnterBackgroundNotification, UIApplication.willEnterForegroundNotification,
-         UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification]
-        #endif
-    }
 
     static var willTerminate: Notification.Name {
         #if os(macOS)

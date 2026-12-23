@@ -8,12 +8,12 @@ struct ContractMenu<Label: View>: View {
     @ViewBuilder let label: (_ hasMenu: Bool) -> Label
 
     var body: some View {
-        let items = RustCore.call("listMenu", ["menu": "contract", "symbol": symbol])?.list("items") ?? []
+        let items = store.listMenu("contract", ["symbol": symbol])
         if items.isEmpty {
             label(false)
         } else {
             Menu {
-                CoreMenuItems(items: items) { store.selectedSymbol = $0 }
+                CoreMenuItems(items: items) { store.symbol = $0 }
             } label: { label(true) }
                 .accessibilityLabel(W("switchContract")).accessibilityIdentifier("contractMenu")
         }

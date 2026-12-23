@@ -750,7 +750,7 @@ fn broker_modules_name_no_order_or_account_endpoints() {
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
     // The C ABI's broker calls and the Mac / iPhone shell's broker code (thin wrappers over this module).
     let repo = root.join("../..");
-    for f in ["core/chartizer-ffi/src/swift_broker.rs", "core/chartizer-ffi/src/broker_call.rs", "apps/apple/Sources/ChartizerCore/Brokers.swift",
+    for f in ["core/chartizer-ffi/src/swift_broker.rs", "core/chartizer-ffi/src/broker_call.rs", "apps/apple/Sources/ChartizerCore/Transport.swift", "apps/apple/Sources/ChartizerCore/Secrets.swift",
               "apps/apple/Sources/ChartizerCore/DataSourcesView.swift", "apps/apple/Sources/ChartizerCore/BrokerReconnect.swift"] {
         files.push(repo.join(f));
     }

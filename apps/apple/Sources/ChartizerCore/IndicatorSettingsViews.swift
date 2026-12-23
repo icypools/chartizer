@@ -192,9 +192,9 @@ struct StudySettings: View {
 
     /// The core's page for the indicator as it is now; empty when it was removed.
     private var page: [String: Any] {
-        // (Bumped when what it waits for has loaded: the venues of a net dollar volume.)
-        _ = store.chartTouched
-        return store.studies.contains { $0.id == id } ? store.chartAnswer(["cmd": "studyPage", "id": id]) : [:]
+        _ = store.chart.drawn // (what it waits for has loaded: the venues of a net dollar volume)
+        let p = store.chartAnswer(["cmd": "studyPage", "id": id])
+        return p["error"] == nil ? p : [:]
     }
     /// A row's edit: the core applies it with its rules.
     private func edit(_ row: String, _ value: Any, field: String? = nil) {

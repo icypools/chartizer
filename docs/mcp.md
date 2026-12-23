@@ -108,7 +108,4 @@ The tool list, every argument check and most commands are the core's, shared by 
 commands itself. Each change shows a notice with Undo, and `undo` reverts the last one.
 On Linux and Windows the window commands cover several windows and window tabs (`new_window`, `new_tab`, numbered
 together in the order they opened), and `undo` reverts a window or grid command too.
-The core lists every tool the Mac has, with the same names, parameters and descriptions
-(core/chartizer-ffi/tests/control_more.rs compares with `tests/fixtures/swift-tools.json`, recorded from the Mac's
-list by `RECORD_SWIFT_TOOLS=1 swift test --package-path apps/apple --filter ControlToolsTests`); `scripts/linux-checks.sh mcp` and
-`scripts/windows-checks.ps1 mcp` drive the Linux and Windows apps through them.
+`scripts/linux-checks.sh mcp` and `scripts/windows-checks.ps1 mcp` drive the Linux and Windows apps through the tools.

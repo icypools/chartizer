@@ -22,20 +22,20 @@ struct PanelSymbolSwitcher<Label: View>: View {
         .popover(isPresented: $open, arrowEdge: .bottom) {
             PanelSymbolSearch(current: symbol) { s in
                 open = false
-                if store.selectedSymbol != s { store.selectedSymbol = s }
+                if store.symbol != s { store.symbol = s }
             }
             .environment(store)
         }
     }
 }
 
-/// Search field and results for PanelSymbolSwitcher: local matches at once, online ones after a pause in typing.
+/// Search field and results for PanelSymbolSwitcher.
 struct PanelSymbolSearch: View {
     @Environment(Store.self) private var store
     let current: String
     let pick: (String) -> Void
     @StateVar private var text = ""
-    @StateVar private var search = SymbolSearch()
+    @StateVar private var search = SymbolSearch(panel: true)
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -56,7 +56,7 @@ struct PanelSymbolSearch: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(search.hits.enumerated()), id: \.element.id) { k, h in
+                    ForEach(Array(search.hits.enumerated()), id: \.element.symbol) { k, h in
                         Button { pick(h.symbol) } label: {
                             HStack(spacing: 8) {
                                 TickerLogo(symbol: h.symbol)
@@ -80,6 +80,6 @@ struct PanelSymbolSearch: View {
         .padding(12)
         .frame(width: 380)
         .onAppear { focused = true }
-        .task(id: text) { await search.run(text, store, panel: true) }
+        .searches(search, text)
     }
 }

@@ -30,7 +30,7 @@ fun openCore(ctx: Context, extra: (String) -> String?, demo: Boolean) {
     if (extra("popup")?.startsWith("theme-") == true) Os.setenv("CHARTIZER_THEME_DEMO", "1", true)
     // sync_demo=1: the settings sync on, with a plain folder in the app's cache.
     val syncDemo = extra("sync_demo") != null
-    val r = core("open", "dir" to ctx.filesDir.path, "cacheDir" to ctx.cacheDir.path, "demo" to demo, "readsPlace" to true, "syncDemo" to true.takeIf { syncDemo })
+    val r = core("open", "dir" to ctx.filesDir.path, "cacheDir" to ctx.cacheDir.path, "demo" to demo, "readsPlace" to true, "phone" to true, "syncDemo" to true.takeIf { syncDemo })
     r.optJSONObject("restore")?.let { restoreFiles(ctx, it) }
     if (syncDemo) core("syncSet", "enabled" to true, "folder" to File(ctx.cacheDir, "sync-demo").apply { mkdirs() }.path)
 }

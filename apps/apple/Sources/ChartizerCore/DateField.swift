@@ -98,8 +98,8 @@ struct DateField: View {
 
     /// (short label, date, menu title)
     static func presetList(now: Date = Date()) -> [(String, Date, String)] {
-        let r = RustCore.call("datePresets", ["zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970])?["r"] as? [[String: Any]] ?? []
-        return r.map { ($0["short"] as? String ?? "", Date(timeIntervalSince1970: $0["date"] as? Double ?? 0), $0["title"] as? String ?? "") }
+        RustCore.answer("datePresets", ["zone": TimeZone.current.identifier, "now": now.timeIntervalSince1970]).list("r")
+            .map { ($0.text("short"), Date(timeIntervalSince1970: $0.number("date")), $0.text("title")) }
     }
 
     static func format(_ d: Date, time: Bool) -> String {
@@ -114,8 +114,8 @@ struct DateField: View {
     static func parse(_ raw: String, time: Bool = false, locale: Locale = .current) -> Date? {
         let order = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) ?? "M/d/y"
         let dayFirst = (order.firstIndex(of: "d") ?? order.endIndex) < (order.firstIndex(of: "M") ?? order.endIndex) && order.first != "y"
-        guard let r = RustCore.call("dateParse", ["text": raw, "dayFirst": dayFirst])?["r"] as? [String: Any],
-              let y = r["y"] as? Int, let m = r["m"] as? Int, let d = r["d"] as? Int, let min = r["minutes"] as? Int else { return nil }
+        let r = RustCore.answer("dateParse", ["text": raw, "dayFirst": dayFirst])
+        guard let y = r["y"] as? Int, let m = r["m"] as? Int, let d = r["d"] as? Int, let min = r["minutes"] as? Int else { return nil }
         return Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: time ? min / 60 : 0, minute: time ? min % 60 : 0))
     }
 }

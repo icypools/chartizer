@@ -7,8 +7,7 @@ import ImageIO
 /// over it. Debug hook `CHARTIZER_CHART_PNG=<dir>`: each capture also writes every chart's canvas there as
 /// `chart-<n>.png` (left to right, top to bottom), for pixel comparisons between builds. With
 /// `CHARTIZER_FRAME_BENCH=<n>` too, each chart is also drawn offscreen n more times and `chart-<n>.txt` gets the median
-/// time of its `draw` (ms) and the median of the frames drawn on screen since the last capture (live ticks; each with
-/// all the work its new data cost: the core session's recompute in the draw, ChartView's `recompute` before it).
+/// time of its `draw` (ms) and the median of the frames drawn on screen since the last capture (live ticks).
 @MainActor final class ChartCaptures {
     static let shared = ChartCaptures()
 
@@ -35,7 +34,7 @@ import ImageIO
         let t = DispatchTime.now().uptimeNanoseconds
         f()
         let ms = Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
-        if offscreen { offscreenTimes.append(ms) } else { screenTimes.append(ms + dataTime); dataTime = 0 }
+        if offscreen { offscreenTimes.append(ms) } else { screenTimes.append(ms) }
     }
 
     /// Debug hook `CHARTIZER_PAINT_LOG=<file>`: the time (seconds since 1970) of the first chart frame drawn on screen
@@ -47,18 +46,6 @@ import ImageIO
         guard let p = Self.paintLog, !painted, !offscreen else { return }
         painted = true
         try? String(format: "%.3f\n", Date().timeIntervalSince1970).write(toFile: p, atomically: true, encoding: .utf8)
-    }
-
-    /// Data work (ms) since the last frame on screen, counted into that frame.
-    private var dataTime = 0.0
-
-    /// Times work a chart does on new data outside its draw (ChartView's `recompute`), counted into the next frame on
-    /// screen: a frame's time is then all the work a tick costs.
-    func timedData(_ f: () -> Void) {
-        guard Self.benchRuns > 0 else { f(); return }
-        let t = DispatchTime.now().uptimeNanoseconds
-        f()
-        dataTime += Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6
     }
 
     private static func median(_ v: [Double]) -> Double { v.isEmpty ? .nan : v.sorted()[v.count / 2] }

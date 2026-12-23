@@ -1,43 +1,50 @@
 import SwiftUI
 
-/// Magnet mode: drawing points snap to the nearest high, low, open or close of the bar under the pointer. The magnet
-/// button switches it on for good (`Store.setMagnet`, prefs.json "draw.magnet"); on the Mac, holding ⌘ turns it the
-/// other way for as long as the key is down.
-@Observable @MainActor final class MagnetState {
-    static let shared = MagnetState()
-    /// ⌘ is down (fed by the Mac app's modifier-key monitor).
-    var held = false
-    private(set) var mode = LocalPrefs.shared.bool("draw.magnet")
-    /// Snapping right now.
-    var active: Bool { mode != held }
+/// A tool of the drawing rail, the core's (drawings.rs), with this system's symbol for it.
+@MainActor struct DrawingTool: Identifiable {
+    /// The saved name ("Trend line"); `title` is the one in menus and tooltips.
+    let name: String, title: String
+    /// What to do next, with the tool in hand on a touch screen.
+    let hint: String
+    /// The Mac's rail shows it; the rest are under More.
+    let favorite: Bool
+    nonisolated var id: String { name }
 
-    func reload() { let m = LocalPrefs.shared.bool("draw.magnet"); if m != mode { mode = m } }
+    static let all: [DrawingTool] = (Core.shared.front.chart.command(any: ["cmd": "tools"]) as? [[String: Any]] ?? []).map {
+        DrawingTool(name: $0.text("name"), title: $0.text("title"), hint: $0.text("hint"), favorite: $0.on("favorite"))
+    }
+    var icon: String {
+        switch name {
+        case "Horizontal ray": "arrow.right"
+        case "Trend line": "line.diagonal"
+        case "Parallel channel": "equal"
+        case "Date & price range": "arrow.up.and.down.square"
+        case "Long position": "arrow.up.forward.square"
+        case "Short position": "arrow.down.forward.square"
+        case "Fib retracement": "line.3.horizontal"
+        case "Horizontal line": "minus"
+        case "Vertical line": "line.3.horizontal.decrease"
+        case "Ray": "arrow.up.right"
+        case "Rectangle": "rectangle"
+        default: "pencil"
+        }
+    }
 }
 
 extension Store {
-    func setMagnet(_ on: Bool) {
-        edit(["cmd": "magnet", "on": on], undo: false)
-        MagnetState.shared.reload()
+    /// The drawing tools' state (session.rs `drawState`): the tool in hand, the magnet, the lock, what is selected.
+    var drawState: [String: Any] {
+        _ = chart.drawn
+        return chartAnswer(["cmd": "drawState"])
     }
-
-    /// A drawing tool picked (nil: none); the one already in hand is put down (session.rs `setTool`).
-    func pickTool(_ tool: DrawingTool?) {
-        let r = edit(["cmd": "setTool", "tool": tool?.name ?? NSNull()], undo: false)
-        activeTool = DrawingTool.all.first { $0.name == r.text("tool") }
-        chartTouched += 1
-    }
-
-    /// Escape: the tool in hand and its points go, and what is selected.
-    func stopDrawing() {
-        edit(["cmd": "escape"], undo: false)
-        activeTool = nil
-        chartTouched += 1
-    }
+    /// Puts a tool in hand, or down again (nil: none).
+    func pick(tool: String?) { edit(["cmd": "setTool", "tool": tool ?? NSNull()]) }
 }
 
-/// The selected drawing's color and Delete, in the drawing tools. `state`: the session's "drawState".
+/// The selected drawing's color and Delete, in the drawing tools.
 struct SelectedDrawingButtons: View {
     @Environment(Store.self) private var store
+    /// `Store.drawState`.
     let state: [String: Any]
     let size: CGSize
 

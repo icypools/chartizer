@@ -1,73 +1,16 @@
-//! The commands ported from the Mac app (control/more.rs): the tool list against the Swift one
-//! (fixtures/swift-tools.json, recorded from AppCommands.all by ControlToolsTests), each command's parameters and
+//! AI control's commands on windows, settings, sources and strategies (control/more.rs): each one's parameters and
 //! answers, the shell interface, and undo_edit / redo_edit. The stateful part is one test: the histories are shared.
 
 use chartizer_core::session::{demo_bars, Session};
 use chartizer_core::Interval;
 use chartizer_ffi::control::{self, run, tools, validate};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-fn swift_tools() -> Vec<Value> {
-    serde_json::from_str::<Value>(include_str!("fixtures/swift-tools.json")).unwrap().as_array().unwrap().clone()
-}
-
-const PORTED: &str = "add_option_leg apply_preset build_strategy clear_pane_interval close_tab close_window collapse_section delete_strategy \
-    disconnect_broker export_settings get_perp_stats get_portfolio_series get_settings get_visual_order import_settings list_crypto_feeds \
-    list_data_sources list_index_feeds list_panes list_strategies list_tabs list_windows load_strategy move_indicator_pane move_pane new_tab \
-    new_window open_settings redo_edit remove_option_leg save_strategy select_tab set_crypto_feed set_data_sources set_index_feed \
-    set_option_columns set_option_strikes set_pane_interval set_pane_symbol set_payoff_range set_setting set_shared_timeframe \
-    set_visual_order show_event_card show_watchlist undo_edit";
-
-fn sorted_required(t: &Value) -> Vec<String> {
-    let mut r: Vec<String> = t["inputSchema"]["required"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
-    r.sort();
-    r
-}
-
-/// Every Swift tool exists here; the ported ones are identical (name, description, parameters, mutates). The tools both
-/// had before keep a few platform wordings (the grid without window numbers): listed so a
-/// new difference fails.
 /// The tests here share the process-wide agent undo stack and edit history (control.rs `UNDO`, more.rs `HISTORY`):
 /// run in parallel, one test's `undo` could pop another's snapshot. They take turns.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-#[test]
-fn swift_parity() {
-    let _serial = serial();
-    let swift = swift_tools();
-    assert_eq!(swift.len(), 147);
-    assert_eq!(tools().as_array().unwrap().len(), 147);
-    let ours: Map<String, Value> = tools().as_array().unwrap().iter().map(|t| (t["name"].as_str().unwrap().to_string(), t.clone())).collect();
-    let ported: Vec<&str> = PORTED.split_whitespace().collect();
-    assert_eq!(ported.len(), 46);
-    let mut differ = vec![];
-    for t in &swift {
-        let n = t["name"].as_str().unwrap();
-        let o = ours.get(n).unwrap_or_else(|| panic!("{n}: in the Mac app's tools, not in the core's"));
-        // Required ones in the Mac's order too: the "it takes" message lists the parameters in that order.
-        let same = o == t;
-        if ported.contains(&n) {
-            assert_eq!(o["description"], t["description"], "{n}");
-            assert_eq!(o["inputSchema"]["properties"], t["inputSchema"]["properties"], "{n}");
-            assert_eq!(sorted_required(o), sorted_required(t), "{n}");
-            assert_eq!(o["mutates"], t["mutates"], "{n}");
-        } else if !same {
-            differ.push(n.to_string());
-        }
-    }
-    // Every Swift tool is the same in the core (the Mac serves the core's list). Off the Mac, a few descriptions name
-    // that platform's own things instead ("this computer", no ⌘): only their wording may differ.
-    let platform_wording = ["set_time_zone", "get_zoom", "set_magnet_mode"];
-    if !cfg!(target_os = "macos") {
-        differ.retain(|n| {
-            let (o, t) = (&ours[n.as_str()], swift.iter().find(|t| t["name"] == n.as_str()).unwrap());
-            !(platform_wording.contains(&n.as_str()) && o["inputSchema"] == t["inputSchema"] && o["mutates"] == t["mutates"])
-        });
-    }
-    assert!(differ.is_empty(), "differences from the Swift tools: {differ:?}");
 }
 
 #[test]

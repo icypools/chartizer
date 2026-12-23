@@ -19,17 +19,16 @@ final class BrokerSteps {
         busy = true
         message = CoreSettings.data(act == "test" ? "testing" : "working")
         Task {
-            let r = await BrokerHub.shared.run("brokerDo", ["broker": broker, "act": act, "values": values, "code": code])
+            let r = await RustCore.later("brokerDo", ["broker": broker, "act": act, "values": values, "code": code])
             busy = false
             message = r.text("message")
             if let u = r["open"] as? String {
                 guard let url = URL(string: u) else { message = CoreSettings.data("noPage"); return }
                 openURL(url) { if !$0 { self.message = CoreSettings.data("noPage") } }
             }
-            if r["paste"] as? Bool == true { codeLabel = r.text("codeLabel") }
-            if r["tick"] as? Bool == true { BrokerHub.shared.tickNow() }
-            if r["form"] as? Bool == true { form() }
-            if r["done"] as? Bool == true, r["failed"] as? Bool != true { codeLabel = nil; code = "" }
+            if r.on("paste") { codeLabel = r.text("codeLabel") }
+            if r.on("form") { form() }
+            if r.on("done"), !r.on("failed") { codeLabel = nil; code = "" }
         }
     }
 }
@@ -63,17 +62,16 @@ struct BrokerStepsView: View {
 struct BrokerPrompt: View {
     let prompt: [String: Any]
     let steps: BrokerSteps
-    @Environment(Store.self) private var store
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         let id = prompt.text("broker")
         NoticeBanner(icon: "person.crop.circle.badge.exclamationmark", closeHelp: W("closeUntilSignIn")) {
-            BrokerHub.shared.ask("brokerDismissPrompt", ["broker": id]); store.notices.refreshBroker()
+            RustCore.answer("brokerDismissPrompt", ["broker": id])
         } content: {
             Text(prompt.text("text")).font(.callout).fixedSize(horizontal: false, vertical: true)
             if steps.codeLabel == nil {
-                Button(prompt.text("button")) { steps.run("reconnect", id, openURL: openURL) { store.openDataSources() } }
+                Button(prompt.text("button")) { steps.run("reconnect", id, openURL: openURL) { Core.shared.openSettings("data") } }
                     .buttonStyle(.borderedProminent)
                     .disabled(steps.busy)
                     .accessibilityIdentifier("reconnect-\(id)")
@@ -83,32 +81,18 @@ struct BrokerPrompt: View {
     }
 }
 
-extension Store {
-    /// Settings → Data Sources.
-    func openDataSources() { settingsSection = .data; settingsOpenRequest += 1 }
-}
-
 /// The red mark beside the chart's source label once the prompt was closed: "E*TRADE not connected". A click opens
 /// Settings → Data Sources, which has Reconnect.
 struct BrokerWarning: View {
-    @Environment(Store.self) private var store
-    @StateVar private var text: String?
-
     var body: some View {
-        Group {
-            if let text {
-                Button { store.openDataSources() } label: {
-                    Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon).lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.red)
-                .tip(W("reconnectHelp"))
-                .accessibilityIdentifier("brokerWarning")
+        if let text = Core.shared.notices.warning {
+            Button { Core.shared.openSettings("data") } label: {
+                Label(text, systemImage: "exclamationmark.triangle.fill").labelStyle(.titleAndIcon).lineLimit(1)
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(.red)
+            .tip(W("reconnectHelp"))
+            .accessibilityIdentifier("brokerWarning")
         }
-        .onAppear(perform: refresh)
-        .onReceive(NotificationCenter.default.publisher(for: BrokerHub.changed)) { _ in refresh() }
     }
-
-    private func refresh() { text = BrokerHub.shared.ask("brokerPrompt")["warning"] as? String }
 }

@@ -5,17 +5,21 @@ struct EventDetailView: View {
     /// The bubble (events.rs Spot::to_json).
     let spot: [String: Any]
     let symbol: String
-    /// The card's words and numbers (fin_view.rs event_card): what is known at once, then with the financials loaded.
-    @StateVar private var card: [String: Any] = [:]
+    /// The card's words and numbers (pages.rs `eventDetail`): what is known at once, then with the financials loaded.
+    private var card: [String: Any] {
+        Core.shared.turn("event")
+        return RustCore.answer("eventDetail", ["spot": spot, "symbol": symbol])
+    }
 
     var body: some View {
+        let card = card
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(card["title"] as? String ?? "").font(.headline).foregroundStyle(Color(hex: spot["color"] as? String ?? "#787B86"))
                 if let side = card["side"] as? String { Text(side).font(.headline).foregroundStyle(.secondary) }
             }
             if let sub = card["subtitle"] as? String { Text(sub).font(.caption).foregroundStyle(.secondary) }
-            ForEach(Array(ChartView.rows(card["sections"]).enumerated()), id: \.offset) { _, s in
+            ForEach(Array(card.list("sections").enumerated()), id: \.offset) { _, s in
                 Divider()
                 if let h = s["heading"] as? String { Text(h).font(.subheadline.weight(.semibold)) }
                 ForEach(Array((s["rows"] as? [[Any]] ?? []).enumerated()), id: \.offset) { _, r in
@@ -33,9 +37,5 @@ struct EventDetailView: View {
         .font(.system(size: 12))
         .padding(12)
         .frame(width: 270, alignment: .leading)
-        .onAppear { card = RustCore.call("eventDetail", ["spot": spot, "symbol": symbol]) ?? [:] }
-        .task {
-            if let c = await RustData.reply("eventDetail", ["spot": spot, "symbol": symbol, "load": true]) { card = c }
-        }
     }
 }

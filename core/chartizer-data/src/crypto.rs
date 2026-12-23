@@ -21,17 +21,21 @@ const KRAKEN: &str = "https://api.kraken.com/0/public";
 const BINANCE: &str = "https://data-api.binance.vision/api/v3";
 const OKX: &str = "https://www.okx.com/api/v5";
 
-/// A GET read as JSONSerialization reads it (on Apple through URLSession), one retry after a network error.
+/// A GET read as JSONSerialization reads it (on Apple through URLSession).
+/// Asked again after a dropped connection, and after a pause when the exchange says it was asked too often (OKX takes 20
+/// pages in 2 seconds, and several charts can load at once).
 fn get(url: &str) -> Result<Value, DataError> {
     let headers = [("User-Agent", "Chartizer/0.1"), ("Accept", "application/json")];
-    for attempt in 0..2 {
+    let mut tries = 0;
+    loop {
+        tries += 1;
         match crate::net::get(url, &headers, 30) {
             Ok(b) => return crate::net::json(&b).ok_or_else(|| DataError::BadResponse("Unexpected response".into())),
-            Err(DataError::Network(_)) if attempt == 0 => std::thread::sleep(Duration::from_millis(400)),
+            Err(DataError::Network(_)) if tries < 2 => std::thread::sleep(Duration::from_millis(400)),
+            Err(DataError::BadResponse(e)) if tries < 4 && e.starts_with("HTTP 429 ") => std::thread::sleep(Duration::from_millis(1000 * tries)),
             Err(e) => return Err(e),
         }
     }
-    unreachable!()
 }
 
 /// How long a chart's newest page of candles stands for (the pages behind it load right after it), and an older page,

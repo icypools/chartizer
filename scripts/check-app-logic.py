@@ -47,7 +47,7 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Lines only a developer sees.
 DEBUG = re.compile(r'\b(?:NSLog|print|println!|eprintln!|os_log|fatalError|precondition|assert\w*!?|panic!|expect|Log\.\w|Debug\.\w+|Console\.\w+|Trace\.\w+|Obsolete|Suppress\w*|DllImport|unreachable!|#\[)\s*\(?')
 # Debug hooks (docs/dev.md) are no part of what the app does.
-ENV = re.compile(r'\benvironment\[|\benv\["|CHARTIZER_[A-Z]|crate::env\(')
+ENV = re.compile(r'\benvironment\[|\benv\["|CHARTIZER_[A-Z]|crate::env\(|Platform\.debug\(')
 XAML_TEXT = re.compile(r'\b(?:Text|Content|Header|PlaceholderText|Title|Label|ToolTipService\.ToolTip|AutomationProperties\.Name)="(?!\{)([^"]*[A-Za-z]{2}[^"]*)"')
 
 

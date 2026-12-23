@@ -162,6 +162,7 @@ pub fn fill_rows(ui: &Ui, only: Option<&[String]>) {
             l.set_visible(!t.is_empty());
         }
         set_badge(&r.delay, &q["delay"]);
+        r.row.set_tooltip_text(q["tip"].as_str());
     }
 }
 

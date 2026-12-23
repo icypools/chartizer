@@ -167,7 +167,20 @@ pub fn sync_status(state: &str, last_sync: bool, changes: &[String], error: Opti
     }
 }
 
-pub const NO_FOLDER: &str = "None chosen";
+const NO_FOLDER: &str = "None chosen";
+
+/// The sync's place as the page names it: iCloud's own folder by its name, the person's own as "~".
+pub fn folder_text(folder: Option<&str>, home: &str) -> String {
+    let Some(f) = folder else { return NO_FOLDER.into() };
+    if let Some((_, rest)) = f.split_once("com~apple~CloudDocs") {
+        return format!("iCloud Drive{rest}");
+    }
+    match f.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),
+        _ => f.into(),
+    }
+}
+
 const NOTHING_NEW: &str = "Nothing new to import";
 const IMPORTED: &str = "Imported: ";
 
@@ -219,6 +232,14 @@ pub fn all(platform: &str, prefs: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_reads_as_a_person_names_it() {
+        let t = |f| folder_text(f, "/Users/a");
+        assert_eq!(t(Some("/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Chartizer")), "iCloud Drive/Chartizer");
+        assert_eq!((t(Some("/Users/a/Dropbox/C")), t(Some("/Users/ab/C")), t(None)), ("~/Dropbox/C".into(), "/Users/ab/C".into(), NO_FOLDER.into()));
+        assert_eq!(folder_text(Some("/data/x"), ""), "/data/x");
+    }
 
     #[test]
     fn data_sync_and_ai_words() {

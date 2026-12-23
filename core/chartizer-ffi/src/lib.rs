@@ -41,6 +41,13 @@ pub use swift_chart::{cz_chart_draw, cz_drawlist_free, cz_drawlist_nums};
 /// Generated bars and prices, no network (`open`).
 static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether the device is a phone (`open`).
+static PHONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn phone() -> bool {
+    PHONE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn demo() -> bool {
     DEMO.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -888,7 +895,8 @@ pub(crate) fn theme_preview(theme: Option<chartizer_core::theme::ChartTheme>, v:
 /// `colorKeys`, "ma1"…"ma8", "series1"…"series15"), `themeSetMonospaced {"id","dark","on"}`, `themeReset {"id"}`
 /// (colors back to the family it came from), `themeDelete {"id"}`, `themeImport {"text"}`, and `themeDemo` (a sample
 /// theme for screenshots, not meant to be saved). `themesList` reads; `themePreview {"id","w","h"}` draws a
-/// variant's sample chart; `themeExport {"id"}` gives `{"text","name"}`.
+/// variant's sample chart; `themeExport {"id"}` gives `{"text","name"}`; `themeNow {"systemDark"}` the one in use:
+/// `{"id","dark","background","text","hover","showsDark","appearance"}`.
 pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::theme::{self, CustomThemes};
     use serde_json::json;
@@ -921,6 +929,13 @@ pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
             view(None)
         }
         "themesList" => view(None),
+        "themeNow" => {
+            let mut p = chartizer_core::prefs::Prefs::default();
+            p.apply(&chartizer_core::prefs::whole(v["prefs"].as_str().unwrap_or("")));
+            let sys = v["systemDark"] == true;
+            let t = p.theme(sys);
+            json!({"id": t.id, "dark": t.dark, "background": t.background, "text": t.text, "hover": t.hover, "showsDark": p.is_dark(sys), "appearance": p.appearance})
+        }
         "themePreview" => theme_preview(theme::lookup(id), v),
         "themeCreate" => {
             let t = theme::edit_custom(|c| c.create(v["name"].as_str().or(theme::ui_words()["defaultName"].as_str()).unwrap_or_default(), v["from"].as_str().unwrap_or("paper")));

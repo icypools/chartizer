@@ -1,21 +1,13 @@
 import SwiftUI
 
 // Chart types (candles, bars, Heikin-Ashi, line, area, baseline…) and their colors: the core's (theme.rs, style_ui.rs).
-// One style is saved in settings.json and in each layout; Defaults.chartStyle is the shipped look.
 
-enum ChartType: String, CaseIterable {
-    case bars = "Bars", candles = "Candles", hollow = "Hollow candles", heikinAshi = "Heikin-Ashi"
-    case volumeCandles = "Volume candles", line = "Line", lineMarkers = "Line with markers", step = "Step line"
-    case area = "Area", hlcArea = "HLC area", baseline = "Baseline", columns = "Columns", highLow = "High-low"
-
-    var icon: String {
-        switch self {
-        case .bars: "chart.bar.xaxis"; case .candles, .volumeCandles: "chart.bar.fill"; case .hollow: "chart.bar"
-        case .heikinAshi: "chart.bar.doc.horizontal"; case .line: "chart.xyaxis.line"; case .lineMarkers: "point.topleft.down.to.point.bottomright.curvepath"
-        case .step: "stairs"; case .area, .hlcArea: "chart.line.uptrend.xyaxis"; case .baseline: "chart.line.flattrend.xyaxis"
-        case .columns: "chart.bar"; case .highLow: "arrow.up.and.down"
-        }
-    }
+/// A chart type's icon, by the core's name for it.
+func chartTypeIcon(_ type: String) -> String {
+    ["Bars": "chart.bar.xaxis", "Candles": "chart.bar.fill", "Volume candles": "chart.bar.fill", "Hollow candles": "chart.bar",
+     "Heikin-Ashi": "chart.bar.doc.horizontal", "Line": "chart.xyaxis.line", "Line with markers": "point.topleft.down.to.point.bottomright.curvepath",
+     "Step line": "stairs", "Area": "chart.line.uptrend.xyaxis", "HLC area": "chart.line.uptrend.xyaxis",
+     "Baseline": "chart.line.flattrend.xyaxis", "Columns": "chart.bar", "High-low": "arrow.up.and.down"][type] ?? "chart.bar.fill"
 }
 
 // MARK: - Picker and style settings
@@ -26,7 +18,7 @@ struct ChartTypeMenu: View {
     @StateVar private var showStyle = false
 
     var body: some View {
-        let _ = store.barsSymbol  // another symbol's bars can change the note
+        let _ = store.chart.drawn // (another symbol's bars can change the note)
         let b = store.chartAnswer(["cmd": "chartType"])
         HStack(spacing: 2) {
             Menu {
@@ -34,7 +26,7 @@ struct ChartTypeMenu: View {
                     if id == "style" { showStyle = true } else { store.runMenu(id) }
                 }
             } label: {
-                Image(systemName: store.chartType.icon)
+                Image(systemName: chartTypeIcon(b.text("type")))
             }
             .borderlessMenu().menuIndicator(.hidden).fixedSize()
             .opacity(b["note"] is String ? 0.45 : 1)

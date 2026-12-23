@@ -1,48 +1,23 @@
 import SwiftUI
 
-/// Symbol flags: a colored marker on a symbol's row in every watchlist (chartizer_core::flags). Kept in prefs.json
-/// ("watchlist.flags", "watchlist.flagColors"), so they sync. The logic is the core's; this keeps the Store's copy
-/// and the views.
-struct FlagColor: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let hex: String
-    let custom: Bool
-}
-
-extension Store {
-    /// The colors to pick from and each flagged symbol's color.
-    private func flagView() -> (palette: [FlagColor], hex: [String: String]) {
-        // Asked for every watchlist row drawn: the answer is kept for the flags it was made from (compared as they
-        // are; their JSON text only when they changed).
-        if let c = flagCache, c.flags == flags, c.colors == flagColors { return (c.palette, c.hex) }
-        let v: [String: Any] = RustCore.call("flags", ["prefs": LocalPrefs.shared.fileText()]) ?? [:]
-        let palette: [FlagColor] = ((v["colors"] as? [[String: Any]]) ?? []).compactMap { c in
-            guard let id = c["id"] as? String, let hex = c["hex"] as? String else { return nil }
-            return FlagColor(id: id, name: c["name"] as? String ?? id, hex: hex, custom: c["custom"] as? Bool ?? false)
-        }
-        var hex: [String: String] = [:]
-        for (s, f) in (v["flags"] as? [String: [String: Any]]) ?? [:] { hex[s] = f["hex"] as? String }
-        flagCache = (flags, flagColors, palette, hex)
-        return (palette, hex)
+/// Symbol flags: a colored marker on a symbol's row in every watchlist (flags.rs), kept with the settings, so they sync.
+@MainActor enum Flags {
+    private static var kept: (turn: Int, view: [String: Any])?
+    /// "colors" to pick from, "flags" by symbol, "canReset", "newColor". Asked by every row drawn: kept until the settings
+    /// read otherwise.
+    static var view: [String: Any] {
+        let turn = Core.shared.turn("prefs")
+        if let k = kept, k.turn == turn { return k.view }
+        let v = RustCore.answer("flags")
+        kept = (turn, v)
+        return v
     }
-
-    var flagPalette: [FlagColor] { flagView().palette }
-
-    /// The color of a symbol's flag, nil without one.
-    func flagHex(_ symbol: String) -> String? { flags.isEmpty ? nil : flagView().hex[symbol.uppercased()] }
-
     /// One edit (flags.rs `edit`); the core's message when it is refused.
-    @discardableResult func editFlags(_ op: [String: Any]) -> String? {
-        let r: [String: Any] = RustCore.call("flagEdit", ["prefs": LocalPrefs.shared.fileText(), "op": op]) ?? [:]
-        guard let t = r["prefs"] as? String else { return r["refused"] as? String ?? W("flagFailed") }
-        noteUserChange()
-        takePrefs(t)
-        return nil
+    @discardableResult static func edit(_ op: String, _ color: String? = nil, symbol: String? = nil) -> String? {
+        let r = RustCore.answer("flagEdit", ["op": ["op": op, "color": color ?? NSNull() as Any, "symbol": symbol ?? NSNull() as Any]])
+        Core.shared.changed(["prefs"])
+        return r["refused"] as? String ?? r["error"] as? String
     }
-
-    /// ⌥Return: flags with the color used last, or removes the flag.
-    func toggleFlag(_ symbol: String) { editFlags(["op": "toggle", "symbol": symbol]) }
 }
 
 /// A filled dot in a flag's color for menus (menus draw template symbols in one color).
@@ -77,13 +52,12 @@ enum FlagSwatch {
 
 /// The flag at the left edge of a watchlist row.
 struct FlagMarker: View {
-    @Environment(Store.self) private var store
     let symbol: String
     var height: CGFloat = 16
 
     var body: some View {
-        if let h = store.flagHex(symbol) {
-            RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: h)).frame(width: 3, height: height)
+        if let f = Flags.view.object("flags")[symbol.uppercased()] as? [String: Any] {
+            RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: f.text("hex"))).frame(width: 3, height: height)
                 .accessibilityLabel(W("flagged"))
         }
     }
@@ -91,21 +65,20 @@ struct FlagMarker: View {
 
 /// The flag colors: the seven built in, the ones the person added (up to 12), and the way back to the seven.
 struct FlagColorsView: View {
-    @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var pick: Color = Color(hex: RustCore.call("flags", ["prefs": ""])?["newColor"] as? String ?? "")
+    @StateVar private var pick: Color = Color(hex: Flags.view.text("newColor"))
     @StateVar private var error: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(W("flagColors")).font(.headline)
-            ForEach(store.flagPalette) { c in
+            ForEach(Flags.view.list("colors"), id: \.id) { c in
                 HStack(spacing: 8) {
-                    Circle().fill(Color(hex: c.hex)).frame(width: 14, height: 14)
+                    Circle().fill(Color(hex: c.text("hex"))).frame(width: 14, height: 14)
                     Text(c.name)
                     Spacer()
-                    if c.custom {
-                        Button { error = store.editFlags(["op": "removeColor", "color": c.id]) } label: { Image(systemName: "minus.circle") }
+                    if c.on("custom") {
+                        Button { error = Flags.edit("removeColor", c.id) } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless).help(W("flagRemoveHelp")).accessibilityLabel(W("removeFlagNamed", c.name))
                     }
                 }
@@ -113,12 +86,12 @@ struct FlagColorsView: View {
             Divider()
             HStack {
                 ColorPicker(W("newColor"), selection: $pick, supportsOpacity: false)
-                Button(W("add")) { error = store.editFlags(["op": "addColor", "color": pick.hexString]) }
+                Button(W("add")) { error = Flags.edit("addColor", pick.hexString) }
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
-                Button(W("resetToDefaults")) { error = store.editFlags(["op": "resetColors"]) }
-                .disabled(store.flagColors.isEmpty)
+                Button(W("resetToDefaults")) { error = Flags.edit("resetColors") }
+                .disabled(!Flags.view.on("canReset"))
                 .help(W("flagResetHelp"))
                 Spacer()
                 Button(W("done")) { dismiss() }.keyboardShortcut(.defaultAction)

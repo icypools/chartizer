@@ -26,8 +26,9 @@
 //! - `windowFrames` {"window","w","h","gap"?} → {"frames": [[x, y, w, h]], "dividers": [{"divider","vertical","frame"}]}.
 //! - `windowPointer` {"window","phase": "move" | "down" | "up" | "double","x","y","w","h","gap"?,"touch"?} → {"divider":
 //!   {"vertical"} | null, "dragging", "chart"}: the pointer (a finger) on the lines between charts, and the chart under it.
-//! - `windowSync` {"window"} → {"again"}: before drawing, the charts that follow each other's pointer or dates do
-//!   (`again`: draw once more).
+//! - `windowSync` {"window"} → {"again","follow"}: before drawing, the charts that follow each other's pointer or dates do
+//!   (`again`: draw once more; `follow`: whether they do at all, so that one moved asks for drawing the others).
+//! - `woke` {}: the device was asleep: its sockets are opened anew.
 //! - `wait` {"ms","anew"?} → what changed since the last answer: "charts" (the ones to draw), "windows" (ids whose view
 //!   changed), "open" (`windowSaved`'s shape: the windows there are now, when that changed), "rows" (pages.rs `rows`: the
 //!   watchlist's rows that read otherwise) with "flash" {"SYM": "up" | "down"} in the look of "style", "files" (the
@@ -976,11 +977,11 @@ pub(crate) fn view(id: &str) -> Value {
 fn sync(id: &str) -> Value {
     let _held = hold();
     let mut a = all();
-    let Some(o) = a.at(id).filter(|o| o.charts.len() > 1) else { return json!({"again": false}) };
+    let Some(o) = a.at(id).filter(|o| o.charts.len() > 1) else { return json!({"again": false, "follow": false}) };
     let mut charts: Vec<&mut Session> = o.charts.iter().filter_map(|c| charts::at(c.0)).map(|s| unsafe { &mut *s }).collect();
     let t = sync_grid(&mut charts, o.win.active, o.win.sync.crosshair, o.win.sync.time);
     // (A chart knows its times once it is drawn at its size.)
-    json!({"again": std::mem::replace(&mut o.synced, t) != t})
+    json!({"again": std::mem::replace(&mut o.synced, t) != t, "follow": o.win.sync.crosshair || o.win.sync.time})
 }
 
 // MARK: For AI control (agent.rs)
@@ -1154,6 +1155,10 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
         }
         "windowSync" => sync(id),
         "watchlistWidth" => list_width(v),
+        "woke" => {
+            stream::woke();
+            json!({})
+        }
         "watchlistColumns" => list_columns(v),
         "wait" => wait(v["ms"].as_u64().unwrap_or(30_000), v["anew"] == true),
         _ => return None,

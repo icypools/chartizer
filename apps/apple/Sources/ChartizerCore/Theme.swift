@@ -6,141 +6,77 @@ import SwiftUI
 // The palettes, what a theme does to a color and the previews are the core's (theme.rs, theme_preview.rs).
 
 /// The theme showing: what the app's own views take from it. The chart draws with the core's.
-struct ChartTheme: Decodable, Equatable {
+struct ChartTheme: Equatable {
     let id: String, dark: Bool
     let background: String, text: String, hover: String
 
+    init(_ v: [String: Any]) { (id, dark, background, text, hover) = (v.id, v.on("dark"), v.text("background"), v.text("text"), v.text("hover")) }
     var bg: Color { Color(hex: background) }
     var textColor: Color { Color(hex: text) }
 }
 
-// MARK: - Custom themes
+/// The chart theme showing now, shared by every chart: the core's pick (prefs.rs `theme`) of the person's appearance and
+/// light and dark theme, for the system's own mode.
+@Observable final class ThemeState: @unchecked Sendable {
+    static let shared = ThemeState()
+    private(set) var current: ChartTheme
+    /// "system", "light" or "dark".
+    private(set) var appearance: String
+    /// Light or dark now: the system's under Match system.
+    private(set) var showsDark: Bool
+    /// Moves when a theme's colors may read otherwise although its id stays the same.
+    private(set) var revision = 0
+    /// The system is in dark mode (read by SystemAppearance).
+    var systemDark: Bool { didSet { refresh() } }
 
-/// A theme the user made: a light and a dark variant, started from a built-in or another custom theme.
-struct CustomTheme: Decodable, Identifiable {
-    let id: String
-    let name: String
-    let light: Variant
-    let dark: Variant
-    struct Variant: Decodable { let id: String }
-
-    /// The theme list's and editor's words and the editor's color groups (`[{group, keys: [{key, title}], swatches}]`): the core's.
-    static let ui: (words: [String: String], groups: [[String: Any]]) = {
-        let r = RustCore.call("themesList", [:]) ?? [:]
-        return (r["words"] as? [String: String] ?? [:], r["colorKeys"] as? [[String: Any]] ?? [])
-    }()
-    static func word(_ k: String, name: String = "") -> String {
-        (ui.words[k] ?? "").replacingOccurrences(of: "{name}", with: name)
+    private init() {
+        systemDark = SystemAppearance.isDark
+        let r = RustCore.answer("themeNow", ["systemDark": SystemAppearance.isDark])
+        (current, appearance, showsDark) = (ChartTheme(r), r.text("appearance"), r.on("showsDark"))
     }
+
+    func refresh() {
+        let r = RustCore.answer("themeNow", ["systemDark": systemDark]), t = ChartTheme(r)
+        if t != current { current = t }
+        if appearance != r.text("appearance") { appearance = r.text("appearance") }
+        if showsDark != r.on("showsDark") { showsDark = r.on("showsDark") }
+        revision += 1
+    }
+}
+
+/// The person's own themes, each a light and a dark variant (theme.rs `CustomThemes`), and the words of their list and editor.
+@MainActor enum Themes {
+    static let ui: (words: [String: String], groups: [[String: Any]]) = {
+        let r = RustCore.answer("themesList")
+        return (r["words"] as? [String: String] ?? [:], r.list("colorKeys"))
+    }()
+    static func word(_ k: String, name: String = "") -> String { (ui.words[k] ?? "").replacingOccurrences(of: "{name}", with: name) }
+
+    /// "name", "light" and "dark" (each "id", "monospaced", "colors"), "ask"; nil when it is gone.
+    static func view(_ id: String) -> [String: Any]? {
+        Core.shared.turn("themes")
+        return RustCore.answer("themesList").list("themes").first { $0.id == id }
+    }
+    /// One of the core's edits: the "theme" it made or changed, or the "error" that says why not.
+    @discardableResult static func edit(_ fn: String, _ args: [String: Any] = [:]) -> [String: Any] {
+        let r = RustCore.answer(fn, args)
+        Core.shared.changed(["themes", "prefs"])
+        return r
+    }
+    static func export(_ id: String) -> SettingsDocument { SettingsDocument(RustCore.answer("themeExport", ["id": id]).text("text")) }
     /// How the last export went (nil: none yet).
-    @ViewBuilder @MainActor static func note(_ exported: Bool?) -> some View {
+    @ViewBuilder static func note(_ exported: Bool?) -> some View {
         if let ok = exported {
             Text(word(ok ? "exported" : "saveFailed")).font(.caption).foregroundStyle(ok ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
         }
     }
 }
 
-/// The user's custom themes, in themes.json beside the watchlists (syncs like them; Reset to defaults keeps them). The
-/// core has them (`themesLoad`) and every edit is its own (theme.rs CustomThemes); this keeps the file and what the views read.
-@Observable final class CustomThemes: @unchecked Sendable {
-    static let shared = CustomThemes()
-
-    private(set) var families: [CustomTheme] = []
-    /// Each theme's editor view: {id, name, light: {monospaced, colors}, dark}.
-    private var views: [[String: Any]] = []
-    /// themes.json's text.
-    private(set) var text = "[]"
-
-    private init() { load(UserFile.text("themes.json")) }
-
-    private func load(_ t: String) { take(RustCore.call("themesLoad", ["file": t]) ?? [:]) }
-    private func take(_ r: [String: Any]) {
-        guard let t = r["file"] as? String, let l = try? JSONDecoder().decode([CustomTheme].self, from: Data(t.utf8)) else { return }
-        text = t; families = l; views = r["themes"] as? [[String: Any]] ?? []
-    }
-    private func changed() {
-        ThemeState.shared.recolored()
-        UserFile.save(text, "themes.json")
-    }
-
-    /// themes.json as another device wrote it.
-    func reload() { let before = text; load(UserFile.text("themes.json")); if text != before { ThemeState.shared.recolored() } }
-    /// themes.json's text as AI control or an undo leaves it.
-    func set(_ t: String) { load(t); changed() }
-
-    func theme(_ id: String) -> CustomTheme? { families.first { $0.id == id } }
-    /// A variant's colors by key and whether its numbers are monospaced.
-    func variant(_ id: String, dark: Bool) -> [String: Any] {
-        views.first { $0["id"] as? String == id }?[dark ? "dark" : "light"] as? [String: Any] ?? [:]
-    }
-
-    /// What to ask before a theme is deleted ("delete") or its colors go back ("reset").
-    func question(_ id: String, _ what: String) -> Any? { (views.first { $0["id"] as? String == id }?["ask"] as? [String: Any])?[what] }
-
-    /// One of the core's edits (`themeCreate`, `themeSetColor`…): the theme's id and the picks that go with it
-    /// (Store.editTheme applies them), or the sentence that says why not.
-    func edit(_ fn: String, _ args: [String: Any]) throws -> (id: String?, prefs: [String: Any]) {
-        let r = RustCore.answer(fn, args)
-        if let e = r["error"] as? String { throw ThemeImportError(errorDescription: e) }
-        take(r); changed()
-        return ((r["theme"] as? [String: Any])?["id"] as? String, r["prefs"] as? [String: Any] ?? [:])
-    }
-
-    /// One theme as the exported file.
-    func export(_ id: String) -> Data { Data((RustCore.call("themeExport", ["id": id])?["text"] as? String ?? "").utf8) }
-}
-
-struct ThemeImportError: LocalizedError { var errorDescription: String? }
-
-/// The chart theme showing now, shared by every chart: the core's pick (prefs.rs `theme`) from the Store's appearance and
-/// its light and dark theme.
-@Observable final class ThemeState: @unchecked Sendable {
-    static let shared = ThemeState()
-    private(set) var current: ChartTheme
-    /// Light or dark now: the system's under Match system.
-    private(set) var showsDark: Bool
-    /// Bumped when a custom theme's colors change, so charts redraw although the theme id stays the same.
-    private(set) var revision = 0
-    /// The system is in dark mode (read by SystemAppearance).
-    var systemDark = SystemAppearance.isDark { didSet { show() } }
-    var appearance = Defaults.appearance { didSet { show() } }
-    var light = Defaults.lightTheme { didSet { show() } }
-    var dark = Defaults.darkTheme { didSet { show() } }
-
-    private init() {
-        (current, showsDark, _) = Self.ask(Defaults.appearance, Defaults.lightTheme, Defaults.darkTheme, SystemAppearance.isDark)
-    }
-
-    /// The theme for these picks, and the picks with a deleted custom theme's replaced.
-    private static func ask(_ mode: AppearanceMode, _ light: String, _ dark: String, _ system: Bool) -> (ChartTheme, Bool, [String: Any]) {
-        _ = CustomThemes.shared   // the core has them once this has loaded
-        guard let r = RustCore.call("themeNow", ["appearance": mode.rawValue, "lightTheme": light, "darkTheme": dark, "systemDark": system]),
-              let d = try? JSONSerialization.data(withJSONObject: r["theme"] ?? [:]), let t = try? JSONDecoder().decode(ChartTheme.self, from: d) else {
-            fatalError("The Rust core has no theme")
-        }
-        return (t, r["showsDark"] as? Bool == true, r)
-    }
-    private func show() {
-        let (t, d, _) = Self.ask(appearance, light, dark, systemDark)
-        if t != current { current = t }
-        if d != showsDark { showsDark = d }
-    }
-    func recolored() { revision += 1; show() }
-    /// The picks to keep: a deleted custom theme's is Paper's.
-    var picks: [String: Any] { Self.ask(appearance, light, dark, systemDark).2 }
-}
-
-/// Light / dark: follow the system, or keep one.
-enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
-    case system, light, dark
-    var id: String { rawValue }
-}
-
 /// The system's light / dark mode, and its changes (also those of "Auto", at sunset and sunrise).
 enum SystemAppearance {
     static var isDark: Bool {
         // Debug hook for tests: a file holding "dark" or "light" stands in for the system setting.
-        if let p = ProcessInfo.processInfo.environment["CHARTIZER_FAKE_APPEARANCE"] {
+        if let p = Platform.debug("FAKE_APPEARANCE") {
             return (try? String(contentsOfFile: p, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == "dark"
         }
         #if os(macOS)
@@ -154,12 +90,12 @@ enum SystemAppearance {
 
     #if os(macOS)
     nonisolated(unsafe) private static var observers: [NSObjectProtocol] = []
-    /// Calls `changed` on the main actor whenever the system switches (and when the app comes to the front).
-    @MainActor static func observe(_ changed: @escaping @MainActor (Bool) -> Void) {
+    /// Follows the system's switches (and looks again when the app comes to the front).
+    @MainActor static func observe() {
         guard observers.isEmpty else { return }
         let fire: @Sendable (Notification) -> Void = { _ in
             // The preference is written just before the notification; read it a moment later.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { MainActor.assumeIsolated { changed(isDark) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { if ThemeState.shared.systemDark != isDark { ThemeState.shared.systemDark = isDark } }
         }
         observers.append(DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("AppleInterfaceThemeChangedNotification"), object: nil, queue: .main, using: fire))
@@ -172,10 +108,9 @@ enum SystemAppearance {
 /// Reads the system's light / dark mode on the phone: the root view's color scheme while Match system leaves it unforced.
 struct SystemAppearanceReader: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    let store: Store
     func body(content: Content) -> some View {
         content.onChange(of: scheme, initial: true) { _, s in
-            if store.appearance == .system { store.systemAppearanceChanged(s == .dark) }
+            if ThemeState.shared.appearance == "system", ThemeState.shared.systemDark != (s == .dark) { ThemeState.shared.systemDark = s == .dark }
         }
     }
 }
@@ -189,8 +124,7 @@ struct ThemePreview: View {
     var body: some View {
         let _ = ThemeState.shared.revision
         Canvas { ctx, size in
-            guard let ops = RustCore.call("themePreview", ["id": id, "w": size.width, "h": size.height])?["ops"] as? String else { return }
-            DrawListPainter.paint(ctx, ops: ops)
+            DrawListPainter.paint(ctx, ops: RustCore.answer("themePreview", ["id": id, "w": size.width, "h": size.height]).text("ops"))
         }
     }
 }
@@ -198,9 +132,9 @@ struct ThemePreview: View {
 /// Grid of themes with previews; the chosen one is outlined.
 struct ThemePicker: View {
     @Environment(Store.self) private var store
-    @StateVar private var editing: String? = ProcessInfo.processInfo.environment["CHARTIZER_THEME_EDIT"]
+    @StateVar private var editing: String? = Platform.debug("THEME_EDIT")
     @StateVar private var importing = false
-    @StateVar private var importError: String?
+    @StateVar private var failed: String?
     @StateVar private var question: Question?
     @StateVar private var exporting: (name: String, file: SettingsDocument)?
     /// Whether the last export was saved.
@@ -214,33 +148,34 @@ struct ThemePicker: View {
         }
     }
 
-    /// The families, which one is in use, and the line under the appearance: the core's.
-    private var picker: [String: Any] {
-        _ = CustomThemes.shared.text
-        return RustCore.call("themePicker", ["light": store.lightTheme, "dark": store.darkTheme, "showing": ThemeState.shared.current.id, "appearance": store.appearance.rawValue]) ?? [:]
+    /// An edit whose theme is opened in the editor; what went wrong is said under the tiles.
+    private func open(_ fn: String, _ args: [String: Any]) {
+        let r = Themes.edit(fn, args)
+        failed = r["error"] as? String
+        if failed == nil { editing = r.object("theme").id }
     }
 
     private var grid: some View {
-        let picker = self.picker
+        // The families, which one is in use, and the line under the appearance: the core's.
+        let picker = store.chartAnswer(["cmd": "choices"])
         let families = picker.list("families")
         return VStack(alignment: .leading, spacing: 8) {
-            Picker(W("appearance"), selection: Binding(get: { store.appearance }, set: { store.appearance = $0 })) {
-                ForEach(picker["appearances"] as? [[String]] ?? [], id: \.first) { Text($0[1]).tag(AppearanceMode(rawValue: $0[0]) ?? .system) }
+            Picker(W("appearance"), selection: Binding(get: { ThemeState.shared.appearance }, set: { Core.shared.setPrefs(["appearance": $0]) })) {
+                ForEach(picker["appearances"] as? [[String]] ?? [], id: \.first) { Text($0[1]).tag($0[0]) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize(horizontal: false, vertical: true)
-            Text(picker["note"] as? String ?? "")
+            Text(picker.text("note"))
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(families, id: \.id) { f in
                     // Picked: both variants are this family's (light and dark from different families: each half).
-                    let lightPicked = f["lightPicked"] as? Bool == true, darkPicked = f["darkPicked"] as? Bool == true
-                    let picked = lightPicked && darkPicked
-                    let id = f.text("id"), name = f.text("name"), custom = f["custom"] as? Bool == true
-                    let pick = { store.takeThemes(["lightTheme": f.text("light"), "darkTheme": f.text("dark")]) }
-                    Button(action: pick) { 
+                    let lightPicked = f.on("lightPicked"), darkPicked = f.on("darkPicked"), picked = f.on("picked")
+                    let id = f.id, name = f.text("name")
+                    let pick = { Core.shared.setPrefs(["lightTheme": f.text("light"), "darkTheme": f.text("dark")]) }
+                    Button(action: pick) {
                         VStack(alignment: .leading, spacing: 3) {
                             // Split tile: the light variant on the left, the dark one on the right.
                             HStack(spacing: 0) {
@@ -262,21 +197,21 @@ struct ThemePicker: View {
                     .buttonStyle(.plain)
                     .overlay(alignment: .topTrailing) {
                         // Custom themes: a pencil opens the editor.
-                        if custom {
+                        if f.on("custom") {
                             Button { pick(); editing = id } label: {
                                 Image(systemName: "pencil.circle.fill").font(.system(size: 16)).symbolRenderingMode(.palette)
                                     .foregroundStyle(.white, Color.accentColor)
                             }
-                            .buttonStyle(.plain).padding(3).help(CustomTheme.word("editHelp", name: name))
+                            .buttonStyle(.plain).padding(3).help(Themes.word("editHelp", name: name))
                         }
                     }
                     .contextMenu {
                         CoreMenuItems(items: f.list("menu")) { item in
                             switch item {
                             case "edit": pick(); editing = id
-                            case "duplicate": editing = try? store.editTheme("themeDuplicate", ["id": id])
-                            case "export": exporting = (name, SettingsDocument(data: CustomThemes.shared.export(id)))
-                            case "delete": question = Question((f["ask"] as? [String: Any])?["delete"]) { _ = try? store.editTheme("themeDelete", ["id": id]) }
+                            case "duplicate": open("themeDuplicate", ["id": id])
+                            case "export": exporting = (name, Themes.export(id))
+                            case "delete": question = Question(f.object("ask")["delete"]) { Themes.edit("themeDelete", ["id": id]) }
                             default: break
                             }
                         }
@@ -285,27 +220,27 @@ struct ThemePicker: View {
                     .accessibilityAddTraits(picked ? .isSelected : [])
                 }
                 // New theme: a copy of the current one, opened in the editor.
-                Button { create(from: families.first { $0["current"] as? Bool == true }?.text("id") ?? "") } label: {
+                Button { open("themeCreate", ["from": families.first { $0.on("current") }?.id ?? ""]) } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                             .frame(height: 56)
                             .overlay(Image(systemName: "plus").font(.title3).foregroundStyle(.secondary))
-                        Text(CustomTheme.word("newTheme")).font(.caption).foregroundStyle(.secondary)
+                        Text(Themes.word("newTheme")).font(.caption).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(CustomTheme.word("newHelp"))
+                .help(Themes.word("newHelp"))
             }
             HStack {
-                Button(CustomTheme.word("resetToTheme")) { store.edit(["cmd": "resetColors"]) }
-                    .help(CustomTheme.word("resetToThemeHelp"))
+                Button(Themes.word("resetToTheme")) { store.edit(["cmd": "resetColors"]) }
+                    .help(Themes.word("resetToThemeHelp"))
                 Spacer()
-                Button(CustomTheme.word("import")) { importing = true }
+                Button(Themes.word("import")) { importing = true }
             }
             .font(.caption)
-            if let importError { Text(importError).font(.caption).foregroundStyle(.red) }
-            CustomTheme.note(exported)
+            if let failed { Text(failed).font(.caption).foregroundStyle(.red) }
+            Themes.note(exported)
         }
         // (A view of its own: one takes a file importer or an exporter, not both.)
         .background(Color.clear.fileExporter(isPresented: Binding(get: { exporting != nil }, set: { if !$0 { exporting = nil } }), document: exporting?.file,
@@ -316,14 +251,8 @@ struct ThemePicker: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
             guard case .success(let u) = r else { return }
             let ok = u.startAccessingSecurityScopedResource(); defer { if ok { u.stopAccessingSecurityScopedResource() } }
-            do {
-                editing = try store.editTheme("themeImport", ["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)])
-                importError = nil
-            } catch { importError = error.localizedDescription }
+            do { open("themeImport", ["text": String(decoding: try Data(contentsOf: u), as: UTF8.self)]) } catch { failed = error.localizedDescription }
         }
     }
-
-    /// A new theme, picked at once and opened in the editor.
-    private func create(from base: String) { editing = try? store.editTheme("themeCreate", ["from": base]) }
 }
 

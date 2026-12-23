@@ -278,7 +278,7 @@ fn status(dir: &Path, st: &SyncState) -> Value {
         "enabled": st.enabled,
         // Whether there is something to sync with (Sync Now), and the place as the page names it.
         "canSync": st.enabled && folder.is_some(),
-        "folderText": folder.clone().unwrap_or_else(|| chartizer_core::settings_ui::NO_FOLDER.into()),
+        "folderText": chartizer_core::settings_ui::folder_text(folder.as_deref(), &std::env::var("HOME").unwrap_or_default()),
         "text": chartizer_core::settings_ui::sync_status(state, st.last_sync.is_some(), &st.last_changes, st.error.as_deref()),
         "folder": folder,
         "pickedFolder": st.folder,

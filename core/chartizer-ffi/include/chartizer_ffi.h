@@ -17,24 +17,24 @@ typedef struct CzChart CzChart; /* opaque: chartizer_core::session::Session */
 void cz_free(char *p);
 
 /* A chart: load, view, studies, draw list. */
-CzChart *cz_chart_new(int32_t dark);
-void cz_chart_free(CzChart *h);
+size_t cz_chart_new(int32_t dark);
+void cz_chart_free(size_t h);
 /* A window's edit or read on its charts (window.rs): room for 32 handles, both come back changed; the core makes and
    frees the charts that come and go. */
-char *cz_window(CzChart **charts, int32_t *n, const char *request);
-void cz_chart_set_dark(CzChart *h, int32_t dark);
-char *cz_chart_symbol(CzChart *h);
-char *cz_chart_interval(CzChart *h);
-void cz_chart_set_studies(CzChart *h, const char *shorts);
-void cz_chart_hover(CzChart *h, double x, double y);
-char *cz_chart_command(CzChart *h, const char *json);
-double cz_grid_sync(CzChart *const *charts, size_t n, size_t active, int crosshair, int time);
-char *cz_chart_render(CzChart *h, double width, double height);
+char *cz_window(size_t *charts, int32_t *n, const char *request);
+void cz_chart_set_dark(size_t h, int32_t dark);
+char *cz_chart_symbol(size_t h);
+char *cz_chart_interval(size_t h);
+void cz_chart_set_studies(size_t h, const char *shorts);
+void cz_chart_hover(size_t h, double x, double y);
+char *cz_chart_command(size_t h, const char *json);
+double cz_grid_sync(const size_t *charts, size_t n, size_t active, int crosshair, int time);
+char *cz_chart_render(size_t h, double width, double height);
 /* The same as a draw list in memory (swift_chart.rs), for the Swift apps; NULL when the chart is gone. */
-struct CzDrawList *cz_chart_draw(CzChart *h, double width, double height);
+struct CzDrawList *cz_chart_draw(size_t h, double width, double height);
 
 /* AI control commands on a chart (h may be NULL for data commands). */
-char *cz_control(CzChart *h, const char *json);
+char *cz_control(size_t h, const char *json);
 
 /* Stateless helpers, JSON in and out: {"fn": …}. The Swift apps' bridge uses the "swift.*" functions
  * (core/chartizer-ffi/src/swift_call.rs). */
@@ -47,10 +47,10 @@ char *cz_symbol_name(const char *raw);
  * another chart's crosshair time, NaN for none, then x, y, w, h of each box labels keep clear of) go to the session,
  * its draw list comes back. */
 typedef struct CzDrawList CzDrawList; /* opaque: swift_chart.rs DrawList */
-int32_t cz_mirror_bars(CzChart *h, const double *bars, size_t n, const char *compare);
-int32_t cz_mirror_state(CzChart *h, const char *json);
-int32_t cz_mirror_view(CzChart *h, const double *v, size_t n);
-CzDrawList *cz_mirror_render(CzChart *h);
+int32_t cz_mirror_bars(size_t h, const double *bars, size_t n, const char *compare);
+int32_t cz_mirror_state(size_t h, const char *json);
+int32_t cz_mirror_view(size_t h, const double *v, size_t n);
+CzDrawList *cz_mirror_render(size_t h);
 const double *cz_drawlist_nums(const CzDrawList *d, size_t *n);
 const uint8_t *cz_drawlist_text(const CzDrawList *d, size_t *n);
 /* A window's chart from the "ops" text its core call answered, as a draw list. */

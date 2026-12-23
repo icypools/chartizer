@@ -46,7 +46,7 @@ struct CoreMenuItems: View {
     }
 
     static func icon(_ name: String) -> String? {
-        if name.hasPrefix("chartType:") { return ChartType(rawValue: String(name.dropFirst(10)))?.icon }
+        if name.hasPrefix("chartType:") { return chartTypeIcon(String(name.dropFirst(10))) }
         return ["chart": "chart.xyaxis.line", "compare": "plus.forwardslash.minus", "flag": "flag", "flag.slash": "flag.slash",
                 "portfolio": "briefcase", "calendar": "calendar", "section": "arrow.right.square",
                 "addSection": "rectangle.split.1x2", "removeSection": "rectangle.badge.minus", "rename": "pencil",

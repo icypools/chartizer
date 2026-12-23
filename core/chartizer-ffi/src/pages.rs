@@ -11,7 +11,8 @@
 //! - `eventDetail` {"spot","symbol"} ("event").
 //! - `chartSource` {"chart"} → {"label","line","menu"}: a chart's source label, the funding and open interest under it for
 //!   a perpetual, and whether it opens a menu of sources. The chart is told to redraw when they change.
-//! - `chartQuote` {"chart"} → {"symbol","display","quote"?}: the header's name and price (format.rs `quote_text`).
+//! - `chartQuote` {"chart"} → {"symbol","display","delay","updated" (when quotes last came, unix seconds),"quote"?}: the header's name, its delayed mark and price
+//!   (format.rs `quote_text`).
 //! - `logo` {"symbol"} → logo.rs `kind`, a "remote" one with its image file ("png", null while there is none: the letter
 //!   shows) and the discs behind it ("light", "dark"). `wait` tells "images" [{"key","data"}] to decode and scale to 36
 //!   px, handed back with `logoKeep` {"key","png"?,"px"?,"premultiplied"?} (base64; without "png": it didn't decode; "px":
@@ -258,7 +259,7 @@ fn chart_symbol(v: &Value) -> Option<String> {
 
 fn quote(v: &Value) -> Value {
     let Some(sym) = chart_symbol(v) else { return json!({}) };
-    json!({"symbol": sym, "display": chartizer_core::symbols::display(&sym), "quote": chartizer_data::stream::quote(&sym).map(|q| quote_text(&q))})
+    json!({"symbol": sym, "display": chartizer_core::symbols::display(&sym), "delay": chartizer_data::index::delay_json(&sym), "updated": chartizer_data::stream::came(), "quote": chartizer_data::stream::quote(&sym).map(|q| quote_text(&q))})
 }
 
 fn quote_text(q: &chartizer_data::Quote) -> Value {
@@ -270,18 +271,19 @@ fn quote_text(q: &chartizer_data::Quote) -> Value {
 /// What the apps were last told of each row.
 static ROWS: Mutex<BTreeMap<String, Value>> = Mutex::new(BTreeMap::new());
 
-/// The rows of `symbols` that read otherwise than last told, by symbol: {"name","delay"} with a quote's texts (format.rs
+/// The rows of `symbols` that read otherwise than last told, by symbol: {"name","tip","delay"} with a quote's texts (format.rs
 /// `quote_text`), or "missing": why there is none.
 pub(crate) fn rows(symbols: &[String], missing: &Value) -> Value {
     let names = chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs);
     let futures = chartizer_core::prefs::values(&names, &["watchlist.futuresNames"])["watchlist.futuresNames"] != false;
-    let names = chartizer_core::names::names_json(symbols, futures, true, chartizer_core::names::now());
+    let names = chartizer_core::names::names_json(symbols, futures, crate::phone(), chartizer_core::names::now());
     let mut told = lock(&ROWS);
     told.retain(|k, _| symbols.contains(k));
     let mut out = serde_json::Map::new();
     for s in symbols {
         let mut r = chartizer_data::stream::quote(s).map_or_else(|| json!({"missing": missing[s]}), |q| quote_text(&q));
         r["name"] = names[s]["subtitle"].clone();
+        r["tip"] = names[s]["legend"].clone();
         r["delay"] = chartizer_data::index::delay_json(s);
         if told.get(s) != Some(&r) {
             told.insert(s.clone(), r.clone());
@@ -409,8 +411,10 @@ fn keep(v: &Value) -> Value {
         let discs = chartizer_core::logo::discs(&B64.decode(st(&v["px"])).unwrap_or_default(), v["premultiplied"] == true);
         logos::store(key, &png, &hash, w.urls.get(index).map_or("", String::as_str), Some(discs.clone()), net::now());
         if let Some(p) = logos::lookup(key, net::now()).png {
-            s.known.insert(key.into(), Some((p.display().to_string(), discs)));
+            let path = p.display().to_string();
+            s.known.insert(key.into(), Some((path.clone(), discs)));
             tell(|n| n.logos.push(key.into()));
+            return json!({"png": path});
         }
     } else if index + 1 < w.urls.len() {
         s.asked.insert(key.into(), None);

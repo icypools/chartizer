@@ -9,18 +9,16 @@ default apple/Sources/Chartizer/App.swift (w.screen?.visibleFrame.height ?? 900
 default apple/Sources/ChartizerCore/DateField.swift options: 0, locale: locale) ?? "M/d/y"
 default apple/Sources/ChartizerCore/Platform.swift let bid: String = bundleID ?? "local.chartizer"
 default apple/Sources/ChartizerCore/Platform.swift let id: String = bundleID ?? "test"
-default apple/Sources/ChartizerCore/Platform.swift NSApp?.isActive ?? true
-default apple/Sources/ChartizerCore/Store.swift nil) as String? ?? "\(status)"
+default apple/Sources/ChartizerCore/Secrets.swift nil) as String? ?? "\(status)"
+default apple/Sources/ChartizerCore/SharedPlace.swift forKeys: [.isDirectoryKey]).isDirectory) ?? true
 default windows/Chartizer/App.xaml.cs e?.ToString() ?? "unknown error"
 default android/app/src/main/java/io/github/chartizer/Settings.kt { it !in range } ?: true
 
 # Debug hooks and demo data for screenshots and tests (docs/dev.md): never run for a person.
+math apple/Sources/ChartizerCore/Hooks.swift p["listFlashes"] =
 rule apple/Sources/ChartizerCore/ChartView.swift k = keys.first(where: { ($0 == "volume"
 default apple/Sources/Chartizer/App.swift > 1 ? Double(parts[1]) ?? 10
 default apple/Sources/Chartizer/App.swift field=\(field ?? "none"
-math apple/Sources/ChartizerCore/ChartView.swift ext: (last.close * (1 + pct / 100
-price apple/Sources/ChartizerCore/ChartView.swift last.open, ext: (last.close * (1
-math apple/Sources/ChartizerCore/ChartView.swift time: t, extTime: t + 3600
 text apple/Sources/ChartizerCore/ChartView.swift w.title = "Settings preview"
 text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust · NYSEArca · D O 736.05 H 742.45 L 734.59 C 741.69 +12.23 (+1.68%)"
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
@@ -28,20 +26,17 @@ list android/app/src/main/java/io/github/chartizer/MainActivity.kt { it in listO
 math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
 
 # The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
-format apple/Sources/Chartizer/App.swift { W("reloadUpdated", $0.formatted(
-format apple/Sources/ChartizerCore/ChartDrawList.swift static let clock12: Bool = (DateFormatter
-format apple/Sources/ChartizerCore/SyncSettings.swift "{time}", with: s.lastSync?.formatted(
+format apple/Sources/Chartizer/App.swift timeIntervalSince1970: at).formatted(
+format apple/Sources/ChartizerCore/Store.swift let hour = DateFormatter
+format apple/Sources/ChartizerCore/SyncSettings.swift timeIntervalSince1970: $0).formatted(
 format linux/src/sync.rs as i64).ok()).and_then(|t| t.format(
 format windows/Chartizer/MainWindow.Sync.cs * 1000)).ToLocalTime().ToString("t
 format android/app/src/main/java/io/github/chartizer/Sync.kt ance(java.text.DateFormat.SHORT).format(
 
 # Which of the app's own views, styles or saved keys one of the core's ids goes to.
-list apple/Sources/Chartizer/Control.swift for name in ["set_grid", "select_chart", "set_chart_sync"
+list apple/Sources/ChartizerCore/SettingsSections.swift ui.filter { ["data", "sync", "ai"
 list apple/Sources/ChartizerCore/ChartTypes.swift let inGrid = ["columns", "part", "colors"
 rule apple/Sources/ChartizerCore/ChartView.swift case "volume"
-list apple/Sources/ChartizerCore/Defaults.swift for k in ["chart.eth", "tf.favorites", "chart.hidden"
-list apple/Sources/ChartizerCore/Options.swift for k in ["was", "prefs", "strategies"
-list apple/Sources/ChartizerCore/SettingsSections.swift [String: [String: String]] = ["data", "sync", "ai"
 rule linux/src/financials.rs let now = if id == "earnings"
 list linux/src/feeds.rs let look = ["scale-capsule", "source-label", "caption"
 list linux/src/lists.rs let marks = ["win.row-pick", "win.list-pick", "win.chart-contract"
@@ -51,44 +46,24 @@ rule linux/src/sync.rs == "12h"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
 default linux/src/main.rs None => (frame[2].as_i64().unwrap_or(1360) as i32, frame[3].as_i64().unwrap_or(860)
-order apple/Sources/Chartizer/Control.swift }) ?? shown.max(by:
+order apple/Sources/Chartizer/Control.swift ?? shown.max(by:
 math apple/Sources/ChartizerCore/DataSourcesView.swift l.list("sources").reduce(
 math apple/Sources/ChartizerCore/OptionsView.swift = cols.map { $0.width + 4 }.reduce(
-math apple/Sources/ChartizerCore/SettingsSections.swift = ["data", "sync", "ai"].reduce(
 order windows/Chartizer/MainWindow.Windows.cs in open.Zip(order).OrderBy(x => !On(x.First, "tabShown"))
 order windows/Chartizer/MainWindow.Timeframes.cs chips.AsEnumerable().Reverse().OrderBy(
 math windows/Chartizer/MainWindow.Widgets.cs return f.Length < 2 ? 1 : Math.Max(1, Math.Sqrt(
 
 # Measuring tools and self-tests for developers (docs/dev.md): nothing the app shows.
-format apple/Sources/Chartizer/Validate.swift *
-date apple/Sources/Chartizer/Validate.swift *
-default apple/Sources/Chartizer/Validate.swift *
 format apple/Sources/ChartizerCore/ChartCapture.swift *
 order apple/Sources/ChartizerCore/ChartCapture.swift *
-text apple/Sources/ChartizerCore/FirstRun.swift *
-math apple/Sources/ChartizerCore/UITestProbe.swift *
 
-# A set written in a fixed order, or two compared: the order means nothing.
-order apple/Sources/ChartizerCore/ChartDrawList.swift "hidden": json(hidden.sorted
-order apple/Sources/ChartizerCore/Layouts.swift hidden: Array(hiddenSeries).sorted
-order apple/Sources/ChartizerCore/Store.swift red.set(collapsedTimeframeGroups.sorted
-order apple/Sources/ChartizerCore/Store.swift charts: charts.sorted
-order apple/Sources/ChartizerCore/Store.swift calPrefs.shared.set(hiddenSeries.sorted
-order apple/Sources/ChartizerCore/Store.swift ? nil : collapsedSections.sorted
-
-# The system's own transport under the core: the core says what to fetch and reads the answer (RustData), the broker
-# gateway on this computer and tastytrade's socket need Apple's TLS and WebSocket.
-network apple/Sources/ChartizerCore/Brokers.swift *
-network apple/Sources/ChartizerCore/LiveStream.swift *
-network apple/Sources/ChartizerCore/RustData.swift *
+# The system's own transport under the core: the core says what to fetch and reads the answer, the broker gateway on this
+# computer and tastytrade's socket need Apple's TLS and WebSocket.
+network apple/Sources/ChartizerCore/Transport.swift *
 
 # File types the system's file picker takes; this computer's own addresses.
-list apple/Sources/ChartizerCore/Brokers.swift ["localhost", "127.0.0.1", "::1"
+list apple/Sources/ChartizerCore/Transport.swift ["localhost", "127.0.0.1", "::1"
 list android/app/src/main/java/io/github/chartizer/Sync.kt val jsonTypes = arrayOf("application/json", "application/octet-stream", "text/plain"
-
-# The core's ids of the chart types, read back from its files; not shown.
-text apple/Sources/ChartizerCore/ChartTypes.swift case bars = "Bars", candles = "
-text apple/Sources/ChartizerCore/ChartTypes.swift case volumeCandles = "Volume candles"
 
 # The date fields: typed and shown in the system's own order and language, and the calendar control's days. What a date
 # means (presets, limits) is the core's.
@@ -99,22 +74,25 @@ date windows/Chartizer/MainWindow.DatePresets.cs *
 format android/app/src/main/java/io/github/chartizer/Dates.kt *
 date android/app/src/main/java/io/github/chartizer/Dates.kt *
 
-# The system's symbol for each of the core's drawing tools (the text is the core's id, not shown).
-text apple/Sources/ChartizerCore/Models.swift case "Horizontal ray"
-text apple/Sources/ChartizerCore/Models.swift case "Trend line"
-text apple/Sources/ChartizerCore/Models.swift case "Parallel channel"
-text apple/Sources/ChartizerCore/Models.swift case "Long position"
-text apple/Sources/ChartizerCore/Models.swift case "Short position"
-text apple/Sources/ChartizerCore/Models.swift case "Fib retracement"
-text apple/Sources/ChartizerCore/Models.swift case "Horizontal line"
-text apple/Sources/ChartizerCore/Models.swift case "Vertical line"
+# The system's symbol for each of the core's drawing tools and chart types (the text is the core's id, not shown).
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Horizontal ray"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Trend line"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Parallel channel"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Long position"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Short position"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Fib retracement"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Horizontal line"
+text apple/Sources/ChartizerCore/DrawingTools.swift case "Vertical line"
+text apple/Sources/ChartizerCore/ChartTypes.swift ["Bars": "chart.bar.xaxis"
+text apple/Sources/ChartizerCore/ChartTypes.swift "Heikin-Ashi": "
+text apple/Sources/ChartizerCore/ChartTypes.swift "Step line": "
+default apple/Sources/ChartizerCore/ChartTypes.swift [type] ?? "
 
-# A color, a day or the time zone handed to the core or read back in the form it takes.
+# A color or a day handed to the core or read back in the form it takes.
 format apple/Sources/ChartizerCore/Platform.swift return String(format:
 date apple/Sources/ChartizerCore/PortfolioView.swift let c = Calendar(
 format apple/Sources/ChartizerCore/PortfolioView.swift return String(format:
 date apple/Sources/ChartizerCore/PortfolioView.swift return Calendar(
-date apple/Sources/ChartizerCore/RustRoute.swift "tz": TimeZone.
 format windows/Chartizer/MainWindow.Portfolios.cs false, d => Set("start", d.ToString("y
 format android/app/src/main/java/io/github/chartizer/Themes.kt return "#%02X%02X%02X".format(
 

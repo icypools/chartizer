@@ -3,41 +3,10 @@ import SwiftUI
 // Financials sheet: Overview · Earnings · Estimates · Dividends · Statements. The core fetches the data, words it and
 // draws the charts (fin_view.rs, the "finView" call every app makes); this file lays it out.
 
-/// A reply of the core's, passed between tasks and views.
-struct FinPage: @unchecked Sendable {
-    let v: [String: Any]
-    init(_ v: [String: Any]) { self.v = v }
-
-    func string(_ k: String) -> String? { v[k] as? String }
-    func bool(_ k: String) -> Bool { (v[k] as? Bool) ?? false }
-    func int(_ k: String) -> Int? { (v[k] as? NSNumber)?.intValue }
-    func double(_ k: String) -> Double? { (v[k] as? NSNumber)?.doubleValue }
-    func list(_ k: String) -> [FinPage] { ((v[k] as? [[String: Any]]) ?? []).map(FinPage.init) }
-    func strings(_ k: String) -> [String] { (v[k] as? [String]) ?? [] }
-    var id: String { string("id") ?? "" }
-    /// Rows of values: stats ([title, value]), legends ([title, color, dashed]), tooltips ([text, tone]).
-    func rows(_ k: String) -> [[Any]] { (v[k] as? [[Any]]) ?? [] }
-}
-
-/// What a card asks the core for; a change asks again.
-private struct FinQuery: Equatable {
-    var tab: String
-    var annual = false
-    var basis = 0
-    var shift = 0
-    var revenue = false
-    var chart = 0
-    var hover: Int?
-    var width = 0.0
-    var dark = false
-    var cached = false
-
-    func load(_ symbol: String) async -> FinPage? {
-        var a: [String: Any] = ["symbol": symbol, "phone": Platform.isPhone, "tab": tab, "annual": annual, "basis": basis, "shift": shift,
-                                "metric": revenue ? "revenue" : "eps", "chart": chart, "w": width, "dark": dark, "cached": cached]
-        if let hover { a["hover"] = hover }
-        return (try? await RustData.call("finView", a)).map(FinPage.init)
-    }
+/// A tab or a card of it as the core has it now (pages.rs `finView`): a kept copy at once, the fresh one when it comes.
+@MainActor private func finView(_ symbol: String, _ tab: String, _ scheme: ColorScheme, _ more: [String: Any] = [:]) -> FinPage {
+    Core.shared.turn("financials")
+    return FinPage(RustCore.answer("finView", ["symbol": symbol, "tab": tab, "phone": Platform.isPhone, "dark": scheme == .dark].merging(more) { _, new in new }))
 }
 
 private func tone(_ t: String?) -> Color {
@@ -52,24 +21,20 @@ private func tone(_ t: String?) -> Color {
 struct FinancialsView: View {
     let symbol: String
     @Environment(\.colorScheme) private var scheme
-    @StateVar private var data: FinPage?
-    /// No financials: the core's heading and the reason.
-    @StateVar private var none: (heading: String, reason: String)?
-    /// The cached copy is showing while a fresh one loads (a small spinner by the title).
-    @StateVar private var refreshing = false
-    /// The kept copy is showing (the core's "stale"): every tab asks for it.
-    @StateVar private var cached = false
-    @StateVar private var tab = Self.word("tab")
 
-    /// The window's words, its tabs and the one to open on, from the core (fin_view.rs `words`).
-    static let words = FinPage(RustCore.call("finWords", ["phone": Platform.isPhone]) ?? [:])
+    /// The window's words and its tabs (fin_view.rs `words`).
+    static let words = FinPage(RustCore.answer("finWords", ["phone": Platform.isPhone]))
     static func w(_ k: String) -> String { words.string(k) ?? k }
-    private static func word(_ k: String) -> String {
-        let saved = ProcessInfo.processInfo.environment["CHARTIZER_FIN_TAB"] ?? LocalPrefs.shared.string("fin.tab")
-        return RustCore.call("finWords", ["tab": saved])?[k] as? String ?? ""
+    /// The tab shown last, which is remembered.
+    private var tab: Binding<String> {
+        Core.shared.turn("prefs")
+        let now = RustCore.answer("finWords").text("tab")
+        return Binding(get: { now }, set: { Core.shared.setPrefs(["fin.tab": $0]) })
     }
 
     var body: some View {
+        let page = finView(symbol, "overview", scheme, ["w": 400]), none = page.string("error")
+        let data = none == nil && !page.bool("loading") ? page : nil
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 PanelCloseButton()
@@ -78,27 +43,26 @@ struct FinancialsView: View {
                     Text(data?.string("name") ?? SymbolMap.display(symbol)).font(.title3.weight(.semibold)).lineLimit(1)
                     Text(SymbolMap.display(symbol)).foregroundStyle(.secondary)
                 }
-                if refreshing { ProgressView().controlSize(.small).help(Self.w("refreshing")) }
+                if page.bool("refreshing") { ProgressView().controlSize(.small).help(Self.w("refreshing")) }
                 Spacer()
             }
             if let data {
                 let tabs = Self.words.rows("tabs").compactMap { $0 as? [String] }
-                Picker("", selection: $tab) { ForEach(tabs, id: \.[0]) { Text($0[1]).tag($0[0]) } }
-                    .onChange(of: tab) { _, t in LocalPrefs.shared.set(t, forKey: "fin.tab") }
+                Picker("", selection: tab) { ForEach(tabs, id: \.[0]) { Text($0[1]).tag($0[0]) } }
                     .pickerStyle(.segmented).labelsHidden()
                     .fixedSize(horizontal: Platform.isMac, vertical: true)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        switch tab {
-                        case "overview": OverviewTab(symbol: symbol, page: data, cached: cached)
-                        case "estimates": EstimatesTab(symbol: symbol, cached: cached)
-                        case "dividends": DividendsTab(symbol: symbol, cached: cached)
-                        case "statements": StatementsTab(symbol: symbol, cached: cached)
+                        switch tab.wrappedValue {
+                        case "overview": OverviewTab(symbol: symbol, page: data)
+                        case "estimates": EstimatesTab(symbol: symbol)
+                        case "dividends": DividendsTab(symbol: symbol)
+                        case "statements": StatementsTab(symbol: symbol)
                         default:
-                            MetricCard(symbol: symbol, tab: "eps", cached: cached)
-                            MetricCard(symbol: symbol, tab: "revenue", cached: cached)
+                            MetricCard(symbol: symbol, tab: "eps")
+                            MetricCard(symbol: symbol, tab: "revenue")
                         }
-                        if tabs.first(where: { $0[0] == tab })?.last == "source" { FinNote(data.string("source")) }
+                        if tabs.first(where: { $0[0] == tab.wrappedValue })?.last == "source" { FinNote(data.string("source")) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.trailing, 4)
@@ -106,8 +70,8 @@ struct FinancialsView: View {
             } else if let none {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 30)).foregroundStyle(.secondary)
-                    Text(none.heading).font(.headline)
-                    Text(none.reason).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Text(page.string("heading") ?? "").font(.headline)
+                    Text(none).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -117,22 +81,6 @@ struct FinancialsView: View {
         .padding(16)
         // Fixed size: a flexible frame here made the sheet re-layout forever on empty content.
         .sheetSize(width: data == nil ? 520 : 920, height: data == nil ? 260 : 780)
-        .task(id: symbol) {
-            // The copy kept from the last time shows at once.
-            let q = FinQuery(tab: "overview", width: 400, dark: scheme == .dark)
-            var old = q
-            old.cached = true
-            if let c = await old.load(symbol), !c.bool("uncached") { data = c; cached = true; refreshing = true }
-            let fresh = await q.load(symbol)
-            guard !Task.isCancelled else { return }
-            refreshing = false
-            if let fresh, fresh.string("none") == nil {
-                data = fresh
-                cached = fresh.bool("stale")
-            } else {
-                none = (fresh?.string("heading") ?? "", fresh?.string("none") ?? "")
-            }
-        }
     }
 }
 
@@ -263,7 +211,6 @@ private struct FinTable: View {
 private struct OverviewTab: View {
     let symbol: String
     let page: FinPage
-    let cached: Bool
 
     var body: some View {
         // Three across on a phone, where four cut "EPS TTM (GAAP)" and the next report's date short.
@@ -273,7 +220,7 @@ private struct OverviewTab: View {
         // Side by side, or one above the other on a phone.
         let layout = Platform.isPhone ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         layout {
-            ForEach(Array(page.list("charts").enumerated()), id: \.offset) { i, c in OverviewChart(symbol: symbol, index: i, first: c, cached: cached) }
+            ForEach(Array(page.list("charts").enumerated()), id: \.offset) { i, c in OverviewChart(symbol: symbol, index: i, first: c) }
         }
         if let n = (page.v["next"] as? [String: Any]).map(FinPage.init) {
             FinCard(title: n.string("title")) {
@@ -287,14 +234,12 @@ private struct OverviewChart: View {
     let symbol: String
     let index: Int
     let first: FinPage
-    let cached: Bool
     @Environment(\.colorScheme) private var scheme
-    @StateVar private var drawn: FinPage?
-    @StateVar private var width = 0.0
+    @StateVar private var width = 400.0
     @StateVar private var hover: Int?
 
     var body: some View {
-        let q = FinQuery(tab: "overview", chart: index, hover: hover, width: width, dark: scheme == .dark, cached: cached)
+        let drawn = finView(symbol, "overview", scheme, ["chart": index, "hover": hover ?? NSNull(), "w": width]).list("charts")[safe: index]
         FinCard(title: first.string("title")) {
             if let e = first.string("empty") {
                 Text(e).font(.callout).foregroundStyle(.secondary)
@@ -302,11 +247,6 @@ private struct OverviewChart: View {
                 FinChart(ops: drawn?.string("ops") ?? "", items: first.list("groups"), height: first.double("height") ?? 0,
                          axisWidth: first.double("axisWidth") ?? 0, width: $width, hover: $hover)
             }
-        }
-        .task(id: q) {
-            guard width > 0, let p = await q.load(symbol), !Task.isCancelled else { return }
-            let charts = p.list("charts")
-            if index < charts.count { drawn = charts[index] }
         }
     }
 }
@@ -316,53 +256,52 @@ private struct OverviewChart: View {
 private struct MetricCard: View {
     let symbol: String
     let tab: String
-    let cached: Bool
     @Environment(\.colorScheme) private var scheme
-    @StateVar private var page: FinPage?
-    @StateVar private var annual = ProcessInfo.processInfo.environment["CHARTIZER_FIN_ANNUAL"] == "1"
+    @StateVar private var annual = Platform.debug("FIN_ANNUAL") == "1"
     @StateVar private var basis = 0
     @StateVar private var shift = 0           // periods scrolled back from the latest
-    @StateVar private var width = 0.0
+    @StateVar private var width = 400.0
     @StateVar private var hover: Int?
 
-    @ViewBuilder private var titleAndBasis: some View {
-        Text(page?.string("title") ?? "").font(.headline)
-        if let bases = page?.strings("bases"), !bases.isEmpty {
+    @ViewBuilder private func titleAndBasis(_ page: FinPage) -> some View {
+        Text(page.string("title") ?? "").font(.headline)
+        let bases = page.strings("bases")
+        if !bases.isEmpty {
             // The core answers another basis when the chosen one has no reported values (annual adjusted EPS).
-            Picker("", selection: Binding(get: { page?.int("basis") ?? basis }, set: { basis = $0; shift = 0 })) {
+            Picker("", selection: Binding(get: { page.int("basis") ?? basis }, set: { basis = $0; shift = 0 })) {
                 ForEach(bases.indices, id: \.self) { Text(bases[$0]).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
         }
     }
 
-    private func arrow(_ key: String, _ icon: String) -> some View {
-        Button { if let s = page?.int(key) { shift = s } } label: { Image(systemName: icon) }
-            .disabled(page?.int(key) == nil).help(FinancialsView.w(key)).accessibilityLabel(FinancialsView.w(key))
+    private func arrow(_ page: FinPage, _ key: String, _ icon: String) -> some View {
+        Button { if let s = page.int(key) { shift = s } } label: { Image(systemName: icon) }
+            .disabled(page.int(key) == nil).help(FinancialsView.w(key)).accessibilityLabel(FinancialsView.w(key))
     }
 
-    @ViewBuilder private var periodControls: some View {
-        arrow("earlier", "chevron.left")
-        arrow("later", "chevron.right")
+    @ViewBuilder private func periodControls(_ page: FinPage) -> some View {
+        arrow(page, "earlier", "chevron.left")
+        arrow(page, "later", "chevron.right")
         PeriodPicker(annual: $annual)
     }
 
     var body: some View {
-        let q = FinQuery(tab: tab, annual: annual, basis: basis, shift: shift, hover: hover, width: width, dark: scheme == .dark, cached: cached)
+        let page = finView(symbol, tab, scheme, ["annual": annual, "basis": basis, "shift": shift, "hover": hover ?? NSNull(), "w": width])
         FinCard {
             // One row when it fits (Mac, iPad); on a phone the title and basis go above the period controls.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { titleAndBasis; Spacer(); periodControls }
+                HStack(spacing: 10) { titleAndBasis(page); Spacer(); periodControls(page) }
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) { titleAndBasis; Spacer() }
-                    HStack(spacing: 10) { Spacer(); periodControls }
+                    HStack(spacing: 10) { titleAndBasis(page); Spacer() }
+                    HStack(spacing: 10) { Spacer(); periodControls(page) }
                 }
             }
             .buttonStyle(.borderless)
-            if let e = page?.string("empty") {
+            if let e = page.string("empty") {
                 Text(e).font(.callout).foregroundStyle(.secondary)
             } else {
-                let legend = page?.rows("legend") ?? []
+                let legend = page.rows("legend")
                 if !legend.isEmpty {
                     HStack(spacing: 14) {
                         ForEach(Array(legend.enumerated()), id: \.offset) { _, l in
@@ -374,17 +313,13 @@ private struct MetricCard: View {
                     }
                     .font(.caption).foregroundStyle(.secondary)
                 }
-                FinChart(ops: page?.string("ops") ?? "", items: page?.list("groups") ?? [], height: page?.double("height") ?? 0,
-                         axisWidth: page?.double("axisWidth") ?? 0, width: $width, hover: $hover)
-                if let page { FinTable(page: page, width: width) }
-                FinNote(page?.string("note"))
+                FinChart(ops: page.string("ops") ?? "", items: page.list("groups"), height: page.double("height") ?? 0,
+                         axisWidth: page.double("axisWidth") ?? 0, width: $width, hover: $hover)
+                FinTable(page: page, width: width)
+                FinNote(page.string("note"))
             }
         }
         .onChange(of: annual) { _, _ in shift = 0 }
-        .task(id: q) {
-            guard width > 0, let p = await q.load(symbol), !Task.isCancelled else { return }
-            page = p
-        }
     }
 }
 
@@ -392,16 +327,14 @@ private struct MetricCard: View {
 
 private struct EstimatesTab: View {
     let symbol: String
-    let cached: Bool
     @Environment(\.colorScheme) private var scheme
-    @StateVar private var page: FinPage?
     @StateVar private var revenue = false
-    @StateVar private var annual = ProcessInfo.processInfo.environment["CHARTIZER_FIN_ANNUAL"] == "1"
-    @StateVar private var width = 0.0
+    @StateVar private var annual = Platform.debug("FIN_ANNUAL") == "1"
+    @StateVar private var width = 400.0
     @StateVar private var hover: Int?
 
     var body: some View {
-        let q = FinQuery(tab: "estimates", annual: annual, revenue: revenue, hover: hover, width: width, dark: scheme == .dark, cached: cached)
+        let page = finView(symbol, "estimates", scheme, ["annual": annual, "metric": revenue ? "revenue" : "eps", "hover": hover ?? NSNull(), "w": width])
         FinCard {
             HStack {
                 Picker("", selection: $revenue) { Text(FinancialsView.w("eps")).tag(false); Text(FinancialsView.w("revenue")).tag(true) }
@@ -409,11 +342,11 @@ private struct EstimatesTab: View {
                 Spacer()
                 PeriodPicker(annual: $annual)
             }
-            if let e = page?.string("empty") {
+            if let e = page.string("empty") {
                 FinEmpty(text: e)
             } else {
                 HStack(spacing: 14) {
-                    ForEach(Array((page?.rows("legend") ?? []).enumerated()), id: \.offset) { _, l in
+                    ForEach(Array(page.rows("legend").enumerated()), id: \.offset) { _, l in
                         HStack(spacing: 4) {
                             Path { p in p.move(to: CGPoint(x: 0, y: 5)); p.addLine(to: CGPoint(x: 14, y: 5)) }
                                 .stroke(Color(hex: l[1] as? String ?? ""), style: StrokeStyle(lineWidth: 2, dash: l[2] as? Bool == true ? [3, 2] : []))
@@ -423,15 +356,11 @@ private struct EstimatesTab: View {
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)
-                FinChart(ops: page?.string("ops") ?? "", items: page?.list("points") ?? [], height: page?.double("height") ?? 0,
-                         axisWidth: page?.double("axisWidth") ?? 0, width: $width, hover: $hover)
-                if let page { FinTable(page: page, width: width) }
-                FinNote(page?.string("footnote"))
+                FinChart(ops: page.string("ops") ?? "", items: page.list("points"), height: page.double("height") ?? 0,
+                         axisWidth: page.double("axisWidth") ?? 0, width: $width, hover: $hover)
+                FinTable(page: page, width: width)
+                FinNote(page.string("footnote"))
             }
-        }
-        .task(id: q) {
-            guard width > 0, let p = await q.load(symbol), !Task.isCancelled else { return }
-            page = p
         }
     }
 }
@@ -440,20 +369,13 @@ private struct EstimatesTab: View {
 
 private struct DividendsTab: View {
     let symbol: String
-    let cached: Bool
-    @StateVar private var page: FinPage?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Group {
-            if let page {
-                if let e = page.string("empty") { FinEmpty(text: e) } else { content(page) }
-            } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
-            }
-        }
-        .task(id: cached) {
-            if let p = await FinQuery(tab: "dividends", width: 600, cached: cached).load(symbol), !Task.isCancelled { page = p }
-        }
+        let page = finView(symbol, "dividends", scheme, ["w": 600])
+        if page.bool("loading") { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+        else if let e = page.string("empty") ?? page.string("error") { FinEmpty(text: e) }
+        else { content(page) }
     }
 
     @ViewBuilder private func content(_ page: FinPage) -> some View {
@@ -466,7 +388,7 @@ private struct DividendsTab: View {
         } else {
             HStack(spacing: 28) { ForEach(stats, id: \.offset) { FinStat(s: $1) } }
         }
-        MetricCard(symbol: symbol, tab: "dividends", cached: cached)
+        MetricCard(symbol: symbol, tab: "dividends")
         FinCard(title: FinancialsView.w("recent")) {
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
                 GridRow {
@@ -533,21 +455,20 @@ private struct PhoneStatement: View {
 
 private struct StatementsTab: View {
     let symbol: String
-    let cached: Bool
-    @StateVar private var page: FinPage?
+    @Environment(\.colorScheme) private var scheme
     @StateVar private var annual = false
 
     var body: some View {
-        let q = FinQuery(tab: "statements", annual: annual, cached: cached)
+        let page = finView(symbol, "statements", scheme, ["annual": annual])
         FinCard {
             HStack {
-                Text(page?.string("title") ?? "").font(.headline)
+                Text(page.string("title") ?? "").font(.headline)
                 Spacer()
                 PeriodPicker(annual: $annual)
             }
-            if let e = page?.string("empty") {
+            if let e = page.string("empty") {
                 FinEmpty(text: e)
-            } else if let page {
+            } else {
                 if Platform.isPhone { PhoneStatement(page: page) } else {
                 Grid(alignment: .trailing, horizontalSpacing: 0, verticalSpacing: 6) {
                     GridRow {
@@ -572,6 +493,5 @@ private struct StatementsTab: View {
                 FinNote(page.string("footnote"))
             }
         }
-        .task(id: q) { if let p = await q.load(symbol), !Task.isCancelled { page = p } }
     }
 }

@@ -1,63 +1,24 @@
 import SwiftUI
 
-/// The Portfolios window's desk in the core (portfolio_desk.rs): its last answer, and the steps on it.
-@MainActor @Observable
-final class PortfolioDesk {
-    private(set) var page = FinPage([:])
-    @ObservationIgnored private let id = UUID().uuidString
-    @ObservationIgnored private weak var store: Store?
-    @ObservationIgnored private var close: () -> Void = {}
-
-    var editor: FinPage { FinPage(page.v["editor"] as? [String: Any] ?? [:]) }
-    var from: FinPage { FinPage(page.v["from"] as? [String: Any] ?? [:]) }
-
-    /// Opened on a portfolio's chart: that one.
-    func open(_ store: Store, close: @escaping () -> Void) {
-        (self.store, self.close) = (store, close)
-        act("open", store.chartAnswer(["cmd": "portfolio"])["now"] as? [String: Any] ?? [:])
-    }
-
-    func closed() {
-        store = nil
-        _ = RustCore.call("portfolioDo", ["desk": id, "op": "close"])
-    }
-
-    /// A step (`act`) and its answer; what it needs from the network follows in the background.
-    @discardableResult func act(_ op: String, _ args: [String: Any] = [:]) -> [String: Any] {
-        guard let store else { return [:] }
-        let a: [String: Any] = store.aboutLists(["desk": id, "op": op, "file": store.portfolios])
-        guard let r = RustCore.call("portfolioDo", a.merging(args) { _, new in new }) else { return [:] }
-        if let t = r["file"] as? String { store.portfolios = t }
-        if let e = r["listEdit"] as? [String: Any] { store.applyListEdit(e); store.refreshQuotes(); return act("") }
-        if let c = r["chart"] as? [String: Any] { store.chartPortfolio(c); close(); return r }
-        page = FinPage(r)
-        guard page.bool("load") else { return r }
-        let ask: [String: Any] = ["desk": id].merging(RustRoute.args(brokers: true)) { x, _ in x }
-        Task {
-            if let r = await RustData.reply("portfolioRun", ask) { RustRoute.apply(r, brokers: true) }
-            act("")
-        }
-        return r
-    }
-}
-
 /// Portfolios: the saved ones (a click charts one, the pencil edits it) and the editor: name, start, holdings, rules,
 /// the weights check and what it's worth now. Its state and every rule are the core's.
 struct PortfolioView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @StateVar private var desk = PortfolioDesk()
+    @StateVar private var desk = Desk("portfolioDo", "portfolios", files: ["portfolios", "watchlists"])
     @StateVar private var question = StepQuestion()
 
     private var page: FinPage { desk.page }
-    private var ed: FinPage { desk.editor }
+    private var ed: FinPage { page.page("editor") }
     private func text(_ k: String) -> String { page.string(k) ?? "" }
 
     var body: some View {
         content
-            .onAppear { desk.open(store) { dismiss() } }
-            .onDisappear { desk.closed() }
+            .opens(desk)
     }
+
+    /// Charts a portfolio, and closes on it.
+    private func chart(_ args: [String: Any] = [:]) { if desk.act("chart", args)["open"] is String { dismiss() } }
 
     @ViewBuilder private var content: some View {
         #if os(iOS)
@@ -69,7 +30,7 @@ struct PortfolioView: View {
                     ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                     ToolbarItem(placement: .principal) { portfolioMenu }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(W("openChart")) { desk.act("chart") }.disabled(!page.bool("canChart")).fontWeight(.semibold)
+                        Button(W("openChart")) { chart() }.disabled(!page.bool("canChart")).fontWeight(.semibold)
                     }
                 }
         }
@@ -93,7 +54,7 @@ struct PortfolioView: View {
                     Spacer()
                     if page.bool("canRevert") { Button(W("revert")) { desk.act("revert") } }
                     Button(text("saveLabel")) { desk.act("save") }.disabled(!page.bool("canSave"))
-                    Button(W("openChart")) { desk.act("chart") }.keyboardShortcut(.defaultAction).disabled(!page.bool("canChart"))
+                    Button(W("openChart")) { chart() }.keyboardShortcut(.defaultAction).disabled(!page.bool("canChart"))
                 }
                 .padding(12)
             }
@@ -150,7 +111,7 @@ struct PortfolioView: View {
                     ForEach(saved) { r in
                         HStack(spacing: 6) { about(r); pencil(r, 22, 20).help(r.text("editHelp")) }
                             .contentShape(Rectangle())
-                            .onTapGesture { desk.act("chart", ["id": r.id]) }
+                            .onTapGesture { chart(["id": r.id]) }
                             .help(r.text("chartHelp"))
                             .listRowBackground(Capsule().fill(r.p.bool("selected") ? Color.accentColor.opacity(0.12) : .clear).padding(.horizontal, 6))
                             .contextMenu { rowMenu(r) }
@@ -196,9 +157,9 @@ struct PortfolioView: View {
 
     /// New from a watchlist (its symbols, equally weighted) or a sector basket (weighted by market cap).
     @ViewBuilder private var fromItems: some View {
-        ForEach(desk.from.list("lists").map(Row.init)) { l in Button(l.text("label")) { desk.act("newFrom", ["list": l.id]) } }
+        ForEach(page.page("from").list("lists").map(Row.init)) { l in Button(l.text("label")) { desk.act("newFrom", ["list": l.id]) } }
         Menu(W("sectorBaskets")) {
-            ForEach(desk.from.list("baskets").map(Row.init)) { b in Button(b.text("label")) { desk.act("newBasket", ["id": b.id]) } }
+            ForEach(page.page("from").list("baskets").map(Row.init)) { b in Button(b.text("label")) { desk.act("newBasket", ["id": b.id]) } }
         }
     }
 
@@ -233,7 +194,7 @@ struct PortfolioView: View {
                 Section {
                     ForEach(saved) { r in
                         HStack {
-                            Button { desk.act("chart", ["id": r.id]) } label: { about(r) }.buttonStyle(.plain)
+                            Button { chart(["id": r.id]) } label: { about(r) }.buttonStyle(.plain)
                             pencil(r, 34, 30).tip(r.text("editHelp"))
                         }
                         .contextMenu { rowMenu(r) }
@@ -328,7 +289,7 @@ struct PortfolioView: View {
 }
 
 private struct HoldingRow: View {
-    let desk: PortfolioDesk
+    let desk: Desk
     let i: Int
     let h: FinPage
 
@@ -354,7 +315,7 @@ private struct HoldingRow: View {
         Menu {
             item(nil, h.string("automatic") ?? "")
             Divider()
-            ForEach(desk.editor.list("currencies"), id: \.id) { c in item(c.id, c.string("label") ?? "") }
+            ForEach(desk.page.page("editor").list("currencies"), id: \.id) { c in item(c.id, c.string("label") ?? "") }
         } label: {
             HStack(spacing: 3) {
                 Text(h.string("shown") ?? "…").monospaced()
@@ -423,7 +384,7 @@ struct SymbolField: View {
                 #endif
             if focused, !search.hits.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(search.hits) { h in
+                    ForEach(search.hits, id: \.symbol) { h in
                         Button { choose(h.symbol) } label: {
                             HStack(spacing: 6) {
                                 Text(h.display).fontWeight(.medium)
@@ -442,17 +403,11 @@ struct SymbolField: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(.background.secondary))
             }
         }
-        .task(id: text) {
-            let q = text.trimmingCharacters(in: .whitespaces)
-            guard focused, q.count >= 1, q.uppercased() != picked else { search.clear(); return }
-            await search.run(q, store)
-        }
-        .onChange(of: focused) { _, f in if !f { search.clear() } }
+        .searches(search, focused && text.uppercased() != picked ? text : "")
     }
 
     private func choose(_ symbol: String) {
         picked = symbol.uppercased()
         text = symbol
-        search.clear()
     }
 }

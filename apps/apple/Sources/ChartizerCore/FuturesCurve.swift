@@ -1,20 +1,17 @@
 import SwiftUI
 
 /// The futures curve window: price of each listed contract month, today and 1W / 1M / 3M / 1Y ago. The core loads the
-/// contracts and answers with everything shown (curve_view.rs `view`); this draws it.
+/// contracts and answers with everything shown (pages.rs `curveView`); this draws it.
 struct FuturesCurveView: View {
     let symbol: String
-    @StateVar private var loaded = false
-    @StateVar private var overlays = ProcessInfo.processInfo.environment["CHARTIZER_CURVE_OVERLAYS"] ?? LocalPrefs.shared.string("curve.overlays")
     @StateVar private var hoverX: CGFloat?
     @StateVar private var size = CGSize(width: 860, height: 300)
     @Environment(\.colorScheme) private var scheme
 
-    /// The window's content: the titles alone until the contracts are here, then a redraw of what is loaded.
+    /// The window's content: the titles alone ("loading") until the contracts are here.
     private var page: FinPage {
-        var a: [String: Any] = ["symbol": symbol, "overlays": overlays, "w": size.width, "h": size.height, "dark": scheme == .dark, "again": true, "head": !loaded]
-        if let hoverX { a["hover"] = hoverX }
-        return FinPage(RustCore.call("curveView", a) ?? [:])
+        Core.shared.turn("curve"); Core.shared.turn("prefs")
+        return FinPage(RustCore.answer("curveView", ["symbol": symbol, "w": size.width, "h": size.height, "dark": scheme == .dark, "hover": hoverX ?? NSNull()]))
     }
 
     var body: some View {
@@ -29,7 +26,7 @@ struct FuturesCurveView: View {
                 Text(page.string("subtitle") ?? "").foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
             }
-            if !loaded {
+            if page.bool("loading") {
                 ProgressView(W("curveLoading")).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let empty = page.string("empty") {
                 Text(empty).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,17 +34,12 @@ struct FuturesCurveView: View {
                 summary(page.rows("summary"))
                 overlayPicker(page).font(.callout)
                 chart(page).frame(height: 300)
-                table(FinPage(page.v["table"] as? [String: Any] ?? [:]))
+                table(page.page("table"))
                 Text(page.string("source") ?? "").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(16)
         .sheetSize(width: 900, height: 760)
-        .task(id: symbol) {
-            loaded = false
-            _ = await RustData.reply("curveView", ["symbol": symbol])
-            if !Task.isCancelled { loaded = true }
-        }
     }
 
     /// A cell's text ([text, color hex or null]); one without a color is `plain`.
@@ -100,7 +92,7 @@ struct FuturesCurveView: View {
 
     /// Checkboxes on the Mac; on iOS, chips that scroll sideways, tap to show or hide.
     @ViewBuilder private func overlayPicker(_ page: FinPage) -> some View {
-        let today = dot(FinPage(page.v["today"] as? [String: Any] ?? [:]))
+        let today = dot(page.page("today"))
         let choices = page.list("overlays")
         #if os(macOS)
         HStack(spacing: 14) {
@@ -134,9 +126,8 @@ struct FuturesCurveView: View {
     }
 
     private func toggle(_ o: FinPage) {
-        guard let next = RustCore.call("curveToggle", ["overlays": overlays, "id": o.string("id") ?? ""])?["overlays"] as? String else { return }
-        overlays = next
-        LocalPrefs.shared.set(next, forKey: "curve.overlays")
+        RustCore.answer("curveToggle", ["id": o.id])
+        Core.shared.changed(["prefs"])
     }
 
     private func table(_ t: FinPage) -> some View {

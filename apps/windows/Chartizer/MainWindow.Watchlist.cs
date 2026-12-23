@@ -60,6 +60,7 @@ public sealed partial class MainWindow
             r.ExtChange = Text(q, "extChange");
             r.ExtBrush = MoveBrush((int?)q["extDir"] ?? 0, IsDark);
             r.Subtitle = Text(q, "name");
+            r.Tip = (string?)q["tip"];
             r.Delay = Text(q["delay"], "badge");
             r.DelayTip = Text(q["delay"], "tooltip");
             r.DelayBrush = (string?)q["delay"]?["color"] is { } late ? HexBrush(late) : Secondary;
