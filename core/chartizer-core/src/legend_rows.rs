@@ -25,13 +25,12 @@ impl Session {
         }
     }
 
-    /// "legendRows": `legend_rows` for a chart about to be drawn at `size` [w, h] with the pointer at `hover` ([x, y] or
-    /// null; both absent: as last drawn). `editable` false (a grid's other charts): no buttons that change the chart.
+    /// "legendRows": `legend_rows` for a chart about to be drawn at `size` [w, h] (absent: as last drawn). `editable`
+    /// false (a grid's other charts): no buttons that change the chart.
     pub fn legend_command(&mut self, v: &Value) -> Value {
         let two = |v: &Value| Some((v[0].as_f64()?, v[1].as_f64()?));
         if let Some(size) = two(&v["size"]) {
             self.size = size;
-            self.chart.hover = two(&v["hover"]);
         }
         self.fit_visible_vwap();
         self.rows_for(v["editable"].as_bool() != Some(false))
@@ -373,8 +372,10 @@ mod tests {
         assert_eq!(texts(head).len(), 10, "title, four prices with their letters, the change");
         let up = s.chart.bars[299].close >= s.chart.bars[298].close;
         assert_eq!(head["runs"][9][1].as_str().unwrap(), if up { &s.chart.theme.up } else { &s.chart.theme.down });
-        // The pointer and the size come with the command; a narrow chart has the prices only.
-        let v = s.command(&serde_json::json!({"cmd": "legendRows", "size": [400, 600], "hover": [100, 50]}));
+        // The size comes with the command; a narrow chart has the prices only. The crosshair stays where it is.
+        s.chart.hover = Some((100.0, 50.0));
+        let v = s.command(&serde_json::json!({"cmd": "legendRows", "size": [400, 600]}));
+        assert_eq!(s.chart.hover, Some((100.0, 50.0)));
         assert_eq!(texts(&v["head"])[0], "O");
         assert_eq!(texts(&v["head"]).len(), 8);
         // Another chart of a grid: its symbol too, the rows without buttons, clear of the drawing tools.

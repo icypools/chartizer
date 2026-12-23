@@ -94,8 +94,10 @@ struct ThemePreview: View {
     /// Outlined: this variant is picked, or being edited.
     let on: Bool
     var body: some View {
-        let _ = Core.shared.turn("themes")
+        let turn = Core.shared.turn("themes")
         Canvas { ctx, size in
+            // (A canvas is drawn again only when its closure holds another value.)
+            guard turn >= 0 else { return }
             DrawListPainter.paint(ctx, ops: RustCore.answer("themePreview", ["id": id, "w": size.width, "h": size.height]).text("ops"))
         }
         .overlay(Rectangle().strokeBorder(on ? Color.accentColor : .clear, lineWidth: 2))

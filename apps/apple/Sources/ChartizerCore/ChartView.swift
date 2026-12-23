@@ -76,13 +76,13 @@ struct ChartView: View {
     // The body is split in pieces so older compilers (Xcode 26) type-check it in time.
     private var chartContent: some View {
         GeometryReader { geo in
-            let _ = chart.drawn
+            let drawn = chart.drawn
             let parts = parts(geo.size)
             let plot = parts.plot
             let _ = registerCapture(geo.size)
             let shown = legendData(geo.size)
             ZStack(alignment: .topLeading) {
-                chartCanvas(size: geo.size)
+                chartCanvas(size: geo.size, drawn: drawn)
                     .contentShape(Rectangle())
                     // Here, not on the whole stack: a button inside a double-click area waits out a possible second
                     // click (0.35 s), which the legend's arrow did.
@@ -325,9 +325,11 @@ struct ChartView: View {
         }
     }
 
-    /// The chart itself, in one Canvas (timed with CHARTIZER_FRAME_BENCH).
-    private func chartCanvas(size: CGSize) -> some View {
+    /// The chart itself, in one Canvas (timed with CHARTIZER_FRAME_BENCH). SwiftUI draws a canvas again only when what its
+    /// closure holds is another value: `drawn` is that, and has to be used in it.
+    private func chartCanvas(size: CGSize, drawn: Int) -> some View {
         Canvas(rendersAsynchronously: false) { (ctx: inout GraphicsContext, _: CGSize) in
+            guard drawn >= 0 else { return }
             ChartCaptures.shared.timed { draw(ctx, size: size) }
             if !chart.loading, chart.failed.isEmpty { ChartCaptures.shared.notePaint() }
         }

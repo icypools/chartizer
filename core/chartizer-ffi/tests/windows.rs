@@ -344,6 +344,15 @@ fn windows_are_the_cores() {
     assert_eq!(card(&main)["time"], last["time"]);
     at("tap", &json!(300.0), &json!(200.0));
     assert!(card(&main).is_null());
+    // The crosshair is at the mouse, and stays there through all an app asks to draw the chart; the chart is drawn for it.
+    let shown = chart(&v, v["active"].as_u64().unwrap() as usize);
+    let spot = || charts::with(shown, |s| s.chart.hover).unwrap();
+    assert_eq!(at("move", &json!(300.0), &json!(200.0))["moved"], true);
+    for cmd in ["parts", "legendRows", "legendInset", "legendLines", "keepouts", "drawState", "selection", "cursorAt", "spoken", "eventSpots"] {
+        command(shown, json!({"cmd": cmd, "size": [1200.0, 700.0], "w": 1200.0, "h": 700.0, "x": 1.0, "y": 1.0, "boxes": []}));
+        assert_eq!(spot(), Some((300.0, 200.0)), "{cmd}");
+    }
+    assert_eq!((at("leave", &json!(0.0), &json!(0.0))["moved"].clone(), spot()), (json!(true), None));
 
     // Closing: a window is forgotten, the last one stays for the next start, with everything it had.
     assert_eq!(window("windowClose", &id3, json!({}))["last"], false);
