@@ -266,25 +266,26 @@ pub fn clean(input: &[Bar], despike: bool, snapshots: bool) -> Vec<Bar> {
         moves.sort_by(f64::total_cmp);
         let s = if moves.is_empty() { 0.0 } else { moves[moves.len() / 2] };
         if s > 0.0 {
-            for i in 1..b.len() - 1 {
+            for i in 1..b.len() {
                 if b[i].volume != 0.0 {
                     continue;
                 }
                 let x = b[i];
-                let (prev, next, next_close) = (b[i - 1].close, b[i + 1].open, b[i + 1].close);
+                let prev = b[i - 1].close;
+                // The price is back where it was after a stray print. Far-off ones come in rows of up to three bars.
+                let near = |p: f64, jump: f64| (p - prev).abs() < max2(5.0 * s, jump / 4.0);
+                let back = |jump: f64| b[i + 1..].iter().take(if jump > 60.0 * s { 3 } else { 1 }).any(|n| near(n.close, jump));
                 let (mut c, mut o) = (x.close, x.open);
                 let jump_c = (c - prev).abs();
                 if jump_c > 20.0 * s {
-                    if (next - prev).abs() < max2(5.0 * s, jump_c / 4.0) {
-                        c = next;
-                    } else if (next_close - prev).abs() < max2(5.0 * s, jump_c / 4.0) {
-                        c = prev;
+                    match b.get(i + 1) {
+                        Some(n) if near(n.open, jump_c) => c = n.open,
+                        _ if back(jump_c) => c = prev,
+                        _ => {}
                     }
                 }
                 let jump_o = (o - prev).abs();
-                if jump_o > 20.0 * s
-                    && ((c - prev).abs() < max2(5.0 * s, jump_o / 4.0) || (next_close - prev).abs() < max2(5.0 * s, jump_o / 4.0))
-                {
+                if jump_o > 20.0 * s && (near(c, jump_o) || back(jump_o)) {
                     o = prev;
                 }
                 let (top, bottom) = (max2(o, c), min2(o, c));

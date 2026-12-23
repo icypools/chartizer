@@ -107,3 +107,23 @@ fn bars_and_formulas_match_swift() {
         same_bars(&format!("combine {text}"), &expr::combine(&e, &map, &ts), &bars(&c["out"]));
     }
 }
+
+/// Yahoo's after-hours minutes: prices far off for one to three bars, without volume, are pulled back into line, the last
+/// bar's open and low too; a move that stays is kept.
+#[test]
+fn stray_prints_are_pulled_back_into_line() {
+    let bar = |i: usize, open: f64, low: f64, close: f64| Bar { time: i as f64 * 60.0, open, high: 735.6, low, close, volume: 0.0 };
+    let price = |i: usize| 735.4 + 0.05 * (i % 3) as f64;
+    let mut bars: Vec<Bar> = (0..60).map(|i| bar(i, price(i), 735.4, price(i))).collect();
+    bars[20] = bar(20, 735.4, 711.46, 711.46);
+    bars[21] = bar(21, 711.46, 711.46, 711.46);
+    bars[22] = bar(22, 695.24, 695.24, 735.5);
+    bars[40] = bar(40, 735.4, 728.58, 728.58);
+    bars[59] = bar(59, 728.67, 714.12, 735.5);
+    let clean = b::clean(&bars, true, false);
+    assert!(clean.iter().all(|b| b.low > 735.0 && b.open > 735.0 && b.close > 735.0), "{clean:?}");
+    for (i, b) in bars.iter_mut().enumerate().skip(30) {
+        *b = bar(i, 711.4, 711.3, 711.4 + 0.05 * (i % 3) as f64);
+    }
+    assert_eq!(b::clean(&bars, true, false)[30].close, 711.4);
+}

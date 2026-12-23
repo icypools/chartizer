@@ -24,7 +24,8 @@ monthly and longer charts alike (they are all made from days), and the source's 
 
 - **Yahoo** sometimes sends a day empty, the last one most often. The core looks for weekdays without a bar in the last
   75 days that Yahoo's own list says were a session, and builds them from its half hours, closing at the official close
-  where Yahoo says it (days.rs). A broker's daily bars are completed the same way.
+  where Yahoo says it (days.rs). A broker's daily bars are completed the same way. Its after-hours minutes have prices far
+  off for a bar or a few, without volume: they are pulled back into line, a move that stays is kept (bars.rs `clean`).
 - **CNBC** leaves the day under way out until it is over: it comes from the hourly bars. Its days start at another hour
   than midnight (15:00 New York time for Treasuries), which is read off the days it has (`bars::day_turn`). Trades it dates
   to a Saturday or Sunday are Friday's or Monday's.
