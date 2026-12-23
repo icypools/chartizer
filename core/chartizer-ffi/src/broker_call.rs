@@ -59,22 +59,42 @@ fn mobile(v: &Value) -> bool {
 }
 
 fn list(v: &Value) -> Value {
-    broker::sources_json(mobile(v))
+    let mut l = broker::sources_json(mobile(v));
+    for r in l["sources"].as_array_mut().into_iter().flatten() {
+        if let Some(why) = r["id"].as_str().and_then(BrokerId::from_id).and_then(|b| refused(&store_account(b))) {
+            r["message"] = json!(why);
+        }
+    }
+    l
+}
+
+/// The core holds the person's files (docs_call.rs `open`).
+fn held(v: &Value) -> bool {
+    dir(v).is_none() && chartizer_core::docs::dir().is_some()
 }
 
 fn dir(v: &Value) -> Option<&Path> {
     v["localDir"].as_str().filter(|d| !d.is_empty()).map(Path::new)
 }
 
+/// The order and switches among the preferences the core holds.
+pub(crate) fn save() {
+    crate::docs_call::set_prefs(&Value::Object(broker::order_prefs()));
+}
+
 /// The order and switches into prefs.json, for a shell that lets the core write it.
-fn save(v: &Value) -> Option<String> {
+fn saved(v: &Value) -> Option<String> {
+    if held(v) {
+        save();
+        return None;
+    }
     dir(v).and_then(|d| broker::save_order(d).err()).map(|e| e.to_string())
 }
 
 /// The list after a change to it. Refused or not saved: why, in `problem` and in the row of the broker it was about, which
 /// opens to show it (`refused`).
 fn saved_list(v: &Value, problem: Option<String>) -> Value {
-    let Some(e) = problem.or(save(v)) else { return list(v) };
+    let Some(e) = problem.or(saved(v)) else { return list(v) };
     let mut out = list(v);
     for r in out["sources"].as_array_mut().into_iter().flatten().filter(|r| r["id"] == v["broker"]) {
         (r["message"], r["refused"]) = (json!(e), json!(true));
@@ -83,14 +103,37 @@ fn saved_list(v: &Value, problem: Option<String>) -> Value {
     out
 }
 
-fn prompt(v: &Value) -> Value {
+pub(crate) fn prompt(v: &Value) -> Value {
     json!({"prompt": broker::reconnect_prompt(mobile(v)), "warning": broker::disconnected_warning(mobile(v)), "nextPoll": 3})
+}
+
+/// The credentials the core changed.
+pub(crate) fn secrets() -> Vec<Value> {
+    broker::take_saves().into_iter().map(|(b, c)| json!({"account": store_account(b), "secret": c.to_json_string()})).collect()
+}
+
+/// What the app's secure store refused, by account: said in the row it is about until its next step.
+static REFUSED: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+pub(crate) fn refused(account: &str) -> Option<String> {
+    REFUSED.lock().unwrap_or_else(|e| e.into_inner()).get(account).cloned()
+}
+
+pub(crate) fn refuse(account: &str, reason: Option<&str>) {
+    let mut r = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    match reason {
+        Some(why) => _ = r.insert(account.into(), format!("{}: {why}", chartizer_core::settings_ui::data_words(platform(&Value::Null))["saveFailed"].as_str().unwrap_or(""))),
+        None => _ = r.remove(account),
+    }
 }
 
 /// What every answer carries: the credentials the core changed, and what a shell shows or keeps of the hub.
 pub(crate) fn state(v: &Value) -> Map<String, Value> {
-    let saves: Vec<Value> = broker::take_saves().into_iter().map(|(b, c)| json!({"account": store_account(b), "secret": c.to_json_string()})).collect();
-    let mut m = Map::from_iter([("saves".to_string(), json!(saves)), ("version".to_string(), json!(broker::version()))]);
+    let mut m = Map::from_iter([("version".to_string(), json!(broker::version()))]);
+    if held(v) {
+        return m;
+    }
+    m.insert("saves".into(), json!(secrets()));
     if dir(v).is_none() {
         m.insert("prefs".into(), Value::Object(broker::order_prefs()));
         m.insert("on".into(), json!(broker::order().into_iter().filter(|b| broker::is_on(*b)).map(|b| b.id()).collect::<Vec<_>>()));
@@ -152,8 +195,9 @@ fn act(v: &Value, b: BrokerId) -> Value {
     let mut out = r.unwrap_or_else(|e| json!({"message": e.to_string(), "failed": true, "done": testing}));
     // A connection switched the broker on: saved with the order.
     broker::take_switched_on();
+    refuse(&store_account(b), None);
     if secret.is_some() {
-        save(v);
+        saved(v);
     }
     if out["done"] == true {
         out["list"] = list_saying(v, b, &out["message"]);
@@ -210,7 +254,8 @@ pub fn call(v: &Value) -> Value {
 
 /// Settings' reset: the shipped order, every broker off, saved in the app's folder.
 pub(crate) fn reset_order(dir: &str) {
-    answer(&json!({"fn": "brokerResetOrder", "localDir": dir}));
+    let held = chartizer_core::docs::dir().is_some_and(|d| d == Path::new(dir));
+    answer(&json!({"fn": "brokerResetOrder", "localDir": (!held).then_some(dir)}));
 }
 
 fn answer(v: &Value) -> Value {
@@ -225,7 +270,13 @@ fn answer(v: &Value) -> Value {
             a.extend([OLD_TRADIER.to_string(), crate::fred_call::STORE_ACCOUNT.to_string()]);
             json!({"service": STORE_SERVICE, "accounts": a})
         }
-        "brokerLoad" => load(v),
+        "brokerLoad" => {
+            let r = load(v);
+            if held(v) {
+                crate::watch::brokers();
+            }
+            r
+        }
         "brokerList" => {
             if let Some(d) = dir(v) {
                 broker::load_order(d);
@@ -267,7 +318,7 @@ fn answer(v: &Value) -> Value {
             let next = broker::tick();
             // A gateway reconnect switched the broker on again: saved with the order.
             if !broker::take_switched_on().is_empty() {
-                save(v);
+                saved(v);
             }
             let mut out = prompt(v);
             out["nextTick"] = json!(next);

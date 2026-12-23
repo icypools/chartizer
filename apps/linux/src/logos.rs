@@ -125,7 +125,7 @@ async fn fetch(key: &str, urls: &[String], check: bool) -> Option<Image> {
         let logos::Fetch::New { bytes, hash, index } = r else { return None };
         if let Some((pixbuf, png)) = downsample(&bytes, 36) {
             let (k, url) = (key.to_string(), urls[index].clone());
-            let _ = crate::ci::blocking(move || logos::store(&k, &png, &hash, &url, chartizer_data::net::now())).await;
+            let _ = crate::ci::blocking(move || logos::store(&k, &png, &hash, &url, None, chartizer_data::net::now())).await;
             return Some(image(pixbuf));
         }
         start = index + 1;

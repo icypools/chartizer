@@ -22,13 +22,15 @@
 //!   | null, "dragging", "chart"}: the pointer on the lines between charts, and the chart under it.
 //! - `windowSync` {"window"} → {"again"}: before drawing, the charts that follow each other's pointer or dates do
 //!   (`again`: draw once more).
-//! - `wait` {"ms"} → what `streamWait` tells, with "charts" (the ones to draw), "windows" (ids whose view changed), "open"
-//!   (`windowSaved`'s shape: the windows there are now, when that changed), "files", "undo" {"can_undo","can_redo"} and
-//!   "notice" {"text","seconds"} (what an agent did). Blocks: call it in a loop off the UI thread.
+//! - `wait` {"ms","anew"?} → what changed since the last answer: "charts" (the ones to draw), "windows" (ids whose view
+//!   changed), "open" (`windowSaved`'s shape: the windows there are now, when that changed), "rows" (pages.rs `rows`: the
+//!   watchlist's rows that read otherwise) with "flash" {"SYM": "up" | "down"} in the look of "style", "files" (the
+//!   person's files that changed), "undo" {"can_undo","can_redo"}, "notice" {"text","seconds"} (what an agent did),
+//!   "pages", "images" and "logos" (pages.rs), "secrets", "brokers", "sync" and "notices" (watch.rs). `anew`: the app's
+//!   first, everything there is. Blocks: call it in a loop off the UI thread.
 
 use crate::charts::{self, hold, with, Chart};
-use crate::docs_call;
-use crate::load;
+use crate::{docs_call, load, pages, watch};
 use chartizer_core::docs::{self, Doc};
 use chartizer_core::layouts::{GridPreset, GridShares};
 use chartizer_core::saved_windows as saved;
@@ -112,17 +114,24 @@ impl Open {
 // MARK: What the app is told
 
 #[derive(Default)]
-struct News {
+pub(crate) struct News {
     charts: BTreeSet<usize>,
     windows: BTreeSet<String>,
     open: bool,
     undo: bool,
     notice: Value,
+    pub pages: BTreeSet<String>,
+    pub images: Vec<Value>,
+    pub logos: Vec<String>,
+    pub secrets: Vec<Value>,
+    pub brokers: bool,
+    pub sync: Value,
+    pub notices: Vec<String>,
 }
 
 static NEWS: Mutex<Option<News>> = Mutex::new(None);
 
-fn tell(f: impl FnOnce(&mut News)) {
+pub(crate) fn tell(f: impl FnOnce(&mut News)) {
     f(NEWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default());
     stream::poke();
 }
@@ -136,10 +145,23 @@ fn told(id: &str) {
     tell(|n| _ = n.windows.insert(id.into()));
 }
 
-fn wait(ms: u64) -> Value {
+/// The files that every chart is drawn from.
+const DRAWN: [Doc; 3] = [Doc::Prefs, Doc::Themes, Doc::Settings];
+
+fn wait(ms: u64, anew: bool) -> Value {
+    if anew {
+        pages::rows_anew();
+        tell(|n| (n.open, n.undo, n.brokers) = (true, true, true));
+    }
     let mut r = stream::wait(Duration::from_millis(ms.min(600_000)));
     let ticked = chartizer_core::texts(&r["charts"]);
+    let brokers = std::mem::take(&mut NEWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().brokers);
+    let brokers = brokers.then(|| watch::brokers_changed(anew)).flatten();
+    let files = docs_call::changed();
     let mut news = NEWS.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    if files.iter().any(|f| DRAWN.iter().any(|d| d.name() == *f)) || brokers.is_some() {
+        news.charts.extend(charts());
+    }
     if !ticked.is_empty() {
         let _held = hold();
         for c in all().open.iter().flat_map(|o| &o.charts) {
@@ -151,7 +173,21 @@ fn wait(ms: u64) -> Value {
     }
     r["charts"] = json!(news.charts);
     r["windows"] = json!(news.windows);
-    r["files"] = json!(docs_call::changed());
+    r["rows"] = pages::rows(&stream::rows(), &r["missing"]);
+    for k in ["quotes", "missing"] {
+        r.as_object_mut().map(|o| o.remove(k));
+    }
+    r["files"] = json!(files);
+    for (k, x) in [("pages", json!(news.pages)), ("images", json!(news.images)), ("logos", json!(news.logos)), ("secrets", json!(news.secrets)), ("notices", json!(news.notices))] {
+        if x.as_array().is_some_and(|a| !a.is_empty()) {
+            r[k] = x;
+        }
+    }
+    for (k, x) in [("brokers", brokers.unwrap_or_default()), ("sync", news.sync)] {
+        if !x.is_null() {
+            r[k] = x;
+        }
+    }
     if news.open {
         r["open"] = list();
     }
@@ -234,15 +270,79 @@ fn keeper() {
     }
 }
 
-/// Loads the bars that have come due in the windows that can be seen; how long until the next are.
+/// Loads the bars, and asks for the lines under perpetuals' charts, that have come due in the windows that can be seen;
+/// how long until the next are.
 fn due() -> Duration {
     let ids: Vec<usize> = {
         let _held = hold();
         let a = all();
         a.open.iter().filter(|o| o.visible).flat_map(|o| o.charts.iter().map(|c| c.0)).collect()
     };
-    let next = ids.into_iter().filter_map(|c| load::again(c, true)).fold(3600.0, f64::min);
+    let line = |c: usize| with(c, |s| s.symbol.trim().to_string()).filter(|s| !s.is_empty()).and_then(|s| pages::perp_due(&s));
+    let next = ids.into_iter().flat_map(|c| [load::again(c, true), line(c)]).flatten().fold(3600.0, f64::min);
     Duration::from_secs_f64(next.max(0.25))
+}
+
+/// Something is on the screen, or is about to be; `until_seen` waits for it.
+static SEEN: Condvar = Condvar::new();
+static VISIBLE: Mutex<bool> = Mutex::new(false);
+
+pub(crate) fn until_seen() {
+    let mut v = VISIBLE.lock().unwrap_or_else(|e| e.into_inner());
+    while !*v {
+        v = SEEN.wait(v).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
+/// Waits `d`, or less when a window comes back to the screen meanwhile.
+pub(crate) fn pause(d: Duration) {
+    let v = VISIBLE.lock().unwrap_or_else(|e| e.into_inner());
+    let was = *v;
+    let _ = SEEN.wait_timeout_while(v, d, |v| *v || !was);
+}
+
+pub(crate) fn visible() -> bool {
+    *VISIBLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn seen() {
+    let now = all().open.iter().any(|o| o.visible);
+    if std::mem::replace(&mut *VISIBLE.lock().unwrap_or_else(|e| e.into_inner()), now) != now {
+        SEEN.notify_all();
+    }
+}
+
+/// Every chart there is.
+pub(crate) fn charts() -> Vec<usize> {
+    let _held = hold();
+    all().open.iter().flat_map(|o| o.charts.iter().map(|c| c.0)).collect()
+}
+
+/// The charts of `symbol` are drawn again.
+pub(crate) fn redraw(symbol: &str) {
+    let of: Vec<usize> = charts().into_iter().filter(|c| with(*c, |s| s.symbol.trim() == symbol) == Some(true)).collect();
+    tell(|n| n.charts.extend(of));
+}
+
+/// Another symbol on a chart, as when the person picks it.
+pub(crate) fn show_symbol(chart: usize, symbol: &str) {
+    let _held = hold();
+    let at = all().of(chart).map(|(o, k)| (o.id.clone(), k));
+    if let Some((id, k)) = at {
+        edit(&id, &json!({"op": "symbol", "cell": k, "symbol": symbol}));
+    }
+}
+
+/// Every price and every chart is asked for again (Reload, or the sources aren't the same any more).
+pub(crate) fn reload() {
+    pages::forget_perps();
+    stream::refresh();
+    charts().into_iter().for_each(|c| _ = load::again(c, false));
+}
+
+/// The person changed a file or a page of this window, which is a step to undo.
+pub(crate) fn edited(id: &str) {
+    moved(id, None);
 }
 
 /// Notes what changed in a window since the last time: a step of the edit history, the zooms, the margin right of the
@@ -417,6 +517,7 @@ pub(crate) fn streams() {
     let prefs = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["watchlist.collapsed", "flashTicks"]);
     stream::set_flash_enabled(prefs["flashTicks"] != false);
     let l = lists.current();
+    let was = stream::rows();
     let rows: Vec<String> = shown_rows(&l.symbols, &l.id, &chartizer_core::texts(&prefs["watchlist.collapsed"]))
         .as_array()
         .into_iter()
@@ -434,6 +535,9 @@ pub(crate) fn streams() {
         if crate::demo() {
             stream::demo_quotes(&rows, &std::env::var("CHARTIZER_DEMO_EXT").unwrap_or_default());
         }
+    }
+    if stream::rows() != was {
+        stream::poke();
     }
 }
 
@@ -510,6 +614,9 @@ pub(crate) fn open(v: &Value) -> Value {
         }
     }
     if let Some(s) = v["symbol"].as_str().map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty()) {
+        if !start["cells"].is_array() {
+            start["cells"] = json!([{}]);
+        }
         start["cells"][0]["symbol"] = json!(s);
     }
     let mut s = Session::new(v["dark"] == true);
@@ -559,6 +666,7 @@ pub(crate) fn open(v: &Value) -> Value {
     save(&id);
     history(&id, false);
     tell(|n| n.open = true);
+    seen();
     KEEPER.call_once(|| {
         let _ = chartizer_core::session::HOURS_CHANGED.set(|| {
             stream::tick_charts();
@@ -585,6 +693,7 @@ pub(crate) fn close(id: &str) -> Value {
     gone.charts.iter().for_each(|c| load::forget(c.0));
     stream::close_window(id);
     if all().open.is_empty() {
+        seen();
         // The next start opens it again.
         docs::flush();
         return json!({"last": true});
@@ -612,6 +721,7 @@ pub(crate) fn close(id: &str) -> Value {
     }
     left.iter().for_each(|w| moved(w, None));
     note_all();
+    seen();
     tell(|n| n.open = true);
     json!({"last": false, "show": show})
 }
@@ -635,15 +745,19 @@ fn placed(v: &Value) -> Value {
         o.card = c.clone();
     }
     let new = was != (o.frame.clone(), o.group.clone(), o.shown);
-    let front = v["front"].as_bool();
-    o.front = front.unwrap_or(o.front);
+    o.front = v["front"].as_bool().unwrap_or(o.front);
     if o.front {
         a.last = id.clone();
     }
+    let front = a.open.iter().any(|o| o.front);
     drop(a);
+    if front && !stream::front() {
+        watch::front();
+    }
     if new {
         moved(&id, None);
     }
+    seen();
     streams();
     wake();
     json!({})
@@ -678,9 +792,7 @@ pub(crate) fn edit(id: &str, op: &Value) -> Value {
         q["file"] = json!(docs::text(Doc::Layouts));
     }
     if name == "reload" {
-        stream::refresh();
-        let ids: Vec<usize> = all().open.iter().flat_map(|o| o.charts.iter().map(|c| c.0)).collect();
-        ids.into_iter().for_each(|c| _ = load::again(c, false));
+        reload();
         return view(id);
     }
     let done = {
@@ -990,7 +1102,7 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
             r
         }
         "windowSync" => sync(id),
-        "wait" => wait(v["ms"].as_u64().unwrap_or(30_000)),
+        "wait" => wait(v["ms"].as_u64().unwrap_or(30_000), v["anew"] == true),
         _ => return None,
     })
 }

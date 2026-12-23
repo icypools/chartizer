@@ -37,7 +37,7 @@ fn cache_rules() {
     assert_eq!(logos::lookup("AAA", now), logos::Lookup::default());
     let Fetch::New { bytes, hash, index } = logos::fetch("AAA", &urls, 0, false, now) else { panic!("new") };
     assert_eq!((bytes.len(), index), (500, 0));
-    assert!(logos::store("AAA", b"small png", &hash, &urls[0], now));
+    assert!(logos::store("AAA", b"small png", &hash, &urls[0], None, now));
     let l = logos::lookup("AAA", now + 3600.0);
     assert!(l.png.is_some() && !l.due);
 

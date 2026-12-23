@@ -21,7 +21,7 @@ pub fn status(v: &Value) -> Value {
         "hasKey": has,
         "publicDownload": public,
         "keyPage": fred::KEY_PAGE,
-        "message": words[if has { "fredSaved" } else { "fredNone" }],
+        "message": crate::broker_call::refused(STORE_ACCOUNT).map_or_else(|| words[if has { "fredSaved" } else { "fredNone" }].clone(), Value::String),
         "title": "FRED API Key",
         "blurb": if public {
             "Optional. FRED's economic series (FRED:DGS10 and the like) load without one; with your own free key, FRED's official API serves them when the download fails."
@@ -37,6 +37,7 @@ pub fn call(f: &str, v: &Value) -> Value {
         "fredSetKey" => {
             let key = v["key"].as_str().unwrap_or("").trim();
             fred::set_key(Some(key));
+            crate::broker_call::refuse(STORE_ACCOUNT, None);
             let mut out = status(v);
             out["saves"] = json!([{"account": STORE_ACCOUNT, "secret": (!key.is_empty()).then_some(key)}]);
             out

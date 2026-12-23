@@ -16,6 +16,7 @@ pub mod charts;
 pub mod control;
 pub mod fred_call;
 mod docs_call;
+mod effects;
 mod grid_call;
 pub mod load;
 mod swift_broker;
@@ -29,7 +30,9 @@ mod swift_data;
 mod swift_crypto;
 mod swift_feeds;
 mod options_call;
+mod pages;
 mod sync_call;
+mod watch;
 pub mod windows;
 
 /// Generated bars and prices, no network (`open`).
@@ -310,7 +313,26 @@ pub(crate) fn quote_text_of(q: &serde_json::Value) -> serde_json::Value {
 
 /// `cz_call` for Rust shells (the Linux app): the same functions on a parsed request.
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
-    docs_call::call(v).or_else(|| windows::call(v)).or_else(|| agent::call(v)).unwrap_or_else(|| docs_call::with_files(v, answer))
+    if let Some(r) = docs_call::call(v).or_else(|| windows::call(v)).or_else(|| agent::call(v)) {
+        return r;
+    }
+    if chartizer_core::docs::dir().is_none() {
+        return answer(v);
+    }
+    let name = v["fn"].as_str().unwrap_or("").trim_start_matches("swift.");
+    let mut r = docs_call::with_files(v, |v| {
+        let mut q = v.clone();
+        q["fn"] = name.into();
+        let apple = || swift_call::own(name, v).filter(|_| v["fn"] != name);
+        pages::call(name, v).or_else(apple).unwrap_or_else(|| answer(&q))
+    });
+    pages::load(name, v, &r);
+    effects::of(name, v, &mut r);
+    // (A key or sign-in this step made: for the secure store, whoever asked.)
+    if let Some(serde_json::Value::Array(s)) = r.as_object_mut().and_then(|o| o.remove("saves")) {
+        watch::keep(s);
+    }
+    r
 }
 
 fn answer(v: &serde_json::Value) -> serde_json::Value {
@@ -500,7 +522,7 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         f if f.starts_with("logo") => swift_call::call(v),
         // The Mac and iOS apps (swift_call.rs; they call it through cz_swift_call).
         f if f.starts_with("swift.") => swift_call::call(v),
-        other => json!({"error": format!("unknown fn {other}")}),
+        other => swift_call::own(other, v).unwrap_or_else(|| json!({"error": format!("unknown fn {other}")})),
     };
     r
 }
@@ -583,24 +605,32 @@ pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     let file = ui::lists_of(v);
     let q = v["q"].as_str().unwrap_or("");
     let known = || -> Vec<String> { file.watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !watchlist::is_header(s)).cloned().collect() };
+    const FOLDED: &str = "watchlist.collapsed";
+    let folded = || match &v["collapsed"] {
+        serde_json::Value::Null => chartizer_core::texts(&chartizer_core::prefs::values(v["prefs"].as_str().unwrap_or(""), &[FOLDED])[FOLDED]),
+        given => chartizer_core::texts(given),
+    };
     match f {
-        "listView" => ui::view(&file, &chartizer_core::texts(&v["collapsed"]), v["platform"].as_str().unwrap_or("")),
-        "listStep" => serde_json::json!({"symbol": ui::step(&file, &chartizer_core::texts(&v["collapsed"]), v["symbol"].as_str().unwrap_or(""), v["back"] == true)}),
+        "listView" => ui::view(&file, &folded(), v["platform"].as_str().unwrap_or("")),
+        "listStep" => serde_json::json!({"symbol": ui::step(&file, &folded(), v["symbol"].as_str().unwrap_or(""), v["back"] == true)}),
         "searchPick" => {
             let symbols = chartizer_core::texts(&v["symbols"]);
             serde_json::json!({"pick": chartizer_core::search::pick_after_update(v["moved"].as_str(), &symbols.iter().map(String::as_str).collect::<Vec<_>>())})
         }
         "listMenu" => ui::menu(&file, v),
         "listRun" => ui::run(&file, v),
-        "searchView" => {
-            let mut s = ui::search_view(&chartizer_data::search(q, &known(), v["online"] == true), &file, v);
-            for h in s["hits"].as_array_mut().into_iter().flatten() {
-                h["delay"] = chartizer_data::index::delay_json(h["symbol"].as_str().unwrap_or(""));
-            }
-            s
-        }
+        "searchView" => found(&chartizer_data::search(q, &known(), v["online"] == true), v),
         _ => serde_json::json!({"symbol": ui::search_choice(q, v["picked"].as_str(), || chartizer_data::search(q, &known(), false).first().map(|h| h.symbol.clone()))}),
     }
+}
+
+/// What a search shows for `hits`, each with its delay badge.
+pub(crate) fn found(hits: &[chartizer_core::search::SearchHit], v: &serde_json::Value) -> serde_json::Value {
+    let mut s = chartizer_core::list_ui::search_view(hits, &chartizer_core::list_ui::lists_of(v), v);
+    for h in s["hits"].as_array_mut().into_iter().flatten() {
+        h["delay"] = chartizer_data::index::delay_json(h["symbol"].as_str().unwrap_or(""));
+    }
+    s
 }
 
 /// The draw list for a `width` × `height` chart (points), as JSON. The chart first takes its symbol's live quote

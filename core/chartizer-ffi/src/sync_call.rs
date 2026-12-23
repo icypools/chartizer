@@ -46,13 +46,103 @@ const EVERY: Duration = Duration::from_secs(120);
 /// The shared place is looked at this often while a window is in front.
 const LOOK: Duration = Duration::from_secs(5);
 
+/// A cloud app answers for its files, so they are looked at less often than a folder on the disk.
+const LOOK_CLOUD: Duration = Duration::from_secs(30);
+
+/// The place used until another is picked (`open`'s "syncPlace"), and whether only the app can read places.
+static HERE: Mutex<(Option<String>, bool)> = Mutex::new((None, false));
+
+fn here() -> (Option<String>, bool) {
+    HERE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The shared place, when sync is on and there is one.
+fn place() -> Option<String> {
+    let st = SyncState::load(&chartizer_core::docs::dir()?);
+    folder(&st).filter(|_| st.enabled || forced())
+}
+
+fn folder(st: &SyncState) -> Option<String> {
+    st.folder_with(env_dir().as_deref()).or_else(|| here().0)
+}
+
+/// Debug hook: CHARTIZER_SYNC=1 turns sync on for this run without saving it (CI screenshots, with CHARTIZER_SYNC_DIR).
+fn forced() -> bool {
+    std::env::var("CHARTIZER_SYNC").is_ok_and(|v| v == "1")
+}
+
+pub(crate) fn on() -> bool {
+    place().is_some()
+}
+
+/// Whether something changed in the shared folder since the last look.
+pub(crate) fn changed() -> bool {
+    place().is_some_and(|p| arrived(Path::new(&p)))
+}
+
+/// The shared place, when only the app can read it.
+pub(crate) fn app_place() -> Option<String> {
+    place().filter(|p| env_dir().is_none() && (here().1 || !Path::new(p).is_absolute() && !p.starts_with('/')))
+}
+
+/// The files there.
+pub(crate) fn names() -> Vec<&'static str> {
+    sync::FILES.iter().map(|f| f.0).chain([sync::BUNDLE]).collect()
+}
+
+/// `docs_call.rs` `open`: the synced files here that didn't read and the app has to look for in the shared place, else null.
+pub(crate) fn open(v: &Value) -> Value {
+    use chartizer_core::docs::{self, Doc};
+    *HERE.lock().unwrap_or_else(|e| e.into_inner()) = (v["syncPlace"].as_str().map(String::from), v["readsPlace"] == true);
+    let Some(dir) = docs::dir() else { return Value::Null };
+    if !SyncState::path(&dir).exists() {
+        // The Mac and iPhone kept these among their preferences.
+        let old = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["sync.enabled", "sync.folder", "sync.bookmark"]);
+        let at = old["sync.folder"].as_str().filter(|s| !s.is_empty()).map(String::from).or_else(|| old["sync.bookmark"].as_str().filter(|s| !s.is_empty()).map(|b| format!("bookmark:{b}")));
+        if old["sync.enabled"] == true || at.is_some() {
+            let st = SyncState { enabled: old["sync.enabled"] == true, folder: at, ..Default::default() };
+            if st.save(&dir).is_ok() {
+                crate::docs_call::set_prefs(&json!({"sync.enabled": null, "sync.folder": null, "sync.bookmark": null}));
+            }
+        }
+    }
+    let Some(place) = app_place() else { return Value::Null };
+    let names: Vec<&str> = Doc::ALL.into_iter().filter_map(|d| userfile::load_for_shell(&dir.join(d.file(docs::own_names())), true).1).collect();
+    if names.is_empty() { Value::Null } else { json!({"place": place, "names": names}) }
+}
+
+pub(crate) enum Next {
+    Notices(Vec<String>),
+    /// The app is to say when the shared files changed.
+    Look,
+    Pass,
+    Nothing,
+}
+
+/// Blocks until there is something to do.
+pub(crate) fn next() -> Next {
+    let app = app_place();
+    let ask = app.as_ref().map(|p| if p.starts_with("content:") { LOOK_CLOUD } else { LOOK });
+    let r = wait(SETTLE, EVERY, LOOK, place().filter(|_| app.is_none()).as_deref().map(Path::new), ask);
+    match r["due"].as_str() {
+        _ if r["notices"].is_array() => Next::Notices(chartizer_core::texts(&r["notices"])),
+        _ if r["look"] == true => Next::Look,
+        // (With nothing on the screen what other devices saved can wait.)
+        Some(due) if due == "saved" || crate::windows::visible() => Next::Pass,
+        _ => Next::Nothing,
+    }
+}
+
 /// The shared files' times when they were last looked at; None after a pass, whose own writes don't count.
 static SEEN: Mutex<Option<Vec<Option<SystemTime>>>> = Mutex::new(None);
 
 /// Whether a file in `place` (a folder, or the one file) changed since the last look.
 fn arrived(place: &Path) -> bool {
-    let names = sync::FILES.iter().map(|f| f.0).chain([sync::BUNDLE]).map(|n| place.join(n));
-    let now: Vec<_> = std::iter::once(place.to_path_buf()).filter(|p| p.is_file()).chain(names).map(|p| p.metadata().and_then(|m| m.modified()).ok()).collect();
+    let names = names().into_iter().map(|n| place.join(n));
+    moved(std::iter::once(place.to_path_buf()).filter(|p| p.is_file()).chain(names).map(|p| p.metadata().and_then(|m| m.modified()).ok()).collect())
+}
+
+fn moved(now: Vec<Option<SystemTime>>) -> bool {
     SEEN.lock().ok().and_then(|mut s| s.replace(now.clone())).is_some_and(|was| was != now)
 }
 
@@ -84,8 +174,8 @@ fn pass_ended(saves: u64) {
     }
 }
 
-/// `syncWait` (see the top).
-fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>) -> Value {
+/// `syncWait` (see the top). `ask`: only the app can look at the place, this often.
+fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>, ask: Option<Duration>) -> Value {
     let mut seen = userfile::events();
     loop {
         let notices = userfile::take_notices();
@@ -107,11 +197,15 @@ fn wait(settle: Duration, every: Duration, look: Duration, place: Option<&Path>)
             pass_ended(userfile::events());
             return json!({"due": "timed"});
         }
+        let front = chartizer_data::stream::front();
         let Some(place) = place else {
-            seen = userfile::wait(seen, left);
+            let n = userfile::wait(seen, left.min(ask.filter(|_| front).unwrap_or(left)));
+            if n == seen && ask.is_some() && front && at.elapsed() < every {
+                return json!({"look": true});
+            }
+            seen = n;
             continue;
         };
-        let front = chartizer_data::stream::front();
         if front && arrived(place) {
             pass_ended(userfile::events());
             return json!({"due": "changed"});
@@ -178,7 +272,7 @@ fn env_dir() -> Option<String> {
 }
 
 fn status(dir: &Path, st: &SyncState) -> Value {
-    let folder = st.folder_with(env_dir().as_deref());
+    let folder = folder(st);
     let state = st.state(folder.as_deref());
     json!({
         "enabled": st.enabled,
@@ -217,10 +311,10 @@ pub fn call(v: &Value) -> Value {
     if f == "syncWait" {
         let picked = || {
             let st = SyncState::load(Path::new(v["localDir"].as_str()?));
-            st.folder_with(env_dir().as_deref()).filter(|_| st.enabled)
+            folder(&st).filter(|_| st.enabled)
         };
         let place = v["place"].as_str().map(String::from).or_else(picked).filter(|p| p.starts_with('/') || Path::new(p).is_absolute());
-        return wait(SETTLE, EVERY, LOOK, place.as_deref().map(Path::new));
+        return wait(SETTLE, EVERY, LOOK, place.as_deref().map(Path::new), None);
     }
     // The app has read these files (`names`) after a pass or an import changed them: later saves are its own again, and
     // older undo steps keep what came in.
@@ -245,18 +339,31 @@ pub fn call(v: &Value) -> Value {
     if f == "syncFromFile" {
         return json!({"text": sync::from_bundle(v["text"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or(""))});
     }
-    let Some(dir) = v["localDir"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from) else {
+    let held = v["localDir"].as_str().filter(|s| !s.is_empty()).is_none();
+    let Some(dir) = v["localDir"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from).or_else(chartizer_core::docs::dir) else {
         return json!({"error": "localDir is missing"});
     };
+    if f == "syncTimes" {
+        let mut t: Vec<(&String, SystemTime)> = v["times"].as_object().into_iter().flatten().map(|(k, x)| (k, SystemTime::UNIX_EPOCH + Duration::from_millis(x.as_f64().unwrap_or(0.0).max(0.0) as u64))).collect();
+        t.sort();
+        // (None at all: the place couldn't be read just now.)
+        if !t.is_empty() && moved(t.into_iter().map(|t| Some(t.1)).collect()) {
+            crate::watch::pass();
+        }
+        return json!({});
+    }
+    if held && f == "syncNow" && app_place().is_some() && v["remote"].is_null() {
+        crate::watch::pass();
+        return status(&dir, &SyncState::load(&dir));
+    }
     let mut st = SyncState::load(&dir);
-    // Debug hook: CHARTIZER_SYNC=1 turns sync on for this run without saving it (CI screenshots, with CHARTIZER_SYNC_DIR).
     let saved_enabled = st.enabled;
-    let forced = f != "syncSet" && std::env::var("CHARTIZER_SYNC").is_ok_and(|v| v == "1");
+    let forced = f != "syncSet" && forced();
     if forced {
         st.enabled = true;
     }
     let keep = |st: &SyncState| SyncState { enabled: if forced { saved_enabled } else { st.enabled }, ..st.clone() };
-    let own = v["ownNames"] == true;
+    let own = v["ownNames"] == true || held && chartizer_core::docs::own_names();
     match f {
         "syncStatus" => status(&dir, &st),
         "syncExport" => json!({"text": sync::export_dir(&dir, own)}),
@@ -277,13 +384,19 @@ pub fn call(v: &Value) -> Value {
                 st.error = None;
             }
             if let Some(f) = v["folder"].as_str() {
-                st.folder = Some(f.to_string()).filter(|s| !s.is_empty());
+                st.folder = Some(f.to_string()).filter(|s| !s.is_empty() && here().0.as_ref() != Some(s));
                 st.error = None;
             }
-            save(&dir, &st)
+            let mut s = save(&dir, &st);
+            // Switched on, or another place: a pass at once.
+            if held && s["canSync"] == true && (v["enabled"] == true || v["folder"].is_string()) {
+                std::thread::spawn(crate::watch::pass);
+                s["state"] = json!("syncing");
+            }
+            s
         }
         "syncNow" => {
-            let folder = v["dir"].as_str().filter(|s| !s.is_empty()).map(String::from).or_else(|| st.folder_with(env_dir().as_deref()));
+            let folder = [&v["dir"], &v["place"]].into_iter().filter_map(Value::as_str).find(|s| !s.is_empty()).map(String::from).or_else(|| folder(&st));
             let remote = shared(&v["remote"]);
             if !st.enabled || (folder.is_none() && remote.is_none()) {
                 let mut s = status(&dir, &st);
@@ -291,8 +404,11 @@ pub fn call(v: &Value) -> Value {
                 s["reload"] = json!([]);
                 return s;
             }
+            if held {
+                chartizer_core::docs::flush();
+            }
             pass_started();
-            let dev = sync::Device::new(&dir);
+            let dev = sync::Device { own_names: own, ..sync::Device::new(&dir) };
             let (rep, out_writes) = match &remote {
                 Some(r) => {
                     let p = sync::sync_shared(&dev, folder.as_deref().unwrap_or(""), r, v["fileOnly"] == true);
@@ -337,6 +453,9 @@ pub fn call(v: &Value) -> Value {
             st.finish(&rep, chartizer_core::unix_now());
             let _ = keep(&st).save(&dir);
             pass_done();
+            if held {
+                crate::watch::done();
+            }
             status(&dir, &st)
         }
         other => json!({"error": format!("unknown fn {other}")}),
@@ -355,7 +474,7 @@ mod tests {
         userfile::save(&file, "{}").unwrap();
         // (A test beside this one may leave a notice or save too.)
         let due = |settle, every| loop {
-            let r = wait(settle, every, every, None);
+            let r = wait(settle, every, every, None, None);
             if r["due"].is_string() {
                 return r["due"].clone();
             }

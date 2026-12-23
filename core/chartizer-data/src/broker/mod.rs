@@ -881,9 +881,23 @@ fn hub() -> &'static Mutex<Hub> {
     H.get_or_init(|| Mutex::new(Hub { order: DEFAULT_ORDER.to_vec(), ..Default::default() }))
 }
 
+static ON_CHANGE: OnceLock<fn()> = OnceLock::new();
+
+/// Called after each change of what the hub shows or has to save.
+pub fn on_change(f: fn()) {
+    let _ = ON_CHANGE.set(f);
+}
+
 fn with_hub<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
     let mut g = hub().lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut g)
+    let was = (g.version, g.saves.len());
+    let r = f(&mut g);
+    let changed = g.version != was.0 || g.saves.len() > was.1;
+    drop(g);
+    if let Some(told) = ON_CHANGE.get().filter(|_| changed) {
+        told();
+    }
+    r
 }
 
 /// Short-lived access tokens, conids and notes, shared by the hub and the shells' broker calls.

@@ -33,7 +33,8 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         // Damaged files kept aside in the app's folder ("dir"): Settings' line ("1 damaged file kept aside"), what to "ask" first, and its
         // Remove (after the person confirms). Not in AI control: removing them is destructive, like clearing the cache.
         "userFilesAside" | "userFilesAsideRemove" => {
-            let dir = std::path::Path::new(st(&v["dir"]));
+            let dir = v["dir"].as_str().map(Into::into).or_else(chartizer_core::docs::dir).unwrap_or_default();
+            let dir = dir.as_path();
             let removed = if f == "userFilesAsideRemove" { userfile::remove_set_asides(dir) } else { 0 };
             let files: Vec<String> = userfile::set_asides(dir).iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
             Ok(json!({ "count": files.len(), "text": userfile::set_asides_text(files.len()), "files": files, "removed": removed,

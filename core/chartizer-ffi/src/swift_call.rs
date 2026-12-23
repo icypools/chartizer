@@ -26,8 +26,17 @@ pub fn call(v: &Value) -> Value {
 fn dispatch(f: &str, v: &Value) -> R {
     match f {
         f if f.starts_with("broker") || f == "sourceLabel" => Ok(crate::swift_broker::call(f, v)),
-        other => crate::swift_pure::dispatch(other, v).or_else(|| crate::swift_files::dispatch(other, v)).or_else(|| crate::swift_prefs::dispatch(other, v)).or_else(|| crate::swift_data::dispatch(other, v)).or_else(|| crate::swift_feeds::dispatch(other, v)).unwrap_or_else(|| shared(other, v)),
+        other => ours(other, v).unwrap_or_else(|| shared(other, v)),
     }
+}
+
+fn ours(f: &str, v: &Value) -> Option<R> {
+    crate::swift_pure::dispatch(f, v).or_else(|| crate::swift_files::dispatch(f, v)).or_else(|| crate::swift_prefs::dispatch(f, v)).or_else(|| crate::swift_data::dispatch(f, v)).or_else(|| crate::swift_feeds::dispatch(f, v))
+}
+
+/// The functions only here, by the name alone. None: not one of them.
+pub(crate) fn own(f: &str, v: &Value) -> Option<Value> {
+    ours(f, v).map(|r| r.unwrap_or_else(|e| json!({ "error": e })))
 }
 
 /// Every other app's function by the same name; an answer that isn't an object comes as `{"r"}`.

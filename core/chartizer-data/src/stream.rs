@@ -621,6 +621,11 @@ pub fn inject_ext(symbol: &str, ext: f64, label: &str) {
     }
 }
 
+/// The rows of the watchlists on screen: what `poll` tells the quotes of.
+pub fn rows() -> Vec<String> {
+    shared().lock().map(|s| s.symbols.iter().cloned().collect()).unwrap_or_default()
+}
+
 /// The latest quote of `symbol` the stream holds (None before its first one): what a chart's extended-hours price
 /// line reads on the shells that keep their quotes here.
 pub fn quote(symbol: &str) -> Option<Quote> {

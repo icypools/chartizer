@@ -53,7 +53,7 @@ pub fn dispatch(f: &str, v: &Value) -> Option<R> {
         }
         "logoStore" => {
             let png = B64.decode(st(&v["png"])).unwrap_or_default();
-            Ok(json!({ "ok": chartizer_data::logos::store(st(&v["key"]), &png, st(&v["hash"]), st(&v["url"]), net::now()) }))
+            Ok(json!({ "ok": chartizer_data::logos::store(st(&v["key"]), &png, st(&v["hash"]), st(&v["url"]), None, net::now()) }))
         }
         "logoMiss" => {
             chartizer_data::logos::note_miss(st(&v["key"]));

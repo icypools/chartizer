@@ -472,7 +472,9 @@ impl Window {
     /// - `command` {"name", "args"}: AI control's window commands (`COMMANDS`), checked and run as one of the above.
     pub fn run<C: ChartCell>(&mut self, cells: &mut Vec<C>, op: &Value) -> Result<Done, String> {
         let n = cells.len();
-        let cell = || op["cell"].as_u64().map(|k| k as usize).filter(|k| *k < n).ok_or_else(|| counted("noChartN", op["cell"].as_i64().unwrap_or(-1) + 1, n));
+        // (Without one: the active chart.)
+        let active = self.active;
+        let cell = || if op["cell"].is_null() { Some(active) } else { op["cell"].as_u64().map(|k| k as usize) }.filter(|k| *k < n).ok_or_else(|| counted("noChartN", op["cell"].as_i64().unwrap_or(-1) + 1, n));
         let interval = || op["interval"].as_str().and_then(Interval::typed).ok_or_else(|| "Unknown timeframe".to_string());
         Ok(Done::load(match op["op"].as_str().unwrap_or("") {
             "preset" => {

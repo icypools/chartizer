@@ -1,9 +1,12 @@
 //! The person's files (`chartizer_core::docs`) behind the calls: a call that is about a file reads it here and what it
 //! changes is saved here, so an app neither holds a file nor passes one.
 //!
-//! - `{"fn":"open","dir","cacheDir"?,"ownNames"?,"demo"?}`: once, before anything else. The folder with the files
-//!   (`ownNames`: the Mac's and iPhone's names for two of them), and what follows from what they hold: the feed picks, the
-//!   brokers' order, the themes and portfolios the charts draw from. `demo`: generated bars and prices, no network.
+//! - `{"fn":"open","dir","cacheDir"?,"ownNames"?,"demo"?,"syncPlace"?,"readsPlace"?}`: once, before anything else. The
+//!   folder with the files (`ownNames`: the Mac's and iPhone's names for two of them), and what follows from what they
+//!   hold: the feed picks, the brokers' order, the themes and portfolios the charts draw from; the settings sync begins.
+//!   `demo`: generated bars and prices, no network. `syncPlace`: the shared folder until another is picked. `readsPlace`:
+//!   only the app can read shared places. The answer's "restore" {"place","names"} are files here that didn't read and
+//!   that place has: the app gives each back with `restore` {"name","text"?}.
 //! - `{"fn":"changed"}` → {"changed": [names]}: the files that changed since the last call, whoever changed them; the app
 //!   asks again for what it shows of them.
 //! - `{"fn":"flush"}`: a view that waits to be saved is written now (the app goes to the background or quits).
@@ -25,6 +28,7 @@ fn files_of(f: &str) -> &'static [(&'static str, Doc, bool)] {
         "screenerDo" => &[("prefs", Prefs, true), ("lists", Watchlists, false)],
         "optionsDo" => &[("strategies", Strategies, true), ("prefs", Prefs, true)],
         "prefsEdit" | "flagEdit" => &[("prefs", Prefs, true)],
+        "feedPick" => &[("prefs", Prefs, true)],
         "prefsValues" | "flags" => &[("prefs", Prefs, false)],
         _ if f.starts_with("theme") => &[("file", Themes, true)],
         _ => &[],
@@ -43,17 +47,24 @@ pub(crate) fn with_files(v: &Value, answer: impl FnOnce(&Value) -> Value) -> Val
     for (k, d, _) in &ours {
         q[*k] = json!(docs::text(*d));
     }
+    if q["demo"].is_null() {
+        q["demo"] = json!(crate::demo());
+    }
     let mut r = answer(&q);
+    let mut new = false;
     for (k, d, gives) in ours {
         if !*gives || r[*k].is_null() {
             continue;
         }
-        match r.as_object_mut().and_then(|o| o.remove(*k)) {
-            Some(Value::String(t)) => _ = put(*d, t),
+        new |= match r.as_object_mut().and_then(|o| o.remove(*k)) {
+            Some(Value::String(t)) => put(*d, t),
             // Keys of prefs.json to set (null: to remove).
-            Some(keys @ Value::Object(_)) if *d == Doc::Prefs => _ = set_prefs(&keys),
-            _ => {}
-        }
+            Some(keys @ Value::Object(_)) if *d == Doc::Prefs => set_prefs(&keys),
+            _ => false,
+        };
+    }
+    if new {
+        r["was"] = json!(true);
     }
     r
 }
@@ -106,39 +117,42 @@ pub(crate) fn with_state(mut s: Option<&mut Session>, req: &Value, run: impl FnO
 
 /// Saves a file's new text and does what follows from it.
 pub(crate) fn put(d: Doc, text: String) -> bool {
-    let new = docs::put(d, text);
-    if new {
-        follow(d);
+    change(d, |_| Some(text))
+}
+
+/// Changes a file (`docs::edit`: `f` gives its new text, or None) and does what follows; false: it is as it was.
+pub(crate) fn change(d: Doc, f: impl FnOnce(&str) -> Option<String>) -> bool {
+    let was = docs::edit(d, |t| match f(t).filter(|n| n != t) {
+        Some(n) => (Some(n), Some(t.to_string())),
+        None => (None, None),
+    });
+    if let Some(was) = &was {
+        follow(d, was);
         chartizer_data::stream::poke();
     }
-    new
+    was.is_some()
 }
 
 /// Sets keys of prefs.json (null: back to the default).
 pub(crate) fn set_prefs(keys: &Value) -> bool {
-    let new = docs::edit(Doc::Prefs, |t| {
-        let n = chartizer_core::prefs::edit(t, keys);
-        let new = n != t;
-        (new.then_some(n), new)
-    });
-    if new {
-        follow(Doc::Prefs);
-        chartizer_data::stream::poke();
-    }
-    new
+    change(Doc::Prefs, |t| Some(chartizer_core::prefs::edit(t, keys)))
 }
 
-/// What the core keeps of a file takes its new text.
-fn follow(d: Doc) {
+/// What the core keeps of a file, and what the other files say of it, takes its new text (`was`: the one before).
+fn follow(d: Doc, was: &str) {
     match d {
         Doc::Prefs => {
             let t = docs::text(d);
             chartizer_data::crypto::load_feeds(&t);
             chartizer_data::broker::take_order(&t);
             crate::windows::streams();
+            let picks = |t: &str| chartizer_core::prefs::values(t, &["crypto.feeds", "index.feeds"]);
+            if !was.is_empty() && picks(was) != picks(&t) {
+                crate::windows::reload();
+            }
         }
         Doc::Watchlists => crate::windows::streams(),
-        Doc::Portfolios => chartizer_data::set_portfolios(&chartizer_core::portfolios::PortfoliosFile::parse(&docs::text(d))),
+        Doc::Portfolios => crate::effects::portfolios(was, &docs::text(d)),
         Doc::Themes => chartizer_core::theme::set_custom(chartizer_core::theme::CustomThemes::parse(&docs::text(d))),
         _ => {}
     }
@@ -153,9 +167,14 @@ fn open(v: &Value) -> Value {
     docs::open(Path::new(dir), v["ownNames"] == true);
     // The lists a first start shows are kept from then on (their ids too).
     docs::edit(Doc::Watchlists, |t| (t.is_empty().then(|| chartizer_core::watchlist::WatchlistFile::stored(t).to_json()), ()));
+    [Doc::Prefs, Doc::Themes, Doc::Portfolios].into_iter().for_each(|d| follow(d, &docs::text(d)));
     let _ = docs::take_changed();
-    [Doc::Prefs, Doc::Themes, Doc::Portfolios].into_iter().for_each(follow);
-    json!({})
+    if crate::demo() && v["syncDemo"].is_null() {
+        return json!({});
+    }
+    let restore = crate::sync_call::open(v);
+    crate::watch::sync();
+    if restore.is_null() { json!({}) } else { json!({"restore": restore}) }
 }
 
 /// The names of the files that changed since the last call.
@@ -164,7 +183,10 @@ pub(crate) fn changed() -> Vec<&'static str> {
     let brought = docs::take_brought();
     let changed = docs::take_changed();
     if !brought.is_empty() {
-        changed.iter().for_each(|d| follow(*d));
+        for d in &changed {
+            let was = brought.iter().find(|b| chartizer_core::userfile::sync_name(d.file(docs::own_names())) == Some(b.0)).and_then(|b| b.1.clone());
+            follow(*d, &was.unwrap_or_default());
+        }
         crate::control::synced(&brought);
         crate::windows::came(&changed);
     }
@@ -176,6 +198,10 @@ pub(crate) fn call(v: &Value) -> Option<Value> {
     Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
         "open" => open(v),
         "changed" => json!({"changed": changed()}),
+        "restore" => {
+            crate::watch::restore(v["name"].as_str().unwrap_or(""), v["text"].as_str());
+            json!({})
+        }
         "flush" => {
             crate::windows::note_all();
             docs::flush();

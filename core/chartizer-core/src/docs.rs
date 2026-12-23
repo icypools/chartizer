@@ -219,6 +219,19 @@ pub fn dir() -> Option<PathBuf> {
     held(|h| h.dir.clone())
 }
 
+/// Whether the files have the Mac's and iPhone's names.
+pub fn own_names() -> bool {
+    held(|h| h.own_names).unwrap_or(false)
+}
+
+/// The file was written beside this module (a damaged one restored): it is read again.
+pub fn reread(d: Doc) {
+    held(|h| {
+        h.texts.remove(&d);
+        h.told(d);
+    });
+}
+
 pub fn text(d: Doc) -> String {
     held(|h| h.text(d)).unwrap_or_default()
 }

@@ -47,16 +47,23 @@ pub struct Meta {
     pub checked: f64,
     pub hash: Option<String>,
     pub url: Option<String>,
+    /// The discs drawn behind it (chartizer_core::logo `discs`).
+    pub discs: Option<serde_json::Value>,
+}
+
+/// What is known of a cached logo.
+pub fn meta(key: &str) -> Meta {
+    read_meta(key).unwrap_or_default()
 }
 
 fn read_meta(key: &str) -> Option<Meta> {
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path(key, "meta")?).ok()?).ok()?;
-    Some(Meta { checked: v["checked"].as_f64()?, hash: v["hash"].as_str().map(String::from), url: v["url"].as_str().map(String::from) })
+    Some(Meta { checked: v["checked"].as_f64()?, hash: v["hash"].as_str().map(String::from), url: v["url"].as_str().map(String::from), discs: v.get("discs").filter(|d| d.is_object()).cloned() })
 }
 
 fn write_meta(key: &str, m: &Meta) {
     if let Some(p) = path(key, "meta") {
-        cache::write(&p, serde_json::json!({"checked": m.checked, "hash": m.hash, "url": m.url}).to_string().as_bytes());
+        cache::write(&p, serde_json::json!({"checked": m.checked, "hash": m.hash, "url": m.url, "discs": m.discs}).to_string().as_bytes());
     }
 }
 
@@ -79,7 +86,7 @@ pub fn lookup(key: &str, now: f64) -> Lookup {
     if let Some(t) = mtime(&png) {
         // A logo cached before the checks existed: its file's time is when it was fetched.
         let meta = read_meta(key).unwrap_or_else(|| {
-            let m = Meta { checked: t, hash: None, url: None };
+            let m = Meta { checked: t, ..Meta::default() };
             write_meta(key, &m);
             m
         });
@@ -148,11 +155,11 @@ pub fn fetch(key: &str, urls: &[String], start: usize, check: bool, now: f64) ->
     Fetch::Failed
 }
 
-/// Keeps a fetched logo: the shell's downsampled image, the source's hash and URL.
-pub fn store(key: &str, png: &[u8], hash: &str, url: &str, now: f64) -> bool {
+/// Keeps a fetched logo: the shell's downsampled image, the source's hash and URL, the discs behind it.
+pub fn store(key: &str, png: &[u8], hash: &str, url: &str, discs: Option<serde_json::Value>, now: f64) -> bool {
     let Some(p) = path(key, "png") else { return false };
     let ok = cache::write(&p, png);
-    write_meta(key, &Meta { checked: now, hash: Some(hash.to_string()), url: Some(url.to_string()) });
+    write_meta(key, &Meta { checked: now, hash: Some(hash.to_string()), url: Some(url.to_string()), discs });
     if let Some(m) = path(key, "miss") {
         let _ = std::fs::remove_file(m);
     }

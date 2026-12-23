@@ -3,8 +3,10 @@
 //!
 //! - `{"fn":"control","command","args"}` → {"ok","result" | "error","app"?}: one line of the control socket. `app` is what
 //!   the app does then, before it answers: {"command","args","window"} (open_settings, open_panel, show_event_card,
-//!   screenshot: the app's own answer replaces "result"), {"panel": "options"}, {"secrets"} for its secure store. Blocks.
+//!   screenshot: the app's own answer replaces "result") or {"panel": "options"}. Blocks.
 //! - `{"fn":"undo","window","redo"?}` → {"window"} to bring to the front, or {"text"}: nothing to undo.
+//! - `{"fn":"reset","window"}`: Settings' Reset to Defaults, once the person said yes (one step to undo). AI control is the
+//!   app's to switch off.
 
 use crate::charts::{hold, with};
 use crate::control as c;
@@ -185,9 +187,7 @@ fn take(window: &str, name: &str, r: &mut Value) {
     if ch["window"].is_object() {
         w::edit(window, &json!({"op": "restore", "snapshot": ch["window"]}));
     }
-    if ch["hub"]["saves"].is_object() || ch["hub"]["saves"].is_array() {
-        left.insert("secrets".into(), ch["hub"]["saves"].clone());
-    }
+    crate::watch::keep(ch["hub"]["saves"].as_array().cloned().unwrap_or_default());
     if ch["panel"].is_string() || ch["options"] == true {
         left.insert("panel".into(), json!("options"));
         left.insert("open".into(), json!(ch["panel"] == "options"));
@@ -249,11 +249,24 @@ fn step(window: &str, redo: bool) -> Value {
     json!({"text": word(if redo { "nothingToRedo" } else { "nothingToUndo" })})
 }
 
+fn reset(window: &str) -> Value {
+    use chartizer_core::docs::{edit, Doc};
+    let _held = hold();
+    w::note_all();
+    on_chart(window, "reset_settings", &json!({}), false);
+    edit(Doc::Settings, |t| (Some(chartizer_core::sync::overlay(t, &json!({"zoom": {}}))), ()));
+    let r = w::edit(window, &json!({"op": "defaults"}));
+    w::history(window, false);
+    chartizer_data::stream::poke();
+    r
+}
+
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
     Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
         "control" => control(v),
         "undo" => step(v["window"].as_str().unwrap_or(""), v["redo"] == true),
+        "reset" => reset(v["window"].as_str().unwrap_or("")),
         _ => return None,
     })
 }
