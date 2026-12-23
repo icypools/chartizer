@@ -779,6 +779,10 @@ pub(crate) fn open(v: &Value) -> Value {
     ids.into_iter().for_each(|c| load::see_to(c, false));
     streams();
     save(&id);
+    if tab {
+        // It is a tab of that window's now.
+        save(from);
+    }
     history(&id, false);
     tell(|n| n.open = true);
     seen();
@@ -840,10 +844,11 @@ pub(crate) fn placed(v: &Value) -> Value {
     let _held = hold();
     let id = v["window"].as_str().unwrap_or("").to_string();
     let mut a = all();
+    let places = |a: &All| a.open.iter().map(|o| (o.id.clone(), o.frame.clone(), o.group.clone(), o.shown)).collect::<Vec<_>>();
+    let was = places(&a);
     let told = |a: &All| (a.last.clone(), a.open.iter().map(|o| json!([o.id, o.frame, o.group, o.shown, o.rows, o.visible, o.front, o.card])).collect::<Vec<_>>());
     let before = told(&a);
     let Some(o) = a.at(&id) else { return json!({}) };
-    let was = (o.frame.clone(), o.group.clone(), o.shown);
     if v["frame"].is_array() {
         o.frame = v["frame"].clone();
     }
@@ -862,10 +867,11 @@ pub(crate) fn placed(v: &Value) -> Value {
     if v["tabs"].is_array() {
         a.group(&id, &tabs);
     }
-    let new = a.at(&id).is_some_and(|o| was != (o.frame.clone(), o.group.clone(), o.shown));
+    // (Its tabs join or leave the group with it.)
+    let new: Vec<String> = places(&a).into_iter().filter(|p| !was.contains(p)).map(|p| p.0).collect();
     // The tabs keep the places the group has among the windows.
-    let places: Vec<usize> = (0..a.open.len()).filter(|k| tabs.contains(&a.open[*k].id)).collect();
-    for (k, tab) in places.into_iter().zip(tabs.iter().filter(|t| a.number(t) > 0).cloned().collect::<Vec<_>>()) {
+    let slots: Vec<usize> = (0..a.open.len()).filter(|k| tabs.contains(&a.open[*k].id)).collect();
+    for (k, tab) in slots.into_iter().zip(tabs.iter().filter(|t| a.number(t) > 0).cloned().collect::<Vec<_>>()) {
         if let Some(at) = a.open.iter().position(|o| o.id == tab) {
             a.open.swap(k, at);
         }
@@ -883,9 +889,7 @@ pub(crate) fn placed(v: &Value) -> Value {
     if front && !stream::front() {
         watch::front();
     }
-    if new {
-        moved(&id, None);
-    }
+    new.iter().for_each(|w| moved(w, None));
     seen();
     streams();
     wake();
@@ -1089,6 +1093,8 @@ pub(crate) fn reopen(id: &str, snapshot: &Value) {
             o.group = None;
         }
     }
+    drop(a);
+    save(id);
 }
 
 /// Every window's snapshot by its id.

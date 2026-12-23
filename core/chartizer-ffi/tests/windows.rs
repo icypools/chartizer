@@ -309,13 +309,18 @@ fn windows_are_the_cores() {
     let id3 = t["id"].as_str().unwrap().to_string();
     assert!(t["tabGroup"].is_string() && t["tabGroup"] == window("windowView", &id2, json!({}))["tabGroup"]);
     assert_eq!(window("windowView", &id2, json!({}))["tabShown"], false);
+    // Both are in the file as one window's tabs, without waiting for another change to either.
+    let saved_group = |id: &str| file("grid.json")["windows"].as_array().unwrap().iter().find(|w| w["id"] == id).unwrap()["tabGroup"].clone();
+    assert!(saved_group(&id2) == t["tabGroup"] && saved_group(&id3) == t["tabGroup"]);
     // Dragged out of its group, and back into one.
     let group = |id: &str| window("windowView", id, json!({}))["tabGroup"].clone();
     window("windowPlace", &id2, json!({"tabs": [id2]}));
     window("windowPlace", &id3, json!({"tabs": [id3]}));
     assert_eq!((group(&id2), group(&id3)), (Value::Null, Value::Null));
+    until("both are saved as windows", || saved_group(&id2).is_null() && saved_group(&id3).is_null());
     window("windowPlace", &id3, json!({"tabs": [id2, id3], "tabShown": true}));
     assert!(group(&id2).is_string() && group(&id2) == group(&id3));
+    until("and as tabs again", || saved_group(&id2).is_string() && saved_group(&id2) == saved_group(&id3));
     // Dragged into another order, and back: the windows are numbered, saved and opened again in it.
     let tab = t["id"].as_str().unwrap();
     let number = |id: &str| window("windowView", id, json!({}))["number"].as_u64().unwrap();
