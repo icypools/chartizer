@@ -35,8 +35,6 @@ trap cleanup EXIT
 mkdir -p "$TMPD"
 export TMPD
 export GSK_RENDERER=cairo GDK_BACKEND=x11 NO_AT_BRIDGE=1 GTK_A11Y=none
-# The checks' own settings folder (the screenshots' default one; some checks use one of their own).
-export XDG_CONFIG_HOME=$TMPD/config
 unset WAYLAND_DISPLAY DISPLAY
 # A desktop's session services (gnome-keyring's org.freedesktop.secrets) left out of each check's D-Bus session: under
 # dbus-run-session the keyring never starts, and every app that asks for it waited 120 s (CI's runner has none).
@@ -88,7 +86,9 @@ exit $st
 screenshots() (
 set -e
 mkdir -p shots
-run() { name=$1; shift; env "$@" CHARTIZER_SCREENSHOT=$PWD/shots/$name.png timeout 90 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session ./target/release/chartizer || true; [ -s shots/$name.png ] || echo "::warning::$name.png was not written"; }
+# Every picture starts from the shipped settings, or from the file given first.
+given() { mkdir -p "$TMPD/$1/chartizer"; echo "$3" > "$TMPD/$1/chartizer/$2"; }
+run() { name=$1; shift; env XDG_CONFIG_HOME=$TMPD/$name "$@" CHARTIZER_SCREENSHOT=$PWD/shots/$name.png timeout 90 xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session ./target/release/chartizer || true; [ -s shots/$name.png ] || echo "::warning::$name.png was not written"; }
 run spy-weekly CHARTIZER_SYMBOL=SPY CHARTIZER_INTERVAL=W CHARTIZER_HOVER=700,300
 run btc-daily-studies CHARTIZER_SYMBOL=COINBASE:BTCUSD CHARTIZER_INTERVAL=D CHARTIZER_STUDIES=BB,RSI,MACD
 run demo-offline CHARTIZER_DEMO=1 CHARTIZER_STUDIES=BB,RSI
@@ -97,13 +97,12 @@ run compare CHARTIZER_SYMBOL=SPY CHARTIZER_INTERVAL=D CHARTIZER_COMPARE=QQQ,IWM,
 run grid-1-2-dark CHARTIZER_GRID="1 / 2" CHARTIZER_DARK=1 CHARTIZER_INTERVAL=D
 # Dragged dividers (rows 65/35, each row's cells their own widths) and the shared crosshair across the charts.
 run grid-dragged CHARTIZER_GRID=2x2 CHARTIZER_GRID_SIZES="0.65,0.35;0.3,0.7;0.6,0.4" CHARTIZER_INTERVAL=D CHARTIZER_HOVER=250,200
-rm -f $XDG_CONFIG_HOME/chartizer/grid.json
 run theme-custom-dark CHARTIZER_DEMO=1 CHARTIZER_THEME_DEMO=1 CHARTIZER_STUDIES=BB,RSI CHARTIZER_PREFS='{"appearance":"dark"}'
 # A tick flash kept lit in the watchlist.
 run tick-flash CHARTIZER_DEMO=1 CHARTIZER_FLASH=AAPL
-# A watchlist of its own (in a config folder of its own: it is saved).
+# A watchlist of its own.
 listed() { name=$1; list=; for s in $2; do list="$list,{\"op\":\"add\",\"symbol\":\"$s\"}"; done; shift 2
-  run $name XDG_CONFIG_HOME=$TMPD/$name-config CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="[{\"op\":\"newList\",\"name\":\"Test\",\"id\":\"B0000000-0000-4000-8000-000000000002\"}$list]" "$@"; }
+  run $name CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="[{\"op\":\"newList\",\"name\":\"Test\",\"id\":\"B0000000-0000-4000-8000-000000000002\"}$list]" "$@"; }
 # Logos, the post-market line under the price, D (delayed) / EOD badges.
 listed watchlist-badges 'AAPL SPY CL1! GC1! ZCZ26 FRED:SOFR US10Y DE10Y COINBASE:BTCUSD NVDA/AMD' CHARTIZER_DEMO_EXT=AAPL,SPY
 run tools-folded CHARTIZER_DEMO=1 CHARTIZER_PREFS='{"draw.railCollapsed":true}'
@@ -114,8 +113,8 @@ run scale-inverted CHARTIZER_DEMO=1 CHARTIZER_SCALE=invert,stretch
 # capture waits for that (60 s at most) instead of a fixed time.
 screen() { name=$1; shift; Xvfb :77 -screen 0 ${SCREEN_SIZE:-1440x900}x24 & xv=$!
   for i in $(seq 50); do [ -e /tmp/.X11-unix/X77 ] && break; sleep 0.1; done
-  ready=$TMPD/ready-$name; rm -f "$ready"; t0=$SECONDS
-  env DISPLAY=:77 CHARTIZER_READY="$ready" "$@" dbus-run-session ./target/release/chartizer & app=$!
+  ready=$TMPD/ready-$name; t0=$SECONDS
+  env DISPLAY=:77 XDG_CONFIG_HOME=$TMPD/$name CHARTIZER_READY="$ready" "$@" dbus-run-session ./target/release/chartizer & app=$!
   for i in $(seq 600); do [ -e "$ready" ] && break; sleep 0.1; done
   [ -e "$ready" ] && echo "$name: ready after $((SECONDS - t0)) s" || echo "::warning::$name: not ready after 60 s"
   DISPLAY=:77 import -window root shots/$name.png; kill $app $xv || true; wait $xv || true; }
@@ -126,35 +125,33 @@ screen watchlist-tabs-collapsed CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" 
 screen watchlist-add CHARTIZER_DEMO=1 CHARTIZER_WATCHLIST_OPS="$OPS" CHARTIZER_POPUP=add
 SET='{"studies":[{"id":"A","kind":"Bollinger Bands","params":[20,2],"colorHex":"#7E57C2"},{"id":"B","kind":"RSI","params":[9],"colorHex":"#E91E63","style":{"source":"hl2"}}],"movingAverages":[{"id":"1","kind":"EMA","length":21,"colorHex":"#FF9800"},{"id":"2","kind":"HMA","length":55,"colorHex":"#00897B","width":2},{"id":"3","kind":"SMA","length":200,"colorHex":"#212121"}]}'
 screen settings-studies CHARTIZER_DEMO=1 CHARTIZER_SETTINGS="$SET" CHARTIZER_POPUP=studies
-screen settings-averages CHARTIZER_DEMO=1 CHARTIZER_SETTINGS="$SET" CHARTIZER_POPUP=averages
+screen settings-averages CHARTIZER_DEMO=1 CHARTIZER_SETTINGS="$SET" CHARTIZER_POPUP=ma
 # The moving averages and the volume in the indicator list (Shown, Remove), the volume hidden.
 screen settings-builtins CHARTIZER_DEMO=1 CHARTIZER_PREFS='{"chart.hidden":["volume"]}' CHARTIZER_POPUP=studies
 # VWAP anchored to the week with ±1σ and ±2σ bands: its settings rows.
 VW='{"studies":[{"id":"V","kind":"VWAP","params":[1,2,3],"colorHex":"#2962FF","vw":{"anchor":"W","bands":[true,true,false],"fill":true}}]}'
-screen settings-vwap CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS="$VW" CHARTIZER_POPUP=studies
+screen settings-vwap CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS="$VW" CHARTIZER_POPUP=V
 # VWAP from a date: the From field and its Quick dates menu.
 VWD='{"studies":[{"id":"V","kind":"VWAP","params":[1,2,3],"colorHex":"#2962FF","vw":{"anchor":"t:1767225600","bands":[true,false,false],"fill":true}}]}'
-screen settings-vwap-date CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS="$VWD" CHARTIZER_POPUP=studies CHARTIZER_DATE_PRESETS=1
+screen settings-vwap-date CHARTIZER_DEMO=1 CHARTIZER_INTERVAL=15m CHARTIZER_SETTINGS="$VWD" CHARTIZER_POPUP=V CHARTIZER_DATE_PRESETS=1
 # The chart's right-click menu over the volume (selected, drawn stronger): Visual Order, Arrange All, Remove Volume.
 screen chart-menu-volume CHARTIZER_DEMO=1 CHARTIZER_STUDIES=BB CHARTIZER_CHART_MENU=volume
 # A click in an indicator pane selects its indicator; the menu there removes it ("Remove RSI").
 screen chart-menu-pane CHARTIZER_DEMO=1 CHARTIZER_STUDIES=RSI CHARTIZER_CHART_MENU=pane
 screen search-toyota CHARTIZER_DEMO=1 CHARTIZER_SEARCH=toyota
 LAY='{"layouts":[{"id":"C0000000-0000-4000-8000-000000000001","name":"Swing","interval":"D","chartStyle":{"type":"Candles"},"studies":[],"movingAverages":[],"hidden":[],"logScale":false,"percentScale":false,"inverted":false,"autoScale":true,"extendedHours":true}],"current":"C0000000-0000-4000-8000-000000000001","includeSymbol":false}'
-mkdir -p $XDG_CONFIG_HOME/chartizer && echo "$LAY" > $XDG_CONFIG_HOME/chartizer/layouts.json
+given layouts-menu layouts.json "$LAY"
 screen layouts-menu CHARTIZER_DEMO=1 CHARTIZER_POPUP=layouts
-rm $XDG_CONFIG_HOME/chartizer/layouts.json
 screen grid-menu CHARTIZER_DEMO=1 CHARTIZER_POPUP=grid
 # Custom starred timeframes as chips, and the full picker open.
 screen timeframes-custom CHARTIZER_DEMO=1 CHARTIZER_PREFS='{"tf.favorites":["1m","2h","D","W"]}' CHARTIZER_POPUP=timeframes
-rm -f $XDG_CONFIG_HOME/chartizer/grid.json
 screen events-card CHARTIZER_DEMO=1 CHARTIZER_EVENTS=card
 screen prefs CHARTIZER_DEMO=1 CHARTIZER_POPUP=prefs
 screen keyboard-shortcuts CHARTIZER_DEMO=1 CHARTIZER_POPUP=shortcuts
 # A second window (Ctrl+N), opened from the first and switched to QQQ.
 screen two-windows CHARTIZER_DEMO=1 CHARTIZER_NEW_WINDOW=1
 # Window tabs (Ctrl+T): a second tab on QQQ, the tab bar above both.
-screen window-tabs XDG_CONFIG_HOME=$TMPD/tabs-config CHARTIZER_DEMO=1 CHARTIZER_NEW_WINDOW=tab
+screen window-tabs CHARTIZER_DEMO=1 CHARTIZER_NEW_WINDOW=tab
 screen theme-editor CHARTIZER_DEMO=1 CHARTIZER_THEME_DEMO=1 CHARTIZER_POPUP=theme-edit
 screen financials-eps CHARTIZER_DEMO=1 CHARTIZER_POPUP=financials
 screen financials-overview CHARTIZER_DEMO=1 CHARTIZER_POPUP=financials CHARTIZER_FIN_TAB=overview
@@ -182,8 +179,8 @@ screen data-sources CHARTIZER_DEMO=1 CHARTIZER_POPUP=data-sources
 screen signin-ended-prompt CHARTIZER_DEMO=1 CHARTIZER_FAKE_ENDED=etrade
 screen signin-ended-settings CHARTIZER_DEMO=1 CHARTIZER_FAKE_ENDED=etrade CHARTIZER_POPUP=data-sources
 # A damaged watchlists.json is kept aside: the line in Settings, its Remove.
-mkdir -p $TMPD/damaged/chartizer && echo '{"version":1,"watchlists":[{"id":' > $TMPD/damaged/chartizer/watchlists.json
-SCREEN_SIZE=1440x1200 screen damaged-file XDG_CONFIG_HOME=$TMPD/damaged CHARTIZER_DEMO=1 CHARTIZER_POPUP=data-sources
+given damaged-file watchlists.json '{"version":1,"watchlists":[{"id":'
+SCREEN_SIZE=1440x1200 screen damaged-file CHARTIZER_DEMO=1 CHARTIZER_POPUP=data-sources
 ls -la shots
 test -s shots/demo-offline.png
 )

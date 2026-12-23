@@ -12,12 +12,12 @@ use std::time::Duration;
 
 /// What opens a while after the start.
 pub fn install(ui: &Rc<Ui>) {
-    // The menus by the button they hang on, the panels by the core's name; "row:<n>" is that row's menu.
+    // The menus by the button they hang on, the panels by the core's name, the averages' settings as "ma" and the checks'
+    // VWAP's as "V"; "row:<n>" is that row's menu.
     if let Some(p) = env("CHARTIZER_POPUP") {
         let ui = ui.clone();
         ci::after(Duration::from_millis(1500), move || match p.as_str() {
-            "studies" => settings::open(&ui, &p),
-            "averages" => settings::open(&ui, "ma"),
+            "studies" | "ma" | "V" => settings::open(&ui, &p),
             "add" => ui.add_button.emit_clicked(),
             "prefs" => _ = prefs::open(&ui),
             "sync" => prefs::open(&ui).set_visible_page_name("sync"),

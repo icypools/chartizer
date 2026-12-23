@@ -112,6 +112,9 @@ def run(out, app):
         picture("chart")
         app("set_appearance", mode="dark", dark_theme="midnight")
         picture("chart-dark")
+        app("open_settings", section="appearance")
+        picture("settings-dark")
+        app("open_settings", close=True)
         app("set_appearance", mode="system", dark_theme="paper-dark")
 
     def grid():

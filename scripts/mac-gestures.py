@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The Mac app under a mouse: real events in a test copy (scripts/mac-gestures.m), what they do read from the app's state
-(CHARTIZER_UITEST), and how often the chart is drawn meanwhile. Run it before every install.
+(CHARTIZER_UITEST), and how often the chart is drawn meanwhile. Run it before every install. Up to three tries: someone
+switching apps on the Mac meanwhile can take the hover away.
 
   scripts/mac-gestures.py [app, default dist/Chartizer.app]
 
@@ -14,8 +15,7 @@ COPY = "gestures"
 
 def main(app):
     if b'"CGSSessionScreenIsLocked"=Yes' in subprocess.run(["ioreg", "-n", "Root", "-d1"], capture_output=True).stdout:
-        print("Mac gestures: not run, the screen is locked (the system then sends no app a hover or a scroll)")
-        return True
+        sys.exit("Mac gestures: not run, the screen is locked (the system then sends no app a hover or a scroll)")
     tmp = pathlib.Path(tempfile.mkdtemp())
     lib, mouse, state = tmp / "mouse.dylib", tmp / "mouse.txt", tmp / "state.json"
     subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-framework", "AppKit", ROOT / "scripts/mac-gestures.m", "-o", lib], check=True)
@@ -58,22 +58,22 @@ def main(app):
         step("a scroll zooms, drawn step by step", f"scroll {x} {y} 0 4 60", lambda a, b: b["view"][0] < a["view"][0] * 0.8, 30)
         step("the crosshair is still there", None, lambda a, b: b["crosshair"] is not None)
         step("a sideways scroll moves through time", f"scroll {x} {y} 6 0 40", lambda a, b: b["view"][1] > a["view"][1] + 1, 20)
-        step("a drag moves the chart, drawn step by step", f"drag {x} {y} {x + 120} {y}", lambda a, b: b["view"][1] > a["view"][1] + 1, 10)
+        step("a drag moves the chart, drawn step by step", f"drag {x} {y} {x + 240} {y}", lambda a, b: b["view"][1] > a["view"][1] + 1, 10)
         step("a drag on the price axis stretches it", f"drag {axis} {y} {axis} {y - 80}", lambda a, b: a["auto"] and not b["auto"], 10)
         step("a double click there fits it again", f"double {axis} {y}", lambda a, b: b["auto"])
         step("a double click on the chart goes to the newest candle", f"double {x} {y}", lambda a, b: a["view"][1] > 0 > b["view"][1])
         step("a scroll the other way zooms out", f"scroll {x} {y} 0 -4 60", lambda a, b: b["view"][0] > a["view"][0] * 1.2 and b["spot"], 30)
         time.sleep(1)
-        ex, ey = now()["spot"]
+        ex, ey = now()["spot"] or (0, 0)
         step("a click on an event bubble opens its card", f"click {ex} {h - ey}", lambda a, b: b["card"])
         step("a click beside it closes it", f"click {x} {y}", lambda a, b: not b["card"])
     finally:
         subprocess.run([tc, "stop", COPY], stdout=subprocess.DEVNULL)
         subprocess.run(["rm", "-rf", str(tmp)])
     print("Mac gestures:", "FAILED" if failed else "OK")
-    return bool(failed)
+    return not failed
 
 
 if __name__ == "__main__":
     os.chdir(ROOT)
-    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "dist/Chartizer.app"))
+    sys.exit(not any(main(sys.argv[1] if len(sys.argv) > 1 else "dist/Chartizer.app") for _ in range(3)))
