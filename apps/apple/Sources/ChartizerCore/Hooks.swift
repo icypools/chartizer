@@ -3,7 +3,10 @@ import Foundation
 /// States a tap would reach, for the captures and the UI tests: they run only when their variables are set
 /// (docs/dev.md). `start` once the app's window is there.
 @MainActor enum Hooks {
+    private static var started = false
     static func start() {
+        if started { return }
+        started = true
         for (hook, key) in [("FIN_TAB", "fin.tab"), ("CURVE_OVERLAYS", "curve.overlays")] {
             if let v = Platform.debug(hook) { Core.shared.setPrefs([key: v]) }
         }

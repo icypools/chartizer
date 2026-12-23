@@ -19,16 +19,21 @@ pub fn shown(f: &WatchlistFile) -> Option<&Watchlist> {
 
 /// The panel: the shown list's `id`, `name` and `readOnly` (the Portfolios list: its rows don't move), every list's
 /// name for the tabs (`lists`), the `rows` that show (watchlist.rs `shown_rows`, each header with its `title` as an
-/// edit prompt starts with it, each ticker with its `display`), how many entries there are (`count`), where a new
+/// edit prompt starts with it, each ticker with its `display` and its `flag`'s color), how many entries there are (`count`), where a new
 /// symbol can go (`places`: the sections, then the end, each the `id` of the item that adds it there), what its + does (`add`: a menu item's `id` and `label`) and
-/// what an empty list says (`emptyTitle`, `emptyText`). `collapsed`: the saved keys.
-pub fn view(f: &WatchlistFile, collapsed: &[String], platform: &str) -> Value {
+/// what an empty list says (`emptyTitle`, `emptyText`). `prefs`: prefs.json's text (what is folded, the flags).
+pub fn view(f: &WatchlistFile, prefs: &str, platform: &str) -> Value {
     let Some(l) = shown(f) else { return json!({"rows": [], "lists": [], "places": []}) };
-    let mut rows = watchlist::shown_rows(&l.symbols, &l.id, collapsed);
+    let mut rows = watchlist::shown_rows(&l.symbols, &l.id, &folded(prefs));
+    let flags = crate::flags::view(prefs)["flags"].take();
     for r in rows.as_array_mut().into_iter().flatten() {
         match r["section"].as_str().map(section_title) {
             Some(t) => r["title"] = json!(t),
-            None => r["display"] = json!(crate::symbols::display(r["symbol"].as_str().unwrap_or(""))),
+            None => {
+                let sym = r["symbol"].as_str().unwrap_or("").to_string();
+                r["display"] = json!(crate::symbols::display(&sym));
+                r["flag"] = flags[sym.to_uppercase()]["hex"].clone();
+            }
         }
     }
     let place = |s: &str, label: String| json!({"id": format!("add:{}|{s}", l.id), "label": label});
@@ -47,11 +52,17 @@ pub fn view(f: &WatchlistFile, collapsed: &[String], platform: &str) -> Value {
     })
 }
 
+/// The folded sections' saved keys.
+fn folded(prefs: &str) -> Vec<String> {
+    const FOLDED: &str = "watchlist.collapsed";
+    crate::texts(&crate::prefs::values(prefs, &[FOLDED])[FOLDED])
+}
+
 /// The symbol the arrow keys go to from `symbol` in the shown list (headers and folded sections passed over): the next,
 /// or the previous with `back`; None in an empty list.
-pub fn step(f: &WatchlistFile, collapsed: &[String], symbol: &str, back: bool) -> Option<String> {
+pub fn step(f: &WatchlistFile, prefs: &str, symbol: &str, back: bool) -> Option<String> {
     let l = shown(f)?;
-    let rows = watchlist::shown_rows(&l.symbols, &l.id, collapsed);
+    let rows = watchlist::shown_rows(&l.symbols, &l.id, &folded(prefs));
     let syms: Vec<&str> = rows.as_array()?.iter().filter(|r| !r["section"].is_string()).filter_map(|r| r["symbol"].as_str()).collect();
     let at = syms.iter().position(|s| *s == symbol);
     let to = match (at, back) {
@@ -323,10 +334,10 @@ mod tests {
 
     #[test]
     fn panel() {
-        let v = view(&file(), &[format!("{B}|US STOCKS")], "linux");
+        let v = view(&file(), &json!({"watchlist.collapsed": [format!("{B}|US STOCKS")], "watchlist.flags": {"SPY": "red"}}).to_string(), "linux");
         assert_eq!((&v["name"], &v["count"], &v["readOnly"]), (&json!("Mine"), &json!(4), &json!(false)));
         assert_eq!(v["rows"].as_array().unwrap().len(), 2);
-        assert_eq!(v["rows"][1]["title"], "Us Stocks");
+        assert_eq!((&v["rows"][0]["flag"], &v["rows"][1]["title"]), (&json!("#F23645"), &json!("Us Stocks")));
         assert_eq!(v["places"], json!([{"id": format!("add:{B}|US STOCKS"), "label": "In Us Stocks"}, {"id": format!("add:{B}|"), "label": "At the End"}]));
         assert!(v["emptyText"].as_str().unwrap().contains("Mine"));
     }

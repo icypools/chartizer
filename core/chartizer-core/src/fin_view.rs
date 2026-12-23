@@ -33,15 +33,10 @@ pub fn tab_id(s: Option<&str>) -> &'static str {
     s.and_then(find).or_else(|| find(crate::prefs::defaults::FINANCIALS_TAB)).unwrap_or("earnings")
 }
 
-/// The window's words: its tabs ([id, name, "source" when the page's source goes under it: the statement has its own]) and the one to open on (`tab`: what was asked for or saved), and every
-/// label that isn't part of a page.
-pub fn words(phone: bool, tab: Option<&str>) -> Value {
-    json!({
-        "title": "Financials", "tabs": TABS.iter().map(|t| json!([t.0, if phone { t.2 } else { t.1 }, if t.0 == "statements" { "" } else { "source" }])).collect::<Vec<_>>(), "tab": tab_id(tab),
-        "refreshing": "Refreshing…", "quarterly": "Quarterly", "annual": "Annual", "eps": "EPS", "revenue": "Revenue",
-        "earlier": "Earlier Periods", "later": "Later Periods",
-        "recent": "Recent Dividends", "exDate": "Ex-Date", "amount": "Amount", "special": "Special",
-    })
+/// The window's tabs ([id, name, "source" when the page's source goes under it: the statement has its own]) and the one
+/// to open on (`tab`: what was asked for or saved).
+pub fn tabs(phone: bool, tab: Option<&str>) -> Value {
+    json!({"tabs": TABS.iter().map(|t| json!([t.0, if phone { t.2 } else { t.1 }, if t.0 == "statements" { "" } else { "source" }])).collect::<Vec<_>>(), "tab": tab_id(tab)})
 }
 
 /// The window's title: the company's name once known, else its symbol.

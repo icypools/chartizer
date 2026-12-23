@@ -25,26 +25,26 @@ struct ThemeEditor: View {
         if let t = Themes.view(id) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Button { done() } label: { Label(Themes.word("back"), systemImage: "chevron.left") }
+                    Button { done() } label: { Label(W("themes.back"), systemImage: "chevron.left") }
                         .buttonStyle(.borderless)
                     Spacer()
                     Menu {
-                        Button(Themes.word("duplicate")) {
+                        Button(W("duplicate")) {
                             let copy = Themes.edit("themeDuplicate", ["id": id]).object("theme").id
                             guard !copy.isEmpty else { return }
                             // Back to the person's appearance, which the copy's editor starts from.
                             putBack()
                             open(copy)
                         }
-                        Button(Themes.word("export")) { exportDoc = Themes.export(id); exporting = true }
-                        Button(Themes.word("reset")) { question = Question(t.object("ask")["reset"]) { edit("themeReset") } }
+                        Button(W("themes.export")) { exportDoc = Themes.export(id); exporting = true }
+                        Button(W("themes.reset")) { question = Question(t.object("ask")["reset"]) { edit("themeReset") } }
                         Divider()
-                        Button(Themes.word("delete"), role: .destructive) { question = Question(t.object("ask")["delete"]) { edit("themeDelete"); done() } }
+                        Button(W("themes.delete"), role: .destructive) { question = Question(t.object("ask")["delete"]) { edit("themeDelete"); done() } }
                     } label: { Image(systemName: "ellipsis.circle") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                        .tip(Themes.word("actions")).accessibilityLabel(Themes.word("actions"))
+                        .tip(W("themes.actions")).accessibilityLabel(W("themes.actions"))
                 }
-                TextField(Themes.word("name"), text: $name)
+                TextField(W("name"), text: $name)
                 .focused($naming)
                 .onSubmit(rename)
                 .onChange(of: naming) { _, on in if !on { rename() } }
@@ -58,14 +58,14 @@ struct ThemeEditor: View {
                 .frame(height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 Picker("", selection: Binding(get: { variant }, set: { pick($0) })) {
-                    Text(Themes.word("light")).tag(0); Text(Themes.word("dark")).tag(1)
+                    Text(W("themes.light")).tag(0); Text(W("themes.dark")).tag(1)
                 }
                 .pickerStyle(.segmented).labelsHidden()
-                Text(Themes.word("note"))
+                Text(W("themes.note"))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 let shown = t.object(variant == 1 ? "dark" : "light")
                 colorRows(shown["colors"] as? [String: String] ?? [:])
-                Toggle(Themes.word("monospaced"), isOn: Binding(get: { shown.on("monospaced") }, set: { edit("themeSetMonospaced", ["dark": variant == 1, "on": $0]) }))
+                Toggle(W("themes.monospaced"), isOn: Binding(get: { shown.on("monospaced") }, set: { edit("themeSetMonospaced", ["dark": variant == 1, "on": $0]) }))
                 Themes.note(exported)
             }
             .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: t.text("name")) { r in
@@ -75,7 +75,7 @@ struct ThemeEditor: View {
             .onAppear { variant = ThemeState.shared.showsDark ? 1 : 0; savedAppearance = ThemeState.shared.appearance }
             .onDisappear { rename(); putBack() }
         } else {
-            Text(Themes.word("deleted")).foregroundStyle(.secondary).onAppear(perform: done)
+            Text(W("themes.deleted")).foregroundStyle(.secondary).onAppear(perform: done)
         }
     }
 
@@ -101,7 +101,7 @@ struct ThemeEditor: View {
 
     /// The core's color groups; the last two (moving averages, indicator and compare colors) as rows of swatches.
     @ViewBuilder private func colorRows(_ colors: [String: String]) -> some View {
-        ForEach(Array(Themes.ui.groups.enumerated()), id: \.offset) { _, g in
+        ForEach(Array(Themes.groups.enumerated()), id: \.offset) { _, g in
             let keys = g.list("keys")
             Text(g.text("group")).font(.subheadline.weight(.semibold)).padding(.top, 4)
             if g.on("swatches") {

@@ -158,10 +158,10 @@ fn an_app_only_asks_and_draws() {
     app.page(&format!("screener/{win}"));
 
     // Financials and the curve remember their choices.
-    run("finWords", json!({"tab": "dividends"}));
+    run("finTabs", json!({"tab": "dividends"}));
     // (Reading a chart of another tab doesn't open it.)
     run("finView", json!({"symbol": "AAPL", "tab": "eps"}));
-    assert_eq!(run("finWords", json!({"symbol": "AAPL"}))["tab"], "dividends");
+    assert_eq!(run("finTabs", json!({"symbol": "AAPL"}))["tab"], "dividends");
     let lit = |v: &Value| v["overlays"].to_string();
     let c = run("curveView", json!({"symbol": "CL=F", "w": 600.0, "h": 300.0}));
     run("curveToggle", json!({"id": "1W"}));

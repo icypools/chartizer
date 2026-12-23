@@ -17,10 +17,6 @@ import org.json.JSONObject
 // Symbol flags: a colored marker at the left edge of a symbol's row in every watchlist, set from the row's long-press
 // menu (the core's flags.rs).
 
-/** The color of a symbol's flag, null without one. */
-fun ChartModel.flagColor(symbol: String): Color? =
-    flagView.optJSONObject("flags")?.optJSONObject(symbol.uppercase())?.optString("hex")?.takeIf { it.isNotEmpty() }?.let { hexColor(it) }
-
 /** One edit (flags.rs `edit`); the core's message when it is refused. */
 private fun ChartModel.flagEdit(op: String, color: String? = null): String? {
     val r = core("flagEdit", "op" to JSONObject().put("op", op).put("color", color))

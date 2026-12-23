@@ -4,6 +4,7 @@
 
 use crate::screener::{self as sc, Field, Screen, Src, Unit, FIELDS, GROUPS};
 use crate::watchlist::Watchlist;
+use crate::words::w;
 use serde_json::{json, Map, Value};
 
 #[derive(Clone, Default, PartialEq)]
@@ -60,7 +61,7 @@ impl Draft {
     }
 
     fn title(&self) -> &str {
-        if self.name.trim().is_empty() { sc::word("newScreen") } else { &self.name }
+        if self.name.trim().is_empty() { w("newScreen") } else { &self.name }
     }
 }
 
@@ -89,7 +90,7 @@ pub struct ScreenerDesk {
 }
 
 fn fill(key: &str, name: &str, n: usize, m: usize) -> String {
-    sc::word(key).replace("{name}", name).replace("{n}", &n.to_string()).replace("{m}", &m.to_string())
+    w(key).replace("{name}", name).replace("{n}", &n.to_string()).replace("{m}", &m.to_string())
 }
 
 fn sortable(f: &Field) -> bool {
@@ -239,7 +240,7 @@ impl ScreenerDesk {
                 let name = d.title().to_string();
                 let taken = d.builtin && sc::builtin().iter().any(|b| b.name.to_lowercase() == name.trim().to_lowercase());
                 let copy = self.original().is_none();
-                self.save(&if taken { fill("copyName", &name, 0, 0) } else { name }, copy, &mut out);
+                self.save(&if taken { fill("screener.copyName", &name, 0, 0) } else { name }, copy, &mut out);
             }
             "saveAs" => self.save(st("name"), true, &mut out),
             "rename" => {
@@ -276,25 +277,25 @@ impl ScreenerDesk {
                 if v["id"].is_string() {
                     out = self.act(&json!({"op": "pick", "id": v["id"], "run": item == "run"}), new_id);
                 }
-                let ask = |op: &str, title: &str, name: &str| json!({"op": op, "title": sc::word(title), "name": name, "placeholder": sc::word("screenName")});
-                let confirm = |op: &str, title: &str, message: &str, button: &str| json!({"op": op, "title": title, "message": message, "button": sc::word(button)});
+                let ask = |op: &str, title: &str, name: &str| json!({"op": op, "title": w(title), "name": name, "placeholder": w("screener.screenName")});
+                let confirm = |op: &str, title: &str, message: &str, button: &str| json!({"op": op, "title": title, "message": message, "button": w(button)});
                 let mine = self.original().is_some();
                 let d = self.draft.clone().unwrap_or_default();
                 match item {
                     "run" if v["id"].is_string() => {}
                     "duplicate" | "saveAs" => {
-                        let name = if d.name.trim().is_empty() { d.title().to_string() } else { fill("copyName", d.name.trim(), 0, 0) };
-                        out.insert("ask".into(), ask("saveAs", "saveTitle", &name));
+                        let name = if d.name.trim().is_empty() { d.title().to_string() } else { fill("screener.copyName", d.name.trim(), 0, 0) };
+                        out.insert("ask".into(), ask("saveAs", "screener.saveTitle", &name));
                     }
                     "save" if !mine => return self.act(&json!({"op": "menu", "item": "saveAs"}), new_id),
                     "rename" if mine => {
-                        out.insert("ask".into(), ask("rename", "renameTitle", &d.name));
+                        out.insert("ask".into(), ask("rename", "screener.renameTitle", &d.name));
                     }
                     "delete" if mine => {
-                        out.insert("confirm".into(), confirm("delete", &fill("deleteTitle", &d.name, 0, 0), "", "deleteButton"));
+                        out.insert("confirm".into(), confirm("delete", &fill("deleteNamed", &d.name, 0, 0), "", "delete"));
                     }
                     "reset" => {
-                        out.insert("confirm".into(), confirm("reset", sc::word("resetTitle"), sc::word("resetBody"), "resetButton"));
+                        out.insert("confirm".into(), confirm("reset", w("screener.resetTitle"), w("screener.resetBody"), "screener.resetButton"));
                     }
                     // Nothing to ask, or why it can't be done.
                     op => return self.act(&json!({"op": op}), new_id),
@@ -302,7 +303,7 @@ impl ScreenerDesk {
             }
             "addMatches" => {
                 let symbols = self.results.as_ref().map(|r| r.1["symbols"].clone()).unwrap_or(json!([]));
-                let name = self.draft.as_ref().map(|d| d.name.trim()).filter(|n| !n.is_empty()).unwrap_or(sc::word("listName"));
+                let name = self.draft.as_ref().map(|d| d.name.trim()).filter(|n| !n.is_empty()).unwrap_or(w("screener.listName"));
                 let op = json!({"op": "addMatches", "symbols": symbols, "list": st("list"), "name": name, "id": new_id()});
                 self.note = crate::watchlist::matches_text(&self.lists, &op);
                 out.insert("listEdit".into(), op);
@@ -374,17 +375,17 @@ impl ScreenerDesk {
         let d = self.draft.clone().unwrap_or_default();
         let original = self.original();
         let changed = original.as_ref().is_some_and(|o| *o != d);
-        let row = |s: &Screen| json!({"id": s.id, "name": s.name, "summary": s.summary(), "builtin": s.builtin, "menu": crate::menus::saved_item(("run", sc::word("runShort")), false, !s.builtin), "selected": self.draft.is_some() && s.id == d.id});
-        let section = |title: &str, l: &[Screen]| json!({"title": sc::word(title), "screens": l.iter().map(row).collect::<Vec<_>>()});
-        let mut sections = vec![section("builtIn", &sc::builtin())];
+        let row = |s: &Screen| json!({"id": s.id, "name": s.name, "summary": s.summary(), "builtin": s.builtin, "menu": crate::menus::saved_item(("run", w("screener.runShort")), false, !s.builtin), "selected": self.draft.is_some() && s.id == d.id});
+        let section = |title: &str, l: &[Screen]| json!({"title": w(title), "screens": l.iter().map(row).collect::<Vec<_>>()});
+        let mut sections = vec![section("screener.builtIn", &sc::builtin())];
         if !saved.is_empty() {
-            sections.insert(0, section("myScreens", &saved));
+            sections.insert(0, section("screener.myScreens", &saved));
         }
         let badge = match &original {
             _ if self.draft.is_none() => "",
-            _ if d.builtin => sc::word("builtIn"),
-            None => sc::word("new"),
-            Some(_) if changed => sc::word("edited"),
+            _ if d.builtin => w("screener.builtIn"),
+            None => w("newDraft"),
+            Some(_) if changed => w("edited"),
             _ => "",
         };
         let table = self.results.as_ref().map(|r| &r.1);
@@ -393,15 +394,15 @@ impl ScreenerDesk {
             (n, t["matched"].as_u64().map_or(n, |m| m as usize))
         });
         let status = match (self.running, table) {
-            (true, _) => sc::word("screening").into(),
-            (_, None) => sc::word("idle").into(),
-            _ if count == 0 => sc::word("empty").into(),
-            _ if matched > count => fill("matchesOf", "", count, matched),
-            _ if count == 1 => sc::word("match").into(),
-            _ => fill("matches", "", count, 0),
+            (true, _) => w("screener.screening").into(),
+            (_, None) => w("screener.idle").into(),
+            _ if count == 0 => w("screener.empty").into(),
+            _ if matched > count => fill("screener.matchesOf", "", count, matched),
+            _ if count == 1 => w("screener.match").into(),
+            _ => fill("screener.matches", "", count, 0),
         };
-        let list_name = if d.name.trim().is_empty() { sc::word("listName") } else { d.name.trim() };
-        let add_to: Vec<Value> = std::iter::once(json!({"id": null, "label": fill("newWatchlist", list_name, 0, 0)}))
+        let list_name = if d.name.trim().is_empty() { w("screener.listName") } else { d.name.trim() };
+        let add_to: Vec<Value> = std::iter::once(json!({"id": null, "label": fill("screener.newWatchlist", list_name, 0, 0)}))
             .chain(self.lists.iter().map(|w| json!({"id": w.id, "label": w.name})))
             .collect();
         let mut out = json!({
@@ -429,11 +430,11 @@ impl ScreenerDesk {
             .filter_map(|x| {
                 let f = sc::field(&x.field)?;
                 let hint = f.hint();
-                let bound = |k: &str| if hint.is_empty() { sc::word(k).to_string() } else { format!("{} ({hint})", sc::word(k)) };
+                let bound = |k: &str| if hint.is_empty() { w(k).to_string() } else { format!("{} ({hint})", w(k)) };
                 let choices: Vec<Value> = f.choices().iter().map(|c| json!({"label": c, "on": x.values.iter().any(|v| v == c)})).collect();
                 Some(json!({
                     "label": f.title(tf), "choice": f.unit == Unit::Choice, "choices": choices, "text": x.values.join(", "),
-                    "min": x.min, "max": x.max, "hint": hint, "minLabel": bound("min"), "maxLabel": bound("max"),
+                    "min": x.min, "max": x.max, "hint": hint, "minLabel": bound("screener.min"), "maxLabel": bound("screener.max"),
                 }))
             })
             .collect();
@@ -469,7 +470,7 @@ fn shown(t: &Value) -> Value {
                 true => "down",
                 false => "up",
             };
-            json!({"id": c["id"], "label": c["label"], "arrow": arrow, "help": fill("sortHelp", c["title"].as_str().unwrap_or(""), 0, 0)})
+            json!({"id": c["id"], "label": c["label"], "arrow": arrow, "help": fill("screener.sortHelp", c["title"].as_str().unwrap_or(""), 0, 0)})
         })
         .collect();
     let compact: Vec<usize> = (0..cols.len().min(2)).chain(sorted.filter(|i| *i > 1)).collect();
@@ -482,7 +483,7 @@ fn shown(t: &Value) -> Value {
             let rest = cols.iter().zip(r["cells"].as_array().into_iter().flatten()).enumerate().filter(|(i, _)| !compact.contains(i));
             let detail: Vec<String> = rest.map(|(_, (c, x))| format!("{} {}", c["label"].as_str().unwrap_or(""), x.as_str().unwrap_or(""))).collect();
             json!({"symbol": sym, "name": r["name"], "cells": r["cells"], "tones": r["tones"], "detail": detail.join("  ·  "),
-                "chartHelp": fill("chartHelp", sym, 0, 0), "addHelp": fill("addOneHelp", sym, 0, 0)})
+                "chartHelp": fill("chartNamed", sym, 0, 0), "addHelp": fill("screener.addOneHelp", sym, 0, 0)})
         })
         .collect();
     json!({"columns": heads, "rows": rows, "compact": compact})

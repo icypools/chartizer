@@ -44,13 +44,10 @@ struct ChartTheme: Equatable {
     }
 }
 
-/// The person's own themes, each a light and a dark variant (theme.rs `CustomThemes`), and the words of their list and editor.
+/// The person's own themes, each a light and a dark variant (theme.rs `CustomThemes`).
 @MainActor enum Themes {
-    static let ui: (words: [String: String], groups: [[String: Any]]) = {
-        let r = RustCore.answer("themesList")
-        return (r["words"] as? [String: String] ?? [:], r.list("colorKeys"))
-    }()
-    static func word(_ k: String, name: String = "") -> String { (ui.words[k] ?? "").replacingOccurrences(of: "{name}", with: name) }
+    /// The colors a theme has, in groups, for the editor.
+    static let groups = RustCore.answer("themesList").list("colorKeys")
 
     /// "name", "light" and "dark" (each "id", "monospaced", "colors"), "ask"; nil when it is gone.
     static func view(_ id: String) -> [String: Any]? {
@@ -67,7 +64,7 @@ struct ChartTheme: Equatable {
     /// How the last export went (nil: none yet).
     @ViewBuilder static func note(_ exported: Bool?) -> some View {
         if let ok = exported {
-            Text(word(ok ? "exported" : "saveFailed")).font(.caption).foregroundStyle(ok ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
+            Text(W(ok ? "themes.exported" : "themes.saveFailed")).font(.caption).foregroundStyle(ok ? AnyShapeStyle(.secondary) : AnyShapeStyle(.red))
         }
     }
 }
@@ -202,7 +199,7 @@ struct ThemePicker: View {
                                 Image(systemName: "pencil.circle.fill").font(.system(size: 16)).symbolRenderingMode(.palette)
                                     .foregroundStyle(.white, Color.accentColor)
                             }
-                            .buttonStyle(.plain).padding(3).help(Themes.word("editHelp", name: name))
+                            .buttonStyle(.plain).padding(3).help(W("editNamed", name))
                         }
                     }
                     .contextMenu {
@@ -225,18 +222,18 @@ struct ThemePicker: View {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                             .frame(height: 56)
                             .overlay(Image(systemName: "plus").font(.title3).foregroundStyle(.secondary))
-                        Text(Themes.word("newTheme")).font(.caption).foregroundStyle(.secondary)
+                        Text(W("themes.newTheme")).font(.caption).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(Themes.word("newHelp"))
+                .help(W("themes.newHelp"))
             }
             HStack {
-                Button(Themes.word("resetToTheme")) { store.edit(["cmd": "resetColors"]) }
-                    .help(Themes.word("resetToThemeHelp"))
+                Button(W("themes.resetToTheme")) { store.edit(["cmd": "resetColors"]) }
+                    .help(W("themes.resetToThemeHelp"))
                 Spacer()
-                Button(Themes.word("import")) { importing = true }
+                Button(W("themes.import")) { importing = true }
             }
             .font(.caption)
             if let failed { Text(failed).font(.caption).foregroundStyle(.red) }

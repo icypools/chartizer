@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// `{"colors", "flags": {SYM: {color, hex, name}}, "count"}`.
-pub fn view() -> Value {
+/// `{"colors", "canReset", "newColor"}`.
+fn view() -> Value {
     chartizer_ffi::call(&json!({"fn": "flags"}))
 }
 

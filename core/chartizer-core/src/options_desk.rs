@@ -7,6 +7,7 @@ use crate::option_chain::{self as oc, OptionChain};
 use crate::options::{LegKind, OptionLeg, OptionModel, OptionStrategy, PayoffView, StrategyAnalysis};
 use crate::options_view::{self as ov, ChainOptions, DEFAULT_IV};
 use crate::strategies as sf;
+use crate::words::w;
 use serde_json::{json, Map, Value};
 
 /// How narrow and wide the strategy beside the chain can be dragged.
@@ -575,21 +576,20 @@ impl OptionsDesk {
         let s = &self.strategy;
         let o = self.chain_options();
         let l = &self.look;
-        let words = ov::words(l.phone, s.multiplier);
-        let title = format!("{} {}", crate::symbols::display(&s.symbol), words["title"].as_str().unwrap_or(""));
+        let title = format!("{} {}", crate::symbols::display(&s.symbol), w("options"));
         let held: Vec<String> = s.legs.iter().map(|l| format!("{}{}{}", l.kind.code(), l.strike, l.expiry)).collect();
         let key = self.chain.as_ref().map(|c| {
             let day = oc::day(now);
             format!("{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{day}|{}", c.symbol, c.as_of, c.expiry, self.expiry.unwrap_or(0.0), o.strikes, o.all_strikes, o.two_sided_only, o.columns, held, l.dark)
         });
         let mut strategy = ov::strategy_view(s, &self.pricing(now), &o);
-        strategy["addLeg"] = words["addLegItems"].clone();
+        strategy["addLeg"] = ov::add_legs(s.multiplier);
         let payoff = (self.spot > 0.0 && !s.legs.is_empty()).then(|| {
             let last = s.first_expiry().map(|e| oc::dte(e, now).max(0) as f64).unwrap_or(0.0);
             let date = now + self.days_forward.min(last) * 86_400.0;
             let (mut stats, ops) = ov::payoff(s, self.spot, now, date, self.iv_shift, l.w, l.h, l.dark, self.hover);
             stats["ops"] = json!(crate::session::ops_json(&ops));
-            stats["zoomed"] = json!(s.view.is_some());
+            stats["zoomed"] = json!(s.view.is_some().then(|| w(if l.phone { "options.zoomedHintPhone" } else { "options.zoomedHint" })));
             stats
         });
         let columns = self.saved_columns();
@@ -604,13 +604,13 @@ impl OptionsDesk {
             "note": match (&self.chain, &self.error) {
                 (Some(_), _) => Value::Null,
                 (None, Some(e)) => json!(e),
-                (None, None) if self.future => words["noChain"].clone(),
+                (None, None) if self.future => json!(w("options.noChain")),
                 _ => Value::Null,
             },
             "table": key,
             "settings": {
                 "strategyWidthMin": STRATEGY_WIDTHS.0, "strategyWidthMax": STRATEGY_WIDTHS.1,
-                "strikesText": ov::strikes_text(o.strikes), "allStrikes": o.all_strikes, "twoSided": o.two_sided_only, "greeks": self.greeks,
+                "strikesText": ov::strikes_text(o.strikes), "allStrikes": o.all_strikes, "allStrikesText": w(if l.phone { "options.allStrikesPhone" } else { "options.allStrikes" }), "twoSided": o.two_sided_only, "greeks": self.greeks,
                 "canFewer": !o.all_strikes && o.strikes as i64 > MIN_STRIKES, "canMore": !o.all_strikes && (o.strikes as i64) < MAX_STRIKES,
                 "columns": ov::COLUMNS.iter().map(|(k, t)| {
                     let on = columns.iter().any(|c| c == k);
@@ -619,9 +619,9 @@ impl OptionsDesk {
             },
             // How much the table's columns shrink or grow to fit the room it has.
             "fit": self.chain.as_ref().map(|c| ov::fit_scale(&ov::table_columns(c, &o.columns), l.table, l.phone)),
-            // "empty": no legs yet (with legs but no price there is no payoff). The tab's label counts them.
-            "strategy": strategy, "payoff": payoff, "empty": s.legs.is_empty(), "saved": self.menu,
-            "strategyTab": if s.legs.is_empty() { words["strategy"].clone() } else { json!(format!("{} ({})", words["strategy"].as_str().unwrap_or(""), s.legs.len())) },
+            // "empty": what to do while there are no legs (with legs but no price there is no payoff). The tab's label counts them.
+            "strategy": strategy, "payoff": payoff, "empty": s.legs.is_empty().then(|| w(if l.phone { "options.emptyPhone" } else { "options.empty" })), "saved": self.menu,
+            "strategyTab": if s.legs.is_empty() { w("options.strategy").to_string() } else { format!("{} ({})", w("options.strategy"), s.legs.len()) },
         });
         if let Some(c) = self.chain.as_ref().filter(|_| have.is_none() || have != key.as_deref()) {
             out["chain"] = ov::chain(c, &o, Some(s), l.dark, l.phone, self.expiry, now);

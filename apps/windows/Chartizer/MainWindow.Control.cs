@@ -47,11 +47,11 @@ public sealed partial class MainWindow
     /// <summary>The switch in the Settings dialog.</summary>
     private void AddAIControlSection(StackPanel panel)
     {
-        panel.Children.Add(new TextBlock { Text = SettingsWord("ai", "title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
-        var t = new ToggleSwitch { Header = SettingsWord("ai", "on"), IsOn = controlCts != null };
+        panel.Children.Add(new TextBlock { Text = W("ai.title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
+        var t = new ToggleSwitch { Header = W("ai.on"), IsOn = controlCts != null };
         t.Toggled += (_, _) => SetAIControl(t.IsOn);
         panel.Children.Add(t);
-        panel.Children.Add(Caption(SettingsWord("ai", "footer")));
+        panel.Children.Add(Caption(W("ai.footer")));
     }
 
     private static void StartControl()

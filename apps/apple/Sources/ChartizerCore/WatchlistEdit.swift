@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The shown watchlist as the core gives it (list_ui.rs `view`).
 struct ListPanel {
-    /// A row that shows: a ticker (`title`: its short name), or a section's header (`section`, with its `title`).
+    /// A row that shows: a ticker (`title`: its short name; `flag`: its color), or a section's header (`section`, with its `title`).
     struct Row: Identifiable {
-        let index: Int, symbol: String, section: String?, title: String, collapsed: Bool
+        let index: Int, symbol: String, section: String?, title: String, collapsed: Bool, flag: String?
         var id: String { symbol }
     }
     let rows: [Row]
@@ -26,7 +26,7 @@ struct ListPanel {
     fileprivate init(_ v: [String: Any]) {
         rows = v.list("rows").map {
             Row(index: $0["index"] as? Int ?? 0, symbol: $0.text("symbol"), section: $0["section"] as? String,
-                title: $0["section"] is String ? $0.text("title") : $0.text("display"), collapsed: $0.on("collapsed"))
+                title: $0["section"] is String ? $0.text("title") : $0.text("display"), collapsed: $0.on("collapsed"), flag: $0["flag"] as? String)
         }
         (id, name, lists) = (v.id, v.text("name"), v.list("lists"))
         readOnly = v.on("readOnly")

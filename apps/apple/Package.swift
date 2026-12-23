@@ -31,7 +31,7 @@ let package = Package(
             swiftSettings: [.unsafeFlags(["-Osize"])],
             linkerSettings: [.linkedLibrary("iconv"), .linkedFramework("CoreFoundation")]
         ),
-        // Unit tests: `swift test --package-path apps/apple` from the repository root (they touch the test bundle's defaults only through MagnetState, which they restore).
+        // Unit tests: `swift test --package-path apps/apple` from the repository root.
         .testTarget(
             name: "ChartizerTests",
             dependencies: ["Chartizer"],

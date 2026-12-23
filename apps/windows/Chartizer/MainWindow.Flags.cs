@@ -11,22 +11,11 @@ namespace Chartizer;
 /// menu or with its key on the list (the core's flags.rs, which keeps them).</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>{"colors", "flags": {SYM: {color, hex, name}}, "count"}.</summary>
+    /// <summary>{"colors", "canReset", "newColor"}.</summary>
     private static JsonNode? FlagsView() => Call(new { fn = "flags" });
 
     /// <summary>One edit (flags.rs `edit`); the rows' markers follow. The core's message when it is refused.</summary>
     private static string? FlagEdit(object op) => (string?)Call(new { fn = "flagEdit", op })?["error"];
-
-    /// <summary>Each shown row's marker (after the list is built or the preferences changed).</summary>
-    private void ApplyFlags()
-    {
-        var flags = FlagsView()?["flags"] as JsonObject;
-        foreach (var r in rows.Where(r => !r.IsSection))
-        {
-            var hex = (string?)flags?[r.Symbol.ToUpperInvariant()]?["hex"];
-            r.FlagBrush = hex is null ? null : HexBrush(hex);
-        }
-    }
 
     /// <summary>The flag colors: the seven built in, the ones added (with Remove), a new one, and Reset to defaults.</summary>
     private async void FlagColorsDialog()

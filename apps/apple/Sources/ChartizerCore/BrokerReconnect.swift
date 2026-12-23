@@ -17,14 +17,14 @@ final class BrokerSteps {
     /// Runs one step and does what its answer says. `form`: shows the broker's form in Settings.
     func run(_ act: String, _ broker: String, values: [String: String] = [:], openURL: OpenURLAction, form: @escaping () -> Void) {
         busy = true
-        message = CoreSettings.data(act == "test" ? "testing" : "working")
+        message = W(act == "test" ? "data.testing" : "data.working")
         Task {
             let r = await RustCore.later("brokerDo", ["broker": broker, "act": act, "values": values, "code": code])
             busy = false
             message = r.text("message")
             if let u = r["open"] as? String {
-                guard let url = URL(string: u) else { message = CoreSettings.data("noPage"); return }
-                openURL(url) { if !$0 { self.message = CoreSettings.data("noPage") } }
+                guard let url = URL(string: u) else { message = W("data.noPage"); return }
+                openURL(url) { if !$0 { self.message = W("data.noPage") } }
             }
             if r.on("paste") { codeLabel = r.text("codeLabel") }
             if r.on("form") { form() }
@@ -47,7 +47,7 @@ struct BrokerStepsView: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     #endif
-                Button(CoreSettings.data("finish")) { steps.run("finish", broker, openURL: openURL) {} }
+                Button(W("data.finish")) { steps.run("finish", broker, openURL: openURL) {} }
                     .disabled(steps.code.trimmingCharacters(in: .whitespaces).isEmpty || steps.busy)
             }
         }

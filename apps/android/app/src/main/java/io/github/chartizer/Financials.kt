@@ -39,10 +39,9 @@ private var phone by mutableStateOf(true)
 private var reading by mutableStateOf<Pair<String, Int>?>(null)
 private fun reading(chart: String): Int? = reading?.takeIf { it.first == chart }?.second
 
-/// The window's words and tabs, the core's (fin_view.rs `words`); "tab" is the one to open on.
-private fun finWords(tab: String?): JSONObject = core("finWords", "phone" to phone, "tab" to tab)
-private val words by derivedStateOf { finWords(null) }
-private fun finWord(key: String): String = words.optString(key, key)
+
+/// The window's tabs (fin_view.rs `tabs`); "tab" is the one to open on, or the one picked, which is remembered.
+private fun finTabs(tab: String?): JSONObject = core("finTabs", "phone" to phone, "tab" to tab)
 
 /** What the sheet's views are of; another one once the core has something newer. */
 private class FinSource(private val symbol: String, private val dark: Boolean) {
@@ -67,8 +66,8 @@ fun FinancialsSheet(model: ChartModel, startTab: String?, startAnnual: Boolean, 
 private fun FinancialsBody(model: ChartModel, symbol: String, startTab: String?, startAnnual: Boolean) {
     val base = remember(phone, model.dark, model.revision("financials")) { FinSource(symbol, model.dark) }
     // The tab asked for, else the one last used ("fin.tab").
-    val tabs = remember(phone) { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
-    var tab by remember { mutableStateOf(finWords(startTab).optString("tab")) }
+    val tabs = remember(phone) { finTabs(null).optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
+    var tab by remember { mutableStateOf(finTabs(startTab).optString("tab")) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(base) { overview = base.view("overview", "w" to 360) }
     run {
@@ -79,7 +78,7 @@ private fun FinancialsBody(model: ChartModel, symbol: String, startTab: String?,
                 Text(ov?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" } ?: symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(finWord("title"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(w("financials"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (ov?.optBoolean("refreshing") == true) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             }
             Spacer(Modifier.height(12.dp))
@@ -92,7 +91,7 @@ private fun FinancialsBody(model: ChartModel, symbol: String, startTab: String?,
                 else -> {
                     // Five tabs with the phone's short names; scrollable so none is cut off on a narrow screen.
                     PrimaryScrollableTabRow(selectedTabIndex = maxOf(0, tabs.indexOfFirst { it.first == tab }), edgePadding = 0.dp) {
-                        tabs.forEach { (id, t, _) -> Tab(selected = tab == id, onClick = { tab = id; finWords(id) }, text = { Text(t, maxLines = 1) }) }
+                        tabs.forEach { (id, t, _) -> Tab(selected = tab == id, onClick = { tab = id; finTabs(id) }, text = { Text(t, maxLines = 1) }) }
                     }
                     Spacer(Modifier.height(12.dp))
                     // A tap beside a chart puts its numbers away.
@@ -244,8 +243,8 @@ private fun MetricCard(base: FinSource, which: String, startAnnual: Boolean) {
         val m = v
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(m?.optString("title") ?: "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { m?.let { shift = it.optInt("earlier") } }, enabled = m != null && !m.isNull("earlier")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, finWord("earlier")) }
-            IconButton(onClick = { m?.let { shift = it.optInt("later") } }, enabled = m != null && !m.isNull("later")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, finWord("later")) }
+            IconButton(onClick = { m?.let { shift = it.optInt("earlier") } }, enabled = m != null && !m.isNull("earlier")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("fin.earlier")) }
+            IconButton(onClick = { m?.let { shift = it.optInt("later") } }, enabled = m != null && !m.isNull("later")) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, w("fin.later")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Periods(annual, Modifier.weight(1f)) { annual = it; shift = 0 }
@@ -286,7 +285,7 @@ private fun FinStats(stats: JSONArray) {
 
 @Composable
 private fun Periods(annual: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) =
-    Segments(listOf(finWord("quarterly"), finWord("annual")), if (annual) 1 else 0, modifier, 13.sp) { onChange(it == 1) }
+    Segments(listOf(w("fin.quarterly"), w("fin.annual")), if (annual) 1 else 0, modifier, 13.sp) { onChange(it == 1) }
 
 /// Estimates: EPS or revenue, quarterly or annual; the actual line and the consensus fan, then Actual / Average / High /
 /// Low / # est. under each point.
@@ -302,7 +301,7 @@ private fun EstimatesCard(base: FinSource, startAnnual: Boolean) {
     }
     FinCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Segments(listOf(finWord("eps"), finWord("revenue")), if (revenue) 1 else 0, Modifier.weight(1f), 13.sp) { revenue = it == 1 }
+            Segments(listOf(w("fin.eps"), w("fin.revenue")), if (revenue) 1 else 0, Modifier.weight(1f), 13.sp) { revenue = it == 1 }
             Periods(annual, Modifier.weight(1f)) { annual = it }
         }
         val m = v
@@ -333,10 +332,10 @@ private fun DividendsTab(base: FinSource, startAnnual: Boolean) {
             FinStats(m.optJSONArray("stats") ?: JSONArray())
             MetricCard(base, "dividends", startAnnual)
             FinCard {
-                Text(finWord("recent"), style = MaterialTheme.typography.titleSmall)
+                Text(w("fin.recent"), style = MaterialTheme.typography.titleSmall)
                 Row {
-                    Text(finWord("exDate"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(finWord("amount"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(w("fin.exDate"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(w("fin.amount"), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 val recent = m.optJSONArray("recent") ?: JSONArray()
                 for (i in 0 until recent.length()) {
@@ -347,7 +346,7 @@ private fun DividendsTab(base: FinSource, startAnnual: Boolean) {
                             Text(d.optString("amount"), style = MaterialTheme.typography.bodyMedium)
                             if (d.optBoolean("special")) {
                                 Surface(shape = RoundedCornerShape(50), color = markColor.copy(alpha = 0.15f)) {
-                                    Text(finWord("special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = markColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(w("fin.special"), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = markColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

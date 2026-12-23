@@ -22,13 +22,10 @@ struct FinancialsView: View {
     let symbol: String
     @Environment(\.colorScheme) private var scheme
 
-    /// The window's words and its tabs (fin_view.rs `words`).
-    static let words = FinPage(RustCore.answer("finWords", ["phone": Platform.isPhone]))
-    static func w(_ k: String) -> String { words.string(k) ?? k }
-    /// The tab shown last, which is remembered.
-    private var tab: Binding<String> {
+    /// The tabs' answer "tab": the one shown last, which is remembered.
+    private func tab(_ page: [String: Any]) -> Binding<String> {
         Core.shared.turn("prefs")
-        let now = RustCore.answer("finWords").text("tab")
+        let now = page.text("tab")
         return Binding(get: { now }, set: { Core.shared.setPrefs(["fin.tab": $0]) })
     }
 
@@ -43,11 +40,12 @@ struct FinancialsView: View {
                     Text(data?.string("name") ?? SymbolMap.display(symbol)).font(.title3.weight(.semibold)).lineLimit(1)
                     Text(SymbolMap.display(symbol)).foregroundStyle(.secondary)
                 }
-                if page.bool("refreshing") { ProgressView().controlSize(.small).help(Self.w("refreshing")) }
+                if page.bool("refreshing") { ProgressView().controlSize(.small).help(W("fin.refreshing")) }
                 Spacer()
             }
             if let data {
-                let tabs = Self.words.rows("tabs").compactMap { $0 as? [String] }
+                let answer = RustCore.answer("finTabs", ["phone": Platform.isPhone]), tab = tab(answer)
+                let tabs = answer["tabs"] as? [[String]] ?? []
                 Picker("", selection: tab) { ForEach(tabs, id: \.[0]) { Text($0[1]).tag($0[0]) } }
                     .pickerStyle(.segmented).labelsHidden()
                     .fixedSize(horizontal: Platform.isMac, vertical: true)
@@ -126,7 +124,7 @@ private struct FinStat: View {
 private struct PeriodPicker: View {
     @Binding var annual: Bool
     var body: some View {
-        Picker("", selection: $annual) { Text(FinancialsView.w("quarterly")).tag(false); Text(FinancialsView.w("annual")).tag(true) }
+        Picker("", selection: $annual) { Text(W("fin.quarterly")).tag(false); Text(W("fin.annual")).tag(true) }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 }
@@ -275,14 +273,14 @@ private struct MetricCard: View {
         }
     }
 
-    private func arrow(_ page: FinPage, _ key: String, _ icon: String) -> some View {
+    private func arrow(_ page: FinPage, _ key: String, _ word: String, _ icon: String) -> some View {
         Button { if let s = page.int(key) { shift = s } } label: { Image(systemName: icon) }
-            .disabled(page.int(key) == nil).help(FinancialsView.w(key)).accessibilityLabel(FinancialsView.w(key))
+            .disabled(page.int(key) == nil).help(W(word)).accessibilityLabel(W(word))
     }
 
     @ViewBuilder private func periodControls(_ page: FinPage) -> some View {
-        arrow(page, "earlier", "chevron.left")
-        arrow(page, "later", "chevron.right")
+        arrow(page, "earlier", "fin.earlier", "chevron.left")
+        arrow(page, "later", "fin.later", "chevron.right")
         PeriodPicker(annual: $annual)
     }
 
@@ -337,7 +335,7 @@ private struct EstimatesTab: View {
         let page = finView(symbol, "estimates", scheme, ["annual": annual, "metric": revenue ? "revenue" : "eps", "hover": hover ?? NSNull(), "w": width])
         FinCard {
             HStack {
-                Picker("", selection: $revenue) { Text(FinancialsView.w("eps")).tag(false); Text(FinancialsView.w("revenue")).tag(true) }
+                Picker("", selection: $revenue) { Text(W("fin.eps")).tag(false); Text(W("fin.revenue")).tag(true) }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
                 PeriodPicker(annual: $annual)
@@ -389,11 +387,11 @@ private struct DividendsTab: View {
             HStack(spacing: 28) { ForEach(stats, id: \.offset) { FinStat(s: $1) } }
         }
         MetricCard(symbol: symbol, tab: "dividends")
-        FinCard(title: FinancialsView.w("recent")) {
+        FinCard(title: W("fin.recent")) {
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 4) {
                 GridRow {
-                    Text(FinancialsView.w("exDate")).foregroundStyle(.secondary)
-                    Text(FinancialsView.w("amount")).foregroundStyle(.secondary)
+                    Text(W("fin.exDate")).foregroundStyle(.secondary)
+                    Text(W("fin.amount")).foregroundStyle(.secondary)
                     Text("")
                 }
                 ForEach(Array(page.list("recent").enumerated()), id: \.offset) { _, d in
@@ -401,7 +399,7 @@ private struct DividendsTab: View {
                         Text(d.string("date") ?? "")
                         Text(d.string("amount") ?? "").monospacedDigit()
                         if d.bool("special") {
-                            Text(FinancialsView.w("special")).font(.caption2.weight(.semibold)).foregroundStyle(Color.mark)
+                            Text(W("fin.special")).font(.caption2.weight(.semibold)).foregroundStyle(Color.mark)
                                 .padding(.horizontal, 5).padding(.vertical, 1).background(Capsule().fill(Color.mark.opacity(0.15)))
                         } else { Text("") }
                     }

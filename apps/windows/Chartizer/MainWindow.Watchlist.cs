@@ -21,10 +21,16 @@ public sealed partial class MainWindow
     private void ShowWatchlist()
     {
         listView = Call(new { fn = "listView", platform = "windows" })!;
-        ApplyFlags();
+        // The flags apart: a new one colors its row's marker and leaves the list (and where it is scrolled to) alone.
+        var flags = Arr(listView["rows"]).Select(r => { var hex = (string?)r!["flag"]; r.AsObject().Remove("flag"); return hex; }).ToList();
         var text = listView.ToJsonString();
-        if (text == shownList) return;
+        if (text != shownList) BuildList();
         shownList = text;
+        for (var i = 0; i < rows.Count; i++) rows[i].FlagBrush = flags[i] is { } hex ? HexBrush(hex) : null;
+    }
+
+    private void BuildList()
+    {
         rows.Clear();
         foreach (var r in Arr(listView["rows"]))
         {
@@ -41,7 +47,6 @@ public sealed partial class MainWindow
         ShowAddButton();
         BuildListStrip();
         FillRows();
-        ApplyFlags();
         SelectChartRow();
     }
 

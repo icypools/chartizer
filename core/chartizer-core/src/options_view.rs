@@ -287,44 +287,14 @@ pub fn chain(c: &OptionChain, o: &ChainOptions, strategy: Option<&OptionStrategy
     })
 }
 
-/// The Options window's words that are the same everywhere (`words` adds the rest).
-const WORDS: &[(&str, &str)] = &[
-    ("chain", "Chain"), ("strategy", "Strategy"), ("reload", "Reload the chain"),
-    ("calls", "Calls"), ("puts", "Puts"), ("strike", "Strike"), ("strikes", "Strikes"), ("greeks", "Greeks"),
-    ("allStrikesHint", "Show every listed strike (the table opens at the money)"),
-    ("columns", "Columns"), ("columnsHint", "Choose the columns, greeks included"), ("columnsTitle", "Columns (Each Side)"),
-    ("twoSided", "Only Strikes with Both a Call and a Put"),
-    ("twoSidedHint", "Index weeklies list many strikes on one side only; hiding them keeps each row a call and a put"),
-    ("emptyColumns", "Empty columns (no volume or open interest from the source) are hidden."),
-    ("strategies", "Strategies"), ("strategiesHint", "Ready-made strategies around the money; short strikes picked by delta"),
-    ("saved", "Saved"), ("savedHint", "Strategies you saved: load or delete"), ("noSaved", "No Saved Strategies"), ("load", "Load"),
-    ("addLeg", "Add Leg"), ("addLegHint", "Add a call, a put or shares to the strategy"),
-    ("save", "Save…"), ("saveTitle", "Save Strategy"),
-    ("saveNote", "Saved on this device, in strategies.json."), ("clear", "Clear"),
-    ("qty", "Qty"), ("type", "Type"), ("expiry", "Expiry"), ("price", "Price"), ("iv", "IV"),
-    ("removeLeg", "Remove this leg"), ("resizeHint", "Drag to resize the chain and the strategy"), ("fewer", "One fewer"), ("more", "One more"),
-    ("strikeHint", "Strike: the strikes the chain shows"), ("expiryHint", "Expiry of this leg"),
-    ("date", "Date"), ("ivChange", "IV Change"),
-    ("noChain", "No free source has futures options chains: add legs and they're priced from the volatility you set (Black-76)."),
-];
-/// The ones that are the shared words (words.rs): this table's key, then theirs.
-const SHARED: &[(&str, &str)] = &[
-    ("done", "done"), ("cancel", "cancel"), ("saveOk", "save"), ("delete", "delete"), ("saveName", "name"), ("reset", "resetToDefaults"), ("title", "options"),
-];
 
-/// The Options window's words. `phone`: the short ones where a phone has no room. `multiplier`: shares per contract.
-pub fn words(phone: bool, multiplier: f64) -> Value {
-    let mut m = crate::words::with_shared(WORDS, SHARED);
-    m.insert("allStrikes".into(), json!(if phone { "All" } else { "All Strikes" }));
-    m.insert("empty".into(), json!(format!("{} a bid (sell) or an ask (buy) in the chain, or pick a strategy.", if phone { "Tap" } else { "Click" })));
-    m.insert("zoomedHint".into(), json!(if phone { "Zoomed: double tap to fit" } else { "Zoomed: double-click to fit" }));
-    // [id, title, kind, quantity]
+/// The Add Leg menu's rows, `[id, title, kind, quantity]`. `multiplier`: shares per contract.
+pub fn add_legs(multiplier: f64) -> Value {
     let items = ADD_LEGS.iter().map(|(id, title, kind, sign)| match kind {
         LegKind::Underlying => json!([id, format!("Buy {} Shares", multiplier as i64), kind.code(), multiplier as i64]),
         _ => json!([id, title, kind.code(), sign]),
     });
-    m.insert("addLegItems".into(), items.collect());
-    Value::Object(m)
+    items.collect()
 }
 
 /// The line under the window's title: the price, the volatility at the money, and (not on a phone) the source.

@@ -66,8 +66,7 @@ pub fn resizable(side: &impl IsA<gtk::Widget>) -> gtk::Overlay {
 
 /// The shown list as the core has it now.
 pub fn show(ui: &Rc<Ui>) {
-    let mut v = ui.here(json!({"fn": "listView", "platform": "linux"}));
-    v["flagged"] = flags::view()["flags"].take();
+    let v = ui.here(json!({"fn": "listView", "platform": "linux"}));
     if *ui.list_view.borrow() == v {
         return;
     }
@@ -82,7 +81,7 @@ pub fn show(ui: &Rc<Ui>) {
         let empty = adw::StatusPage::builder().icon_name("view-list-symbolic").title(text(&v, "emptyTitle")).description(crate::esc(text(&v, "emptyText"))).css_classes(["compact"]).build();
         ui.list.set_placeholder(Some(&empty));
     }
-    let rows: Vec<Row> = list(&v, "rows").map(|r| if r["section"].is_string() { header(ui, r) } else { ticker(r, v["flagged"][text(r, "symbol").to_uppercase()]["hex"].as_str()) }).collect();
+    let rows: Vec<Row> = list(&v, "rows").map(|r| if r["section"].is_string() { header(ui, r) } else { ticker(r) }).collect();
     for (k, r) in rows.iter().enumerate() {
         ui.list.append(&r.row);
         let u = ui.clone();
@@ -118,12 +117,12 @@ fn header(ui: &Rc<Ui>, r: &Value) -> Row {
     Row { index: r["index"].as_u64().unwrap_or(0) as usize, symbol: String::new(), section: Some(sec), row, price: l(), change: l(), subtitle: l(), ext: l(), delay: l() }
 }
 
-/// A ticker over its name ("Corn · Dec 2026" for futures), then its price and change; `flag`: the color of its marker.
-fn ticker(r: &Value, flag: Option<&str>) -> Row {
+/// A ticker over its name ("Corn · Dec 2026" for futures), then its price and change.
+fn ticker(r: &Value) -> Row {
     let symbol = text(r, "symbol").to_string();
     let hb = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).margin_start(12).margin_end(12).margin_top(3).margin_bottom(3).build();
     // The marker at the row's left edge (the logo stays where it is on the other rows).
-    if let Some(hex) = flag {
+    if let Some(hex) = r["flag"].as_str() {
         hb.set_margin_start(1);
         hb.append(&flags::marker(hex));
     }

@@ -178,7 +178,7 @@ struct WatchlistsTab: View {
     }
 
     @ViewBuilder private func row(_ r: ListPanel.Row) -> some View {
-        if let s = r.section { sectionRow(s, collapsed: r.collapsed) } else { symbolRow(r.symbol) }
+        if let s = r.section { sectionRow(s, collapsed: r.collapsed) } else { symbolRow(r.symbol, flag: r.flag) }
     }
 
     /// A section header: tap to fold it; long-press to rename or remove it.
@@ -196,8 +196,8 @@ struct WatchlistsTab: View {
     }
 
     /// A symbol's row: opens its chart; swipe to remove; long-press for its menu.
-    private func symbolRow(_ sym: String) -> some View {
-        Button { store.symbol = sym; openChart() } label: { MobileWatchRow(symbol: sym, cell: Core.shared.cell(sym)) }
+    private func symbolRow(_ sym: String, flag: String?) -> some View {
+        Button { store.symbol = sym; openChart() } label: { MobileWatchRow(symbol: sym, flag: flag, cell: Core.shared.cell(sym)) }
             .buttonStyle(.plain)
             .id(sym)
             // The app's soft selected highlight, as on the Mac.
@@ -215,13 +215,13 @@ struct WatchlistsTab: View {
 }
 
 struct MobileWatchRow: View {
-    let symbol: String
+    let symbol: String, flag: String?
     let cell: QuoteCell
 
     var body: some View {
         HStack(spacing: 10) {
             TickerLogo(symbol: symbol, size: 28)
-                .overlay(alignment: .leading) { FlagMarker(symbol: symbol, height: 22).offset(x: -8) }
+                .overlay(alignment: .leading) { FlagMarker(hex: flag, height: 22).offset(x: -8) }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     // Shrunk before it is cut ("GOOGL" in the narrow list of an open foldable).

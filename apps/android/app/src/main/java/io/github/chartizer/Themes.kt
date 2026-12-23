@@ -74,7 +74,7 @@ private fun rememberThemeExport(done: (String?) -> Unit): (String) -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val ok = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) } != null }.getOrDefault(false)
-        done(if (ok) null else tw("saveFailed"))
+        done(if (ok) null else w("themes.saveFailed"))
     }
     return { id ->
         val r = core("themeExport", "id" to id)
@@ -123,7 +123,7 @@ fun ThemePicker(model: ChartModel) {
     val families = choices.optJSONArray("families").objects()
     val modes = choices.optJSONArray("appearances").pairs()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tw("theme"), style = MaterialTheme.typography.titleSmall)
+        Text(w("theme"), style = MaterialTheme.typography.titleSmall)
         // The core's full labels, as on the Mac; no check mark, so they fit a phone's width.
         Segments(modes.map { it.second }, modes.indexOfFirst { it.first == p.optString("appearance") }, check = false) { model.setPref("appearance", modes[it].first) }
         Text(choices.optString("note"),
@@ -155,8 +155,8 @@ fun ThemePicker(model: ChartModel) {
             }
         }
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-        OutlinedButton(onClick = { model.edit("resetColors") }) { Text(tw("resetToTheme")) }
-        Text(tw("resetToThemeHelp"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { model.edit("resetColors") }) { Text(w("themes.resetToTheme")) }
+        Text(w("themes.resetToThemeHelp"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -167,13 +167,6 @@ private fun ThemeSwatch(bg: String?, up: String?) {
             .background(Brush.horizontalGradient(0.6f to hexColor(bg), 0.6f to hexColor(up)))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
     )
-}
-
-private var themeWords: JSONObject? = null
-/** A word of the theme list and editor, the core's ({name} filled in). */
-private fun tw(key: String, name: String = ""): String {
-    val w = themeWords ?: (themesList().optJSONObject("words") ?: JSONObject()).also { themeWords = it }
-    return w.optString(key).replace("{name}", name)
 }
 
 /** Settings' "Custom Themes" section: each theme (opens the editor; a long press its menu), a new one from a family, and import. */
@@ -191,13 +184,13 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
-        if (text == null) { error = tw("readFailed"); return@rememberLauncherForActivityResult }
+        if (text == null) { error = w("themes.readFailed"); return@rememberLauncherForActivityResult }
         val r = model.themeEdit("themeImport", "text" to text)
         error = r.optString("error").takeIf { it.isNotEmpty() }
         r.optJSONObject("theme")?.let { onEdit(it.optString("id")) }
     }
     Column {
-        Text(tw("customThemes"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+        Text(w("themes.customThemes"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
         val themes = list.optJSONArray("themes") ?: JSONArray()
         for (i in 0 until themes.length()) {
             val t = themes.getJSONObject(i)
@@ -208,7 +201,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
               }
               ListItem(
                 headlineContent = { Text(t.optString("name")) },
-                supportingContent = { Text(tw("customTheme")) },
+                supportingContent = { Text(w("themes.customTheme")) },
                 trailingContent = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ThemeSwatch(t.getJSONObject("light").optString("background"), t.getJSONObject("light").optString("up"))
@@ -220,14 +213,14 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
             }
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { newFrom = true }) { Text(tw("newTheme")) }
-            OutlinedButton(onClick = { importer.launch(jsonTypes) }) { Text(tw("import")) }
+            FilledTonalButton(onClick = { newFrom = true }) { Text(w("themes.newTheme")) }
+            OutlinedButton(onClick = { importer.launch(jsonTypes) }) { Text(w("themes.import")) }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
     }
     if (newFrom) {
         ModalBottomSheet(onDismissRequest = { newFrom = false }) {
-            Text(tw("newFrom"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text(w("themes.newFrom"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             LazyColumn(Modifier.padding(bottom = 24.dp)) {
                 items(families.size) { k ->
                     val f = families[k]
@@ -272,14 +265,14 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                DraftField(tw("name"), t.optString("name"), Modifier.fillMaxWidth()) { edit("themeRename", "name" to it) }
+                DraftField(w("name"), t.optString("name"), Modifier.fillMaxWidth()) { edit("themeRename", "name" to it) }
             }
             item {
-                Segments(listOf(tw("light"), tw("dark")), if (dark) 1 else 0) {
+                Segments(listOf(w("themes.light"), w("themes.dark")), if (dark) 1 else 0) {
                     dark = it == 1
                     if (model.dark != dark) model.setPref("appearance", if (dark) "dark" else "light")
                 }
-                Text(tw("note"),
+                Text(w("themes.note"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             item {
@@ -287,21 +280,21 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
                 val darkId = t.getJSONObject("dark").optString("id")
                 val inUse = remember(rev, id, model.prefs) { model.ask("choices")?.optJSONArray("families").objects().any { it.optString("id") == id && it.optBoolean("picked") } }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(enabled = !inUse, onClick = { model.setPrefs(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) tw("inUse") else tw("useButton")) }
+                    FilledTonalButton(enabled = !inUse, onClick = { model.setPrefs(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) w("themes.inUse") else w("themes.useButton")) }
                     OutlinedButton(onClick = {
                         val r = model.themeEdit("themeDuplicate", "id" to id)
                         error = r.optString("error").takeIf { it.isNotEmpty() }
                         r.optJSONObject("theme")?.let { id = it.optString("id") }
-                    }) { Text(tw("duplicate")) }
-                    OutlinedButton(onClick = { export(id) }) { Text(tw("export")) }
-                    OutlinedButton(onClick = { confirm = "reset" }) { Text(tw("reset")) }
-                    OutlinedButton(onClick = { confirm = "delete" }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(tw("delete")) }
+                    }) { Text(w("duplicate")) }
+                    OutlinedButton(onClick = { export(id) }) { Text(w("themes.export")) }
+                    OutlinedButton(onClick = { confirm = "reset" }) { Text(w("themes.reset")) }
+                    OutlinedButton(onClick = { confirm = "delete" }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(w("themes.delete")) }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
-                if (exported) Text(tw("exported"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                if (exported) Text(w("themes.exported"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
             }
             item {
-                ListItem(headlineContent = { Text(tw("monospaced")) }, trailingContent = {
+                ListItem(headlineContent = { Text(w("themes.monospaced")) }, trailingContent = {
                     Switch(v.optBoolean("monospaced"), { edit("themeSetMonospaced", "dark" to dark, "on" to it) })
                 })
             }

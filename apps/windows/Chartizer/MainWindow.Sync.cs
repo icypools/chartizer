@@ -10,8 +10,6 @@ namespace Chartizer;
 /// (on for this run), CHARTIZER_POPUP=sync (Settings scrolled to Sync).</summary>
 public sealed partial class MainWindow
 {
-    private static string SyncWord(string key) => SettingsWord("sync", key);
-
     /// <summary>The core's status line with the time as this device writes it.</summary>
     private static string DescribeSync(JsonNode? s)
     {
@@ -22,14 +20,14 @@ public sealed partial class MainWindow
     private void AddSyncSection(StackPanel panel)
     {
         var s = Call(new { fn = "syncStatus" });
-        var header = new TextBlock { Text = SyncWord("title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
+        var header = new TextBlock { Text = W("sync.title"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
         panel.Children.Add(header);
-        panel.Children.Add(Caption(SyncWord("footer")));
-        var on = new ToggleSwitch { Header = SyncWord("on"), IsOn = (bool?)s?["enabled"] == true };
+        panel.Children.Add(Caption(W("sync.footer")));
+        var on = new ToggleSwitch { Header = W("sync.on"), IsOn = (bool?)s?["enabled"] == true };
         panel.Children.Add(on);
         var folder = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, IsTextSelectionEnabled = true };
-        var choose = new DropDownButton { Content = SyncWord("choose") };
-        if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, SyncWord("envFolder")); }
+        var choose = new DropDownButton { Content = W("sync.choose") };
+        if ((bool?)s?["envFolder"] == true) { choose.IsEnabled = false; ToolTipService.SetToolTip(choose, W("sync.envFolder")); }
         var folderRow = new Grid { ColumnSpacing = 12 };
         folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -38,7 +36,7 @@ public sealed partial class MainWindow
         folderRow.Children.Add(choose);
         panel.Children.Add(folderRow);
         var status = Caption();
-        var now = new Button { Content = SyncWord("now") };
+        var now = new Button { Content = W("sync.now") };
         var statusRow = new Grid { ColumnSpacing = 12 };
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         statusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -51,7 +49,7 @@ public sealed partial class MainWindow
         void Show(JsonNode? st)
         {
             if (st == null) return;
-            folder.Text = SyncWord("folder") + ": " + (string?)st["folderText"];
+            folder.Text = W("sync.folder") + ": " + (string?)st["folderText"];
             status.Text = DescribeSync(st);
             now.IsEnabled = (bool?)st["canSync"] == true;
             updating = true;
@@ -80,7 +78,7 @@ public sealed partial class MainWindow
             places.Items.Add(item);
         }
         if (places.Items.Count > 0) places.Items.Add(new MenuFlyoutSeparator());
-        var other = new MenuFlyoutItem { Text = SyncWord("otherFolder") };
+        var other = new MenuFlyoutItem { Text = W("sync.otherFolder") };
         other.Click += async (_, _) => await Pick();
         places.Items.Add(other);
         choose.Flyout = places;
@@ -100,8 +98,8 @@ public sealed partial class MainWindow
     /// merged item by item, nothing here is dropped.</summary>
     private void AddExportImport(StackPanel panel)
     {
-        var export = new Button { Content = SyncWord("export") };
-        var import = new Button { Content = SyncWord("import") };
+        var export = new Button { Content = W("sync.export") };
+        var import = new Button { Content = W("sync.import") };
         var status = Caption();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(export);
@@ -110,9 +108,9 @@ public sealed partial class MainWindow
         panel.Children.Add(row);
         export.Click += async (_, _) =>
         {
-            var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = SyncWord("fileName") };
+            var p = new Windows.Storage.Pickers.FileSavePicker { SuggestedFileName = W("sync.fileName") };
             WinRT.Interop.InitializeWithWindow.Initialize(p, WindowHandle);
-            p.FileTypeChoices.Add(SyncWord("file"), new List<string> { ".json" });
+            p.FileTypeChoices.Add(W("sync.file"), new List<string> { ".json" });
             var f = await p.PickSaveFileAsync();
             if (f == null) return;
             status.Text = ExportSettings(f.Path);
@@ -131,8 +129,8 @@ public sealed partial class MainWindow
     private static string ExportSettings(string path)
     {
         try { File.WriteAllText(path, Text(Call(new { fn = "syncExport" }), "text")); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SyncWord("exportFailed"); }
-        return SyncWord("exported");
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return W("sync.exportFailed"); }
+        return W("sync.exported");
     }
 
     /// <summary>Merges the file in.</summary>
@@ -140,7 +138,7 @@ public sealed partial class MainWindow
     {
         string text;
         try { text = File.ReadAllText(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return SyncWord("importFailed"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return W("sync.importFailed"); }
         var r = Call(new { fn = "syncImport", text });
         return (string?)r?["error"] ?? Text(r, "text");
     }

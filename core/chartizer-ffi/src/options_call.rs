@@ -4,7 +4,7 @@
 //! - `optionsDo` {"desk", "op", …, "have"?}: a step of the person's (`OptionsDesk::act`) and the whole view after it.
 //!   Never waits for the network: "load": true in the answer asks for `optionsLoad`.
 //! - `optionsLoad` {"desk"}: loads what the desk is missing (blocks); pages.rs runs it.
-//! - `optionsWords` {"phone"} → {"words", "presets"}: what never changes.
+//! - `optionsPresets` → {"presets"}: the Strategies menu, which never changes.
 //! - `optionsState` {"desk", "set"?} → the strategy as an undo step keeps it; "set" puts one back.
 
 use chartizer_core::option_chain::{OptionChain, OptionVenue};
@@ -101,7 +101,7 @@ pub(crate) fn dispatch(f: &str, v: &Value) -> Option<Value> {
             crate::control::builder_moved(id, &was, &with_desk(id, |d| d.snapshot()));
             json!({})
         }
-        "optionsWords" => json!({"words": ov::words(v["phone"] == true, 100.0), "presets": ov::presets_json()}),
+        "optionsPresets" => json!({"presets": ov::presets_json()}),
         "optionsState" => with_desk(id, |d| {
             if let Some(set) = v.get("set") {
                 d.restore(set);

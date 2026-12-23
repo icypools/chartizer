@@ -5,7 +5,7 @@
 //! Debug hook: CHARTIZER_MCP=1 turns the server on at start without saving the setting (CI).
 
 use crate::widgets::text;
-use crate::{app, env, windows, Ui};
+use crate::{app, env, w, windows, Ui};
 use adw::prelude::*;
 use gtk::glib;
 use serde_json::{json, Value};
@@ -43,10 +43,9 @@ pub fn set_enabled(on: bool) {
 
 /// The settings group with the switch, for the Settings window.
 pub fn settings_group() -> adw::PreferencesGroup {
-    let words = chartizer_core::settings_ui::ai_words("linux");
-    let group = adw::PreferencesGroup::builder().description(crate::esc(text(&words, "footer"))).build();
+    let group = adw::PreferencesGroup::builder().description(crate::esc(w("ai.footer"))).build();
     let on = SERVER.lock().is_ok_and(|s| s.is_some());
-    let row = adw::SwitchRow::builder().use_markup(false).title(text(&words, "on")).active(on).build();
+    let row = adw::SwitchRow::builder().use_markup(false).title(w("ai.on")).active(on).build();
     row.connect_active_notify(|r| set_enabled(r.is_active()));
     group.add(&row);
     group
@@ -131,7 +130,7 @@ fn answer(mut req: Value) -> Value {
         Ok(Ok(Value::Null)) => r,
         Ok(Ok(result)) => json!({"ok": true, "result": result}),
         Ok(Err(e)) => failed(e),
-        Err(_) => failed(crate::w("timedOut")),
+        Err(_) => failed(w("timedOut")),
     }
 }
 
@@ -150,7 +149,7 @@ async fn run(left: &Value) -> Result<Value, &'static str> {
         }
         glib::timeout_future(Duration::from_millis(50)).await;
     }
-    let ui = windows::find(id).or_else(windows::front).ok_or(crate::w("appNotReady"))?;
+    let ui = windows::find(id).or_else(windows::front).ok_or(w("appNotReady"))?;
     ui.show_now();
     let args = &left["args"];
     let panel = text(args, "panel");
@@ -171,7 +170,7 @@ async fn run(left: &Value) -> Result<Value, &'static str> {
             }
         }
         "screenshot" => {
-            let png = crate::hooks::capture(&ui.window).await.map_err(|_| crate::w("noWindowToCapture"))?;
+            let png = crate::hooks::capture(&ui.window).await.map_err(|_| w("noWindowToCapture"))?;
             return Ok(json!({"image_png_base64": glib::base64_encode(&png.save_to_png_bytes()).as_str()}));
         }
         "open_panel" => match panel {

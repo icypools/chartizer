@@ -28,12 +28,12 @@ struct DataSourcesSettings: View {
                     Text(s.heading)
                     Spacer()
                     if i == 0 {
-                        Button(CoreSettings.data("resetOrder")) { sources("brokerResetOrder") }
+                        Button(W("resetOrder")) { sources("brokerResetOrder") }
                             .buttonStyle(.borderless).font(.caption).textCase(nil)
                     }
                 }
             } footer: {
-                if i == all.count - 1 { Text(CoreSettings.data("footer")) }
+                if i == all.count - 1 { Text(W("data.footer")) }
             }
         }
     }
@@ -81,8 +81,8 @@ private struct BrokerRow: View {
                     .popover(isPresented: $showHelp, arrowEdge: .trailing) { help }
                 Spacer()
                 if row["position"] is Int {
-                    arrow("chevron.up", "up", -1, row.on("canUp"))
-                    arrow("chevron.down", "down", 1, row.on("canDown"))
+                    arrow("chevron.up", "data.up", -1, row.on("canUp"))
+                    arrow("chevron.down", "data.down", 1, row.on("canDown"))
                 }
                 if row.on("available") {
                     // Always the gear; while the setup is open it sits in a highlighted pill.
@@ -114,7 +114,7 @@ private struct BrokerRow: View {
 
     private func arrow(_ icon: String, _ word: String, _ delta: Int, _ enabled: Bool) -> some View {
         Button { sources("brokerMove", ["broker": row.id, "delta": delta]) } label: { Image(systemName: icon) }
-            .disabled(!enabled).tip(CoreSettings.data(word)).accessibilityLabel(CoreSettings.data(word))
+            .disabled(!enabled).tip(W(word)).accessibilityLabel(W(word))
     }
 
     /// What it is, then the fields and buttons to connect it.
@@ -124,15 +124,15 @@ private struct BrokerRow: View {
         Text(words("serves")).font(.caption).foregroundStyle(.secondary)
         if !row.on("testedLive") {
             HStack(spacing: 4) {
-                Text(CoreSettings.data("untested"))
-                if let u = URL(string: issues) { Link(CoreSettings.data("reportIssues"), destination: u) }
+                Text(W("data.untested"))
+                if let u = URL(string: issues) { Link(W("data.reportIssues"), destination: u) }
             }
             .font(.caption).foregroundStyle(Color.warn).fixedSize(horizontal: false, vertical: true)
         }
         ForEach(fields, id: \.key) { f in field(f) }
         HStack {
             Button(row.text("connectLabel")) { act("connect") }.disabled(steps.busy)
-            if row.on("setUp") { Button(CoreSettings.data("test")) { act("test") }.disabled(steps.busy) }
+            if row.on("setUp") { Button(W("data.test")) { act("test") }.disabled(steps.busy) }
         }
     }
 
@@ -160,7 +160,7 @@ private struct BrokerRow: View {
             Text(words("helpTitle")).font(.headline)
             ForEach(row["steps"] as? [String] ?? [], id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
             Button(words("devPage")) { if let u = URL(string: row.text("setupUrl")) { openURL(u) } }
-            Text(CoreSettings.data("helpFooter"))
+            Text(W("data.helpFooter"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .font(.callout)
@@ -193,17 +193,17 @@ struct FREDKeySettings: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     #endif
-                Button(CoreSettings.data("save")) { set(draft) }
+                Button(W("save")) { set(draft) }
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 if status["hasKey"] as? Bool == true {
-                    Button(CoreSettings.data("remove"), role: .destructive) { set("") }
+                    Button(W("remove"), role: .destructive) { set("") }
                 }
             }
             Text(status.text("message")).font(.caption).foregroundStyle(.secondary)
-            Button(CoreSettings.data("fredGet")) { if let u = URL(string: status.text("keyPage")) { openURL(u) } }
+            Button(W("data.fredGet")) { if let u = URL(string: status.text("keyPage")) { openURL(u) } }
                 .buttonStyle(.borderless)
         } header: {
-            Text(CoreSettings.data("fred"))
+            Text(W("data.fred"))
         } footer: {
             Text(status.text("blurb"))
         }

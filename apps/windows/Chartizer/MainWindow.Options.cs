@@ -16,14 +16,10 @@ public sealed partial class MainWindow
 {
     private void Options_Click(object sender, RoutedEventArgs e) => _ = OpenOptions();
 
-    private static JsonNode? optionWords;
-
     /// <summary>Opens the dialog on the chart's symbol (or another); `builder`: on the strategy AI control built.</summary>
     private async Task OpenOptions(string? preset = null, bool builder = false, string? forSymbol = null)
     {
         var symbol = forSymbol ?? this.symbol;
-        optionWords ??= Call(new { fn = "optionsWords" });
-        string W(string k) => (string?)optionWords?["words"]?[k] ?? k;
         JsonObject last = new();
         bool syncing = false, ready = false;
         string centered = "";
@@ -32,9 +28,9 @@ public sealed partial class MainWindow
         var host = new Grid { Width = Math.Min(1180, Root.ActualWidth - 100), Height = Math.Min(700, Root.ActualHeight - 200) };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
-        StackPanel Title(string sym, out TextBlock label) => SwitcherTitle(sym, W("title"), out label, s => SwitchPanel(dlgRef!, s, x => OpenOptions(forSymbol: x)));
+        StackPanel Title(string sym, out TextBlock label) => SwitcherTitle(sym, W("options"), out label, s => SwitchPanel(dlgRef!, s, x => OpenOptions(forSymbol: x)));
         var titleBar = Title(symbol, out var titleText);
-        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = MainWindow.W("close"), XamlRoot = Root.XamlRoot };
+        var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 1260.0;
         dlg.Resources["ContentDialogMaxHeight"] = 900.0;
@@ -64,20 +60,20 @@ public sealed partial class MainWindow
         Grid.SetRow(chainRows, 1);
         var chainTable = new Grid { RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition() }, Children = { chainTitles, chainRows } };
         var addLegMenu = new MenuFlyout();
-        var addLeg = Drop("addLeg", "addLegHint", addLegMenu);
-        var reloadButton = Glyph("\uE72C", W("reload"), 14, "reload");
+        var addLeg = Drop("options.addLeg", "options.addLegHint", addLegMenu);
+        var reloadButton = Glyph("\uE72C", W("options.reload"), 14, "reload");
         // ±N Strikes with − and +, or all of them, and the columns, above the table.
         var strikesLabel = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        var fewer = Glyph("\uE738", W("fewer"), 11, "strikes", new JsonObject { ["d"] = -1 });
-        var more = Glyph("\uE710", W("more"), 11, "strikes", new JsonObject { ["d"] = 1 });
-        var allToggle = new ToggleButton { Content = W("allStrikes") };
-        ToolTipService.SetToolTip(allToggle, W("allStrikesHint"));
+        var fewer = Glyph("\uE738", W("options.fewer"), 11, "strikes", new JsonObject { ["d"] = -1 });
+        var more = Glyph("\uE710", W("options.more"), 11, "strikes", new JsonObject { ["d"] = 1 });
+        var allToggle = new ToggleButton();
+        ToolTipService.SetToolTip(allToggle, W("options.allStrikesHint"));
         allToggle.Click += (_, _) => step!("allStrikes", new JsonObject { ["on"] = allToggle.IsChecked == true });
         var chainBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 6) };
         var legs = new StackPanel { Spacing = 4 };
         // Its own fingers and drags: the panel around it doesn't scroll with them.
         var payoff = new OpsChart(260) { ManipulationMode = ManipulationModes.None };
-        var zoomedNote = new TextBlock { Text = W("zoomedHint"), FontSize = 11, Foreground = Secondary };
+        var zoomedNote = new TextBlock { FontSize = 11, Foreground = Secondary };
         var daysSlider = new Slider { StepFrequency = 1 };
         var daysLabel = new TextBlock { FontSize = 12 };
         var ivSlider = new Slider { StepFrequency = 1 };
@@ -85,7 +81,7 @@ public sealed partial class MainWindow
         var stats = new Grid { ColumnSpacing = 16, RowSpacing = 6 };
         for (int i = 0; i < 3; i++) stats.ColumnDefinitions.Add(new ColumnDefinition());
         var note = new TextBlock { FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap };
-        var clear = new HyperlinkButton { Content = W("clear") };
+        var clear = new HyperlinkButton { Content = W("options.clear") };
         var saveButtonSlot = new ContentControl();
         var strategyPanel = new StackPanel { Spacing = 8 };
         var legsHead = new Grid();
@@ -98,7 +94,7 @@ public sealed partial class MainWindow
         var payoffPanel = new StackPanel { Spacing = 8 };
         foreach (var el in new UIElement[] { payoff, zoomedNote, daysLabel, daysSlider, ivLabel, ivSlider, stats, note }) payoffPanel.Children.Add(el);
         foreach (var el in new UIElement[] { legsHead, legs, payoffPanel }) strategyPanel.Children.Add(el);
-        var emptyPanel = new TextBlock { Text = W("empty"), TextWrapping = TextWrapping.Wrap, Foreground = Secondary, Margin = new Thickness(0, 24, 0, 0) };
+        var emptyPanel = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Secondary, Margin = new Thickness(0, 24, 0, 0) };
         var side = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Width = Width() };
         // The chain or a price is on its way.
         var busy = new ProgressRing { Width = 16, Height = 16, MinWidth = 0, MinHeight = 0, IsActive = false };
@@ -141,6 +137,7 @@ public sealed partial class MainWindow
             strikesLabel.Text = (string?)set?["strikesText"] ?? "";
             fewer.IsEnabled = (bool?)set?["canFewer"] == true;
             more.IsEnabled = (bool?)set?["canMore"] == true;
+            allToggle.Content = Text(set, "allStrikesText");
             allToggle.IsChecked = (bool?)set?["allStrikes"] == true;
             expiryBox.Visibility = chainBar.Visibility = r["table"] == null ? Visibility.Collapsed : Visibility.Visible;
             if (r["chain"] is JsonNode c) ApplyChain(c);
@@ -148,19 +145,21 @@ public sealed partial class MainWindow
                 chainHost.Content = new TextBlock { Text = (string?)r["note"] ?? "", Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, Margin = new Thickness(0, 40, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
             if (r["strategy"] is JsonNode st && !JsonNode.DeepEquals(st, old["strategy"])) ApplyLegs(st);
             var pay = r["payoff"];
-            side.Content = (bool?)r["empty"] == true ? emptyPanel : strategyPanel;
+            emptyPanel.Text = Text(r, "empty");
+            side.Content = r["empty"] != null ? emptyPanel : strategyPanel;
             // Legs without a price have no payoff.
             payoffPanel.Visibility = pay == null ? Visibility.Collapsed : Visibility.Visible;
             if (pay == null) return;
-            zoomedNote.Visibility = (bool?)pay["zoomed"] == true ? Visibility.Visible : Visibility.Collapsed;
+            zoomedNote.Text = Text(pay, "zoomed");
+            zoomedNote.Visibility = pay["zoomed"] != null ? Visibility.Visible : Visibility.Collapsed;
             payoff.Show((string?)pay["ops"] ?? "[]");
             daysSlider.Maximum = (double?)pay["maxDays"] ?? 1;
             daysSlider.Value = (double?)pay["days"] ?? 0;
-            daysLabel.Text = $"{W("date")}  {(string?)pay["dateLabel"]}";
+            daysLabel.Text = $"{W("options.date")}  {(string?)pay["dateLabel"]}";
             ivSlider.Maximum = (double?)pay["ivRange"] ?? 1;
             ivSlider.Minimum = -ivSlider.Maximum;
             ivSlider.Value = (double?)pay["ivPercent"] ?? 0;
-            ivLabel.Text = $"{W("ivChange")}  {(string?)pay["ivShiftText"]}";
+            ivLabel.Text = $"{W("options.ivChange")}  {(string?)pay["ivShiftText"]}";
             note.Text = (string?)pay["note"] ?? "";
             if (!JsonNode.DeepEquals(pay["rows"], old["payoff"]?["rows"]))
             {
@@ -189,7 +188,7 @@ public sealed partial class MainWindow
             expiryBox.Items.Clear();
             foreach (var e in exps) expiryBox.Items.Add((string)e!["text"]!);
             expiryBox.SelectedIndex = exps.Select((e, i) => (e, i)).FirstOrDefault(x => (bool?)x.e!["selected"] == true).i;
-            (chainTitles.Child, chainRows.Content) = ChainGrid(c, W, Act, out var money);
+            (chainTitles.Child, chainRows.Content) = ChainGrid(c, Act, out var money);
             chainHost.Content = chainTable;
             // Another expiry (or all strikes) opens at the money.
             var key = c["center"]?.ToJsonString() ?? "";
@@ -238,11 +237,11 @@ public sealed partial class MainWindow
                     Grid.SetColumn(e, top.ColumnDefinitions.Count - 1);
                     top.Children.Add(e);
                 }
-                Put(Small("\uE738", W("fewer"), "bump", new JsonObject { ["i"] = idx, ["d"] = -1 }));
+                Put(Small("\uE738", W("options.fewer"), "bump", new JsonObject { ["i"] = idx, ["d"] = -1 }));
                 Put(new TextBlock { Text = (string)l["quantityText"]!, MinWidth = 28, TextAlignment = TextAlignment.Center, FontWeight = FontWeights.SemiBold, Foreground = HexBrush((string)l["quantityColor"]!), VerticalAlignment = VerticalAlignment.Center });
-                Put(Small("\uE710", W("more"), "bump", new JsonObject { ["i"] = idx, ["d"] = 1 }));
+                Put(Small("\uE710", W("options.more"), "bump", new JsonObject { ["i"] = idx, ["d"] = 1 }));
                 Put(new TextBlock { Text = (string)l["kindName"]!, VerticalAlignment = VerticalAlignment.Center }, grow: true);
-                foreach (var (op, list, sel, tip) in new[] { ("strike", "strikes", "strikeIndex", W("strikeHint")), ("expiryOf", "expiries", "expiryIndex", W("expiryHint")) })
+                foreach (var (op, list, sel, tip) in new[] { ("strike", "strikes", "strikeIndex", W("options.strikeHint")), ("expiryOf", "expiries", "expiryIndex", W("options.expiryHint")) })
                 {
                     var items = l[list]?.AsArray() ?? new JsonArray();
                     if (items.Count == 0)
@@ -262,13 +261,13 @@ public sealed partial class MainWindow
                     };
                     Put(cb);
                 }
-                Put(Small("\uE74D", W("removeLeg"), "remove", new JsonObject { ["i"] = idx }));
+                Put(Small("\uE74D", W("options.removeLeg"), "remove", new JsonObject { ["i"] = idx }));
                 var values = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 // Sent with Enter or on leaving the field; the core reads what was typed.
-                void Field(string op, string text)
+                void Field(string op, string word, string text)
                 {
                     var box = new TextBox { Text = text, Width = 90, TextAlignment = TextAlignment.Right };
-                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, W(op));
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, W(word));
                     void Commit()
                     {
                         if (box.Text == text) return;
@@ -278,13 +277,13 @@ public sealed partial class MainWindow
                     }
                     box.LostFocus += (_, _) => Commit();
                     box.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Commit(); } };
-                    values.Children.Add(new TextBlock { Text = W(op), FontSize = 12, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
+                    values.Children.Add(new TextBlock { Text = W(word), FontSize = 12, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
                     values.Children.Add(box);
                 }
-                Field("price", (string?)l["priceText"] ?? "");
+                Field("price", "options.price", (string?)l["priceText"] ?? "");
                 if ((bool?)l["option"] == true)
                 {
-                    Field("iv", (string?)l["ivText"] ?? "");
+                    Field("iv", "options.iv", (string?)l["ivText"] ?? "");
                     values.Children.Add(new TextBlock { Text = "%", FontSize = 12, Foreground = Secondary, VerticalAlignment = VerticalAlignment.Center });
                 }
                 legs.Children.Add(new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 8), Children = { top, values } });
@@ -342,7 +341,7 @@ public sealed partial class MainWindow
         payoff.DoubleTapped += (_, _) => Act("payoffReset");
 
         var presets = new MenuFlyout();
-        foreach (var g in optionWords?["presets"]?.AsArray() ?? new JsonArray())
+        foreach (var g in Call(new { fn = "optionsPresets" })?["presets"]?.AsArray() ?? new JsonArray())
         {
             var sub = new MenuFlyoutSubItem { Text = (string)g!["group"]! };
             foreach (var p in g["presets"]!.AsArray())
@@ -361,26 +360,26 @@ public sealed partial class MainWindow
         {
             savedMenu.Items.Clear();
             var list = last["saved"] as JsonArray ?? new JsonArray();
-            if (list.Count == 0) savedMenu.Items.Add(new MenuFlyoutItem { Text = W("noSaved"), IsEnabled = false });
+            if (list.Count == 0) savedMenu.Items.Add(new MenuFlyoutItem { Text = W("options.noSaved"), IsEnabled = false });
             foreach (var st in list)
             {
                 var id = (string?)st!["id"];
                 var sub = new MenuFlyoutSubItem { Text = (string?)st["label"] ?? "" };
-                foreach (var op in new[] { "load", "delete" })
+                foreach (var (op, word) in new[] { ("load", "options.load"), ("delete", "delete") })
                 {
-                    var item = new MenuFlyoutItem { Text = W(op) };
+                    var item = new MenuFlyoutItem { Text = W(word) };
                     item.Click += (_, _) => Act(op, new JsonObject { ["id"] = id });
                     sub.Items.Add(item);
                 }
                 savedMenu.Items.Add(sub);
             }
         };
-        var savedButton = Drop("saved", "savedHint", savedMenu);
-        var saveName = new TextBox { Header = W("saveName"), Width = 220 };
-        var saveOk = new Button { Content = W("saveOk"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var savedButton = Drop("options.saved", "options.savedHint", savedMenu);
+        var saveName = new TextBox { Header = W("name"), Width = 220 };
+        var saveOk = new Button { Content = W("save"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var saveFlyout = new Flyout
         {
-            Content = new StackPanel { Spacing = 8, Children = { saveName, new TextBlock { Text = W("saveNote"), FontSize = 11, Foreground = Secondary }, saveOk } },
+            Content = new StackPanel { Spacing = 8, Children = { saveName, new TextBlock { Text = W("options.saveNote"), FontSize = 11, Foreground = Secondary }, saveOk } },
         };
         saveFlyout.Opening += (_, _) => (saveName.Text, saveName.Description) = ((string?)last["strategy"]?["name"] ?? "", null);
         saveOk.Click += (_, _) =>
@@ -388,7 +387,7 @@ public sealed partial class MainWindow
             Act("save", new JsonObject { ["name"] = saveName.Text });
             if ((string?)last["failed"] is { } why) saveName.Description = why; else saveFlyout.Hide();
         };
-        saveButtonSlot.Content = new Button { Content = W("save"), Flyout = saveFlyout };
+        saveButtonSlot.Content = new Button { Content = W("options.save"), Flyout = saveFlyout };
 
         // Columns (each side), greeks included; empty volume / open interest columns are hidden by the core.
         var colPanel = new StackPanel { Spacing = 2, MinWidth = 240 };
@@ -402,7 +401,7 @@ public sealed partial class MainWindow
             }
             var set = last["settings"];
             colPanel.Children.Clear();
-            colPanel.Children.Add(new TextBlock { Text = W("columnsTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 0, 0, 4) });
+            colPanel.Children.Add(new TextBlock { Text = W("options.columnsTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 0, 0, 4) });
             foreach (var col in set?["columns"]?.AsArray() ?? new JsonArray())
             {
                 var cb = Check((string)col!["title"]!, col["on"], "column", (string)col["key"]!);
@@ -410,23 +409,23 @@ public sealed partial class MainWindow
                 colPanel.Children.Add(cb);
             }
             colPanel.Children.Add(new MenuFlyoutSeparator());
-            var two = Check(W("twoSided"), set?["twoSided"], "twoSided");
-            ToolTipService.SetToolTip(two, W("twoSidedHint"));
+            var two = Check(W("options.twoSided"), set?["twoSided"], "twoSided");
+            ToolTipService.SetToolTip(two, W("options.twoSidedHint"));
             colPanel.Children.Add(two);
-            colPanel.Children.Add(new TextBlock { Text = W("emptyColumns"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
+            colPanel.Children.Add(new TextBlock { Text = W("options.emptyColumns"), FontSize = 11, Foreground = Secondary, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
             colPanel.Children.Add(new MenuFlyoutSeparator());
-            var reset = new Button { Content = W("reset") };
+            var reset = new Button { Content = W("resetToDefaults") };
             reset.Click += (_, _) => { Act("resetChain"); BuildColumns(); };
             colPanel.Children.Add(reset);
         }
         var colFlyout = new Flyout { Content = colPanel };
         colFlyout.Opening += (_, _) => BuildColumns();
-        var columnsButton = Drop("columns", "columnsHint", colFlyout);
+        var columnsButton = Drop("options.columns", "options.columnsHint", colFlyout);
         foreach (var e in new FrameworkElement[] { strikesLabel, fewer, more, allToggle, columnsButton }) chainBar.Children.Add(e);
 
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         top.Children.Add(expiryBox);
-        top.Children.Add(Drop("strategies", "strategiesHint", presets));
+        top.Children.Add(Drop("options.strategies", "options.strategiesHint", presets));
         top.Children.Add(addLeg);
         top.Children.Add(savedButton);
         top.Children.Add(reloadButton);
@@ -452,7 +451,7 @@ public sealed partial class MainWindow
         body.Children.Add(sideScroll);
         // The line between them: drag it to give either more room. Saved as the Mac's.
         var divider = new SideDivider();
-        ToolTipService.SetToolTip(divider, W("resizeHint"));
+        ToolTipService.SetToolTip(divider, W("options.resizeHint"));
         double? grabbed = null;
         double Limit(string key, double none) => (double?)last["settings"]?[key] ?? none;
         divider.PointerPressed += (_, e) => { if (divider.CapturePointer(e.Pointer)) grabbed = side.Width + e.GetCurrentPoint(body).Position.X; };
@@ -499,7 +498,7 @@ public sealed partial class MainWindow
 
     /// <summary>Calls | strike | puts: the titles, the rows with the same columns, and the strike at the money. A click on a
     /// bid sells one, on an ask buys one.</summary>
-    private (UIElement Titles, UIElement Rows) ChainGrid(JsonNode c, Func<string, string> w, Action<string, JsonObject> act, out FrameworkElement? money)
+    private (UIElement Titles, UIElement Rows) ChainGrid(JsonNode c, Action<string, JsonObject> act, out FrameworkElement? money)
     {
         money = null;
         var cols = c["columns"]!.AsArray().Select(x => (Title: (string)x!["title"]!, Tap: (int?)x["tap"] ?? 0)).ToList();
@@ -520,15 +519,15 @@ public sealed partial class MainWindow
         void Add(UIElement e, int row, int col, int span = 1) { Grid.SetRow((FrameworkElement)e, row); Grid.SetColumn((FrameworkElement)e, col); Grid.SetColumnSpan((FrameworkElement)e, span); grid.Children.Add(e); }
         void NewRow() => grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         NewRow();
-        Add(new TextBlock { Text = w("calls"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }, r, 0, n);
-        Add(new TextBlock { Text = w("puts"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }, r, n + 1, n);
+        Add(new TextBlock { Text = W("options.calls"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }, r, 0, n);
+        Add(new TextBlock { Text = W("options.puts"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }, r, n + 1, n);
         r++; NewRow();
         for (int i = 0; i < n; i++)
         {
             Add(Head(cols[i].Title), r, i);
             Add(Head(cols[i].Title), r, n + 1 + (n - 1 - i));
         }
-        Add(new TextBlock { Text = w("strike"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center }, r, n);
+        Add(new TextBlock { Text = W("options.strike"), FontSize = 11, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 4), HorizontalAlignment = HorizontalAlignment.Center }, r, n);
         grid = Columns();
         r = 0;
         var spot = (int?)c["spotIndex"] ?? 0;

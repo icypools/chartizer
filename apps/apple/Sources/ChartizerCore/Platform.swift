@@ -94,7 +94,7 @@ enum Platform {
     static func isTestCopy(env: [String: String]) -> Bool { dataDir(env: env) != nil || env["CHARTIZER_HIDDEN"] == "1" }
 
     /// The app's own preferences: standard in the installed app; a test copy with CHARTIZER_DATA_DIR reads
-    /// <dir>/Preferences/defaults.plist instead (only earlier versions' keys are read from here, for migration).
+    /// <dir>/Preferences/defaults.plist instead (only which keychain items this build has remade, Secrets.swift).
     static let defaults: UserDefaults = {
         guard let d = dataDir else { return UserDefaults.standard }
         let path: String = d.appendingPathComponent("Preferences", isDirectory: true).appendingPathComponent("defaults").path

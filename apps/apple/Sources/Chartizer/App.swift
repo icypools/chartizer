@@ -258,50 +258,50 @@ struct ContentView: View {
     }
 
     private static func key(_ e: NSEvent) -> NSEvent? {
-            if store.showSearch {
-                // In the search field a letter goes in as a capital at once (the field showed the typed lowercase
-                // letter until its next redraw).
-                if let tv = SearchKeys.window?.firstResponder as? NSTextView {
-                    // The field has just taken focus, which selects what was typed while the panel opened: the
-                    // caret goes after it before this key lands, so the key adds to it (NVDA, never VDA). Done here,
-                    // on the key itself, because a timer can run after the key.
-                    if SearchKeys.fresh {
-                        SearchKeys.fresh = false
-                        let n = (tv.string as NSString).length
-                        if n > 0, tv.selectedRange() == NSRange(location: 0, length: n) { tv.setSelectedRange(NSRange(location: n, length: 0)) }
-                    }
-                    if e.modifierFlags.intersection([.command, .control, .option]).isEmpty, !tv.hasMarkedText(),
-                       let ch = e.characters, ch.count == 1, ch != ch.uppercased() {
-                        tv.insertText(ch.uppercased(), replacementRange: tv.selectedRange())
-                        return nil
-                    }
-                    return e
+        if store.showSearch {
+            // In the search field a letter goes in as a capital at once (the field showed the typed lowercase
+            // letter until its next redraw).
+            if let tv = SearchKeys.window?.firstResponder as? NSTextView {
+                // The field has just taken focus, which selects what was typed while the panel opened: the
+                // caret goes after it before this key lands, so the key adds to it (NVDA, never VDA). Done here,
+                // on the key itself, because a timer can run after the key.
+                if SearchKeys.fresh {
+                    SearchKeys.fresh = false
+                    let n = (tv.string as NSString).length
+                    if n > 0, tv.selectedRange() == NSRange(location: 0, length: n) { tv.setSelectedRange(NSRange(location: n, length: 0)) }
                 }
-                // The panel is up but its field has no focus yet: Return, Escape and the arrows act on the panel
-                // (they went to the watchlist underneath, so Return sometimes opened nothing).
-                if [36, 76, 53, 125, 126].contains(Int(e.keyCode)), SearchKeys.handler?(e.keyCode, e.modifierFlags) == true { return nil }
-                // Keys typed while the search sheet is still opening (its field not focused yet) go into the query,
-                // so fast typing never drops a letter.
-                guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
-                // Backspace while the sheet opens edits the query: it must never reach the watchlist underneath,
-                // where Delete would remove the selected symbol.
-                if e.keyCode == 51 || e.keyCode == 117 { if !store.searchText.isEmpty { store.searchText.removeLast() }; return nil }
-                // (Function keys arrive as private-use characters.)
-                guard let ch = e.characters, ch.count == 1, let sc = ch.unicodeScalars.first,
-                      sc.value >= 32, sc.value != 127, !(0xF700...0xF8FF).contains(sc.value) else { return e }
-                store.searchText += ch.uppercased()
-                return nil
+                if e.modifierFlags.intersection([.command, .control, .option]).isEmpty, !tv.hasMarkedText(),
+                   let ch = e.characters, ch.count == 1, ch != ch.uppercased() {
+                    tv.insertText(ch.uppercased(), replacementRange: tv.selectedRange())
+                    return nil
+                }
+                return e
             }
-            // Only over a chart: not with a panel or Settings in front.
-            guard let key = SearchKeys.window, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
-                  key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
-            let mods = e.modifierFlags.intersection([.command, .control, .option])
-            guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
-                  let start = RustCore.answer("searchStart", ["key": ch])["query"] as? String else { return e }
-            store.searchText = start
-            store.searchForCompare = false
-            store.showSearch = true
+            // The panel is up but its field has no focus yet: Return, Escape and the arrows act on the panel
+            // (they went to the watchlist underneath, so Return sometimes opened nothing).
+            if [36, 76, 53, 125, 126].contains(Int(e.keyCode)), SearchKeys.handler?(e.keyCode, e.modifierFlags) == true { return nil }
+            // Keys typed while the search sheet is still opening (its field not focused yet) go into the query,
+            // so fast typing never drops a letter.
+            guard e.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return e }
+            // Backspace while the sheet opens edits the query: it must never reach the watchlist underneath,
+            // where Delete would remove the selected symbol.
+            if e.keyCode == 51 || e.keyCode == 117 { if !store.searchText.isEmpty { store.searchText.removeLast() }; return nil }
+            // (Function keys arrive as private-use characters.)
+            guard let ch = e.characters, ch.count == 1, let sc = ch.unicodeScalars.first,
+                  sc.value >= 32, sc.value != 127, !(0xF700...0xF8FF).contains(sc.value) else { return e }
+            store.searchText += ch.uppercased()
             return nil
+        }
+        // Only over a chart: not with a panel or Settings in front.
+        guard let key = SearchKeys.window, !(key.firstResponder is NSTextView), key.attachedSheet == nil,
+              key.sheetParent == nil, WindowTracker.id(of: key) != nil else { return e }
+        let mods = e.modifierFlags.intersection([.command, .control, .option])
+        guard mods.isEmpty, let ch = e.charactersIgnoringModifiers,
+              let start = RustCore.answer("searchStart", ["key": ch])["query"] as? String else { return e }
+        store.searchText = start
+        store.searchForCompare = false
+        store.showSearch = true
+        return nil
     }
 }
 
@@ -526,7 +526,7 @@ struct WatchlistView: View {
                                                       bottom: 0, trailing: watchInset))
                             .selectionDisabled()
                     } else {
-                        WatchRow(symbol: sym, cell: Core.shared.cell(sym), widths: columns)
+                        WatchRow(symbol: sym, flag: row.flag, cell: Core.shared.cell(sym), widths: columns)
                             .contentShape(Rectangle())
                             .onTapGesture { clickedSymbol = sym; listFocused = true; store.symbol = sym }
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { rowFrames.rows[sym] = $0 }
@@ -593,7 +593,7 @@ final class RowFrames {
 }
 
 struct WatchRow: View {
-    let symbol: String
+    let symbol: String, flag: String?
     let cell: QuoteCell
     let widths: [CGFloat]
 
@@ -601,7 +601,7 @@ struct WatchRow: View {
         WatchColumns(widths: widths) {
             HStack(spacing: 6) {
                 TickerLogo(symbol: symbol)
-                    .overlay(alignment: .leading) { FlagMarker(symbol: symbol).offset(x: -6) }
+                    .overlay(alignment: .leading) { FlagMarker(hex: flag).offset(x: -6) }
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
                         Text(SymbolMap.display(symbol)).fontWeight(.medium).lineLimit(1).truncationMode(.tail)

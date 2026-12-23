@@ -9,7 +9,7 @@
 //! CHARTIZER_FAKE_ENDED=<broker id> with CHARTIZER_DEMO shows a sign-in the broker ended, for a capture of the bar.
 
 use crate::widgets::{list, text};
-use crate::{app, env, Ui};
+use crate::{app, env, w, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{json, Map, Value};
@@ -69,7 +69,7 @@ impl Steps {
         for (k, v) in more.as_object().into_iter().flatten() {
             req[k] = v.clone();
         }
-        (self.say)(&w(if act == "test" { "testing" } else { "working" }));
+        (self.say)(w(if act == "test" { "data.testing" } else { "data.working" }));
         button.set_sensitive(false);
         let (s, button) = (self.clone(), button.clone());
         run(req, move |v| {
@@ -79,7 +79,7 @@ impl Steps {
                 let say = s.say.clone();
                 gtk::UriLauncher::new(u).launch(s.at.root().and_downcast::<gtk::Window>().as_ref(), gio::Cancellable::NONE, move |r| {
                     if r.is_err() {
-                        say(&w("noPage"));
+                        say(w("data.noPage"));
                     }
                 });
             }
@@ -123,8 +123,8 @@ pub fn reconnect_bar(ui: &Rc<Ui>, warning: &gtk::Button) -> gtk::Revealer {
     let words = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
     let reconnect = gtk::Button::builder().css_classes(["suggested-action"]).valign(gtk::Align::Center).build();
     let code = gtk::Entry::builder().visible(false).width_chars(24).valign(gtk::Align::Center).build();
-    let finish = gtk::Button::builder().label(w("finish")).visible(false).valign(gtk::Align::Center).build();
-    let close = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(crate::w("closeUntilSignIn")).build();
+    let finish = gtk::Button::builder().label(w("data.finish")).visible(false).valign(gtk::Align::Center).build();
+    let close = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(w("closeUntilSignIn")).build();
     for w in [icon.upcast_ref::<gtk::Widget>(), words.upcast_ref(), code.upcast_ref(), finish.upcast_ref(), reconnect.upcast_ref(), close.upcast_ref()] {
         bar.append(w);
     }
@@ -187,16 +187,10 @@ fn run(req: Value, done: impl FnOnce(Value) + 'static) {
     });
 }
 
-/// The page's words, the core's (settings_ui.rs `data_words`).
-fn w(k: &str) -> String {
-    thread_local!(static WORDS: Value = chartizer_core::settings_ui::data_words("linux"));
-    WORDS.with(|v| v[k].as_str().unwrap_or(k).to_string())
-}
-
 /// The Data sources page of the Settings window.
 pub fn page(ui: &Rc<Ui>) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().title(w("title")).name("data").icon_name("network-server-symbolic").build();
-    let group = adw::PreferencesGroup::builder().title(w("brokers")).description(crate::esc(&w("footer"))).build();
+    let page = adw::PreferencesPage::builder().title(w("data.title")).name("data").icon_name("network-server-symbolic").build();
+    let group = adw::PreferencesGroup::builder().title(w("data.brokers")).description(crate::esc(w("data.footer"))).build();
     let reset_btn = gtk::Button::builder().label(w("resetOrder")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&reset_btn));
     page.add(&group);
@@ -229,7 +223,7 @@ pub fn page(ui: &Rc<Ui>) -> adw::PreferencesPage {
         glib::idle_add_local_once(fill);
     });
     reset_btn.connect_clicked(|_| _ = chartizer_ffi::call(&json!({"fn": "brokerResetOrder"})));
-    page.add(&adw::PreferencesGroup::builder().title(w("freeTitle")).description(crate::esc(&w("free"))).build());
+    page.add(&adw::PreferencesGroup::builder().title(w("data.freeTitle")).description(crate::esc(w("data.free"))).build());
     page.add(&fred_group(ui));
     page.add(&cache_group());
     page
@@ -238,9 +232,9 @@ pub fn page(ui: &Rc<Ui>) -> adw::PreferencesPage {
 /// The cache folder (financials, events, SEC series, logos, market lists): its size and "Clear Cache". Settings,
 /// layouts and watchlists aren't in it.
 fn cache_group() -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder().title(w("cache")).description(crate::esc(&w("cacheFooter"))).build();
-    let row = adw::ActionRow::builder().use_markup(false).title(w("cached")).build();
-    let clear = gtk::Button::builder().label(w("clearCache")).tooltip_text(w("clearCacheTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
+    let group = adw::PreferencesGroup::builder().title(w("data.cache")).description(crate::esc(w("data.cacheFooter"))).build();
+    let row = adw::ActionRow::builder().use_markup(false).title(w("data.cached")).build();
+    let clear = gtk::Button::builder().label(w("data.clearCache")).tooltip_text(w("data.clearCacheTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     row.add_suffix(&clear);
     let show = {
         let row = row.clone();
@@ -261,16 +255,16 @@ fn cache_group() -> adw::PreferencesGroup {
 /// them; AI control can't remove them.
 fn damaged_row() -> adw::ActionRow {
     let ask = |f: &str| chartizer_ffi::call(&json!({"fn": f}));
-    let aside = ask("swift.userFilesAside");
+    let aside = ask("userFilesAside");
     let title = text(&aside, "text");
     let row = adw::ActionRow::builder().use_markup(false).title(title).visible(!title.is_empty()).build();
-    let remove = gtk::Button::builder().label(w("asideRemove")).tooltip_text(w("asideTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
+    let remove = gtk::Button::builder().label(w("data.asideRemove")).tooltip_text(w("data.asideTip")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
     row.add_suffix(&remove);
     let weak = row.downgrade();
     remove.connect_clicked(move |b| {
         let weak = weak.clone();
         crate::lists::ask_confirm(b, &aside["ask"], move || {
-            let left = ask("swift.userFilesAsideRemove");
+            let left = ask("userFilesAsideRemove");
             let text = text(&left, "text");
             if let Some(row) = weak.upgrade() {
                 row.set_title(text);
@@ -284,10 +278,10 @@ fn damaged_row() -> adw::ActionRow {
 /// FRED: the API key (masked, never shown again once saved), Remove, and FRED's page for a free key.
 fn fred_group(ui: &Rc<Ui>) -> adw::PreferencesGroup {
     let st = chartizer_ffi::call(&json!({"fn": "fredStatus"}));
-    let group = adw::PreferencesGroup::builder().title(w("fred")).description(crate::esc(text(&st, "blurb"))).build();
+    let group = adw::PreferencesGroup::builder().title(w("data.fred")).description(crate::esc(text(&st, "blurb"))).build();
     let row = adw::PasswordEntryRow::builder().use_markup(false).title(text(&st, "title")).show_apply_button(true).build();
     let remove = gtk::Button::builder().label(w("remove")).valign(gtk::Align::Center).css_classes(["flat", "destructive-action"]).build();
-    let get = gtk::Button::builder().label(w("fredGet")).valign(gtk::Align::Center).css_classes(["flat"]).build();
+    let get = gtk::Button::builder().label(w("data.fredGet")).valign(gtk::Align::Center).css_classes(["flat"]).build();
     group.set_header_suffix(Some(&get));
     row.add_suffix(&remove);
     let note = gtk::Label::builder().xalign(0.0).css_classes(["caption", "dim-label"]).margin_top(6).build();
@@ -371,7 +365,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     // One suffix, so they keep this order (the row puts each new suffix in front of the others).
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     // Only the "Connected" section is ranked: the others have no arrows.
-    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, w("up"), r["canUp"] == true), ("go-down-symbolic", 1, w("down"), r["canDown"] == true)] {
+    for (icon, delta, tip, enabled) in [("go-up-symbolic", -1, w("data.up"), r["canUp"] == true), ("go-down-symbolic", 1, w("data.down"), r["canDown"] == true)] {
         if r["position"].is_null() {
             break;
         }
@@ -391,8 +385,8 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     intro.append(&caps);
     if r["testedLive"] != true {
         let warn = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        warn.append(&gtk::Label::builder().label(w("untested")).css_classes(["warning", "caption"]).build());
-        warn.append(&gtk::LinkButton::with_label(text(l, "issuesUrl"), &w("reportIssues")));
+        warn.append(&gtk::Label::builder().label(w("data.untested")).css_classes(["warning", "caption"]).build());
+        warn.append(&gtk::LinkButton::with_label(text(l, "issuesUrl"), w("data.reportIssues")));
         intro.append(&warn);
     }
     row.add_row(&intro);
@@ -441,7 +435,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     };
     say(text(r, "message"));
     let code = adw::EntryRow::builder().use_markup(false).title(text(r, "codeLabel")).visible(r["signingIn"] == true).build();
-    let finish = gtk::Button::builder().label(w("finish")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
+    let finish = gtk::Button::builder().label(w("data.finish")).valign(gtk::Align::Center).css_classes(["suggested-action"]).build();
     code.add_suffix(&finish);
     let steps = Steps {
         at: row.clone().upcast(),
@@ -466,7 +460,7 @@ fn broker_row(r: &Value, l: &Value, ui: &Rc<Ui>, open: &Rc<RefCell<Option<String
     // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
     button(text(r, "reconnectLabel").into(), &["suggested-action"], r["reconnect"] == true, "reconnect");
     button(text(r, "connectLabel").into(), &["suggested-action"], true, "connect");
-    button(w("test"), &[], set_up, "test");
+    button(w("data.test").into(), &[], set_up, "test");
     button(words("disconnect"), &["destructive-action"], set_up, "disconnect");
     {
         let (id, code) = (id.clone(), code.clone());
@@ -492,6 +486,6 @@ fn help_popover(r: &Value, ui: &Rc<Ui>) -> gtk::Popover {
         go.connect_clicked(move |_| open_url(&ui, &url));
     }
     b.append(&go);
-    b.append(&gtk::Label::builder().label(w("helpFooter")).wrap(true).max_width_chars(48).xalign(0.0).css_classes(["dim-label", "caption"]).build());
+    b.append(&gtk::Label::builder().label(w("data.helpFooter")).wrap(true).max_width_chars(48).xalign(0.0).css_classes(["dim-label", "caption"]).build());
     gtk::Popover::builder().child(&b).build()
 }

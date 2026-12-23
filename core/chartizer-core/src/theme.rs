@@ -614,60 +614,6 @@ pub fn color_keys_json() -> Value {
     Value::Array(groups)
 }
 
-/// The words of the theme list and the theme editor, the same in every app ({name} stands for a theme's name).
-pub fn ui_words() -> Value {
-    Value::Object(crate::words::with_shared(THEME_WORDS, THEME_SHARED))
-}
-
-const THEME_WORDS: &[(&str, &str)] = &[
-    ("back", "Themes"),
-    ("tile", "{name} Theme"),
-    ("copyName", "{name} Custom"),
-    ("system", "Each theme has a light and a dark version; the chart switches with the system's light and dark mode."),
-    ("alwaysLight", "The app stays light, whatever the system's mode."),
-    ("alwaysDark", "The app stays dark, whatever the system's mode."),
-    ("customThemes", "Custom Themes"),
-    ("customHelp", "Your own themes, each with a light and a dark variant. Saved with your settings."),
-    ("newTheme", "New Theme"),
-    ("newFrom", "New Theme From"),
-    ("newHelp", "Start a theme of your own from the current one"),
-    ("defaultName", "My Theme"),
-    ("edit", "Edit Theme"),
-    ("editItem", "Edit…"),
-    ("editHelp", "Edit {name}"),
-    ("use", "Use This Theme"),
-    ("inUse", "In Use"),
-    ("customizeCopy", "Customize a Copy…"),
-    ("actions", "Theme Actions"),
-    ("import", "Import Theme…"),
-    ("export", "Export…"),
-    ("exported", "Theme exported."),
-    ("imported", "Imported “{name}”."),
-    ("readFailed", "Couldn't read that file."),
-    ("saveFailed", "Couldn't save the theme."),
-    ("fileType", "Chartizer Theme (JSON)"),
-    ("reset", "Reset Colors…"),
-    ("delete", "Delete Theme…"),
-    ("editing", "Editing"),
-    ("light", "Light"),
-    ("dark", "Dark"),
-    ("note", "Changes save as you make them. While this theme is in use, the chart shows the variant you're editing."),
-    ("monospaced", "Monospaced Numbers and Labels"),
-    ("deleted", "This theme was deleted."),
-    ("customTheme", "Custom Theme"),
-    ("importTitle", "Import Theme"),
-    ("exportTitle", "Export Theme"),
-    ("useButton", "Use"),
-    ("inUseBoth", "In use, light and dark"),
-    ("useHelp", "As the light and the dark theme"),
-    ("resetToTheme", "Reset Colors to Theme"),
-    ("resetToThemeHelp", "Candle, moving average and indicator colors you picked go back to the theme's."),
-];
-/// The ones that are the shared words (words.rs): this table's key, then theirs.
-const THEME_SHARED: &[(&str, &str)] = &[
-    ("theme", "theme"), ("done", "done"), ("cancel", "cancel"), ("create", "create"), ("name", "name"), ("duplicate", "duplicate"),
-];
-
 /// The person's custom themes: themes.json's contents.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CustomThemes {
@@ -760,7 +706,7 @@ impl CustomThemes {
     pub fn duplicate(&mut self, id: &str) -> Option<CustomTheme> {
         let name = match self.theme(id) {
             Some(t) => t.name.clone(),
-            None => ui_words()["copyName"].as_str()?.replace("{name}", &families().iter().find(|f| f.id == id)?.name),
+            None => crate::words::w("themes.copyName").replace("{name}", &families().iter().find(|f| f.id == id)?.name),
         };
         Some(self.create(&name, id))
     }
@@ -902,8 +848,7 @@ pub fn all_families_json() -> Vec<Value> {
 /// "darkPicked" for one half), "current" (the chart shows one of its variants: what a new theme starts from) and its
 /// spoken name, and the line under the appearance choice.
 pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value {
-    let words = ui_words();
-    let word = |k: &str| words[k].as_str().unwrap_or_default();
+    use crate::words::w as word;
     let families: Vec<Value> = all_families_json()
         .into_iter()
         .map(|mut f| {
@@ -912,17 +857,17 @@ pub fn picker(light: &str, dark: &str, showing: &str, appearance: &str) -> Value
             // Its menu: a custom theme's own, or a copy of a built-in one to change.
             let item = |id: &str, k: &str| serde_json::json!({"id": id, "label": word(k)});
             f["menu"] = if f["custom"] == true {
-                serde_json::json!([item("edit", "editItem"), item("duplicate", "duplicate"), item("export", "export"), {"id": "delete", "label": crate::words::w("delete"), "icon": "trash", "destructive": true}])
+                serde_json::json!([item("edit", "themes.editItem"), item("duplicate", "duplicate"), item("export", "themes.export"), {"id": "delete", "label": crate::words::w("delete"), "icon": "trash", "destructive": true}])
             } else {
-                serde_json::json!([item("duplicate", "customizeCopy")])
+                serde_json::json!([item("duplicate", "themes.customizeCopy")])
             };
             f["ask"] = custom().themes.iter().find(|t| f["id"] == t.id.as_str()).map(|t| t.ask()).into();
-            f["tile"] = word("tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
+            f["tile"] = word("themes.tile").replace("{name}", f["name"].as_str().unwrap_or_default()).into();
             (f["lightPicked"], f["darkPicked"], f["picked"]) = (l.into(), d.into(), (l && d).into());
             f
         })
         .collect();
-    let note = word(match appearance { "light" => "alwaysLight", "dark" => "alwaysDark", _ => "system" });
+    let note = word(match appearance { "light" => "themes.alwaysLight", "dark" => "themes.alwaysDark", _ => "themes.system" });
     serde_json::json!({"families": families, "note": note, "appearances": crate::settings_ui::appearance_choices()})
 }
 

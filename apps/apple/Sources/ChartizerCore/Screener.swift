@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// The screener's words from the core (screener.rs `WORDS`).
-private let screenerWords = RustCore.answer("screenerWords").object("words")
-private func SW(_ key: String) -> String { screenerWords.text(key) }
-
 /// The stock screener; its state and all its rules are the core's (screener_desk.rs).
 struct ScreenerView: View {
     @Environment(Store.self) private var store
@@ -45,14 +41,14 @@ struct ScreenerView: View {
                         .onDelete { for i in $0.reversed() { desk.act("removeFilter", ["i": i]) } }
                     noFilters
                     addFilterMenu
-                } header: { Text(SW("filters")) }
+                } header: { Text(W("screener.filters")) }
                 Section {
                     sortPicker
-                    Toggle(SW("highest"), isOn: field("desc", true))
+                    Toggle(W("screener.highest"), isOn: field("desc", true))
                 }
                 Section {
                     Button { act("run") } label: {
-                        HStack { Text(SW(running ? "running" : "run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
+                        HStack { Text(W(running ? "screener.running" : "screener.run")).fontWeight(.semibold); Spacer(); if running { ProgressView() } }
                     }
                     .disabled(running)
                     if !text("problem").isEmpty { Text(text("problem")).font(.footnote).foregroundStyle(.red) }
@@ -75,7 +71,7 @@ struct ScreenerView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { PanelCloseButton() }
                 ToolbarItem(placement: .principal) { screenMenu }
-                ToolbarItem(placement: .confirmationAction) { Button(SW("save")) { run("save") }.disabled(!page.bool("canSave")) }
+                ToolbarItem(placement: .confirmationAction) { Button(W("save")) { run("save") }.disabled(!page.bool("canSave")) }
             }
         }
         #else
@@ -100,7 +96,7 @@ struct ScreenerView: View {
                             addFilterMenu.fixedSize()
                             Spacer()
                             sortPicker.fixedSize()
-                            Picker("", selection: field("desc", true)) { Text(SW("highest")).tag(true); Text(SW("lowest")).tag(false) }
+                            Picker("", selection: field("desc", true)) { Text(W("screener.highest")).tag(true); Text(W("screener.lowest")).tag(false) }
                                 .labelsHidden().fixedSize()
                         }
                         .padding(.top, 2)
@@ -109,13 +105,13 @@ struct ScreenerView: View {
                 }
                 .frame(maxHeight: min(CGFloat(max(filters.count, 1)) * 30 + 44, 290))
                 HStack(spacing: 8) {
-                    Button(SW(running ? "running" : "run")) { act("run") }.keyboardShortcut(.defaultAction).disabled(running)
+                    Button(W(running ? "screener.running" : "screener.run")) { act("run") }.keyboardShortcut(.defaultAction).disabled(running)
                     if running { ProgressView().controlSize(.small) }
                     Text(text("problem")).font(.callout).foregroundStyle(.red).lineLimit(2)
                     Spacer()
-                    if page.bool("saved") { Button(SW("delete"), role: .destructive) { run("delete") } }
-                    if page.bool("canRevert") { Button(SW("revert")) { act("revert") } }
-                    Button(SW(page.bool("saved") ? "save" : "saveAs")) { run("save") }.disabled(!page.bool("canSave"))
+                    if page.bool("saved") { Button(W("deleteMore"), role: .destructive) { run("delete") } }
+                    if page.bool("canRevert") { Button(W("revert")) { act("revert") } }
+                    Button(W(page.bool("saved") ? "save" : "screener.saveAs")) { run("save") }.disabled(!page.bool("canSave"))
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 Divider()
@@ -136,15 +132,15 @@ struct ScreenerView: View {
             .listStyle(.sidebar)
             Divider()
             HStack(spacing: 4) {
-                Button { act("new") } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(SW("newScreen"))
+                Button { act("new") } label: { Image(systemName: "plus").frame(width: 22, height: 20) }.help(W("newScreen"))
                 Button { run("duplicate") } label: { Image(systemName: "plus.square.on.square").frame(width: 22, height: 20) }
-                    .help(SW("duplicate"))
-                Button { run("delete") } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(SW("deleteButton")).disabled(!page.bool("saved"))
+                    .help(W("screener.duplicate"))
+                Button { run("delete") } label: { Image(systemName: "minus").frame(width: 22, height: 20) }.help(W("delete")).disabled(!page.bool("saved"))
                 Spacer()
                 Menu {
-                    Button(SW("reset")) { run("reset") }.disabled(!page.bool("canReset"))
+                    Button(W("resetToDefaultsMore")) { run("reset") }.disabled(!page.bool("canReset"))
                 } label: { Image(systemName: "ellipsis.circle").frame(width: 22, height: 20) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(SW("more"))
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(W("more"))
             }
             .buttonStyle(.borderless).padding(6)
         }
@@ -170,21 +166,21 @@ struct ScreenerView: View {
     /// The phone's title: the screen's name, a menu of the screens and New / Rename / Delete.
     private var screenMenu: some View {
         Menu {
-            Button { act("new") } label: { Label(SW("newScreen"), systemImage: "plus") }
+            Button { act("new") } label: { Label(W("newScreen"), systemImage: "plus") }
             ForEach(page.list("sections"), id: \.title) { g in
                 Section(g.title) { ForEach(g.list("screens"), id: \.id) { s in Button(s.string("name") ?? "") { act("pick", ["id": s.id]) } } }
             }
             Section {
-                Button { run("duplicate") } label: { Label(SW("duplicate"), systemImage: "plus.square.on.square") }
+                Button { run("duplicate") } label: { Label(W("screener.duplicate"), systemImage: "plus.square.on.square") }
                 if page.bool("saved") {
-                    Button { run("rename") } label: { Label(SW("rename"), systemImage: "pencil") }
-                    Button(role: .destructive) { run("delete") } label: { Label(SW("delete"), systemImage: "trash") }
+                    Button { run("rename") } label: { Label(W("renameMore"), systemImage: "pencil") }
+                    Button(role: .destructive) { run("delete") } label: { Label(W("deleteMore"), systemImage: "trash") }
                 }
                 if page.bool("canRevert") {
-                    Button { act("revert") } label: { Label(SW("revert"), systemImage: "arrow.uturn.backward") }
+                    Button { act("revert") } label: { Label(W("revert"), systemImage: "arrow.uturn.backward") }
                 }
                 if page.bool("canReset") {
-                    Button(role: .destructive) { run("reset") } label: { Label(SW("reset"), systemImage: "arrow.counterclockwise") }
+                    Button(role: .destructive) { run("reset") } label: { Label(W("resetToDefaultsMore"), systemImage: "arrow.counterclockwise") }
                 }
             }
         } label: {
@@ -194,7 +190,7 @@ struct ScreenerView: View {
             }
             .foregroundStyle(.primary)
         }
-        .accessibilityLabel(SW("screens"))
+        .accessibilityLabel(W("screener.screens"))
     }
 
     // MARK: Filters
@@ -202,14 +198,14 @@ struct ScreenerView: View {
     private var filters: [(Int, FinPage)] { Array(editor.list("filters").enumerated()).map { ($0.offset, $0.element) } }
 
     @ViewBuilder private var noFilters: some View {
-        if filters.isEmpty { Text(SW("noFilters")).font(.callout).foregroundStyle(.secondary) }
+        if filters.isEmpty { Text(W("screener.noFilters")).font(.callout).foregroundStyle(.secondary) }
     }
 
     /// `[{id, label}]` as a picker's choices.
     private func choices(_ k: String) -> some View { ForEach(editor.list(k), id: \.id) { Text($0.label).tag($0.id) } }
 
     private var universePicker: some View {
-        Picker(SW("universe"), selection: field("universe", "")) {
+        Picker(W("screener.universe"), selection: field("universe", "")) {
             choices("universes")
         }
         #if os(macOS)
@@ -219,16 +215,16 @@ struct ScreenerView: View {
 
     /// Which bars the moving-average, RSI, ADR and ATR filters are worked out on.
     private var timeframePicker: some View {
-        Picker(SW("technicalsOn"), selection: field("timeframe", "")) {
+        Picker(W("screener.technicalsOn"), selection: field("timeframe", "")) {
             choices("timeframes")
         }
         #if os(macOS)
-        .labelsHidden().help(SW("technicalsHelp"))
+        .labelsHidden().help(W("screener.technicalsHelp"))
         #endif
     }
 
     private var sortPicker: some View {
-        Picker(SW("sortBy"), selection: field("sort", "")) {
+        Picker(W("screener.sortBy"), selection: field("sort", "")) {
             choices("sorts")
         }
     }
@@ -238,7 +234,7 @@ struct ScreenerView: View {
             ForEach(editor.list("addFilter"), id: \.title) { g in
                 Section(g.title) { ForEach(g.list("fields"), id: \.id) { f in Button(f.label) { desk.act("addFilter", ["id": f.id]) } } }
             }
-        } label: { Label(SW("addFilter"), systemImage: "plus.circle") }
+        } label: { Label(W("screener.addFilter"), systemImage: "plus.circle") }
     }
 
     @ViewBuilder private func filterRow(_ i: Int, _ f: FinPage) -> some View {
@@ -250,9 +246,9 @@ struct ScreenerView: View {
             Text(label).font(.subheadline)
             if f.bool("choice") { choiceMenu(i, f) } else {
                 HStack(spacing: 8) {
-                    TextField(SW("min"), text: bound("min")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
-                    Text(SW("to")).foregroundStyle(.secondary)
-                    TextField(SW("max"), text: bound("max")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
+                    TextField(W("screener.min"), text: bound("min")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
+                    Text(W("screener.to")).foregroundStyle(.secondary)
+                    TextField(W("screener.max"), text: bound("max")).textFieldStyle(.roundedBorder).keyboardType(.numbersAndPunctuation)
                     if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(.secondary) }
                 }
                 .autocorrectionDisabled().textInputAutocapitalization(.characters)
@@ -262,14 +258,14 @@ struct ScreenerView: View {
         HStack(spacing: 8) {
             Text(label).lineLimit(1).frame(width: 330, alignment: .leading).help(label)
             if f.bool("choice") { choiceMenu(i, f) } else {
-                TextField(SW("min"), text: bound("min")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
-                Text(SW("to")).foregroundStyle(.secondary)
-                TextField(SW("max"), text: bound("max")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
+                TextField(W("screener.min"), text: bound("min")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
+                Text(W("screener.to")).foregroundStyle(.secondary)
+                TextField(W("screener.max"), text: bound("max")).textFieldStyle(.roundedBorder).frame(width: 90).onSubmit { act("run") }
                 Text(hint).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             Button { desk.act("removeFilter", ["i": i]) } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.borderless).help(SW("removeFilter"))
+                .buttonStyle(.borderless).help(W("screener.removeFilter"))
         }
         #endif
     }
@@ -301,8 +297,8 @@ struct ScreenerView: View {
         func add(_ l: FinPage) { act("addMatches", ["list": l.v["id"] ?? NSNull()]) }
         return Menu {
             if let new = to.first { Button(new.label) { add(new) } }
-            Section(SW("addTo")) { ForEach(to.dropFirst(), id: \.id) { l in Button(l.label) { add(l) } } }
-        } label: { Label(SW("addToWatchlist"), systemImage: "text.badge.plus") }
+            Section(W("screener.addTo")) { ForEach(to.dropFirst(), id: \.id) { l in Button(l.label) { add(l) } } }
+        } label: { Label(W("addToWatchlist"), systemImage: "text.badge.plus") }
         .disabled(!page.bool("canAdd"))
     }
 
@@ -368,7 +364,7 @@ struct ScreenerView: View {
                 ScrollView(.horizontal) {
                 VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    Text(SW("symbol")).frame(width: 230, alignment: .leading)
+                    Text(W("symbol")).frame(width: 230, alignment: .leading)
                     ForEach(columns, id: \.id) { c in
                         Button { act("sortBy", ["id": c.id]) } label: {
                             HStack(spacing: 2) {
@@ -407,7 +403,7 @@ struct ScreenerView: View {
                             .help(row.string("chartHelp") ?? "")
                             .contextMenu { rowMenu(row.symbol) }
                         }
-                        if !page.bool("canAdd") { Text(SW("emptyBody")).foregroundStyle(.secondary).padding(30) }
+                        if !page.bool("canAdd") { Text(W("screener.emptyBody")).foregroundStyle(.secondary).padding(30) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

@@ -50,38 +50,29 @@ public sealed partial class MainWindow
     /// meanwhile.</summary>
     private async Task BrokerStep(string act, string broker, JsonObject? values, string? code, Button button, Action<string> say, Action<string> paste, Action<JsonNode?> done)
     {
-        say(DataWord(act == "test" ? "testing" : "working"));
+        say(W(act == "test" ? "data.testing" : "data.working"));
         button.IsEnabled = false;
         var v = await Ci.Run(() => Call(new { fn = "brokerDo", act, broker, values, code }));
         button.IsEnabled = true;
         say((string?)v?["message"] ?? "");
-        if ((string?)v?["open"] is { } u && !await Windows.System.Launcher.LaunchUriAsync(new Uri(u))) say(DataWord("noPage"));
+        if ((string?)v?["open"] is { } u && !await Windows.System.Launcher.LaunchUriAsync(new Uri(u))) say(W("data.noPage"));
         if ((bool?)v?["paste"] == true) paste((string?)v?["codeLabel"] ?? "");
         if ((bool?)v?["done"] == true) done(v?["list"]);
         // Already open: the form is on it.
         if ((bool?)v?["form"] == true && dataSourcesDialog == null) await OpenDataSources();
     }
 
-    private static JsonNode? settingsWords;
-    /// <summary>One of the core's words for a Settings page ("data", "sync" or "ai", settings_ui.rs).</summary>
-    private static string SettingsWord(string page, string key)
-    {
-        settingsWords ??= Call(new { fn = "settingsUi", platform = "windows", prefs = new { } });
-        return (string?)settingsWords?[page]?[key] ?? key;
-    }
-    private static string DataWord(string key) => SettingsWord("data", key);
-
     /// <summary>FRED: the API key (masked, never shown again once saved), Remove, and FRED's page for a free key.</summary>
     private static StackPanel FredPanel()
     {
         var st = Call(new { fn = "fredStatus" });
         var p = new StackPanel { Spacing = 6, Margin = new Thickness(0, 16, 0, 0) };
-        p.Children.Add(new TextBlock { Text = DataWord("fred"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        p.Children.Add(new TextBlock { Text = W("data.fred"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         p.Children.Add(Caption((string?)st?["blurb"]));
         var box = new PasswordBox { Header = (string?)st?["title"] ?? "" };
         var note = new TextBlock { Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
-        var save = new Button { Content = DataWord("save") };
-        var remove = new Button { Content = DataWord("remove") };
+        var save = new Button { Content = W("save") };
+        var remove = new Button { Content = W("remove") };
         void Show(JsonNode? s)
         {
             note.Text = (string?)s?["message"] ?? "";
@@ -98,7 +89,7 @@ public sealed partial class MainWindow
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         buttons.Children.Add(save);
         buttons.Children.Add(remove);
-        buttons.Children.Add(new HyperlinkButton { Content = DataWord("fredGet"), NavigateUri = new Uri((string)st!["keyPage"]!) });
+        buttons.Children.Add(new HyperlinkButton { Content = W("data.fredGet"), NavigateUri = new Uri((string)st!["keyPage"]!) });
         p.Children.Add(box);
         p.Children.Add(buttons);
         p.Children.Add(note);
@@ -133,7 +124,7 @@ public sealed partial class MainWindow
     private void InitReconnectBar()
     {
         var code = new TextBox { MinWidth = 220, Visibility = Visibility.Collapsed };
-        var finish = new Button { Content = DataWord("finish"), Visibility = Visibility.Collapsed };
+        var finish = new Button { Content = W("data.finish"), Visibility = Visibility.Collapsed };
         var go = new Button { Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         row.Children.Add(code); row.Children.Add(finish);
@@ -176,9 +167,9 @@ public sealed partial class MainWindow
     /// <summary>The Settings dialog's way in: closes it, then opens Data sources (one dialog at a time).</summary>
     private void AddDataSourcesEntry(StackPanel panel)
     {
-        var b = new Button { Content = DataWord("title") + "…", Margin = new Thickness(0, 8, 0, 0) };
+        var b = new Button { Content = W("data.title") + "…", Margin = new Thickness(0, 8, 0, 0) };
         b.Click += (_, _) => { pendingDataSources = true; prefsDialog?.Hide(); };
-        ToolTipService.SetToolTip(b, DataWord("entry"));
+        ToolTipService.SetToolTip(b, W("data.entry"));
         panel.Children.Add(b);
     }
 
@@ -189,8 +180,8 @@ public sealed partial class MainWindow
         var size = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush"), VerticalAlignment = VerticalAlignment.Center };
         void Show() => size.Text = Text(Call(new { fn = "cacheStatus" }), "text");
         Show();
-        var clear = new Button { Content = DataWord("clearCache") };
-        ToolTipService.SetToolTip(clear, DataWord("clearCacheTip"));
+        var clear = new Button { Content = W("data.clearCache") };
+        ToolTipService.SetToolTip(clear, W("data.clearCacheTip"));
         clear.Click += (_, _) =>
         {
             Call(new { fn = "cacheClear" });
@@ -198,11 +189,11 @@ public sealed partial class MainWindow
             Show();
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        row.Children.Add(new TextBlock { Text = DataWord("cache"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = W("data.cache"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
         row.Children.Add(size);
         row.Children.Add(clear);
         panel.Children.Add(row);
-        panel.Children.Add(Caption(DataWord("cacheFooter")));
+        panel.Children.Add(Caption(W("data.cacheFooter")));
         AddDamagedFilesRow(panel);
     }
 
@@ -216,8 +207,8 @@ public sealed partial class MainWindow
         void Show(JsonNode? r) => (text.Text, row.Visibility) = (Text(r, "text"), Text(r, "text").Length > 0 ? Visibility.Visible : Visibility.Collapsed);
         var aside = Call(new { fn = "userFilesAside" });
         Show(aside);
-        var remove = new Button { Content = DataWord("asideRemove"), Flyout = AskFlyout(aside?["ask"], () => Show(Call(new { fn = "userFilesAsideRemove" }))) };
-        ToolTipService.SetToolTip(remove, DataWord("asideTip"));
+        var remove = new Button { Content = W("data.asideRemove"), Flyout = AskFlyout(aside?["ask"], () => Show(Call(new { fn = "userFilesAsideRemove" }))) };
+        ToolTipService.SetToolTip(remove, W("data.asideTip"));
         row.Children.Add(text);
         row.Children.Add(remove);
         panel.Children.Add(row);
@@ -240,10 +231,10 @@ public sealed partial class MainWindow
         var panel = new StackPanel { Spacing = 8, MinWidth = 480 };
         var dlg = new ContentDialog
         {
-            Title = DataWord("title"),
+            Title = W("data.title"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 600, Padding = new Thickness(0, 0, 16, 0) },
-            PrimaryButtonText = DataWord("done"),
-            SecondaryButtonText = DataWord("resetOrder"),
+            PrimaryButtonText = W("done"),
+            SecondaryButtonText = W("resetOrder"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
         };
@@ -252,7 +243,7 @@ public sealed partial class MainWindow
         {
             panel.Children.Clear();
             if (list == null) return;
-            panel.Children.Add(Caption(DataWord("footer")));
+            panel.Children.Add(Caption(W("data.footer")));
             var rows = list["sources"]?.AsArray() ?? new JsonArray();
             foreach (var r in rows)
             {
@@ -261,8 +252,8 @@ public sealed partial class MainWindow
                     panel.Children.Add(new TextBlock { Text = heading, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) });
                 panel.Children.Add(BrokerRow(r, list, Fill));
             }
-            panel.Children.Add(new TextBlock { Text = DataWord("freeTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 16, 0, 0) });
-            panel.Children.Add(Caption(DataWord("free")));
+            panel.Children.Add(new TextBlock { Text = W("data.freeTitle"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 16, 0, 0) });
+            panel.Children.Add(Caption(W("data.free")));
             panel.Children.Add(FredPanel());
             AddCachePanel(panel);
         }
@@ -306,12 +297,12 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(help, Text("helpTip"));
         AutomationNameOf(help, Text("helpLabel"));
         var up = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = (bool?)r["canUp"] == true };
-        ToolTipService.SetToolTip(up, DataWord("up"));
+        ToolTipService.SetToolTip(up, W("data.up"));
         up.Click += (_, _) => fill(Call(new { fn = "brokerMove", broker = id, delta = -1 }));
         var down = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, IsEnabled = (bool?)r["canDown"] == true };
         // Only the "Connected" section is ranked: the others have no arrows.
         if (r["position"] is null) up.Visibility = down.Visibility = Visibility.Collapsed;
-        ToolTipService.SetToolTip(down, DataWord("down"));
+        ToolTipService.SetToolTip(down, W("data.down"));
         down.Click += (_, _) => fill(Call(new { fn = "brokerMove", broker = id, delta = 1 }));
         Grid.SetColumn(names, 1); Grid.SetColumn(help, 2); Grid.SetColumn(up, 3); Grid.SetColumn(down, 4);
         header.Children.Add(on); header.Children.Add(names); header.Children.Add(help); header.Children.Add(up); header.Children.Add(down);
@@ -322,8 +313,8 @@ public sealed partial class MainWindow
         if ((bool?)r["testedLive"] != true)
         {
             var warn = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            warn.Children.Add(new TextBlock { Text = DataWord("untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = Of("warn") });
-            warn.Children.Add(new HyperlinkButton { Content = DataWord("reportIssues"), NavigateUri = new Uri((string)list["issuesUrl"]!) });
+            warn.Children.Add(new TextBlock { Text = W("data.untested"), VerticalAlignment = VerticalAlignment.Center, Foreground = Of("warn") });
+            warn.Children.Add(new HyperlinkButton { Content = W("data.reportIssues"), NavigateUri = new Uri((string)list["issuesUrl"]!) });
             body.Children.Add(warn);
         }
 
@@ -363,7 +354,7 @@ public sealed partial class MainWindow
         static Visibility Shown(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
         var code = new TextBox { Header = (string?)r["codeLabel"] ?? "", Visibility = Shown((bool?)r["signingIn"] == true) };
-        var finish = new Button { Content = DataWord("finish"), Visibility = code.Visibility, Style = accent };
+        var finish = new Button { Content = W("data.finish"), Visibility = code.Visibility, Style = accent };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         void Step(string act, Button b) => _ = BrokerStep(act, id, act == "connect" ? Values() : null, code.Text, b, Say,
             _ => code.Visibility = finish.Visibility = Visibility.Visible, l => { openBroker = id; fill(l); });
@@ -378,7 +369,7 @@ public sealed partial class MainWindow
         // Connected before, the broker ended the sign-in: Reconnect with the keys already saved (no form to fill).
         Add("reconnect", (string?)r["reconnectLabel"] ?? "", (bool?)r["reconnect"] == true, accent);
         Add("connect", (string?)r["connectLabel"] ?? "", true, accent);
-        Add("test", DataWord("test"), setUp, null);
+        Add("test", W("data.test"), setUp, null);
         Add("disconnect", Text("disconnect"), setUp, null);
         finish.Click += (_, _) => Step("finish", finish);
         body.Children.Add(code);
@@ -409,7 +400,7 @@ public sealed partial class MainWindow
         var go = new Button { Content = (string?)r["texts"]?["devPage"] ?? "" };
         go.Click += async (_, _) => await Windows.System.Launcher.LaunchUriAsync(new Uri(url));
         p.Children.Add(go);
-        p.Children.Add(Caption(DataWord("helpFooter")));
+        p.Children.Add(Caption(W("data.helpFooter")));
         return new Flyout { Content = p };
     }
 }

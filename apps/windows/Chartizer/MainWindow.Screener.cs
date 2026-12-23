@@ -14,12 +14,8 @@ public sealed partial class MainWindow
 {
     private void Screener_Click(object sender, RoutedEventArgs e) => _ = OpenScreener();
 
-    private static JsonNode? screenerWords;
-
     private async Task OpenScreener(string? open = null)
     {
-        screenerWords ??= Call(new { fn = "screenerWords" });
-        string W(string k) => (string?)screenerWords?["words"]?[k] ?? k;
         JsonObject last = new();
         bool syncing = false;
         string? charted = null;
@@ -49,7 +45,7 @@ public sealed partial class MainWindow
         var statusRow = new Grid { ColumnSpacing = 10, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         var toList = new MenuFlyout();
         var addTo = new DropDownButton { Content = W("addToWatchlist"), Flyout = toList };
-        ToolTipService.SetToolTip(addTo, W("addToHelp"));
+        ToolTipService.SetToolTip(addTo, W("screener.addToHelp"));
         Grid.SetColumn(addTo, 1);
         statusRow.Children.Add(status);
         statusRow.Children.Add(addTo);
@@ -210,7 +206,7 @@ public sealed partial class MainWindow
                 }));
                 table.Items.Add(item);
             }
-            if (table.Items.Count == 0) table.Items.Add(new ListViewItem { Content = new TextBlock { Text = W("emptyBody"), Foreground = Secondary }, IsEnabled = false });
+            if (table.Items.Count == 0) table.Items.Add(new ListViewItem { Content = new TextBlock { Text = W("screener.emptyBody"), Foreground = Secondary }, IsEnabled = false });
         }
 
         // A button that asks first, in a flyout.
@@ -241,17 +237,17 @@ public sealed partial class MainWindow
                 if (tip != null) ToolTipService.SetToolTip(box, tip);
                 top.Children.Add(box);
             }
-            Choice(W("universe"), "universes", "universe", 180, W("universeHelp"));
+            Choice(W("screener.universe"), "universes", "universe", 180, W("screener.universeHelp"));
             // The bars the moving-average, RSI, ADR and ATR filters are worked out on.
-            Choice(W("technicalsOn"), "timeframes", "timeframe", 110, W("technicalsHelp"));
-            Choice(W("sortBy"), "sorts", "sort", 180);
-            var dir = new ComboBox { Header = W("order"), Items = { W("highest"), W("lowest") }, SelectedIndex = (bool?)ed["desc"] == false ? 1 : 0 };
+            Choice(W("screener.technicalsOn"), "timeframes", "timeframe", 110, W("screener.technicalsHelp"));
+            Choice(W("screener.sortBy"), "sorts", "sort", 180);
+            var dir = new ComboBox { Header = W("screener.order"), Items = { W("screener.highest"), W("screener.lowest") }, SelectedIndex = (bool?)ed["desc"] == false ? 1 : 0 };
             dir.SelectionChanged += (_, _) => { if ((dir.SelectedIndex == 0) != ((bool?)last["editor"]?["desc"] == true)) Act("set", new JsonObject { ["desc"] = dir.SelectedIndex == 0 }); };
             top.Children.Add(dir);
             form.Children.Add(top);
 
             var filters = Arr(ed["filters"]);
-            if (filters.Count == 0) form.Children.Add(new TextBlock { Text = W("noFilters"), FontSize = 12, Foreground = Secondary });
+            if (filters.Count == 0) form.Children.Add(new TextBlock { Text = W("screener.noFilters"), FontSize = 12, Foreground = Secondary });
             for (int k = 0; k < filters.Count; k++)
             {
                 int i = k;
@@ -284,10 +280,10 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    TextBox Bound(string key)
+                    TextBox Bound(string key, string help)
                     {
                         var box = new TextBox { Text = Text(f, key), PlaceholderText = Text(f, key + "Label"), Width = 150 };
-                        ToolTipService.SetToolTip(box, W(key + "Help"));
+                        ToolTipService.SetToolTip(box, W(help));
                         box.TextChanged += (_, _) => Act(key, new JsonObject { ["i"] = i, ["v"] = box.Text });
                         box.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; Act("run"); } };
                         return box;
@@ -295,13 +291,13 @@ public sealed partial class MainWindow
                     value = new StackPanel
                     {
                         Orientation = Orientation.Horizontal, Spacing = 6,
-                        Children = { Bound("min"), new TextBlock { Text = W("to"), VerticalAlignment = VerticalAlignment.Center, Foreground = Secondary }, Bound("max") },
+                        Children = { Bound("min", "screener.minHelp"), new TextBlock { Text = W("screener.to"), VerticalAlignment = VerticalAlignment.Center, Foreground = Secondary }, Bound("max", "screener.maxHelp") },
                     };
                 }
                 Grid.SetColumn(value, 1);
                 row.Children.Add(value);
                 var rm = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 11 } };
-                ToolTipService.SetToolTip(rm, W("removeFilter"));
+                ToolTipService.SetToolTip(rm, W("screener.removeFilter"));
                 rm.Click += (_, _) => Act("removeFilter", new JsonObject { ["i"] = i });
                 Grid.SetColumn(rm, 2);
                 row.Children.Add(rm);
@@ -322,26 +318,26 @@ public sealed partial class MainWindow
                 }
                 addMenu.Items.Add(sub);
             }
-            actions.Children.Add(new DropDownButton { Content = W("addFilter"), Flyout = addMenu });
-            var run = new Button { Content = W("runShort"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+            actions.Children.Add(new DropDownButton { Content = W("screener.addFilter"), Flyout = addMenu });
+            var run = new Button { Content = W("screener.runShort"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             run.Click += (_, _) => Act("run");
             actions.Children.Add(run);
-            save = new Button { Content = isSaved ? W("save") : W("saveNew") };
-            ToolTipService.SetToolTip(save, isSaved ? W("saveHelp") : W("saveAsHelp"));
+            save = new Button { Content = isSaved ? W("save") : W("screener.saveNew") };
+            ToolTipService.SetToolTip(save, isSaved ? W("screener.saveHelp") : W("screener.saveAsHelp"));
             save.Click += (_, _) => Act("save");
             actions.Children.Add(save);
-            revert = new Button { Content = MainWindow.W("revert") };
+            revert = new Button { Content = W("revert") };
             revert.Click += (_, _) => Act("revert");
             actions.Children.Add(revert);
             if (isSaved)
             {
-                actions.Children.Add(Asks(MainWindow.W("duplicate"), "duplicate"));
-                actions.Children.Add(Asks(W("delete"), "delete"));
+                actions.Children.Add(Asks(W("screener.duplicate"), "duplicate"));
+                actions.Children.Add(Asks(W("deleteMore"), "delete"));
             }
             if ((bool?)last["canReset"] == true)
             {
-                var reset = Asks(W("reset"), "reset");
-                ToolTipService.SetToolTip(reset, W("resetHelp"));
+                var reset = Asks(W("resetToDefaultsMore"), "reset");
+                ToolTipService.SetToolTip(reset, W("screener.resetHelp"));
                 actions.Children.Add(reset);
             }
             form.Children.Add(actions);

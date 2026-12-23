@@ -42,7 +42,7 @@ fun startFiles(extra: (String) -> String?) {
     if (extra("rail_folded") != null) core("prefsEdit", "set" to JSONObject().put("draw.railCollapsed", true))
     extra("overlays")?.let { core("prefsEdit", "set" to JSONObject().put("curve.overlays", it)) }
     if (extra("settings_io") != null) {
-        settingsFileStatus.value = settingsWord("sync", "exported")
+        settingsFileStatus.value = w("sync.exported")
         val lists = json(core("syncExport").optString("text"))?.optJSONObject("files")?.optJSONObject("watchlists.json") ?: JSONObject()
         lists.optJSONArray("watchlists")?.put(JSONObject().put("id", "B0000000-0000-4000-8000-0000000000AA").put("name", "Imported").put("symbols", JSONArray()))
         val files = JSONObject().put("watchlists.json", lists).put("prefs.json", JSONObject().put("chart.rightMargin", 20))

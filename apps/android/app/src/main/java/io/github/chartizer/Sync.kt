@@ -113,8 +113,6 @@ private fun folderLabel(s: JSONObject): String {
     return id.substringAfter(':').ifEmpty { id }
 }
 
-private fun syncWord(key: String) = settingsWord("sync", key)
-
 /** The core's status line with the time as this device writes it. */
 private fun describeFolderSync(s: JSONObject): String {
     val t = if (s.isNull("lastSync")) "" else java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date((s.optDouble("lastSync") * 1000).toLong()))
@@ -143,14 +141,14 @@ fun SyncSection(model: ChartModel) {
     val newFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { use(it) }
     var choosing by remember { mutableStateOf(false) }
     Column {
-        Text(syncWord("title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
+        Text(w("sync.title"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp))
         Text(
-            syncWord("footer"),
+            w("sync.footer"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         ListItem(
-            headlineContent = { Text(syncWord("on")) },
+            headlineContent = { Text(w("sync.on")) },
             trailingContent = {
                 Switch(on, { v ->
                     choosing = !core("syncSet", "enabled" to v).optBoolean("canSync") && v
@@ -159,15 +157,15 @@ fun SyncSection(model: ChartModel) {
             },
         )
         ListItem(
-            headlineContent = { Text(syncWord("folder")) },
+            headlineContent = { Text(w("sync.folder")) },
             supportingContent = { Text(folderLabel(s)) },
             trailingContent = {
                 Box {
-                    TextButton(onClick = { choosing = true }, enabled = !s.optBoolean("envFolder")) { Text(syncWord("choose")) }
+                    TextButton(onClick = { choosing = true }, enabled = !s.optBoolean("envFolder")) { Text(w("sync.choose")) }
                     DropdownMenu(choosing, { choosing = false }) {
-                        DropdownMenuItem({ Text(syncWord("chooseFolder")) }, { choosing = false; picker.launch(null) })
-                        DropdownMenuItem({ Text(syncWord("chooseFile")) }, { choosing = false; filePicker.launch(jsonTypes) })
-                        DropdownMenuItem({ Text(syncWord("newFile")) }, { choosing = false; newFile.launch(syncWord("bundle")) })
+                        DropdownMenuItem({ Text(w("sync.chooseFolder")) }, { choosing = false; picker.launch(null) })
+                        DropdownMenuItem({ Text(w("sync.chooseFile")) }, { choosing = false; filePicker.launch(jsonTypes) })
+                        DropdownMenuItem({ Text(w("sync.newFile")) }, { choosing = false; newFile.launch(w("sync.bundle")) })
                     }
                 }
             },
@@ -178,7 +176,7 @@ fun SyncSection(model: ChartModel) {
             if (uri != null) fileStatus = runCatching {
                 val text = core("syncExport").optString("text")
                 ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", w("theFile")))
-                syncWord("exported")
+                w("sync.exported")
             }.getOrElse { it.message ?: it.toString() }
         }
         val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -189,22 +187,22 @@ fun SyncSection(model: ChartModel) {
             }.getOrElse { it.message ?: it.toString() }
         }
         ListItem(
-            headlineContent = { Text(syncWord("file")) },
+            headlineContent = { Text(w("sync.file")) },
             supportingContent = {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { exporter.launch(syncWord("fileName") + ".json") }) { Text(syncWord("export")) }
-                        OutlinedButton(onClick = { importer.launch(jsonTypes) }) { Text(syncWord("import")) }
+                        OutlinedButton(onClick = { exporter.launch(w("sync.fileName") + ".json") }) { Text(w("sync.export")) }
+                        OutlinedButton(onClick = { importer.launch(jsonTypes) }) { Text(w("sync.import")) }
                     }
                     if (fileStatus.isNotEmpty()) Text(fileStatus)
-                    Text(syncWord("fileFooter"), style = MaterialTheme.typography.bodySmall)
+                    Text(w("sync.fileFooter"), style = MaterialTheme.typography.bodySmall)
                 }
             },
         )
         ListItem(
-            headlineContent = { Text(syncWord("status")) },
+            headlineContent = { Text(w("sync.status")) },
             supportingContent = { Text(describeFolderSync(s)) },
-            trailingContent = { TextButton(onClick = { core("syncNow"); tick++ }, enabled = s.optBoolean("canSync")) { Text(syncWord("now")) } },
+            trailingContent = { TextButton(onClick = { core("syncNow"); tick++ }, enabled = s.optBoolean("canSync")) { Text(w("sync.now")) } },
         )
     }
 }

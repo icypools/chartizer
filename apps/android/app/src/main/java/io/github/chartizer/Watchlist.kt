@@ -173,7 +173,7 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                             )
                             // Rows move with Move Up / Move Down here, and the menu opens the chart.
                             else CoreMenuItems(
-                                remember(symbol, model.listView, model.flagView) { model.listMenu("row", "symbol" to symbol, "drag" to false, "open" to true) },
+                                remember(symbol, model.listView) { model.listMenu("row", "symbol" to symbol, "drag" to false, "open" to true) },
                                 startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null,
                                 close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to symbol) },
                             )
@@ -227,9 +227,8 @@ private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLo
     ListItem(
         leadingContent = {
             // A flagged symbol's marker at the row's left edge (Flags.kt).
-            val flag = model.flagColor(sym)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (flag != null) { FlagMarker(flag); Spacer(Modifier.width(5.dp)) }
+                if (!r.isNull("flag")) { FlagMarker(hexColor(r.optString("flag"))); Spacer(Modifier.width(5.dp)) }
                 TickerLogo(model, sym, 28.dp)
             }
         },

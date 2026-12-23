@@ -3,12 +3,8 @@ import SwiftUI
 // The Options window: the chain (calls | strike | puts) and the strategy builder with its payoff chart. Click a bid to
 // sell, an ask to buy. Its state and its rules are the core's (options_desk.rs).
 
-/// The window's words and its Strategies menu, which never change.
-enum OptionWords {
-    private static let table = FinPage(RustCore.answer("optionsWords", ["phone": Platform.isPhone]))
-    static func w(_ k: String) -> String { table.page("words").string(k) ?? k }
-    static var presets: [FinPage] { table.list("presets") }
-}
+/// The Strategies menu, which never changes.
+private let optionPresets = FinPage(RustCore.answer("optionsPresets")).list("presets")
 
 struct OptionsView: View {
     @Environment(\.colorScheme) private var scheme
@@ -32,7 +28,7 @@ struct OptionsView: View {
                 if sizeClass == .compact || g.size.width < 1000 {
                     VStack(spacing: 0) {
                         Picker("", selection: $page) {
-                            Text(OptionWords.w("chain")).tag(0)
+                            Text(W("options.chain")).tag(0)
                             Text(o.page.string("strategyTab") ?? "").tag(1)
                         }
                         .pickerStyle(.segmented).padding(.horizontal, 12).padding(.vertical, 6)
@@ -75,7 +71,7 @@ struct OptionsView: View {
             if o.page.bool("load") { ProgressView().controlSize(.small) }
             Spacer()
             Button { o.act("reload") } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.borderless).help(OptionWords.w("reload")).accessibilityLabel(OptionWords.w("reload"))
+                .buttonStyle(.borderless).help(W("options.reload")).accessibilityLabel(W("options.reload"))
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
@@ -159,8 +155,8 @@ private struct OptionChainView: View {
         }
     }
 
-    private func toggle(_ word: String, _ op: String, _ key: String) -> some View {
-        Toggle(OptionWords.w(word), isOn: Binding(get: { o.page.page("settings").bool(key) }, set: { o.act(op, ["on": $0]) }))
+    private func toggle(_ label: String, _ op: String) -> some View {
+        Toggle(label, isOn: Binding(get: { o.page.page("settings").bool(op) }, set: { o.act(op, ["on": $0]) }))
     }
 
     @ViewBuilder private var chainSwitches: some View {
@@ -168,28 +164,28 @@ private struct OptionChainView: View {
         Stepper(s.string("strikesText") ?? "", onIncrement: s.bool("canMore") ? { o.act("strikes", ["d": 1]) } : nil,
                 onDecrement: s.bool("canFewer") ? { o.act("strikes", ["d": -1]) } : nil)
             .font(.caption).fixedSize().disabled(s.bool("allStrikes")).opacity(s.bool("allStrikes") ? 0.5 : 1)
-        toggle("allStrikes", "allStrikes", "allStrikes").toggleStyle(.button).font(.caption).fixedSize().help(OptionWords.w("allStrikesHint"))
-        if Platform.isPhone { toggle("greeks", "greeks", "greeks").toggleStyle(.button).font(.caption).fixedSize() }
+        toggle(s.string("allStrikesText") ?? "", "allStrikes").toggleStyle(.button).font(.caption).fixedSize().help(W("options.allStrikesHint"))
+        if Platform.isPhone { toggle(W("options.greeks"), "greeks").toggleStyle(.button).font(.caption).fixedSize() }
         Button { showColumns.toggle() } label: {
             if Platform.isPhone { Image(systemName: "tablecells") }
-            else { Label(OptionWords.w("columns"), systemImage: "tablecells").labelStyle(.titleAndIcon).font(.caption) }
+            else { Label(W("options.columns"), systemImage: "tablecells").labelStyle(.titleAndIcon).font(.caption) }
         }
-        .buttonStyle(.borderless).help(OptionWords.w("columnsHint")).accessibilityLabel(OptionWords.w("columnsHint"))
+        .buttonStyle(.borderless).help(W("options.columnsHint")).accessibilityLabel(W("options.columnsHint"))
         .popover(isPresented: $showColumns, arrowEdge: .bottom) { columnsPicker }
     }
 
     private var columnsPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(OptionWords.w("columnsTitle")).font(.headline)
+            Text(W("options.columnsTitle")).font(.headline)
             ForEach(o.page.page("settings").list("columns"), id: \.key) { c in
                 Toggle(c.string("title") ?? "", isOn: Binding(get: { c.bool("on") }, set: { o.act("column", ["key": c.key, "on": $0]) }))
                     .checkboxStyle().disabled(!c.bool("enabled"))
             }
             Divider()
-            toggle("twoSided", "twoSided", "twoSided").checkboxStyle().help(OptionWords.w("twoSidedHint"))
-            Text(OptionWords.w("emptyColumns")).font(.caption).foregroundStyle(.secondary)
+            toggle(W("options.twoSided"), "twoSided").checkboxStyle().help(W("options.twoSidedHint"))
+            Text(W("options.emptyColumns")).font(.caption).foregroundStyle(.secondary)
             Divider()
-            Button(OptionWords.w("reset")) { o.act("resetChain") }
+            Button(W("resetToDefaults")) { o.act("resetChain") }
         }
         .padding(12)
     }
@@ -205,14 +201,14 @@ private struct OptionChainView: View {
         let accent = Color(hex: c.string("accent") ?? ""), tint = Color(hex: c.string("itmTint") ?? "")
         return ScrollView(.horizontal) { VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Text(OptionWords.w("calls")).font(.caption.weight(.semibold)).frame(width: side)
+                Text(W("options.calls")).font(.caption.weight(.semibold)).frame(width: side)
                 Text(c.string("expiryLabel") ?? "").font(.caption2).foregroundStyle(.secondary).frame(width: strikeW)
-                Text(OptionWords.w("puts")).font(.caption.weight(.semibold)).frame(width: side)
+                Text(W("options.puts")).font(.caption.weight(.semibold)).frame(width: side)
             }
             .padding(.top, 6)
             HStack(spacing: 0) {
                 ForEach(cols) { heading($0) }
-                Text(OptionWords.w("strike")).frame(width: strikeW)
+                Text(W("options.strike")).frame(width: strikeW)
                 ForEach(cols.reversed()) { heading($0) }
             }
             .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.vertical, 4)
@@ -306,7 +302,7 @@ private struct StrategyBuilderView: View {
                     Text(s.string("title") ?? "").font(.headline)
                     Spacer()
                     Menu {
-                        ForEach(OptionWords.presets, id: \.group) { g in
+                        ForEach(optionPresets, id: \.group) { g in
                             Section(g.group) {
                                 ForEach(g.list("presets"), id: \.name) { p in
                                     Button { o.act("preset", ["name": p.name]) } label: {
@@ -315,52 +311,52 @@ private struct StrategyBuilderView: View {
                                 }
                             }
                         }
-                    } label: { Label(OptionWords.w("strategies"), systemImage: "square.stack.3d.up") }
-                    .fixedSize().help(OptionWords.w("strategiesHint"))
-                    Menu(OptionWords.w("saved")) {
+                    } label: { Label(W("options.strategies"), systemImage: "square.stack.3d.up") }
+                    .fixedSize().help(W("options.strategiesHint"))
+                    Menu(W("options.saved")) {
                         let saved = o.page.list("saved")
-                        if saved.isEmpty { Text(OptionWords.w("noSaved")) }
+                        if saved.isEmpty { Text(W("options.noSaved")) }
                         ForEach(saved, id: \.id) { st in
                             Menu(st.string("label") ?? "") {
-                                Button(OptionWords.w("load")) { o.act("load", ["id": st.id]) }
-                                Button(OptionWords.w("delete"), role: .destructive) { o.act("delete", ["id": st.id]) }
+                                Button(W("options.load")) { o.act("load", ["id": st.id]) }
+                                Button(W("delete"), role: .destructive) { o.act("delete", ["id": st.id]) }
                             }
                         }
                     }
-                    .fixedSize().help(OptionWords.w("savedHint"))
+                    .fixedSize().help(W("options.savedHint"))
                 }
                 table(legs)
                 HStack {
-                    Menu(OptionWords.w("addLeg")) {
+                    Menu(W("options.addLeg")) {
                         ForEach(Array(s.rows("addLeg").enumerated()), id: \.offset) { _, i in
                             Button(i.count > 1 ? i[1] as? String ?? "" : "") { o.act("add", ["id": i[0]]) }
                         }
                     }
-                    .fixedSize().help(OptionWords.w("addLegHint"))
+                    .fixedSize().help(W("options.addLegHint"))
                     Spacer()
                     if !legs.isEmpty {
-                        Button(OptionWords.w("save")) { saveName = s.name; failed = nil; saving = true }.glassProminentButton()
-                        Button(OptionWords.w("clear")) { o.act("clear") }.glassButton()
+                        Button(W("options.save")) { saveName = s.name; failed = nil; saving = true }.glassProminentButton()
+                        Button(W("options.clear")) { o.act("clear") }.glassButton()
                     }
                 }
                 if let failed { Text(failed).font(.callout).foregroundStyle(.red) }
-                if o.page.bool("empty") {
-                    Text(OptionWords.w("empty"))
+                if let empty = o.page.string("empty") {
+                    Text(empty)
                         .font(.callout).foregroundStyle(.secondary).padding(.vertical, 30).frame(maxWidth: .infinity)
                 } else if o.payoff != nil {
                     PayoffChart(o: o).frame(height: 250)
-                    if o.payoff?.bool("zoomed") == true { Text(OptionWords.w("zoomedHint")).font(.caption).foregroundStyle(.secondary) }
+                    if let hint = o.payoff?.string("zoomed") { Text(hint).font(.caption).foregroundStyle(.secondary) }
                     controls
                     stats
                 }
             }
             .padding(12)
         }
-        .alert(OptionWords.w("saveTitle"), isPresented: $saving) {
-            TextField(OptionWords.w("saveName"), text: $saveName)
-            Button(OptionWords.w("saveOk")) { o.act("save", ["name": saveName]); failed = o.page.string("failed") }
-            Button(OptionWords.w("cancel"), role: .cancel) {}
-        } message: { Text(OptionWords.w("saveNote")) }
+        .alert(W("options.saveTitle"), isPresented: $saving) {
+            TextField(W("name"), text: $saveName)
+            Button(W("save")) { o.act("save", ["name": saveName]); failed = o.page.string("failed") }
+            Button(W("cancel"), role: .cancel) {}
+        } message: { Text(W("options.saveNote")) }
     }
 
     /// The core's market view as an SF Symbol.
@@ -386,10 +382,10 @@ private struct StrategyBuilderView: View {
         let c = cols
         return VStack(spacing: 4) {
             HStack(spacing: c.gap) {
-                Text(OptionWords.w("qty")).frame(width: c.qty, alignment: .leading)
-                Text(OptionWords.w("type")).frame(width: c.type, alignment: .leading)
-                ForEach([("strike", c.strike), ("expiry", c.expiry), ("price", c.price), ("iv", c.iv)], id: \.0) { k, w in
-                    Text(OptionWords.w(k)).frame(width: w, alignment: .trailing)
+                Text(W("options.qty")).frame(width: c.qty, alignment: .leading)
+                Text(W("type")).frame(width: c.type, alignment: .leading)
+                ForEach([("options.strike", c.strike), ("options.expiry", c.expiry), ("options.price", c.price), ("options.iv", c.iv)], id: \.0) { k, w in
+                    Text(W(k)).frame(width: w, alignment: .trailing)
                 }
                 Spacer(minLength: 0)
             }
@@ -397,10 +393,10 @@ private struct StrategyBuilderView: View {
             ForEach(Array(legs.enumerated()), id: \.offset) { i, l in
                 HStack(spacing: c.gap) {
                     HStack(spacing: 2) {
-                        Button { o.act("bump", ["i": i, "d": -1]) } label: { Image(systemName: "minus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("fewer"))
+                        Button { o.act("bump", ["i": i, "d": -1]) } label: { Image(systemName: "minus") }.buttonStyle(.borderless).accessibilityLabel(W("options.fewer"))
                         Text(l.string("quantityText") ?? "").monospacedDigit().lineLimit(1).fixedSize().frame(minWidth: 30)
                             .foregroundStyle(Color(hex: l.string("quantityColor") ?? ""))
-                        Button { o.act("bump", ["i": i, "d": 1]) } label: { Image(systemName: "plus") }.buttonStyle(.borderless).accessibilityLabel(OptionWords.w("more"))
+                        Button { o.act("bump", ["i": i, "d": 1]) } label: { Image(systemName: "plus") }.buttonStyle(.borderless).accessibilityLabel(W("options.more"))
                     }
                     .padding(.horizontal, 4).padding(.vertical, 1)
                     // Plain glass like the app's other controls (the quantity's color says long or short); wide enough
@@ -408,14 +404,14 @@ private struct StrategyBuilderView: View {
                     .glassCapsule(interactive: true)
                     .frame(minWidth: c.qty, alignment: .leading)
                     Text(l.string("kindName") ?? "").lineLimit(1).minimumScaleFactor(0.8).frame(width: c.type, alignment: .leading)
-                    choice(l, i, "strikeText", "strikes", op: "strike", hint: "strikeHint").frame(width: c.strike, alignment: .trailing)
-                    choice(l, i, "expiryLabel", "expiries", op: "expiryOf", hint: "expiryHint").frame(width: c.expiry, alignment: .trailing)
+                    choice(l, i, "strikeText", "strikes", op: "strike", hint: "options.strikeHint").frame(width: c.strike, alignment: .trailing)
+                    choice(l, i, "expiryLabel", "expiries", op: "expiryOf", hint: "options.expiryHint").frame(width: c.expiry, alignment: .trailing)
                     typed(l, i, "price").frame(width: c.price)
                     if l.bool("option") { typed(l, i, "iv").frame(width: c.iv) } else { Text("").frame(width: c.iv) }
                     Spacer(minLength: 0)
                     Button { o.act("remove", ["i": i]) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .tip(OptionWords.w("removeLeg")).accessibilityLabel(OptionWords.w("removeLeg"))
+                        .tip(W("options.removeLeg")).accessibilityLabel(W("options.removeLeg"))
                 }
                 .font(.system(size: 12).monospacedDigit())
             }
@@ -426,7 +422,7 @@ private struct StrategyBuilderView: View {
     /// A leg's price or volatility to type in; the core reads the text.
     private func typed(_ l: FinPage, _ i: Int, _ op: String) -> some View {
         CommitField(text: l.string(op + "Text") ?? "") { o.act(op, ["i": i, "v": $0]) }
-            .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).accessibilityLabel(OptionWords.w(op))
+            .multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder).accessibilityLabel(W(op == "iv" ? "options.iv" : "options.price"))
             #if os(iOS)
             .keyboardType(.decimalPad)
             #endif
@@ -438,7 +434,7 @@ private struct StrategyBuilderView: View {
             Menu(l.string(text) ?? "") {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, k in Button(k.last as? String ?? "") { o.act(op, ["i": i, "v": k[0]]) } }
             }
-            .borderlessMenu().fixedSize().disabled(items.isEmpty).help(OptionWords.w(hint))
+            .borderlessMenu().fixedSize().disabled(items.isEmpty).help(W(hint))
         } else { Text("") }
     }
 
@@ -447,12 +443,12 @@ private struct StrategyBuilderView: View {
         let days = p.double("maxDays") ?? 1
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(OptionWords.w("date")).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .leading)
+                Text(W("options.date")).foregroundStyle(.secondary).frame(minWidth: 64, alignment: .leading)
                 Slider(value: Binding(get: { min(p.double("days") ?? 0, days) }, set: { o.act("days", ["v": $0]) }), in: 0...days)
                 Text(p.string("dateLabel") ?? "").monospacedDigit().lineLimit(1).frame(width: 70, alignment: .trailing)
             }
             HStack {
-                Text(OptionWords.w("ivChange")).foregroundStyle(.secondary).lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
+                Text(W("options.ivChange")).foregroundStyle(.secondary).lineLimit(1).fixedSize().frame(minWidth: 64, alignment: .leading)
                 Slider(value: Binding(get: { p.double("ivPercent") ?? 0 }, set: { o.act("ivShift", ["v": $0]) }), in: -(p.double("ivRange") ?? 1)...(p.double("ivRange") ?? 1))
                 Text(p.string("ivShiftText") ?? "").monospacedDigit().frame(width: 70, alignment: .trailing)
             }
@@ -570,7 +566,7 @@ private struct StrategyDivider: View {
                         }
                         .onEnded { _ in start = nil; onEnd() })
             }
-            .help(OptionWords.w("resizeHint"))
+            .help(W("options.resizeHint"))
     }
 }
 #endif

@@ -13,10 +13,6 @@ namespace Chartizer;
 /// and Statements (the income statement). The core fetches the data and draws the charts (cz_call finView).</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The window's words, the core's (fin_view.rs `words`).</summary>
-    private static readonly Lazy<JsonObject> finWords = new(() => Call(new { fn = "finWords" }) as JsonObject ?? new());
-    private static string Fw(string key) => (string?)finWords.Value[key] ?? key;
-
     private static readonly Lazy<JsonNode?> moveColors = new(() => Call(new { fn = "moveColors" }));
     /// <summary>A move's green or red, the core's (format.rs `move_colors`).</summary>
     private static Brush MoveBrush(int dir) => dir >= 0 ? upBrush ??= Of("up") : downBrush ??= Of("down");
@@ -36,19 +32,19 @@ public sealed partial class MainWindow
         async Task<JsonObject?> View(JsonObject o) => await Ci.Run(() => Call(o)) is JsonObject v && !On(v, "loading") ? v : null;
 
         // The tabs, and the one asked for, else the one last used.
-        var words = Call(new { fn = "finWords", tab = startTab, symbol })!;
+        var answer = Call(new { fn = "finTabs", tab = startTab, symbol })!;
         var height = Math.Min(640, Root.ActualHeight - 200);
         var host = new Grid { Width = Math.Min(860, Root.ActualWidth - 120), Height = height };
         host.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40 });
         ContentDialog? dlgRef = null;
-        var titleBar = SwitcherTitle(symbol, (string?)words["windowTitle"] ?? "", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
+        var titleBar = SwitcherTitle(symbol, (string?)answer["windowTitle"] ?? "", out var titleText, s => SwitchPanel(dlgRef!, s, x => OpenFinancials(startTab, startAnnual, x)));
         var dlg = new ContentDialog { Title = titleBar, Content = host, CloseButtonText = W("close"), XamlRoot = Root.XamlRoot };
         dlgRef = dlg;
         dlg.Resources["ContentDialogMaxWidth"] = 940.0;
         dlg.Resources["ContentDialogMaxHeight"] = 820.0;
 
-        var tabNames = words["tabs"]!.AsArray().Select(t => ((string)t![0]!, (string)t![1]!)).ToArray();
-        var tabIndex = Math.Max(0, Array.FindIndex(tabNames, t => t.Item1 == (string?)words["tab"]));
+        var tabNames = answer["tabs"]!.AsArray().Select(t => ((string)t![0]!, (string)t![1]!)).ToArray();
+        var tabIndex = Math.Max(0, Array.FindIndex(tabNames, t => t.Item1 == (string?)answer["tab"]));
         Follow(host, "financials", Read);
         Read();
         void Themed(FrameworkElement s, object e) { dark = IsDark; Read(); }
@@ -91,7 +87,7 @@ public sealed partial class MainWindow
                         stack.Children.Add(MetricCard("revenue", startAnnual, Base, View));
                         break;
                 }
-                if (words["tabs"]!.AsArray().Any(t => (string?)t![0] == tab && (string?)t[2] == "source"))
+                if (answer["tabs"]!.AsArray().Any(t => (string?)t![0] == tab && (string?)t[2] == "source"))
                     stack.Children.Add(new TextBlock { Text = (string?)data["source"] ?? "", Foreground = Secondary, FontSize = 12, TextWrapping = TextWrapping.Wrap });
                 return new ScrollViewer { Content = stack };
             }
@@ -99,7 +95,7 @@ public sealed partial class MainWindow
             {
                 var i = tabs.SelectedItem is SelectorBarItem it ? tabs.Items.IndexOf(it) : 1;
                 tabIndex = Math.Max(0, i);
-                Call(new { fn = "finWords", tab = tabNames[tabIndex].Item1 });
+                Call(new { fn = "finTabs", tab = tabNames[tabIndex].Item1 });
                 content.Content = Page(tabNames[tabIndex].Item1);
             };
             var bar = new Grid();
@@ -109,7 +105,7 @@ public sealed partial class MainWindow
             if (On(data, "refreshing"))
             {
                 var ring = new ProgressRing { IsActive = true, Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center };
-                ToolTipService.SetToolTip(ring, Fw("refreshing"));
+                ToolTipService.SetToolTip(ring, W("fin.refreshing"));
                 Grid.SetColumn(ring, 1);
                 bar.Children.Add(ring);
             }
@@ -240,7 +236,7 @@ public sealed partial class MainWindow
     private static SelectorBar PeriodBar(bool annual, Func<bool, Task> changed)
     {
         var bar = new SelectorBar();
-        foreach (var k in new[] { "quarterly", "annual" }) bar.Items.Add(new SelectorBarItem { Text = Fw(k) });
+        foreach (var k in new[] { "fin.quarterly", "fin.annual" }) bar.Items.Add(new SelectorBarItem { Text = W(k) });
         bar.SelectedItem = bar.Items[annual ? 1 : 0];
         bar.SelectionChanged += async (_, _) => await changed(bar.SelectedItem == bar.Items[1]);
         return bar;
@@ -300,10 +296,10 @@ public sealed partial class MainWindow
         Put(basisBar, 1);
         var earlier = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, Padding = new Thickness(8, 6, 8, 6) };
         var later = new Button { Content = new FontIcon { Glyph = "", FontSize = 12 }, Padding = new Thickness(8, 6, 8, 6) };
-        ToolTipService.SetToolTip(earlier, Fw("earlier"));
-        ToolTipService.SetToolTip(later, Fw("later"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(earlier, Fw("earlier"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(later, Fw("later"));
+        ToolTipService.SetToolTip(earlier, W("fin.earlier"));
+        ToolTipService.SetToolTip(later, W("fin.later"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(earlier, W("fin.earlier"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(later, W("fin.later"));
         Put(earlier, 3);
         Put(later, 4);
         var legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
@@ -368,8 +364,8 @@ public sealed partial class MainWindow
             titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = w });
         void Put(FrameworkElement e, int col) { Grid.SetColumn(e, col); e.VerticalAlignment = VerticalAlignment.Center; titleRow.Children.Add(e); }
         var metric = new SelectorBar();
-        var epsItem = new SelectorBarItem { Text = Fw("eps") };
-        var revItem = new SelectorBarItem { Text = Fw("revenue") };
+        var epsItem = new SelectorBarItem { Text = W("fin.eps") };
+        var revItem = new SelectorBarItem { Text = W("fin.revenue") };
         metric.Items.Add(epsItem);
         metric.Items.Add(revItem);
         metric.SelectedItem = epsItem;
@@ -443,8 +439,8 @@ public sealed partial class MainWindow
             for (int c = 0; c < 3; c++) recent.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             void Cell(UIElement e, int r, int c) { Grid.SetRow((FrameworkElement)e, r); Grid.SetColumn((FrameworkElement)e, c); recent.Children.Add(e); }
             recent.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Cell(new TextBlock { Text = Fw("exDate"), Foreground = Secondary }, 0, 0);
-            Cell(new TextBlock { Text = Fw("amount"), Foreground = Secondary }, 0, 1);
+            Cell(new TextBlock { Text = W("fin.exDate"), Foreground = Secondary }, 0, 0);
+            Cell(new TextBlock { Text = W("fin.amount"), Foreground = Secondary }, 0, 1);
             var rows = v["recent"]!.AsArray();
             for (int r = 0; r < rows.Count; r++)
             {
@@ -456,10 +452,10 @@ public sealed partial class MainWindow
                     {
                         CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), VerticalAlignment = VerticalAlignment.Center,
                         Background = new SolidColorBrush(((SolidColorBrush)Of("mark")).Color) { Opacity = 0.15 },
-                        Child = new TextBlock { Text = Fw("special"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Of("mark") },
+                        Child = new TextBlock { Text = W("fin.special"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Of("mark") },
                     }, r + 1, 2);
             }
-            stack.Children.Add(Card(CardTitle(Fw("recent")), recent));
+            stack.Children.Add(Card(CardTitle(W("fin.recent")), recent));
         }
         _ = Fill();
         return stack;

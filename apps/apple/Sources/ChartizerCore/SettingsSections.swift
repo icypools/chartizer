@@ -52,9 +52,9 @@ struct SettingsSectionContent: View {
     @ViewBuilder private var dataSections: some View {
         DataSourcesSettings()
         Section {
-            Text(CoreSettings.data("free")).font(.callout).foregroundStyle(.secondary)
+            Text(W("data.free")).font(.callout).foregroundStyle(.secondary)
         } header: {
-            Text(CoreSettings.data("freeTitle"))
+            Text(W("data.freeTitle"))
         }
         FREDKeySettings()
         CacheSettings()
@@ -70,19 +70,19 @@ struct SettingsSectionContent: View {
             Section {
                 SyncSettingsSection()
             } footer: {
-                Text(CoreSettings.sync("footer"))
+                Text(W("sync.footer"))
             }
         case .ai:
             #if os(macOS)
             Section {
-                Toggle(CoreSettings.ai("on"), isOn: $aiControl)
+                Toggle(W("ai.on"), isOn: $aiControl)
                     .onChange(of: aiControl) { _, v in
                         guard v != ControlServer.shared.isRunning else { return }
                         Core.shared.setPrefs(["aiControl": v]); ControlServer.shared.setEnabled(v)
                     }
                     .onAppear { aiControl = ControlServer.shared.isRunning }
             } footer: {
-                Text(CoreSettings.ai("footer"))
+                Text(W("ai.footer"))
             }
             #else
             EmptyView()
@@ -94,11 +94,6 @@ struct SettingsSectionContent: View {
 /// Settings' text from the core (settings_ui.rs): the sections, the General / Appearance / Chart rows, the reset question.
 enum CoreSettings {
     static var ui: [String: Any] { RustCore.answer("settingsUi", ["platform": Platform.name]) }
-    /// The words of the Data Sources, Sync and AI Control pages, which don't change while the app runs.
-    private static let words = ui.filter { ["data", "sync", "ai"].contains($0.key) }
-    static func data(_ key: String) -> String { words.object("data").text(key) }
-    static func sync(_ key: String) -> String { words.object("sync").text(key) }
-    static func ai(_ key: String) -> String { words.object("ai").text(key) }
     static var reset: [String: Any] { ui.object("reset") }
 }
 

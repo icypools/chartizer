@@ -40,11 +40,11 @@ fn metric_cards_from_demo() {
 }
 
 #[test]
-fn words_and_tabs() {
-    let w = fin_view::words(true, Some("Dividends"));
+fn the_tabs() {
+    let w = fin_view::tabs(true, Some("Dividends"));
     assert_eq!(w["tab"], "dividends");
     assert_eq!(w["tabs"][1], serde_json::json!(["earnings", "EPS", "source"]));
-    assert_eq!(fin_view::words(false, None)["tab"], "earnings");
+    assert_eq!(fin_view::tabs(false, None)["tab"], "earnings");
     assert_eq!(fin_view::tab_id(Some("nonsense")), "earnings");
     assert_eq!(fin_view::none_for("AAPL"), "No financials available for AAPL");
 }

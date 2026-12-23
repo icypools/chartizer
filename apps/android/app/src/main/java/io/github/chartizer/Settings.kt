@@ -244,7 +244,6 @@ private fun Choice(label: String, value: String, options: List<String>, modifier
 @Composable
 private fun AveragesPage(model: ChartModel) {
     val pg = remember(model.version) { model.ask("averagesPage") ?: JSONObject() }
-    val words = pg.optJSONObject("words") ?: JSONObject()
     val ranges = pg.optJSONObject("ranges") ?: JSONObject()
     fun range(k: String) = (ranges.optJSONArray(k) ?: JSONArray()).let { it.optDouble(0)..it.optDouble(1) }
     val d = pg.optJSONObject("defaults") ?: JSONObject()
@@ -270,15 +269,15 @@ private fun AveragesPage(model: ChartModel) {
                             Switch(checked = ma.optBoolean("shown"), onCheckedChange = { set("shown", it) })
                             ColorChoice(ma.optString("color"), ma.optString("title")) { set("color", it) }
                             Text(ma.optString("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { model.edit("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, words.optString("remove")) }
+                            IconButton(onClick = { model.edit("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, w("remove")) }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OptionChoice(words.optString("type"), pg.optJSONArray("kinds"), ma.opt("kind"), Modifier.width(200.dp)) { set("kind", it) }
-                            NumberField(words.optString("length"), ma.optDouble("length"), true, range("length"), Modifier.width(96.dp)) { set("length", it) }
-                            OptionChoice(words.optString("source"), pg.optJSONArray("sources"), ma.opt("source"), Modifier.width(160.dp)) { set("source", it) }
-                            NumberField(words.optString("offset"), ma.optDouble("offset"), true, range("offset"), Modifier.width(96.dp)) { set("offset", it) }
-                            NumberField(words.optString("width"), ma.optDouble("width"), false, range("width"), Modifier.width(88.dp)) { set("width", it) }
-                            FilterChip(selected = ma.optBoolean("dashed"), onClick = { set("dashed", !ma.optBoolean("dashed")) }, label = { Text(words.optString("dashed")) })
+                            OptionChoice(w("type"), pg.optJSONArray("kinds"), ma.opt("kind"), Modifier.width(200.dp)) { set("kind", it) }
+                            NumberField(w("averages.length"), ma.optDouble("length"), true, range("length"), Modifier.width(96.dp)) { set("length", it) }
+                            OptionChoice(w("averages.source"), pg.optJSONArray("sources"), ma.opt("source"), Modifier.width(160.dp)) { set("source", it) }
+                            NumberField(w("averages.offset"), ma.optDouble("offset"), true, range("offset"), Modifier.width(96.dp)) { set("offset", it) }
+                            NumberField(w("width"), ma.optDouble("width"), false, range("width"), Modifier.width(88.dp)) { set("width", it) }
+                            FilterChip(selected = ma.optBoolean("dashed"), onClick = { set("dashed", !ma.optBoolean("dashed")) }, label = { Text(w("dashed")) })
                         }
                     }
                 }

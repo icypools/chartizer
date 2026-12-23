@@ -202,7 +202,6 @@ fn screener_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
             }
             json!({})
         }
-        "screenerWords" => json!({"words": chartizer_core::screener::ui_words()}),
         _ => json!({"error": format!("unknown fn {f}")}),
     }
 }
@@ -277,7 +276,7 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
             json!({"files": n, "bytes": b})
         }
         // The Options window (options_call.rs); optionsLoad blocks (network).
-        "optionsDo" | "optionsLoad" | "optionsWords" | "optionsState" => options_call::dispatch(v["fn"].as_str().unwrap_or(""), v).unwrap_or_default(),
+        "optionsDo" | "optionsLoad" | "optionsPresets" | "optionsState" => options_call::dispatch(v["fn"].as_str().unwrap_or(""), v).unwrap_or_default(),
         // Settings sync through a picked folder: see `sync_call`.
         f if f.starts_with("sync") => sync_call::call(v),
         // Settings > Data sources (broker market data; secrets stay in the system's secure store): see `broker_call`.
@@ -322,8 +321,8 @@ fn answer(v: &serde_json::Value) -> serde_json::Value {
         f @ ("portfolioDo" | "portfolioRun") => portfolio_desk_call(f, v),
         // The Screener window (screener_desk.rs), one desk per app window ("desk"): `{"fn":"screenerDo","desk","op",…,"have"?}`
         // makes a step and answers the whole view; "load" in it asks for `{"fn":"screenerRun","desk"}` in the background
-        // (it blocks on the network), then `screenerDo` without an op. `{"fn":"screenerWords"}` → `{"words"}`.
-        "screenerDo" | "screenerRun" | "screenerWords" => screener_call(v["fn"].as_str().unwrap_or(""), v),
+        // (it blocks on the network), then `screenerDo` without an op.
+        "screenerDo" | "screenerRun" => screener_call(v["fn"].as_str().unwrap_or(""), v),
         // Damaged files kept aside in the app's folder: Settings' line ("1 damaged file kept aside"), what to "ask" first, and
         // its Remove (after the person confirms). Not in AI control: removing them is destructive, like clearing the cache.
         f @ ("userFilesAside" | "userFilesAsideRemove") => {
@@ -379,11 +378,10 @@ pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
     let file = ui::lists_of(v);
     let q = v["q"].as_str().unwrap_or("");
     let known = || -> Vec<String> { file.watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !watchlist::is_header(s)).cloned().collect() };
-    const FOLDED: &str = "watchlist.collapsed";
-    let folded = || chartizer_core::texts(&chartizer_core::prefs::values(v["prefs"].as_str().unwrap_or(""), &[FOLDED])[FOLDED]);
+    let prefs = v["prefs"].as_str().unwrap_or("");
     match f {
-        "listView" => ui::view(&file, &folded(), v["platform"].as_str().unwrap_or("")),
-        "listStep" => serde_json::json!({"symbol": ui::step(&file, &folded(), v["symbol"].as_str().unwrap_or(""), v["back"] == true)}),
+        "listView" => ui::view(&file, prefs, v["platform"].as_str().unwrap_or("")),
+        "listStep" => serde_json::json!({"symbol": ui::step(&file, prefs, v["symbol"].as_str().unwrap_or(""), v["back"] == true)}),
         "listMenu" => ui::menu(&file, v),
         "listRun" => ui::run(&file, v),
         _ => serde_json::json!({"symbol": ui::search_choice(q, v["picked"].as_str(), || chartizer_data::search(q, &known(), false).first().map(|h| h.symbol.clone()))}),
@@ -565,7 +563,6 @@ pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
             "file": c.to_json(),
             "themes": c.themes.iter().map(|t| t.to_view()).collect::<Vec<_>>(),
             "colorKeys": theme::color_keys_json(),
-            "words": theme::ui_words(),
         });
         if let Some(t) = picked {
             o["theme"] = t.to_view();
@@ -591,7 +588,7 @@ pub(crate) fn themes_call(v: &serde_json::Value) -> serde_json::Value {
         }
         "themePreview" => theme_preview(theme::lookup(id), v),
         "themeCreate" => {
-            let t = theme::edit_custom(|c| c.create(v["name"].as_str().or(theme::ui_words()["defaultName"].as_str()).unwrap_or_default(), v["from"].as_str().unwrap_or("paper")));
+            let t = theme::edit_custom(|c| c.create(v["name"].as_str().or(Some(chartizer_core::words::w("themes.defaultName"))).unwrap_or_default(), v["from"].as_str().unwrap_or("paper")));
             made(t)
         }
         "themeDemo" => {
@@ -714,6 +711,6 @@ mod tests {
         let v = call(serde_json::json!({"fn": "optionsDo", "desk": "test", "op": "days", "v": 5.2, "have": v["table"]}));
         assert!(v["chain"].is_null() && v["payoff"]["ops"].as_str().unwrap().starts_with('['));
         assert_eq!(v["payoff"]["days"], 5.0);
-        assert!(call(serde_json::json!({"fn": "optionsWords"}))["presets"].is_array());
+        assert!(call(serde_json::json!({"fn": "optionsPresets"}))["presets"].is_array());
     }
 }

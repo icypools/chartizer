@@ -786,52 +786,6 @@ pub fn view(prefs_text: &str, watchlists: &[String]) -> Value {
 /// The bars the technical filters are worked out on (the "Technicals On" choices).
 const BAR_TIMEFRAMES: [(&str, &str); 5] = [("1h", "Hourly"), ("1d", "Daily"), ("1w", "Weekly"), ("1q", "Quarterly"), ("1y", "Yearly")];
 
-/// The screener window's words on every platform (Title Case for labels, sentence case for messages); `{name}`, `{n}`
-/// and `{m}` are filled in by the shell.
-const WORDS: &[(&str, &str)] = &[
-    ("builtIn", "Built In"), ("myScreens", "My Screens"),
-    ("screens", "Screens"), ("universe", "Universe"),
-    ("technicalsOn", "Technicals On"),
-    ("technicalsHelp", "The bars the moving-average, RSI, ADR and ATR filters use: on Weekly, the 50-day average is the 50-week one"),
-    ("sortBy", "Sort By"), ("order", "Order"), ("highest", "Highest First"), ("lowest", "Lowest First"), ("filters", "Filters"),
-    ("addFilter", "Add Filter"), ("addFilterHelp", "Filter on another field"), ("removeFilter", "Remove this filter"),
-    ("choose", "Choose…"), ("min", "Min"), ("max", "Max"), ("to", "to"), ("run", "Run Screen"), ("runShort", "Run"),
-    ("running", "Running…"), ("screening", "Screening…"), ("saveAs", "Save As…"),
-    ("saveHelp", "Saves the filters, and the name when you changed it"),
-    ("saveAsHelp", "Saves this as one of your screens under its name"), ("rename", "Rename…"), ("duplicate", "Duplicate…"),
-    ("renameTitle", "Rename Screen"),
-    ("saveTitle", "Save Screen As"), ("screenName", "Screen Name"), ("copyName", "{name} Copy"),
-    ("resetTitle", "Reset to Defaults?"),
-    ("resetBody", "Every saved screen is deleted; the built-in ones stay."), ("resetButton", "Delete Them"),
-    ("empty", "Nothing matches"),
-    ("emptyBody", "Loosen a filter and run it again."), ("idle", "Pick a screen, or set filters and run it."),
-    ("listName", "Screen"),
-    ("addToHelp", "Put these matches in a watchlist"), ("addTo", "Add To"),
-    ("newWatchlist", "New Watchlist “{name}”"),
-    ("compare", "Compare with Current Chart"),
-    ("allThere", "All of them are in {name} already"), ("added", "Added {n} to {name}"),
-    ("match", "1 match"), ("matches", "{n} matches"), ("matchesOf", "{n} of {m} matches"), ("saveNew", "Save as New"),
-    ("noFilters", "No filters: every symbol of the universe matches. Add one below."),
-    ("resetHelp", "Forgets your saved screens; the built-in ones stay"), ("back", "Back"), ("edit", "Edit Filters"),
-    ("universeHelp", "What to screen: US stocks, US ETFs, an index or sector basket, or one of your watchlists"),
-    ("minHelp", "Minimum (leave empty for none)"), ("maxHelp", "Maximum (leave empty for none)"),
-    ("sortHelp", "{name}: click to sort"), ("chartHelp", "Chart {name}"), ("addOneHelp", "Add {name} to the current watchlist"),
-];
-/// The ones that are the shared words (words.rs): this table's key, then theirs.
-const SHARED: &[(&str, &str)] = &[
-    ("cancel", "cancel"), ("save", "save"), ("deleteButton", "delete"), ("delete", "deleteMore"), ("close", "close"), ("name", "name"), ("more", "more"), ("reset", "resetToDefaultsMore"), ("symbol", "symbol"), ("addToWatchlist", "addToWatchlist"), ("screener", "screener"), ("newScreen", "newScreen"), ("openChart", "openChart"), ("new", "newDraft"), ("edited", "edited"), ("revert", "revert"), ("deleteTitle", "deleteNamed"),
-];
-
-/// One of the screener's words; the key itself when there is none.
-pub fn word(key: &str) -> &str {
-    WORDS.iter().find(|w| w.0 == key).map(|w| w.1).or_else(|| SHARED.iter().find(|w| w.0 == key).map(|w| crate::words::w(w.1))).unwrap_or(key)
-}
-
-/// The screener's words, by key (`WORDS`).
-pub fn ui_words() -> Value {
-    Value::Object(crate::words::with_shared(WORDS, SHARED))
-}
-
 /// One edit on a prefs.json text; the new text (the key is removed when no screen is left).
 /// `{"op":"save","screen":{…}}` (a saved screen's id, else its name, replaces that one; otherwise it is added),
 /// `{"op":"delete","id"|"name"}`, `{"op":"rename","id"|"name","to"}`, `{"op":"reset"}` (forgets every saved screen).

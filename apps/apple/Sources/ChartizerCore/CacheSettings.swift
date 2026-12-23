@@ -12,29 +12,29 @@ struct CacheSettings: View {
         Section {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(CoreSettings.data("cached"))
+                    Text(W("data.cached"))
                     Text(text).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(CoreSettings.data("clearCache"), role: .destructive) {
+                Button(W("data.clearCache"), role: .destructive) {
                     Task { await RustCore.later("cacheClear"); await look() }
                 }
-                .help(CoreSettings.data("clearCacheTip"))
+                .help(W("data.clearCacheTip"))
             }
             // Damaged files kept aside (userfile.rs): shown while any is left; "Clear Cache" doesn't touch them.
             if !aside.text("text").isEmpty {
                 HStack {
                     Text(aside.text("text")).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button(CoreSettings.data("asideRemove"), role: .destructive) { question = Question(aside["ask"]) { aside = RustCore.answer("userFilesAsideRemove") } }
-                        .help(CoreSettings.data("asideTip"))
+                    Button(W("data.asideRemove"), role: .destructive) { question = Question(aside["ask"]) { aside = RustCore.answer("userFilesAsideRemove") } }
+                        .help(W("data.asideTip"))
                 }
                 .question($question)
             }
         } header: {
-            Text(CoreSettings.data("cache"))
+            Text(W("data.cache"))
         } footer: {
-            Text(CoreSettings.data("cacheFooter"))
+            Text(W("data.cacheFooter"))
         }
         .task { aside = RustCore.answer("userFilesAside"); await look() }
     }

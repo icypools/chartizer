@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flags likely logic in the apps' own code: it belongs in the Rust core (CLAUDE.md, "All logic goes in the core").
+"""Flags what likely isn't UI in the apps' own code: it belongs in the Rust core (CLAUDE.md, "Everything that isn't UI goes in the core").
 
   scripts/check-app-logic.py           what is new, and exceptions nothing matches any more; exit 1 if any
   scripts/check-app-logic.py --list    every sign found, exceptions included
@@ -16,11 +16,13 @@ It looks for signs, line by line, comments left out; it can't tell what code mea
   list     three names or more written out in the app (menu items, timeframes, symbols)
   rule     a decision on what a symbol, a study or a timeframe is
   default  a number, a word or "on" used when the core or a file gives none (0, 1 and "" are no values)
+  file     a file or the system's settings read or written
+  keep     data that stays in the app: a list, a table or an answer of the core in a static or a field that outlives a view
 A line that is right where it is goes in scripts/app-logic-allowed.txt, under the reason why:
   # why these may stay
   <sign> <file under apps/> <part of the line>       one line; "x3" before the part: exactly three
   <sign> <file under apps/> *                        the whole file, when that is the file's job
-What no pattern sees (state kept in an app, an unusual calculation) is the reviewer's: the commit's "Logic:" line.
+What no pattern sees (an unusual calculation, a single value kept) is the reviewer's: the commit's "Logic:" line.
 """
 import re, sys
 from pathlib import Path
@@ -41,8 +43,18 @@ SIGNS = {
     "order": r'\.sorted\b|\.sort\w*\s*[({]|\.sort\(\)|\bOrderBy\w*\(|\.ThenBy|sortedBy|sortedWith|compareBy|\.(?:max|min)(?:By|_by|By\w+|_by_key)\s*[({]|\.(?:max|min)\(by:|\.(?:Max|Min)By\(',
     # (A stand-in that only means "nothing" is none: null, [], {}, a dash, the neutral grey.)
     "default": r'(?:\?\?|\?:|unwrap_or\(|opt(?:Int|Double|Long|String)\("[^"]*",) ?(?:-?(?!(?:0|1)(?:\.0)?[fL]?(?![\d.]))\d[\d._]*|"(?!null"|\[\]"|\{\}"|—"|…"|\?"|#(?:888888|787B86|000000)")[^"]+")|\?\? true|unwrap_or\(true\)|\?: true|optBoolean\("[^"]*", ?true',
+    "file": r'UserDefaults|AppStorage|SceneStorage|[sS]haredPreferences|LocalSettings|DataStore|rememberSaveable|\bFile\.(?:Read|Write|Append|Open|Create)|StorageFile|\.(?:write|read)(?:Text|Bytes)\(|\.write\(to|(?:Data|String|Image)\(contentsOf(?:File)?:|\bfs::(?:read|write|File)|File::(?:open|create)|openFile(?:Out|In)put|open(?:Out|In)putStream|gio::Settings|(?:replace|load)_contents',
 }
 SIGNS = {k: re.compile(v) for k, v in SIGNS.items()}
+# Data kept in an app, by language: fields and statics (never a local) whose type holds data, not controls or places on screen.
+VIEWS = r"(?!.*(?:CGRect|CGFloat|Rect\b|Point\b|gtk::|adw::|glib::|Window\b|Ui>|Button|NSObjectProtocol|URLSession|Weak\b|StateVar|\bremember\b))"
+KEEP = {
+    ".swift": r"^ {0,4}(?!let )(?:@\w+ |nonisolated\(unsafe\) |private(?:\(set\))? |static |lazy )*(?:var|let) \w+(?:: ?(?:\[|Set<|\((?!.*->))[^{=]*(?:=|$|\?$)| = (?:Set<|\[)|.*NSCache)|^ {0,4}(?:private )?static (?:var|let) \w+.*= .*(?:[cC]all|answer|command)\(",
+    ".kt": r"^ {0,4}(?:private |internal )?va[lr] \w+.*(?:mutable(?:State)?(?:Map|List|Set)Of|HashMap|LruCache|by lazy|mutableStateOf(?:<(?:JSON|List|Map|Set)|\((?:JSON|core|empty|listOf|mapOf)))|^private var \w+: JSON",
+    ".cs": r"^ {0,8}(?:private |internal |public |static |readonly )+(?:(?:Concurrent)?Dictionary<|HashSet<|List<|Queue<|Json(?:Node|Object|Array)\b)[^(]*(?:;|=(?!>))",
+    ".rs": r"^ {0,4}(?:pub(?:\(crate\))? )?(?:static )?\w+: (?!Rc<dyn)(?:.*(?:RefCell|Lock|Mutex)<.*(?:HashMap|HashSet|Vec|Value|String)\b.*)[,;(]|thread_local!\(static",
+}
+KEEP = {k: re.compile(VIEWS + "(?:" + v + ")") for k, v in KEEP.items()}
 STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Lines only a developer sees.
 DEBUG = re.compile(r'\b(?:NSLog|print|println!|eprintln!|os_log|fatalError|precondition|assert\w*!?|panic!|expect|Log\.\w|Debug\.\w+|Console\.\w+|Trace\.\w+|Obsolete|Suppress\w*|DllImport|unreachable!|#\[)\s*\(?')
@@ -78,7 +90,8 @@ def signs(line, ext):
     if ENV.search(line):
         return []
     out = [k for k, r in SIGNS.items() if ext != ".xaml" and r.search(line)]
-    return (["text"] if words(line, ext) else []) + out
+    keep = ["keep"] if ext in KEEP and KEEP[ext].search(line) else []
+    return (["text"] if words(line, ext) else []) + out + keep
 
 
 def scan():
@@ -101,7 +114,7 @@ def allowed():
             why = l.startswith("#") and len(l) > 20 or (why and bool(l))
             continue
         m = re.match(r"(\w+) (\S+) (?:x(\d+) )?(.+)$", l)
-        if not m or m[1] != "text" and m[1] not in SIGNS:
+        if not m or m[1] not in ("text", "keep", *SIGNS):
             bad.append(f"line {n} isn't '<sign> <file> <part of the line>': {l}")
         elif not why:
             bad.append(f"line {n} has no reason above it: {l}")
@@ -133,6 +146,10 @@ SAMPLES = [
     (".kt", 'val tf = listOf("1m", "5m", "1h")', "list"), (".swift", 'for t in ["Copy", "Rename", "Delete"] {', "list"),
     (".kt", 'if (kind == "crypto") show()', "rule"), (".swift", 'case "volume": break', "rule"),
     (".swift", 'let n = p["length"] as? Int ?? 14', "default"), (".rs", 'v["w"].as_f64().unwrap_or(1.5)', "default"), (".kt", 'p.optBoolean("on", true)', "default"), (".cs", 'var s = (string?)p["k"] ?? "system";', "default"),
+    (".swift", 'let s = UserDefaults.standard.string(forKey: k)', "file"), (".rs", 'let t = std::fs::read_to_string(p);', "file"),
+    (".swift", '    private var quotes: [String: Quote] = [:]', "keep"), (".kt", 'private val seen = HashMap<String, JSONObject>()', "keep"),
+    (".cs", '    private static readonly Dictionary<string, JsonNode> rows = new();', "keep"), (".rs", '    static ROWS: RefCell<HashMap<String, Value>> = RefCell::default();', "keep"),
+    (".swift", '    @StateVar private var frames: [String: CGRect] = [:]', ""), (".rs", '    bars: RefCell<Vec<gtk::Box>>,', ""), (".swift", '    let rows: [String]', ""),
     (".swift", 'Text(W("noResults")).padding(12)', ""), (".kt", 'val t = r.optString("text", "")', ""), (".rs", 'let x = (w - 2.0 * GAP) / 2.0;', ""), (".cs", 'var ops = (string?)r["ops"] ?? "[]"; // sorted, 14%', ""),
 ]
 

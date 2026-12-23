@@ -428,7 +428,7 @@ impl WatchlistFile {
             Some(id) => self.watchlists.iter().position(|w| w.id.eq_ignore_ascii_case(id) && !w.is_portfolios())?,
             None => {
                 let id = uuid(st("id")?)?;
-                let base = st("name").unwrap_or(crate::screener::word("listName"));
+                let base = st("name").unwrap_or(crate::words::w("screener.listName"));
                 let taken = |n: &str| self.watchlists.iter().any(|w| w.name.to_lowercase() == n.to_lowercase());
                 let name = std::iter::once(base.to_string()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !taken(n))?;
                 self.watchlists.push(Watchlist { id, name, symbols: vec![] });
@@ -447,7 +447,7 @@ impl WatchlistFile {
 pub fn matches_text(lists: &[Watchlist], op: &Value) -> String {
     let mut f = WatchlistFile { version: FILE_VERSION, watchlists: lists.to_vec(), selected_list_id: None };
     match f.add_matches(op) {
-        Some((at, n)) => crate::screener::word(if n == 0 { "allThere" } else { "added" }).replace("{name}", &f.watchlists[at].name).replace("{n}", &n.to_string()),
+        Some((at, n)) => crate::words::w(if n == 0 { "screener.allThere" } else { "screener.added" }).replace("{name}", &f.watchlists[at].name).replace("{n}", &n.to_string()),
         None => String::new(),
     }
 }

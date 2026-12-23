@@ -1,6 +1,6 @@
 #!/bin/sh
-# iOS smoke test: a fresh install on a new, throwaway simulator must start with the shipped defaults (the same as the
-# Mac: Defaults.swift, LocalWatchlists.defaults) and open each tab. Builds the simulator app first unless SKIP_BUILD=1;
+# iOS smoke test: a fresh install on a new, throwaway simulator must start with the shipped defaults
+# (prefs.rs, watchlist.rs) and open each tab. Builds the simulator app first unless SKIP_BUILD=1;
 # the app is taken from $CHARTIZER_DIST (default dist), where ./build.sh ios sim puts it.
 # Usage: scripts/ios-smoke.sh [device type, default "iPhone 18 Pro"]
 cd "$(dirname "$0")/.." || exit 1
@@ -120,7 +120,7 @@ l["background"]="#FFF8E1"; print(json.dumps([{"id": "custom-ci", "name": "CI the
   shot t4-damaged-kept-aside CHARTIZER_DATA_DIR="$d"
   shot t4-damaged-settings-line CHARTIZER_TAB=settings CHARTIZER_SETTINGS_PAGE=data CHARTIZER_DATA_DIR="$d"
   ls -la "$d" > "$OUT/t4-damaged-files.txt" 2>&1 || true
-  # Gaps closed with CHARTIZER_DO / CHARTIZER_SELECT / CHARTIZER_CARD (Store.swift, ChartView.swift):
+  # Gaps closed with CHARTIZER_DO / CHARTIZER_SELECT / CHARTIZER_CARD (Hooks.swift):
   shot c1-type-line-markers CHARTIZER_TAB=chart "CHARTIZER_DO=type:line with"
   WAIT=12 shot c11-earnings-card CHARTIZER_TAB=chart CHARTIZER_SYMBOL=AAPL CHARTIZER_INTERVAL=D CHARTIZER_CARD=earnings
   WAIT=12 shot c11-dividend-card CHARTIZER_TAB=chart CHARTIZER_SYMBOL=AAPL CHARTIZER_INTERVAL=D CHARTIZER_CARD=dividend

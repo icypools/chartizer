@@ -5,7 +5,7 @@
 //! Debug hooks: CHARTIZER_POPUP=screener opens it.
 
 use crate::widgets::{list, text};
-use crate::{app, Ui};
+use crate::{app, w, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib, pango};
 use serde_json::{json, Value};
@@ -14,11 +14,6 @@ use std::rc::Rc;
 
 const SYMBOL_W: i32 = 250;
 const CELL_W: i32 = 84;
-
-/// The screener's words from the core (screener.rs `WORDS`).
-fn w(k: &str) -> &str {
-    chartizer_core::screener::word(k)
-}
 
 struct Desk {
     ui: Rc<Ui>,
@@ -80,17 +75,17 @@ pub fn open(ui: &Rc<Ui>, screen: Option<&str>) {
     header.set_title_widget(Some(&title));
     let new_btn = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(w("newScreen")).build();
     header.pack_start(&new_btn);
-    let run_btn = gtk::Button::builder().label(w("runShort")).css_classes(["suggested-action"]).tooltip_text(w("run")).build();
+    let run_btn = gtk::Button::builder().label(w("screener.runShort")).css_classes(["suggested-action"]).tooltip_text(w("screener.run")).build();
     header.pack_end(&run_btn);
-    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(crate::w("screenerActions")).build();
+    let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").tooltip_text(w("screenerActions")).build();
     let menu = gio::Menu::new();
     menu.append(Some(w("save")), Some("sc.save"));
-    menu.append(Some(w("saveAs")), Some("sc.save-as"));
+    menu.append(Some(w("screener.saveAs")), Some("sc.save-as"));
     menu.append(Some(w("revert")), Some("sc.revert"));
-    menu.append(Some(w("rename")), Some("sc.rename"));
-    menu.append(Some(w("delete")), Some("sc.delete"));
+    menu.append(Some(w("renameMore")), Some("sc.rename"));
+    menu.append(Some(w("deleteMore")), Some("sc.delete"));
     let reset = gio::Menu::new();
-    reset.append(Some(w("reset")), Some("sc.reset"));
+    reset.append(Some(w("resetToDefaultsMore")), Some("sc.reset"));
     menu.append_section(None, &reset);
     more.set_menu_model(Some(&menu));
     header.pack_end(&more);
@@ -213,15 +208,15 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
     let what = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let order = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).halign(gtk::Align::End).build();
     let uni = choice(desk, e, "universes", "universe");
-    uni.set_tooltip_text(Some(w("universeHelp")));
+    uni.set_tooltip_text(Some(w("screener.universeHelp")));
     what.append(&uni);
     // The bars the technical filters are worked out on.
     let tf = choice(desk, e, "timeframes", "timeframe");
-    tf.set_tooltip_text(Some(w("technicalsHelp")));
+    tf.set_tooltip_text(Some(w("screener.technicalsHelp")));
     what.append(&tf);
-    order.append(&gtk::Label::builder().label(w("sortBy")).css_classes(["dim-label"]).build());
+    order.append(&gtk::Label::builder().label(w("screener.sortBy")).css_classes(["dim-label"]).build());
     order.append(&choice(desk, e, "sorts", "sort"));
-    let dir = gtk::DropDown::from_strings(&[w("highest"), w("lowest")]);
+    let dir = gtk::DropDown::from_strings(&[w("screener.highest"), w("screener.lowest")]);
     dir.set_selected(if e["desc"] == false { 1 } else { 0 });
     {
         let d = desk.clone();
@@ -241,7 +236,7 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
         let at = i as i32;
         rows.attach(&gtk::Label::builder().label(text(f, "label")).xalign(0.0).width_request(90).ellipsize(pango::EllipsizeMode::End).tooltip_text(text(f, "label")).build(), 0, at, 1, 1);
         if f["choice"] == true {
-            let mb = gtk::MenuButton::builder().label(text(f, "text")).tooltip_text(w("choose")).build();
+            let mb = gtk::MenuButton::builder().label(text(f, "text")).tooltip_text(w("screener.choose")).build();
             let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
             for c in list(f, "choices") {
                 let cb = gtk::CheckButton::builder().label(text(c, "label")).active(c["on"] == true).build();
@@ -262,33 +257,33 @@ fn fill_form(desk: &Rc<Desk>, e: &Value) {
             rows.attach(&mb, 1, at, 2, 1);
         } else {
             let bounds = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            for (key, help) in [("min", "minHelp"), ("max", "maxHelp")] {
-                let entry = gtk::Entry::builder().text(text(f, key)).placeholder_text(w(key)).width_chars(7).max_width_chars(9).tooltip_text(w(help)).build();
+            for (key, word, help) in [("min", "screener.min", "screener.minHelp"), ("max", "screener.max", "screener.maxHelp")] {
+                let entry = gtk::Entry::builder().text(text(f, key)).placeholder_text(w(word)).width_chars(7).max_width_chars(9).tooltip_text(w(help)).build();
                 let d = desk.clone();
                 entry.connect_changed(move |t| d.act(key, json!({"i": i, "v": t.text().as_str()})));
                 let d = desk.clone();
                 entry.connect_activate(move |_| d.act("run", json!({})));
                 bounds.append(&entry);
                 if key == "min" {
-                    bounds.append(&gtk::Label::builder().label(w("to")).css_classes(["dim-label"]).build());
+                    bounds.append(&gtk::Label::builder().label(w("screener.to")).css_classes(["dim-label"]).build());
                 }
             }
             rows.attach(&bounds, 1, at, 1, 1);
             let hint = text(f, "hint");
             rows.attach(&gtk::Label::builder().label(hint).xalign(0.0).ellipsize(pango::EllipsizeMode::End).tooltip_text(hint).css_classes(["caption", "dim-label"]).build(), 2, at, 1, 1);
         }
-        let rm = gtk::Button::builder().icon_name("list-remove-symbolic").css_classes(["flat"]).tooltip_text(w("removeFilter")).hexpand(true).halign(gtk::Align::End).build();
+        let rm = gtk::Button::builder().icon_name("list-remove-symbolic").css_classes(["flat"]).tooltip_text(w("screener.removeFilter")).hexpand(true).halign(gtk::Align::End).build();
         let d = desk.clone();
         rm.connect_clicked(move |_| d.act("removeFilter", json!({"i": i})));
         rows.attach(&rm, 3, at, 1, 1);
     }
     if n == 0 {
-        form.append(&gtk::Label::builder().label(w("noFilters")).xalign(0.0).css_classes(["dim-label"]).build());
+        form.append(&gtk::Label::builder().label(w("screener.noFilters")).xalign(0.0).css_classes(["dim-label"]).build());
     }
     form.append(&gtk::ScrolledWindow::builder().child(&rows).hscrollbar_policy(gtk::PolicyType::Never).min_content_height((n * 38).clamp(0, 230)).propagate_natural_height(true).max_content_height(230).build());
 
     // Add a filter: the fields not used yet, by group.
-    let add = gtk::MenuButton::builder().label(w("addFilter")).halign(gtk::Align::Start).tooltip_text(w("addFilterHelp")).build();
+    let add = gtk::MenuButton::builder().label(w("screener.addFilter")).halign(gtk::Align::Start).tooltip_text(w("screener.addFilterHelp")).build();
     let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&pb).hscrollbar_policy(gtk::PolicyType::Never).min_content_height(380).min_content_width(360).build()).build();
     for g in list(e, "addFilter") {
@@ -327,7 +322,7 @@ fn fill_status(desk: &Rc<Desk>, r: &Value) {
     } else if !text(r, "note").is_empty() {
         status.append(&gtk::Label::builder().label(text(r, "note")).xalign(0.0).ellipsize(pango::EllipsizeMode::End).css_classes(["dim-label"]).build());
     }
-    let to_list = gtk::MenuButton::builder().label(w("addToWatchlist")).hexpand(true).halign(gtk::Align::End).sensitive(r["canAdd"] == true).tooltip_text(w("addToHelp")).build();
+    let to_list = gtk::MenuButton::builder().label(w("addToWatchlist")).hexpand(true).halign(gtk::Align::End).sensitive(r["canAdd"] == true).tooltip_text(w("screener.addToHelp")).build();
     let pb = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&pb).build();
     for l in list(r, "addTo") {
@@ -418,7 +413,7 @@ fn fill_results(desk: &Rc<Desk>, r: &Value) {
         });
     }
     if r["canAdd"] != true {
-        root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title(w("empty")).description(w("emptyBody")).vexpand(true).build());
+        root.append(&adw::StatusPage::builder().icon_name("edit-find-symbolic").title(w("screener.empty")).description(w("screener.emptyBody")).vexpand(true).build());
     } else {
         table.append(&gtk::ScrolledWindow::builder().child(&rows).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());
         root.append(&gtk::ScrolledWindow::builder().child(&table).vscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build());

@@ -370,7 +370,6 @@ public sealed partial class MainWindow
     {
         var panel = new StackPanel { Spacing = 8 };
         var pg = Cmd(new { cmd = "averagesPage" }) ?? new JsonObject();
-        string Word(string k) => (string?)pg["words"]?[k] ?? "";
         void Run(JsonObject c, bool structural)
         {
             Cmd(c);
@@ -402,15 +401,15 @@ public sealed partial class MainWindow
             void Set(string field, JsonNode? v) => Run(new JsonObject { ["cmd"] = "averagesEdit", ["id"] = id, ["field"] = field, ["value"] = v }, redraw.Contains(field));
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             var shown = new CheckBox { IsChecked = (bool?)ma["shown"] != false, MinWidth = 0, Padding = new Thickness(0) };
-            ToolTipService.SetToolTip(shown, Word("show"));
-            AutomationProperties.SetName(shown, Word("show"));
+            ToolTipService.SetToolTip(shown, W("averages.show"));
+            AutomationProperties.SetName(shown, W("averages.show"));
             shown.Click += (_, _) => Set("shown", shown.IsChecked == true);
             head.Children.Add(shown);
             head.Children.Add(ColorButton((string?)ma["color"], c => Set("color", c)));
             head.Children.Add(new TextBlock { Text = (string?)ma["title"], VerticalAlignment = VerticalAlignment.Center });
             var del = new Button { Content = new FontIcon { Glyph = "\uE74D", FontSize = 14 } };
-            ToolTipService.SetToolTip(del, Word("remove"));
-            AutomationProperties.SetName(del, Word("remove"));
+            ToolTipService.SetToolTip(del, W("remove"));
+            AutomationProperties.SetName(del, W("remove"));
             del.Click += (_, _) => Run(new JsonObject { ["cmd"] = "averageRemove", ["id"] = id }, true);
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -419,20 +418,20 @@ public sealed partial class MainWindow
             Grid.SetColumn(del, 1);
             header.Children.Add(del);
             var body = new StackPanel { Spacing = 4 };
-            body.Children.Add(LabeledRow(Word("type"), ChoiceBox(Word("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
-            NumberBox Num(string k, double step)
+            body.Children.Add(LabeledRow(W("type"), ChoiceBox(W("type"), pg["kinds"], ma["kind"], v => Set("kind", v))));
+            NumberBox Num(string k, string word, double step)
             {
-                var n = Number(Word(k), (double?)ma[k] ?? 0, R(k, 0), R(k, 1), step, v => Set(k, v));
+                var n = Number(W(word), (double?)ma[k] ?? 0, R(k, 0), R(k, 1), step, v => Set(k, v));
                 n.Width = 190;
                 return n;
             }
-            body.Children.Add(LabeledRow(Word("length"), Num("length", 1)));
-            body.Children.Add(LabeledRow(Word("source"), ChoiceBox(Word("source"), pg["sources"], ma["source"], v => Set("source", v))));
-            var off = Num("offset", 1);
-            ToolTipService.SetToolTip(off, Word("offsetHelp"));
-            body.Children.Add(LabeledRow(Word("offset"), off));
-            body.Children.Add(LabeledRow(Word("width"), Num("width", R("width", 2))));
-            var dashed = new CheckBox { Content = Word("dashed"), IsChecked = (bool?)ma["dashed"] == true };
+            body.Children.Add(LabeledRow(W("averages.length"), Num("length", "averages.length", 1)));
+            body.Children.Add(LabeledRow(W("averages.source"), ChoiceBox(W("averages.source"), pg["sources"], ma["source"], v => Set("source", v))));
+            var off = Num("offset", "averages.offset", 1);
+            ToolTipService.SetToolTip(off, W("averages.offsetHelp"));
+            body.Children.Add(LabeledRow(W("averages.offset"), off));
+            body.Children.Add(LabeledRow(W("width"), Num("width", "width", R("width", 2))));
+            var dashed = new CheckBox { Content = W("dashed"), IsChecked = (bool?)ma["dashed"] == true };
             dashed.Click += (_, _) => Set("dashed", dashed.IsChecked == true);
             body.Children.Add(dashed);
             var card = new Expander

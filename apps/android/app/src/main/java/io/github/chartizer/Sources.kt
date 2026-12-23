@@ -71,12 +71,12 @@ private class SignIn(message: String = "", code: String? = null) {
 
     /** Runs one "brokerDo" step off the UI thread and does what its answer says. */
     suspend fun step(model: ChartModel, ctx: Context, act: String, broker: String, vararg args: Pair<String, Any?>) {
-        message = dataWord(if (act == "test") "testing" else "working")
+        message = w(if (act == "test") "data.testing" else "data.working")
         busy = true
         val v = Ci.io { core("brokerDo", "act" to act, "broker" to broker, *args) }
         busy = false
         message = v.optString("message")
-        if (!v.isNull("open") && !openPage(ctx, v.optString("open"))) message = dataWord("noPage")
+        if (!v.isNull("open") && !openPage(ctx, v.optString("open"))) message = w("data.noPage")
         if (v.optBoolean("paste")) codeLabel = v.optString("codeLabel")
         if (v.optBoolean("form")) dataSourcesOpen.value = true
         if (v.optBoolean("done") && !v.optBoolean("failed")) codeLabel = null
@@ -152,13 +152,13 @@ fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(cur.optString("text"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { core("brokerDismissPrompt", "broker" to id) }) { Text(dataWord("close")) }
+                TextButton(onClick = { core("brokerDismissPrompt", "broker" to id) }) { Text(w("close")) }
             }
             val label = s.codeLabel
             if (label != null) {
                 OutlinedTextField(code, { code = it }, label = { Text(label) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
-                Button(enabled = !s.busy && code.isNotBlank(), onClick = { step("finish") }) { Text(dataWord("finish")) }
+                Button(enabled = !s.busy && code.isNotBlank(), onClick = { step("finish") }) { Text(w("data.finish")) }
             } else {
                 Button(enabled = !s.busy, onClick = { step("reconnect") }) { Text(cur.optString("button")) }
             }
@@ -167,20 +167,13 @@ fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** The core's words for Settings' own pages ("data", "sync"; settings_ui.rs). */
-private val settingsWords: JSONObject by lazy {
-    core("settingsUi", "platform" to "android")
-}
-fun settingsWord(page: String, key: String): String = settingsWords.optJSONObject(page)?.optString(key) ?: key
-private fun dataWord(key: String) = settingsWord("data", key)
-
 /** The Settings tab's way in: one row that opens the dialog (drawn by DataSourcesEffect). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DataSourcesEntry() {
     ListItem(
-        headlineContent = { Text(dataWord("title")) },
-        supportingContent = { Text(dataWord("entry")) },
+        headlineContent = { Text(w("data.title")) },
+        supportingContent = { Text(w("data.entry")) },
         modifier = Modifier.clickable { dataSourcesOpen.value = true },
     )
 }
@@ -192,13 +185,13 @@ private fun CacheEntry() {
     fun status() = core("cacheStatus").text("text")
     var text by remember { mutableStateOf(status()) }
     ListItem(
-        headlineContent = { Text(dataWord("cached")) },
+        headlineContent = { Text(w("data.cached")) },
         supportingContent = { Text(text) },
         trailingContent = {
-            TextButton(onClick = { core("cacheClear"); text = status() }) { Text(dataWord("clearCache")) }
+            TextButton(onClick = { core("cacheClear"); text = status() }) { Text(w("data.clearCache")) }
         },
     )
-    Text(dataWord("cacheFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    Text(w("data.cacheFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 }
 
 /** Damaged copies of the user's files kept aside in the app's folder (chartizer_core::userfile: only the newest per
@@ -211,7 +204,7 @@ private fun DamagedFilesEntry() {
     if (aside.optString("text").isEmpty()) return
     ListItem(
         headlineContent = { Text(aside.optString("text")) },
-        trailingContent = { TextButton(onClick = { confirm = true }) { Text(dataWord("asideRemove")) } },
+        trailingContent = { TextButton(onClick = { confirm = true }) { Text(w("data.asideRemove")) } },
     )
     if (confirm) ConfirmDialog(aside.optJSONObject("ask") ?: JSONObject(), { confirm = false }) { aside = core("userFilesAsideRemove") }
 }
@@ -227,13 +220,13 @@ private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(dataWord("title"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { core("brokerResetOrder"); model.filesChanged(listOf("sources")) }) { Text(dataWord("resetOrder")) }
-                    TextButton(onClick = onDismiss) { Text(dataWord("done")) }
+                    Text(w("data.title"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { core("brokerResetOrder"); model.filesChanged(listOf("sources")) }) { Text(w("resetOrder")) }
+                    TextButton(onClick = onDismiss) { Text(w("done")) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
                     Text(
-                        dataWord("footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        w("data.footer"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     val rows = list.optJSONArray("sources") ?: JSONArray()
@@ -249,10 +242,10 @@ private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -
                             BrokerCard(model, r, list, open == r.optString("id")) { open = if (open == r.optString("id")) null else r.optString("id") }
                         }
                     }
-                    Text(dataWord("freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
-                    Text(dataWord("free"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Text(w("data.freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
+                    Text(w("data.free"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     FredKeyCard()
-                    Text(dataWord("cache"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
+                    Text(w("data.cache"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
                     CacheEntry()
                     DamagedFilesEntry()
                 }
@@ -273,7 +266,7 @@ private fun FredKeyCard() {
         scope.launch { st = Ci.io { core("fredSetKey", "key" to key) } }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(dataWord("fred"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+        Text(w("data.fred"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
         Text(st.optString("blurb"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = draft, onValueChange = { draft = it }, singleLine = true,
@@ -284,9 +277,9 @@ private fun FredKeyCard() {
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { set(draft) }, enabled = draft.isNotBlank()) { Text(dataWord("save")) }
-            if (st.optBoolean("hasKey")) OutlinedButton(onClick = { set("") }) { Text(dataWord("remove")) }
-            TextButton(onClick = { openPage(ctx, st.optString("keyPage")) }) { Text(dataWord("fredGet")) }
+            Button(onClick = { set(draft) }, enabled = draft.isNotBlank()) { Text(w("save")) }
+            if (st.optBoolean("hasKey")) OutlinedButton(onClick = { set("") }) { Text(w("remove")) }
+            TextButton(onClick = { openPage(ctx, st.optString("keyPage")) }) { Text(w("data.fredGet")) }
         }
         Text(st.optString("message"), style = MaterialTheme.typography.bodySmall)
     }
@@ -345,10 +338,10 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                 IconButton(onClick = { help = true }) { Icon(Icons.Outlined.Info, contentDescription = text("helpLabel")) }
                 if (!r.isNull("position")) {
                     IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to -1); reload() }, enabled = r.optBoolean("canUp")) {
-                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = dataWord("up"))
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = w("data.up"))
                     }
                     IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to 1); reload() }, enabled = r.optBoolean("canDown")) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = dataWord("down"))
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = w("data.down"))
                     }
                 }
             }
@@ -358,8 +351,8 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                     Text(text("serves"), style = MaterialTheme.typography.labelSmall)
                     if (!r.optBoolean("testedLive")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(dataWord("untested"), style = MaterialTheme.typography.bodySmall, color = warnColor)
-                            TextButton(onClick = { openPage(ctx, list.optString("issuesUrl")) }) { Text(dataWord("reportIssues")) }
+                            Text(w("data.untested"), style = MaterialTheme.typography.bodySmall, color = warnColor)
+                            TextButton(onClick = { openPage(ctx, list.optString("issuesUrl")) }) { Text(w("data.reportIssues")) }
                         }
                     }
                     for (i in 0 until fields.length()) {
@@ -388,11 +381,11 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                     if (r.optBoolean("reconnect")) Button(enabled = !s.busy, onClick = { step("reconnect") }) { Text(r.optString("reconnectLabel")) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = !s.busy, onClick = { step("connect") }) { Text(r.optString("connectLabel")) }
-                        if (setUp) OutlinedButton(enabled = !s.busy, onClick = { step("test") }) { Text(dataWord("test")) }
+                        if (setUp) OutlinedButton(enabled = !s.busy, onClick = { step("test") }) { Text(w("data.test")) }
                     }
                     s.codeLabel?.let { label ->
                         OutlinedTextField(code, { code = it }, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Button(enabled = !s.busy && code.isNotBlank(), onClick = { step("finish") }) { Text(dataWord("finish")) }
+                        Button(enabled = !s.busy && code.isNotBlank(), onClick = { step("finish") }) { Text(w("data.finish")) }
                     }
                     if (setUp) {
                         TextButton(onClick = { step("disconnect") }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(text("disconnect")) }
@@ -411,10 +404,10 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                     if (!available) Text(st.optString("label"), color = MaterialTheme.colorScheme.error)
                     val steps = r.optJSONArray("steps") ?: JSONArray()
                     for (i in 0 until steps.length()) Text(steps.getString(i))
-                    Text(dataWord("helpFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(w("data.helpFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = { TextButton(onClick = { help = false }) { Text(dataWord("close")) } },
+            confirmButton = { TextButton(onClick = { help = false }) { Text(w("close")) } },
             dismissButton = {
                 TextButton(onClick = { openPage(ctx, r.optString("setupUrl")) }) { Text(text("devPage")) }
             },

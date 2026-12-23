@@ -438,7 +438,7 @@ fn a_future_is_priced_without_a_chain() {
     assert!(s.legs[0].price > 0.0 && s.legs[0].iv == 0.35);
     let v = ov::strategy_view(&s, &d, &ov::ChainOptions::default());
     assert!(v["legs"][0]["strikes"].as_array().unwrap().len() > 20 && v["legs"][0]["expiries"].as_array().unwrap().is_empty());
-    assert_eq!(ov::words(false, 1000.0)["addLegItems"][4][1], "Buy 1000 Shares");
+    assert_eq!(ov::add_legs(1000.0)[4][1], "Buy 1000 Shares");
 }
 
 /// A phone's short column set fills an open foldable; the others keep their natural width there.

@@ -54,11 +54,6 @@ pub fn page(list: &[MovingAverage], hidden: impl Fn(&str) -> bool, saved: bool) 
         "empty": if list.is_empty() { json!("No moving averages. Add one.") } else { Value::Null },
         "add": "Add Moving Average", "footer": "Your default is used on new charts and when you reset.",
         "defaults": crate::study_ui::default_buttons(saved),
-        "words": {
-            "type": "Type", "length": "Length", "source": "Source", "offset": "Offset", "width": "Width",
-            "dashed": "Dashed", "remove": "Remove", "show": "Show on the Chart", "color": "Color",
-            "offsetHelp": "Bars to shift the line: positive to the right",
-        },
         "kinds": MaKind::ALL.iter().map(|k| json!({"value": k.name(), "title": k.title()})).collect::<Vec<_>>(),
         "sources": PriceSource::ALL.iter().map(|s| json!({"value": s.name(), "title": s.title()})).collect::<Vec<_>>(),
         "ranges": {"length": [1, 2000], "offset": [-500, 500], "width": [0.5, 6.0, 0.5]},

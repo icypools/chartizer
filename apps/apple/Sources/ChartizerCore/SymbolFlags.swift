@@ -2,15 +2,10 @@ import SwiftUI
 
 /// Symbol flags: a colored marker on a symbol's row in every watchlist (flags.rs), kept with the settings, so they sync.
 @MainActor enum Flags {
-    private static var kept: (turn: Int, view: [String: Any])?
-    /// "colors" to pick from, "flags" by symbol, "canReset", "newColor". Asked by every row drawn: kept until the settings
-    /// read otherwise.
+    /// "colors" to pick from, "canReset", "newColor".
     static var view: [String: Any] {
-        let turn = Core.shared.turn("prefs")
-        if let k = kept, k.turn == turn { return k.view }
-        let v = RustCore.answer("flags")
-        kept = (turn, v)
-        return v
+        Core.shared.turn("prefs")
+        return RustCore.answer("flags")
     }
     /// One edit (flags.rs `edit`); the core's message when it is refused.
     @discardableResult static func edit(_ op: String, _ color: String? = nil, symbol: String? = nil) -> String? {
@@ -50,14 +45,14 @@ enum FlagSwatch {
     }
 }
 
-/// The flag at the left edge of a watchlist row.
+/// The flag at the left edge of a watchlist row, in its color.
 struct FlagMarker: View {
-    let symbol: String
+    let hex: String?
     var height: CGFloat = 16
 
     var body: some View {
-        if let f = Flags.view.object("flags")[symbol.uppercased()] as? [String: Any] {
-            RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: f.text("hex"))).frame(width: 3, height: height)
+        if let hex {
+            RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: hex)).frame(width: 3, height: height)
                 .accessibilityLabel(W("flagged"))
         }
     }

@@ -113,7 +113,7 @@ class ChartModel(private val ctx: Context, extra: (String) -> String?) {
     /** The shown watchlist (list_ui.rs `view`): its rows, every list's name, where a new symbol can go. */
     val listView: JSONObject by derivedStateOf { revision("watchlists"); revision("prefs"); core("listView", "platform" to "android") }
     val railFolded: Boolean by derivedStateOf { pref("draw.railCollapsed") == true }
-    /** Symbol flags: {"colors", "flags": {SYM: {color, hex, name}}, …} (Flags.kt). */
+    /** The flag colors: {"colors", "canReset", "newColor"} (Flags.kt). */
     val flagView: JSONObject by derivedStateOf { revision("prefs"); core("flags") }
 
     init {

@@ -6,7 +6,7 @@
 //! - `searchView` {"desk"?,"q",…} → list_ui.rs `search_view`: the matches here at once, those online ("search") after a pause
 //!   in typing. `searchChoice` {"desk"?,"q","picked"?} → {"symbol"}: what Enter opens.
 //! - `finView` {"symbol","tab",…} ("financials"): the copy kept from last time with "refreshing", or {"loading"}.
-//!   `finWords` {"symbol"?,"tab"?}: its words, tabs and the "tab" to show, which is remembered when given.
+//!   `finTabs` {"phone"?,"symbol"?,"tab"?}: its tabs, its "windowTitle" and the "tab" to show, which is remembered when given.
 //! - `curveView` {"symbol","w","h","dark","hover"?} ("curve"), or its titles with "loading". `curveToggle` {"id"}.
 //! - `eventDetail` {"spot","symbol"} ("event").
 //! - `chartSource` {"chart"} → {"label","line","menu"}: a chart's source label, the funding and open interest under it for
@@ -478,8 +478,8 @@ pub(crate) fn call(name: &str, v: &Value) -> Option<Value> {
             let prefs = chartizer_core::prefs::values(&chartizer_core::docs::text(chartizer_core::docs::Doc::Prefs), &["appearance"]);
             chartizer_core::settings_ui::all(st(&v["platform"]), &prefs)
         }
-        "finWords" => {
-            let mut w = chartizer_core::fin_view::words(v["phone"] == true, Some(v["tab"].as_str().unwrap_or(&chosen("fin.tab", None))));
+        "finTabs" => {
+            let mut w = chartizer_core::fin_view::tabs(v["phone"] == true, Some(v["tab"].as_str().unwrap_or(&chosen("fin.tab", None))));
             if v["tab"].is_string() {
                 chosen("fin.tab", w["tab"].as_str());
             }

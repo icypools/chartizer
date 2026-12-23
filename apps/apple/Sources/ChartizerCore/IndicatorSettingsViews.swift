@@ -8,7 +8,6 @@ import SwiftUI
 struct MovingAverageEditor: View {
     @Environment(Store.self) private var store
     private var page: [String: Any] { store.chartAnswer(["cmd": "averagesPage"]) }
-    private func w(_ p: [String: Any], _ k: String) -> String { (p["words"] as? [String: Any])?[k] as? String ?? "" }
     private func options(_ p: [String: Any], _ k: String) -> [(value: String, title: String)] {
         (p[k] as? [[String: Any]] ?? []).map { ($0["value"] as? String ?? "", $0["title"] as? String ?? "") }
     }
@@ -56,23 +55,23 @@ struct MovingAverageEditor: View {
                     HStack {
                         Toggle("", isOn: shown(id, r)).labelsHidden()
                         Spacer()
-                        ColorPicker(w(p, "color"), selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
+                        ColorPicker(W("color"), selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
                             .labelsHidden()
                     }
-                    Picker(w(p, "type"), selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
+                    Picker(W("type"), selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
                         ForEach(options(p, "kinds"), id: \.value) { Text($0.title).tag($0.value) }
                     }
-                    LabeledContent(w(p, "length")) {
-                        TextField(w(p, "length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
+                    LabeledContent(W("averages.length")) {
+                        TextField(W("averages.length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
                             .keyboardType(.numberPad).multilineTextAlignment(.trailing)
                     }
-                    Picker(w(p, "source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
+                    Picker(W("averages.source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
                         ForEach(options(p, "sources"), id: \.value) { Text($0.title).tag($0.value) }
                     }
-                    stepper(p, r, id, "offset", text: "\(w(p, "offset")): \(r["offsetText"] as? String ?? "")")
-                    stepper(p, r, id, "width", text: "\(w(p, "width")): \(r["widthText"] as? String ?? "")")
-                    Toggle(w(p, "dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
-                    Button(w(p, "remove"), role: .destructive) { remove(id) }
+                    stepper(p, r, id, "offset", text: "\(W("averages.offset")): \(r["offsetText"] as? String ?? "")")
+                    stepper(p, r, id, "width", text: "\(W("width")): \(r["widthText"] as? String ?? "")")
+                    Toggle(W("dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
+                    Button(W("remove"), role: .destructive) { remove(id) }
                 } header: {
                     Text("\(k + 1). \(r["title"] as? String ?? "")").foregroundStyle(Color(hex: r["color"] as? String ?? ""))
                 }
@@ -110,28 +109,28 @@ struct MovingAverageEditor: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Toggle("", isOn: shown(id, r)).labelsHidden().checkboxStyle()
-                    .help(w(p, "show"))
+                    .help(W("averages.show"))
                 Picker("", selection: Binding(get: { r["kind"] as? String ?? "" }, set: { edit(id, "kind", $0) })) {
                     ForEach(options(p, "kinds"), id: \.value) { Text($0.title).tag($0.value) }
                 }
                 .labelsHidden().frame(width: 190)
-                TextField(w(p, "length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
+                TextField(W("averages.length"), value: Binding(get: { r["length"] as? Int ?? 1 }, set: { edit(id, "length", $0) }), format: .number)
                     .frame(width: 56).multilineTextAlignment(.trailing)
                 ColorPicker("", selection: Binding(get: { Color(hex: r["color"] as? String ?? "") }, set: { edit(id, "color", $0.hexString) }))
                     .labelsHidden()
                 Spacer(minLength: 0)
                 Button(role: .destructive) { remove(id) } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless).help(w(p, "remove"))
+                    .buttonStyle(.borderless).help(W("remove"))
             }
             HStack(spacing: 10) {
-                Picker(w(p, "source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
+                Picker(W("averages.source"), selection: Binding(get: { r["source"] as? String ?? "" }, set: { edit(id, "source", $0) })) {
                     ForEach(options(p, "sources"), id: \.value) { Text($0.title).tag($0.value) }
                 }
                 .fixedSize()
-                stepper(p, r, id, "offset", text: "\(w(p, "offset")) \(r["offsetText"] as? String ?? "")")
-                    .fixedSize().help(w(p, "offsetHelp"))
+                stepper(p, r, id, "offset", text: "\(W("averages.offset")) \(r["offsetText"] as? String ?? "")")
+                    .fixedSize().help(W("averages.offsetHelp"))
                 stepper(p, r, id, "width", text: r["widthText"] as? String ?? "").fixedSize()
-                Toggle(w(p, "dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
+                Toggle(W("dashed"), isOn: Binding(get: { r["dashed"] as? Bool == true }, set: { edit(id, "dashed", $0) }))
                     .checkboxStyle().fixedSize()
             }
             .font(.callout).padding(.leading, 24)

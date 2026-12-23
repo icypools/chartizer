@@ -310,7 +310,6 @@ fn fill_averages_into(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups)
             }
         })
     };
-    let word = |k: &str| text(&pg["words"], k).to_string();
     let g = adw::PreferencesGroup::builder().title(text(&pg, "title")).description(pg["empty"].as_str().or(pg["help"].as_str()).unwrap_or_default()).build();
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let (save_default, reset) = {
@@ -342,8 +341,8 @@ fn fill_averages_into(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups)
             let set = set.clone();
             color_button(text(ma, "color"), move |c| set("color", json!(c)))
         };
-        color.set_tooltip_text(Some(&word("color")));
-        let del = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(word("remove")).build();
+        color.set_tooltip_text(Some(w("color")));
+        let del = gtk::Button::builder().icon_name("user-trash-symbolic").css_classes(["flat"]).valign(gtk::Align::Center).tooltip_text(w("remove")).build();
         {
             let (run, id) = (run.clone(), id.clone());
             del.connect_clicked(move |_| run(json!({"cmd": "averageRemove", "id": id}), true));
@@ -352,14 +351,14 @@ fn fill_averages_into(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups)
         row.add_suffix(&del);
         {
             let set = set.clone();
-            row.add_row(&choice_row(&word("type"), &pg["kinds"], &ma["kind"], move |v| set("kind", v)));
+            row.add_row(&choice_row(w("type"), &pg["kinds"], &ma["kind"], move |v| set("kind", v)));
         }
         let r = &pg["ranges"];
         let rf = |k: &str, i: usize| r[k][i].as_f64().unwrap_or(0.0);
-        let spin = |title: String, value: f64, k: &str, step: f64, digits: u32| {
+        let spin = |title: &str, value: f64, k: &str, step: f64, digits: u32| {
             adw::SpinRow::builder().use_markup(false).title(title).digits(digits).adjustment(&gtk::Adjustment::new(value, rf(k, 0), rf(k, 1), step, 10.0 * step, 0.0)).build()
         };
-        let len = spin(word("length"), ma["length"].as_f64().unwrap_or(0.0), "length", 1.0, 0);
+        let len = spin(w("averages.length"), ma["length"].as_f64().unwrap_or(0.0), "length", 1.0, 0);
         {
             let set = set.clone();
             len.connect_value_notify(move |x| set("length", json!(x.value())));
@@ -367,22 +366,22 @@ fn fill_averages_into(ui: &Rc<Ui>, page: &adw::PreferencesPage, groups: &Groups)
         row.add_row(&len);
         {
             let set = set.clone();
-            row.add_row(&choice_row(&word("source"), &pg["sources"], &ma["source"], move |v| set("source", v)));
+            row.add_row(&choice_row(w("averages.source"), &pg["sources"], &ma["source"], move |v| set("source", v)));
         }
-        let off = spin(word("offset"), ma["offset"].as_f64().unwrap_or(0.0), "offset", 1.0, 0);
-        off.set_subtitle(&word("offsetHelp"));
+        let off = spin(w("averages.offset"), ma["offset"].as_f64().unwrap_or(0.0), "offset", 1.0, 0);
+        off.set_subtitle(w("averages.offsetHelp"));
         {
             let set = set.clone();
             off.connect_value_notify(move |x| set("offset", json!(x.value())));
         }
         row.add_row(&off);
-        let width = spin(word("width"), ma["width"].as_f64().unwrap_or(0.0), "width", rf("width", 2), 1);
+        let width = spin(w("width"), ma["width"].as_f64().unwrap_or(0.0), "width", rf("width", 2), 1);
         {
             let set = set.clone();
             width.connect_value_notify(move |x| set("width", json!(x.value())));
         }
         row.add_row(&width);
-        let dashed = adw::SwitchRow::builder().use_markup(false).title(word("dashed")).active(ma["dashed"] == true).build();
+        let dashed = adw::SwitchRow::builder().use_markup(false).title(w("dashed")).active(ma["dashed"] == true).build();
         {
             let set = set.clone();
             dashed.connect_active_notify(move |x| set("dashed", json!(x.is_active())));

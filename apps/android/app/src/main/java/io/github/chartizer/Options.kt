@@ -46,12 +46,12 @@ import org.json.JSONObject
 // sell, an ask to buy) and Strategy (presets, legs, the payoff chart with days and IV sliders, stats). Its state, its
 // words and every step are the core's (options_desk.rs): the sheet sends what was done and draws the answer.
 
-/** A phone's words and columns; a window with room (a tablet, a foldable open) has the desktops'. */
+/** The Strategies menu, which never changes. */
+private val optionPresets by lazy { core("optionsPresets").optJSONArray("presets") ?: JSONArray() }
+
+/** A phone's columns; a window with room (a tablet, a foldable open) has the desktops'. */
 private var phone by mutableStateOf(true)
 
-/** The sheet's words and its Strategies menu. */
-private val optionWords by derivedStateOf { core("optionsWords", "phone" to phone) }
-private fun ow(k: String) = optionWords.optJSONObject("words")?.optString(k) ?: k
 
 private val none get() = JSONObject()
 
@@ -99,7 +99,7 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
                 }
             }
             if (m.optBoolean("load")) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            IconButton(onClick = { desk.act("reload") }) { Icon(Icons.Filled.Refresh, ow("reload")) }
+            IconButton(onClick = { desk.act("reload") }) { Icon(Icons.Filled.Refresh, w("options.reload")) }
         }
         m.optString("subtitle").takeIf { it.isNotEmpty() }?.let { Text(it, color = dim, fontSize = 13.sp) }
         Spacer(Modifier.height(8.dp))
@@ -115,7 +115,7 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
                     modifier = if (e.optBoolean("selected")) Modifier.bringIntoViewRequester(picked) else Modifier)
             }
         }
-        Segments(listOf(ow("chain"), m.optString("strategyTab")), tab, Modifier.fillMaxWidth().padding(vertical = 6.dp)) { tab = it }
+        Segments(listOf(w("options.chain"), m.optString("strategyTab")), tab, Modifier.fillMaxWidth().padding(vertical = 6.dp)) { tab = it }
         if (tab == 0) when {
             c != null -> { ChainBar(m.optJSONObject("settings") ?: none, columnsHook, desk); Chain(c, desk) }
             m.optBoolean("load") -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -126,7 +126,7 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
                 PresetsMenu(presetsHook, desk)
                 Box {
                     var addMenu by remember { mutableStateOf(false) }
-                    OutlinedButton(onClick = { addMenu = true }) { Text(ow("addLeg")) }
+                    OutlinedButton(onClick = { addMenu = true }) { Text(w("options.addLeg")) }
                     DropdownMenu(addMenu, { addMenu = false }) {
                         val items = strategy.optJSONArray("addLeg") ?: JSONArray()
                         for (k in 0 until items.length()) {
@@ -136,10 +136,10 @@ private fun OptionsBody(desk: Desk, symbol: String, startTab: Int, columnsHook: 
                     }
                 }
             }
-            SavedStrategies(m.optJSONArray("saved") ?: JSONArray(), strategy.optString("name"), !m.optBoolean("empty"), savedMenu, setSavedMenu, desk)
+            SavedStrategies(m.optJSONArray("saved") ?: JSONArray(), strategy.optString("name"), m.isNull("empty"), savedMenu, setSavedMenu, desk)
             m.text("failed").ifEmpty { null }?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             val pay = m.optJSONObject("payoff")
-            if (m.optBoolean("empty")) Text(ow("empty"), color = dim)
+            if (!m.isNull("empty")) Text(m.text("empty"), color = dim)
             else Text(strategy.optString("title"), style = MaterialTheme.typography.titleMedium)
             for (i in 0 until legs.length()) Leg(i, legs.getJSONObject(i), desk)
             if (pay != null) Payoff(pay, desk)
@@ -159,10 +159,10 @@ private fun Payoff(pay: JSONObject, desk: Desk) {
         .pointerInput(Unit) { payoffGestures(density, desk) }
         .pointerInput(Unit) { detectTapGestures(onDoubleTap = { desk.act("payoffReset") }) }
     ) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, pay.optString("ops"), density) } }
-    if (pay.optBoolean("zoomed")) Text(ow("zoomedHint"), fontSize = 11.sp, color = dim)
-    Text("${ow("date")}  ${pay.optString("dateLabel")}", fontSize = 12.sp)
+    if (!pay.isNull("zoomed")) Text(pay.text("zoomed"), fontSize = 11.sp, color = dim)
+    Text("${w("options.date")}  ${pay.optString("dateLabel")}", fontSize = 12.sp)
     Slider(pay.optDouble("days").toFloat(), { desk.act("days", "v" to it.toDouble()) }, valueRange = 0f..pay.optDouble("maxDays", 1.0).toFloat())
-    Text("${ow("ivChange")}  ${pay.optString("ivShiftText")}", fontSize = 12.sp)
+    Text("${w("options.ivChange")}  ${pay.optString("ivShiftText")}", fontSize = 12.sp)
     Slider(pay.optDouble("ivPercent").toFloat(), { desk.act("ivShift", "v" to it.toDouble()) }, valueRange = pay.optDouble("ivRange").toFloat().let { -it..it })
     val rows = pay.optJSONArray("rows") ?: JSONArray()
     for (r in 0 until (rows.length() + 2) / 3) {
@@ -183,10 +183,10 @@ private fun Payoff(pay: JSONObject, desk: Desk) {
 @Composable
 private fun PresetsMenu(openAtStart: Boolean, desk: Desk) {
     var open by remember { mutableStateOf(openAtStart) }
-    val groups = optionWords.optJSONArray("presets") ?: JSONArray()
+    val groups = optionPresets
     if (openAtStart) LaunchedEffect(Unit) { android.util.Log.i("Chartizer", "strategy presets: " + (0 until groups.length()).sumOf { groups.getJSONObject(it).getJSONArray("presets").length() }) }
     Box {
-        OutlinedButton(onClick = { open = true }) { Text(ow("strategies")) }
+        OutlinedButton(onClick = { open = true }) { Text(w("options.strategies")) }
         DropdownMenu(open, { open = false }) {
             for (g in 0 until groups.length()) {
                 val grp = groups.getJSONObject(g)
@@ -213,20 +213,20 @@ private fun Leg(i: Int, l: JSONObject, desk: Desk) {
     val option = l.optBoolean("option")
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { send("bump", "d", -1) }) { Icon(Icons.Filled.Remove, ow("fewer")) }
+            IconButton(onClick = { send("bump", "d", -1) }) { Icon(Icons.Filled.Remove, w("options.fewer")) }
             Text(l.optString("quantityText"), color = hexColor(l.optString("quantityColor")), fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { send("bump", "d", 1) }) { Icon(Icons.Filled.Add, ow("more")) }
+            IconButton(onClick = { send("bump", "d", 1) }) { Icon(Icons.Filled.Add, w("options.more")) }
             Text(l.optString("kindName"))
             Spacer(Modifier.weight(1f))
             if (option) {
-                LegMenu(l, "strikes", l.optString("strikeText"), ow("strikeHint")) { send("strike", "v", it) }
-                LegMenu(l, "expiries", l.optString("expiryLabel"), ow("expiryHint")) { send("expiryOf", "v", it) }
+                LegMenu(l, "strikes", l.optString("strikeText"), w("options.strikeHint")) { send("strike", "v", it) }
+                LegMenu(l, "expiries", l.optString("expiryLabel"), w("options.expiryHint")) { send("expiryOf", "v", it) }
             }
-            IconButton(onClick = { desk.act("remove", "i" to i) }) { Icon(Icons.Filled.Delete, ow("removeLeg")) }
+            IconButton(onClick = { desk.act("remove", "i" to i) }) { Icon(Icons.Filled.Delete, w("options.removeLeg")) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DraftField(ow("price"), l.optString("priceText"), Modifier.weight(1f), KeyboardType.Decimal) { send("price", "v", it) }
-            if (option) DraftField(ow("iv"), l.optString("ivText"), Modifier.weight(1f), KeyboardType.Decimal, "%") { send("iv", "v", it) }
+            DraftField(w("options.price"), l.optString("priceText"), Modifier.weight(1f), KeyboardType.Decimal) { send("price", "v", it) }
+            if (option) DraftField(w("options.iv"), l.optString("ivText"), Modifier.weight(1f), KeyboardType.Decimal, "%") { send("iv", "v", it) }
             else Spacer(Modifier.weight(1f))
         }
     }
@@ -277,13 +277,13 @@ private fun Chain(c: JSONObject, desk: Desk) {
     Column {
         // The titles stay while the strikes scroll.
         Row {
-            Text(ow("calls"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(w("options.calls"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Spacer(Modifier.width(72.dp))
-            Text(ow("puts"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(w("options.puts"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
         }
         Row {
             Row(Modifier.weight(1f)) { for (i in 0 until n) Text(cols.getJSONObject(i).optString("title"), Modifier.weight(1f), fontSize = 11.sp, color = dim, textAlign = TextAlign.End) }
-            Text(ow("strike"), Modifier.width(72.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(w("options.strike"), Modifier.width(72.dp), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Row(Modifier.weight(1f)) { for (i in n - 1 downTo 0) Text(cols.getJSONObject(i).optString("title"), Modifier.weight(1f), fontSize = 11.sp, color = dim, textAlign = TextAlign.End) }
         }
         Column(Modifier.verticalScroll(scroll)) {
@@ -328,18 +328,18 @@ private fun ChainBar(set: JSONObject, openAtStart: Boolean, desk: Desk) {
     val greeks = set.optBoolean("greeks")
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        IconButton(enabled = set.optBoolean("canFewer"), onClick = { desk.act("strikes", "d" to -1) }) { Icon(Icons.Filled.Remove, ow("fewer")) }
+        IconButton(enabled = set.optBoolean("canFewer"), onClick = { desk.act("strikes", "d" to -1) }) { Icon(Icons.Filled.Remove, w("options.fewer")) }
         Text(set.optString("strikesText"), fontSize = 13.sp, color = if (all) dim else MaterialTheme.colorScheme.onSurface)
-        IconButton(enabled = set.optBoolean("canMore"), onClick = { desk.act("strikes", "d" to 1) }) { Icon(Icons.Filled.Add, ow("more")) }
-        FilterChip(selected = all, onClick = { desk.act("allStrikes", "on" to !all) }, label = { Text(ow("allStrikes")) })
-        FilterChip(selected = greeks, onClick = { desk.act("greeks", "on" to !greeks) }, label = { Text(ow("greeks")) })
-        IconButton(onClick = { columns = true }) { Icon(Icons.Filled.TableChart, ow("columnsHint")) }
+        IconButton(enabled = set.optBoolean("canMore"), onClick = { desk.act("strikes", "d" to 1) }) { Icon(Icons.Filled.Add, w("options.more")) }
+        FilterChip(selected = all, onClick = { desk.act("allStrikes", "on" to !all) }, label = { Text(set.optString("allStrikesText")) })
+        FilterChip(selected = greeks, onClick = { desk.act("greeks", "on" to !greeks) }, label = { Text(w("options.greeks")) })
+        IconButton(onClick = { columns = true }) { Icon(Icons.Filled.TableChart, w("options.columnsHint")) }
     }
     if (columns) AlertDialog(
         onDismissRequest = { columns = false },
-        confirmButton = { TextButton(onClick = { columns = false }) { Text(ow("done")) } },
-        dismissButton = { TextButton(onClick = { desk.act("resetChain") }) { Text(ow("reset")) } },
-        title = { Text(ow("columnsTitle")) },
+        confirmButton = { TextButton(onClick = { columns = false }) { Text(w("done")) } },
+        dismissButton = { TextButton(onClick = { desk.act("resetChain") }) { Text(w("resetToDefaults")) } },
+        title = { Text(w("options.columnsTitle")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val list = set.optJSONArray("columns") ?: JSONArray()
@@ -353,9 +353,9 @@ private fun ChainBar(set: JSONObject, openAtStart: Boolean, desk: Desk) {
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = set.optBoolean("twoSided"), onCheckedChange = { desk.act("twoSided", "on" to it) })
-                    Text(ow("twoSided"))
+                    Text(w("options.twoSided"))
                 }
-                Text(ow("emptyColumns"), fontSize = 12.sp, color = dim)
+                Text(w("options.emptyColumns"), fontSize = 12.sp, color = dim)
             }
         },
     )
@@ -368,31 +368,31 @@ private fun SavedStrategies(saved: JSONArray, current: String, hasLegs: Boolean,
     var name by remember { mutableStateOf("") }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
-            OutlinedButton(onClick = { setMenu(true) }) { Text(ow("saved")) }
+            OutlinedButton(onClick = { setMenu(true) }) { Text(w("options.saved")) }
             DropdownMenu(menu, { setMenu(false) }) {
-                if (saved.length() == 0) DropdownMenuItem(text = { Text(ow("noSaved")) }, onClick = {}, enabled = false)
+                if (saved.length() == 0) DropdownMenuItem(text = { Text(w("options.noSaved")) }, onClick = {}, enabled = false)
                 for (i in 0 until saved.length()) {
                     val st = saved.getJSONObject(i)
                     val id = "id" to st.optString("id")
                     DropdownMenuItem(text = { Text(st.optString("label")) }, onClick = { setMenu(false); desk.act("load", id) },
-                        trailingIcon = { IconButton(onClick = { desk.act("delete", id) }) { Icon(Icons.Filled.Delete, ow("delete")) } })
+                        trailingIcon = { IconButton(onClick = { desk.act("delete", id) }) { Icon(Icons.Filled.Delete, w("delete")) } })
                 }
             }
         }
         if (hasLegs) {
-            Button(onClick = { name = current; saving = true }) { Text(ow("save")) }
-            OutlinedButton(onClick = { desk.act("clear") }) { Text(ow("clear")) }
+            Button(onClick = { name = current; saving = true }) { Text(w("options.save")) }
+            OutlinedButton(onClick = { desk.act("clear") }) { Text(w("options.clear")) }
         }
     }
     if (saving) AlertDialog(
         onDismissRequest = { saving = false },
-        confirmButton = { TextButton(onClick = { saving = false; desk.act("save", "name" to name) }) { Text(ow("saveOk")) } },
-        dismissButton = { TextButton(onClick = { saving = false }) { Text(ow("cancel")) } },
-        title = { Text(ow("saveTitle")) },
+        confirmButton = { TextButton(onClick = { saving = false; desk.act("save", "name" to name) }) { Text(w("save")) } },
+        dismissButton = { TextButton(onClick = { saving = false }) { Text(w("cancel")) } },
+        title = { Text(w("options.saveTitle")) },
         text = {
             Column {
-                OutlinedTextField(name, { name = it }, label = { Text(ow("saveName")) }, singleLine = true)
-                Text(ow("saveNote"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(name, { name = it }, label = { Text(w("name")) }, singleLine = true)
+                Text(w("options.saveNote"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )

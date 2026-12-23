@@ -112,23 +112,23 @@ pub fn data_words(platform: &str) -> Value {
     json!({
         "title": "Data Sources",
         "entry": "Brokerage accounts for real-time quotes, charts and option chains (read-only), and the FRED API key",
-        "brokers": "Brokers", "resetOrder": "Reset Order",
+        "brokers": "Brokers",
         "footer": format!("Connected brokers serve quotes, charts and option chains for stocks, ETFs and indices, first to last; Yahoo fills in whatever they don't have. Read-only: Chartizer never places orders. Keys and sign-ins stay in {store}.{}",
             if phone { " Interactive Brokers and moomoo are desktop only: their gateway programs run on a computer." } else { "" }),
         "helpFooter": format!("Market data only: Chartizer never places orders. Keys stay in {store}."),
         "untested": "Not yet tested with a live account.", "reportIssues": "Report Issues on GitHub",
         "up": "Use before the one above", "down": "Use after the one below",
-        "finish": "Finish", "test": "Test Connection", "working": "Working…", "testing": "Testing…", "close": "Close", "done": "Done",
+        "finish": "Finish", "test": "Test Connection", "working": "Working…", "testing": "Testing…",
         "saveFailed": format!("Couldn't save to {store}"),
         "freeTitle": "Free Sources",
         "free": "Stocks: your connected brokers first (above), then Yahoo, which is free and usually within a few seconds of live. Crypto streams live from the first exchange that lists the pair: Coinbase, Kraken, Binance (public data), then OKX; USD markets before USDT. An exchange prefix such as KRAKEN:BTCUSD picks one. Earnings dates come from Nasdaq and SEC filings. Economic series come from FRED, DVOL from Deribit.",
         "fred": "FRED", "fredSaved": format!("A key is saved in {store}."), "fredNone": "No key saved.",
-        "fredGet": "Get a Free Key from FRED", "save": "Save", "remove": "Remove",
+        "fredGet": "Get a Free Key from FRED",
         "cache": "Cache", "cached": "Cached Data", "clearCache": "Clear Cache",
         "clearCacheTip": "Removes downloaded financials, chart events, SEC filings, logos and market lists; they load again when needed",
         "cacheFooter": "Financials, chart events, SEC filings, logos and market lists are kept to load faster. The cache is capped in size; the least recently used go first.",
         "asideRemove": "Remove…", "asideTip": "Deletes the damaged copies of your files that Chartizer kept aside",
-        "cancel": "Cancel", "noPage": "The sign-in page couldn't be opened.",
+        "noPage": "The sign-in page couldn't be opened.",
     })
 }
 
@@ -143,7 +143,7 @@ pub fn sync_words(platform: &str) -> Value {
         "on": "Sync Between Devices",
         "footer": format!("Keeps {synced} the same on your devices through a folder they share: iCloud Drive, Dropbox, OneDrive, Google Drive or any other. On each device, turn it on and choose the same Chartizer folder. {}{stays}",
             if phone { format!("If your cloud app only lets you pick files, choose “{}” in that folder instead; the first device to sync makes it. ", crate::sync::BUNDLE) } else { String::new() }),
-        "folder": if phone { "Folder or File" } else { "Folder" }, "noFolder": NO_FOLDER, "choose": "Choose…",
+        "folder": if phone { "Folder or File" } else { "Folder" }, "choose": "Choose…",
         "pickTitle": "Folder to Sync With", "chooseFolder": "Choose Folder…", "otherFolder": "Other Folder…",
         "chooseFile": "Choose Sync File…", "newFile": "New Sync File…", "bundle": crate::sync::BUNDLE,
         "envFolder": "Set by CHARTIZER_SYNC_DIR", "status": "Status", "now": "Sync Now",
@@ -212,8 +212,8 @@ pub fn reset_confirm(platform: &str) -> Value {
     })
 }
 
-/// Everything Settings shows from the core in one answer: {sections, pages: {general, appearance, chart}, data, sync,
-/// ai (each a map of words), reset}.
+/// Everything Settings shows from the core in one answer: {sections, pages: {general, appearance, chart},
+/// reset}.
 pub fn all(platform: &str, prefs: &Value) -> Value {
     json!({
         "sections": sections(platform),
@@ -222,9 +222,6 @@ pub fn all(platform: &str, prefs: &Value) -> Value {
             "appearance": page("appearance", platform, prefs),
             "chart": page("chart", platform, prefs),
         },
-        "data": data_words(platform),
-        "sync": sync_words(platform),
-        "ai": ai_words(platform),
         "reset": reset_confirm(platform),
     })
 }

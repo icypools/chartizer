@@ -4,22 +4,12 @@
 //! the window sends what was done and draws the answer.
 
 use crate::widgets::text;
-use crate::{app, env, paint, Ui};
+use crate::{app, env, paint, w, Ui};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-
-/// The window's words and its Strategies menu.
-fn words() -> &'static Value {
-    static WORDS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    WORDS.get_or_init(|| chartizer_ffi::call(&json!({"fn": "optionsWords"})))
-}
-
-fn w(key: &str) -> String {
-    words()["words"][key].as_str().unwrap_or(key).to_string()
-}
 
 struct Parts {
     title: adw::WindowTitle,
@@ -83,7 +73,7 @@ impl Desk {
         // Why it wasn't saved.
         if let Some(why) = r["failed"].as_str() {
             let d = adw::AlertDialog::builder().body(why).build();
-            d.add_responses(&[("ok", crate::w("ok"))]);
+            d.add_responses(&[("ok", w("ok"))]);
             d.present(Some(&self.parts.stack));
         }
     }
@@ -109,6 +99,7 @@ impl Desk {
         p.strikes_label.set_sensitive(set["allStrikes"] != true);
         p.fewer.set_sensitive(set["canFewer"] == true);
         p.more.set_sensitive(set["canMore"] == true);
+        p.all.set_label(Some(text(set, "allStrikesText")));
         p.all.set_active(set["allStrikes"] == true);
         // The table, the legs and the rest are drawn again only when they changed (a hover or a slider doesn't change
         // them), so an entry being typed in and the scroll position stay.
@@ -125,7 +116,7 @@ impl Desk {
             apply_legs(self, r);
         }
         let pay = &r["payoff"];
-        p.stack.set_visible_child_name(if r["empty"] == true { "empty" } else { "strategy" });
+        p.stack.set_visible_child_name(if r["empty"].is_string() { "empty" } else { "strategy" });
         p.results.set_visible(!pay.is_null());
         if pay.is_null() {
             return;
@@ -134,9 +125,9 @@ impl Desk {
         p.iv.set_range(-iv, iv);
         p.days.set_range(0.0, pay["maxDays"].as_f64().unwrap_or(1.0));
         p.days.set_value(pay["days"].as_f64().unwrap_or(0.0));
-        p.days_label.set_text(&format!("{}  {}", w("date"), text(pay, "dateLabel")));
+        p.days_label.set_text(&format!("{}  {}", w("options.date"), text(pay, "dateLabel")));
         p.iv.set_value(pay["ivPercent"].as_f64().unwrap_or(0.0));
-        p.iv_label.set_text(&format!("{}  {}", w("ivChange"), text(pay, "ivShiftText")));
+        p.iv_label.set_text(&format!("{}  {}", w("options.ivChange"), text(pay, "ivShiftText")));
         if old["payoff"]["rows"] != pay["rows"] {
             crate::widgets::clear(&p.stats);
             for (i, r) in pay["rows"].as_array().into_iter().flatten().enumerate() {
@@ -151,7 +142,7 @@ impl Desk {
                 p.stats.attach(&b, (i % 3) as i32, (i / 3) as i32, 1, 1);
             }
         }
-        p.zoomed.set_visible(pay["zoomed"] == true);
+        p.zoomed.set_visible(pay["zoomed"].is_string());
         p.note.set_text(text(pay, "note"));
         p.payoff.queue_draw();
     }
@@ -179,19 +170,19 @@ fn fill_columns(d: &Rc<Desk>, body: &gtk::Box) {
         });
         b
     };
-    body.append(&gtk::Label::builder().label(w("columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
+    body.append(&gtk::Label::builder().label(w("options.columnsTitle")).css_classes(["heading"]).xalign(0.0).build());
     for c in set["columns"].as_array().into_iter().flatten() {
         let b = check(text(c, "title"), c["on"] == true, "column", json!({"key": c["key"]}));
         b.set_sensitive(c["enabled"] == true);
         body.append(&b);
     }
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let two = check(&w("twoSided"), set["twoSided"] == true, "twoSided", json!({}));
-    two.set_tooltip_text(Some(&w("twoSidedHint")));
+    let two = check(w("options.twoSided"), set["twoSided"] == true, "twoSided", json!({}));
+    two.set_tooltip_text(Some(w("options.twoSidedHint")));
     body.append(&two);
-    body.append(&gtk::Label::builder().label(w("emptyColumns")).css_classes(["caption", "dim-label"]).wrap(true).max_width_chars(36).xalign(0.0).build());
+    body.append(&gtk::Label::builder().label(w("options.emptyColumns")).css_classes(["caption", "dim-label"]).wrap(true).max_width_chars(36).xalign(0.0).build());
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    let reset = gtk::Button::builder().label(w("reset")).halign(gtk::Align::Start).build();
+    let reset = gtk::Button::builder().label(w("resetToDefaults")).halign(gtk::Align::Start).build();
     let (d, b) = (d.clone(), body.clone());
     reset.connect_clicked(move |_| {
         d.act("resetChain", json!({}));
@@ -205,12 +196,12 @@ fn fill_saved(d: &Rc<Desk>, body: &gtk::Box, pop: &glib::WeakRef<gtk::Popover>) 
     crate::widgets::clear(body);
     let list = d.last.borrow()["saved"].as_array().cloned().unwrap_or_default();
     if list.is_empty() {
-        body.append(&gtk::Label::builder().label(w("noSaved")).css_classes(["dim-label"]).build());
+        body.append(&gtk::Label::builder().label(w("options.noSaved")).css_classes(["dim-label"]).build());
     }
     for s in list {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.append(&gtk::Label::builder().label(text(&s, "label")).hexpand(true).xalign(0.0).build());
-        let load = gtk::Button::builder().label(w("load")).css_classes(["flat"]).build();
+        let load = gtk::Button::builder().label(w("options.load")).css_classes(["flat"]).build();
         let delete = gtk::Button::builder().icon_name("user-trash-symbolic").tooltip_text(w("delete")).css_classes(["flat"]).build();
         for (b, op) in [(load, "load"), (delete, "delete")] {
             let (d, id, pop) = (d.clone(), s["id"].clone(), pop.clone());
@@ -237,8 +228,8 @@ fn filled_button(label: &str, tip: &str, fill: impl Fn(&gtk::Box, &glib::WeakRef
 /// "Save…": names the strategy (its own name to start with) and saves it.
 fn save_dialog(d: &Rc<Desk>, parent: &impl IsA<gtk::Widget>) {
     let entry = gtk::Entry::builder().text(d.last.borrow()["strategy"]["name"].as_str().unwrap_or("")).activates_default(true).build();
-    let dialog = adw::AlertDialog::builder().heading(w("saveTitle")).body(w("saveNote")).extra_child(&entry).build();
-    dialog.add_responses(&[("cancel", &w("cancel")), ("save", &w("saveOk"))]);
+    let dialog = adw::AlertDialog::builder().heading(w("options.saveTitle")).body(w("options.saveNote")).extra_child(&entry).build();
+    dialog.add_responses(&[("cancel", w("cancel")), ("save", w("save"))]);
     dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some("save"));
     let d = d.clone();
@@ -287,10 +278,10 @@ pub fn open_builder(ui: &Rc<Ui>) {
 
 fn open_on(ui: &Rc<Ui>, builder: bool) {
     let symbol = ui.symbol();
-    let win = crate::panel_dialog(ui, &w("title"), 1400, 820);
+    let win = crate::panel_dialog(ui, w("options"), 1400, 820);
     let tb = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new(&w("title"), "");
+    let title = adw::WindowTitle::new(w("options"), "");
     // The underlying's logo beside its title.
     let titled = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(8).build();
     titled.append(&crate::logos::widget("", 20));
@@ -298,15 +289,15 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     let title_slot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     header.set_title_widget(Some(&title_slot));
     let expiry = gtk::DropDown::from_strings(&[]);
-    expiry.set_tooltip_text(Some(&w("expiry")));
+    expiry.set_tooltip_text(Some(w("options.expiry")));
     header.pack_start(&expiry);
-    let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(w("reload")).build();
+    let reload = gtk::Button::builder().icon_name("view-refresh-symbolic").tooltip_text(w("options.reload")).build();
     header.pack_start(&reload);
     let busy = gtk::Spinner::new();
     header.pack_start(&busy);
-    let add_leg = gtk::MenuButton::builder().label(w("addLeg")).tooltip_text(w("addLegHint")).build();
+    let add_leg = gtk::MenuButton::builder().label(w("options.addLeg")).tooltip_text(w("options.addLegHint")).build();
     header.pack_end(&add_leg);
-    let presets = gtk::MenuButton::builder().label(w("strategies")).tooltip_text(w("strategiesHint")).build();
+    let presets = gtk::MenuButton::builder().label(w("options.strategies")).tooltip_text(w("options.strategiesHint")).build();
     header.pack_end(&presets);
     tb.add_top_bar(&header);
 
@@ -323,7 +314,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     side.set_margin_bottom(12);
     side.set_margin_start(12);
     side.set_margin_end(12);
-    let empty = adw::StatusPage::builder().icon_name("view-list-bullet-symbolic").title(w("strategy")).description(w("empty")).build();
+    let empty = adw::StatusPage::builder().icon_name("view-list-bullet-symbolic").title(w("options.strategy")).description(w("options.empty")).build();
     empty.add_css_class("compact");
     let strategy_box = gtk::Box::new(gtk::Orientation::Vertical, 10);
     let legs = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
@@ -334,14 +325,14 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     let iv_label = gtk::Label::builder().xalign(0.0).css_classes(["caption"]).build();
     let stats = gtk::Grid::builder().column_spacing(16).row_spacing(4).column_homogeneous(true).build();
     let note = gtk::Label::builder().wrap(true).xalign(0.0).css_classes(["caption", "dim-label"]).build();
-    let clear = gtk::Button::builder().label(w("clear")).css_classes(["flat"]).halign(gtk::Align::End).build();
+    let clear = gtk::Button::builder().label(w("options.clear")).css_classes(["flat"]).halign(gtk::Align::End).build();
     let legs_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let name = gtk::Label::builder().css_classes(["heading"]).hexpand(true).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
     legs_head.append(&name);
     legs_head.append(&clear);
     strategy_box.append(&legs_head);
     strategy_box.append(&legs);
-    let zoomed = gtk::Label::builder().label(w("zoomedHint")).xalign(0.0).css_classes(["caption", "dim-label"]).visible(false).build();
+    let zoomed = gtk::Label::builder().label(w("options.zoomedHint")).xalign(0.0).css_classes(["caption", "dim-label"]).visible(false).build();
     let results = gtk::Box::new(gtk::Orientation::Vertical, 10);
     for x in [payoff.upcast_ref::<gtk::Widget>(), zoomed.upcast_ref(), days_label.upcast_ref(), days.upcast_ref(), iv_label.upcast_ref(), iv.upcast_ref(), stats.upcast_ref(), note.upcast_ref()] {
         results.append(x);
@@ -374,9 +365,9 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     win.set_child(Some(&tb));
     win.present(Some(&ui.window));
 
-    let fewer = gtk::Button::builder().icon_name("list-remove-symbolic").tooltip_text(w("fewer")).build();
-    let more = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(w("more")).build();
-    let all = gtk::CheckButton::builder().label(w("allStrikes")).tooltip_text(w("allStrikesHint")).build();
+    let fewer = gtk::Button::builder().icon_name("list-remove-symbolic").tooltip_text(w("options.fewer")).build();
+    let more = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text(w("options.more")).build();
+    let all = gtk::CheckButton::builder().tooltip_text(w("options.allStrikesHint")).build();
     let d = Rc::new(Desk {
         ui: ui.clone(),
         parts: Parts {
@@ -404,15 +395,15 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
     }
     let saved = {
         let d = d.clone();
-        filled_button("saved", "savedHint", move |body, pop| fill_saved(&d, body, pop))
+        filled_button("options.saved", "options.savedHint", move |body, pop| fill_saved(&d, body, pop))
     };
     header.pack_end(&saved);
     let cols = {
         let d = d.clone();
-        filled_button("columns", "columnsHint", move |body, _| fill_columns(&d, body))
+        filled_button("options.columns", "options.columnsHint", move |body, _| fill_columns(&d, body))
     };
     {
-        let save = gtk::Button::builder().label(w("save")).css_classes(["flat"]).halign(gtk::Align::End).build();
+        let save = gtk::Button::builder().label(w("options.save")).css_classes(["flat"]).halign(gtk::Align::End).build();
         let (d, w) = (d.clone(), win.clone());
         save.connect_clicked(move |_| save_dialog(&d, &w));
         legs_head.insert_child_after(&save, legs_head.first_child().as_ref());
@@ -504,7 +495,7 @@ fn open_on(ui: &Rc<Ui>, builder: bool) {
 fn presets_popover(d: &Rc<Desk>) -> gtk::Popover {
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
     let pop = gtk::Popover::builder().child(&gtk::ScrolledWindow::builder().child(&body).hscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).max_content_height(520).width_request(380).build()).build();
-    for g in words()["presets"].as_array().into_iter().flatten() {
+    for g in chartizer_ffi::call(&json!({"fn": "optionsPresets"}))["presets"].as_array().into_iter().flatten() {
         body.append(&gtk::Label::builder().label(text(g, "group")).css_classes(["caption-heading", "dim-label"]).xalign(0.0).margin_start(6).build());
         let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["navigation-sidebar"]).build();
         for p in g["presets"].as_array().into_iter().flatten() {
@@ -653,19 +644,19 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
     for (i, l) in v["strategy"]["legs"].as_array().into_iter().flatten().enumerate() {
         let row = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).margin_top(8).margin_bottom(8).margin_start(10).margin_end(10).build();
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let small = |icon: &str, tip: String, op: &'static str, e: Value| {
+        let small = |icon: &str, tip: &str, op: &'static str, e: Value| {
             let b = gtk::Button::builder().icon_name(icon).tooltip_text(tip).valign(gtk::Align::Center).css_classes(["flat", "circular"]).build();
             let d = d.clone();
             b.connect_clicked(move |_| d.act(op, e.clone()));
             b
         };
-        top.append(&small("list-remove-symbolic", w("fewer"), "bump", json!({"i": i, "d": -1})));
+        top.append(&small("list-remove-symbolic", w("options.fewer"), "bump", json!({"i": i, "d": -1})));
         let qty = gtk::Label::builder().width_chars(4).css_classes(["numeric"]).build();
         qty.set_markup(&format!("<span foreground='{}'><b>{}</b></span>", text(l, "quantityColor"), crate::esc(text(l, "quantityText"))));
         top.append(&qty);
-        top.append(&small("list-add-symbolic", w("more"), "bump", json!({"i": i, "d": 1})));
+        top.append(&small("list-add-symbolic", w("options.more"), "bump", json!({"i": i, "d": 1})));
         top.append(&gtk::Label::builder().label(text(l, "kindName")).hexpand(true).xalign(0.0).build());
-        for (op, list, sel, tip) in [("strike", "strikes", "strikeIndex", w("strikeHint")), ("expiryOf", "expiries", "expiryIndex", w("expiryHint"))] {
+        for (op, list, sel, tip) in [("strike", "strikes", "strikeIndex", w("options.strikeHint")), ("expiryOf", "expiries", "expiryIndex", w("options.expiryHint"))] {
             let items: Vec<(f64, String)> = l[list].as_array().into_iter().flatten().filter_map(|x| Some((x[0].as_f64()?, x[1].as_str()?.to_string()))).collect();
             if items.is_empty() {
                 // Without a chain a leg's expiry is only shown; shares have neither.
@@ -685,12 +676,12 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
             });
             top.append(&dd);
         }
-        top.append(&small("user-trash-symbolic", w("removeLeg"), "remove", json!({"i": i})));
+        top.append(&small("user-trash-symbolic", w("options.removeLeg"), "remove", json!({"i": i})));
         row.append(&top);
         let values = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let mut fields = vec![("price", w("price"), "priceText", "")];
+        let mut fields = vec![("price", w("options.price"), "priceText", "")];
         if l["option"] == true {
-            fields.push(("iv", w("iv"), "ivText", "%"));
+            fields.push(("iv", w("options.iv"), "ivText", "%"));
         }
         for (op, title, text, unit) in fields {
             let text = l[text].as_str().unwrap_or("").to_string();
@@ -720,7 +711,7 @@ fn apply_legs(d: &Rc<Desk>, v: &Value) {
                 });
             }
             e.add_controller(focus);
-            values.append(&gtk::Label::builder().label(&title).css_classes(["caption", "dim-label"]).build());
+            values.append(&gtk::Label::builder().label(title).css_classes(["caption", "dim-label"]).build());
             values.append(&e);
             if !unit.is_empty() {
                 values.append(&gtk::Label::builder().label(unit).css_classes(["caption", "dim-label"]).build());
@@ -753,14 +744,14 @@ fn chain_grid(d: &Rc<Desk>, c: &Value) -> (gtk::Grid, gtk::Grid, Option<gtk::Wid
         widths[at as usize].add_widget(&l);
         top.attach(&l, at, 1, 1, 1);
     };
-    top.attach(&gtk::Label::builder().label(w("calls")).css_classes(["heading"]).build(), 0, 0, n, 1);
-    top.attach(&gtk::Label::builder().label(w("puts")).css_classes(["heading"]).build(), n + 1, 0, n, 1);
+    top.attach(&gtk::Label::builder().label(w("options.calls")).css_classes(["heading"]).build(), 0, 0, n, 1);
+    top.attach(&gtk::Label::builder().label(w("options.puts")).css_classes(["heading"]).build(), n + 1, 0, n, 1);
     for (i, x) in cols.iter().enumerate() {
         let t = text(x, "title");
         head(t, i as i32);
         head(t, 2 * n - i as i32);
     }
-    let strikes = gtk::Label::builder().label(w("strike")).css_classes(["caption-heading"]).margin_start(14).margin_end(14).build();
+    let strikes = gtk::Label::builder().label(w("options.strike")).css_classes(["caption-heading"]).margin_start(14).margin_end(14).build();
     widths[n as usize].add_widget(&strikes);
     top.attach(&strikes, n, 1, 1, 1);
     let spot = c["spotIndex"].as_u64().unwrap_or(0) as usize;
