@@ -18,16 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
-import org.json.JSONObject
 
 // What a tap selected on the chart gets a bar with its menu and Remove; the price chart's visual order can be changed
 // (Visual Order and Arrange All, front to back). The items are the core's (menus.rs, menu_run.rs).
-
-fun ChartModel.selectSeries(key: String?) {
-    cmd("selectSeries", "key" to (key ?: JSONObject.NULL))
-    selectedSeries = key
-    refresh()
-}
 
 /** The name the legend gives it: "8 MAs", "VWAP Session", "Compare MSFT", "Volume", an indicator's name. */
 fun ChartModel.seriesTitle(key: String): String = ask("seriesTitle", "key" to key)?.optString("title") ?: key
@@ -45,17 +38,9 @@ fun ChartModel.chartMenu(): JSONArray {
 }
 
 /** Runs an item of the chart's menu, a legend line's (`key`) or the indicator picker by its id (the core's
- *  menu_run.rs), and saves, loads and shows what it changed. The answer: the settings to open ("ma", "st:<id>"). */
-fun ChartModel.runMenu(id: String, key: String = ""): String? {
-    val r = ask("runMenu", "id" to id, "key" to key) ?: return null
-    if (!r.isNull("open")) return r.optString("open")
-    r.optJSONObject("view")?.let { afterPointer(it); return null }
-    r.optJSONObject("prefs")?.let { setPref(it) }
-    selectedSeries = ask("selection")?.let { if (it.isNull("series")) null else it.optString("series") }
-    afterSettingsChange()
-    if (r.optBoolean("extras")) loadExtrasLater()
-    return null
-}
+ *  menu_run.rs). The answer: the settings to open ("ma", "st:<id>"). */
+fun ChartModel.runMenu(id: String, key: String = ""): String? =
+    edit("runMenu", "id" to id, "key" to key)?.text("open")?.ifEmpty { null }
 
 /** The selection's bar over the chart: its name, its legend menu (menus.rs `legend`: Settings…, Hide, Visual Order,
  *  Arrange All, Remove), Remove and Deselect. `onSettings(key)` opens its settings. */
@@ -79,7 +64,7 @@ fun SelectionBar(model: ChartModel, modifier: Modifier = Modifier, onSettings: (
                     CoreMenuItems(items, close = { more = false }, run = { id -> model.runMenu(id, key)?.let(onSettings) })
                 }
             }
-            IconButton(onClick = { model.selectSeries(null) }) { Icon(Icons.Filled.Close, w("deselect")) }
+            IconButton(onClick = { model.edit("selectSeries") }) { Icon(Icons.Filled.Close, w("deselect")) }
         }
     }
 }

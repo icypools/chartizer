@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
  */
 @Composable
 fun ZoneCorner(model: ChartModel, modifier: Modifier = Modifier, onZone: () -> Unit) {
-    val z = remember(model.version, model.active, model.prefs.toString()) { model.ask("legendRows") } ?: return
+    val z = remember(model.version) { model.ask("legendRows") } ?: return
     val second = if (z.isNull("zone2")) "" else z.optString("zone2")
     val text = z.optString("zone") + if (second.isNotEmpty()) " · $second" else ""
     if (text.isEmpty()) return

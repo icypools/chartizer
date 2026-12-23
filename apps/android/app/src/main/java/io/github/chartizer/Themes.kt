@@ -27,51 +27,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 // Custom themes (Theme.swift CustomThemes, ThemeEditor.swift): made from a theme family, every color editable, rename,
 // duplicate, reset, delete, export to a file and import from one (the system's document picker). The themes live in
-// the core (cz_call theme* functions), saved to themes.json beside prefs.json in the Mac app's shape.
-// Debug hooks: popup=theme-demo (a sample custom theme, picked, not saved), tab=settings popup=theme-edit.
+// the core (cz_call theme* functions), saved to themes.json.
+// Debug hooks: popup=theme-demo (a sample custom theme, picked), tab=settings popup=theme-edit.
 
-private val ChartModel.customThemesFile get() = File(filesDir, "themes.json")
+private fun themesList(): JSONObject = core("themesList")
 
-/** Bumped by every theme edit, so lists of themes recompose. */
-val customThemesRevision = mutableIntStateOf(0)
-
-/** themes.json at start (before prefs.json, so prefs naming a custom theme keep it). */
-fun ChartModel.loadCustomThemes() {
-    val file = readUser(customThemesFile) ?: "[]"
-    call(JSONObject().put("fn", "themesLoad").put("file", file))
-}
-
-/** Debug hook: a sample custom theme, picked (CI screenshots; not saved). */
-fun ChartModel.customThemeDemo(): JSONObject? {
-    val r = callJson(JSONObject().put("fn", "themeDemo")) ?: return null
-    r.optJSONObject("prefs")?.let { applyPrefsAll(it) }
-    customThemesRevision.intValue++
-    return r.optJSONObject("theme")
-}
-
-private fun themesList(): JSONObject = callJson(JSONObject().put("fn", "themesList")) ?: JSONObject()
-
-/** Runs an edit: saves themes.json and redraws (a theme just made is picked, a deleted one in use falls back to
- *  Paper). The reply, which may hold "error". */
-private fun ChartModel.themeEdit(req: JSONObject): JSONObject {
-    val r = callJson(req) ?: JSONObject().put("error", w("noAnswer"))
-    if (r.has("error")) return r
-    r.optString("file").takeIf { it.isNotEmpty() }?.let { writeUser(customThemesFile, it) }
-    setPref(r.optJSONObject("prefs") ?: JSONObject())
-    customThemesRevision.intValue++
+/** An edit (a theme just made is picked, a deleted one in use falls back to Paper); the reply may hold "error". */
+private fun ChartModel.themeEdit(fn: String, vararg kv: Pair<String, Any?>): JSONObject {
+    val r = core(fn, *kv)
+    r.optJSONObject("prefs")?.let(::setPrefs)
+    filesChanged(listOf("themes"))
     return r
 }
 
-/** The theme the editor debug hook opens: the one in use if custom, else the first, else the sample theme. */
+/** The theme the editor debug hook opens: the one in use if custom, else the first. */
 fun ChartModel.themeForEditorHook(): String {
-    val themes = themesList().optJSONArray("themes").objects()
-    val ids = themes.map { it.optString("id") }
+    val ids = themesList().optJSONArray("themes").objects().map { it.optString("id") }
     val current = ask("choices")?.optJSONArray("families").objects().firstOrNull { it.optBoolean("current") }?.optString("id")
-    return ids.firstOrNull { it == current } ?: ids.firstOrNull() ?: customThemeDemo()?.optString("id") ?: ""
+    return ids.firstOrNull { it == current } ?: ids.firstOrNull() ?: ""
 }
 
 private fun hsvOf(c: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.rgb(c.red, c.green, c.blue), it) }
@@ -83,11 +59,10 @@ private fun themeHex(c: Color): String {
 
 /** A theme's small sample chart, the core's drawing. */
 @Composable
-private fun ThemePreview(id: String, modifier: Modifier = Modifier) {
+private fun ThemePreview(model: ChartModel, id: String, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Spacer(modifier.height(44.dp).drawWithCache {
-        customThemesRevision.intValue  // an edited theme draws again
-        val r = call(JSONObject().put("fn", "themePreview").put("id", id).put("w", (size.width / density).toDouble()).put("h", (size.height / density).toDouble()))
-        val ops = r?.let { JSONObject(it).optString("ops") } ?: "[]"
+        model.revision("themes")  // an edited theme draws again
+        val ops = core("themePreview", "id" to id, "w" to (size.width / density).toDouble(), "h" to (size.height / density).toDouble()).optString("ops", "[]")
         onDrawBehind { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) } }
     })
 }
@@ -103,9 +78,9 @@ private fun rememberThemeExport(done: (String?) -> Unit): (String) -> Unit {
         done(if (ok) null else tw("saveFailed"))
     }
     return { id ->
-        val r = callJson(JSONObject().put("fn", "themeExport").put("id", id))
-        text = r?.optString("text") ?: ""
-        if (text.isNotEmpty()) launcher.launch("${r?.optString("name") ?: tw("theme")}.json")
+        val r = core("themeExport", "id" to id)
+        text = r.optString("text")
+        if (text.isNotEmpty()) launcher.launch("${r.optString("name")}.json")
     }
 }
 
@@ -116,8 +91,8 @@ private fun ThemeMenu(model: ChartModel, f: JSONObject, open: Boolean, close: ()
     val id = f.optString("id")
     var deleting by remember { mutableStateOf(false) }
     val export = rememberThemeExport { said(it ?: "") }
-    fun make(req: JSONObject) {
-        val r = model.themeEdit(req)
+    fun make(fn: String) {
+        val r = model.themeEdit(fn, "id" to id)
         said(r.optString("error"))
         r.optJSONObject("theme")?.let { onEdit(it.optString("id")) }
     }
@@ -125,13 +100,13 @@ private fun ThemeMenu(model: ChartModel, f: JSONObject, open: Boolean, close: ()
         CoreMenuItems(f.optJSONArray("menu") ?: JSONArray(), close, run = { item ->
             when (item) {
                 "edit" -> onEdit(id)
-                "duplicate" -> make(JSONObject().put("fn", "themeDuplicate").put("id", id))
+                "duplicate" -> make("themeDuplicate")
                 "export" -> export(id)
                 "delete" -> deleting = true
             }
         })
     }
-    f.optJSONObject("ask")?.optJSONObject("delete")?.takeIf { deleting }?.let { ConfirmDialog(it, { deleting = false }) { said(model.themeEdit(JSONObject().put("fn", "themeDelete").put("id", id)).optString("error")) } }
+    f.optJSONObject("ask")?.optJSONObject("delete")?.takeIf { deleting }?.let { ConfirmDialog(it, { deleting = false }) { said(model.themeEdit("themeDelete", "id" to id).optString("error")) } }
 }
 
 /** The theme picker at the top of the chart style settings (the Mac's ThemePicker): the appearance, then a tile for
@@ -145,13 +120,13 @@ fun ThemePicker(model: ChartModel) {
     var error by remember { mutableStateOf("") }
     editing?.let { ThemeEditorSheet(model, it) { editing = null } }
     val p = model.prefs
-    val choices = remember(p.toString(), customThemesRevision.intValue) { model.ask("choices") ?: JSONObject() }
+    val choices = remember(p, model.revision("themes")) { model.ask("choices") ?: JSONObject() }
     val families = choices.optJSONArray("families").objects()
     val modes = choices.optJSONArray("appearances").pairs()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(tw("theme"), style = MaterialTheme.typography.titleSmall)
         // The core's full labels, as on the Mac; no check mark, so they fit a phone's width.
-        Segments(modes.map { it.second }, modes.indexOfFirst { it.first == p.optString("appearance") }, check = false) { model.setPref(JSONObject().put("appearance", modes[it].first)) }
+        Segments(modes.map { it.second }, modes.indexOfFirst { it.first == p.optString("appearance") }, check = false) { model.setPref("appearance", modes[it].first) }
         Text(choices.optString("note"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (row in families.chunked(3)) {
@@ -163,14 +138,14 @@ fun ThemePicker(model: ChartModel) {
                     // Both halves are in use, or one theme's light half with another's dark.
                     val both = f.optBoolean("picked")
                     fun half(key: String) = if (!both && f.optBoolean(key)) used else Modifier
-                    fun pick() = model.setPref(JSONObject().put("lightTheme", light).put("darkTheme", dark))
+                    fun pick() = model.setPrefs(JSONObject().put("lightTheme", light).put("darkTheme", dark))
                     Column(
                         Modifier.weight(1f).combinedClickable(onClickLabel = f.optString("tile"), onLongClick = { menu = f.optString("id") }, onClick = ::pick),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Row(Modifier.clip(shape).then(if (both) used else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape))) {
-                            ThemePreview(light, Modifier.weight(1f).then(half("lightPicked")))
-                            ThemePreview(dark, Modifier.weight(1f).then(half("darkPicked")))
+                            ThemePreview(model, light, Modifier.weight(1f).then(half("lightPicked")))
+                            ThemePreview(model, dark, Modifier.weight(1f).then(half("darkPicked")))
                         }
                         Text(f.optString("name"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         // Edited, it is the one the chart shows.
@@ -181,7 +156,7 @@ fun ThemePicker(model: ChartModel) {
             }
         }
         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-        OutlinedButton(onClick = { model.cmd("resetColors"); model.afterSettingsChange() }) { Text(tw("resetToTheme")) }
+        OutlinedButton(onClick = { model.edit("resetColors") }) { Text(tw("resetToTheme")) }
         Text(tw("resetToThemeHelp"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -207,7 +182,7 @@ private fun tw(key: String, name: String = ""): String {
 @Composable
 fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
     val ctx = LocalContext.current
-    val rev = customThemesRevision.intValue
+    val rev = model.revision("themes")
     val list = remember(rev) { themesList() }
     val families = remember(rev) {
         model.ask("choices")?.optJSONArray("families").objects()
@@ -218,7 +193,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
         if (text == null) { error = tw("readFailed"); return@rememberLauncherForActivityResult }
-        val r = model.themeEdit(JSONObject().put("fn", "themeImport").put("text", text))
+        val r = model.themeEdit("themeImport", "text" to text)
         error = r.optString("error").takeIf { it.isNotEmpty() }
         r.optJSONObject("theme")?.let { onEdit(it.optString("id")) }
     }
@@ -259,7 +234,7 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
                     val f = families[k]
                     ListItem(headlineContent = { Text(f.optString("name")) }, modifier = Modifier.clickable {
                         newFrom = false
-                        val r = model.themeEdit(JSONObject().put("fn", "themeCreate").put("from", f.optString("id")))
+                        val r = model.themeEdit("themeCreate", "from" to f.optString("id"))
                         error = r.optString("error").takeIf { it.isNotEmpty() }
                         r.optJSONObject("theme")?.let { t -> onEdit(t.optString("id")) }
                     })
@@ -276,35 +251,34 @@ fun CustomThemesSection(model: ChartModel, onEdit: (String) -> Unit) {
 fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) {
     var id by remember { mutableStateOf(themeId) }
     val savedAppearance = remember { model.prefs.optString("appearance") }
-    val showsDark = { when (model.appearance) { "dark" -> true; "light" -> false; else -> model.dark } }
-    var dark by remember { mutableStateOf(showsDark()) }
+    var dark by remember { mutableStateOf(model.dark) }
     var error by remember { mutableStateOf<String?>(null) }
     var exported by remember { mutableStateOf(false) }
     var colorKey by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirm by remember { mutableStateOf<String?>(null) }
-    val rev = customThemesRevision.intValue
+    val rev = model.revision("themes")
     val list = remember(rev, id) { themesList() }
     val themes = list.optJSONArray("themes") ?: JSONArray()
     val t = themes.objects().firstOrNull { it.optString("id") == id }
     val close = {
-        if (model.prefs.optString("appearance") != savedAppearance) model.setPref(JSONObject().put("appearance", savedAppearance))
+        if (model.prefs.optString("appearance") != savedAppearance) model.setPref("appearance", savedAppearance)
         onDismiss()
     }
     val export = rememberThemeExport { exported = it == null; error = it }
     if (t == null) { LaunchedEffect(Unit) { close() }; return }
     val v = t.getJSONObject(if (dark) "dark" else "light")
     val colors = v.optJSONObject("colors") ?: JSONObject()
-    fun edit(req: JSONObject) { exported = false; error = model.themeEdit(req.put("id", id)).optString("error").takeIf { it.isNotEmpty() } }
+    fun edit(fn: String, vararg kv: Pair<String, Any?>) { exported = false; error = model.themeEdit(fn, "id" to id, *kv).optString("error").takeIf { it.isNotEmpty() } }
 
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                DraftField(tw("name"), t.optString("name"), Modifier.fillMaxWidth()) { edit(JSONObject().put("fn", "themeRename").put("name", it)) }
+                DraftField(tw("name"), t.optString("name"), Modifier.fillMaxWidth()) { edit("themeRename", "name" to it) }
             }
             item {
                 Segments(listOf(tw("light"), tw("dark")), if (dark) 1 else 0) {
                     dark = it == 1
-                    if (showsDark() != dark) model.setPref(JSONObject().put("appearance", if (dark) "dark" else "light"))
+                    if (model.dark != dark) model.setPref("appearance", if (dark) "dark" else "light")
                 }
                 Text(tw("note"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
@@ -312,11 +286,11 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
             item {
                 val lightId = t.getJSONObject("light").optString("id")
                 val darkId = t.getJSONObject("dark").optString("id")
-                val inUse = remember(rev, id, model.prefs.toString()) { model.ask("choices")?.optJSONArray("families").objects().any { it.optString("id") == id && it.optBoolean("picked") } }
+                val inUse = remember(rev, id, model.prefs) { model.ask("choices")?.optJSONArray("families").objects().any { it.optString("id") == id && it.optBoolean("picked") } }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(enabled = !inUse, onClick = { model.setPref(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) tw("inUse") else tw("useButton")) }
+                    FilledTonalButton(enabled = !inUse, onClick = { model.setPrefs(JSONObject().put("lightTheme", lightId).put("darkTheme", darkId)) }) { Text(if (inUse) tw("inUse") else tw("useButton")) }
                     OutlinedButton(onClick = {
-                        val r = model.themeEdit(JSONObject().put("fn", "themeDuplicate").put("id", id))
+                        val r = model.themeEdit("themeDuplicate", "id" to id)
                         error = r.optString("error").takeIf { it.isNotEmpty() }
                         r.optJSONObject("theme")?.let { id = it.optString("id") }
                     }) { Text(tw("duplicate")) }
@@ -329,7 +303,7 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
             }
             item {
                 ListItem(headlineContent = { Text(tw("monospaced")) }, trailingContent = {
-                    Switch(v.optBoolean("monospaced"), { edit(JSONObject().put("fn", "themeSetMonospaced").put("dark", dark).put("on", it)) })
+                    Switch(v.optBoolean("monospaced"), { edit("themeSetMonospaced", "dark" to dark, "on" to it) })
                 })
             }
             val groups = list.optJSONArray("colorKeys") ?: JSONArray()
@@ -362,12 +336,12 @@ fun ThemeEditorSheet(model: ChartModel, themeId: String, onDismiss: () -> Unit) 
     }
     colorKey?.let { (k, title) ->
         ColorSheet(title, colors.optString(k), onDismiss = { colorKey = null }) { hex ->
-            edit(JSONObject().put("fn", "themeSetColor").put("dark", dark).put("key", k).put("color", hex))
+            edit("themeSetColor", "dark" to dark, "key" to k, "color" to hex)
         }
     }
     confirm?.let { what ->
         ConfirmDialog(t.optJSONObject("ask")?.optJSONObject(what) ?: return@let, { confirm = null }) {
-            if (what == "delete") { edit(JSONObject().put("fn", "themeDelete")); close() } else edit(JSONObject().put("fn", "themeReset"))
+            if (what == "delete") { edit("themeDelete"); close() } else edit("themeReset")
         }
     }
 }

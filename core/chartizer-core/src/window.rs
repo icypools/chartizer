@@ -463,7 +463,8 @@ impl Window {
     /// One edit. Charts are 0-based; an error is for the agent (or a person's typo).
     /// - `preset` {"preset"}, `activate` {"cell"}, `watchlist` {"shown"};
     /// - `sync` {"sync": the switches that change}, `follow` (the active chart's symbol or timeframe just changed);
-    /// - `symbol` {"cell", "symbol"}, `interval` {"cell", "interval"?: null follows the shared one}, `shared` {"interval"},
+    /// - `symbol` {"cell"?, "symbol"}, `interval` {"cell", "interval"?: null follows the shared one} for a timeframe of the
+    ///   chart's own, or {"interval"} alone for the active chart as picked in its toolbar, `shared` {"interval"},
     ///   `clear` (every chart back on the shared timeframe), `reset` (one chart, the shipped sync);
     /// - `restore` {"snapshot"}, `start` {"snapshot"} (the window saved last time: one chart takes only its symbol and
     ///   timeframe, its setup is saved apart), `demo` {"grid": "2x2", "sizes"?, "symbols"?} (a debug hook: chart k shows symbol k);
@@ -514,7 +515,19 @@ impl Window {
             }
             "interval" => {
                 let i = if op["interval"].is_null() { None } else { Some(interval()?) };
-                self.set_interval(cells, cell()?, i)
+                match i.filter(|_| op["cell"].is_null()) {
+                    // Picked for the chart in use.
+                    Some(i) => {
+                        let (a, new) = (self.active, cells[self.active].interval() != i);
+                        cells[a].set_interval(i);
+                        let mut load = self.follow(cells, a);
+                        if new && !load.contains(&a) {
+                            load.push(a);
+                        }
+                        load
+                    }
+                    None => self.set_interval(cells, cell()?, i),
+                }
             }
             "shared" => {
                 let i = interval()?;

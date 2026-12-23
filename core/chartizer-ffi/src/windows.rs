@@ -18,8 +18,8 @@
 //! - `windowView` {"window"} → {"id","number","count","title","charts": [{"chart","id","symbol","interval","loading",
 //!   "failed"}],"canUndo","canRedo", and the window as saved}. A chart's "chart" is what the `cz_chart_…` calls take.
 //! - `windowFrames` {"window","w","h","gap"?} → {"frames": [[x, y, w, h]], "dividers": [{"divider","vertical","frame"}]}.
-//! - `windowPointer` {"window","phase": "move" | "down" | "up" | "double","x","y","w","h","gap"?} → {"divider": {"vertical"}
-//!   | null, "dragging", "chart"}: the pointer on the lines between charts, and the chart under it.
+//! - `windowPointer` {"window","phase": "move" | "down" | "up" | "double","x","y","w","h","gap"?,"touch"?} → {"divider":
+//!   {"vertical"} | null, "dragging", "chart"}: the pointer (a finger) on the lines between charts, and the chart under it.
 //! - `windowSync` {"window"} → {"again"}: before drawing, the charts that follow each other's pointer or dates do
 //!   (`again`: draw once more).
 //! - `wait` {"ms","anew"?} → what changed since the last answer: "charts" (the ones to draw), "windows" (ids whose view
@@ -45,6 +45,8 @@ use std::time::{Duration, Instant};
 
 /// Between the charts of a grid, in points, unless an app says otherwise.
 const GAP: f64 = 4.0;
+/// How far from a line between charts a finger still holds it.
+const TOUCH: f64 = 12.0;
 /// A change is saved, and is a step to undo, when nothing followed it for `REST`; `AT_LAST` after the first at the latest.
 const REST: Duration = Duration::from_millis(400);
 const AT_LAST: Duration = Duration::from_secs(2);
@@ -634,6 +636,9 @@ pub(crate) fn open(v: &Value) -> Value {
         }
         if let Some(t) = hook(v, "settings").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
             s.apply_settings(&t);
+            if t["zoom"].is_object() {
+                docs::edit(Doc::Settings, |f| (Some(chartizer_core::sync::overlay(f, &json!({"zoom": t["zoom"]}))), ()));
+            }
         }
         if let (true, symbol, interval) = (hook(v, "symbol").or(hook(v, "interval")).is_some(), hook(v, "symbol"), hook(v, "interval")) {
             start = json!({"cells": [{"symbol": symbol.unwrap_or_default().to_uppercase(), "interval": interval}], "frame": start["frame"]});
@@ -845,7 +850,7 @@ impl Open {
         let s = self.shares();
         let gap = if self.charts.len() > 1 { v["gap"].as_f64().unwrap_or(GAP) } else { 0.0 };
         let mut q = v.clone();
-        for (k, x) in [("fn", json!(f)), ("preset", self.win.preset.to_json()), ("outer", json!(s.outer)), ("inner", json!(s.inner)), ("gap", json!(gap)), ("slop", json!(gap / 2.0 + 3.0))] {
+        for (k, x) in [("fn", json!(f)), ("preset", self.win.preset.to_json()), ("outer", json!(s.outer)), ("inner", json!(s.inner)), ("gap", json!(gap)), ("slop", json!(if v["touch"] == true { TOUCH } else { gap / 2.0 + 3.0 }))] {
             q[k] = x;
         }
         crate::grid_call::call(&q)

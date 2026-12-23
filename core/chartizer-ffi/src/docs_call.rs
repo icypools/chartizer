@@ -50,6 +50,7 @@ pub(crate) fn with_files(v: &Value, answer: impl FnOnce(&Value) -> Value) -> Val
     if q["demo"].is_null() {
         q["demo"] = json!(crate::demo());
     }
+    crate::effects::fill(v["fn"].as_str().unwrap_or("").trim_start_matches("swift."), v, &mut q);
     let mut r = answer(&q);
     let mut new = false;
     for (k, d, gives) in ours {

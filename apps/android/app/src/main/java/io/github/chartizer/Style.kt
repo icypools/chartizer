@@ -39,15 +39,8 @@ private fun PercentSlider(title: String, value: Float, range: ClosedFloatingPoin
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChartStyleSheet(model: ChartModel, onDismiss: () -> Unit) {
-    var tick by remember { mutableIntStateOf(0) }
-    val page = remember(tick, model.version, model.prefs) { model.ask("stylePage") ?: JSONObject() }
-    // A row's change, done and saved.
-    fun edit(row: String, value: Any?) {
-        val e = model.ask("styleEdit", "row" to row, "value" to value) ?: return
-        model.afterSettingsChange()
-        e.optJSONObject("prefs")?.let { model.setPref(it) }
-        tick++
-    }
+    val page = remember(model.version) { model.ask("stylePage") ?: JSONObject() }
+    fun edit(row: String, value: Any?) { model.edit("styleEdit", "row" to row, "value" to value) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(page.optString("title"), style = MaterialTheme.typography.titleLarge)

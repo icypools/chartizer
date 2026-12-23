@@ -25,74 +25,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 // Portfolios on the phone: the saved ones (a tap charts one, the pencil edits it) and the editor: name, start, holdings,
 // rules, the weights check and what it's worth now. Its state and every rule are the core's (portfolio_desk.rs): the sheet
 // sends what was done and draws the answer. portfolios.json is in the shape every platform shares.
-
-
-private fun ChartModel.portfoliosFile() = File(filesDir, "portfolios.json")
-private fun ChartModel.portfoliosText() = readUser(portfoliosFile()) ?: ""
-
-/** At start: the data layer learns the saved portfolios, so "PF:NAME" charts and quotes. */
-fun ChartModel.initPortfolios() {
-    call(JSONObject().put("fn", "portfoliosChanged").put("new", portfoliosText()))
-}
-
-/** The portfolios' new text, saved; the watchlists, the layouts and the chart follow (portfolios.rs `follow`). */
-private fun ChartModel.savePortfolios(text: String, scope: CoroutineScope, demo: Boolean) {
-    val r = callJson(JSONObject().put("fn", "portfoliosChanged").put("old", portfoliosText()).put("new", text).put("layouts", readUser(layoutsFile) ?: ""))
-    writeUser(portfoliosFile(), text)
-    if (r != null && !r.isNull("layouts")) writeUser(layoutsFile, r.getString("layouts"))
-    r?.optJSONObject("listEdit")?.let { editList(it) }
-    r?.optJSONObject("chart")?.let { portfolioOnChart(it, scope, demo) }
-}
-
-/** What the portfolios do to the chart (the session's "portfolio"). */
-private fun ChartModel.portfolioOnChart(v: JSONObject, scope: CoroutineScope, demo: Boolean) {
-    val symbol = ask("portfolio", *v.keys().asSequence().map { it to v.get(it) }.toList().toTypedArray())?.takeIf { !it.isNull("load") }?.getString("load")
-    afterSettingsChange()
-    scope.launch {
-        if (symbol != null) load(symbol, null, demo)
-        else {
-            Ci.io { loadChart(handle, "", "", demo, "compares") }
-            loadExtrasLater()
-            afterSettingsChange()
-        }
-    }
-}
-
-/** The sheet's desk in the core: its last answer, and the steps on it. */
-private class PortfolioDesk(val model: ChartModel, val scope: CoroutineScope, val chartScope: CoroutineScope, val demo: Boolean, val close: () -> Unit) {
-    var page by mutableStateOf(JSONObject())
-        private set
-    private var open = true
-
-    /** A step (portfolio_desk.rs `act`) and its answer; what it needs from the network follows in the background. */
-    fun act(op: String, vararg args: Pair<String, Any?>) {
-        if (!open) return
-        val req = JSONObject().put("fn", "portfolioDo").put("op", op).put("file", model.portfoliosText()).put("lists", model.watchlistJson)
-        for ((k, v) in args) req.put(k, v ?: JSONObject.NULL)
-        val r = callJson(req) ?: return
-        if (op == "close") { open = false; return }
-        if (!r.isNull("file")) model.savePortfolios(r.getString("file"), chartScope, demo)
-        r.optJSONObject("listEdit")?.let { model.editList(it); return act("") }
-        r.optJSONObject("chart")?.let { model.portfolioOnChart(JSONObject().put("chart", it), chartScope, demo); return close() }
-        page = r
-        if (r.optBoolean("load")) scope.launch {
-            Ci.io { call(JSONObject().put("fn", "portfolioRun")) }
-            act("")
-        }
-    }
-
-    fun set(key: String, v: Any) = act("set", key to v)
-}
-
 
 /** A field whose text goes to the core as it is typed; it starts over with each new form. */
 @Composable
@@ -131,19 +69,14 @@ private fun SwitchRow(title: String, note: String?, on: Boolean, onChange: (Bool
 /** `startNew`: opens on a new portfolio. `chartScope`: outlives the sheet, for the chart it loads as it closes. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean, startEditing: Boolean = false, startNew: Boolean = false, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
+fun PortfoliosSheet(model: ChartModel, startEditing: Boolean = false, startNew: Boolean = false, onDismiss: () -> Unit) {
     // Debug hook popup=portfolio-edit: opens in the editor.
     var editing by remember { mutableStateOf(startEditing || startNew) }
-    val desk = remember {
-        PortfolioDesk(model, scope, chartScope, demo, onDismiss).apply {
-            // Opened on a portfolio's chart: that one.
-            val at = model.ask("portfolio")?.optJSONObject("now") ?: JSONObject()
-            act("open", *at.keys().asSequence().map { it to at.get(it) }.toList().toTypedArray(), "demo" to demo)
-            if (startNew) act("new")
-        }
-    }
-    DisposableEffect(Unit) { onDispose { desk.act("close") } }
+    // (Opened on a portfolio's chart: that one.)
+    val desk = remember { Desk(model, "portfolioDo", "portfolios", listOf("portfolios", "watchlists")).apply { act("open"); if (startNew) act("new") } }
+    desk.Follow()
+    // A portfolio was put on the chart.
+    LaunchedEffect(desk.page) { if (desk.page.text("open").isNotEmpty()) onDismiss() }
     val p = desk.page
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     // A sector basket is weighted online: the editor waits for it. One that can't be made: back to the list, which says why.
@@ -245,7 +178,7 @@ fun PortfoliosSheet(model: ChartModel, chartScope: CoroutineScope, demo: Boolean
                         label = { Text(if (h.optBoolean("short")) w("sideShort") else w("sideLong")) })
                     IconButton(onClick = { desk.act("removeHolding", "i" to i) }) { Icon(Icons.Filled.Delete, w("removeHolding")) }
                 }
-                if (typed.isNotBlank()) SymbolSuggestions(found) { sym -> typed = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
+                if (typed.isNotBlank()) SymbolSuggestions(model, found) { sym -> typed = ""; desk.act("holding", "i" to i, "symbol" to sym); picks++ }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(h.text("display"), Modifier.weight(1f), fontSize = 12.sp, color = dim, maxLines = 1)
                     PickMenu(h.text("shown").ifEmpty { "…" }, listOf<Pair<String?, String>>(null to h.text("automatic")) + currencies, h.text("currency").ifEmpty { null },

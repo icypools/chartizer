@@ -31,7 +31,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
-import org.json.JSONObject
 
 /** A tool glyph from the core's shared path data (16 × 16), tinted like any icon. */
 fun glyph(path: String): ImageVector =
@@ -66,34 +65,13 @@ suspend fun PointerInputScope.chartGestures(model: ChartModel) {
                     model.ask("pinch", "x" to at.first, "y" to at.second, "magnification" to magnification)
                 }
                 val moved = model.ask("pointerMove", "x" to x + dx, "y" to y + dy)?.optBoolean("moved") == true
-                model.refresh()
+                model.redraw()
                 if (moved || pinch != null) event.changes.forEach { if (it.positionChanged()) it.consume() }
             }
         } while (event.changes.any { it.pressed })
-        if (pinch != null) model.afterPointer(model.ask("pinchEnd"))
-        model.afterPointer(model.ask("pointerUp"))
+        if (pinch != null) model.ask("pinchEnd")
+        model.edit("pointerUp")
     }
-}
-
-/** What a gesture on the chart changed (the core's answer, pointer.rs), saved. */
-fun ChartModel.afterPointer(r: JSONObject?) {
-    if (r == null) return
-    selectedSeries = if (r.isNull("series")) null else r.optString("series")
-    if (r.optBoolean("zoom")) ask("candleWidth", "chart" to cellId(active), "zoom" to zoom)?.optJSONObject("zoom")?.let { zoom = it }
-    if (r.optBoolean("save") || r.optBoolean("zoom")) afterSettingsChange()
-    // The empty bars a scroll left past the newest candle are the right margin of every chart, saved in prefs.json. A
-    // scroll is no edit: it makes no undo step.
-    if (r.optBoolean("margin")) ask("keepMargin")?.optJSONObject("prefs")?.let {
-        setFilePrefs(it)
-        rebaseEdits()
-    }
-    ask("drawState")?.let { drawState = it }
-    refresh()
-}
-
-fun ChartModel.setMagnet(on: Boolean) {
-    ask("magnet", "on" to on)?.optJSONObject("prefs")?.let { setFilePrefs(it) }
-    afterSettingsChange()
 }
 
 /** What to tap for the drawing tool picked, while it is. */
@@ -115,7 +93,7 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
     val ds = model.drawState
     var more by remember { mutableStateOf(moreOpen) }
     // Picked again, a tool is put down (the core's rule).
-    fun setTool(name: String?) { model.cmd("setTool", "tool" to name); model.afterSettingsChange() }
+    fun setTool(name: String?) { model.edit("setTool", "tool" to name) }
     // Where they are, for the legends to keep clear of.
     val density = LocalDensity.current.density
     val placed = modifier.onGloballyPositioned { c -> model.toolsBox = c.boundsInParent().let { Rect(it.left / density, it.top / density, it.right / density, it.bottom / density) } }
@@ -123,14 +101,14 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
     // Folded to one button (the Mac's ToolRail; prefs.json "draw.railCollapsed").
     if (model.railFolded) {
         Surface(placed, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
-            IconButton(onClick = { model.setRailFolded(false) }) { Icon(Icons.Filled.Draw, w("showDrawingTools")) }
+            IconButton(onClick = { model.setPref("draw.railCollapsed", false) }) { Icon(Icons.Filled.Draw, w("showDrawingTools")) }
         }
         return
     }
     Surface(placed, shape = MaterialTheme.shapes.large, tonalElevation = 3.dp, shadowElevation = 2.dp) {
         // Scrolls when the chart is shorter than the strip (a phone held upright), so remove-all stays reachable.
         Column(Modifier.verticalScroll(rememberScrollState()).padding(2.dp)) {
-            IconButton(onClick = { model.setRailFolded(true) }, modifier = Modifier.height(28.dp)) {
+            IconButton(onClick = { model.setPref("draw.railCollapsed", true) }, modifier = Modifier.height(28.dp)) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, w("hideDrawingTools"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             // The cursor: lit while no tool is being placed; a tap puts the tool down (the Mac's).
@@ -158,22 +136,22 @@ fun DrawingTools(model: ChartModel, modifier: Modifier = Modifier, moreOpen: Boo
                 }
             }
             HorizontalDivider(Modifier.width(40.dp).padding(vertical = 2.dp))
-            IconToggleButton(checked = ds.optBoolean("magnet"), onCheckedChange = { model.setMagnet(it) }) {
+            IconToggleButton(checked = ds.optBoolean("magnet"), onCheckedChange = { model.edit("magnet", "on" to it) }) {
                 Icon(glyph(magnetIcon), w("magnet"))
             }
             // Lock chart in place: no moving, zooming or drawing by touch until unlocked (the core refuses the gestures).
             val locked = ds.optBoolean("locked")
-            IconToggleButton(checked = locked, onCheckedChange = { model.cmd("lock", "on" to it); model.afterSettingsChange() }) {
+            IconToggleButton(checked = locked, onCheckedChange = { model.edit("lock", "on" to it) }) {
                 Icon(Icons.Filled.Lock, ds.optString("lockTip"),
                     tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
             }
             if (!ds.isNull("selected") && ds.has("selected")) {
                 Box(Modifier.size(48.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                    ColorChoice(ds.optString("color"), w("color")) { model.cmd("setDrawingColor", "color" to it); model.afterSettingsChange() }
+                    ColorChoice(ds.optString("color"), w("color")) { model.edit("setDrawingColor", "color" to it) }
                 }
                 IconButton(onClick = { model.runMenu("deleteDrawing") }) { Icon(Icons.Filled.Delete, w("deleteDrawing")) }
             }
-            IconButton(onClick = { model.cmd("clearDrawings"); model.afterSettingsChange() }, enabled = ds.optBoolean("canClear")) {
+            IconButton(onClick = { model.edit("clearDrawings") }, enabled = ds.optBoolean("canClear")) {
                 Icon(Icons.Filled.DeleteSweep, w("removeDrawings"))
             }
         }

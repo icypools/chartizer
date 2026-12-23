@@ -252,7 +252,11 @@ fn run(p: &Value, route: Route, tz: chrono_tz::Tz, tx: Sender<Loaded>) {
                 if let Some(b) = newest {
                     let _ = send(Ok(b));
                 }
-                let b = get(&symbol, interval).map_err(|e| e.to_string());
+                let mut b = get(&symbol, interval).map_err(|e| e.to_string());
+                // (CI's captures of online charts need bars where the network gives none.)
+                if b.as_ref().map_or(true, |b| b.is_empty()) && std::env::var_os("CHARTIZER_DEMO_FALLBACK").is_some() {
+                    b = Ok(session::demo_bars(600, 42, interval));
+                }
                 chartizer_data::pace::note_load(&symbol, interval, b.as_ref().is_ok_and(|b| !b.is_empty()));
                 let _ = send(b);
             }

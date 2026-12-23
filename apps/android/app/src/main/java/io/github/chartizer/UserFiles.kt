@@ -4,49 +4,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import org.json.JSONObject
-import java.io.File
 
-// The user's own files (watchlists, layouts, chart.json, prefs.json, portfolios, strategies, themes, the grid) go
-// through the core's one rule (chartizer_core::userfile): a file that doesn't read is moved aside next to itself
-// (<name>-damaged-<date and time>.json), never written over, and the user is told; saves are whole (a temporary file
-// renamed over the old one). A synced file that didn't read is restored from the sync folder's copy when sync is on
-// and that copy reads ("restored from your sync folder"). The same rule runs on the Mac, iPhone, Linux and Windows.
-
-/** The file's text; null when it is missing, or didn't read and was moved aside. A synced file that didn't read is
- *  restored from the picked sync folder's copy when that one reads (the core checks it and gives the notice). */
-fun readUser(f: File): String? {
-    val r = callJson(JSONObject().put("fn", "swift.userFileRead").put("path", f.path).put("shellRestore", true)) ?: return null
-    if (r.has("text")) return r.getString("text")
-    val name = r.optString("restore").takeIf { it.isNotEmpty() } ?: return null
-    val copy = f.absoluteFile.parentFile?.let { syncFolderCopy(it, name) }
-    val back = callJson(JSONObject().put("fn", "swift.userFileRestore").put("path", f.path).put("text", copy ?: JSONObject.NULL)) ?: return null
-    return if (back.has("text")) back.getString("text") else null
-}
-
-/** Saves the file whole; a failure is told through the notices. */
-fun writeUser(f: File, text: String) {
-    call(JSONObject().put("fn", "swift.userFileSave").put("path", f.path).put("text", text))
-    userFileSaved?.invoke()
-}
-
-/** Set by the app: a file was saved (Undo.kt notes what changed as a change of yours). */
-var userFileSaved: (() -> Unit)? = null
-
-/** The notices not yet closed (a damaged file moved aside, a save that failed), as the core's "syncWait" brings them. */
-val fileNotices = mutableStateOf(listOf<String>())
-
-/** Shows the notices (a damaged file moved aside, a save that failed) in a dialog. */
+/** What the core says about the person's files (userfile.rs: a damaged one moved aside, a save that failed), in a dialog. */
 @Composable
-fun FileNotices() {
-    val shown = fileNotices.value
-    if (shown.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { fileNotices.value = emptyList() },
-            confirmButton = { TextButton(onClick = { fileNotices.value = emptyList() }) { Text(w("ok")) } },
-            title = { Text(w("yourFiles")) },
-            text = { Text(shown.joinToString("\n\n")) },
-        )
-    }
+fun FileNotices(model: ChartModel) {
+    if (model.fileNotices.isEmpty()) return
+    val close = { model.fileNotices = emptyList() }
+    AlertDialog(
+        onDismissRequest = close,
+        confirmButton = { TextButton(onClick = close) { Text(w("ok")) } },
+        title = { Text(w("yourFiles")) },
+        text = { Text(model.fileNotices.joinToString("\n\n")) },
+    )
 }

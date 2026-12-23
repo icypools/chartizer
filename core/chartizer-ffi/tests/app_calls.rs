@@ -36,10 +36,11 @@ fn the_core_has_what_the_apps_ask_for() {
     let session: String = core.iter().filter(|c| c.0.starts_with("session") || ["pointer.rs", "load.rs", "lib.rs"].contains(&c.0.as_str())).map(|c| c.1.as_str()).collect();
     let core: String = core.iter().map(|c| c.1.as_str()).collect();
     let commands = [
-        r#""cmd": ""#, r#"cmd = ""#, r#"["cmd"] = ""#, r#""cmd", ""#, r#" cmd(""#, r#".cmd(""#, r#"model.ask(""#,
+        r#""cmd": ""#, r#"cmd = ""#, r#"["cmd"] = ""#, r#""cmd", ""#, r#" cmd(""#, r#".cmd(""#, r#"model.ask(""#, r#"model.edit(""#, r#"chartAsk(chart, ""#, r#"chartText(chart, ""#,
     ];
     let functions = [
         r#" ask(""#, r#""fn": ""#, r#"fn = ""#, r#"["fn"] = ""#, r#""fn", ""#, r#"RustCore.call(""#, r#"RustCore.answer(""#, r#"RustData.call(""#,
+        r#"core(""#, r#"coreList(""#, r#"here(""#, r#"themeEdit(""#, r#"does(""#, r#"reads(""#,
     ];
     let mut n = 0;
     let mut missing: Vec<String> = vec![];

@@ -85,7 +85,6 @@ fn search(v: &Value) -> Value {
     let known: Vec<String> = chartizer_core::list_ui::lists_of(v).watchlists.iter().flat_map(|l| &l.symbols).filter(|s| !chartizer_core::watchlist::is_header(s)).cloned().collect();
     let mut v = v.clone();
     if q.trim().is_empty() {
-        lock(&SEARCH).remove(&desk);
         v["online"] = json!(true);
         return crate::found(&[], &v);
     }

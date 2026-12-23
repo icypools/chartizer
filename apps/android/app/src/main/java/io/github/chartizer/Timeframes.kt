@@ -23,9 +23,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -35,20 +32,8 @@ import org.json.JSONObject
 
 /** The picker's groups, stars and current timeframe (Session::command "timeframes"). */
 @Composable
-private fun rememberTimeframes(model: ChartModel): JSONObject {
-    var tf by remember { mutableStateOf(JSONObject()) }
-    LaunchedEffect(model.interval, model.prefs, model.active, model.loading) {
-        model.ask("timeframes")?.let { tf = it }
-    }
-    return tf
-}
-
-/** A picker edit (toggleFavorite, addTimeframe, removeTimeframe, toggleTimeframeGroup): saves the lists it answers; its error or null. */
-private fun ChartModel.editTimeframes(name: String, vararg args: Pair<String, Any?>): String? {
-    val r = ask(name, *args) ?: return w("timeframesFailed")
-    r.optJSONObject("prefs")?.let { setPref(it) }
-    return r.text("error").ifEmpty { null }
-}
+private fun rememberTimeframes(model: ChartModel): JSONObject =
+    remember(model.view, model.prefs) { model.ask("timeframes") ?: JSONObject() }
 
 /** The core's chips (the starred timeframes and the current one), then the button opening the picker. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -85,7 +70,7 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                 item(key = "h$title") {
                     // The heading folds its group.
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = group.optString("tip")) { model.editTimeframes("toggleTimeframeGroup", "title" to title) }
+                        Modifier.fillMaxWidth().clickable(onClickLabel = group.optString("tip")) { model.edit("toggleTimeframeGroup", "title" to title) }
                             .padding(start = 16.dp, top = 14.dp, bottom = 6.dp, end = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -109,9 +94,9 @@ fun TimeframeSheet(model: ChartModel, onPick: (String) -> Unit, onDismiss: () ->
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (iv.optBoolean("custom")) {
-                                        IconButton(onClick = { model.editTimeframes("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, w("removeNamed", name)) }
+                                        IconButton(onClick = { model.edit("removeTimeframe", "interval" to name) }) { Icon(Icons.Filled.Delete, w("removeNamed", name)) }
                                     }
-                                    IconButton(onClick = { model.editTimeframes("toggleFavorite", "interval" to name) }) {
+                                    IconButton(onClick = { model.edit("toggleFavorite", "interval" to name) }) {
                                         if (starred) Icon(Icons.Filled.Star, w("removeFromFavorites"), tint = MaterialTheme.colorScheme.primary)
                                         else Icon(Icons.Filled.StarBorder, w("addToFavorites"))
                                     }
@@ -144,7 +129,7 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
                 label = { Text(w("timeframeCount")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(120.dp),
             )
             Button(onClick = {
-                error = model.editTimeframes("addTimeframe", "count" to count, "unit" to suffixes.getOrNull(unit))
+                error = model.edit("addTimeframe", "count" to count, "unit" to suffixes.getOrNull(unit))?.text("error")?.ifEmpty { null }
                 if (error == null) count = ""
             }) { Text(w("add")) }
         }
@@ -155,52 +140,17 @@ private fun AddTimeframeRow(model: ChartModel, units: JSONArray) {
     }
 }
 
-/** One scale switch (`log`, `percent`, `inverted`, `autoScale`, `eth`); ETH saves prefs and reloads intraday bars. */
-fun ChartModel.setScaleOption(key: String, on: Boolean, demo: Boolean, scope: CoroutineScope) {
-    val r = cmd("setScale", key to on).let(::json) ?: return
-    r.optJSONObject("prefs")?.let { setPref(it) }
-    afterSettingsChange() // saves chart.json (logScale, percentScale, inverted, autoScale) and redraws
-    if (r.optBoolean("reload")) scope.launch { load(null, null, demo) }
-}
-
 /** The core's scale switches (% log invert ETH auto) as toggle chips; selected = on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScaleChips(model: ChartModel, demo: Boolean) {
-    val scope = rememberCoroutineScope()
+fun ScaleChips(model: ChartModel) {
     model.scale.optJSONArray("chips").objects().forEach { c ->
         val on = c.optBoolean("on")
         val tip = c.optString("tip")
         // Held, a chip says what it does.
         TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(), tooltip = { PlainTooltip { Text(tip) } }, state = rememberTooltipState()) {
-            FilterChip(selected = on, onClick = { model.setScaleOption(c.optString("key"), !on, demo, scope) },
+            FilterChip(selected = on, onClick = { model.edit("setScale", c.optString("key") to !on) },
                 label = { Text(c.optString("label"), Modifier.semantics { contentDescription = tip }) })
-        }
-    }
-}
-
-/** Debug hooks: a finger down at (x, y) moved `dy` points; what it held. */
-fun ChartModel.dragAxis(x: Double, y: Double, dy: Double): String? {
-    val on = ask("pointerDown", "x" to x, "y" to y, "touch" to true)?.optString("on")
-    ask("pointerMove", "x" to x, "y" to y + dy)
-    ask("pointerUp")
-    return on
-}
-
-/** Debug hook `scale=invert,log,percent,noauto,stretch` (after the load; stretch drags the price axis by 120 points). */
-suspend fun ChartModel.applyScaleHook(spec: String, demo: Boolean, scope: CoroutineScope) {
-    Ci.delay(600) // a first draw gives the chart its size
-    for (w in spec.split(",").map { it.trim().lowercase() }) {
-        when (w) {
-            "invert", "inverted" -> setScaleOption("inverted", true, demo, scope)
-            "log" -> setScaleOption("log", true, demo, scope)
-            "percent", "pct" -> setScaleOption("percent", true, demo, scope)
-            "noauto" -> setScaleOption("autoScale", false, demo, scope)
-            "stretch" -> {
-                val f = lastFrames.getOrNull(active) ?: continue
-                dragAxis((f[2] - 10f).toDouble(), (f[3] / 2f).toDouble(), 120.0)
-                afterSettingsChange()
-            }
         }
     }
 }

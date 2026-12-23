@@ -38,18 +38,13 @@ import org.json.JSONObject
 // long press its menu: hide, move, settings, remove. The chevron folds the rows to a count, as one setting for every chart
 // (prefs.json "chart.legendFolded", the Mac's).
 
-private fun ChartModel.setLegendFold(on: Boolean) {
-    setRawPref("chart.legendFolded", on)
-    legendFolded = on
-}
-
 /** The drawing tools' box as the core's legend calls take it; null without them. */
-private fun ChartModel.toolsJson(): Any = toolsBox?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) } ?: JSONObject.NULL
+private fun ChartModel.toolsJson(): JSONObject? = toolsBox?.let { JSONObject().put("x", it.left).put("y", it.top).put("w", it.width).put("h", it.height) }
 
 /** Another chart's legend in a grid (the core's legendLines), painted in the chart at `f`: each line cut with an
  * ellipsis at the price axis. */
-fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: com.sun.jna.Pointer, f: FloatArray, density: Float) {
-    val v = commandOn(chart, JSONObject().put("cmd", "legendLines").put("x", f[0].toDouble()).put("y", f[1].toDouble()).put("tools", model.toolsJson()).put("folded", model.legendFolded)) ?: return
+fun drawCellLegend(nc: android.graphics.Canvas, model: ChartModel, chart: Long, f: FloatArray, density: Float) {
+    val v = chartAsk(chart, "legendLines", "x" to f[0].toDouble(), "y" to f[1].toDouble(), "tools" to model.toolsJson(), "folded" to model.legendFolded) ?: return
     val paint = android.text.TextPaint().apply { textSize = 11 * density; isAntiAlias = true }
     val boxes = mutableListOf<Rect>()
     val plain = if (model.dark) android.graphics.Color.LTGRAY else android.graphics.Color.DKGRAY
@@ -82,7 +77,7 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
     LaunchedEffect(model.version) { withFrameNanos { }; withFrameNanos { }; drawn = model.version }
     val v = remember(model.version, drawn, model.active) { model.ask("legendRows") } ?: return
     val plot = remember(model.version, drawn, model.active) { model.ask("plotRect") } ?: return
-    val f = model.lastFrames.getOrNull(model.active)
+    val f = model.frames.getOrNull(model.active)
     val (x, y) = (f?.get(0) ?: 0f) to (f?.get(1) ?: 0f)
     // How far in `lines` rows at `top` start, clear of the drawing tools, and how wide they are up to the price axis.
     fun left(top: Float, lines: Int) = model.ask("legendInset", "tools" to model.toolsJson(), "x" to x.toDouble(), "base" to 4.0, "top" to top.toDouble(), "height" to lines * 22.0)
@@ -112,7 +107,7 @@ fun LegendRows(model: ChartModel, onSettings: (String) -> Unit) {
         if (rows.isNotEmpty()) {
             val fold = v.optJSONObject("fold") ?: JSONObject()
             val tip = fold.optString(if (folded) "show" else "hide")
-            Row(Modifier.clickable(onClickLabel = tip) { model.setLegendFold(!folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clickable(onClickLabel = tip) { model.setPref("chart.legendFolded", !folded) }.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (folded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, tip, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (folded) Text(fold.optString("count"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

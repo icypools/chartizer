@@ -15,100 +15,46 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import org.json.JSONArray
-import org.json.JSONObject
-import java.io.File
 
 // The crypto Feed menu (CryptoFeedMenu.swift): where a crypto chart's prices come from. Default (the symbol's own
 // exchange, with older daily history from the exchange that goes back furthest) or one exchange's spot market or
 // perpetual (Coinbase, Kraken, Binance, OKX). Saved in prefs.json ("crypto.feeds"), as on the Mac.
 
-/** The saved feed choices, and where to cache the exchanges' market lists. Call at start, before the first load. */
-fun ChartModel.loadCryptoFeeds(cacheDir: File) {
-    call(JSONObject().put("fn", "cryptoFeedsLoad").put("prefs", prefsText()).put("cacheDir", cacheDir.absolutePath))
-}
-
-/** A crypto symbol's or an index name's source menu, the core's (lib.rs "feedMenu"), with the open list for "Add One
- *  Source as Its Own Watchlist Row"; "source" is the market in use (crypto). Network on the first call. */
-fun ChartModel.feedMenu(sym: String): JSONObject? {
-    return callJson(JSONObject().put("fn", "feedMenu").put("symbol", sym).put("file", watchlistJson))
-}
-/** "funding 0.0013%/1h · OI $1.24B" while the symbol's prices are a perpetual's (the core's perpLine; demo: canned
- *  stats); null otherwise. Every 30 s, as on the Mac. */
+/** The chart's source label, bottom left of the chart (the core's `chartSource`): what serves its history and its live
+ *  price, a perpetual's funding and open interest under it; with sources to pick (a crypto coin's exchanges, an index
+ *  name's) it opens their menu. */
 @Composable
-private fun perpLine(model: ChartModel, sym: String, demo: Boolean, version: Int): String? {
-    var line by remember(sym, version) { mutableStateOf<String?>(null) }
-    // Asked only while the app is in front (again at once when it comes back).
-    val front = appForeground.value
-    LaunchedEffect(sym, version, front) {
-        if (!front) return@LaunchedEffect
-        while (true) {
-            val r = Ci.io { callJson(JSONObject().put("fn", "swift.perpLine").put("symbol", sym).put("demo", demo)) }
-            if (r?.optBoolean("perp") != true) { line = null; return@LaunchedEffect }
-            if (!r.isNull("line")) line = r.getString("line")
-            delay(r.getLong("everyMs"))
-        }
-    }
-    return line
-}
-
-/** The chart's source label, bottom left of the chart, always shown (the Mac's SourceLabel): one rule for every symbol,
- *  the core's source::label: "Yahoo · pre-market", "E*TRADE · after hours · Yahoo history" (the live quote's source,
- *  the freshest, and the session that source reports; the history's source when it differs), a crypto symbol's
- *  exchange market, an index name's market in use. Nothing for a formula or a portfolio. Refreshed with no network
- *  (the core keeps what served the last poll) when the chart changes or the stream brings its symbol a quote, at most
- *  once a second: never on a timer. */
-@Composable
-fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier, openAtStart: Boolean = false, pickAtStart: String? = null) {
-    val sym = remember(model.version, model.active) { Core.take(Core.lib.cz_chart_symbol(model.handle)) ?: "" }
-    var label by remember(sym) { mutableStateOf<String?>(null) }
-    LaunchedEffect(sym) {
-        // (snapshotFlow hands a slow collector only the latest change.)
-        snapshotFlow { model.version to model.quotes[sym] }.collect {
-            label = Ci.io {
-                callJson(JSONObject().put("fn", "sourceLabel").put("symbol", sym))
-                    ?.let { if (it.isNull("label")) null else it.optString("label") }
-            }
-            delay(1_000)
-        }
-    }
-    // A symbol with sources to pick (a crypto coin's exchanges, an index name's sources): the label is the menu, as on
-    // the Mac (CryptoFeedLabel, IndexFeedLabel), with a perpetual's funding and open interest under it.
-    val picks = remember(sym) { callJson(JSONObject().put("fn", "swift.symbolInfo").put("symbol", sym))?.optBoolean("sourceMenu") == true }
-    val perpLine = if (picks) perpLine(model, sym, demo, model.cryptoFeedVersion) else null
+fun SourceLabel(model: ChartModel, modifier: Modifier = Modifier, openAtStart: Boolean = false, pickAtStart: String? = null) {
+    val sym = model.symbol
+    val source = model.sources.getOrNull(model.active) ?: return
+    val picks = source.optBoolean("menu")
     var open by remember { mutableStateOf(openAtStart) }
-    var menu by remember(sym, model.cryptoFeedVersion) { mutableStateOf<JSONArray?>(null) }
-    var failed by remember(sym, model.cryptoFeedVersion) { mutableStateOf(false) }
-    LaunchedEffect(open, sym, model.cryptoFeedVersion) {
-        if (!open || menu != null) return@LaunchedEffect
-        failed = false
-        menu = Ci.io { model.feedMenu(sym)?.optJSONArray("items") }
-        failed = menu == null
+    var menu by remember(sym, open) { mutableStateOf<JSONArray?>(null) }
+    var failed by remember(sym, open) { mutableStateOf(false) }
+    LaunchedEffect(sym, open) {
+        if (open) menu = Ci.io { core("feedMenu", "symbol" to sym) }.optJSONArray("items").also { failed = it == null }
     }
     fun pick(id: String) {
-        val r = callJson(JSONObject().put("fn", "swift.feedPick").put("prefs", model.prefsText()).put("symbol", sym).put("id", id)) ?: return
-        r.optJSONObject("listEdit")?.let { model.editList(it); menu = null }
-        model.writeKeys(r.optJSONObject("prefs") ?: return)
-        model.cryptoFeedVersion++
-        model.reloadSymbol(sym)
+        model.here("feedPick", "symbol" to sym, "id" to id)
+        model.filesChanged(listOf("prefs", "watchlists"))
     }
     // Debug hook: index_feed=<perp|futures|cash|automatic> picks that source once at start.
     LaunchedEffect(Unit) { if (pickAtStart != null) pick("indexFeed:$pickAtStart") }
-    label?.let {
+    source.text("label").ifEmpty { null }?.let {
         Box(modifier) {
             Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 3.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                 modifier = if (picks) Modifier.clickable { open = true } else Modifier) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // A broker whose reconnect prompt was closed: the red mark, to the Data sources dialog.
-                    brokerWarning.value?.let { w ->
+                    model.brokerWarning.ifEmpty { null }?.let { w ->
                         Text("\u26A0 $w", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 1,
                             modifier = Modifier.clickable { dataSourcesOpen.value = true })
                     }
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        if (perpLine != null) Text(perpLine, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        source.text("line").ifEmpty { null }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
                     }
                     if (picks) Icon(Icons.Filled.ArrowDropDown, w("dataSource"), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -120,26 +66,6 @@ fun SourceLabel(model: ChartModel, demo: Boolean, modifier: Modifier = Modifier,
             }
         }
     }
-}
-
-@Composable
-fun rememberCellSources(model: ChartModel): Map<String, String> {
-    var labels by remember { mutableStateOf(mapOf<String, String>()) }
-    LaunchedEffect(model) {
-        snapshotFlow { Triple(model.version, model.active, model.quotes) }.collect {
-            if (model.cells.size > 1) {
-                val syms = model.cells.toList().map { Core.take(Core.lib.cz_chart_symbol(it)) ?: "" }.filter { it.isNotEmpty() }.distinct()
-                labels = Ci.io {
-                    syms.mapNotNull { s ->
-                        callJson(JSONObject().put("fn", "sourceLabel").put("symbol", s))
-                            ?.takeUnless { it.isNull("label") }?.let { s to it.optString("label") }
-                    }.toMap()
-                }
-            } else if (labels.isNotEmpty()) labels = emptyMap()
-            delay(1_000)
-        }
-    }
-    return labels
 }
 
 /** One grid chart's source label where the single chart's sits: bottom left, above the time axis and the lowest row

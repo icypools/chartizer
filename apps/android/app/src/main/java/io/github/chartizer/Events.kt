@@ -17,11 +17,9 @@ import org.json.JSONObject
  * company's financials loaded. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EventCard(spot: JSONObject, symbol: String, demo: Boolean, onDismiss: () -> Unit) {
-    fun ask(load: Boolean): JSONObject? =
-        callJson(JSONObject().put("fn", "eventDetail").put("symbol", symbol).put("spot", spot).put("demo", demo).put("load", load))
-    var card by remember(spot) { mutableStateOf(ask(false) ?: JSONObject()) }
-    LaunchedEffect(spot) { Ci.io { ask(true) }?.let { card = it } }
+fun EventCard(model: ChartModel, spot: JSONObject, onDismiss: () -> Unit) {
+    val symbol = remember(spot) { model.symbol }
+    val card = remember(spot, model.revision("event")) { core("eventDetail", "symbol" to symbol, "spot" to spot) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

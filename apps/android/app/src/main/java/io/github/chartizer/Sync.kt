@@ -1,6 +1,5 @@
 package io.github.chartizer
 
-import org.json.JSONArray
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,46 +12,52 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
 import java.io.IOException
 
 // Settings sync through a place the devices share, picked with the Storage Access Framework: a folder, or, where a
-// cloud app only offers its files, the one file in it that holds the whole sync. The same format on every platform. The engine is the core's (cz_call sync*, chartizer-ffi/src/sync_call.rs); a picked
-// folder's files are read and written here (DocumentsContract) and handed to it as `remote`. Runs on start,
-// when the core says a pass is due and on Sync now, then reads back what changed.
-// Debug hook: sync_demo=1 (on, with a plain folder in the app's cache; CI screenshots), popup=sync (Settings at Sync).
+// cloud app only offers its files, the one file in it that holds the whole sync. When to look and what to do is the
+// core's (sync_call.rs, watch.rs); the files of what was picked are read and written here (DocumentsContract).
+// Debug hook: popup=sync (Settings at Sync).
 
-/** What the Settings tab's Sync section shows (cz_call syncStatus / syncNow / syncCommit). */
-val folderSyncState = mutableStateOf(JSONObject())
-private val folderSyncMutex = Mutex()
-fun ChartModel.syncCall(o: JSONObject): JSONObject =
-    callJson(o.put("localDir", filesDir.absolutePath)) ?: JSONObject()
+private fun place(ctx: Context, uri: String) = PickedPlace(ctx, Uri.parse(uri), core("syncStatus").text("bundle"))
 
-/** For reading the picked sync folder outside a composable (readUser's restore). */
-internal var appContext: Context? = null
+/** At start: files that didn't read, brought back from the picked place's copies (userfile.rs; `ask`: the place and
+ *  their names). */
+fun restoreFiles(ctx: Context, ask: JSONObject) {
+    val (from, files) = runCatching { place(ctx, ask.text("place")).let { it to it.list() } }.getOrNull() ?: (null to emptyMap())
+    for (name in ask.optJSONArray("names").strings()) {
+        val text = runCatching {
+            if (from?.fileOnly != true) files[name]?.let { from!!.read(it.first) }
+            else files.values.first().let { from.read(it.first) }?.let { core("syncFromFile", "text" to it, "name" to name).text("text").ifEmpty { null } }
+        }.getOrNull()
+        core("restore", "name" to name, "text" to text)
+    }
+}
 
-/** The picked sync folder's copy of `name`, when sync is on with a picked folder (userfile.rs restores a damaged
- *  local file from it; a plain folder path the core reads itself). */
-fun syncFolderCopy(localDir: File, name: String): String? {
-    val ctx = appContext ?: return null
-    val st = callJson(JSONObject().put("fn", "syncStatus").put("localDir", localDir.absolutePath)) ?: return null
-    if (!st.optBoolean("enabled")) return null
-    val folder = st.optString("folder").takeIf { it.startsWith("content://") } ?: return null
-    return runCatching {
-        val pf = PickedPlace(ctx, Uri.parse(folder), st.optString("bundle"))
-        val files = pf.list()
-        if (!pf.fileOnly) return@runCatching files[name]?.let { pf.read(it.first) }
-        val text = files.values.first().let { pf.read(it.first) } ?: return@runCatching null
-        val r = JSONObject(call(JSONObject().put("fn", "syncFromFile").put("text", text).put("name", name)) ?: "{}")
-        if (r.isNull("text")) null else r.optString("text")
-    }.getOrNull()
+/** What the core wants to know of the picked place: when its files changed ("times"), else what is in them, for a pass
+ *  whose changes are then written here. */
+fun syncPlace(ctx: Context, ask: JSONObject) {
+    if (ask.optBoolean("times")) {
+        val times = runCatching { place(ctx, ask.text("read")).list() }.getOrDefault(emptyMap())
+        core("syncTimes", "times" to JSONObject(times.mapValues { it.value.second }))
+        return
+    }
+    val failed = runCatching {
+        val at = place(ctx, ask.text("read"))
+        val files = at.list()
+        val remote = JSONObject()
+        for (n in if (at.fileOnly) files.keys else ask.optJSONArray("names").strings()) {
+            val e = files[n]
+            val text = e?.let { runCatching { at.read(it.first) }.getOrNull() }
+            // There, but not to be read now: left alone, not taken for missing.
+            remote.put(n, JSONObject().put("text", text ?: JSONObject.NULL).put("modified", e?.second ?: 0L).put("unread", e != null && text == null))
+        }
+        val writes = core("syncNow", "remote" to remote, "fileOnly" to at.fileOnly).optJSONObject("writeRemote") ?: JSONObject()
+        for (n in writes.keys()) at.write(files, n, writes.getString(n))
+    }.exceptionOrNull()   // (The permission was revoked, the provider is gone…)
+    core("syncCommit", "error" to failed?.let { it.message ?: it.toString() })
 }
 
 /** What a file picker offers for a JSON file: services name its type differently. */
@@ -99,117 +104,6 @@ private class PickedPlace(private val ctx: Context, private val picked: Uri, pri
     }
 }
 
-/** When the picked folder's files were changed; empty for no picked folder, or one that can't be read now. */
-fun ChartModel.pickedTimes(ctx: Context): Map<String, Long> {
-    val st = syncCall(JSONObject().put("fn", "syncStatus"))
-    val folder = st.optString("folder")
-    if (!st.optBoolean("enabled") || !folder.startsWith("content://")) return emptyMap()
-    return runCatching { PickedPlace(ctx, Uri.parse(folder), st.optString("bundle")).list().mapValues { it.value.second } }.getOrDefault(emptyMap())
-}
-
-/** One pass (off the main thread), then the changed files read back in: to the end also when the screen that asked has gone. */
-suspend fun ChartModel.runSync(ctx: Context) = withContext(NonCancellable) {
-    if (!folderSyncMutex.tryLock()) return@withContext
-    try {
-        val r = Ci.io {
-            val st = syncCall(JSONObject().put("fn", "syncStatus"))
-            val folder = if (st.isNull("folder")) null else st.optString("folder").takeIf { it.isNotEmpty() }
-            if (!st.optBoolean("enabled") || folder == null || !folder.startsWith("content://")) {
-                // Off, no folder yet, or a plain path (CHARTIZER_SYNC_DIR, the debug folder): the core does it all.
-                return@io syncCall(JSONObject().put("fn", "syncNow"))
-            }
-            try {
-                val bundle = st.optString("bundle")
-                val pf = PickedPlace(ctx, Uri.parse(folder), bundle)
-                val files = pf.list()
-                val all = st.optJSONArray("files")
-                val names = if (pf.fileOnly) listOf(bundle) else all.strings() + bundle
-                val remote = JSONObject()
-                for (n in names) {
-                    val e = files[n]
-                    val text = e?.let { runCatching { pf.read(it.first) }.getOrNull() }
-                    // There, but not to be read now: left alone, not taken for missing.
-                    remote.put(n, JSONObject().put("text", text ?: JSONObject.NULL).put("modified", e?.second ?: 0L).put("unread", e != null && text == null))
-                }
-                val res = syncCall(JSONObject().put("fn", "syncNow").put("remote", remote).put("fileOnly", pf.fileOnly))
-                val writes = res.optJSONObject("writeRemote") ?: JSONObject()
-                var err: String? = null
-                try {
-                    for (n in writes.keys()) pf.write(files, n, writes.getString(n))
-                } catch (e: Exception) {
-                    err = e.message ?: e.toString()
-                }
-                val commit = JSONObject().put("fn", "syncCommit")
-                if (err != null) commit.put("error", err)
-                syncCall(commit).put("reload", res.optJSONArray("reload"))
-            } catch (e: Exception) {
-                // The permission was revoked, the provider is gone…
-                syncCall(JSONObject().put("fn", "syncCommit").put("error", e.message ?: e.toString()))
-            }
-        }
-        val reload = r.optJSONArray("reload")
-        reloadSynced(reload.strings().toSet())
-        r.remove("reload")
-        if (r.has("state")) folderSyncState.value = r
-    } finally {
-        folderSyncMutex.unlock()
-    }
-}
-
-/** Reads synced files back in after a pass brought changes from another device (Store.reloadSynced). */
-fun ChartModel.reloadSynced(names: Set<String>) {
-    if (names.isEmpty()) return
-    if ("watchlists.json" in names) {
-        val f = File(filesDir, "watchlists.json")
-        readUser(f)?.let { replaceWatchlists(lists(it)) }
-    }
-    if ("portfolios.json" in names) initPortfolios()
-    if ("themes.json" in names) { loadCustomThemes(); customThemesRevision.intValue++ }
-    if ("prefs.json" in names) rereadPrefs()
-    if ("strategies.json" in names || "prefs.json" in names) optionsRevision++
-    if ("chart.json" in names) loadSettings(null)
-    if ("chart.json" in names) loadExtrasLater()
-    // layouts.json is read when the layouts menu opens.
-    refresh()
-    // What came in is no edit of the person's, and older steps keep it.
-    callJson(JSONObject().put("fn", "syncShown").put("names", JSONArray(names)))
-    rebaseEdits()
-}
-
-/** Starts the passes: now, and whenever the core says one is due ("syncWait": after a save, and every two minutes, those
- *  only while the app is in front). The same wait brings the notices of the user's files. */
-@Composable
-fun SyncEffect(model: ChartModel, demoFolder: Boolean) {
-    val ctx = LocalContext.current
-    LaunchedEffect(Unit) {
-        if (demoFolder) {
-            val dir = File(ctx.cacheDir, "sync-demo").apply { mkdirs() }
-            model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", true).put("folder", dir.absolutePath))
-        }
-        folderSyncState.value = model.syncCall(JSONObject().put("fn", "syncStatus"))
-        model.runSync(ctx)
-        while (true) {
-            val r = withContext(Dispatchers.IO) { callJson(JSONObject().put("fn", "syncWait").put("localDir", model.filesDir.path)) } ?: break
-            r.optJSONArray("notices")?.let { a -> fileNotices.value = fileNotices.value + List(a.length()) { a.getString(it) } }
-            if (r.optString("due") == "saved" || r.has("due") && appForeground.value) model.runSync(ctx)
-        }
-    }
-    // Back in front: what other devices saved meanwhile. A picked folder has no path the core can watch: its files' times
-    // are looked at here (a cloud app answers, so less often than the core looks at a folder on the disk).
-    LaunchedEffect(appForeground.value) {
-        if (!appForeground.value) return@LaunchedEffect
-        var seen: Map<String, Long>? = null
-        while (true) {
-            val now = withContext(Dispatchers.IO) { model.pickedTimes(ctx) }
-            if (seen == null || now != seen) {
-                model.runSync(ctx)
-                seen = withContext(Dispatchers.IO) { model.pickedTimes(ctx) }
-            }
-            delay(30_000)
-        }
-    }
-}
-
 private fun folderLabel(s: JSONObject): String {
     val f = s.optString("folderText")
     if (!f.startsWith("content://")) return f
@@ -227,34 +121,21 @@ private fun describeFolderSync(s: JSONObject): String {
     return s.optString("text").replace("{time}", t)
 }
 
-/** What the last settings export / import did (the Sync section shows it). */
+/** What the last settings export or import did (the Sync section shows it). */
 val settingsFileStatus = mutableStateOf("")
-
-/** Debug hook settings_io=1 (CI): exports the settings document, then imports one holding a watchlist "Imported" and
- *  a right margin of 20 bars, through the same core calls as the buttons; the Sync section shows the outcome. */
-fun ChartModel.settingsFileDemo(cacheDir: File) {
-    val text = syncCall(JSONObject().put("fn", "syncExport")).optString("text")
-    File(cacheDir, "Chartizer settings.json").writeText(text)
-    val wl = applied(JSONObject().put("op", "newList").put("name", "Imported").put("id", "B0000000-0000-4000-8000-0000000000AA")) ?: watchlistJson
-    val doc = JSONObject().put("chartizer", 1).put("files", JSONObject().put("watchlists.json", JSONObject(wl)).put("prefs.json", JSONObject().put("chart.rightMargin", 20)))
-    val r = syncCall(JSONObject().put("fn", "syncImport").put("text", doc.toString()))
-    val reload = r.optJSONArray("reload")
-    reloadSynced(reload.strings().toSet())
-    settingsFileStatus.value = syncWord("exported") + " · " + if (r.has("error")) r.optString("error") else r.optString("text")
-}
 
 /** The Sync section of the Settings tab. */
 @Composable
 fun SyncSection(model: ChartModel) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val s = folderSyncState.value
+    var tick by remember { mutableIntStateOf(0) }
+    val s = remember(tick, model.revision("sync")) { core("syncStatus") }
     val on = s.optBoolean("enabled")
     val use = { uri: Uri? ->
         if (uri != null) {
             runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-            folderSyncState.value = model.syncCall(JSONObject().put("fn", "syncSet").put("folder", uri.toString()))
-            scope.launch { model.runSync(ctx) }
+            core("syncSet", "folder" to uri.toString())
+            tick++
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { use(it) }
@@ -272,11 +153,8 @@ fun SyncSection(model: ChartModel) {
             headlineContent = { Text(syncWord("on")) },
             trailingContent = {
                 Switch(on, { v ->
-                    val st = model.syncCall(JSONObject().put("fn", "syncSet").put("enabled", v))
-                    folderSyncState.value = st
-                    if (v) {
-                        if (!st.optBoolean("canSync")) choosing = true else scope.launch { model.runSync(ctx) }
-                    }
+                    choosing = !core("syncSet", "enabled" to v).optBoolean("canSync") && v
+                    tick++
                 })
             },
         )
@@ -294,12 +172,11 @@ fun SyncSection(model: ChartModel) {
                 }
             },
         )
-        // Export / import to a file (SyncSettings.swift): the Mac's document, merged in on import (cz_call syncExport /
-        // syncImport).
+        // Export and import to a file: one document with every file in it, merged in on import.
         var fileStatus by settingsFileStatus
         val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             if (uri != null) fileStatus = runCatching {
-                val text = model.syncCall(JSONObject().put("fn", "syncExport")).optString("text")
+                val text = core("syncExport").optString("text")
                 ctx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: throw IOException(w("cantWrite", w("theFile")))
                 syncWord("exported")
             }.getOrElse { it.message ?: it.toString() }
@@ -307,12 +184,8 @@ fun SyncSection(model: ChartModel) {
         val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) fileStatus = runCatching {
                 val text = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: throw IOException(w("cantRead", w("theFile")))
-                val r = model.syncCall(JSONObject().put("fn", "syncImport").put("text", text))
-                if (r.has("error")) r.optString("error") else {
-                    val reload = r.optJSONArray("reload")
-                    model.reloadSynced(reload.strings().toSet())
-                    r.optString("text")
-                }
+                val r = core("syncImport", "text" to text)
+                r.text("error").ifEmpty { r.text("text") }
             }.getOrElse { it.message ?: it.toString() }
         }
         ListItem(
@@ -331,7 +204,7 @@ fun SyncSection(model: ChartModel) {
         ListItem(
             headlineContent = { Text(syncWord("status")) },
             supportingContent = { Text(describeFolderSync(s)) },
-            trailingContent = { TextButton(onClick = { scope.launch { model.runSync(ctx) } }, enabled = s.optBoolean("canSync")) { Text(syncWord("now")) } },
+            trailingContent = { TextButton(onClick = { core("syncNow"); tick++ }, enabled = s.optBoolean("canSync")) { Text(syncWord("now")) } },
         )
     }
 }

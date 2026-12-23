@@ -27,9 +27,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
@@ -43,7 +41,7 @@ import javax.crypto.spec.GCMParameterSpec
 //
 // Secrets: the core names them (brokerStores); each is encrypted with an AES-256-GCM key that lives in the Android
 // Keystore (it never leaves it), and only the ciphertext is kept, in private SharedPreferences. They are decrypted at
-// start and handed to the core in memory, and what an answer lists as "saves" is written back (brokerCall). Never in
+// start and handed to the core in memory, and what the core changes is written back (keepSecrets). Never in
 // settings files, the sync folder, logs or MCP. Sign-ins open the broker's page in the browser (an ACTION_VIEW intent);
 // no web view.
 // Debug hook: popup=data-sources (with tab=settings). With demo on, the store is neither read nor written;
@@ -51,28 +49,15 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Opens the Data sources dialog (the Settings entry, or the debug hook). */
 val dataSourcesOpen = mutableStateOf(false)
-/** Bumped when the core's broker list changes, so the dialog redraws. */
-internal val dataSourcesRevision = mutableIntStateOf(0)
 
 private const val BROKER_STORE_ALIAS = "chartizer.brokers"
 private const val BROKER_STORE_PREFS = "chartizer_brokers"
 
-/** The store the core's changed secrets go to; null in the demo. */
-private var secretStore: Context? = null
-
-/** A core call whose changed secrets go to the store. A failed save becomes the answer. */
-private fun ChartModel.brokerCall(o: JSONObject): JSONObject {
-    fun ask(o: JSONObject) = callJson(o) ?: JSONObject()
-    val r = ask(o.put("localDir", filesDir.absolutePath))
-    val ctx = secretStore ?: return r
-    return runCatching {
-        for (s in r.optJSONArray("saves").objects()) storeSet(ctx, s.optString("account"), if (s.isNull("secret")) null else s.optString("secret"))
-        r
-    }.getOrElse { ask(JSONObject().put("fn", "brokerSaveFailed").put("broker", o.opt("broker")).put("reason", it.message ?: "")) }
+/** Secrets the core changed, into the store; it is told of one that couldn't be kept. */
+fun keepSecrets(ctx: Context, secrets: List<JSONObject>) {
+    for (s in secrets) runCatching { storeSet(ctx, s.text("account"), if (s.isNull("secret")) null else s.optString("secret")) }
+        .onFailure { core("secretFailed", "account" to s.text("account"), "reason" to (it.message ?: "")) }
 }
-
-private fun ChartModel.brokerCall(fn: String, vararg args: Pair<String, Any?>) =
-    brokerCall(JSONObject().put("fn", fn).apply { for ((k, v) in args) put(k, v) })
 
 /** Opens a page in the browser; false when nothing can. */
 private fun openPage(ctx: Context, url: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
@@ -88,16 +73,14 @@ private class SignIn(message: String = "", code: String? = null) {
     suspend fun step(model: ChartModel, ctx: Context, act: String, broker: String, vararg args: Pair<String, Any?>) {
         message = dataWord(if (act == "test") "testing" else "working")
         busy = true
-        val v = Ci.io { model.brokerCall("brokerDo", "act" to act, "broker" to broker, *args) }
+        val v = Ci.io { core("brokerDo", "act" to act, "broker" to broker, *args) }
         busy = false
         message = v.optString("message")
         if (!v.isNull("open") && !openPage(ctx, v.optString("open"))) message = dataWord("noPage")
         if (v.optBoolean("paste")) codeLabel = v.optString("codeLabel")
         if (v.optBoolean("form")) dataSourcesOpen.value = true
-        if (v.optBoolean("done")) {
-            if (!v.optBoolean("failed")) codeLabel = null
-            dataSourcesRevision.intValue++
-        }
+        if (v.optBoolean("done") && !v.optBoolean("failed")) codeLabel = null
+        model.filesChanged(listOf("sources"))
     }
 }
 
@@ -136,44 +119,21 @@ private fun storeSet(ctx: Context, item: String, secret: String?) {
     prefs.putString(item, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
 }
 
-/** At start: the order from prefs.json and the stored secrets into the core. */
+/** At start: the stored secrets into the core. */
 @Composable
-fun DataSourcesEffect(model: ChartModel, demo: Boolean, popup: String?, fakeEnded: String? = null) {
+fun DataSourcesEffect(model: ChartModel, popup: String?, demo: Boolean, fakeEnded: String?) {
     val ctx = LocalContext.current
     LaunchedEffect(Unit) {
-        if (demo) model.brokerCall("brokerLoad", "fakeEnded" to fakeEnded)
+        if (demo) core("brokerLoad", "fakeEnded" to fakeEnded)
         else Ci.io {
-            secretStore = ctx.applicationContext
             val stored = JSONObject()
-            val accounts = model.brokerCall("brokerStores").optJSONArray("accounts") ?: JSONArray()
-            for (i in 0 until accounts.length()) accounts.optString(i).let { a -> storeGet(ctx, a)?.let { stored.put(a, it) } }
-            model.brokerCall("brokerLoad", "stored" to stored)
+            for (a in core("brokerStores").optJSONArray("accounts").strings()) storeGet(ctx, a)?.let { stored.put(a, it) }
+            core("brokerLoad", "stored" to stored)
         }
-        dataSourcesRevision.intValue++
         if (popup == "data-sources" || popup == "cache") dataSourcesOpen.value = true
-        // The keep-alive (E*TRADE's renewal; a gateway reconnect noticed): at start, then as often as the core says.
-        if (!demo) withContext(Dispatchers.IO) {
-            while (true) {
-                val r = model.brokerCall("brokerTick")
-                withContext(Dispatchers.Main) { showPrompt(r) }
-                kotlinx.coroutines.delay((r.optDouble("nextTick", PAUSE) * 1000).toLong())
-            }
-        }
     }
     // Drawn here (always composed) rather than in the Settings list, whose rows exist only while scrolled into view.
     if (dataSourcesOpen.value) DataSourcesDialog(model, atEnd = popup == "cache") { dataSourcesOpen.value = false }
-}
-
-/** The one "Reconnect <broker>" prompt (the core's; null when none), refreshed by the keep-alive and the bar. */
-private val reconnectPrompt = mutableStateOf<JSONObject?>(null)
-
-/** "E*TRADE not connected" once the prompt was closed (the core's "warning"), else null: the red mark beside the
- *  chart's source label (SourceLabel), which opens the Data sources dialog. */
-val brokerWarning = mutableStateOf<String?>(null)
-
-private fun showPrompt(r: JSONObject) {
-    reconnectPrompt.value = r.optJSONObject("prompt")
-    brokerWarning.value = if (r.isNull("warning")) null else r.optString("warning")
 }
 
 /** "Reconnect <broker>" over the top of the chart while a broker has ended a sign-in (closed: until its next end).
@@ -183,28 +143,16 @@ private fun showPrompt(r: JSONObject) {
 fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Only while the app is in front (nothing asked in the background; at once when it comes back).
-    val front = appForeground.value
-    LaunchedEffect(front) {
-        while (front) {
-            val r = model.brokerCall("brokerPrompt")
-            showPrompt(r)
-            kotlinx.coroutines.delay((r.optDouble("nextPoll", PAUSE) * 1000).toLong())
-        }
-    }
-    val cur = reconnectPrompt.value ?: return
+    val cur = model.brokerPrompt ?: return
     val id = cur.optString("broker")
     val s = remember(id) { SignIn() }
     var code by remember(id) { mutableStateOf("") }
-    fun step(act: String) = scope.launch {
-        s.step(model, ctx, act, id, "code" to code)
-        showPrompt(model.brokerCall("brokerPrompt"))
-    }
+    fun step(act: String) = scope.launch { s.step(model, ctx, act, id, "code" to code) }
     ElevatedCard(modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(max = 520.dp)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(cur.optString("text"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = { showPrompt(model.brokerCall("brokerDismissPrompt", "broker" to id)) }) { Text(dataWord("close")) }
+                TextButton(onClick = { core("brokerDismissPrompt", "broker" to id) }) { Text(dataWord("close")) }
             }
             val label = s.codeLabel
             if (label != null) {
@@ -221,7 +169,7 @@ fun ReconnectBar(model: ChartModel, modifier: Modifier = Modifier) {
 
 /** The core's words for Settings' own pages ("data", "sync"; settings_ui.rs). */
 private val settingsWords: JSONObject by lazy {
-    callJson(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject())) ?: JSONObject()
+    core("settingsUi", "platform" to "android")
 }
 fun settingsWord(page: String, key: String): String = settingsWords.optJSONObject(page)?.optString(key) ?: key
 private fun dataWord(key: String) = settingsWord("data", key)
@@ -229,7 +177,7 @@ private fun dataWord(key: String) = settingsWord("data", key)
 /** The Settings tab's way in: one row that opens the dialog (drawn by DataSourcesEffect). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DataSourcesEntry(@Suppress("UNUSED_PARAMETER") model: ChartModel) {
+fun DataSourcesEntry() {
     ListItem(
         headlineContent = { Text(dataWord("title")) },
         supportingContent = { Text(dataWord("entry")) },
@@ -241,13 +189,13 @@ fun DataSourcesEntry(@Suppress("UNUSED_PARAMETER") model: ChartModel) {
  *  layouts and watchlists aren't in it. */
 @Composable
 private fun CacheEntry() {
-    fun status() = callJson(JSONObject().put("fn", "cacheStatus"))?.optString("text") ?: ""
+    fun status() = core("cacheStatus").text("text")
     var text by remember { mutableStateOf(status()) }
     ListItem(
         headlineContent = { Text(dataWord("cached")) },
         supportingContent = { Text(text) },
         trailingContent = {
-            TextButton(onClick = { call(JSONObject().put("fn", "cacheClear")); forgetLogoMisses(); text = status() }) { Text(dataWord("clearCache")) }
+            TextButton(onClick = { core("cacheClear"); text = status() }) { Text(dataWord("clearCache")) }
         },
     )
     Text(dataWord("cacheFooter"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -257,23 +205,21 @@ private fun CacheEntry() {
  *  file, gone after 30 days): a line while any is left, and Remove after a confirmation. "Clear Cache" doesn't touch
  *  them. */
 @Composable
-private fun DamagedFilesEntry(model: ChartModel) {
-    fun ask(fn: String) = callJson(JSONObject().put("fn", fn).put("dir", model.filesDir.absolutePath)) ?: JSONObject()
-    var aside by remember { mutableStateOf(ask("swift.userFilesAside")) }
+private fun DamagedFilesEntry() {
+    var aside by remember { mutableStateOf(core("userFilesAside")) }
     var confirm by remember { mutableStateOf(false) }
     if (aside.optString("text").isEmpty()) return
     ListItem(
         headlineContent = { Text(aside.optString("text")) },
         trailingContent = { TextButton(onClick = { confirm = true }) { Text(dataWord("asideRemove")) } },
     )
-    if (confirm) ConfirmDialog(aside.optJSONObject("ask") ?: JSONObject(), { confirm = false }) { aside = ask("swift.userFilesAsideRemove") }
+    if (confirm) ConfirmDialog(aside.optJSONObject("ask") ?: JSONObject(), { confirm = false }) { aside = core("userFilesAsideRemove") }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -> Unit) {
-    val rev = dataSourcesRevision.intValue
-    val list = remember(rev) { model.brokerCall("brokerList") }
+    val list = remember(model.revision("sources")) { core("brokerList") }
     var open by remember { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
     if (atEnd) LaunchedEffect(scroll.maxValue) { if (scroll.maxValue < Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue) }
@@ -282,7 +228,7 @@ private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(dataWord("title"), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { model.brokerCall("brokerResetOrder"); dataSourcesRevision.intValue++ }) { Text(dataWord("resetOrder")) }
+                    TextButton(onClick = { core("brokerResetOrder"); model.filesChanged(listOf("sources")) }) { Text(dataWord("resetOrder")) }
                     TextButton(onClick = onDismiss) { Text(dataWord("done")) }
                 }
                 Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp)) {
@@ -305,10 +251,10 @@ private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -
                     }
                     Text(dataWord("freeTitle"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
                     Text(dataWord("free"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                    FredKeyCard(model)
+                    FredKeyCard()
                     Text(dataWord("cache"), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp))
                     CacheEntry()
-                    DamagedFilesEntry(model)
+                    DamagedFilesEntry()
                 }
             }
         }
@@ -317,14 +263,14 @@ private fun DataSourcesDialog(model: ChartModel, atEnd: Boolean, onDismiss: () -
 
 /** FRED: the API key (masked, never shown again once saved), Remove, and FRED's page for a free key. */
 @Composable
-private fun FredKeyCard(model: ChartModel) {
+private fun FredKeyCard() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var st by remember { mutableStateOf(model.brokerCall("fredStatus")) }
+    var st by remember { mutableStateOf(core("fredStatus")) }
     var draft by remember { mutableStateOf("") }
     fun set(key: String) {
         draft = ""
-        scope.launch { st = Ci.io { model.brokerCall("fredSetKey", "key" to key) } }
+        scope.launch { st = Ci.io { core("fredSetKey", "key" to key) } }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(dataWord("fred"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
@@ -368,7 +314,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
     val fields = r.optJSONArray("fields") ?: JSONArray()
     val texts = remember { mutableStateMapOf<String, String>() }
     val toggles = remember { mutableStateMapOf<String, Boolean>() }
-    fun reload() { dataSourcesRevision.intValue++ }
+    fun reload() = model.filesChanged(listOf("sources"))
     fun values(): JSONObject {
         val o = JSONObject()
         for (i in 0 until fields.length()) {
@@ -386,7 +332,7 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                 // Off and disabled until the broker is connected (Connect / Sign in below switches it on).
                 Switch(r.optBoolean("enabled"), { v ->
                     // Why it stays off, when the core refuses.
-                    s.message = model.brokerCall("brokerSetEnabled", "broker" to id, "enabled" to v).optString("problem")
+                    s.message = core("brokerSetEnabled", "broker" to id, "enabled" to v).optString("problem")
                     reload()
                 }, enabled = available && r.optBoolean("switchable"))
                 Column(Modifier.weight(1f).padding(start = 8.dp).clickable(enabled = available) { toggle() }) {
@@ -398,10 +344,10 @@ private fun BrokerCard(model: ChartModel, r: JSONObject, list: JSONObject, expan
                 }
                 IconButton(onClick = { help = true }) { Icon(Icons.Outlined.Info, contentDescription = text("helpLabel")) }
                 if (!r.isNull("position")) {
-                    IconButton(onClick = { model.brokerCall("brokerMove", "broker" to id, "delta" to -1); reload() }, enabled = r.optBoolean("canUp")) {
+                    IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to -1); reload() }, enabled = r.optBoolean("canUp")) {
                         Icon(Icons.Filled.KeyboardArrowUp, contentDescription = dataWord("up"))
                     }
-                    IconButton(onClick = { model.brokerCall("brokerMove", "broker" to id, "delta" to 1); reload() }, enabled = r.optBoolean("canDown")) {
+                    IconButton(onClick = { core("brokerMove", "broker" to id, "delta" to 1); reload() }, enabled = r.optBoolean("canDown")) {
                         Icon(Icons.Filled.KeyboardArrowDown, contentDescription = dataWord("down"))
                     }
                 }

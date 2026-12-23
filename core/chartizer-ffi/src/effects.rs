@@ -14,6 +14,21 @@ fn window(v: &Value) -> Option<String> {
     named.map(String::from).or_else(|| windows::target(&json!({})))
 }
 
+/// What a page's question is about, where it doesn't say: the window's active chart. A watchlist menu's item is told the
+/// symbol it shows ("charted"), the options and portfolios open on it.
+pub(crate) fn fill(name: &str, v: &Value, q: &mut Value) {
+    let now = || with(windows::chart_state(&window(v)?)?.0, |s| s.command(&json!({"cmd": "portfolio"}))["now"].take());
+    match name {
+        "listRun" if v["charted"].is_null() => q["charted"] = now().unwrap_or_default()["symbol"].take(),
+        "optionsDo" | "portfolioDo" if v["op"] == "open" && v["symbol"].is_null() => {
+            if let (Some(Value::Object(now)), Some(q)) = (now(), q.as_object_mut()) {
+                q.extend(now);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Edits the watchlists (`WatchlistFile::apply`); false: as they were.
 pub(crate) fn lists(op: &Value) -> bool {
     docs_call::change(Doc::Watchlists, |t| {

@@ -38,8 +38,8 @@ import org.json.JSONObject
 fun IndicatorPicker(model: ChartModel, run: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     // Reading version and prefs recomposes after each change ("added", the switched built-ins).
-    val answer = remember(query, model.version, model.prefs.toString(), model.studyInfo.toString(), model.builtins.toString()) {
-        model.command(JSONObject().put("cmd", "indicatorPicker").put("query", query).put("phone", true))
+    val answer = remember(query, model.prefs, model.studies, model.builtins) {
+        model.cmd("indicatorPicker", "query" to query, "phone" to true)
             .let(::json) ?: JSONObject()
     }
     val rows = answer.optJSONArray("items") ?: JSONArray()

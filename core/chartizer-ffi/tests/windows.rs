@@ -89,6 +89,20 @@ fn windows_are_the_cores() {
     assert!((width() - even - 100.0).abs() < 1.0, "{} after {even}", width());
     at("double", 600.0);
     assert!((width() - even).abs() < 1.0);
+    let near = |touch: bool| window("windowPointer", &main, json!({"phase": "move", "x": 510.0, "y": 250.0, "w": 1000.0, "h": 500.0, "touch": touch}))["divider"].is_null();
+    assert_eq!((near(false), near(true)), (true, false), "a finger holds the line from farther away");
+
+    // A timeframe picked for the active chart is its own; for the only chart, or with the same one for all, it is shared.
+    let own = || window("windowRead", &main, json!({"op": "marks"}))["result"].clone();
+    let shown = || window("windowView", &main, json!({}))["charts"].as_array().unwrap().iter().map(|c| c["interval"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let was = shown();
+    window("windowDo", &main, json!({"op": "activate", "cell": 0}));
+    window("windowDo", &main, json!({"op": "interval", "interval": "1W"}));
+    assert_eq!(shown(), ["W".to_string(), was[1].clone()], "{}", own());
+    window("windowDo", &main, json!({"op": "sync", "sync": {"interval": true}}));
+    window("windowDo", &main, json!({"op": "interval", "interval": was[0]}));
+    assert_eq!(shown(), [was[0].clone(), was[0].clone()]);
+    window("windowDo", &main, json!({"op": "sync", "sync": {"interval": false}}));
 
     // Charts that share a symbol follow each other.
     window("windowDo", &main, json!({"op": "sync", "sync": {"symbol": true}}));

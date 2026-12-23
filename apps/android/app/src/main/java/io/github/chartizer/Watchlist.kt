@@ -1,6 +1,5 @@
 package io.github.chartizer
 
-import kotlinx.coroutines.MainScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -26,45 +25,32 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun op(name: String, vararg kv: Pair<String, Any?>) = JSONObject().apply {
-    put("op", name)
-    kv.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
-}
-
-/** A watchlist or search question to the core (list_ui.rs) about the saved lists. "searchView" with "online" blocks. */
-fun ChartModel.listCall(fn: String, about: JSONObject): JSONObject =
-    callJson(about.put("fn", fn).put("file", watchlistJson)) ?: JSONObject()
-
-/** watchlists.json as stored, or the first-run lists. */
-fun lists(file: String): String = callJson(JSONObject().put("fn", "listFile").put("file", file))?.optString("file").orEmpty()
-
 /** A watchlist menu's items (list_ui.rs `menu`), the same on every platform. */
-fun ChartModel.listMenu(menu: String, about: JSONObject = JSONObject()): JSONArray = listCall("listMenu", about.put("menu", menu)).optJSONArray("items") ?: JSONArray()
+fun ChartModel.listMenu(menu: String, vararg about: Pair<String, Any?>): JSONArray = core("listMenu", "menu" to menu, *about).optJSONArray("items") ?: JSONArray()
 
-/** Runs a watchlist menu's item for the `about` row, section or list: what it does is the core's answer (list_ui.rs
- *  `run`), given back for what only the caller can do ("panel": "search", "done"). `open` shows a symbol on the
- *  chart's screen. */
-fun ChartModel.runListItem(id: String, about: JSONObject, open: (String) -> Unit): JSONObject {
-    val r = listCall("listRun", about.put("id", id).put("charted", Core.take(Core.lib.cz_chart_symbol(handle))))
-    r.optString("problem").takeIf { it.isNotEmpty() }?.let { notice = it }
-    r.optJSONObject("edit")?.let { e -> r.optJSONObject("ask")?.let { listAsk = it to e } ?: editList(e) }
-    r.optJSONObject("flag")?.let { flagEdit(it) }
-    r.optString("toggle").takeIf { it.isNotEmpty() }?.let { toggleCollapsed(it) }
-    r.optString("compare").takeIf { it.isNotEmpty() }?.let { notice = addCompare(it, demoMode) }
-    r.optString("open").takeIf { it.isNotEmpty() }?.let(open)
-    val show = r.optString("show").takeIf { it.isNotEmpty() }
-    when (r.optString("panel")) {
-        "portfolio" -> { portfoliosRequested = if (show == null) "new" else "open"; show?.let(open) }
+/** Runs a watchlist menu's item for the `about` row, section or list (list_ui.rs `run`); the answer holds what the
+ *  caller shows ("panel": "search", "done"). `open` shows the chart's screen. */
+fun ChartModel.runListItem(id: String, vararg about: Pair<String, Any?>, open: (String) -> Unit = {}): JSONObject {
+    val r = here("listRun", "id" to id, *about)
+    filesChanged(listOf("watchlists", "prefs"))
+    r.text("problem").ifEmpty { null }?.let { notice = it }
+    r.optJSONObject("ask")?.let { ask -> listAsk = ask to { name -> runListItem(id, *about, "name" to name, open = open) } }
+    r.text("open").ifEmpty { null }?.let(open)
+    when (r.text("panel")) {
+        "portfolio" -> portfoliosAsked = r.optBoolean("new")
         "flagColors" -> flagColorsShown = true
-        else -> if (show != null) MainScope().launch { load(show, null, demoMode) }   // (The screen it was picked on may close.)
     }
     return r
+}
+
+private fun ChartModel.listEdit(op: String, key: String, value: String) {
+    core("listApply", "op" to JSONObject().put("op", op).put(key, value))
+    filesChanged(listOf("watchlists"))
 }
 
 /** A name prompt for lists and sections. */
@@ -81,7 +67,7 @@ fun NameDialog(title: String, initial: String, placeholder: String, onDismiss: (
 }
 
 /** Watchlist tab: the list menu in the title, + to add, long-press a row for its menu, swipe left to remove.
- *  Every edit is a JSON operation the Rust core applies (WatchlistFile::apply), as on Linux and Windows. */
+ *  Its rows, menus and edits are the core's (list_ui.rs). */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
@@ -90,12 +76,12 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
     var adding by remember { mutableStateOf(popup == "add") }
     // Debug hooks popup=row:<i> (a row's menu) and contract-row:<i> (that menu's Contract submenu).
     var rowMenu by remember { mutableStateOf(popup?.removePrefix("row:")?.removePrefix("contract-row:")?.toIntOrNull() ?: -1) }
-    fun edit(o: JSONObject) { model.editList(o) }
+    val lists = model.listView.optJSONArray("lists").objects().map { it.text("id") to it.text("name") }
+    val listId = model.listView.text("id")
     var tabMenu by remember { mutableStateOf<String?>(null) }
     /** The item picked in the menu of the `about` row, section or list. */
     fun run(id: String, vararg about: Pair<String, String>) {
-        val r = model.runListItem(id, JSONObject().apply { about.forEach { (k, v) -> put(k, v) } }, open)
-        if (r.optString("panel") == "search") adding = true
+        if (model.runListItem(id, *about, open = open).text("panel") == "search") adding = true
     }
 
     Column {
@@ -104,15 +90,15 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
             title = {
                 Box {
                     TextButton(onClick = { listMenu = true }) {
-                        Text(model.listName, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        Text(model.listView.text("name"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                         Icon(Icons.Filled.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(expanded = listMenu, onDismissRequest = { listMenu = false }) {
                         // The core's watchlists menu (menus.rs), the same items on every platform.
                         CoreMenuItems(
-                            remember(model.listView, model.canUndo, model.canRedo) { model.listMenu("lists", JSONObject().put("choices", true).put("undo", model.canUndo).put("redo", model.canRedo)) },
+                            remember(model.listView, model.canUndo, model.canRedo) { model.listMenu("lists", "choices" to true, "undo" to model.canUndo, "redo" to model.canRedo) },
                             close = { listMenu = false },
-                            run = { id -> if (id == "undo" || id == "redo") MainScope().launch { model.undoRedo(id, model.demoMode) } else run(id) },
+                            run = { id -> if (id == "undo" || id == "redo") model.undo(id == "redo") else run(id) },
                         )
                     }
                 }
@@ -124,17 +110,17 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
             },
         )
         // Every watchlist as a tab, like the Mac's tab strip; tap one to show it.
-        if (model.lists.size > 1) {
-            val sel = model.lists.indexOfFirst { it.first == model.listId }.coerceAtLeast(0)
+        if (lists.size > 1) {
+            val sel = lists.indexOfFirst { it.first == listId }.coerceAtLeast(0)
             PrimaryScrollableTabRow(selectedTabIndex = sel, edgePadding = 8.dp) {
-                model.lists.forEachIndexed { i, (id, name) ->
+                lists.forEachIndexed { i, (id, name) ->
                     // Long-press: the tab's menu (the core's, as on the Mac's strip).
                     Box {
-                        Tab(selected = i == sel, onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, text = {
-                            Text(name, maxLines = 1, modifier = Modifier.combinedClickable(onClick = { if (id != model.listId) edit(op("select", "id" to id)) }, onLongClick = { tabMenu = id }))
+                        Tab(selected = i == sel, onClick = { if (id != listId) model.listEdit("select", "id", id) }, text = {
+                            Text(name, maxLines = 1, modifier = Modifier.combinedClickable(onClick = { if (id != listId) model.listEdit("select", "id", id) }, onLongClick = { tabMenu = id }))
                         })
                         DropdownMenu(expanded = tabMenu == id, onDismissRequest = { tabMenu = null }) {
-                            CoreMenuItems(remember(model.lists) { model.listMenu("tab", JSONObject().put("list", id)) }, close = { tabMenu = null }, run = { item -> run(item, "list" to id) })
+                            CoreMenuItems(remember(model.listView) { model.listMenu("tab", "list" to id) }, close = { tabMenu = null }, run = { item -> run(item, "list" to id) })
                         }
                     }
                 }
@@ -148,26 +134,28 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
         }
         // Pulled down, every quote is asked for again.
         var pulled by remember { mutableStateOf(false) }
-        PullToRefreshBox(pulled, onRefresh = { pulled = true; undoScope.launch { Ci.io { callJson(JSONObject().put("fn", "streamRefresh")) }; pulled = false } }, Modifier.fillMaxSize()) {
+        PullToRefreshBox(pulled, onRefresh = { pulled = true; undoScope.launch { Ci.io { core("streamRefresh") }; pulled = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(model.rows, key = { it.symbol }) { r ->
-                    val i = r.index
+                items(model.listView.optJSONArray("rows").objects(), key = { it.text("symbol") }) { r ->
+                    val i = r.optInt("index")
+                    val (symbol, section) = r.text("symbol") to r.text("section")
+                    val folded = r.optBoolean("collapsed")
                     Box {
-                        if (r.section) {
+                        if (section.isNotEmpty()) {
                             // Tap to fold it; long-press to rename or remove it.
                             Row(
-                                Modifier.fillMaxWidth().combinedClickable(onClick = { model.toggleCollapsed(r.name) }, onLongClick = { rowMenu = i })
+                                Modifier.fillMaxWidth().combinedClickable(onClick = { run("toggle", "section" to section) }, onLongClick = { rowMenu = i })
                                     .padding(start = 12.dp, top = 16.dp, bottom = 4.dp, end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(if (r.folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
-                                    if (r.folded) w("expandSection") else w("collapseSection"),
+                                Icon(if (folded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown,
+                                    if (folded) w("expandSection") else w("collapseSection"),
                                     tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp).padding(end = 2.dp))
-                                Text(r.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                Text(r.text("title"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                             }
                         } else {
                             val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-                                if (v == SwipeToDismissBoxValue.EndToStart) { edit(op("remove", "symbol" to r.symbol)); true } else false
+                                if (v == SwipeToDismissBoxValue.EndToStart) { model.listEdit("remove", "symbol", symbol); true } else false
                             })
                             SwipeToDismissBox(
                                 state = dismiss, enableDismissFromStartToEnd = false, gesturesEnabled = !model.listView.optBoolean("readOnly"),
@@ -176,18 +164,18 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
                                         Icon(Icons.Filled.Delete, w("remove"), tint = MaterialTheme.colorScheme.error)
                                     }
                                 },
-                            ) { QuoteRow(model, r, onClick = { open(r.symbol) }, onLongClick = { rowMenu = i }) }
+                            ) { QuoteRow(model, r, onClick = { open(symbol) }, onLongClick = { rowMenu = i }) }
                         }
                         DropdownMenu(expanded = rowMenu == i, onDismissRequest = { rowMenu = -1 }, offset = androidx.compose.ui.unit.DpOffset(120.dp, 0.dp)) {
-                            if (r.section) CoreMenuItems(
-                                remember(r) { model.listMenu("section", JSONObject().put("section", r.name).put("collapsed", model.collapsed)) },
-                                close = { rowMenu = -1 }, run = { id -> run(id, "section" to r.name) },
+                            if (section.isNotEmpty()) CoreMenuItems(
+                                remember(model.listView) { model.listMenu("section", "section" to section) },
+                                close = { rowMenu = -1 }, run = { id -> run(id, "section" to section) },
                             )
                             // Rows move with Move Up / Move Down here, and the menu opens the chart.
                             else CoreMenuItems(
-                                remember(r.symbol, model.rows, model.flagView) { model.listMenu("row", JSONObject().put("symbol", r.symbol).put("drag", false).put("open", true).put("prefs", model.prefsText())) },
+                                remember(symbol, model.listView, model.flagView) { model.listMenu("row", "symbol" to symbol, "drag" to false, "open" to true) },
                                 startIn = if (popup?.startsWith("contract-row:") == true) "contract" else null,
-                                close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to r.symbol) },
+                                close = { rowMenu = -1 }, run = { id -> run(id, "symbol" to symbol) },
                             )
                         }
                     }
@@ -196,17 +184,10 @@ fun WatchlistScreen(model: ChartModel, popup: String?, open: (String) -> Unit) {
         }
     }
     if (model.flagColorsShown) FlagColorsDialog(model) { model.flagColorsShown = false }
-    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, place -> model.runListItem(place, JSONObject().put("symbol", sym), open) }
-    model.listAsk?.let { (ask, edit) ->
-        NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = { model.listAsk = null }) { name -> model.editList(edit.put("name", name)) }
+    if (adding) AddDialog(model, onDismiss = { adding = false }) { sym, place -> run(place, "symbol" to sym) }
+    model.listAsk?.let { (ask, answer) ->
+        NameDialog(ask.optString("title"), ask.optString("name"), ask.optString("placeholder"), onDismiss = { model.listAsk = null }, onSave = answer)
     }
-}
-
-/** What a quote shows (the core's format.rs quote_text): price, change, direction, and the extended-hours line. */
-internal fun quoteText(symbol: String, price: Double, prev: Double, ext: Pair<Double, String>?): JSONObject {
-    val q = JSONArray().put(price).put(prev)
-    if (ext != null) q.put(ext.first).put(ext.second)
-    return callJson(JSONObject().put("fn", "quoteText").put("quotes", JSONObject().put(symbol, q)))?.optJSONObject(symbol) ?: JSONObject()
 }
 
 /** A delayed feed's small superscript right of a symbol: an orange "D", a grey "EOD" (`color` null). */
@@ -223,16 +204,12 @@ internal fun DelayBadge(row: JSONObject) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick: () -> Unit) {
-    // Each value is read through derivedStateOf: a tick replaces the whole quotes / flashes maps, and only the rows
+private fun QuoteRow(model: ChartModel, r: JSONObject, onClick: () -> Unit, onLongClick: () -> Unit) {
+    // Read through derivedStateOf: a tick replaces the whole quotes / flashes maps, and only the rows
     // whose own value changed are recomposed (not every row on every tick).
-    val sym = r.symbol
-    val q = remember(model, sym) { derivedStateOf { model.quotes[sym] } }.value
-    val ext = remember(model, sym) { derivedStateOf { model.extQuotes[sym] } }.value
-    val badge = remember(model, sym) { derivedStateOf { model.delays[sym] } }.value
-    val sub = remember(model, sym) { derivedStateOf { model.subtitles[sym] } }.value
-    val why = remember(model, sym) { derivedStateOf { model.missingQuotes[sym] } }.value
-    // Tick flash (Stream.kt): a rounded patch behind the price, tinted up / down at full strength for one step, at `half` for the next, then fading.
+    val sym = r.text("symbol")
+    val q = remember(model, sym) { derivedStateOf { model.quotes[sym] } }.value ?: JSONObject()
+    // Tick flash: a rounded patch behind the price, tinted up / down at full strength for one step, at `half` for the next, then fading.
     val style = model.flashStyle
     val flash = remember(model, sym) { derivedStateOf { model.flashes[sym] } }.value
     val level = remember { Animatable(0f) }
@@ -250,25 +227,23 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
     ListItem(
         leadingContent = {
             // A flagged symbol's marker at the row's left edge (Flags.kt).
-            val flag = model.flagColor(r.symbol)
+            val flag = model.flagColor(sym)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (flag != null) { FlagMarker(flag); Spacer(Modifier.width(5.dp)) }
-                TickerLogo(r.symbol, 28.dp)
+                TickerLogo(model, sym, 28.dp)
             }
         },
         headlineContent = {
             Row(verticalAlignment = Alignment.Top) {
-                Text(r.name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                badge?.let { (b, late) -> DelayBadge(b, late) }
+                Text(r.text("display"), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                DelayBadge(q)
             }
         },
-        supportingContent = if (sub != null) {
-            { Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-        } else null,
+        supportingContent = q.text("name").ifEmpty { null }?.let {
+            { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+        },
         trailingContent = {
-            if (q != null) {
-                // The core's text (format.rs quote_text), the same on every platform: "0.00%" when a move rounds to nothing.
-                val t = remember(q, ext) { quoteText(sym, q.first, q.second, ext) }
+            if (q.has("price")) {
                 // As on the Mac: the price (which flashes, in its pill) with "post 814.25" under it, and beside it the
                 // change as plain green / red text with the after-hours move under it. Body size with even-width digits.
                 val flat = MaterialTheme.colorScheme.onSurfaceVariant
@@ -277,19 +252,19 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                 val small = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(t.optString("price"), style = digits, maxLines = 1,
+                        Text(q.text("price"), style = digits, maxLines = 1,
                             modifier = Modifier
                                 .background(tint.copy(alpha = (style.optDouble("strength", 0.0).toFloat() * level.value).coerceIn(0f, 1f)), RoundedCornerShape(6.dp))
                                 .padding(horizontal = 5.dp))
-                        t.optString("ext").takeIf { it.isNotEmpty() }?.let {
+                        q.text("ext").takeIf { it.isNotEmpty() }?.let {
                             Text(it, style = small, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 5.dp))
                         }
                     }
                     Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(80.dp)) {
-                        Text(t.optString("change"), style = digits, maxLines = 1, textAlign = TextAlign.End, color = move(t.optInt("dir")))
-                        t.optString("extChange").takeIf { it.isNotEmpty() }?.let {
-                            Text(it, style = small, maxLines = 1, textAlign = TextAlign.End, color = move(t.optInt("extDir")))
+                        Text(q.text("change"), style = digits, maxLines = 1, textAlign = TextAlign.End, color = move(q.optInt("dir")))
+                        q.text("extChange").takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = small, maxLines = 1, textAlign = TextAlign.End, color = move(q.optInt("extDir")))
                         }
                     }
                 }
@@ -297,13 +272,13 @@ private fun QuoteRow(model: ChartModel, r: Row, onClick: () -> Unit, onLongClick
                 // No quote, with the reason when the core has one (a FRED series without the key FRED needs here).
                 Column(horizontalAlignment = Alignment.End) {
                     Text("—", fontFamily = FontFamily.Monospace)
-                    if (why != null) Text(why, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    q.text("missing").ifEmpty { null }?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
         },
         // Beside the chart (a tablet, an open foldable), the charted symbol's row is marked, as on the desktops.
         colors = ListItemDefaults.colors(
-            containerColor = if (model.beside && panelSymbol(model) == sym) MaterialTheme.colorScheme.secondaryContainer else ListItemDefaults.containerColor),
+            containerColor = if (model.beside && model.symbol == sym) MaterialTheme.colorScheme.secondaryContainer else ListItemDefaults.containerColor),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     )
 }
@@ -319,7 +294,7 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (symbol: 
     fun add(sym: String) { places.getOrNull(place)?.let { onAdd(sym, it.optString("id")) }; onDismiss() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(w("addToNamed", model.listName)) },
+        title = { Text(w("addToNamed", model.listView.text("name"))) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (places.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -328,7 +303,7 @@ private fun AddDialog(model: ChartModel, onDismiss: () -> Unit, onAdd: (symbol: 
                 SymbolField(model, text, { text = it }, view, w("symbolOrFormula"), pick = ::add)
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { model.searchChoice(text, view)?.let(::add) }) { Text(w("add")) } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { model.searchChoice(text)?.let(::add) }) { Text(w("add")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
     )
 }

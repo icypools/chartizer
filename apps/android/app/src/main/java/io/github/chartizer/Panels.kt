@@ -25,11 +25,6 @@ import org.json.JSONObject
 // another symbol and switch the panel to it in place, without going back to the chart. The chart follows, so closing
 // the panel shows the same symbol.
 
-/** The panel's symbol: the chart's, following it when the chart changes. */
-@Composable
-fun panelSymbol(model: ChartModel): String =
-    remember(model.version, model.active) { Core.take(Core.lib.cz_chart_symbol(model.handle)) ?: "" }
-
 /** Debug hook panel_search=1: the switcher opens with the panel. */
 var panelSearchAtStart = false
 
@@ -43,21 +38,21 @@ fun PanelSymbolSwitcher(model: ChartModel, symbol: String, onPick: (String) -> U
     if (open) PanelSymbolSearch(model, symbol, onDismiss = { open = false }) { s -> open = false; if (s != symbol) onPick(s) }
 }
 
-/** A field for a symbol with its suggestions under it: local matches at once, online ones after a pause in typing.
+/** A field for a symbol with its suggestions under it.
  *  `view` is what `searchView` shows for `text`. The keyboard's Done picks the core's choice of it, a tap a row. */
 @Composable
 fun SymbolField(model: ChartModel, text: String, onText: (String) -> Unit, view: JSONObject, prompt: String, current: String? = null, wrong: Boolean = false, pick: (String) -> Unit) {
-    OutlinedTextField(text, { onText(it.uppercase()) }, placeholder = { Text(prompt) }, singleLine = true, isError = wrong,
+    OutlinedTextField(text, onText, placeholder = { Text(prompt) }, singleLine = true, isError = wrong,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { model.searchChoice(text, view)?.let(pick) }), modifier = Modifier.fillMaxWidth())
+        keyboardActions = KeyboardActions(onDone = { model.searchChoice(text)?.let(pick) }), modifier = Modifier.fillMaxWidth())
     view.optString("caption").takeIf { it.isNotEmpty() }?.let { Text(it,
         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
-    SymbolSuggestions(view, current, pick)
+    SymbolSuggestions(model, view, current, pick)
 }
 
 /** A search's rows (`searchView`), one tap each; `current` is checked. */
 @Composable
-fun SymbolSuggestions(view: JSONObject, current: String? = null, pick: (String) -> Unit) {
+fun SymbolSuggestions(model: ChartModel, view: JSONObject, current: String? = null, pick: (String) -> Unit) {
     val rows = remember(view) { view.optJSONArray("hits").objects() }
     LazyColumn(Modifier.heightIn(max = 320.dp)) {
         items(rows, key = { it.optString("symbol") }) { r ->
@@ -65,7 +60,7 @@ fun SymbolSuggestions(view: JSONObject, current: String? = null, pick: (String) 
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.clickable { pick(sym) },
-                leadingContent = { TickerLogo(sym, 24.dp) },
+                leadingContent = { TickerLogo(model, sym, 24.dp) },
                 headlineContent = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(r.optString("display"), fontWeight = FontWeight.SemiBold)
@@ -87,7 +82,7 @@ fun PanelSymbolSearch(model: ChartModel, current: String, onDismiss: () -> Unit,
     val view = searchView(model, text, panel = true)
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { model.searchChoice(text, view)?.let(pick) }) { Text(w("open")) } },
+        confirmButton = { TextButton(onClick = { model.searchChoice(text)?.let(pick) }) { Text(w("open")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(w("cancel")) } },
         title = { Text(w("switchSymbol")) },
         text = {

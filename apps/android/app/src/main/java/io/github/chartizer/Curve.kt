@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -38,30 +37,18 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismiss: () -> Unit) {
-    val symbol = remember(model.loading, model.version) { commandOn(model.handle, JSONObject().put("cmd", "layout").put("includeSymbol", true))?.optString("symbol") ?: "" }
-    val scope = rememberCoroutineScope()
-    var again by remember { mutableStateOf(false) }
-    var overlays by remember { mutableStateOf(startOverlays ?: model.rawPref("curve.overlays") as? String ?: "") }
+fun CurveSheet(model: ChartModel, onDismiss: () -> Unit) {
     var width by remember { mutableIntStateOf(0) }
-    var hoverX by remember { mutableStateOf<Float?>(null) }
-    var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(symbol, overlays, width, hoverX, model.dark) {
-        if (width == 0) return@LaunchedEffect
-        v = Ci.io {
-            val o = JSONObject().put("fn", "curveView").put("symbol", symbol).put("demo", demo).put("overlays", overlays)
-                .put("w", width).put("h", 260).put("dark", model.dark).put("again", again)
-            hoverX?.let { o.put("hover", it.toDouble()) }
-            callJson(o)
-        }
-        again = true
+    var hoverX by remember { mutableStateOf<Double?>(null) }
+    val v = remember(model.symbol, width, hoverX, model.dark, model.revision("curve"), model.revision("prefs")) {
+        core("curveView", "symbol" to model.symbol, "w" to width, "h" to 260, "dark" to model.dark, "hover" to hoverX).takeIf { width > 0 }
     }
     val density = LocalDensity.current.density
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f)) {
             val m = v
             // The title switches the symbol in place (the chart follows).
-            PanelSymbolSwitcher(model, symbol, onPick = { s -> scope.launch { model.load(s, null, demo) } }) {
+            PanelSymbolSwitcher(model, model.symbol, onPick = model::open) {
                 Text(m?.optString("title")?.takeIf { it.isNotEmpty() && it != "null" } ?: w("futuresCurve"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             m?.optString("subtitle")?.takeIf { it.isNotEmpty() && it != "null" }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -71,7 +58,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                 LaunchedEffect(w) { width = w }
             }
             when {
-                m == null -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                m == null || m.optBoolean("loading") -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 !m.isNull("empty") -> Text(m.optString("empty"), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                 // A tap beside the chart puts its numbers away.
                 else -> Column(Modifier.verticalScroll(rememberScrollState()).pointerInput(Unit) { detectTapGestures { hoverX = null } }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -104,8 +91,8 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                                 Modifier.background(if (on) col.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
                                     .border(1.dp, if (on) col else Color.Transparent, RoundedCornerShape(50))
                                     .clickable {
-                                        call(JSONObject().put("fn", "curveToggle").put("overlays", overlays).put("id", o.getString("id")))?.let { overlays = JSONObject(it).getString("overlays") }
-                                        model.setRawPref("curve.overlays", overlays)
+                                        core("curveToggle", "id" to o.getString("id"))
+                                        model.filesChanged(listOf("prefs"))
                                     }
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -113,7 +100,7 @@ fun CurveSheet(model: ChartModel, demo: Boolean, startOverlays: String?, onDismi
                         }
                     }
                     Canvas(Modifier.fillMaxWidth().height(260.dp).pointerInput(Unit) {
-                        detectReading { x -> hoverX = x / density }
+                        detectReading { x -> hoverX = (x / density).toDouble() }
                     }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, m.optString("ops"), density) } }
                     m.optJSONObject("tip")?.let { tip ->
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {

@@ -1,8 +1,6 @@
 package io.github.chartizer
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,102 +15,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 // The Settings tab (SettingsView): appearance and chart themes, time zone, right margin, extended hours and the SEC
-// contact, with Reset to defaults. Values live in the core (Session prefs), saved to prefs.json under the Mac's keys.
-
-val ChartModel.prefsFile get() = File(filesDir, "prefs.json")
-
-/** prefs.json's text now. */
-fun ChartModel.prefsText(): String = readUser(prefsFile) ?: ""
-
-/** Runs a prefs command on every chart (the grid's too). */
-private fun ChartModel.eachChart(cmd: JSONObject) {
-    cells.forEach { commandOn(it, cmd) }
-    prefs = commandOn(handle, JSONObject().put("cmd", "prefs")) ?: prefs
-    appearance = prefs.optString("appearance")
-}
-
-/** Every chart (the grid's too) takes the same prefs. */
-fun ChartModel.applyPrefsAll(p: JSONObject) = eachChart(JSONObject().put("cmd", "applyPrefs").put("prefs", p))
-
-/** prefs.json as it is now, into every chart and what the app keeps of it: at start, after a sync or a reset. */
-fun ChartModel.rereadPrefs() {
-    eachChart(JSONObject().put("cmd", "readPrefs").put("text", prefsText()))
-    railFolded = rawPref("draw.railCollapsed") == true
-    legendFolded = rawPref("chart.legendFolded") == true
-    collapsed = rawPref("watchlist.collapsed") as? JSONArray ?: JSONArray()
-    loadFlags()
-}
-
-/** themes.json and prefs.json at start, then the `prefs` extra (a debug hook for CI screenshots; not saved).
- *  Debug hook: popup=theme-demo or theme-edit adds a sample custom theme and picks it (Themes.kt). */
-fun ChartModel.loadPrefs(extra: String?, popup: String? = null) {
-    loadCustomThemes()
-    rereadPrefs()
-    extra?.let { json(it)?.let { applyPrefsAll(it) } }
-    if (popup == "theme-demo" || popup == "theme-edit") customThemeDemo()
-    applyPrefsAll(JSONObject())
-}
-
-/** A prefs.json key as the core reads it: the saved value, else the default (null for none). */
-fun ChartModel.rawPref(key: String): Any? =
-    call(JSONObject().put("fn", "prefsValues").put("prefs", prefsText()).put("keys", JSONArray().put(key)))
-        ?.let { JSONObject(it).opt(key) }?.takeUnless { it == JSONObject.NULL }
-
-fun ChartModel.setRailFolded(on: Boolean) {
-    railFolded = on
-    setRawPref("draw.railCollapsed", on)
-}
-
-fun ChartModel.toggleCollapsed(section: String) {
-    collapsed = callJson(JSONObject().put("fn", "toggleSection").put("list", listId).put("name", section).put("collapsed", collapsed))?.optJSONArray("collapsed") ?: return
-    setRawPref("watchlist.collapsed", collapsed)
-}
-
-/** Writes the saved defaults a saveStudyDefault / resetStudy answer gives (none removes the key, as the Mac does) and
- *  gives them to every chart, so new indicators there start from them too. */
-fun ChartModel.setStudyDefaults(answer: String?) {
-    val d = answer.let(::json)?.optJSONObject("defaults")
-    setFilePrefs(JSONObject().put("indicator.defaults", d ?: JSONObject.NULL))
-}
-
-/** Writes the prefs.json keys a command's answer gives ("prefs": key → value, null removes the key) and gives them to
- *  every chart: the saved moving-average set of saveAveragesDefault / resetAverages. */
-fun ChartModel.setFilePrefs(prefs: JSONObject) {
-    writeKeys(prefs)
-    applyPrefsAll(prefs)
-}
-
-/** Writes these keys over prefs.json (the core's prefsEdit; null removes one). */
-fun ChartModel.writeKeys(set: JSONObject) {
-    val r = call(JSONObject().put("fn", "prefsEdit").put("prefs", prefsText()).put("set", set)) ?: return
-    writeUser(prefsFile, JSONObject(r).getString("prefs"))
-}
-
-/** Writes one key (null removes it). */
-fun ChartModel.setRawPref(key: String, value: Any?) = writeKeys(JSONObject().put(key, value ?: JSONObject.NULL))
-
-fun ChartModel.setPref(change: JSONObject) {
-    applyPrefsAll(change)
-    writeKeys(prefs)
-    refresh()
-}
+// contact, with Reset to defaults. Values live in the core (Session prefs), saved to prefs.json.
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = false, startOnThemeEditor: Boolean = false, startOnSync: Boolean = false) {
-    val scope = rememberCoroutineScope()
+fun SettingsScreen(model: ChartModel, startOnZones: Boolean = false, startOnThemeEditor: Boolean = false, startOnSync: Boolean = false) {
     val p = model.prefs
     var editTheme by remember { mutableStateOf(if (startOnThemeEditor) model.themeForEditorHook() else null) }
     var picker by remember { mutableStateOf<String?>(if (startOnZones) "chart.timeZone" else null) }
-    val ui = remember(p.optString("appearance"), customThemesRevision.intValue) {
-        callJson(JSONObject().put("fn", "settingsUi").put("platform", "android").put("prefs", JSONObject().put("appearance", p.optString("appearance")))) ?: JSONObject()
-    }
+    val ui = remember(model.revision("prefs"), model.revision("themes")) { core("settingsUi", "platform" to "android") }
     var confirmReset by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     // Debug hook: popup=sync shows the Sync section (the end of the list).
@@ -123,7 +38,7 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         item { Text(w("settings"), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 16.dp, top = 24.dp, bottom = 8.dp)) }
         // The Mac's General, Appearance and Chart pages, from the core (settings_ui.rs): its labels, order and help.
         for (id in ui.optJSONArray("sections").objects().map { it.optString("id") }) {
-            if (id == "data") item { DataSourcesEntry(model) }
+            if (id == "data") item { DataSourcesEntry() }
             if (id == "sync") item { SyncSection(model) }
             val page = ui.optJSONObject("pages")?.optJSONObject(id) ?: continue
             item { SectionTitle(page.optString("title")) }
@@ -142,15 +57,15 @@ fun SettingsScreen(model: ChartModel, demo: Boolean, startOnZones: Boolean = fal
         }
     }
     // The core's question first, as on the Mac.
-    if (confirmReset) ConfirmDialog(ui.optJSONObject("reset") ?: JSONObject(), { confirmReset = false }) { scope.launch { model.resetSettings(demo) } }
+    if (confirmReset) ConfirmDialog(ui.optJSONObject("reset") ?: JSONObject(), { confirmReset = false }) { model.reset() }
     when (val k = picker) {
         "appearance", "lightTheme", "darkTheme" -> {
             val row = ui.optJSONObject("pages")?.optJSONObject("appearance")?.optJSONArray("rows").objects().firstOrNull { it.optString("key") == k } ?: JSONObject()
             ChoiceSheet(row.optString("label"), row.optJSONArray("choices").pairs(), p.optString(k), onDismiss = { picker = null }) {
-                model.setPref(JSONObject().put(k, it)); picker = null
+                model.setPref(k, it); picker = null
             }
         }
-        "chart.timeZone" -> ZoneSheet(model, onDismiss = { picker = null }) { model.setPref(JSONObject().put("chart.timeZone", it)); picker = null }
+        "chart.timeZone" -> ZoneSheet(model, onDismiss = { picker = null }) { model.setPref("chart.timeZone", it); picker = null }
         else -> {}
     }
     editTheme?.let { id -> key(id) { ThemeEditorSheet(model, id) { editTheme = null } } }
@@ -166,7 +81,7 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, pick: (String) -> Unit
     when (r.optString("kind")) {
         "toggle" -> ListItem(
             headlineContent = { Text(r.optString("label")) }, supportingContent = help,
-            trailingContent = { Switch(p.optBoolean(key), { model.setPref(JSONObject().put(key, it)) }) },
+            trailingContent = { Switch(p.optBoolean(key), { model.setPref(key, it) }) },
         )
         "choice" -> {
             val name = r.optJSONArray("choices").pairs().firstOrNull { it.first == p.optString(key) }?.second ?: ""
@@ -177,11 +92,11 @@ private fun SettingsRow(model: ChartModel, r: JSONObject, pick: (String) -> Unit
         "stepper" -> {
             val m = p.optInt(key)
             ListItem(
-                headlineContent = { Text(callJson(JSONObject().put("fn", "stepperText").put("row", r).put("value", m))?.optString("text") ?: r.optString("label")) },
+                headlineContent = { Text(core("stepperText", "row" to r, "value" to m).text("text")) },
                 supportingContent = {
                     Column {
                         help?.invoke()
-                        Slider(m.toFloat(), { model.setPref(JSONObject().put(key, Math.round(it))) },
+                        Slider(m.toFloat(), { model.setPref(key, Math.round(it)) },
                             valueRange = r.optDouble("min").toFloat()..r.optDouble("max").toFloat())
                     }
                 },
@@ -225,7 +140,7 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(w("timeZone"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         ListItem(headlineContent = { Text(w("alsoMyZone")) }, supportingContent = { Text(w("zonesNote")) },
-            trailingContent = { Switch(model.prefs.optBoolean("chart.showLocalTime"), { model.setPref(JSONObject().put("chart.showLocalTime", it)) }) })
+            trailingContent = { Switch(model.prefs.optBoolean("chart.showLocalTime"), { model.setPref("chart.showLocalTime", it) }) })
         OutlinedTextField(q, { q = it }, placeholder = { Text(w("searchZones")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
         LazyColumn(Modifier.padding(bottom = 24.dp)) {
             for (part in zones) {
@@ -240,21 +155,4 @@ private fun ZoneSheet(model: ChartModel, onDismiss: () -> Unit, onPick: (String)
             }
         }
     }
-}
-
-// Symbol flags (the core's flags.rs): prefs.json "watchlist.flags" / "watchlist.flagColors", the Mac's keys.
-
-/** The flag colors and each flagged symbol's color, read from prefs.json: at start, after an edit or a sync. */
-fun ChartModel.loadFlags() {
-    val req = JSONObject().put("fn", "flags").put("prefs", prefsText())
-    flagView = callJson(req) ?: JSONObject()
-}
-
-/** One edit (flags.rs `edit`), saved; the core's message when it is refused. */
-fun ChartModel.flagEdit(op: JSONObject): String? {
-    val r = callJson(JSONObject().put("fn", "flagEdit").put("prefs", prefsText()).put("op", op))
-    val text = r?.optString("prefs")?.takeIf { it.isNotEmpty() } ?: return r?.optString("error")?.takeIf { it.isNotEmpty() } ?: w("flagFailed")
-    writeUser(prefsFile, text)
-    loadFlags()
-    return null
 }

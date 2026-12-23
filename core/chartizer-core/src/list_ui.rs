@@ -174,8 +174,8 @@ fn add_menu(f: &WatchlistFile, symbol: &str) -> Value {
 ///
 /// The answer holds what to do, any of: `edit` (a list edit), `ask` (`{"title","name","placeholder"}`: ask for a name
 /// first and put it in `edit.name`), `flag` (a flags.rs edit), `toggle` (the section to fold or unfold), `compare`,
-/// `problem` (why nothing is done), `done` (the search it came from closes), `show` (the symbol the chart changes to), `open` (the same, and go to the chart), `panel` ("search", "portfolio",
-/// "flagColors"), `close` (it shows on the chart: a panel over it closes).
+/// `problem` (why nothing is done), `done` (the search it came from closes), `show` (the symbol the chart changes to), `open` (the same, and go to the chart), `panel` ("search", "portfolio" (`new`:
+/// on a new one), "flagColors"), `close` (it shows on the chart: a panel over it closes).
 pub fn run(f: &WatchlistFile, v: &Value) -> Value {
     let id = v["id"].as_str().unwrap_or("");
     let (head, arg) = id.split_once(':').unwrap_or((id, ""));
@@ -192,7 +192,7 @@ pub fn run(f: &WatchlistFile, v: &Value) -> Value {
         "unflagAll" => json!({"flag": {"op": "clearAll"}}),
         "flagColors" => json!({"panel": "flagColors"}),
         "editPortfolio" => json!({"panel": "portfolio", "show": sym}),
-        "newPortfolio" => json!({"panel": "portfolio"}),
+        "newPortfolio" => json!({"panel": "portfolio", "new": true}),
         "addSymbol" => json!({"panel": "search"}),
         // The row changes in place; the chart follows when it shows that row.
         "contract" if sym == arg => json!({}),
@@ -294,7 +294,7 @@ pub fn search_view(hits: &[crate::search::SearchHit], f: &WatchlistFile, v: &Val
         _ => status,
     };
     json!({
-        "hits": rows, "pick": pick, "status": status, "note": note, "pauseMs": SEARCH_PAUSE_MS, "caption": caption,
+        "hits": rows, "pick": pick, "status": status, "searching": !q.is_empty() && v["online"] != true, "note": note, "pauseMs": SEARCH_PAUSE_MS, "caption": caption,
         "formula": formula.then(|| json!({"symbol": crate::search::typed(q), "hint": w("formulaHint"), "label": named("chartFormula", &q.to_uppercase())})),
     })
 }

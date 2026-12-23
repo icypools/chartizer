@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,63 +40,51 @@ private var reading by mutableStateOf<Pair<String, Int>?>(null)
 private fun reading(chart: String): Int? = reading?.takeIf { it.first == chart }?.second
 
 /// The window's words and tabs, the core's (fin_view.rs `words`); "tab" is the one to open on.
-private fun finWords(tab: String?): JSONObject = callJson(JSONObject().put("fn", "finWords").put("phone", phone).put("tab", tab ?: JSONObject.NULL)) ?: JSONObject()
+private fun finWords(tab: String?): JSONObject = core("finWords", "phone" to phone, "tab" to tab)
 private val words by derivedStateOf { finWords(null) }
 private fun finWord(key: String): String = words.optString(key, key)
 
-private suspend fun finView(base: JSONObject, extra: JSONObject.() -> Unit): JSONObject? = Ci.io {
-    val o = JSONObject(base.toString()).apply(extra)
-    callJson(o)
+/** What the sheet's views are of; another one once the core has something newer. */
+private class FinSource(private val symbol: String, private val dark: Boolean) {
+    suspend fun view(tab: String, vararg kv: Pair<String, Any?>): JSONObject =
+        Ci.io { core("finView", "symbol" to symbol, "tab" to tab, "phone" to phone, "dark" to dark, *kv) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FinancialsSheet(model: ChartModel, demo: Boolean, startTab: String?, startAnnual: Boolean, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    // The chart's symbol; the title switches it in place (the chart follows).
-    val symbol = panelSymbol(model)
+fun FinancialsSheet(model: ChartModel, startTab: String?, startAnnual: Boolean, onDismiss: () -> Unit) {
     phone = !model.beside
     DisposableEffect(Unit) { onDispose { reading = null } }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = if (phone) BottomSheetDefaults.SheetMaxWidth else Dp.Unspecified) {
-        key(symbol) { FinancialsBody(model, demo, symbol, startTab, startAnnual) { s -> scope.launch { model.load(s, null, demo) } } }
+        // The chart's symbol; the title switches it in place (the chart follows).
+        key(model.symbol) { FinancialsBody(model, model.symbol, startTab, startAnnual) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, startTab: String?, startAnnual: Boolean, switchTo: (String) -> Unit) {
-    // The kept copy is showing (the core's "stale"): every tab asks for it.
-    var fromCache by remember { mutableStateOf(false) }
-    val base = remember(fromCache, phone, model.dark) { JSONObject().put("fn", "finView").put("symbol", symbol).put("demo", demo).put("dark", model.dark).put("phone", phone).put("cached", fromCache) }
+private fun FinancialsBody(model: ChartModel, symbol: String, startTab: String?, startAnnual: Boolean) {
+    val base = remember(phone, model.dark, model.revision("financials")) { FinSource(symbol, model.dark) }
     // The tab asked for, else the one last used ("fin.tab").
     val tabs = remember(phone) { words.optJSONArray("tabs").let { a -> List(a?.length() ?: 0) { a!!.getJSONArray(it).let { t -> Triple(t.getString(0), t.getString(1), t.getString(2)) } } } }
-    var tab by remember { mutableStateOf(finWords(startTab ?: model.rawPref("fin.tab") as? String).optString("tab")) }
+    var tab by remember { mutableStateOf(finWords(startTab).optString("tab")) }
     var overview by remember { mutableStateOf<JSONObject?>(null) }
-    var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // The copy kept from the last time shows at once, with a small spinner while the fresh one loads.
-        val cached = finView(base) { put("tab", "overview").put("w", 360).put("cached", true) }?.takeIf { !it.has("uncached") }
-        if (cached != null) { overview = cached; fromCache = true; refreshing = true }
-        val fresh = finView(base) { put("tab", "overview").put("w", 360).put("cached", false) }
-        refreshing = false
-        overview = fresh
-        fromCache = fresh?.optBoolean("stale") == true
-    }
+    LaunchedEffect(base) { overview = base.view("overview", "w" to 360) }
     run {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).fillMaxHeight(0.92f)) {
             val ov = overview
-            PanelSymbolSwitcher(model, symbol, onPick = switchTo) {
-                TickerLogo(symbol, 28.dp)
+            PanelSymbolSwitcher(model, symbol, onPick = model::open) {
+                TickerLogo(model, symbol, 28.dp)
                 Text(ov?.optString("name")?.takeIf { it.isNotEmpty() && it != "null" } ?: symbol, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(finWord("title"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (refreshing) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                if (ov?.optBoolean("refreshing") == true) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
             }
             Spacer(Modifier.height(12.dp))
             when {
-                ov == null -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                ov == null || ov.optBoolean("loading") -> Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 ov.has("error") -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(ov.optString("heading"), style = MaterialTheme.typography.titleMedium)
                     Text(ov.optString("error"), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -105,7 +92,7 @@ private fun FinancialsBody(model: ChartModel, demo: Boolean, symbol: String, sta
                 else -> {
                     // Five tabs with the phone's short names; scrollable so none is cut off on a narrow screen.
                     PrimaryScrollableTabRow(selectedTabIndex = maxOf(0, tabs.indexOfFirst { it.first == tab }), edgePadding = 0.dp) {
-                        tabs.forEach { (id, t, _) -> Tab(selected = tab == id, onClick = { tab = id; model.setRawPref("fin.tab", id) }, text = { Text(t, maxLines = 1) }) }
+                        tabs.forEach { (id, t, _) -> Tab(selected = tab == id, onClick = { tab = id; finWords(id) }, text = { Text(t, maxLines = 1) }) }
                     }
                     Spacer(Modifier.height(12.dp))
                     // A tap beside a chart puts its numbers away.
@@ -146,8 +133,8 @@ private fun FinChart(name: String, ops: String, c: JSONObject, items: JSONArray?
         val slot = plot / maxOf(n, 1)
         Canvas(Modifier.fillMaxSize().pointerInput(name, n, plot) {
             detectReading { x ->
-                val at = callJson(JSONObject().put("fn", "finColumn").put("x", (x / density).toDouble()).put("w", (plot + c.optInt("axisWidth")).toDouble()).put("axis", c.optInt("axisWidth")).put("n", n))
-                reading = at?.takeUnless { it.isNull("i") }?.let { name to it.getInt("i") }
+                val at = core("finColumn", "x" to (x / density).toDouble(), "w" to (plot + c.optInt("axisWidth")).toDouble(), "axis" to c.optInt("axisWidth"), "n" to n)
+                reading = at.takeUnless { it.isNull("i") }?.let { name to it.getInt("i") }
             }
         }) { drawIntoCanvas { ChartPainter.paint(it.nativeCanvas, ops, density) } }
         val i = reading(name) ?: return@BoxWithConstraints
@@ -165,14 +152,14 @@ private fun FinChart(name: String, ops: String, c: JSONObject, items: JSONArray?
 }
 
 @Composable
-private fun Overview(ov: JSONObject, base: JSONObject) {
+private fun Overview(ov: JSONObject, base: FinSource) {
     FinStats(ov.optJSONArray("stats") ?: JSONArray())
     var width by remember { mutableIntStateOf(0) }
     var drawn by remember { mutableStateOf<JSONArray?>(null) }
     val charts = ov.optJSONArray("charts") ?: JSONArray()
     val touched = (0 until charts.length()).firstOrNull { reading("overview$it") != null }
     LaunchedEffect(width, base, touched, reading) {
-        if (width > 0) drawn = finView(base) { put("tab", "overview").put("w", width); touched?.let { put("chart", it).put("hover", reading("overview$it")) } }?.optJSONArray("charts")
+        if (width > 0) drawn = base.view("overview", "w" to width, "chart" to touched, "hover" to touched?.let { reading("overview$it") }).optJSONArray("charts")
     }
     for (i in 0 until charts.length()) {
         val c = charts.getJSONObject(i)
@@ -243,7 +230,7 @@ private fun FinLegend(m: JSONObject, mark: String) {
 }
 
 @Composable
-private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
+private fun MetricCard(base: FinSource, which: String, startAnnual: Boolean) {
     var annual by remember { mutableStateOf(startAnnual) }
     var basis by remember { mutableIntStateOf(0) }
     var shift by remember { mutableIntStateOf(0) }
@@ -251,7 +238,7 @@ private fun MetricCard(base: JSONObject, which: String, startAnnual: Boolean) {
     var v by remember { mutableStateOf<JSONObject?>(null) }
     val name = "$which $annual $basis $shift"
     LaunchedEffect(annual, basis, shift, width, base, reading(name)) {
-        if (width > 0) v = finView(base) { put("tab", which).put("annual", annual).put("basis", basis).put("shift", shift).put("w", width).put("hover", reading(name)) }
+        if (width > 0) v = base.view(which, "annual" to annual, "basis" to basis, "shift" to shift, "w" to width, "hover" to reading(name))
     }
     FinCard {
         val m = v
@@ -304,14 +291,14 @@ private fun Periods(annual: Boolean, modifier: Modifier, onChange: (Boolean) -> 
 /// Estimates: EPS or revenue, quarterly or annual; the actual line and the consensus fan, then Actual / Average / High /
 /// Low / # est. under each point.
 @Composable
-private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
+private fun EstimatesCard(base: FinSource, startAnnual: Boolean) {
     var revenue by remember { mutableStateOf(false) }
     var annual by remember { mutableStateOf(startAnnual) }
     var width by remember { mutableIntStateOf(0) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
     val name = "estimates $revenue $annual"
     LaunchedEffect(revenue, annual, width, base, reading(name)) {
-        if (width > 0) v = finView(base) { put("tab", "estimates").put("metric", if (revenue) "revenue" else "eps").put("annual", annual).put("w", width).put("hover", reading(name)) }
+        if (width > 0) v = base.view("estimates", "metric" to if (revenue) "revenue" else "eps", "annual" to annual, "w" to width, "hover" to reading(name))
     }
     FinCard {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,9 +322,9 @@ private fun EstimatesCard(base: JSONObject, startAnnual: Boolean) {
 /// Dividends: yield, annual amount, payout ratio and the next dates; dividends per share (adjusted or as paid); the
 /// last eight payments, specials marked.
 @Composable
-private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
+private fun DividendsTab(base: FinSource, startAnnual: Boolean) {
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(base) { v = finView(base) { put("tab", "dividends").put("w", 360) } }
+    LaunchedEffect(base) { v = base.view("dividends", "w" to 360) }
     val m = v
     when {
         m == null -> Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -374,10 +361,10 @@ private fun DividendsTab(base: JSONObject, startAnnual: Boolean) {
 /// The income statement by quarter or year: line titles fixed on the left, periods scrolling sideways (latest in
 /// view), margins dimmed under their lines, losses in red.
 @Composable
-private fun StatementsCard(base: JSONObject, startAnnual: Boolean) {
+private fun StatementsCard(base: FinSource, startAnnual: Boolean) {
     var annual by remember { mutableStateOf(startAnnual) }
     var v by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(annual, base) { v = finView(base) { put("tab", "statements").put("annual", annual) } }
+    LaunchedEffect(annual, base) { v = base.view("statements", "annual" to annual) }
     val rowH = 24.dp
     FinCard {
         Row(verticalAlignment = Alignment.CenterVertically) {

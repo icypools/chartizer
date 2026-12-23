@@ -28,7 +28,6 @@ text linux/src/grid.rs let long = "SPY · State Street SPDR S&P 500 ETF Trust ·
 list linux/src/main.rs for t in ["8 EMAs & MAs", "P&L on <date>", "a > b"
 list android/app/src/main/java/io/github/chartizer/MainActivity.kt { it in listOf("overview", "estimates", "dividends"
 math android/app/src/main/java/io/github/chartizer/Options.kt " + (0 until groups.length()).sumOf {
-text android/app/src/main/java/io/github/chartizer/Sync.kt File(cacheDir, "Chartizer settings.json"
 
 # The time of day in the system's own clock (12 or 24 hours); the words around it are the core's.
 format apple/Sources/Chartizer/App.swift { W("reloadUpdated", $0.formatted(
@@ -49,7 +48,6 @@ list linux/src/lists.rs let marks = ["win.row-pick", "win.list-pick", "win.chart
 list linux/src/lists.rs FLASH_CLASSES: [&str; 4] = ["flash-up-1", "flash-up-2", "flash-down-1"
 list linux/src/options.rs atm { vec!["heading", "numeric", "accent"
 rule linux/src/sync.rs == "12h"
-list android/app/src/main/java/io/github/chartizer/Options.kt if (op in listOf("open", "save", "load"
 
 # Places and sizes on the screen, and a list turned into a dictionary.
 order apple/Sources/Chartizer/Control.swift }) ?? shown.max(by:

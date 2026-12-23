@@ -1,6 +1,5 @@
 package io.github.chartizer
 
-import kotlinx.coroutines.MainScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -12,10 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private val moveColors: JSONObject by lazy { callJson(JSONObject().put("fn", "moveColors")) ?: JSONObject() }
+private val moveColors: JSONObject by lazy { core("moveColors") }
 
 /** The orange of small marks (a special dividend). */
 val markColor: Color by lazy { hexColor(moveColors.optString("mark")) }
@@ -33,28 +31,17 @@ fun hexColor(hex: String?): Color = runCatching { Color(android.graphics.Color.p
 /** The colors offered first where one is picked. */
 val swatches: List<String> by lazy { moveColors.optJSONArray("swatches").strings() }
 
-/** Adds a compare symbol or formula and fetches its bars off the main thread; the reason when the core refuses it. */
-fun ChartModel.addCompare(sym: String, demo: Boolean): String? {
-    val r = ask("addCompare", "symbol" to sym) ?: return null
-    if (!r.optBoolean("added")) return if (r.isNull("problem")) null else r.optString("problem")
-    afterSettingsChange()
-    val h = handle
-    // (The screen it was picked on may close.)
-    MainScope().launch {
-        Ci.io { loadChart(h, "", "", demo, "compares") }
-        afterSettingsChange()
-    }
-    return null
-}
+/** Adds a compare symbol or formula; the reason when the core refuses it. */
+fun ChartModel.addCompare(sym: String): String? = edit("addCompare", "symbol" to sym)?.text("problem")?.ifEmpty { null }
 
 /** The Compare dialog: a symbol or formula field with suggestions, and the compares with remove buttons. */
 @Composable
-fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
+fun CompareDialog(model: ChartModel, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var why by remember { mutableStateOf<String?>(null) }
     val view = searchView(model, text)
     val list = model.compares.optJSONArray("compares").objects()
-    fun add(sym: String) { why = model.addCompare(sym, demo); if (why == null) text = "" }
+    fun add(sym: String) { why = model.addCompare(sym); if (why == null) text = "" }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(w("compare")) },
@@ -81,7 +68,7 @@ fun CompareDialog(model: ChartModel, demo: Boolean, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { model.searchChoice(text, view)?.let(::add) }) { Text(w("add")) } },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { model.searchChoice(text)?.let(::add) }) { Text(w("add")) } },
         dismissButton = {
             if (list.isNotEmpty()) TextButton(onClick = { model.runMenu("clearCompares") }) { Text(w("removeAll")) }
         },

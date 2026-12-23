@@ -85,12 +85,12 @@ fun ChartSettingsSheet(model: ChartModel, initialPage: Int, only: String? = null
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -> Unit = {}) {
-    val list = if (only == null) model.studyInfo else JSONArray((0 until model.studyInfo.length()).map { model.studyInfo.getJSONObject(it) }.filter { it.optString("id") == only })
+    val list = model.studies.filter { only == null || it.optString("id") == only }
     // Its indicator removed, the sheet has nothing left to show.
-    if (only != null && list.length() == 0) { LaunchedEffect(Unit) { onDismiss() }; return }
+    if (only != null && list.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
     // The moving averages and the volume, while on the chart: shown or hidden, and removed, like any indicator.
-    val builtins = (0 until model.builtins.length()).map { model.builtins.getJSONObject(it) }.filter { only == null && it.optBoolean("on") }
-    if (list.length() == 0 && builtins.isEmpty()) {
+    val builtins = model.builtins.filter { only == null && it.optBoolean("on") }
+    if (list.isEmpty() && builtins.isEmpty()) {
         Text(w("noIndicators"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
         return
@@ -113,10 +113,10 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                 }
             }
         }
-        items(list.objects(), key = { it.getString("id") }) { st ->
+        items(list, key = { it.getString("id") }) { st ->
             val id = st.getString("id")
             // The core's page (study_ui.rs): sections and rows in the Mac's order and words.
-            val pg = remember(st.toString(), model.version) { model.command(JSONObject().put("cmd", "studyPage").put("id", id)).let(::json) ?: JSONObject() }
+            val pg = remember(st.toString(), model.version) { model.ask("studyPage", "id" to id) ?: JSONObject() }
             ElevatedCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -125,8 +125,8 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
                     }
                     val d = pg.optJSONObject("defaults") ?: JSONObject()
                     DefaultButtons(id, d,
-                        save = { model.setStudyDefaults(model.cmd("saveStudyDefault", "id" to id)); model.refresh() },
-                        reset = { to -> model.setStudyDefaults(model.cmd("resetStudy", "id" to id, "to" to to)); model.afterSettingsChange() })
+                        save = { model.edit("saveStudyDefault", "id" to id) },
+                        reset = { to -> model.edit("resetStudy", "id" to id, "to" to to) })
                     val sections = pg.optJSONArray("sections") ?: JSONArray()
                     for (k in 0 until sections.length()) {
                         val sec = sections.getJSONObject(k)
@@ -146,9 +146,7 @@ private fun StudiesPage(model: ChartModel, only: String? = null, onDismiss: () -
 @Composable
 private fun PageRow(model: ChartModel, id: String, r: JSONObject) {
     fun send(value: Any?, field: String? = null, row: String = r.optString("id")) {
-        model.command(JSONObject().put("cmd", "studyEdit").put("id", id).put("row", row).put("value", value ?: JSONObject.NULL).put("field", field ?: JSONObject.NULL))
-        model.afterSettingsChange()
-        if (r.optBoolean("loads")) model.loadExtrasLater()
+        model.edit("studyEdit", "id" to id, "row" to row, "value" to value, "field" to field)
     }
     val label = r.optString("label")
     when (r.optString("kind")) {
@@ -245,15 +243,7 @@ private fun Choice(label: String, value: String, options: List<String>, modifier
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AveragesPage(model: ChartModel) {
-    var tick by remember { mutableIntStateOf(0) }
-    val pg = remember(tick, model.averages) { model.ask("averagesPage") ?: JSONObject() }
-    fun run(cmd: String, vararg args: Pair<String, Any?>): JSONObject? {
-        val r = model.ask(cmd, *args)
-        r?.optJSONObject("prefs")?.let { model.setFilePrefs(it) }
-        model.afterSettingsChange()
-        tick++
-        return r
-    }
+    val pg = remember(model.version) { model.ask("averagesPage") ?: JSONObject() }
     val words = pg.optJSONObject("words") ?: JSONObject()
     val ranges = pg.optJSONObject("ranges") ?: JSONObject()
     fun range(k: String) = (ranges.optJSONArray(k) ?: JSONArray()).let { it.optDouble(0)..it.optDouble(1) }
@@ -262,25 +252,25 @@ private fun AveragesPage(model: ChartModel) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(pg.optString(if (pg.isNull("empty")) "help" else "empty"), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            FilledTonalButton(onClick = { run("averageAdd") }) {
+            FilledTonalButton(onClick = { model.edit("averageAdd") }) {
                 Icon(Icons.Filled.Add, null); Spacer(Modifier.width(4.dp)); Text(pg.optString("add"))
             }
         }
         Row(Modifier.padding(start = 16.dp, top = 4.dp)) {
-            DefaultButtons("averages", d, save = { run("saveAveragesDefault") }, reset = { to -> run("resetAverages", "to" to to) })
+            DefaultButtons("averages", d, save = { model.edit("saveAveragesDefault") }, reset = { to -> model.edit("resetAverages", "to" to to) })
         }
         val rows = pg.optJSONArray("rows") ?: JSONArray()
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(rows.objects(), key = { it.optString("id") }) { ma ->
                 val id = ma.optString("id")
-                fun set(field: String, v: Any) { run("averagesEdit", "id" to id, "field" to field, "value" to v) }
+                fun set(field: String, v: Any) { model.edit("averagesEdit", "id" to id, "field" to field, "value" to v) }
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Switch(checked = ma.optBoolean("shown"), onCheckedChange = { set("shown", it) })
                             ColorChoice(ma.optString("color"), ma.optString("title")) { set("color", it) }
                             Text(ma.optString("title"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { run("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, words.optString("remove")) }
+                            IconButton(onClick = { model.edit("averageRemove", "id" to id) }) { Icon(Icons.Filled.Delete, words.optString("remove")) }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OptionChoice(words.optString("type"), pg.optJSONArray("kinds"), ma.opt("kind"), Modifier.width(200.dp)) { set("kind", it) }

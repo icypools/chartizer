@@ -8,8 +8,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * When the app has settled, for CI captures that used to wait a fixed time: background work ([io], the app's
- * `withContext(Dispatchers.IO)` other than the quote stream's polling) and the debug hooks' delays ([delay]) are
+ * When the app has settled, for CI captures that used to wait a fixed time: background work ([io], [counted]) and the debug hooks' delays ([delay]) are
  * counted, and the app is settled once the chart has its data ([loaded], after the start's debug hooks) and nothing
  * counted has been pending for a while. Debug extra ci_ready=<tag>: "ready <tag>" logged under the tag ChartizerCI once
  * settled (apps/android/ci/wait-ready.sh waits for it before the screenshot).
@@ -18,15 +17,14 @@ object Ci {
     private val busy = AtomicInteger(0)
     @Volatile var loaded = false
 
-    suspend fun <T> io(block: suspend CoroutineScope.() -> T): T {
+    suspend fun <T> counted(block: suspend () -> T): T {
         busy.incrementAndGet()
-        try { return withContext(Dispatchers.IO, block) } finally { busy.decrementAndGet() }
+        try { return block() } finally { busy.decrementAndGet() }
     }
 
-    suspend fun delay(ms: Long) {
-        busy.incrementAndGet()
-        try { kotlinx.coroutines.delay(ms) } finally { busy.decrementAndGet() }
-    }
+    suspend fun <T> io(block: suspend CoroutineScope.() -> T): T = counted { withContext(Dispatchers.IO, block) }
+
+    suspend fun delay(ms: Long) = counted { kotlinx.coroutines.delay(ms) }
 
     /** Logs "ready <tag>" once settled: loaded and nothing counted pending for [quietMs], or after [limitMs] regardless. */
     suspend fun announceWhenSettled(tag: String, quietMs: Long = 2000, limitMs: Long = 45_000) {

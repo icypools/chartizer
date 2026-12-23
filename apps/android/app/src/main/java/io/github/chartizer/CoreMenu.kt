@@ -115,9 +115,9 @@ fun CoreMenuConfirmDialog() {
 
 /** The question a desk's answer asks before a step ("ask" for a name, "confirm"), then that step (`act`: its op and arguments). */
 @Composable
-fun StepQuestion(r: JSONObject, close: () -> Unit, act: (String, JSONObject) -> Unit) {
-    r.optJSONObject("ask")?.let { q -> NameDialog(q.optString("title"), q.optString("name"), q.optString("placeholder"), close) { act(q.optString("op"), JSONObject().put("name", it)) } }
-    r.optJSONObject("confirm")?.let { c -> ConfirmDialog(c, close) { act(c.optString("op"), JSONObject()) } }
+fun StepQuestion(r: JSONObject, close: () -> Unit, act: (String, Array<Pair<String, Any?>>) -> Unit) {
+    r.optJSONObject("ask")?.let { q -> NameDialog(q.optString("title"), q.optString("name"), q.optString("placeholder"), close) { act(q.optString("op"), arrayOf("name" to it)) } }
+    r.optJSONObject("confirm")?.let { c -> ConfirmDialog(c, close) { act(c.optString("op"), emptyArray()) } }
 }
 
 /** Whether a desk's answer asks something first. */

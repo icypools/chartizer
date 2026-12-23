@@ -18,38 +18,24 @@ import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** What a search shows (list_ui.rs `search_view`), with its text as "q": the local matches at once, the online ones after
- *  a pause in typing ("done"). `panel`: a panel's symbol switcher, which lists the shown watchlist before typing. */
+/** What a search shows (list_ui.rs `search_view`): the local matches at once, the online ones when the core has them.
+ *  `panel`: a panel's symbol switcher, which lists the shown watchlist before typing. */
 @Composable
-fun searchView(model: ChartModel, query: String, panel: Boolean = false): JSONObject {
-    var view by remember { mutableStateOf(JSONObject()) }
-    LaunchedEffect(query) {
-        fun ask(online: Boolean) = model.listCall("searchView", JSONObject().put("q", query).put("panel", panel).put("online", online).put("platform", "android")).put("q", query)
-        val local = ask(false)
-        view = local
-        if (query.isBlank()) return@LaunchedEffect
-        Ci.delay(local.optLong("pauseMs"))
-        view = Ci.io { ask(true) }.put("done", true)
-    }
-    return view
-}
+fun searchView(model: ChartModel, query: String, panel: Boolean = false): JSONObject =
+    remember(query, model.page("search")) { model.here("searchView", "q" to query, "panel" to panel, "platform" to "android") }
 
-/** The symbol the keyboard's search key opens for `q`; the first row of `view` counts when it is for that very text. */
-fun ChartModel.searchChoice(q: String, view: JSONObject): String? {
-    val picked = view.optJSONArray("hits")?.optJSONObject(view.optInt("pick"))?.takeIf { view.optString("q") == q }?.optString("symbol")
-    return listCall("searchChoice", JSONObject().put("q", q).put("picked", picked)).optString("symbol").takeIf { it.isNotEmpty() && it != "null" }
-}
+/** The symbol the keyboard's search key opens for `q`. */
+fun ChartModel.searchChoice(q: String): String? = here("searchChoice", "q" to q).text("symbol").ifEmpty { null }
 
 /**
  * Symbol search results under the field: a tap opens the chart (`onDone(symbol)`); the buttons add to a watchlist or
- * compare. `onView`: what shows, for the search key.
+ * compare.
  */
 @Composable
-fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Modifier = Modifier, onView: (JSONObject) -> Unit, onDone: (String?) -> Unit) {
+fun SearchResults(model: ChartModel, query: String, modifier: Modifier = Modifier, onDone: (String?) -> Unit) {
     val view = searchView(model, query)
     val hits = remember(view) { view.optJSONArray("hits").objects() }
-    val searching = !view.optBoolean("done")
-    LaunchedEffect(view) { onView(view) }
+    val searching = view.optBoolean("searching")
     // New results are read from the top (the list would otherwise stay on the row it had, with better hits above it).
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(hits) { list.scrollToItem(0) }
@@ -70,7 +56,7 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                 ListItem(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { onDone(sym) },
-                    leadingContent = { TickerLogo(sym, 24.dp) },
+                    leadingContent = { TickerLogo(model, sym, 24.dp) },
                     headlineContent = {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             Text(h.optString("display"), fontWeight = FontWeight.SemiBold)
@@ -88,7 +74,7 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                     trailingContent = {
                         Row {
                             // The +: a place in the shown list, or another list; a check once it is in.
-                            val add = remember(model.listView, sym) { model.listCall("listMenu", JSONObject().put("menu", "add").put("symbol", sym)) }
+                            val add = remember(model.listView, sym) { core("listMenu", "menu" to "add", "symbol" to sym) }
                             var adding by remember { mutableStateOf(false) }
                             Box {
                                 IconButton(enabled = !add.optBoolean("inList"), onClick = { adding = true }) {
@@ -96,11 +82,11 @@ fun SearchResults(model: ChartModel, query: String, demo: Boolean, modifier: Mod
                                 }
                                 DropdownMenu(expanded = adding, onDismissRequest = { adding = false }) {
                                     CoreMenuItems(add.optJSONArray("items") ?: JSONArray(), close = { adding = false }, run = { id ->
-                                        if (model.runListItem(id, JSONObject().put("symbol", sym), open = {}).optBoolean("done")) onDone(null)
+                                        if (model.runListItem(id, "symbol" to sym).optBoolean("done")) onDone(null)
                                     })
                                 }
                             }
-                            IconButton(onClick = { val why = model.addCompare(sym, demo); model.notice = why; if (why == null) onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
+                            IconButton(onClick = { val why = model.addCompare(sym); model.notice = why; if (why == null) onDone(null) }) { Icon(Icons.Filled.CompareArrows, w("compare")) }
                         }
                     },
                 )

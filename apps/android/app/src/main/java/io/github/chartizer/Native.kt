@@ -4,37 +4,33 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.sun.jna.Library
 import com.sun.jna.Native as Jna
+import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
 
 /** How wide and high a text is (cz_set_text_measure): `weight` 0 regular to 3 bold, `face` 0 plain, 1 even-width digits,
  *  2 monospaced; the size goes to `out` as two doubles. */
 interface TextMeasure : com.sun.jna.Callback {
-    fun invoke(text: Pointer, length: com.sun.jna.NativeLong, size: Double, weight: Int, face: Int, out: Pointer)
+    fun invoke(text: Pointer, length: NativeLong, size: Double, weight: Int, face: Int, out: Pointer)
 }
 
-/** The Rust core (core/chartizer-ffi) through its C ABI. Strings returned are UTF-8 and freed with cz_free. */
+/** The Rust core (core/chartizer-ffi) through its C ABI: a chart by the number `windowView` gives it. Strings returned are
+ *  UTF-8 and freed with cz_free. */
 @Suppress("FunctionName")
 interface CoreLib : Library {
     fun cz_free(p: Pointer?)
-    fun cz_chart_new(dark: Int): Pointer
-    fun cz_window(charts: Array<Pointer?>, n: com.sun.jna.ptr.IntByReference, request: String): Pointer?
-    fun cz_chart_set_dark(h: Pointer, dark: Int)
-    fun cz_chart_set_studies(h: Pointer, shorts: String)
-    fun cz_chart_hover(h: Pointer, x: Double, y: Double)
-    fun cz_chart_symbol(h: Pointer): Pointer?
-    fun cz_chart_render(h: Pointer, width: Double, height: Double): Pointer?
-    fun cz_chart_command(h: Pointer, json: String): Pointer?
-    fun cz_grid_sync(charts: Array<Pointer>, n: com.sun.jna.NativeLong, active: com.sun.jna.NativeLong, crosshair: Int, time: Int): Double
     fun cz_call(json: String): Pointer?
     fun cz_set_text_measure(measure: TextMeasure)
-    fun cz_control(h: Pointer?, json: String): Pointer?
+    fun cz_chart_set_dark(chart: NativeLong, dark: Int)
+    fun cz_chart_hover(chart: NativeLong, x: Double, y: Double)
+    fun cz_chart_render(chart: NativeLong, width: Double, height: Double): Pointer?
+    fun cz_chart_command(chart: NativeLong, json: String): Pointer?
 }
 
 object Core {
     /** Held here: the core calls it for as long as the app runs, from any thread. */
     private val measure = object : TextMeasure {
         private val sizes = android.util.LruCache<String, DoubleArray>(2000)
-        override fun invoke(text: Pointer, length: com.sun.jna.NativeLong, size: Double, weight: Int, face: Int, out: Pointer) {
+        override fun invoke(text: Pointer, length: NativeLong, size: Double, weight: Int, face: Int, out: Pointer) {
             val s = String(text.getByteArray(0, length.toInt()), Charsets.UTF_8)
             val key = "$size|$weight|$face|$s"
             val wh = sizes.get(key) ?: ChartPainter.measure(s, size, weight, face).also { sizes.put(key, it) }
@@ -55,8 +51,19 @@ object Core {
     }
 }
 
-/** Seconds a timer waits when the core didn't say (a call that failed): it must not spin. No setting. */
-const val PAUSE = 60.0
+private fun request(name: String, value: String, kv: Array<out Pair<String, Any?>>) =
+    JSONObject().put(name, value).apply { kv.forEach { (k, v) -> if (v != null) put(k, v) } }
+
+/** A call to the core (an argument that is null is left out) with its answer: an object, or a list. */
+fun core(fn: String, vararg kv: Pair<String, Any?>): JSONObject = json(coreText(fn, kv)) ?: JSONObject()
+fun coreList(fn: String, vararg kv: Pair<String, Any?>): List<JSONObject> = jsonList(coreText(fn, kv)).objects()
+private fun coreText(fn: String, kv: Array<out Pair<String, Any?>>) = Core.take(Core.lib.cz_call(request("fn", fn, kv).toString()))
+
+/** A command on one chart (Session::command): the answer's text, an object's or a list's. */
+fun chartText(chart: Long, name: String, vararg kv: Pair<String, Any?>): String? =
+    Core.take(Core.lib.cz_chart_command(NativeLong(chart), request("cmd", name, kv).toString()))
+
+fun chartAsk(chart: Long, name: String, vararg kv: Pair<String, Any?>): JSONObject? = json(chartText(chart, name, *kv))
 
 /** One of the core's switches that its answers leave out while it is on ("enabled" of a menu's item). */
 fun JSONObject.on(key: String): Boolean = opt(key) != false
@@ -69,3 +76,11 @@ fun JSONArray?.strings(): List<String> = this?.let { a -> List(a.length()) { a.g
 fun JSONArray?.pairs(): List<Pair<String, String>> = this?.let { a -> List(a.length()) { a.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } } ?: emptyList()
 /** A text, or "" when the core has none (null). */
 fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
+
+private val words by lazy { core("words", "platform" to "android") }
+
+/** A label, tooltip or prompt from the core's table (words.rs), the same words in every app. */
+fun w(key: String): String = words.optString(key)
+
+/** A text with a name in it. */
+fun w(key: String, name: String): String = w(key).replace("{name}", name)

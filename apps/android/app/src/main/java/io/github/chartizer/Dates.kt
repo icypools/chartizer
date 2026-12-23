@@ -27,9 +27,7 @@ import java.util.Locale
 /** (short label, date, menu title), as DateField.presetList: the core's list (datePresets) in the device's zone. */
 fun datePresets(): List<Triple<String, LocalDate, String>> {
     val zone = ZoneId.systemDefault()
-    val list = call(org.json.JSONObject().put("fn", "datePresets").put("zone", zone.id).put("offset", zone.rules.getOffset(Instant.now()).totalSeconds))
-        .let(::jsonList) ?: return emptyList()
-    return list.objects().map {
+    return coreList("datePresets", "zone" to zone.id, "offset" to zone.rules.getOffset(Instant.now()).totalSeconds).map {
         Triple(it.optString("short"), Instant.ofEpochSecond(it.optLong("date")).atZone(zone).toLocalDate(), it.optString("title"))
     }
 }
@@ -43,7 +41,7 @@ private val dayFirst get() = java.time.format.DateTimeFormatterBuilder.getLocali
 
 /** A typed date and its minutes into the day (the core's date_presets.rs `parse`); null when it isn't a date. */
 fun parseDateTime(raw: String): Pair<LocalDate, Int>? =
-    callJson(org.json.JSONObject().put("fn", "dateParse").put("text", raw).put("dayFirst", dayFirst))
+    core("dateParse", "text" to raw, "dayFirst" to dayFirst).takeIf { it.has("y") }
         ?.let { LocalDate.of(it.getInt("y"), it.getInt("m"), it.getInt("d")) to it.getInt("minutes") }
 
 fun parseDate(raw: String): LocalDate? = parseDateTime(raw)?.first

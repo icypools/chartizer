@@ -291,6 +291,9 @@ pub fn take_brought() -> Vec<Brought> {
 mod tests {
     use super::*;
 
+    /// A file replaced by one test (`userfile::replaced` counts them for the whole process) is no news to another.
+    static ALONE: Mutex<()> = Mutex::new(());
+
     fn folder(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("cz-docs-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -304,6 +307,7 @@ mod tests {
 
     #[test]
     fn an_edit_is_on_disk_and_told_once() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = folder("edit");
         std::fs::write(dir.join("layouts.json"), r#"{"a":1}"#).unwrap();
         let mut d = Docs::new(&dir, false);
@@ -318,6 +322,7 @@ mod tests {
 
     #[test]
     fn a_view_waits_and_a_flush_writes_it() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = folder("view");
         let mut d = Docs::new(&dir, true);
         d.put_soon(Doc::Settings, r#"{"zoom":{"0|w":8}}"#.into());
@@ -330,6 +335,7 @@ mod tests {
 
     #[test]
     fn what_a_sync_writes_is_taken_and_an_edit_keeps_it() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = folder("sync");
         let path = dir.join("prefs.json");
         std::fs::write(&path, r#"{"a":1}"#).unwrap();
@@ -350,6 +356,7 @@ mod tests {
 
     #[test]
     fn every_document_has_one_name_and_one_file() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
         for own in [false, true] {
             let files: BTreeSet<&str> = Doc::ALL.iter().map(|d| d.file(own)).collect();
             assert_eq!(files.len(), Doc::ALL.len());
