@@ -1144,7 +1144,12 @@ pub const OFF_KEY: &str = "data.sources.off";
 
 /// Reads the order and on / off from prefs.json in `dir`.
 pub fn load_order(dir: &Path) {
-    let v: Value = std::fs::read_to_string(dir.join("prefs.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    take_order(&std::fs::read_to_string(dir.join("prefs.json")).unwrap_or_default());
+}
+
+/// The order and on / off as prefs.json's text has them.
+pub fn take_order(prefs: &str) {
+    let v: Value = serde_json::from_str(prefs).unwrap_or_default();
     let ids: Vec<String> = chartizer_core::texts(&v[ORDER_KEY]);
     let off: HashSet<BrokerId> = v[OFF_KEY].as_array().map(|a| a.iter().filter_map(|x| x.as_str().and_then(BrokerId::from_id)).collect()).unwrap_or_default();
     set_order(normalize_order(&ids), off);

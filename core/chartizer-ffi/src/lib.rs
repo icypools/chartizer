@@ -12,6 +12,7 @@ use std::ffi::{c_char, CStr, CString};
 pub mod broker_call;
 pub mod control;
 pub mod fred_call;
+mod docs_call;
 mod grid_call;
 pub mod load;
 mod swift_broker;
@@ -365,6 +366,10 @@ pub(crate) fn quote_text_of(q: &serde_json::Value) -> serde_json::Value {
 
 /// `cz_call` for Rust shells (the Linux app): the same functions on a parsed request.
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
+    docs_call::call(v).unwrap_or_else(|| docs_call::with_files(v, answer))
+}
+
+fn answer(v: &serde_json::Value) -> serde_json::Value {
     use chartizer_core::layouts::GridPreset;
     use serde_json::{json, Value};
     let r = match v["fn"].as_str().unwrap_or("") {

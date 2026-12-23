@@ -511,8 +511,13 @@ fn time_zone_info(s: &Session) -> Value {
 
 use chartizer_core::unix_now as now;
 
-/// Runs one request (see the module docs). `s`: the live chart, or None for `data` commands run off the UI thread.
+/// Runs one request (see the module docs). `s`: the live chart, or None for `data` commands run off the UI thread. The
+/// person's files are the core's own (docs_call.rs): the ones a command changes are saved, and named in `changes.files`.
 pub fn run(s: Option<&mut Session>, req: &Value) -> Value {
+    crate::docs_call::with_state(req, |req| run_on(s, req))
+}
+
+fn run_on(s: Option<&mut Session>, req: &Value) -> Value {
     let name = req["command"].as_str().unwrap_or("").to_string();
     let null = Value::Null;
     let args = if req["args"].is_object() { &req["args"] } else { &null };
@@ -641,7 +646,7 @@ fn reset_settings(s: Option<&mut Session>, req: &Value) -> Value {
     let before = more::snap_now(&Ctx { s: Some(&mut *s), state: &req["state"], changes: Map::new(), demo: false });
     let mut state = req["state"].clone();
     state["shellUndo"] = json!(true);
-    let r = run(Some(s), &json!({"command": "reset_to_defaults", "state": state}));
+    let r = run_on(Some(s), &json!({"command": "reset_to_defaults", "state": state}));
     if r["ok"] == true {
         more::push_edit(before);
     }

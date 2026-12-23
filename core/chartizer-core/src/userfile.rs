@@ -270,7 +270,21 @@ static BROUGHT: Mutex<Vec<(PathBuf, Option<String>, String)>> = Mutex::new(Vec::
 /// The app has these files (by name; None: every one) in memory as they are now: what syncs changed in them since the
 /// last call, in order, as their sync name and the text before and after.
 pub fn shown(names: Option<&[String]>) -> Vec<(&'static str, Option<String>, String)> {
-    let read = |p: &Path| names.is_none_or(|n| p.file_name().and_then(|f| f.to_str()).is_some_and(|f| n.iter().any(|x| x == f)));
+    taken(|p| names.is_none_or(|n| p.file_name().and_then(|f| f.to_str()).is_some_and(|f| n.iter().any(|x| x == f))))
+}
+
+/// `shown` for the files `names` of the folder `dir` alone.
+pub fn shown_in(dir: &Path, names: &[String]) -> Vec<(&'static str, Option<String>, String)> {
+    taken(|p| p.parent() == Some(dir) && names.iter().any(|n| p.ends_with(n)))
+}
+
+/// How many times syncs have written local files (`replace`).
+pub fn replaced() -> u64 {
+    REPLACED.load(std::sync::atomic::Ordering::Acquire)
+}
+static REPLACED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn taken(read: impl Fn(&Path) -> bool) -> Vec<(&'static str, Option<String>, String)> {
     if let Some(u) = UNREAD.lock().unwrap().as_mut() {
         u.retain(|p, _| !read(p));
     }
@@ -300,6 +314,7 @@ pub fn replace(path: &Path, was: Option<&str>, text: &str) -> std::io::Result<bo
     let from = all.remove(path).map_or_else(|| was.clone(), |u| u.0);
     BROUGHT.lock().unwrap().push((path.to_path_buf(), was, text.to_string()));
     all.insert(path.to_path_buf(), (from, text.to_string()));
+    REPLACED.fetch_add(1, std::sync::atomic::Ordering::Release);
     Ok(true)
 }
 

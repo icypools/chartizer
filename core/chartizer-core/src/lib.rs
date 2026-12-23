@@ -6,6 +6,7 @@ pub mod bars;
 pub mod calendar;
 pub mod chart;
 pub mod crypto;
+pub mod docs;
 pub mod drawings;
 pub mod expr;
 pub mod feeds;
