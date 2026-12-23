@@ -190,8 +190,9 @@ pub struct Session {
     pub load_error: Option<String>,
     /// When its bars were last asked for (seconds since 1970).
     pub asked_at: f64,
-    /// Whether they were asked for with extended hours (load.rs: other bars are due when the setting changes).
-    pub asked_extended: bool,
+    /// What they were asked for as (`asked_key`): another symbol, timeframe or, on an intraday chart, another choice of
+    /// extended hours asks again.
+    pub asked_for: String,
     /// The first bar in view the visible-range VWAPs were last computed from.
     pub(crate) vwap_from: Option<usize>,
     /// Net dollar volume venue sums, by `NetVolumeOptions::data_key`.
@@ -272,7 +273,7 @@ impl Session {
             loading: false,
             load_error: None,
             asked_at: 0.0,
-            asked_extended: false,
+            asked_for: String::new(),
             vwap_from: None,
             net_volume: HashMap::new(),
             bars_for: String::new(),
@@ -1958,6 +1959,11 @@ impl Session {
     /// The symbol and timeframe bars belong to.
     pub(crate) fn bars_key(&self) -> String {
         format!("{}|{}", self.symbol, self.interval.name())
+    }
+
+    /// What the bars on the chart depend on.
+    pub fn asked_key(&self) -> String {
+        format!("{}|{}", self.bars_key(), self.interval.is_intraday() && self.prefs.extended_hours)
     }
 
     pub(crate) fn extras_key(&self) -> String {

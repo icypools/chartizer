@@ -7,8 +7,8 @@ use chartizer_core::session::{MirrorView, Session};
 use chartizer_core::Bar;
 use std::ffi::{c_char, CStr};
 
-fn session<'a>(h: *mut Session) -> Option<&'a mut Session> {
-    if crate::live(h) { Some(unsafe { &mut *h }) } else { None }
+fn session<'a>(h: usize) -> Option<&'a mut Session> {
+    crate::charts::at(h).map(|s| unsafe { &mut *s })
 }
 
 fn text<'a>(p: *const c_char) -> &'a str {
@@ -21,7 +21,7 @@ fn guarded(f: impl FnOnce() -> i32) -> i32 {
 
 /// The chart's bars (`compare` null or empty), or a compare symbol's: Swift's `[Bar]` storage, `n` bars.
 #[no_mangle]
-pub extern "C" fn cz_mirror_bars(h: *mut Session, bars: *const f64, n: usize, compare: *const c_char) -> i32 {
+pub extern "C" fn cz_mirror_bars(h: usize, bars: *const f64, n: usize, compare: *const c_char) -> i32 {
     guarded(|| {
         let Some(s) = session(h) else { return -1 };
         // Swift times are seconds since 2001; the core's are unix seconds.
@@ -34,7 +34,7 @@ pub extern "C" fn cz_mirror_bars(h: *mut Session, bars: *const f64, n: usize, co
 
 /// What the chart shows (`Session::mirror`'s JSON), then one recompute.
 #[no_mangle]
-pub extern "C" fn cz_mirror_state(h: *mut Session, json: *const c_char) -> i32 {
+pub extern "C" fn cz_mirror_state(h: usize, json: *const c_char) -> i32 {
     guarded(|| {
         let Some(s) = session(h) else { return -1 };
         let v = serde_json::from_str::<serde_json::Value>(text(json)).unwrap_or_default();
@@ -47,7 +47,7 @@ pub extern "C" fn cz_mirror_state(h: *mut Session, json: *const c_char) -> i32 {
 /// (unix seconds); NaN for none. Then x, y, w, h of each box drawing labels keep clear of (the legend, tools over the
 /// chart).
 #[no_mangle]
-pub extern "C" fn cz_mirror_view(h: *mut Session, v: *const f64, n: usize) -> i32 {
+pub extern "C" fn cz_mirror_view(h: usize, v: *const f64, n: usize) -> i32 {
     guarded(|| {
         let Some(s) = session(h) else { return -1 };
         if v.is_null() || n < 5 {
@@ -151,7 +151,7 @@ pub fn encode(ops: &[Op]) -> DrawList {
 
 /// The session's draw list at its mirrored size; free it with `cz_drawlist_free`.
 #[no_mangle]
-pub extern "C" fn cz_mirror_render(h: *mut Session) -> *mut DrawList {
+pub extern "C" fn cz_mirror_render(h: usize) -> *mut DrawList {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let Some(s) = session(h) else { return std::ptr::null_mut() };
         let (w, ht) = s.size;
@@ -234,7 +234,7 @@ mod tests {
         assert_eq!(cz_mirror_state(h, state.as_ptr()), 1);
         let view = [800.0, 500.0, f64::NAN, f64::NAN, f64::NAN];
         assert_eq!(cz_mirror_view(h, view.as_ptr(), view.len()), 1);
-        let s = unsafe { &*h };
+        let s = unsafe { &*crate::charts::at(h).unwrap() };
         assert_eq!(s.chart.bars.len(), 50);
         assert_eq!(s.chart.bars[0].time, 978_307_200.0);
         assert!(s.chart.averages.is_empty());
@@ -242,10 +242,6 @@ mod tests {
         let mut n = 0;
         assert!(!cz_drawlist_nums(d, &mut n).is_null() && n > 0);
         cz_drawlist_free(d);
-        cz_chart_free_for_test(h);
-    }
-
-    fn cz_chart_free_for_test(h: *mut Session) {
         crate::cz_chart_free(h);
     }
 
@@ -254,16 +250,13 @@ mod tests {
     #[test]
     fn a_freed_chart_is_left_alone() {
         let h = crate::cz_chart_new(0);
-        let _alone = crate::NEW_CHARTS.write();
-        assert!(crate::live(h));
         let state = std::ffi::CString::new(r#"{"symbol":"AAPL","interval":"D"}"#).unwrap();
         crate::cz_chart_free(h);
-        assert!(!crate::live(h));
         assert_eq!(cz_mirror_state(h, state.as_ptr()), -1);
         let sym = crate::cz_chart_symbol(h);
         assert!(unsafe { std::ffi::CStr::from_ptr(sym) }.to_bytes().is_empty());
         crate::cz_free(sym);
         crate::cz_chart_free(h);
-        assert!(!crate::live(std::ptr::null_mut()));
+        assert_ne!(crate::cz_chart_new(0), h, "an id is given once");
     }
 }

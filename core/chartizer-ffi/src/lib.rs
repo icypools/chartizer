@@ -1,15 +1,18 @@
 //! C ABI for the shells that aren't written in Rust (Windows: C#, Android: Kotlin). A chart is an opaque handle;
 //! strings cross as UTF-8, and every string returned must be released with `cz_free`. Data calls block: call them
-//! off the UI thread. Handles aren't thread-safe; the shells serialize access to each one.
+//! off the UI thread. A chart is an id (`charts`): calls on it wait for each other, one about a chart that is gone does nothing.
 //!
 //! Flags are ints (0 / 1), not C `bool`, so every caller's marshaling (P/Invoke, JNA) agrees on their size.
 //! JSON shapes: the draw list is `session::ops_json`; quotes are `{"SPY":[price, previousClose], …}`.
 
 use chartizer_core::session::{self, Session};
 use chartizer_core::watchlist::{self, WatchlistFile};
+use charts::{hold, with};
 use std::ffi::{c_char, CStr, CString};
 
+mod agent;
 pub mod broker_call;
+pub mod charts;
 pub mod control;
 pub mod fred_call;
 mod docs_call;
@@ -27,6 +30,14 @@ mod swift_crypto;
 mod swift_feeds;
 mod options_call;
 mod sync_call;
+pub mod windows;
+
+/// Generated bars and prices, no network (`open`).
+static DEMO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn demo() -> bool {
+    DEMO.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 fn s(p: *const c_char) -> String {
     if p.is_null() {
@@ -39,27 +50,6 @@ fn out(v: String) -> *mut c_char {
     CString::new(v.replace('\0', "")).map(CString::into_raw).unwrap_or(std::ptr::null_mut())
 }
 
-/// The chart handles `cz_chart_new` gave out and `cz_chart_free` hasn't taken back. A call on any other handle (null, or
-/// one freed while a shell's background load still held it) does nothing instead of reading freed memory; freeing a
-/// handle twice does nothing too. The shells still serialize the calls on one handle (and free it under that lock).
-static LIVE: std::sync::Mutex<std::collections::BTreeSet<usize>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-/// Tests run in parallel, and the allocator hands a freed chart's address to the next one: a test that checks a
-/// freed handle stays dead holds this for writing so no other test's chart lands on that address meanwhile.
-#[cfg(test)]
-pub(crate) static NEW_CHARTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
-
-pub(crate) fn live(h: *mut Session) -> bool {
-    !h.is_null() && LIVE.lock().map(|l| l.contains(&(h as usize))).unwrap_or(false)
-}
-
-fn with<R>(h: *mut Session, f: impl FnOnce(&mut Session) -> R) -> Option<R> {
-    if !live(h) {
-        return None;
-    }
-    Some(f(unsafe { &mut *h }))
-}
-
 #[no_mangle]
 pub extern "C" fn cz_free(p: *mut c_char) {
     if !p.is_null() {
@@ -68,65 +58,13 @@ pub extern "C" fn cz_free(p: *mut c_char) {
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_new(dark: i32) -> *mut Session {
-    #[cfg(test)]
-    let _no_new_chart_at_a_freed_address = NEW_CHARTS.read();
-    let h = Box::into_raw(Box::new(Session::new(dark != 0)));
-    if let Ok(mut l) = LIVE.lock() {
-        l.insert(h as usize);
-    }
-    h
+pub extern "C" fn cz_chart_new(dark: i32) -> usize {
+    charts::add(Session::new(dark != 0))
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_free(h: *mut Session) {
-    let was_live = !h.is_null() && LIVE.lock().map(|mut l| l.remove(&(h as usize))).unwrap_or(false);
-    if was_live {
-        drop(unsafe { Box::from_raw(h) });
-    }
-}
-
-/// A window's chart as its handle.
-struct Handle(*mut Session);
-
-impl Handle {
-    fn s(&self) -> &mut Session {
-        // Only made of live handles (`cz_window`), used on the caller's thread.
-        unsafe { &mut *self.0 }
-    }
-}
-
-impl chartizer_core::window::ChartCell for Handle {
-    fn symbol(&self) -> String {
-        self.s().symbol.clone()
-    }
-    fn set_symbol(&mut self, symbol: &str) {
-        self.s().set_symbol(symbol);
-    }
-    fn interval(&self) -> chartizer_core::model::Interval {
-        self.s().interval
-    }
-    fn set_interval(&mut self, interval: chartizer_core::model::Interval) {
-        self.s().interval = interval;
-    }
-    fn setup(&self) -> serde_json::Value {
-        self.s().setup()
-    }
-    fn restore(&mut self, layout: &serde_json::Value) {
-        self.s().restore(layout);
-    }
-    fn set_extended_hours(&mut self, on: bool) {
-        self.s().set_extended_hours(on);
-    }
-    fn incomplete(&self) -> bool {
-        self.s().incomplete()
-    }
-    fn copy(&self) -> Handle {
-        let h = cz_chart_new(0);
-        let new = Handle(h);
-        *new.s() = self.s().copy();
-        new
-    }
+pub extern "C" fn cz_chart_free(h: usize) {
+    charts::remove(h);
 }
 
 /// A window's edit or read (window.rs `Window::call`) on its charts: `charts` holds their handles (room for 32) and `n`
@@ -136,48 +74,50 @@ impl chartizer_core::window::ChartCell for Handle {
 /// # Safety
 /// `charts` points to 32 handles, `n` to an int, `request` is a C string.
 #[no_mangle]
-pub unsafe extern "C" fn cz_window(charts: *mut *mut Session, n: *mut i32, request: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn cz_window(charts: *mut usize, n: *mut i32, request: *const c_char) -> *mut c_char {
     use chartizer_core::layouts::MAX_CELLS;
     if charts.is_null() || n.is_null() || request.is_null() {
         return out(String::new());
     }
     let v: serde_json::Value = serde_json::from_str(&CStr::from_ptr(request).to_string_lossy()).unwrap_or_default();
-    let before: Vec<*mut Session> = (0..(*n).clamp(0, MAX_CELLS as i32) as usize).map(|k| *charts.add(k)).collect();
-    if !before.iter().all(|h| live(*h)) {
+    let _held = hold();
+    let before: Vec<usize> = (0..(*n).clamp(0, MAX_CELLS as i32) as usize).map(|k| *charts.add(k)).collect();
+    if !before.iter().all(|h| charts::at(*h).is_some()) {
         return out(serde_json::json!({"error": "a chart is gone"}).to_string());
     }
-    let mut cells: Vec<Handle> = before.iter().map(|h| Handle(*h)).collect();
+    let mut cells: Vec<charts::Chart> = before.into_iter().map(charts::Chart).collect();
     let r = chartizer_core::window::Window::call(&mut cells, &v);
-    before.iter().filter(|h| !cells.iter().any(|c| c.0 == **h)).for_each(|h| cz_chart_free(*h));
     cells.iter().enumerate().for_each(|(k, c)| *charts.add(k) = c.0);
     *n = cells.len() as i32;
+    // (The app's until it frees them.)
+    cells.into_iter().for_each(std::mem::forget);
     out(r.to_string())
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_set_dark(h: *mut Session, dark: i32) {
+pub extern "C" fn cz_chart_set_dark(h: usize, dark: i32) {
     with(h, |c| c.set_dark(dark != 0));
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_symbol(h: *mut Session) -> *mut c_char {
+pub extern "C" fn cz_chart_symbol(h: usize) -> *mut c_char {
     out(with(h, |c| c.symbol.clone()).unwrap_or_default())
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_interval(h: *mut Session) -> *mut c_char {
+pub extern "C" fn cz_chart_interval(h: usize) -> *mut c_char {
     out(with(h, |c| c.interval.name().to_string()).unwrap_or_default())
 }
 
 #[no_mangle]
-pub extern "C" fn cz_chart_set_studies(h: *mut Session, shorts: *const c_char) {
+pub extern "C" fn cz_chart_set_studies(h: usize, shorts: *const c_char) {
     let v = s(shorts);
     with(h, |c| c.set_studies(&v));
 }
 
 /// The crosshair at (x, y); negative x hides it.
 #[no_mangle]
-pub extern "C" fn cz_chart_hover(h: *mut Session, x: f64, y: f64) {
+pub extern "C" fn cz_chart_hover(h: usize, x: f64, y: f64) {
     with(h, |c| c.chart.hover = if x < 0.0 { None } else { Some((x, y)) });
 }
 
@@ -187,23 +127,27 @@ pub extern "C" fn cz_chart_hover(h: *mut Session, x: f64, y: f64) {
 /// # Safety
 /// `charts` points to `n` handles.
 #[no_mangle]
-pub unsafe extern "C" fn cz_grid_sync(charts: *const *mut Session, n: usize, active: usize, crosshair: i32, time: i32) -> f64 {
+pub unsafe extern "C" fn cz_grid_sync(charts: *const usize, n: usize, active: usize, crosshair: i32, time: i32) -> f64 {
     if charts.is_null() || n == 0 {
         return f64::NAN;
     }
-    let mut list: Vec<*mut Session> = std::slice::from_raw_parts(charts, n).to_vec();
-    if !list.iter().all(|h| live(*h)) || (1..n).any(|i| list[..i].contains(&list[i])) {
+    let list = std::slice::from_raw_parts(charts, n);
+    let _held = hold();
+    let mut refs: Vec<&mut Session> = list.iter().filter_map(|h| charts::at(*h)).map(|s| &mut *s).collect();
+    if refs.len() < n || (1..n).any(|i| list[..i].contains(&list[i])) {
         return f64::NAN;
     }
-    let mut refs: Vec<&mut Session> = list.iter_mut().map(|h| &mut **h).collect();
     chartizer_core::session::sync_grid(&mut refs, active, crosshair != 0, time != 0).unwrap_or(f64::NAN)
 }
 
 /// A JSON command for the chart (`Session::command`: indicators, their settings, moving averages, saved settings);
 /// returns the JSON answer.
 #[no_mangle]
-pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut c_char {
+pub extern "C" fn cz_chart_command(h: usize, json: *const c_char) -> *mut c_char {
     let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
+    if !matches!(v["cmd"].as_str(), Some("loadPlan" | "loadTake" | "takeExtras")) {
+        return out(windows::command(h, &v).map_or_else(|| r#"{"error":"busy"}"#.into(), |r| r.to_string()));
+    }
     out(with(h, |c| {
         // A load's first and last step (load.rs).
         if v["cmd"] == "loadPlan" {
@@ -219,7 +163,7 @@ pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut
             e.into_iter().for_each(|e| c.set_extras(e));
             return serde_json::json!({"ok": ok}).to_string();
         }
-        c.command(&v).to_string()
+        String::new()
     })
     .unwrap_or_else(|| r#"{"error":"busy"}"#.into()))
 }
@@ -227,10 +171,10 @@ pub extern "C" fn cz_chart_command(h: *mut Session, json: *const c_char) -> *mut
 /// AI control (see `control`): `{"command","args","state"}` on the live chart `h` (null for `data` commands run off the
 /// UI thread); returns `{"ok","result"|"error","mutates","changes"}`. `{"command":"list"}` gives the MCP tools.
 #[no_mangle]
-pub extern "C" fn cz_control(h: *mut Session, json: *const c_char) -> *mut c_char {
+pub extern "C" fn cz_control(h: usize, json: *const c_char) -> *mut c_char {
     let v = serde_json::from_str::<serde_json::Value>(&s(json)).unwrap_or_default();
-    let session = if live(h) { Some(unsafe { &mut *h }) } else { None };
-    out(control::run(session, &v).to_string())
+    let _held = (h != 0).then(hold);
+    out(control::run(charts::at(h).map(|s| unsafe { &mut *s }), &v).to_string())
 }
 
 static HELD_EXTRAS: std::sync::Mutex<std::collections::BTreeMap<u64, chartizer_core::session::Extras>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
@@ -366,7 +310,7 @@ pub(crate) fn quote_text_of(q: &serde_json::Value) -> serde_json::Value {
 
 /// `cz_call` for Rust shells (the Linux app): the same functions on a parsed request.
 pub fn call(v: &serde_json::Value) -> serde_json::Value {
-    docs_call::call(v).unwrap_or_else(|| docs_call::with_files(v, answer))
+    docs_call::call(v).or_else(|| windows::call(v)).or_else(|| agent::call(v)).unwrap_or_else(|| docs_call::with_files(v, answer))
 }
 
 fn answer(v: &serde_json::Value) -> serde_json::Value {
@@ -662,7 +606,7 @@ pub(crate) fn list_call(f: &str, v: &serde_json::Value) -> serde_json::Value {
 /// The draw list for a `width` × `height` chart (points), as JSON. The chart first takes its symbol's live quote
 /// from the stream (`live_quote`).
 #[no_mangle]
-pub extern "C" fn cz_chart_render(h: *mut Session, width: f64, height: f64) -> *mut c_char {
+pub extern "C" fn cz_chart_render(h: usize, width: f64, height: f64) -> *mut c_char {
     out(with(h, |c| {
         live_quote(c);
         session::ops_json(&c.render(width, height))

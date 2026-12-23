@@ -37,7 +37,7 @@ fn window_steps() {
 #[test]
 fn window_call_on_handles() {
     let _serial = serial();
-    let mut charts = [std::ptr::null_mut(); 32];
+    let mut charts = [0; 32];
     charts[0] = chartizer_ffi::cz_chart_new(0);
     let mut n = 1;
     let mut go = |q: Value| -> (Value, i32) {

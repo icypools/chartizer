@@ -94,7 +94,7 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
     let now = chartizer_data::net::now();
     if only == "due" {
         // (Never asked for: its first load is still to come.)
-        let other_hours = c.asked_at > 0.0 && c.interval.is_intraday() && c.asked_extended != extended;
+        let other_hours = c.asked_at > 0.0 && c.asked_for != c.asked_key();
         let due = other_hours || chartizer_data::pace::bars_due(&c.symbol, c.interval, now - c.asked_at, now) == Some(0.0);
         if demo || c.loading || c.symbol.is_empty() || !due {
             return json!({"empty": true});
@@ -120,7 +120,7 @@ pub fn plan(c: &mut Session, v: &Value) -> Value {
             }
         }
     }
-    (c.asked_at, c.asked_extended) = (now, extended);
+    (c.asked_at, c.asked_for) = (now, c.asked_key());
     c.load_error = None;
     let mut p = head(&symbol, interval);
     p["bars"] = json!(true);
@@ -369,6 +369,92 @@ fn take_compares(c: &mut Session, got: Vec<(String, Bars)>) {
             Err(e) => c.set_compare_error(&sym, &e),
         }
     }
+}
+
+// MARK: The loads the core runs for the charts of its windows (windows.rs)
+
+/// How many loads run for a chart, and what its studies last asked for beside the bars.
+static RUNNING: Mutex<BTreeMap<usize, (usize, String)>> = Mutex::new(BTreeMap::new());
+
+fn running<R>(id: usize, f: impl FnOnce(&mut (usize, String)) -> R) -> R {
+    f(RUNNING.lock().unwrap_or_else(|e| e.into_inner()).entry(id).or_default())
+}
+
+pub(crate) fn forget(id: usize) {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+}
+
+/// Starts what chart `id` needs and hasn't asked for: the bars of another symbol, timeframe or choice of hours, a compare
+/// added, what its studies need beside the bars. While a load runs only new bars start another; the rest is looked at
+/// again when it ends (`after`: one ended, so the same request isn't made at once again).
+pub(crate) fn see_to(id: usize, after: bool) {
+    let demo = crate::demo();
+    let plan = crate::charts::with(id, |c| {
+        if c.symbol.trim().is_empty() {
+            return None;
+        }
+        if c.asked_for != c.asked_key() {
+            return Some(plan(c, &json!({"demo": demo})));
+        }
+        if c.loading || running(id, |r| r.0) > 0 {
+            return None;
+        }
+        let missing = plan(c, &json!({"only": "compares", "demo": demo}));
+        if missing["empty"] != true {
+            return Some(missing);
+        }
+        let extras = plan(c, &json!({"only": "extras", "demo": demo}));
+        (extras["empty"] != true && !(after && running(id, |r| r.1 == extras["extras"].to_string()))).then_some(extras)
+    });
+    if let Some(p) = plan.flatten() {
+        start_for(id, p);
+    }
+}
+
+/// Loads chart `id` again: its bars have come due (`only_due`), or the person asks. Seconds until they are due next.
+pub(crate) fn again(id: usize, only_due: bool) -> Option<f64> {
+    let mut v = json!({"demo": crate::demo()});
+    if only_due {
+        v["only"] = json!("due");
+    }
+    let (p, next) = crate::charts::with(id, |c| {
+        let p = plan(c, &v);
+        let now = chartizer_data::net::now();
+        (p, chartizer_data::pace::bars_due(&c.symbol, c.interval, now - c.asked_at, now).filter(|_| !c.loading))
+    })?;
+    if p["empty"] != true {
+        start_for(id, p);
+    }
+    next.filter(|_| !crate::demo())
+}
+
+fn start_for(id: usize, p: Value) {
+    running(id, |r| {
+        r.0 += 1;
+        if p["extras"].is_object() {
+            r.1 = p["extras"].to_string();
+        }
+    });
+    if p["new"] == true {
+        crate::windows::switched(id);
+    }
+    std::thread::spawn(move || {
+        let mut q = json!({"plan": p});
+        loop {
+            let part = fetch(&q);
+            let Some(r) = crate::charts::with(id, |c| take(c, &part)) else { return forget(id) };
+            if r["stale"] == true {
+                break;
+            }
+            crate::windows::loaded(id);
+            let Some(more) = r["more"].as_u64() else { break };
+            q = json!({"more": more});
+        }
+        running(id, |r| r.0 = r.0.saturating_sub(1));
+        see_to(id, true);
+        // (When it is due next depends on how this went.)
+        crate::windows::wake();
+    });
 }
 
 #[cfg(test)]

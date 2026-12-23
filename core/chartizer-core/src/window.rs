@@ -586,6 +586,22 @@ impl Window {
         }))
     }
 
+    /// What an app shows of the window, by `op`: "snapshot", "info", "panel" {"timeframes"}, "marks", "layoutMenu" {"file"},
+    /// "phoneMenu" {"file", "view"}, "capture" {"name", "includeSymbol"}; None: it is an edit. `number`: the window's, from 1.
+    pub fn read<C: ChartCell>(&self, cells: &[C], v: &Value, number: i64) -> Option<Value> {
+        let layouts = || LayoutFile::parse(v["file"].as_str().unwrap_or(""));
+        Some(match v["op"].as_str().unwrap_or("") {
+            "snapshot" => self.snapshot(cells),
+            "info" => self.info(cells, number),
+            "panel" => self.panel(cells, &v["timeframes"]),
+            "marks" => self.marks(cells),
+            "layoutMenu" => self.layout_menu(cells, &layouts()),
+            "phoneMenu" => self.phone_menu(cells, &layouts(), &v["view"]),
+            "capture" => self.capture(cells, v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false)),
+            _ => return None,
+        })
+    }
+
     /// `run` with everything as JSON, for the apps that keep the window as text: `{"grid": the window, "op", …}` →
     /// `{"grid", "load", "prefs"?, "file"?, "ask"?}` or `{"error"}`. Reads: "snapshot", "layoutMenu" {"file"}, "capture"
     /// {"name", "includeSymbol"}, "info" {"window"}, "panel" {"timeframes"}, "marks" and "phoneMenu" {"file", "view"} answer `{"result"}`; a "command" answers with the window's info too.
@@ -602,15 +618,8 @@ impl Window {
             win.active = (v["grid"]["active"].as_u64().unwrap_or(0) as usize).min(cells.len() - 1);
         }
         let number = v["window"].as_i64().unwrap_or(1);
-        match v["op"].as_str().unwrap_or("") {
-            "snapshot" => return json!({"result": win.snapshot(cells)}),
-            "info" => return json!({"result": win.info(cells, number)}),
-            "panel" => return json!({"result": win.panel(cells, &v["timeframes"])}),
-            "marks" => return json!({"result": win.marks(cells)}),
-            "layoutMenu" => return json!({"result": win.layout_menu(cells, &LayoutFile::parse(v["file"].as_str().unwrap_or("")))}),
-            "phoneMenu" => return json!({"result": win.phone_menu(cells, &LayoutFile::parse(v["file"].as_str().unwrap_or("")), &v["view"])}),
-            "capture" => return json!({"result": win.capture(cells, v["name"].as_str().unwrap_or(""), v["includeSymbol"].as_bool().unwrap_or(false))}),
-            _ => {}
+        if let Some(r) = win.read(cells, v, number) {
+            return json!({"result": r});
         }
         match win.run(cells, v) {
             Ok(d) => {

@@ -1,0 +1,996 @@
+//! The open windows with their charts, for every app: which charts a window has and how they are arranged, what each
+//! shows, its zoom, what is loaded and when, what is saved and what is one step to undo. An app makes a native window for
+//! each one here, draws its charts (`cz_chart_render`) and hands on what the person does; what changed by itself (bars
+//! that arrived, a price, an agent, a sync) comes with `wait`.
+//!
+//! - `windowSaved` → {"windows": [{"id","frame","tabGroup","tabShown"}]}: the windows to open at start, the first alone
+//!   for a first start.
+//! - `windowOpen` {"window"?, "from"?, "tab"?, "symbol"?, "dark"?, "start"?} → the view: the saved window with that id, else
+//!   a new one that starts with a copy of the active chart of `from` (`tab`: as a tab beside it). `start` {"symbol",
+//!   "interval","grid","sizes","studies","settings"}: a debug hook for the first window (else CHARTIZER_SYMBOL, …).
+//! - `windowClose` {"window"} → {"last", "show"?}: the last one stays saved for the next start; `show` is the tab that
+//!   comes to the front in its place.
+//! - `windowPlace` {"window","frame"?,"tabGroup"?,"tabShown"?,"front"?,"visible"?,"rows"?,"card"?}: what the app knows of
+//!   it: where it is, whether it is in front, can be seen and shows its watchlist, and the event card that is open.
+//! - `windowDo` {"window","op",…}: an edit (window.rs `Window::run`) → the view, with "ask" (a name to ask for) or
+//!   "result"; or {"error"}. Also "reload", "divider" {"divider","delta","w","h"} and "even" {"divider"}.
+//! - `windowRead` {"window","op",…} → {"result"} (window.rs `Window::read`).
+//! - `windowView` {"window"} → {"id","number","count","title","charts": [{"chart","id","symbol","interval","loading",
+//!   "failed"}],"canUndo","canRedo", and the window as saved}. A chart's "chart" is what the `cz_chart_…` calls take.
+//! - `windowFrames` {"window","w","h","gap"?} → {"frames": [[x, y, w, h]], "dividers": [{"divider","vertical","frame"}]}.
+//! - `windowPointer` {"window","phase": "move" | "down" | "up" | "double","x","y","w","h","gap"?} → {"divider": {"vertical"}
+//!   | null, "dragging", "chart"}: the pointer on the lines between charts, and the chart under it.
+//! - `windowSync` {"window"} → {"again"}: before drawing, the charts that follow each other's pointer or dates do
+//!   (`again`: draw once more).
+//! - `wait` {"ms"} → what `streamWait` tells, with "charts" (the ones to draw), "windows" (ids whose view changed), "open"
+//!   (`windowSaved`'s shape: the windows there are now, when that changed), "files", "undo" {"can_undo","can_redo"} and
+//!   "notice" {"text","seconds"} (what an agent did). Blocks: call it in a loop off the UI thread.
+
+use crate::charts::{self, hold, with, Chart};
+use crate::docs_call;
+use crate::load;
+use chartizer_core::docs::{self, Doc};
+use chartizer_core::layouts::{GridPreset, GridShares};
+use chartizer_core::saved_windows as saved;
+use chartizer_core::session::{sync_grid, Session};
+use chartizer_core::watchlist::{new_id, shown_rows, WatchlistFile};
+use chartizer_core::window::{ChartCell, Window};
+use chartizer_data::stream;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Condvar, Mutex, MutexGuard, Once};
+use std::time::{Duration, Instant};
+
+/// Between the charts of a grid, in points, unless an app says otherwise.
+const GAP: f64 = 4.0;
+/// A change is saved, and is a step to undo, when nothing followed it for `REST`; `AT_LAST` after the first at the latest.
+const REST: Duration = Duration::from_millis(400);
+const AT_LAST: Duration = Duration::from_secs(2);
+
+struct Open {
+    id: String,
+    win: Window,
+    charts: Vec<Chart>,
+    frame: Value,
+    group: Option<String>,
+    /// The tab of its group in front.
+    shown: bool,
+    front: bool,
+    visible: bool,
+    /// Its watchlist is on the screen when the window shows one (a phone has it on another page).
+    rows: bool,
+    card: Value,
+    /// The line being dragged, and where the pointer took it last.
+    drag: Option<(Value, bool, f64)>,
+    synced: Option<f64>,
+}
+
+#[derive(Default)]
+struct All {
+    open: Vec<Open>,
+    /// The window that was in front last.
+    last: String,
+}
+
+static ALL: Mutex<All> = Mutex::new(All { open: vec![], last: String::new() });
+
+/// (Take `hold` first; nothing under it may ask for the windows again.)
+fn all() -> MutexGuard<'static, All> {
+    ALL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl All {
+    fn at(&mut self, id: &str) -> Option<&mut Open> {
+        self.open.iter_mut().find(|o| o.id == id)
+    }
+    fn of(&mut self, chart: usize) -> Option<(&mut Open, usize)> {
+        self.open.iter_mut().find_map(|o| o.charts.iter().position(|c| c.0 == chart).map(|k| (o, k)))
+    }
+    fn number(&self, id: &str) -> usize {
+        self.open.iter().position(|o| o.id == id).map_or(0, |k| k + 1)
+    }
+}
+
+impl Open {
+    fn snapshot(&self) -> Value {
+        let mut v = self.win.snapshot(&self.charts);
+        v["id"] = json!(self.id);
+        if self.frame.is_array() {
+            v["frame"] = self.frame.clone();
+        }
+        if let Some(g) = &self.group {
+            v["tabGroup"] = json!(g);
+            v["tabShown"] = json!(self.shown);
+        }
+        v
+    }
+    fn active(&self) -> usize {
+        self.charts[self.win.active].0
+    }
+}
+
+// MARK: What the app is told
+
+#[derive(Default)]
+struct News {
+    charts: BTreeSet<usize>,
+    windows: BTreeSet<String>,
+    open: bool,
+    undo: bool,
+    notice: Value,
+}
+
+static NEWS: Mutex<Option<News>> = Mutex::new(None);
+
+fn tell(f: impl FnOnce(&mut News)) {
+    f(NEWS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default());
+    stream::poke();
+}
+
+pub(crate) fn notice(v: Value) {
+    tell(|n| n.notice = v);
+}
+
+/// The view of a window changed.
+fn told(id: &str) {
+    tell(|n| _ = n.windows.insert(id.into()));
+}
+
+fn wait(ms: u64) -> Value {
+    let mut r = stream::wait(Duration::from_millis(ms.min(600_000)));
+    let ticked = chartizer_core::texts(&r["charts"]);
+    let mut news = NEWS.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or_default();
+    if !ticked.is_empty() {
+        let _held = hold();
+        for c in all().open.iter().flat_map(|o| &o.charts) {
+            let shows = |s: &Session| ticked.iter().any(|t| t.eq_ignore_ascii_case(s.symbol.trim()) || s.compare_symbols.contains(t));
+            if with(c.0, |s| shows(s)) == Some(true) {
+                news.charts.insert(c.0);
+            }
+        }
+    }
+    r["charts"] = json!(news.charts);
+    r["windows"] = json!(news.windows);
+    r["files"] = json!(docs_call::changed());
+    if news.open {
+        r["open"] = list();
+    }
+    if news.undo {
+        let u = undo_now();
+        r["undo"] = json!({"can_undo": u.0, "can_redo": u.1});
+    }
+    if !news.notice.is_null() {
+        r["notice"] = news.notice;
+    }
+    r
+}
+
+/// Whether there is something to undo, and to do again.
+static UNDO: Mutex<(bool, bool)> = Mutex::new((false, false));
+
+fn undo_now() -> (bool, bool) {
+    *UNDO.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// MARK: Saving
+
+/// What the person or an agent changed in a window and isn't noted yet.
+struct Moved {
+    first: Instant,
+    last: Instant,
+    /// The charts whose view was moved.
+    views: BTreeSet<usize>,
+}
+
+#[derive(Default)]
+struct Keep {
+    moved: BTreeMap<String, Moved>,
+    /// A finger or button is down on a chart: what it does isn't done yet.
+    pressed: bool,
+    woken: bool,
+}
+
+static KEEP: Mutex<Keep> = Mutex::new(Keep { moved: BTreeMap::new(), pressed: false, woken: false });
+static WAKE: Condvar = Condvar::new();
+
+fn kept() -> MutexGuard<'static, Keep> {
+    KEEP.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Something the keeper sleeps for may be due sooner.
+pub(crate) fn wake() {
+    kept().woken = true;
+    WAKE.notify_all();
+}
+
+fn moved(id: &str, view: Option<usize>) {
+    let now = Instant::now();
+    let mut k = kept();
+    let m = k.moved.entry(id.into()).or_insert_with(|| Moved { first: now, last: now, views: BTreeSet::new() });
+    m.last = now;
+    m.views.extend(view);
+    WAKE.notify_all();
+}
+
+/// Saves what came to rest, and loads the bars that have come due, for as long as the app runs.
+fn keeper() {
+    let mut next = Duration::ZERO;
+    loop {
+        let ready: Vec<String> = {
+            let mut k = kept();
+            let mut rest = next;
+            if !k.pressed {
+                rest = k.moved.values().map(|m| REST.saturating_sub(m.last.elapsed()).min(AT_LAST.saturating_sub(m.first.elapsed()))).fold(rest, Duration::min);
+            }
+            if !k.woken && !rest.is_zero() {
+                k = WAKE.wait_timeout(k, rest).map(|r| r.0).unwrap_or_else(|e| e.into_inner().0);
+            }
+            k.woken = false;
+            let held = k.pressed;
+            k.moved.iter().filter(|(_, m)| !held && (m.last.elapsed() >= REST || m.first.elapsed() >= AT_LAST)).map(|(id, _)| id.clone()).collect()
+        };
+        ready.iter().for_each(|id| note(id));
+        next = due();
+    }
+}
+
+/// Loads the bars that have come due in the windows that can be seen; how long until the next are.
+fn due() -> Duration {
+    let ids: Vec<usize> = {
+        let _held = hold();
+        let a = all();
+        a.open.iter().filter(|o| o.visible).flat_map(|o| o.charts.iter().map(|c| c.0)).collect()
+    };
+    let next = ids.into_iter().filter_map(|c| load::again(c, true)).fold(3600.0, f64::min);
+    Duration::from_secs_f64(next.max(0.25))
+}
+
+/// Notes what changed in a window since the last time: a step of the edit history, the zooms, the margin right of the
+/// newest bar, the chart's settings and the window as the next start opens it.
+fn note(id: &str) {
+    let _held = hold();
+    let Some(m) = kept().moved.remove(id) else { return };
+    let Some((chart, first, views)) = ({
+        let mut a = all();
+        let first = a.open.first().is_some_and(|o| o.id == id);
+        a.at(id).map(|o| (o.active(), first, o.charts.iter().zip(&o.win.ids).filter(|(c, _)| m.views.contains(&c.0)).map(|(c, i)| (c.0, i.clone())).collect::<Vec<_>>()))
+    }) else { return };
+    history(id, true);
+    let mut zoom = Value::Null;
+    let mut margin = Value::Null;
+    for (c, cell) in views {
+        let now = if zoom.is_null() { zooms() } else { zoom.clone() };
+        with(c, |s| {
+            let z = s.command(&json!({"cmd": "candleWidth", "chart": cell, "zoom": now}));
+            if z["zoom"].is_object() {
+                zoom = z["zoom"].clone();
+            }
+            let p = s.keep_margin();
+            if p["prefs"].is_object() {
+                margin = p["prefs"].clone();
+            }
+        });
+    }
+    if margin.is_object() {
+        docs_call::set_prefs(&margin);
+        history(id, false);
+    }
+    // The first window's chart is the one a start opens with, and the one other devices get.
+    let mut set = if first { with(chart, |s| s.settings_json()).unwrap_or_default() } else { json!({}) };
+    if zoom.is_object() {
+        set["zoom"] = zoom;
+    }
+    if first || set["zoom"].is_object() {
+        docs::edit(Doc::Settings, |t| {
+            let new = chartizer_core::sync::overlay(t, &set);
+            ((new != t).then_some(new), ())
+        });
+    }
+    save(id);
+}
+
+fn save(id: &str) {
+    if let Some(s) = all().at(id).map(|o| o.snapshot()) {
+        docs::edit(Doc::Windows, |t| {
+            let new = saved::put(t, s);
+            ((new != t).then_some(new), ())
+        });
+    }
+}
+
+/// Everything that waits is noted now.
+pub(crate) fn note_all() {
+    let ids: Vec<String> = kept().moved.keys().cloned().collect();
+    ids.iter().for_each(|id| note(id));
+}
+
+fn zooms() -> Value {
+    chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).map(|v| v["zoom"].clone()).filter(Value::is_object).unwrap_or(json!({}))
+}
+
+/// The edit history's look at a window: a `step` of what changed, or where the next one starts from.
+pub(crate) fn history(id: &str, step: bool) {
+    let Some((chart, state)) = chart_state(id) else { return };
+    let r = with(chart, |s| crate::control::run(Some(s), &json!({"command": if step { "edit_changed" } else { "edit_base" }, "state": state})));
+    let Some(r) = r else { return };
+    let now = (r["result"]["can_undo"] == true, r["result"]["can_redo"] == true);
+    let was = std::mem::replace(&mut *UNDO.lock().unwrap_or_else(|e| e.into_inner()), now);
+    if was != now {
+        tell(|n| n.undo = true);
+    }
+}
+
+/// A window's active chart, and what AI control and the edit history are told of it.
+pub(crate) fn chart_state(id: &str) -> Option<(usize, Value)> {
+    let _held = hold();
+    let mut a = all();
+    let o = a.at(id)?;
+    let chart = o.active();
+    let (symbol, interval) = with(chart, |s| (s.symbol.clone(), s.interval.name().to_string()))?;
+    Some((chart, json!({"desk": id, "demo": crate::demo(), "symbol": symbol, "interval": interval, "grid": {"active": o.win.active, "cells": o.charts.len()}})))
+}
+
+// MARK: Charts
+
+/// Commands that only read.
+const READS: [&str; 42] = [
+    "averagesPage", "builtins", "candleWidth", "chartMenu", "chartType", "choices", "compares", "cursorAt", "drawState", "eventSpots", "extrasRequest", "failedLoad",
+    "hoverTime", "icons", "indicatorPicker", "keepouts", "layers", "layout", "legendInset", "legendLines", "legendMenu", "legendRows", "parts", "plotRect", "prefs",
+    "readPrefs", "scale", "selection", "seriesSpot", "seriesTitle", "setCandleWidth", "settings", "showTimes", "sourceLabelBottom", "spoken", "studies", "studyPage",
+    "stylePage", "timeframes", "tools", "viewTimes", "zoneCorner",
+];
+
+/// A command on a chart (`Session::command`), and what follows from it in its window.
+pub(crate) fn command(chart: usize, v: &Value) -> Option<Value> {
+    let name = v["cmd"].as_str().unwrap_or("");
+    let _held = hold();
+    let shows = |s: &Session| (s.symbol.clone(), s.interval);
+    let was = with(chart, |s| shows(s))?;
+    let turn = docs::prefs_turn();
+    let r = with(chart, |s| s.command(v))?;
+    if READS.contains(&name) {
+        return Some(r);
+    }
+    match name {
+        "pointerDown" | "pinch" => kept().pressed = true,
+        "pointerUp" | "pinchEnd" => kept().pressed = false,
+        _ => {}
+    }
+    match name {
+        // (On the way: what follows, follows at the end.)
+        "pointerDown" | "pointerMove" | "pinch" | "wheel" => {
+            if let Some(id) = all().of(chart).map(|(o, _)| o.id.clone()) {
+                moved(&id, Some(chart));
+            }
+        }
+        _ => touched(chart, with(chart, |s| shows(s)) != Some(was), true),
+    }
+    if turn != docs::prefs_turn() {
+        stream::poke();
+    }
+    Some(r)
+}
+
+/// A chart was changed: `switched` to another symbol or timeframe, which linked charts follow; `view`: its view may have
+/// moved. What it needs now is loaded, and the change is noted when it has come to rest.
+pub(crate) fn touched(chart: usize, switched: bool, view: bool) {
+    let _held = hold();
+    let Some((id, charts)) = ({
+        let mut a = all();
+        a.of(chart).map(|(o, k)| {
+            if switched {
+                let _ = o.win.run(&mut o.charts, &json!({"op": "follow", "cell": k}));
+            }
+            (o.id.clone(), o.charts.iter().map(|c| c.0).collect::<Vec<_>>())
+        })
+    }) else { return };
+    charts.into_iter().for_each(|c| load::see_to(c, false));
+    moved(&id, view.then_some(chart));
+    streams();
+    if switched {
+        told(&id);
+    }
+}
+
+/// A chart shows another symbol or timeframe from now on: with the zoom saved for it.
+pub(crate) fn switched(chart: usize) {
+    let _held = hold();
+    let cell = all().of(chart).map(|(o, k)| o.win.ids[k].clone());
+    if let Some(cell) = cell {
+        with(chart, |s| s.command(&json!({"cmd": "setCandleWidth", "chart": cell, "zoom": zooms()})));
+    }
+}
+
+/// A part of a chart's load is in.
+pub(crate) fn loaded(chart: usize) {
+    tell(|n| _ = n.charts.insert(chart));
+}
+
+/// What each window needs kept live: the rows of its watchlist and what its charts show.
+pub(crate) fn streams() {
+    let _held = hold();
+    let a = all();
+    if a.open.is_empty() {
+        return;
+    }
+    let lists = WatchlistFile::stored(&docs::text(Doc::Watchlists));
+    let prefs = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["watchlist.collapsed", "flashTicks"]);
+    stream::set_flash_enabled(prefs["flashTicks"] != false);
+    let l = lists.current();
+    let rows: Vec<String> = shown_rows(&l.symbols, &l.id, &chartizer_core::texts(&prefs["watchlist.collapsed"]))
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["section"].is_null())
+        .filter_map(|r| r["symbol"].as_str().map(String::from))
+        .collect();
+    for o in &a.open {
+        let rows = if o.rows && o.win.show_watchlist { rows.clone() } else { vec![] };
+        let mut shown: Vec<String> = vec![];
+        for c in &o.charts {
+            with(c.0, |s| shown.extend(std::iter::once(s.symbol.trim().to_uppercase()).chain(s.compare_symbols.iter().cloned())));
+        }
+        stream::set_symbols(&o.id, &rows, &shown, o.front, o.visible, crate::demo());
+        if crate::demo() {
+            stream::demo_quotes(&rows, &std::env::var("CHARTIZER_DEMO_EXT").unwrap_or_default());
+        }
+    }
+}
+
+// MARK: Windows
+
+fn list() -> Value {
+    let _held = hold();
+    let a = all();
+    json!(a.open.iter().map(|o| place(&o.snapshot())).collect::<Vec<_>>())
+}
+
+fn place(w: &Value) -> Value {
+    json!({"id": w["id"], "frame": w["frame"], "tabGroup": w["tabGroup"], "tabShown": w["tabShown"] != false})
+}
+
+/// The saved windows; of each group one tab is in front.
+fn to_open() -> Value {
+    let mut all = saved::parse(&docs::text(Doc::Windows));
+    all.retain(|w| w["id"].as_str().is_some_and(|s| !s.is_empty()));
+    if all.is_empty() {
+        return json!([{"id": saved::MAIN, "frame": null, "tabGroup": null, "tabShown": true}]);
+    }
+    let mut out: Vec<Value> = all.iter().map(place).collect();
+    for k in 0..out.len() {
+        let g = out[k]["tabGroup"].clone();
+        let mates: Vec<usize> = (0..out.len()).filter(|j| g.is_string() && out[*j]["tabGroup"] == g).collect();
+        if mates.first() == Some(&k) {
+            let front = mates.iter().copied().find(|j| out[*j]["tabShown"] == true).unwrap_or(k);
+            mates.iter().for_each(|j| out[*j]["tabShown"] = json!(*j == front));
+        }
+    }
+    json!(out)
+}
+
+/// A debug hook's value: what the app was started with, or the environment's.
+fn hook(v: &Value, key: &str) -> Option<String> {
+    let given = v["start"][key].as_str().map(String::from);
+    given.or_else(|| std::env::var(format!("CHARTIZER_{}", if key == "sizes" { "GRID_SIZES".into() } else { key.to_uppercase() })).ok()).filter(|s| !s.is_empty())
+}
+
+pub(crate) fn open(v: &Value) -> Value {
+    static KEEPER: Once = Once::new();
+    let _held = hold();
+    let given = v["window"].as_str().filter(|s| !s.is_empty());
+    if let Some(id) = given.filter(|id| all().at(id).is_some()) {
+        return view(id);
+    }
+    let from = v["from"].as_str().unwrap_or("");
+    let tab = v["tab"] == true;
+    let first = all().open.is_empty();
+    let id = given.map_or_else(|| if first { saved::MAIN.into() } else { new_id() }, String::from);
+    let mut start = saved::parse(&docs::text(Doc::Windows)).into_iter().find(|w| w["id"] == id.as_str()).unwrap_or(Value::Null);
+    if start.is_null() {
+        // A copy of the active chart it came from, a little lower and to the right; a tab in its place.
+        let mut a = all();
+        if let Some(o) = a.at(from) {
+            let single = GridPreset::single();
+            let mut w = Window { shares: GridShares::even(&single), preset: single, show_watchlist: o.win.show_watchlist, ids: vec![new_id()], ..Window::default() };
+            w.shared = Some(o.charts[o.win.active].interval());
+            start = w.to_json();
+            start["cells"] = json!([o.charts[o.win.active].setup()]);
+            let by = if tab { 0.0 } else { 32.0 };
+            start["frame"] = o.frame.clone();
+            for k in 0..2 {
+                if let Some(x) = o.frame[k].as_f64() {
+                    start["frame"][k] = json!(x + by);
+                }
+            }
+            if tab {
+                let g = o.group.get_or_insert_with(new_id).clone();
+                o.shown = false;
+                start["tabGroup"] = json!(g);
+            }
+        }
+    }
+    if let Some(s) = v["symbol"].as_str().map(|s| s.trim().to_uppercase()).filter(|s| !s.is_empty()) {
+        start["cells"][0]["symbol"] = json!(s);
+    }
+    let mut s = Session::new(v["dark"] == true);
+    s.take_prefs();
+    let hooks = first.then_some(v).filter(|_| start["cells"].is_null() || hook(v, "symbol").or(hook(v, "interval")).is_some() || hook(v, "grid").is_some());
+    if first {
+        let settings = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).unwrap_or_default();
+        s.apply_settings(&settings);
+        if start["cells"].is_null() && settings["symbol"].is_string() {
+            // (Files from before the windows were saved.)
+            start["cells"] = json!([{"symbol": settings["symbol"], "interval": settings["interval"]}]);
+        }
+        if let Some(k) = hook(v, "studies") {
+            s.set_studies(&k);
+        }
+        if let Some(t) = hook(v, "settings").and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+            s.apply_settings(&t);
+        }
+        if let (true, symbol, interval) = (hook(v, "symbol").or(hook(v, "interval")).is_some(), hook(v, "symbol"), hook(v, "interval")) {
+            start = json!({"cells": [{"symbol": symbol.unwrap_or_default().to_uppercase(), "interval": interval}], "frame": start["frame"]});
+        }
+    }
+    let mut o = Open {
+        win: Window::default(), charts: vec![Chart(charts::add(s))], frame: start["frame"].clone(), group: start["tabGroup"].as_str().map(String::from),
+        shown: start["tabShown"] != false, front: false, visible: true, rows: v["rows"] != false, card: Value::Null, drag: None, synced: None, id: id.clone(),
+    };
+    if start["cells"].is_array() {
+        // (The first window's chart has its setup in the settings; they may have come from another device since.)
+        let op = if first { "start" } else { "restore" };
+        let _ = o.win.run(&mut o.charts, &json!({"op": op, "snapshot": start}));
+    }
+    if let Some(g) = hooks.and_then(|v| hook(v, "grid")) {
+        let l = WatchlistFile::stored(&docs::text(Doc::Watchlists));
+        let symbols: Vec<&String> = l.current().symbols.iter().filter(|s| !chartizer_core::watchlist::is_header(s)).collect();
+        let _ = o.win.run(&mut o.charts, &json!({"op": "demo", "name": g, "sizes": hook(v, "sizes"), "symbols": symbols}));
+    }
+    let ids: Vec<usize> = o.charts.iter().map(|c| c.0).collect();
+    {
+        let mut a = all();
+        if first {
+            a.last = id.clone();
+        }
+        a.open.push(o);
+    }
+    ids.into_iter().for_each(|c| load::see_to(c, false));
+    streams();
+    save(&id);
+    history(&id, false);
+    tell(|n| n.open = true);
+    KEEPER.call_once(|| {
+        let _ = chartizer_core::session::HOURS_CHANGED.set(|| {
+            stream::tick_charts();
+            wake();
+        });
+        std::thread::spawn(keeper);
+    });
+    wake();
+    view(&id)
+}
+
+pub(crate) fn close(id: &str) -> Value {
+    let _held = hold();
+    note(id);
+    let gone = {
+        let mut a = all();
+        let Some(k) = a.open.iter().position(|o| o.id == id) else { return json!({}) };
+        let o = a.open.remove(k);
+        if a.last == id {
+            a.last.clear();
+        }
+        o
+    };
+    gone.charts.iter().for_each(|c| load::forget(c.0));
+    stream::close_window(id);
+    if all().open.is_empty() {
+        // The next start opens it again.
+        docs::flush();
+        return json!({"last": true});
+    }
+    docs::edit(Doc::Windows, |t| (saved::forget(t, id), ()));
+    let (mut show, mut left) = (Value::Null, vec![]);
+    {
+        let mut a = all();
+        let mates: Vec<usize> = (0..a.open.len()).filter(|k| gone.group.is_some() && a.open[*k].group == gone.group).collect();
+        if gone.shown && !mates.iter().any(|k| a.open[*k].shown) {
+            if let Some(k) = mates.first() {
+                a.open[*k].shown = true;
+                a.open[*k].frame = gone.frame.clone();
+                show = json!(a.open[*k].id);
+                left.push(a.open[*k].id.clone());
+            }
+        }
+        // A tab alone is a window.
+        if let [k] = mates[..] {
+            a.open[k].group = None;
+            left.push(a.open[k].id.clone());
+        }
+        // Its chart is the one a start opens with now.
+        left.push(a.open[0].id.clone());
+    }
+    left.iter().for_each(|w| moved(w, None));
+    note_all();
+    tell(|n| n.open = true);
+    json!({"last": false, "show": show})
+}
+
+fn placed(v: &Value) -> Value {
+    let _held = hold();
+    let id = v["window"].as_str().unwrap_or("").to_string();
+    let mut a = all();
+    let Some(o) = a.at(&id) else { return json!({}) };
+    let was = (o.frame.clone(), o.group.clone(), o.shown);
+    if v["frame"].is_array() {
+        o.frame = v["frame"].clone();
+    }
+    if let Some(g) = v.get("tabGroup") {
+        o.group = g.as_str().map(String::from);
+    }
+    o.shown = v["tabShown"].as_bool().unwrap_or(o.shown);
+    o.rows = v["rows"].as_bool().unwrap_or(o.rows);
+    o.visible = v["visible"].as_bool().unwrap_or(o.visible);
+    if let Some(c) = v.get("card") {
+        o.card = c.clone();
+    }
+    let new = was != (o.frame.clone(), o.group.clone(), o.shown);
+    let front = v["front"].as_bool();
+    o.front = front.unwrap_or(o.front);
+    if o.front {
+        a.last = id.clone();
+    }
+    drop(a);
+    if new {
+        moved(&id, None);
+    }
+    streams();
+    wake();
+    json!({})
+}
+
+/// Tab `id` comes to the front of its group.
+fn show(id: &str) {
+    let _held = hold();
+    let ids = {
+        let mut a = all();
+        let Some((group, true)) = a.at(id).map(|o| (o.group.clone(), !o.shown)) else { return };
+        let frame = a.open.iter().find(|o| o.group == group && o.shown).map(|o| o.frame.clone());
+        for o in a.open.iter_mut().filter(|o| o.group == group) {
+            o.shown = o.id == id;
+        }
+        if let (Some(f), Some(o)) = (frame, a.at(id)) {
+            o.frame = f;
+        }
+        a.open.iter().filter(|o| o.group == group).map(|o| o.id.clone()).collect::<Vec<_>>()
+    };
+    ids.iter().for_each(|i| moved(i, None));
+    tell(|n| n.open = true);
+}
+
+/// An edit of a window: done, saved and loaded.
+pub(crate) fn edit(id: &str, op: &Value) -> Value {
+    let _held = hold();
+    note(id);
+    let mut q = op.clone();
+    let name = op["op"].as_str().unwrap_or("");
+    if matches!(name, "layoutAction" | "menu") {
+        q["file"] = json!(docs::text(Doc::Layouts));
+    }
+    if name == "reload" {
+        stream::refresh();
+        let ids: Vec<usize> = all().open.iter().flat_map(|o| o.charts.iter().map(|c| c.0)).collect();
+        ids.into_iter().for_each(|c| _ = load::again(c, false));
+        return view(id);
+    }
+    let done = {
+        let mut a = all();
+        let number = a.number(id) as i64;
+        let Some(o) = a.at(id) else { return json!({"error": chartizer_core::words::w("appNotReady")}) };
+        let was = o.active();
+        let r = match name {
+            "divider" | "even" => {
+                o.divide(&q);
+                Ok(Default::default())
+            }
+            _ => o.win.run(&mut o.charts, &q),
+        };
+        if o.active() != was {
+            // (The crosshair goes with the pointer.)
+            with(was, |s| s.chart.hover = None);
+        }
+        let info = (name == "command").then(|| o.win.info(&o.charts, number));
+        r.map(|d| (d, info, o.charts.iter().map(|c| c.0).collect::<Vec<_>>()))
+    };
+    let (d, info, charts) = match done {
+        Ok(d) => d,
+        Err(e) => return json!({"error": e}),
+    };
+    if let Some(p) = d.prefs {
+        docs_call::set_prefs(&p);
+    }
+    if let Some(f) = d.file {
+        docs_call::put(Doc::Layouts, f.text());
+    }
+    charts.into_iter().for_each(|c| load::see_to(c, false));
+    moved(id, None);
+    streams();
+    told(id);
+    let mut r = view(id);
+    for (k, x) in [("ask", d.ask), ("result", info)] {
+        if let Some(x) = x {
+            r[k] = x;
+        }
+    }
+    r
+}
+
+impl Open {
+    fn shares(&self) -> GridShares {
+        self.win.shares.fit(&self.win.preset)
+    }
+    fn grid(&self, v: &Value, f: &str) -> Value {
+        let s = self.shares();
+        let gap = if self.charts.len() > 1 { v["gap"].as_f64().unwrap_or(GAP) } else { 0.0 };
+        let mut q = v.clone();
+        for (k, x) in [("fn", json!(f)), ("preset", self.win.preset.to_json()), ("outer", json!(s.outer)), ("inner", json!(s.inner)), ("gap", json!(gap)), ("slop", json!(gap / 2.0 + 3.0))] {
+            q[k] = x;
+        }
+        crate::grid_call::call(&q)
+    }
+    /// A line between charts moved by `delta` points ("divider"), or the charts beside it made even ("even").
+    fn divide(&mut self, v: &Value) {
+        let r = self.grid(v, if v["op"] == "even" { "gridEven" } else { "gridDrag" });
+        self.win.shares = GridShares::from_json(&self.win.preset, &r);
+    }
+    fn frames(&self, v: &Value) -> Vec<[f64; 4]> {
+        let (s, f) = (self.shares(), |k: &str| v[k].as_f64().unwrap_or(0.0));
+        let gap = if self.charts.len() > 1 { v["gap"].as_f64().unwrap_or(GAP) } else { 0.0 };
+        self.win.preset.frames(f("w"), f("h"), gap, &s.outer, &s.inner).iter().map(|r| [r.0, r.1, r.2.max(1.0), r.3.max(1.0)]).collect()
+    }
+    fn pointer(&mut self, v: &Value) -> Value {
+        let (x, y) = (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0));
+        let under = self.frames(v).iter().position(|f| x >= f[0] && x <= f[0] + f[2] && y >= f[1] && y <= f[1] + f[3]).unwrap_or(self.win.active);
+        if let Some((d, vertical, last)) = self.drag.clone() {
+            if v["phase"] == "up" {
+                self.drag = None;
+            } else {
+                let to = if vertical { x } else { y };
+                let mut q = v.clone();
+                (q["divider"], q["delta"]) = (d.clone(), json!(to - last));
+                self.divide(&q);
+                self.drag = Some((d, vertical, to));
+            }
+            return json!({"divider": {"vertical": vertical}, "dragging": self.drag.is_some(), "moved": true, "chart": under});
+        }
+        let hit = if self.charts.len() > 1 { self.grid(v, "gridDivider") } else { Value::Null };
+        if hit.is_null() {
+            return json!({"divider": null, "dragging": false, "chart": under});
+        }
+        let vertical = hit["vertical"] == true;
+        match v["phase"].as_str() {
+            Some("down") => self.drag = Some((hit["divider"].clone(), vertical, if vertical { x } else { y })),
+            Some("double") => {
+                let mut q = v.clone();
+                (q["op"], q["divider"]) = (json!("even"), hit["divider"].clone());
+                self.divide(&q);
+            }
+            _ => {}
+        }
+        json!({"divider": {"vertical": vertical}, "dragging": self.drag.is_some(), "moved": v["phase"] == "double", "chart": under})
+    }
+}
+
+pub(crate) fn view(id: &str) -> Value {
+    let _held = hold();
+    let mut a = all();
+    let (number, count) = (a.number(id), a.open.len());
+    let Some(o) = a.at(id) else { return json!({"error": chartizer_core::words::w("appNotReady")}) };
+    let mut v = o.win.to_json();
+    let charts: Vec<Value> = o
+        .charts
+        .iter()
+        .zip(&o.win.ids)
+        .filter_map(|(c, i)| {
+            with(c.0, |s| {
+                let failed = s.command(&json!({"cmd": "failedLoad"}))["text"].clone();
+                json!({"chart": c.0, "id": i, "symbol": s.symbol, "interval": s.interval.name(), "loading": s.loading, "failed": failed.as_str().filter(|t| !t.is_empty())})
+            })
+        })
+        .collect();
+    let now = &charts[o.win.active];
+    let undo = undo_now();
+    let more = json!({
+        "id": id, "number": number, "count": count, "frame": o.frame, "tabGroup": o.group, "tabShown": o.shown,
+        "title": chartizer_core::menus::window_title(now["symbol"].as_str().unwrap_or(""), now["interval"].as_str().unwrap_or("")),
+        "charts": charts, "canUndo": undo.0, "canRedo": undo.1,
+    });
+    if let (Some(v), Value::Object(m)) = (v.as_object_mut(), more) {
+        v.extend(m);
+    }
+    v
+}
+
+fn sync(id: &str) -> Value {
+    let _held = hold();
+    let mut a = all();
+    let Some(o) = a.at(id).filter(|o| o.charts.len() > 1) else { return json!({"again": false}) };
+    let mut charts: Vec<&mut Session> = o.charts.iter().filter_map(|c| charts::at(c.0)).map(|s| unsafe { &mut *s }).collect();
+    let t = sync_grid(&mut charts, o.win.active, o.win.sync.crosshair, o.win.sync.time);
+    // (A chart knows its times once it is drawn at its size.)
+    json!({"again": std::mem::replace(&mut o.synced, t) != t})
+}
+
+// MARK: For AI control (agent.rs)
+
+/// The window a command is for: number `window`, else the one in front last.
+pub(crate) fn target(args: &Value) -> Option<String> {
+    let _held = hold();
+    let a = all();
+    let n = args["window"].as_f64().map(|n| n as usize).filter(|n| (1..=a.open.len()).contains(n));
+    n.map(|n| &a.open[n - 1]).or_else(|| a.open.iter().find(|o| o.id == a.last)).or(a.open.first()).map(|o| o.id.clone())
+}
+
+pub(crate) fn count_open() -> usize {
+    let _held = hold();
+    all().open.len()
+}
+
+/// Whether a window's charts are drawn on a dark system.
+pub(crate) fn dark(id: &str) -> bool {
+    let _held = hold();
+    all().at(id).and_then(|o| with(o.active(), |s| s.system_dark)) == Some(true)
+}
+
+/// A window an agent closed is there again.
+pub(crate) fn reopen(id: &str, snapshot: &Value) {
+    let mut s = snapshot.clone();
+    s["id"] = json!(id);
+    docs::edit(Doc::Windows, |t| (Some(saved::put(t, s)), ()));
+    let _held = hold();
+    open(&json!({"window": id, "dark": target(&Value::Null).is_some_and(|w| dark(&w))}));
+    // A tab comes back behind the one in front.
+    let mut a = all();
+    let group = a.at(id).and_then(|o| o.group.clone());
+    let front = group.is_some() && a.open.iter().any(|o| o.id != id && o.group == group && o.shown);
+    if let Some(o) = a.at(id) {
+        o.shown = !front;
+        if !front {
+            o.group = None;
+        }
+    }
+}
+
+/// Every window's snapshot by its id.
+pub(crate) fn snapshots() -> Value {
+    let _held = hold();
+    let a = all();
+    Value::Object(a.open.iter().map(|o| (o.id.clone(), o.snapshot())).collect::<Map<_, _>>())
+}
+
+pub(crate) fn infos() -> Value {
+    let _held = hold();
+    let a = all();
+    json!(a.open.iter().enumerate().map(|(k, o)| o.win.info(&o.charts, k as i64 + 1)).collect::<Vec<_>>())
+}
+
+pub(crate) fn info(id: &str) -> Value {
+    let _held = hold();
+    let mut a = all();
+    let n = a.number(id) as i64;
+    a.at(id).map_or(Value::Null, |o| o.win.info(&o.charts, n))
+}
+
+pub(crate) fn number(id: &str) -> usize {
+    let _held = hold();
+    all().number(id)
+}
+
+/// Chart `cell` of a window, how many it has and which one is active.
+pub(crate) fn chart_at(id: &str, cell: usize) -> Option<usize> {
+    let _held = hold();
+    all().at(id).and_then(|o| o.charts.get(cell).map(|c| c.0))
+}
+
+pub(crate) fn capture(id: &str) -> Value {
+    let _held = hold();
+    all().at(id).map_or(Value::Null, |o| o.win.capture(&o.charts, "", true))
+}
+
+pub(crate) fn card(id: &str) -> Value {
+    let _held = hold();
+    all().at(id).map_or(Value::Null, |o| o.card.clone())
+}
+
+/// The groups of tabs (a window without tabs is one of its own) and the tab in front of each.
+pub(crate) fn tabs() -> Value {
+    let _held = hold();
+    let a = all();
+    let mut groups: Vec<(Option<String>, Vec<usize>)> = vec![];
+    for (k, o) in a.open.iter().enumerate() {
+        match groups.iter_mut().find(|g| o.group.is_some() && g.0 == o.group) {
+            Some(g) => g.1.push(k),
+            None => groups.push((o.group.clone(), vec![k])),
+        }
+    }
+    let title = |o: &Open| with(o.active(), |s| chartizer_core::menus::window_title(&s.symbol, s.interval.name()));
+    json!(groups
+        .iter()
+        .map(|(_, g)| {
+            let showing = g.iter().find(|k| a.open[**k].shown).unwrap_or(&g[0]);
+            json!({"tabs": g.iter().map(|k| json!({"window": k + 1, "title": title(&a.open[*k]), "key": a.open[*k].id == a.last})).collect::<Vec<_>>(), "showing": showing + 1})
+        })
+        .collect::<Vec<_>>())
+}
+
+pub(crate) fn show_tab(id: &str) {
+    show(id);
+}
+
+/// A sync brought files: the charts take the settings and zooms among them.
+pub(crate) fn came(changed: &[Doc]) {
+    if !changed.contains(&Doc::Settings) {
+        return streams();
+    }
+    let _held = hold();
+    let (first, ids) = {
+        let a = all();
+        (a.open.first().map(|o| (o.id.clone(), o.active())), a.open.iter().flat_map(|o| o.charts.iter().map(|c| c.0)).collect::<Vec<_>>())
+    };
+    if let Some((id, c)) = first {
+        let v = chartizer_core::swift_json::parse_serialization(&docs::text(Doc::Settings)).unwrap_or_default();
+        with(c, |s| s.apply_settings(&v));
+        touched(c, false, false);
+        history(&id, false);
+    }
+    ids.iter().for_each(|c| {
+        switched(*c);
+        loaded(*c);
+    });
+    streams();
+}
+
+/// None: not one of these.
+pub(crate) fn call(v: &Value) -> Option<Value> {
+    let id = v["window"].as_str().unwrap_or("");
+    Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
+        "windowSaved" => json!({"windows": to_open()}),
+        "windowOpen" => open(v),
+        "windowClose" => close(id),
+        "windowPlace" => placed(v),
+        "windowDo" => edit(id, v),
+        "windowView" => view(id),
+        "windowShow" => {
+            show(id);
+            view(id)
+        }
+        "windowRead" => {
+            let mut q = v.clone();
+            q["file"] = json!(docs::text(Doc::Layouts));
+            q["timeframes"] = chartizer_core::prefs::values(&docs::text(Doc::Prefs), &["tf.custom"])["tf.custom"].clone();
+            let _held = hold();
+            let mut a = all();
+            let n = a.number(id) as i64;
+            json!({"result": a.at(id).and_then(|o| o.win.read(&o.charts, &q, n))})
+        }
+        "windowFrames" => {
+            let _held = hold();
+            let mut a = all();
+            a.at(id).map_or(json!({"frames": [], "dividers": []}), |o| {
+                let lines = if o.charts.len() > 1 { o.grid(v, "gridDividers") } else { json!([]) };
+                json!({"frames": o.frames(v), "dividers": lines})
+            })
+        }
+        "windowPointer" => {
+            let _held = hold();
+            let r = all().at(id).map_or(json!({}), |o| o.pointer(v));
+            if r["moved"] == true && r["dragging"] != true {
+                moved(id, None);
+            }
+            r
+        }
+        "windowSync" => sync(id),
+        "wait" => wait(v["ms"].as_u64().unwrap_or(30_000)),
+        _ => return None,
+    })
+}

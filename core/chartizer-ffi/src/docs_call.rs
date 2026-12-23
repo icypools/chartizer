@@ -1,9 +1,9 @@
 //! The person's files (`chartizer_core::docs`) behind the calls: a call that is about a file reads it here and what it
 //! changes is saved here, so an app neither holds a file nor passes one.
 //!
-//! - `{"fn":"open","dir","cacheDir"?,"ownNames"?}`: once, before anything else. The folder with the files (`ownNames`:
-//!   the Mac's and iPhone's names for two of them), and what follows from what they hold: the feed picks, the brokers'
-//!   order, the themes and portfolios the charts draw from.
+//! - `{"fn":"open","dir","cacheDir"?,"ownNames"?,"demo"?}`: once, before anything else. The folder with the files
+//!   (`ownNames`: the Mac's and iPhone's names for two of them), and what follows from what they hold: the feed picks, the
+//!   brokers' order, the themes and portfolios the charts draw from. `demo`: generated bars and prices, no network.
 //! - `{"fn":"changed"}` → {"changed": [names]}: the files that changed since the last call, whoever changed them; the app
 //!   asks again for what it shows of them.
 //! - `{"fn":"flush"}`: a view that waits to be saved is written now (the app goes to the background or quits).
@@ -109,6 +109,7 @@ pub(crate) fn put(d: Doc, text: String) -> bool {
     let new = docs::put(d, text);
     if new {
         follow(d);
+        chartizer_data::stream::poke();
     }
     new
 }
@@ -122,6 +123,7 @@ pub(crate) fn set_prefs(keys: &Value) -> bool {
     });
     if new {
         follow(Doc::Prefs);
+        chartizer_data::stream::poke();
     }
     new
 }
@@ -133,7 +135,9 @@ fn follow(d: Doc) {
             let t = docs::text(d);
             chartizer_data::crypto::load_feeds(&t);
             chartizer_data::broker::take_order(&t);
+            crate::windows::streams();
         }
+        Doc::Watchlists => crate::windows::streams(),
         Doc::Portfolios => chartizer_data::set_portfolios(&chartizer_core::portfolios::PortfoliosFile::parse(&docs::text(d))),
         Doc::Themes => chartizer_core::theme::set_custom(chartizer_core::theme::CustomThemes::parse(&docs::text(d))),
         _ => {}
@@ -145,6 +149,7 @@ fn open(v: &Value) -> Value {
     if let Some(c) = v["cacheDir"].as_str() {
         chartizer_data::net::set_cache_dir(c);
     }
+    crate::DEMO.store(v["demo"] == true, std::sync::atomic::Ordering::Relaxed);
     docs::open(Path::new(dir), v["ownNames"] == true);
     // The lists a first start shows are kept from then on (their ids too).
     docs::edit(Doc::Watchlists, |t| (t.is_empty().then(|| chartizer_core::watchlist::WatchlistFile::stored(t).to_json()), ()));
@@ -153,21 +158,26 @@ fn open(v: &Value) -> Value {
     json!({})
 }
 
+/// The names of the files that changed since the last call.
+pub(crate) fn changed() -> Vec<&'static str> {
+    // (A sync wrote them itself: what follows from their text is still to do.)
+    let brought = docs::take_brought();
+    let changed = docs::take_changed();
+    if !brought.is_empty() {
+        changed.iter().for_each(|d| follow(*d));
+        crate::control::synced(&brought);
+        crate::windows::came(&changed);
+    }
+    changed.iter().map(|d| d.name()).collect()
+}
+
 /// None: not one of these.
 pub(crate) fn call(v: &Value) -> Option<Value> {
     Some(match v["fn"].as_str().unwrap_or("").trim_start_matches("swift.") {
         "open" => open(v),
-        "changed" => {
-            // (A sync wrote them itself: what follows from their text is still to do.)
-            let brought = docs::take_brought();
-            let changed = docs::take_changed();
-            if !brought.is_empty() {
-                changed.iter().for_each(|d| follow(*d));
-                crate::control::synced(&brought);
-            }
-            json!({"changed": changed.iter().map(|d| d.name()).collect::<Vec<_>>()})
-        }
+        "changed" => json!({"changed": changed()}),
         "flush" => {
+            crate::windows::note_all();
             docs::flush();
             json!({})
         }

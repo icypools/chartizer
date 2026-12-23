@@ -653,6 +653,14 @@ pub fn tick_charts() {
     }
 }
 
+/// Something else the apps wait for happened: `wait` answers now.
+pub fn poke() {
+    if let Ok(mut s) = shared().lock() {
+        s.urgent = true;
+        s.bump();
+    }
+}
+
 /// Debug hook: a flash on `symbol` now (CI screenshots of the flash).
 pub fn force_flash(symbol: &str, up: bool) {
     if let Ok(mut s) = shared().lock() {
